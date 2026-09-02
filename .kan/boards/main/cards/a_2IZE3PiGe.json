@@ -5,7 +5,15 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "done",
+  "comments": [
+    {
+      "author": "Alexander Terp",
+      "body": "Done on `main3` (slot 3 of the 2026-09-02 parallel round): `feat: muster window answers for every window that is listening`.\n\n`muster window` and `muster pane read` now fan out when the caller named no window and several answer; everything that changes something refuses exactly as before, with the same message.\n\n## Where the read/write line ended up\n\n`only_reads` moved to `muster-proto`, which is the one crate the CLI and the window both have. It lost one entry on the way, and that is the interesting part: `FocusPaneAt` was in the list because it is the second press of a numbered chord and so must not disarm it - but it *changes* something, and a CLI that fanned it out would move the keyboard in every window somebody had open. So the shared list is now the reads, and `handler.rs` states the chord's own exception beside the chord rule, where it can be read as a fact about chords rather than about reads.\n\n## What each answer is headed by\n\nThe pid, with the socket path beside it. Nothing gives a window a name a person chose, and the path is a temporary directory with the pid on the end of it - so this is the most readable true thing available, and the path stays visible because that is what `--socket` takes.\n\n`--json` becomes `{\"windows\": [...]}` with each window's ordinary answer flattened into its row, so a filter written for one window reads across all of them. One window is byte for byte what it was, in both shapes.\n\n## Also done\n\n`window list`'s help no longer claims \"every Muster window on this machine\". It reads one state directory, so a window launched with a `MUSTER_HOME` of its own was never in it.\n\nAnd `regions[]` grew `zoomed`, which `ViewRegion` has always carried and the answer never showed. That is not tidiness: it is the field that would have turned `a_2Ibz6NXjV` into a read rather than an investigation, because a zoomed region reports every pane but one as `on_screen: false` and nothing else in the answer says why.\n\n## Tested\n\n`crates/muster-cli/tests/two_windows.rs`, five cases: two windows answer, one window is unchanged and grows no heading, a caller inside a pane hears only its own window, a change still refuses with exit 3 and names both sockets, and the JSON carries one row per window. The far end is two listeners answering a real framed `Window` - a peer client of this CLI's protocol rather than a faked daemon, since two real windows would need two processes.",
+      "created_at_millis": 1788322873793,
+      "id": "c_2ImCSxfz8"
+    }
+  ],
   "created_at_millis": 1788291952214,
   "creator": "Alexander Terp",
   "description": "With two windows open, `muster window` refuses rather than answering:\n\n    muster: 2 Muster windows are listening and nothing says which one this is about:\n    /Users/me/.muster/state/command-39103.sock, /Users/me/.muster/state/command-51770.sock.\n    Run this inside one of their panes, where $MUSTER_SOCKET names it, or pick one with --socket.\n\nAsked for while looking at exactly that: *\"it feels like it should be able to list all windows\"*. It should. Ambiguity is a real problem for a write and no problem at all for a read - `muster pane new` has to know which window, and \"what is everything doing\" wants all of them.\n\n`muster window list` exists and answers a thinner question: one line per window saying how many panes and tabs, with no agent states, no names, no tabs. That is the summary, not the thing `muster window` prints.\n\n## Where it is decided\n\n`crates/muster-cli/src/dial.rs:130`. The refusal is in the connection layer, which does not know what command is being run - it dials every socket in the state directory, and when more than one answers it throws the streams away and errors. Everything needed to answer is already in hand:\n\n    let mut answered = Vec::new();\n    for path in candidates(environment) {\n        if let Ok(stream) = dial(\u0026path) { answered.push((path, stream)); }\n    }\n    match answered.len() {\n        1 =\u003e Ok(answered.remove(0)),\n        0 =\u003e Err(...),\n        count =\u003e Err(...),      // \u003c- every stream, discarded\n    }\n\nThe core already draws the read/write line for a different purpose: `only_reads` in `crates/muster-seam/src/handler.rs:193` allowlists `ReadWindow`, `ReadPane`, `ReadBindings` and the rest so a question does not disarm a numbered chord. The same distinction is what decides whether a command may fan out.\n\n## Shape\n\n`muster window` with several windows listening prints each one, headed by which window it is. Writes keep refusing exactly as they do now, and the refusal message stays useful because it already names the sockets.\n\nWorth deciding: what heads each section. The socket path is what `--socket` takes and is unreadable; a pid is shorter; neither is a name. `docs/architecture.md:586` explains why the socket carries a pid, and nothing gives a window a name a person would choose. Naming windows may be its own card.\n\n## A second home is invisible either way\n\n`candidates` scans one state directory, so a window launched with `--home \u003cpath\u003e` - which is the workaround for `a_2IZ5TL6DQ` - does not appear in `muster window list` and cannot be reached without spelling out its socket. Whether the CLI should look beyond its own home is a real question and probably a no: a separate home is separate on purpose. But `window list` claiming to list \"every Muster window on this machine\" while scanning one directory is a promise it does not keep, and the help text should say which windows it means.\n\n## Validating a fix\n\n- `muster window` outside a pane with two windows open prints both, and does not refuse.\n- With one window open it prints exactly what it prints today, unchanged.\n- Inside a pane it still answers about that pane's own window only, which is what `$MUSTER_SOCKET` is for.\n- `muster pane new` with two windows still refuses and still names the sockets.\n- `muster window list` says which windows it can see, or stops claiming \"every\".",
@@ -13,11 +21,13 @@
   "labels": [
     "ai-hi"
   ],
-  "position": "!!1",
+  "position": "!!!!!!!!!!!!!!!!!!!!!!!6",
   "title": "🔎 muster window refuses when two windows are open, instead of showing both",
   "type": "enhancement",
-  "updated_at_millis": 1788291952214,
+  "updated_at_millis": 1788322873894,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1788291952214}
+    {"field":"column","value":"backlog-hi","at":1788291952214},
+    {"field":"column","value":"in-progress","at":1788322258536},
+    {"field":"column","value":"done","at":1788322873894}
   ]
 }
