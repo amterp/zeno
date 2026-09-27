@@ -1,0 +1,21 @@
+{
+  "_v": 3,
+  "alias": "show-agent-facts-in",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1790487709943,
+  "creator": "Alexander Terp",
+  "description": "amterp asked to see at a glance how full an agent's context is, whether it has sub-agents running, and similar (a_2XMXOShAA). muster-daemon now stores and publishes those facts on each pane's record (Pane.facts: context used %, sub-agents running, model, cost, free-form keys), reported by the agent through muster-daemon report. What remains is the app: the core's mirror holds Pane.facts, the sidebar row renders context and sub-agents without clutter, muster window and its --json show them, and muster pane wait may key on one (e.g. context over 80%). Lands after the cut-over (C12/C13), when the app reads muster-daemon. The app should also ship or point at extras/claude-code/. Note for amterp: his generated statusline needs the report call (extras/claude-code/statusline.sh wraps an existing statusline command).",
+  "id": "a_2XQXk8sou",
+  "parent": "a_2XJ1fUIyr",
+  "position": "aw",
+  "title": "Show agent facts in the sidebar and muster window",
+  "type": "feature",
+  "updated_at_millis": 1790487709943,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1790487709943}
+  ]
+}
