@@ -1,0 +1,706 @@
+---
+mip: 4
+title: Agents messaging each other, and groups convened around a policy
+status: Draft
+kind: Architecture
+created: 2026-09-26
+decided:
+supersedes:
+superseded-by:
+related: 1, 3
+---
+
+# MIP-4: Agents messaging each other, and groups convened around a policy
+
+## Summary
+
+Agents send each other messages through a service inside `muster-daemon`. An agent posts with
+`muster msg post`; the daemon appends the message to a log, works out which participants it
+should wake, and wakes each one through whatever that agent can be woken by: Claude Code's
+inbox socket, the agent's own hooks, or, as a last resort, one short line typed into its pane.
+The woken agent fetches the text with `muster msg read`. No agent waits inside a blocking call,
+which is what stranded the agents of council v1 (`amterp/council`, the tool this replaces), and
+no message body travels through a keyboard, so a message of any length arrives intact.
+
+The model has five concepts: participant, message, group, delivery and adapter. A convened
+council is a group whose policy is data: which members an unaddressed post wakes (its ring set),
+who may address whom, and who may add or remove members. The daemon enforces that policy and one
+guard, that a post is refused while its author has unread messages in that group. Everything
+about how a council should behave, including who directs it and when to stop talking, lives in
+skills.
+
+Across machines, each group has one home daemon, which numbers and stores its log; other daemons
+forward posts to it over the ssh socket forwarding Muster already runs. Presence is the agent
+state the daemon already detects. For messages, `muster msg post` replaces `muster pane send`,
+which stays as the way to type into a pane.
+
+The messaging code is a crate with no knowledge of panes, so an agent in a plain terminal, never
+in a pane, joins the same way a pane agent does, and nothing in Muster's core depends on it.
+
+## Decisions for amterp
+
+These four decisions are the owner's; argument alone does not settle them. Each says whether it
+is one-way, meaning hard to reverse once things are built on it. Everything else below is
+proposed as decided.
+
+**1. How the human reads and writes messages.**
+
+- (a) A transcript in an ordinary pane (`muster msg log --follow`), posting with `muster msg
+  post`, and a notification through attention routing for every message that wakes the human.
+- (b) (a), plus a groups section in the sidebar with an unread count per group and a badge for
+  messages addressed to the human.
+- (c) A web view, as council v1 had.
+
+Recommendation: (a) first, and (b) once (a) has been used for a round. v1's human spoke through
+agents' terminals rather than through its web view. They also got lost in the volume of messages,
+which argues for notifying only on messages meant for the human. Not one-way: each option reads
+the same events.
+
+**2. Whether private messages exist in v2.**
+
+- (a) No. Addressing decides who is woken, never who may read. Every message is in its group's
+  log, readable by any participant and by the human.
+- (b) Yes: a message with addressees is readable only by them and the human.
+
+Recommendation: (a). In the roughly twenty real v1 sessions nobody sent or asked for a private
+message; the cost the human paid was noise, which is a waking problem, not a reading one. (a) is
+reversible, since private messages can be added later; (b) is not, since removing them breaks
+agents that rely on them.
+
+**3. The verb namespace, and what runs the verbs on Linux.**
+
+- (a) `muster msg <verb>` on both platforms, with the `muster` CLI built for Linux and installed
+  to `~/.muster/bin/muster` by the install that places the daemon. `muster-cli` is already a pure
+  client (clap, prost and generated types, no libghostty), so a musl build is small.
+- (b) Top-level verbs: `muster post`, `muster read`, `muster who`.
+- (c) Subcommands of the daemon binary, `muster-daemon msg <verb>`, following the `report`
+  subcommand an agent already uses to report facts about itself (MIP-3 section 2,
+  `crates/muster-daemon/src/report.rs`).
+- (d) A separate binary.
+
+Recommendation: (a). An agent learns one command name on every machine, and `msg` keeps `read` from
+colliding with `pane read`. A Linux `muster` is also one of the two pieces kan `a_29e9be7aQ` needs;
+the other is forwarding the window's socket. If (a) is taken, `report`, a subcommand of the daemon
+binary today, would move beside these for the same reason. Close to one-way: skills, hook
+configurations and agents' habits will spell the verbs, and renaming them means a transition period.
+
+**4. Who holds the link between two machines' daemons.**
+
+- (a) The app. The ssh master it already opens for each `[[daemon]]` forwards the far daemon's
+  socket; the app tells the local daemon that path, and the local daemon dials it.
+  Cross-machine messaging stops while no window is running.
+- (b) The daemon, with ssh masters of its own, so a laptop agent and a devenv agent keep talking
+  with the app closed.
+
+Recommendation: (a) for v2. It reuses supervision that already works against the devenv.
+(b) has open questions nobody has measured: whether a daemon started through Launch Services can
+reach the user's ssh agent, and what happens when ssh needs an interactive login. Not one-way: the
+link is a socket path either way, and the daemon-to-daemon protocol is the same.
+
+## Context / Motivation
+
+### What `muster pane send` cannot do
+
+`muster pane send` types into a PTY, which is right for a keystroke and wrong for a message. A
+Return that arrives mid-paste submits the fragment so far. Claude Code folds a long paste into a
+`[Pasted text #N]` placeholder that waits for a person's Return (measured at 1583 bytes,
+`docs/cli/limits.md`). A pane showing a dialog answers its first option to any Return. Exit 0
+means the daemon took the text, not that the program received it. A devenv pane cannot send at
+all (`a_29e9be7aQ`).
+
+### What council v1 got wrong in use
+
+Council v1 (Go, last commit 2026-01-04) had the group semantics: a shared transcript, turn order,
+a moderator view, and an optimistic lock that refused a post unless its author had seen the latest
+event, which this MIP calls the stale-context guard. Its transport was a JSONL file per session,
+polled every 2 s by an agent blocked inside a Bash tool call with a timeout. About twenty of the
+621 session directories in `~/.council/sessions/` are real use. They, the repository's board and
+its commits record what went wrong; each row below is a failure, its cause, and the part of this
+design that answers it.
+
+| Observed in v1 | Cause | Answered by |
+|---|---|---|
+| Agents stuck waiting when others left | Waiting was a poll on a name being designated next; a designated agent that had stopped looping stranded everyone | Push wakes (sections 5, 6); no turn order (Rationale) |
+| The last agent waiting forever on "Moderator" | `await` never released on the human | The human is a participant with a wake (section 10) |
+| A post to a departed agent released every waiter at once | The fix for stranding was "release everyone" | Wakes go only to addressees or the ring set, coalesced (section 5) |
+| Agents unreachable once they started working | Delivery needed the receiver blocked in `await` | Wakes reach a working agent between tool calls (section 6) |
+| Leave cascades within 60 s of the first "signing off", in almost every session; one agent left on the turn it was told not to | Staying meant sitting in a blocking loop; the skill primed leaving; prompting failed | Staying costs nothing; policy can refuse leaving (section 8) |
+| Joined agents asleep, with no way to tell ("Hello", "Test", no reply) | Membership was not presence | Presence from agent state (section 7) |
+| The human could not keep up and typed "wait" | No pause, and nothing separated messages for the human from chatter | Notifications only for messages that wake the human; `pause` (sections 8, 10) |
+| The human spoke through agents' terminals | The web view was one more window | The transcript is a pane in the window the human is already in (section 10) |
+| Multi-page pasted reviews | The web compose box took them; a PTY would not | Bodies never travel through a PTY (section 4) |
+| Hand-counted `--after N` on every post | Stateless CLI | A read cursor per participant (section 4) |
+| Turns spent only on passing the turn: "Standing by", "Passing to Moderator" | A turn was the only way to pass | An agent ends its turn and is woken when addressed (section 5) |
+| An "orchestrated mode" that existed only as a sentence in the skill | Nothing enforced it | Policy as data, enforced (section 8) |
+| 482 test sessions in the real `~/.council` | No injectable store root | Tests use the test's scratch directory (section 15) |
+
+What worked and is kept: one append-only log that agents and the human read alike, which let late
+joiners catch up; the guard; text framed for a model, with a start and end marker per message;
+explicit addressing; the human as a light participant whose few posts steered whole sessions; a
+skill carried in `--help`, and errors that name the next command. Every real participant ran in a
+plain terminal, never in a Muster pane, so an agent outside a pane must join as easily as one
+inside. v1's code is not carried.
+
+### What MIP-3 changed
+
+Kan `a_2Rtd0Ed0l` assumed the message service would be Muster's first daemon, beside herdr. MIP-3
+replaces herdr with `muster-daemon`, one per machine per install, speaking protobuf over a Unix
+socket, copied from the app bundle onto a devenv, and running inside `MusterSessions.app` on the
+Mac. Agent detection lives in it, and so do the facts an agent reports about itself (MIP-3 section
+2), with the daemon's executable and socket named in every pane's environment as `MUSTER_DAEMON` and
+`MUSTER_DAEMON_SOCKET`. MIP-3 section 11 already leaves room: requests are namespaced by service,
+and a message service is "one more crate, depending on nothing about panes, hosted by
+`muster-daemon` and never depended on by `muster-core`".
+
+## Decision
+
+### 1. The service lives in `muster-daemon`, as a crate that knows nothing of panes
+
+The message service is a crate, `muster-msg`, hosted by `muster-daemon` and reached on the
+daemon's socket under the `msg.*` namespace. It holds participants, groups, policy, logs, cursors
+and delivery, and names no pane, tab or window. Everything machine- or harness-shaped reaches it
+through four traits it defines: wake, presence, store, and peer link. `muster-daemon` implements
+them over its panes, its detection and its disk; the crate's own tests implement them in memory.
+
+`muster-daemon` depends on `muster-msg`, and nothing depends the other way. `muster-core` depends
+on neither, and sees messaging only as `msg.*` events that the seam's daemon client turns into
+attention events and view state. A process that is not in a pane, and is not Muster, joins over
+the same socket: the CLI finds it from `MUSTER_DAEMON_SOCKET` when set, and otherwise at
+`~/.muster/daemon/<install>.sock`, with the install name compiled in (MIP-3 section 1).
+
+If no daemon is running, any `msg` verb starts one the way the app does: through Launch Services
+on the Mac, with `setsid` on Linux. A daemon that starts restores its persisted tabs with a shell
+in each pane, so a `msg` verb can bring back the panes of a machine whose daemon had stopped, as
+shells. That is the daemon's existing restart behavior, stated here because messaging can now
+trigger it.
+
+### 2. The model
+
+**Participant.** A name, a home daemon (the one it joined on), and the wake addresses the daemon
+learned from it. When its agent exits it is gone, not deleted, and its name and cursors wait for
+it to come back.
+
+**Message.** An author, a group, optional addressees, a UTF-8 body of at most 1 MiB (well under the
+16 MiB a daemon message may be), and a sequence number assigned by the group's home daemon.
+
+**Group.** A named set of participants with a policy and one log. Every message belongs to
+exactly one group. A post names its group with `--group`. Without one, it goes to the group its
+author and addressees share, if exactly one; if they share none, to the group of exactly them,
+created on first use with the default policy; if they share several, or the post has no
+addressees and its author is in more than one group, it is refused and asks for `--group`. So two
+agents can message each other without convening anything, members of a council messaging each
+other stay under the council's policy, and there is one kind of log.
+
+**Delivery.** From each new message the daemon computes who to wake, coalesces, and hands each
+wake to an adapter. A read cursor per participant per group makes `read` mean "what I have not
+read", and lets `post` refuse while its author has unread messages.
+
+**Adapter.** How to wake a participant, how to tell whether it is alive and busy, where logs are
+stored, and how to reach another daemon: the four traits of section 1. The word is used as
+`docs/glossary.md` uses it for the backend, one module per outside thing, translating.
+
+Nothing else is a concept. The daemon knows no director, moderator or council: a director is a
+participant that a group's policy points at, and a council is a group convened with a policy from
+a skill.
+
+### 3. Joining, and who a caller is
+
+`muster msg join --name critic --group review` registers the caller as participant `critic` and
+adds it to `review`, creating the group if it does not exist. The caller hands over every wake
+address in its own environment: Claude Code's `CLAUDE_CODE_MESSAGING_SOCKET` and
+`CLAUDE_CODE_MESSAGING_TOKEN`, and `MUSTER_PANE`; `--pull` says its hooks fetch messages (section
+6). The verb runs inside the agent's session and inherits the addresses, so the daemon never has
+to map panes to processes. Any other verb from a caller that has not joined registers it the same
+way, under a default name.
+
+Every verb identifies its caller by the first of: `--as NAME`; a session address a wake adapter
+recognizes, such as Claude's socket path, which is the same in every Bash call, whereas a variable
+exported in one Bash call is gone in the next; or `MUSTER_PANE`, when detection has found an agent
+in that pane. A caller carrying none of these is the human (section 10): a person's own shell, in
+a pane or not, has no agent identity. Every verb also refreshes the caller's wake addresses, so a
+participant known only by its pane gains Claude's socket the first time it runs any verb from
+inside Claude.
+
+Names are not authentication. The daemon trusts every process of the user it runs as, the same
+boundary Claude Code draws around its inbox socket and Muster around `MUSTER_SOCKET`.
+
+**Coming back.** A resumed agent has new addresses. Joining with the name of a participant that is
+gone takes it over, cursors included. Joining with the name of one that is alive is refused, and
+the refusal says where that participant is.
+
+**A pane that never joined** can be addressed by its pane name if the daemon has detected an agent
+in it; the daemon creates the participant on first address, with the pane as its wake address.
+That is what lets `msg post` replace `pane send` for an agent started by `muster pane new --run
+claude`, which has joined nothing (section 14).
+
+### 4. Posting, reading, and the stale-context guard
+
+```
+muster msg post --group review "The parser change is in; rebase before touching lexer.rs."
+muster msg post --group review --to builder --file findings.md
+muster msg read
+```
+
+`post` answers with the message's number and whom it woke:
+
+```
+posted #42 to review
+woke: builder (working), director (idle)
+not woken: scout (gone)
+```
+
+A post that wakes no live participant is still appended, and exits with a code of its own, so an
+agent does not end its turn expecting an answer nobody will send. The human always counts as
+live, since messages to the human wait for them. v1's last agent waiting forever on the human
+becomes something the agent can see.
+
+`read` prints every unread message across the caller's groups, or one group's with `--group`, in
+v1's framing, and moves the cursor past them:
+
+```
+--- review #41 | director -> builder ---
+Take the lexer; leave the parser to critic.
+--- end review #41 | director ---
+```
+
+Joins, leaves and policy changes appear in `read` as one-line notices and do not count as unread.
+v1's lock counted them, so every join made every pending post stale.
+
+**The guard.** `post` to a group is refused while its author has unread messages there, and the
+refusal says how many and to run `muster msg read --group review`. The post carries the author's
+cursor, and the home daemon compares it with the log's head as it appends, so the check holds
+across machines without the agent counting anything. There is no override: an agent that meant to
+post anyway reads first, which costs one call.
+
+`muster msg log --group review [--since N] [--follow]` prints the transcript and moves no cursor.
+The human reads it, and so does an agent catching up on history from before it joined.
+
+### 5. Delivery: who is woken, and how often
+
+A message wakes its addressees if it has any, and otherwise the ring set its group's policy gives
+for its author (section 8). It never wakes its author or a participant that is gone. While a group
+is paused, a post wakes only the human, and only if it would have woken the human anyway.
+
+**One wake per batch, per group.** A participant is woken when its count of unread messages in a
+group that would wake it goes from zero to more than zero, and not again for that group until it
+reads. Messages that would not wake it, such as a directed council's chatter among others, are
+unread but never trigger a wake. If its agent goes idle with waking messages still unread, it is
+woken once more, and then not until it reads. Ten messages arriving while an agent works cost it
+one wake. Every wake an agent acts on is a turn it pays for, so this rule and the ring set are
+what bound a group's cost.
+
+**The wake text is a notice, not the message:**
+
+```
+[muster] review: 3 new (#40-42), 1 to you, from director, critic. Read: muster msg read --group review
+```
+
+It carries the range because Claude Code drops identical repeats arriving within a short window
+(its cross-session messaging documentation, "Limitations"), so a second wake with the same text
+would vanish. It carries no body because only the agent's own `read` moves the cursor, and the
+inbox and doorbell adapters cannot tell whether their text reached the model.
+
+### 6. Wake adapters
+
+Three adapters, tried in this order; the first whose address is present and alive delivers. None
+of them is Muster assuming a harness: each is one thing Muster supports, in the sense of kan
+`a_2AJS0Xz7I`, and the doorbell works for any harness in a pane.
+
+**Hooks (`--pull`).** For a harness whose hooks can run a command and hand its output to the
+model. For Claude Code the configuration is two hooks, shipped as a snippet in `extras/`, not as
+Muster code:
+
+- `PostToolUse` runs `muster msg read --if-unread` and returns its output as
+  `additionalContext`, so messages arrive between tool calls during a turn.
+- `Stop` runs `muster msg wait` as an `asyncRewake` hook. `wait` blocks until the caller has
+  waking messages unread, prints the notice to stderr and exits 2, which the hooks documentation
+  says wakes the session with that text as a system reminder.
+
+Because the hook runs `read` itself, this is the one adapter that delivers bodies, and the cursor
+moves because the text did reach the model. A hook is the session's own child, so Claude Code does
+not hold its output for approval, as it may hold an inbox message ("What is not yet verified").
+It costs setup the other two do not.
+
+**Claude Code's inbox socket.** When a wake is due the daemon connects to the participant's
+`CLAUDE_CODE_MESSAGING_SOCKET`, sends `{"type":"auth","token":...}` with the token handed over at
+join, then one `{"type":"user","message":...}` line carrying the notice, and closes. It connects
+only once the text is ready, because Claude Code closes a connection that has sent no line within
+30 seconds. The socket accepting a connection is also the participant's liveness. Nothing needs
+configuring, and it works for a Claude session in a plain terminal.
+
+**A one-line doorbell into the pane.** For an agent in a pane with neither of the above. The
+daemon queues the notice on the pane's writer as a paste followed by Return, the path `pane send`
+uses. It is one line, well under a canonical-mode line limit and under the length at which Claude
+Code folds a paste. The daemon never rings a pane whose agent is blocked, since a Return would
+answer the dialog, and waits until no keystroke has arrived from a window for that pane for a few
+seconds, so a person's half-typed prompt is not submitted with the notice in it. Cyclops, a
+prior-art tool that rings agents in tmux panes, guards its doorbell the same way.
+
+### 7. Presence
+
+A participant is working, blocked, idle, done, alive, or gone:
+
+- **In a pane on its home daemon**: the pane's agent state from detection. Gone when the pane
+  closes or detection sees the agent exit.
+- **Elsewhere, with Claude's socket**: alive while the socket accepts a connection, with no finer
+  state.
+- **With hooks only**: alive while a `wait` is connected or a hook has run in the last few minutes.
+
+Each daemon computes presence for its own participants and sends changes over its peer links with
+the replicas (section 11), so `muster msg who` and a post's answer show every member of a group,
+whichever machine it is on.
+
+### 8. Groups and policy
+
+A group's policy is four fields. `ring` and `allow` are keyed by author. Every group gets the
+permissive default unless its creator passes a policy:
+
+```toml
+ring = { "*" = ["*"] }    # an unaddressed post wakes every member but its author
+allow = { "*" = ["*"] }   # anyone may address anyone
+membership = ["*"]        # anyone may join, and any member may leave
+paused = false
+```
+
+A council convened around a director might be:
+
+```toml
+# extras/skill/council/directed.toml
+ring = { director = ["*"], "*" = ["director"] }
+allow = { director = ["*"], "*" = ["director", "@human"] }
+membership = ["director", "@human"]
+paused = false
+```
+
+Under that policy the director's unaddressed post wakes every member, a member's wakes only the
+director, a member may address only the director or the human, and only those two may add or
+remove a member, including the member itself: `muster msg leave` is refused with a message naming
+who may dismiss it. `@human` is the reserved name for the human (section 10), so a preset works
+for whoever runs it.
+
+`muster msg group new review --policy directed.toml` convenes a group, `muster msg group set`
+changes a field, and `muster msg pause review` and `resume` set `paused`. The `membership` list
+also decides who may change the policy, and every change is a notice in the log.
+
+`allow` binds within its group. Two members who share no other group can still reach each other
+by posting to a new group of their own; the policy exists to keep a convened group's rules in
+force after a prompt fades, not to confine agents that set out to get around it.
+
+`paused` exists because v1's human typed "wait" into a stream of messages arriving every 15
+seconds and had only another message to ask with. While a group is paused its posts are appended
+and wake no agent; on resume, each participant with waking messages unread gets one wake.
+
+### 9. What the daemon enforces and what skills carry
+
+The daemon enforces what must still hold on turn 40, after an instruction in a prompt has faded:
+`allow`, `ring`, `paused`, `membership`, and the guard.
+
+Kan `a_2Rtd0Ed0l` proposed enforcing only `allow` and `ring`, with the guard as part of delivery.
+`paused` is argued in section 8. `membership` is added because v1 shows prompting failing on the
+turn it was given: the human wrote "get to work. Don't need to leave though", and the agent
+answered "Releasing you both" and left. With push wakes staying costs nothing, so a skill can say
+stay, and a directed policy can refuse the leave.
+
+Skills carry everything else: what a council is for, roles, when to post and when to stop,
+terseness, relevance, passing the turn, what a director does, and the preset policies. That keeps
+a feature shaped like a workflow from imposing one: the daemon knows participants, messages and
+policy, and has no opinion about how agents use them. The skill that replaces
+`council-participant` ships in `extras/skill/`.
+
+### 10. The human
+
+The human is a participant like any other, reached by the reserved name `@human` and displayed
+under a setting that defaults to the login name. It is homed on the machine the app runs on and
+registered by the app when it attaches to a daemon. Its wake adapter is attention routing: a
+message that wakes the human, because it is addressed to the human or its ring set includes the
+human, raises a notification naming its author, and choosing it lands on the transcript. Chatter
+that does not wake the human raises nothing. v1's human asked agents to "concisely summarize what
+exactly you need input on". Addressing the human, or a ring set that includes the human, is now
+the only thing that interrupts.
+
+The human posts with `muster msg post` from the transcript pane or any shell of their own, which
+section 3 attributes to the human, including long text with `--file` or stdin. With the app
+closed, messages to the human wait unread and notify at the next launch. Anything beyond that is
+Decision 1.
+
+### 11. Across machines
+
+**A group's home daemon is the one it was created on.** The home assigns every sequence number and
+writes the log. With one writer the guard is a single comparison, the same property v1 had from
+taking an exclusive lock on its one file for every write.
+
+**Other daemons hold replicas.** A daemon with a local member of a remote group subscribes to that
+group's log over a peer link, keeps a copy, and forwards its members' posts to the home. Each
+daemon wakes only its own participants, because a wake address is local: a Claude socket on the
+devenv can only be dialed on the devenv. Cursors live on the participant's home daemon. The home
+builds a post's answer from the presence each daemon reports.
+
+**The link.** Under Decision 4's recommendation, the app tells the local daemon, with a
+`msg.peer` request, where each far daemon's socket is forwarded, and the local daemon dials it.
+One connection carries traffic both ways, so a devenv member's post reaches a laptop-homed group
+though ssh forwards in one direction only. MIP-3 already streams panes over this forwarding, so
+this adds a connection, not a tunnel.
+
+**When the link is down**, a post to a remote-homed group fails at once, naming the unreachable
+machine. It is not queued: a queued post would land behind messages its author never saw. Groups
+homed on this machine keep working, and `read` and `log` on a replica say it may be behind.
+
+A group or participant name is unique on its home daemon, and a verb accepts `review@devenv` when
+two attached machines use the same name.
+
+### 12. Persistence
+
+Each daemon stores the groups it is home to beside its persisted state (MIP-3 section 2): an
+append-only log file per group, synced on each append, and a file of participants, wake addresses,
+cursors and policies, written with an atomic rename as MIP-3's persisted state is. A group posts a
+message every few seconds at most, so that is at most one sync every few seconds per group. Logs
+survive a daemon restart, a daemon handoff (MIP-3 section 10) and a reboot. Wake addresses survive
+too and are found dead at first use, which marks their participants gone until they return. Replicas
+are not persisted; a replica refetches when its link returns.
+
+Logs are kept until the group is deleted (`muster msg group delete`). `muster msg groups` lists
+the groups this machine is home to or replicates, with size and last activity.
+
+**Message bodies never enter the daemon's log**, and so never the run's log that follows it (MIP-3
+section 1). It records that message 42 of `review` was posted, its size and whom it woke, under the
+rule that keeps what a person types out of it.
+
+### 13. The verbs, and where they live
+
+All under `muster msg` (Decision 3), each with `--json`:
+
+| verb | does |
+|---|---|
+| `join [--name N] [--group G] [--pull]` | registers the caller; joins a group, creating it if absent |
+| `leave [--group G]` | leaves a group, or with no group stops being a participant |
+| `who [--group G]` | members and their presence |
+| `post [--group G] [--to A,B] [TEXT \| --file F \| -]` | appends and wakes |
+| `read [--group G] [--if-unread]` | prints unread messages and moves the cursor |
+| `log --group G [--since N] [--follow]` | the transcript; moves nothing |
+| `wait [--group G] [--timeout S]` | blocks until the caller has waking messages unread |
+| `groups`, `group new/set/delete`, `pause`, `resume` | groups and their policy |
+
+`wait` is for a hook running in the background and for scripts. A new `wait` for a participant
+ends the older one, so at most one runs. An agent that runs `wait` in the foreground has rebuilt
+v1's `await`, and the skill says so.
+
+The verbs send `msg.*` requests from `muster_daemon.proto`, so the CLI gains a connection to the
+daemon beside its connection to the window. The app's view of messages and a post from the window
+send the same requests, so GUI, CLI and agents share one path. That path runs through the daemon
+rather than through the core, because messaging must work with no window open. This departs from
+`CLAUDE.md`'s "every action runs through one shared path" as the core has meant it until now, and
+keeps its purpose, parity by construction.
+
+On Linux the verbs come from a musl build of `muster-cli`, bundled beside the Linux daemons and
+installed to `~/.muster/bin/muster` by the same install that places the daemon. Window verbs there
+exit 3, "no window to ask", until `a_29e9be7aQ` forwards a window's socket. `muster msg --help`
+carries the protocol and `muster docs msg` the reference.
+
+### 14. What happens to `muster pane send`
+
+`pane send` stays as the keyboard: how a script answers a prompt or drives a full-screen program.
+For telling an agent something it stops being the recommended path. `muster docs agents` and
+`extras/skill/SKILL.md` point at `muster msg post --to <pane>`, and `docs/cli/limits.md` keeps its
+account of the keyboard's limits under typing into a pane. The integrator flow becomes:
+
+```
+muster pane new --down --run claude --name "🤖 A"     # prints p1w3r07bsd
+muster msg post --to p1w3r07bsd --file brief.md
+```
+
+The integrator's `post` registers it (section 3). The doorbell reaches the new agent once its
+trust dialog is gone, the agent runs `muster msg read`, and the brief arrives whole however long
+it is. Its answer is a message that wakes the integrator, rather than a `pane read` of its screen.
+
+### 15. Testing
+
+Policy and delivery are functions of a log, a policy and presence, so they are conformance cases
+in `corpus/conformance/messaging.json`: given members, presence, a policy and a post, the expected
+append, refusal or wakes. Each row of the v1 table that policy or delivery answers is a named case.
+`muster-msg` runs them with in-memory adapters and no daemon.
+
+The daemon tier runs the real daemon with its store in the test's scratch directory, so no test
+writes to a real `~/.muster`. Claude Code's inbox socket is an outside behavior, so it gets an
+observation, `docs/observations/claude-code-<version>.md`, recorded from a real Claude with raw
+transcripts in `corpus/`, and the adapter is tested against a socket that behaves as that
+recording shows. Cross-machine cases join the `--ssh` tier.
+
+## Delivery
+
+Each stage lands after MIP-3's cut-over, is sized for a round by two agents, and leaves the suite
+green on its own.
+
+1. **One machine, two agents, no panes.** `muster-msg` with the default policy; the `msg.*`
+   requests; participants, groups, the log and its persistence, the cursor and the guard; `join`,
+   `leave`, `who`, `post`, `read`, `log`, `wait`; the inbox-socket adapter; the Linux build of
+   `muster-cli`. It opens with the Claude observation, because its answer decides whether a
+   session that bypasses permission prompts needs `crossSessionInbound` set or the hooks adapter.
+   Proves: two Claude sessions in plain terminals, on the Mac and on the devenv, exchange messages
+   with nothing polling; the guard refuses a post on unread; a log survives a daemon restart.
+
+2. **Presence, panes, and the end of `pane send` for messages.** Presence from detection; pane
+   participants addressed by pane name; the doorbell and its guards; the post answer and its exit
+   code for waking nobody; the docs and the muster skill switched. Proves: the integrator flow in
+   section 14 end to end, a 20 KB brief reaching a freshly started Claude intact, and a blocked
+   pane never rung.
+
+3. **The human.** `@human`, attention routing for messages that wake the human, the notification
+   landing on the transcript, `log --follow`, and whatever Decision 1 adds. Proves: a message to
+   the human raises exactly one notification and lands on the transcript, and chatter that does
+   not wake the human raises none.
+
+4. **Groups with policy, and the council skill.** `ring`, `allow`, `membership` and `paused`; the
+   hooks adapter and its snippet; the skill replacing `council-participant`, with its presets.
+   Proves: every v1 failure that policy or delivery answers as a passing case, and one real
+   directed council of three agents and the human running past forty messages with no agent
+   leaving or stranded.
+
+5. **Across machines.** `msg.peer`, peer links over the forwarded socket, replicas, presence over
+   the link, forwarding to the home, and loud failure when the link is down, in the `--ssh` tier.
+   Proves: a laptop agent and a devenv agent in a plain terminal share one group, the guard holds
+   across the link, and local groups keep working while it is cut.
+
+## Rationale
+
+**Inside `muster-daemon`, because every part the service needs is already there.** The daemon
+runs on every machine Muster reaches, outlives the app, is installed over ssh, started through
+Launch Services, handed off without ending its panes, and reached through a forwarded socket.
+Presence is its detection, in the same process, and the doorbell is a write on a queue it owns. A
+separate message daemon would need all of that a second time, plus a subscription back into the
+pane daemon for presence. Kan `a_2Rtd0Ed0l` wanted a separate process so that messaging would not
+depend on Muster; the crate boundary gives that, since `muster-msg` builds and tests with no daemon
+and no panes. Moving it into its own process later would mean implementing the wake and presence
+traits over the daemon's socket, with `muster-msg` unchanged.
+
+**Wakes instead of waits.** Most rows of the v1 table trace to one fact: an agent could receive
+only while blocked in a loop it had to keep choosing to run. A pushed notice removes the loop, and
+with it the timeouts, the stranded designations, every waiter released at once, and the
+structural reason to leave.
+
+**Only a read moves the cursor.** The guard is only as true as the cursor, and only a read by the
+agent itself shows the text reached the model. The same rule means the doorbell carries no body,
+so it fits in one line, the only length a PTY carries safely.
+
+**One writer per log**, because the guard compares a cursor with a head, which needs one order,
+and there is no order across machines.
+
+**No turn order.** v1's `next` field produced two-agent ping-pong by default and stranded everyone
+when it named an agent that had stopped. Addressing says who a message is for, and the ring set
+who hears an unaddressed one.
+
+## Alternatives Considered
+
+**Fix `pane send` and keep it as the message channel.** Its failures belong to the keyboard:
+Return semantics, paste folding, dialogs, no evidence of receipt. `--confirm` and bracketed paste
+already went as far as a PTY allows.
+
+**Claude Code's `SendMessage`, and nothing of Muster's.** It needs no code, but it serves one
+harness, has no groups, policy or shared log for the human, and crosses machines only through
+Remote Control, which an organization can disable. Its inbox socket is kept as one adapter.
+
+**A separate message daemon beside `muster-daemon`.** Kan `a_2Rtd0Ed0l`'s shape, from when herdr
+was the only daemon. Rejected under Rationale; the crate boundary keeps it available.
+
+**Council v1's transport, a shared file polled.** Single machine, and it requires the blocking wait
+behind most of v1's failures.
+
+**A relay service, as hcom (a prior-art agent messaging tool) uses MQTT.** An outside service is
+one more thing to trust and reach, and Muster already has a transport to every machine it reaches.
+
+**Message bodies in every wake.** Saves the receiver a call. Rejected because the cursor would move
+on text that may have been held or dropped, and a doorbell cannot carry a body.
+
+**Queue posts to a remote group while the link is down.** A queued post lands behind messages its
+author never saw, which is what the guard prevents; failing loudly lets the agent decide.
+
+**A log every daemon writes, merged.** It tolerates partitions but gives no single order, which the
+guard and the numbering require. A group spans a laptop and a few devenvs, where failing loudly on
+a partition is acceptable.
+
+**Enforce turn limits, rate limits or required roles.** Each is a workflow, and each can be a
+skill's instruction.
+
+## Consequences & Trade-offs
+
+**`muster-daemon` holds agents' words.** Logs can contain anything an agent wrote, including
+secrets pasted into a brief. They are readable only by the user, as the daemon's socket is, stay
+out of the run log, and go when their group is deleted.
+
+**Every wake costs the receiver a turn.** The default ring set wakes every member, which suits two
+agents and is expensive for six. The council presets narrow it. The default stays permissive
+because a default that woke nobody would look broken.
+
+**Cross-machine messaging stops while no window runs**, under Decision 4's recommendation. Local
+groups do not.
+
+**A daemon from before messaging** answers `msg.*` requests refused, as MIP-3 section 9 requires,
+and its protocol minor version lets the CLI tell before sending. The CLI says to update that
+machine's daemon, which handoff makes free.
+
+**The build gains two musl `muster` binaries**, pure clients, and the gate gains a conformance file
+and a Claude observation that needs re-recording when a Claude release changes the inbox socket.
+
+## What is not yet verified
+
+**Whether Claude Code delivers the daemon's wake to a session that bypasses permission prompts.**
+The cross-session messaging documentation ("Control inbound messages", "The session's inbox
+socket") says that with no `crossSessionInbound` set, such a session holds every message for
+approval unless the sender also bypasses or is verified as the session's own child. It verifies a
+child by process evidence, or, on macOS once the poster has exited, by the session's token in the
+auth line. The daemon is the session's ancestor, not its child, and whether a non-child presenting
+the token counts as verified is not stated. amterp's sessions commonly bypass prompts, so this
+decides whether the inbox adapter works for him by default. To settle it: start `claude` in
+default and in bypass mode, on macOS and on Linux; from a process that is not a descendant, send a
+message with the token and without it; record delivered, held or refused for all eight cases. If
+bypass sessions hold it, the ways out are `crossSessionInbound: "accept"` in user settings, which
+the docs name for unattended sessions and which applies to every session, or the hooks adapter,
+whose hook is a child.
+
+**Whether `asyncRewake` behaves as the hooks adapter needs.** The hooks documentation says exit 2
+wakes the session with stderr as a system reminder. Untested: whether a hook started on `Stop`
+keeps running across turns, and whether its wake starts a turn in a session idle for hours.
+
+**Whether the doorbell's guards are enough.** Deferring while blocked and after recent keystrokes
+is inferred from Cyclops and from the dialog hazard in `docs/cli/limits.md`, not measured.
+
+**Claude Code's limits** come from its documentation: about a million characters per message, at
+most 50 accepted messages queued and 100 held. Only the notice crosses the socket, so none should
+bind.
+
+## Future Directions
+
+- **Presence from `claude agents --json`** for Claude sessions outside a pane; it reports working,
+  blocked and done per session (kan `a_2XMXOShAA`).
+- **The daemon holding cross-machine links**, if Decision 4 is revisited.
+- **Collision notices**, from hcom: telling two agents they edited the same file seconds apart.
+- **Shared artifacts and forked sub-groups**, open cards on v1's board. Paths in messages and a
+  second group cover both for now.
+
+## Open Questions
+
+- **The default participant name** for a caller that has not joined: its pane label, Claude's
+  session name, or neither, requiring `--name` before any other verb.
+- **How long before re-waking** an agent that went idle with waking messages unread.
+- **Whether replicas should persist**, so a remote group's history stays readable while its home
+  is unreachable.
+- **Whether an idle group ever closes on its own**, or stays until deleted as proposed.
+
+## References
+
+- kan `a_2Rtd0Ed0l`: the design conversation of 2026-09-17, and what was established about
+  Claude's inbox socket.
+- Council v1: `amterp/council` at `1b6ff51`, its board, and `~/.council/sessions/`.
+- MIP-3, sections 1, 9, 10, 11 and 12, and Future Directions; MIP-1 for one schema serving GUI,
+  CLI and agents.
+- kan `a_29e9be7aQ` (a devenv pane cannot drive its window); MIP-3 section 2 for agent-reported
+  facts; `a_2AJS0Xz7I` (one harness we support, never the one we are).
+- `docs/cli/limits.md`, on what `pane send` cannot promise.
+- Claude Code documentation, read 2026-09-26: code.claude.com/docs/en/cross-session-messaging and
+  code.claude.com/docs/en/hooks.
+- Prior art: hcom (aannoo/hcom), Cyclops (cyclops-team/cyclops).
+
+---
+
+## History
+- 2026-09-26 Draft, from kan `a_2Rtd0Ed0l`, a research pass over council v1 and its real sessions,
+  and MIP-3.
