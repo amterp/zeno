@@ -1186,10 +1186,15 @@ bind.
   and 8). Detection engine 6 reads a working agent's prompt.
 - 2026-10-04 `group delete`: a group and its log go, every member is let go on every machine,
   and a replica that missed it forgets it at its next refetch (sections 8, 12 and 13).
-- 2026-10-05 A msg verb that finds no daemon running starts this install's, as section 1
-  promised, through `muster-daemon-launch`, the app's own start moved to a crate the CLI links.
   `muster msg open` goes to a group's transcript as its notification does (sections 10 and 13).
   Messages show the human by the name `human_name` gives, or the login name (section 10).
 - 2026-10-04 An entry setting a policy records the policy it set, so a replica taking several in
   one batch rings each message under the one it was posted under (section 11). Old logs and
   daemons before 1.3 read as before.
+- 2026-10-05 A msg verb that finds no daemon running starts this install's, as section 1
+  promised, through `muster-daemon-launch`, the app's own start moved to a crate the CLI links.
+  Protocol 1.4: `--to` a pane on a linked machine reaches whoever holds it; a name an agent joins
+  under takes over its pane's place in every group, written to the log and sent to each group's
+  home; a member removed from a group reads what came before its removal; `join` lists the
+  groups a name is in; and the laptop's person deletes, pauses and resumes a group kept on a
+  linked machine, carried to its home. A group's row in the sidebar leaves or deletes it.
