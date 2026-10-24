@@ -1,6 +1,6 @@
 {
   "_v": 3,
-  "alias": "a-message-banner",
+  "alias": "muster-s-own-banner",
   "alias_explicit": false,
   "area": [
     "shell",
@@ -17,13 +17,13 @@
   ],
   "created_at_millis": 1792874866507,
   "creator": "Alexander Terp",
-  "description": "A banner for a message to the human says only how many wait and from whom (\"2 messages for you from heron, otter\", MessageNotification.body), so answering even a yes-or-no question means opening the transcript tab. Agreed in the mock-up page muster-group-conversation (2026-10-24) as the cheapest part of the group conversation work, and the one to ship first: the banner shows the newest message's text, and macOS's reply field posts the answer to that message's author, in that group, as @human, without bringing Muster forward. That gives agents a quick way to ask something small, with no new verb: msg post --to @human with no --group already lands in a group of just that agent and the human. What the daemon tells windows about messages waiting for the human carries counts and authors, not text, so it has to send the newest message's text as well.",
+  "description": "A message for the human today raises a macOS notification that says only how many wait and from whom (\"2 messages for you from heron, otter\", MessageNotification.body), so answering even a yes-or-no question means opening the transcript tab. Agreed in the mock-up page muster-group-conversation (2026-10-24) as the part of the group conversation work to ship first: Muster draws a banner of its own in the window, in Swift and SwiftUI, showing the newest message's text with a reply field, and offered answers as buttons once a_2naAat73L lands. The reply posts to that message's author, in that group, as @human. The owner, 2026-10-24: no macOS notification is how the human interacts with messages; \"the more vertically integrated we are, the better an experience we can deliver with Muster, as we learned when we got rid of herdr.\" That gives agents a quick way to ask something small with no new verb: msg post --to @human. Without --group it goes to the one group the agent and the human share, or a new two-member group if they share none, and is refused if they share several. What the daemon tells windows about messages waiting for the human carries counts and authors, not text, so it has to send the newest message's text as well. The comments hold the critique's rules for this banner: freeze the message it shows, leave the read cursor alone on reply, never offer a reply to @muster, keep the text on failure.",
   "id": "a_2naAacfIB",
   "parent": "a_2die8LU6o",
   "position": "b1R",
-  "title": "A message banner shows what was asked and takes a reply",
+  "title": "Muster's own banner shows a message and takes a reply",
   "type": "enhancement",
-  "updated_at_millis": 1792875340415,
+  "updated_at_millis": 1792875605815,
   "history": [
     {"field":"column","value":"backlog-hi","at":1792874866507}
   ]
