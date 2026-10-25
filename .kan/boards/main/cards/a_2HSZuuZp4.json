@@ -1,5 +1,5 @@
 {
-  "_v": 3,
+  "_v": 4,
   "alias": "two-contract-checks",
   "alias_explicit": false,
   "area": [
@@ -8,34 +8,34 @@
   "column": "done",
   "comments": [
     {
-      "author": "Alexander Terp",
+      "id": "c_2Ht7dTsI6",
       "body": "Real-session evidence that this is 'a bridge is genuinely attaching twice' rather than the smoke run racing itself: one run logged nine bridge.start and four bridge.attach.failed, w5:p1 and w5:p4 twice each, and the saved arrangement held four regions for three panes. Two regions on one pane spawn two surfaces, two bridges dial one terminal, and the loser reports this error. Written up in a_2Ht74jTXV - if it is the same bug, fixing the composition fixes this check.",
-      "created_at_millis": 1788191607712,
-      "id": "c_2Ht7dTsI6"
+      "author": "Alexander Terp",
+      "created_at_millis": 1788191607712
     },
     {
-      "author": "Alexander Terp",
+      "id": "c_2I61fFB6X",
       "body": "Fixed on the composition side in kan a_2Ht74jTXV, and here is why the check fails inside a run that starts from a deleted scratch directory: every check calling pointed_at(daemon) shares one HOME, so window.toml accumulates across them. 'a bare launch opens a usable window' is the fourth launch in that home and restores what the three before it wrote - a region per launch, each drawing the same pane again. ROOT is deleted once per run, not once per check, which is why a fresh directory did not rule leftover state out.\n\nThe fix is two changes in crates/muster-seam/src/session.rs: the standing rule that gives a daemon with nothing on screen a region now waits until the window has opened, and reopen_what_was_left reuses a region already showing a tab rather than opening a second onto it. Covered by three tests in crates/muster-seam/tests/reopen.rs.\n\nUnverified against this check: ./dev --contract launches the real app, and this machine is hosting live agent sessions. Worth re-running the tier before closing this card. The second failing check here, the version-1 fixture, is untouched.",
-      "created_at_millis": 1788222360812,
-      "id": "c_2I61fFB6X"
+      "author": "Alexander Terp",
+      "created_at_millis": 1788222360812
     },
     {
-      "author": "Alexander Terp",
+      "id": "c_2I78V90zK",
       "body": "**Second half fixed** (`1f56ec1` on main2). It was the fixture, and here is the evidence rather than the inference.\n\nThe fixture was added at `aac7484`, when the composition format was at version 1. `fd758be` moved it to 2 nine commits later - `region.tab` changed meaning once Muster minted its own tab ids - and nothing connected the two. The app is correct: every `window.toml` written during a contract run says `version = 2`, including the one the app wrote back over this fixture after refusing it.\n\n**The check was worse than red - it was staging nothing.** A refused arrangement is an ignored one, so the window opened as a first launch, and `Presentation::default()` has the sidebar open. The half this check exists to stage - a window remembered with the roster closed - was gone from the day the version moved. It failed on the refusal warning, which is the only reason anybody noticed.\n\nFixed by reading the version out of `const VERSION` in `crates/muster-core/src/composition/saved.rs` rather than typing it, so the fixture cannot go stale again; a constant that moves or is renamed fails the check with what to do about it. `composition.restore.failed` is deliberately not in the check's `expected` list and a comment says why - declaring it would make a check that stages nothing green.\n\nVerified by running `./dev --contract`: the check passes, and passes for the right reason. No restore failure in the log, and `problems.sidebar.opened` reports \"the roster was closed\", which is only reachable when the saved arrangement was actually restored.\n\n**First half - not mine, and worth a note.** `a bare launch opens a usable window` is intermittent at `6529b41`, which is before slot 1's fix lands. Three runs of the tier this evening: pass, fail, pass. The card's original account has it reproducing twice in a row, so whatever slot 1 fixed, the symptom here is a race rather than a certainty - worth knowing when confirming the fix, since one green run will not settle it.",
-      "created_at_millis": 1788225006915,
-      "id": "c_2I78V90zK"
+      "author": "Alexander Terp",
+      "created_at_millis": 1788225006915
     },
     {
-      "author": "Alexander Terp",
+      "id": "c_2I7eoPr7L",
       "body": "Re-ran `./dev --contract` on integrated main (e2872c2, all three shakedown slots landed). **The first half of this card is confirmed fixed.**\n\n    ok    a named pane comes up and paints\n      ok    the app as it ships paints every pane\n      ok    an agent's state reaches the window\n      ok    a pane that does not exist says why\n      ok    a bare launch opens a usable window        \u003c- was FAIL\n      ok    a clean machine gets a daemon and a workspace\n      ok    a pane can drive the window it is drawn in\n      FAIL  a refused config opens the roster it would have had nowhere to appear in\n      ok    a split tab becomes splits, all of them typeable\n\nSo the composition-side fix in a_2Ht74jTXV does clear this check, which the comment above could not verify at the time. Seven of eight now pass.\n\nThe second half is unchanged - four copies of `composition.restore.failed`, the version-1 fixture against a Muster that writes version 2. Being worked now; the card stays open until that lands.\n\nOne thing this run also settles: the tier is runnable while a real Muster session is live on the same machine. `tools/smoke-launch.py` gives the app a scratch HOME and its own XDG dirs, so it never meets the user's daemon or state files. The earlier caution about needing a quiet machine applies to --perf, not to this.",
-      "created_at_millis": 1788226248933,
-      "id": "c_2I7eoPr7L"
+      "author": "Alexander Terp",
+      "created_at_millis": 1788226248933
     },
     {
-      "author": "Alexander Terp",
+      "id": "c_2I7uic3lJ",
       "body": "Both halves fixed, and the tier is green end to end on integrated main (7435494):\n\n    ok  a named pane comes up and paints\n      ok  the app as it ships paints every pane\n      ok  an agent's state reaches the window\n      ok  a pane that does not exist says why\n      ok  a bare launch opens a usable window\n      ok  a clean machine gets a daemon and a workspace\n      ok  a pane can drive the window it is drawn in\n      ok  a refused config opens the roster it would have had nowhere to appear in\n      ok  a split tab becomes splits, all of them typeable\n    exit 0\n\nThe first half went with the composition fix in a_2Ht74jTXV. The second turned out to be worse than a stale fixture: the check had been asserting nothing since 2026-08-17, because a version-1 window.toml was refused, the window opened as a first launch, and a first launch's roster is open - which is the state the check was staging its way out of. It failed on the refusal, which is the only reason anybody noticed. The version is now read out of const VERSION rather than typed, so the next move fails the check with what to do about it.\n\nClosing.",
-      "created_at_millis": 1788226860380,
-      "id": "c_2I7uic3lJ"
+      "author": "Alexander Terp",
+      "created_at_millis": 1788226860380
     }
   ],
   "created_at_millis": 1788128346294,

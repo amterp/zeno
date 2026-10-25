@@ -1,20 +1,20 @@
 {
-  "_v": 3,
+  "_v": 4,
   "alias": "measure-whether",
   "alias_explicit": false,
   "column": "backlog-lo",
   "comments": [
     {
-      "author": "Alexander Terp",
+      "id": "c_2cP6vhJhD",
       "body": "Measured 2026-10-05 in a mixed Claude/Codex council, Muster 0.13.0.\n\nLinux (devenv, codex-cli 0.160.0 from npm, launched by a wrapper that passes --approve-for-me with network_access, i.e. workspace-write sandbox): the model's own `\"$MUSTER_DAEMON\" report --waiting ...` from its shell tool was refused: \"this report came from another codex (pid 935225), outside the process group the pane's own agent runs in\". Pid 935225 was gone moments later, and the pane's tree was wrapper 925566 -\u003e node /home/.npm/bin/codex 925623 -\u003e native codex 926680 (all pgid 925566) -\u003e codex-code-mode-host. Inferred, not verified: the refused report's nearest agent ancestor was Codex's per-command Linux sandbox helper, which is the codex binary re-executed, in a group of its own.\n\nmacOS (laptop, codex-cli 0.159.0 standalone, same flags): the same command exited 0 and the pane went `waiting`. The shell ran in its own group there too (shell 47380 pgid 47380, parent codex 30250 pgid 30236), so leaving the group is not the difference; on macOS the sandbox is /usr/bin/sandbox-exec, so the nearest agent ancestor is the pane's own codex.\n\nConsequence: on a Linux devenv, the SessionStart line telling Codex to run report --waiting cannot work in the sandbox, so Codex panes there read done while waiting on their own build.",
-      "created_at_millis": 1791223112738,
-      "id": "c_2cP6vhJhD"
+      "author": "Alexander Terp",
+      "created_at_millis": 1791223112738
     },
     {
-      "author": "Alexander Terp",
+      "id": "c_2caSHtWDJ",
       "body": "2026-10-05: Codex answered - its shell runs in a group of its own on macOS, and under its sandbox helper (codex-linux-sandbox) in a group of its own on Linux. The daemon now walks past Codex's helpers (manifest key helpers, engine 13). Remaining: OpenCode, unmeasured (needs 1.18+).",
-      "created_at_millis": 1791250149811,
-      "id": "c_2caSHtWDJ"
+      "author": "Alexander Terp",
+      "created_at_millis": 1791250149811
     }
   ],
   "created_at_millis": 1791122485720,

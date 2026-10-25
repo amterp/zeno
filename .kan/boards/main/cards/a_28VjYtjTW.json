@@ -1,5 +1,5 @@
 {
-  "_v": 3,
+  "_v": 4,
   "alias": "somewhere-to-see",
   "alias_explicit": false,
   "area": [
@@ -8,10 +8,10 @@
   "column": "done",
   "comments": [
     {
-      "author": "Alexander Terp",
+      "id": "c_28Y0EqHfe",
       "body": "Landed in 355f042, with the card's three open questions answered.\n\n**Shape: both.** A panel on ⌘/ and a Help menu item that opens the same one. macOS's Help search already covers menu items, so the panel earns its place by listing what is *not* a menu item.\n\n**Scope: the core's list plus a declared shell table.** `Core.bindings()` gives every action and its live chord, right by construction after a rebind. The shell appends the platform's own chords (copy, paste, quit - none rebindable here) and the things with no chord at all: clicking a pane, dragging a divider, clicking a row to reach a hidden pane. A Swift test asserts every installed menu item appears in the list, so a new action cannot reach the menu bar and miss this.\n\n**Unbound: listed with an empty shortcut**, matching the menu. And an action *newer than this shell* is listed under the core's own name rather than dropped - the menu has to skip it, having no title or selector, but somebody who pressed a chord that worked should be able to look it up.\n\nRead-only, per the card.\n\nThe menu bar grew groups on the way past, since \"Split Right\" and \"muster Shortcuts\" in one menu is a menu nobody can scan: the shell's table now says which menu an action belongs under, and the core's list stays flat. That table is no longer only about panes, so it is named `MenuActions` now.",
-      "created_at_millis": 1786811404246,
-      "id": "c_28Y0EqHfe"
+      "author": "Alexander Terp",
+      "created_at_millis": 1786811404246
     }
   ],
   "created_at_millis": 1786805996642,

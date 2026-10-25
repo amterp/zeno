@@ -1,5 +1,5 @@
 {
-  "_v": 3,
+  "_v": 4,
   "alias": "stage-2-second",
   "alias_explicit": false,
   "area": [
@@ -8,10 +8,10 @@
   "column": "done",
   "comments": [
     {
-      "author": "Alexander Terp",
+      "id": "c_28KQbPmy9",
       "body": "Landed across 2ff4d7c (the transport), 8a871f6 (config, regions, the bridge) and 3359feb (the Linux corpus tier).\n\nThe transport question this card left open is answered: the control plane rides a forwarded unix socket, so the adapter is unchanged and a remote daemon is a socket path like any other. The data plane cannot - herdr publishes frames through a CLI over stdio - so a pane's bridge runs that command over the same ssh master, which also keeps a remote pane as cheap as a local one. CLI-over-ssh for everything was rejected on the per-intent connect cost; reimplementing the frame stream was rejected because it is bincode over herdr's internal types with no published schema.\n\nProven by ./dev --ssh against the real container: a snapshot over the forwarded socket, a command over the master, and 0 differences across all 11 recorded scenarios between the Linux daemon and the macOS one.",
-      "created_at_millis": 1786779051758,
-      "id": "c_28KQbPmy9"
+      "author": "Alexander Terp",
+      "created_at_millis": 1786779051758
     }
   ],
   "created_at_millis": 1786461793415,
