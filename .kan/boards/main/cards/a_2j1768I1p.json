@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "done",
   "comments": [
     {
       "id": "c_2j5DOk9Mv",
@@ -30,19 +30,26 @@
       "body": "2026-10-24: this Mac mini now runs 0.18.1-dev (main at 917c09ed, installed with tools/install-main), which carries the fix. The by-hand check can be done now.",
       "author": "Alexander Terp",
       "created_at_millis": 1792861375396
+    },
+    {
+      "id": "c_2o4xEbHLu",
+      "body": "2026-10-25: confirmed by hand by the owner on 0.18.1-dev: ctrl+return reaches Claude Code in a pane.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1792948234771
     }
   ],
   "created_at_millis": 1792200264041,
   "creator": "Alexander Terp",
   "description": "amterp, notes 2026-10-15: \"Claude asks for Ctrl enter but muster maybe hijacks\".\n\nClaude Code queues a line typed while it works and offers `ctrl+enter to send now` (`docs/observations/claude-code-2.1.288.md`, section 1). In Muster 0.16.0 that seems not to work. Neither the default keymap nor `~/.muster/config.toml` binds ctrl+return, so the key is likelier mis-encoded than taken.\n\nSuspect: c21d7b3e, in 0.16.0 a day before the note, sends any key whose character is a control character with no text, as Ghostty's macOS app does. Its message says Ctrl+Return \"may also change in legacy mode... that was not checked\". Claude Code turns on the kitty keyboard protocol, so compare what a program in that mode receives in Muster and in Ghostty: `printf \"\\e[\u003e1u\"; cat -v`, then Ctrl+Return.\n\nNot yet reproduced. a_2hIfseida's by-hand check of Shift+Tab on 0.16.0 can be done in the same session.",
   "id": "a_2j1768I1p",
-  "position": "a3z",
+  "position": "YvU",
   "title": "Ctrl+Return does not reach Claude Code in a pane",
   "type": "bug",
-  "updated_at_millis": 1792861375396,
+  "updated_at_millis": 1792948234772,
   "history": [
     {"field":"column","value":"backlog-hi","at":1792200264041},
     {"field":"column","value":"in-progress","at":1792208577265},
-    {"field":"column","value":"next","at":1792210039460}
+    {"field":"column","value":"next","at":1792210039460},
+    {"field":"column","value":"done","at":1792948234528}
   ]
 }
