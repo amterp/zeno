@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "tools-install-main",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "done",
   "comments": [
     {
       "id": "c_2pP54gXt1",
@@ -21,19 +21,26 @@
       "body": "Integrated as 780f7d0f (worker f387745f). Verified expected red failures in all three reopen cases, ./dev -ft exit 0 and ./dev -l exit 0. Scratch tests execute real SWAP and env clearing; no real app installation or everyday restart. Final main gate and review extension pending.",
       "author": "Alexander Terp",
       "created_at_millis": 1793149428995
+    },
+    {
+      "id": "c_2pS1KdcD2",
+      "body": "Completed in the authorized round: main full gate 2 passed at d7f429f3 (./dev, exit 0, 290.77 s), and independent Sol xhigh review plus relevant repair extensions are clean. Evidence under /tmp/muster-round-20261027.6S6lF0. No push or everyday app replacement performed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1793150971071
     }
   ],
   "created_at_millis": 1792950462003,
   "creator": "Alexander Terp",
   "description": "Seen 2026-10-25 on 0.18.2-dev. install-main was run under a job scheduler from a Claude Code session in pane magpie (p2e8hmw6kr). Its detached swap ends with `open \"$app\"`, and the app it opened passed that whole environment on: every muster-bridge (e.g. pid 66521, pane p2ef615veb) carries MUSTER_PANE=p2e8hmw6kr, MUSTER_CALLSIGN=magpie, MUSTER_SOCKET=command-9311.sock (gone), CLAUDECODE=1, CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_MESSAGING_SOCKET and its token, and JOB_ID=1a17369b49f-2.\n\nEffects seen: the job scheduler raised an orphan alert, \"4 processes from job 1a17369b49f-2 are still running 2 hours 39 minutes after it ended\", for the live window's bridges, and every new pane's bridge adds to it. Not seen, but likely: any code in the app or a bridge that reads MUSTER_PANE or CLAUDE_CODE_MESSAGING_SOCKET to work out who is asking gets another agent's identity.\n\ntools/run-checkout already clears the environment to what a Dock launch gets, for this reason (its header comment). install-main should do the same for its open. Worth deciding too whether the app should drop inherited MUSTER_*, CLAUDE_* and JOB_* at launch, since any `open` from a terminal does this.",
   "id": "a_2o5tAmWl4",
-  "position": "Zx",
+  "position": "YvP",
   "title": "tools/install-main opens the new Muster with the environment of whoever ran it, so the app and every bridge carry another pane's MUSTER_PANE, a Claude Code session's ids and a scheduler job tag",
   "type": "bug",
-  "updated_at_millis": 1793149428995,
+  "updated_at_millis": 1793150971189,
   "history": [
     {"field":"column","value":"backlog-hi","at":1792950462003},
     {"field":"column","value":"next","at":1793143876525},
-    {"field":"column","value":"in-progress","at":1793147169487}
+    {"field":"column","value":"in-progress","at":1793147169487},
+    {"field":"column","value":"done","at":1793150971189}
   ]
 }
