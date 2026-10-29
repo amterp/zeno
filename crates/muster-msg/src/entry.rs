@@ -32,6 +32,14 @@ pub enum What {
         /// The question it answers, and the answer it picks.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         answering: Option<Answering>,
+        /// The program that posted it for its author, by the name the program gave itself
+        /// (MIP-10, section 5): attribution, not identity.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        via: Option<String>,
+        /// The operation id that program named the post by, kept in the post's own entry so
+        /// that the log alone says a retry was posted already. Only in the group's home's log.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        operation: Option<OperationId>,
     },
     Created {
         by: String,
@@ -61,6 +69,14 @@ pub enum What {
 pub struct Answering {
     pub question: u64,
     pub answer: String,
+}
+
+/// A program's operation id for a post, and a fingerprint of what it asked, which tells a repeat
+/// of the post from another post reusing the id. Scoped by the program's name, `via`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperationId {
+    pub id: String,
+    pub asked: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,9 +153,28 @@ mod tests {
                 urgent: false,
                 answers: vec!["Again?".to_string(), "No".to_string()],
                 answering: Some(Answering { question: 3, answer: "Skip it".to_string() }),
+                via: None,
+                operation: None,
             },
         };
         let line = serde_json::to_string(&reply).expect("an entry writes");
         assert_eq!(serde_json::from_str::<Entry>(&line).expect("and reads back"), reply);
+    }
+
+    /// A post a program made keeps its name and operation id, and a line written before posts
+    /// recorded them reads as one no program made.
+    #[test]
+    fn a_message_reads_with_or_without_the_program_that_posted_it() {
+        let before = r#"{"seq":3,"at_ms":7,"kind":"message","author":"a","body":"hi"}"#;
+        let read: Entry = serde_json::from_str(before).expect("a message from before reads");
+        let What::Message { via, operation, .. } = read.what else { panic!("{read:?}") };
+        assert_eq!((via, operation), (None, None));
+
+        let line = r#"{"seq":4,"at_ms":8,"kind":"message","author":"@human","body":"ok","via":"lookout","operation":{"id":"x","asked":9}}"#;
+        let read: Entry = serde_json::from_str(line).expect("a program's post reads");
+        let What::Message { via, operation, .. } = &read.what else { panic!("{read:?}") };
+        assert_eq!(via.as_deref(), Some("lookout"));
+        assert_eq!(operation, &Some(OperationId { id: "x".to_string(), asked: 9 }));
+        assert_eq!(serde_json::to_string(&read).expect("an entry writes"), line);
     }
 }
