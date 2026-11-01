@@ -1,0 +1,20 @@
+{
+  "_v": 4,
+  "alias": "a-message-can-carry",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "uncommitted",
+  "created_at_millis": 1793555648743,
+  "creator": "Alexander Terp",
+  "description": "The owner, 2026-11-01, commenting on a phone app mock-up: he wants an agent's messages shown with \"formatting, supporting images, etc.\" Formatting needs nothing from Muster, since agents already write Markdown in a message's text and a client can render it. An image cannot travel today: a message is text alone (`muster msg post [TEXT | --file F | -]`), and `--file` posts a file's text.\n\nWanted: an agent attaches an image to a post, and the desk and an API client such as the phone client's server can show it, including in a group kept on another machine. Open: where the image's bytes are kept and for how long, a size limit, how the desk shows one, and whether it belongs in MIP-10's stage 5 (a_2q476Ize2) or needs a MIP of its own.",
+  "id": "a_2sBoqRukX",
+  "position": "ag",
+  "title": "A message can carry an image",
+  "type": "feature",
+  "updated_at_millis": 1793555648743,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1793555648743}
+  ]
+}
