@@ -1,0 +1,16 @@
+{
+  "_v": 4,
+  "id": "a_2sJRxE7cj",
+  "alias": "api-answer-a",
+  "alias_explicit": false,
+  "title": "API: answer a question in the human's own words",
+  "description": "A phone app lets the owner reply to an agent's question in his own words, typed or dictated, without picking one of its offered answers. msg.post's answering takes only an offered answer, so such a reply is an ordinary post: the question stays unanswered in Muster, the desk keeps showing it open, and the phone client has to keep its own record of which questions the owner replied to so its inbox can drop them.\n\nIf msg.post could answer a question with a note and no offered answer (an 'answered in words' outcome), the desk and every client would see the question settled, and the phone client would retire its record. Open: whether the CLI gets the same (muster msg post --answering N with no --answer), how the asker sees it, and whether one answer per question still holds.\n\nRaised 2026-11-01 by the phone-client session (cactus) from a design review of the phone app.",
+  "creator": "Alexander Terp",
+  "created_at_millis": 1793573835063,
+  "updated_at_millis": 1793573835063,
+  "column": "uncommitted",
+  "position": "ai",
+  "history": [
+    {"field":"column","value":"uncommitted","at":1793573835063}
+  ]
+}
