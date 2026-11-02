@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "bring-back-a-pane",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1793589609761,
+  "creator": "Alexander Terp",
+  "description": "amterp, notes 2026-10-29: \"ability to bring back a specific pane by eg call sign if eg closed accidentally\".\n\nA pane closed by mistake is gone along with its agent. Nothing lists closed panes, and getting the conversation back means starting the harness in a new pane and resuming its session by hand, under a new given name and callsign. Wanted: reopen a closed pane by its callsign, from the CLI or a menu, which makes a pane in its directory, resumes its agent's session there with the flags it ran with, and gives back its given name and callsign. `muster pane restart` already resumes a session from what the harness reported, in the same pane; reopening needs the daemon to keep that record after the pane closes.\n\na_2pP7RbnOl covers getting the name and callsign back when you resume a conversation yourself, and the ⌘W card guards against the accidental close in the first place. Open: how long a closed pane's record is kept, and where the reopened pane goes in the layout.",
+  "id": "a_2sQ4KIXD9",
+  "position": "b2E",
+  "related": [
+    "a_2pP7RbnOl",
+    "a_2sQ4IJb9K"
+  ],
+  "title": "Bring back a pane closed by mistake, by its callsign",
+  "type": "feature",
+  "updated_at_millis": 1793589614546,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1793589609761}
+  ]
+}
