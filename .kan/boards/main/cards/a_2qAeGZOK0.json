@@ -12,6 +12,12 @@
       "body": "Seen again 2026-11-02 in a full gate at load 7.5 to 14 (other agents' builds), on branch effort-fact, whose change does not touch the clipboard path: surface_input::a_programs_clipboard_write_reaches_the_window timed out after 20 s with 'the window heard []'. It passed alone straight after, and the surface_input module passed three runs in a row.",
       "author": "Alexander Terp",
       "created_at_millis": 1793633237655
+    },
+    {
+      "id": "c_2t3AdpGsB",
+      "body": "Again 2026-11-02 in the 0.21.0 release's gate (load 16.5): timed out after 20 s, 'the window heard []'. Passed alone straight after in 0.09 s; the release's rerun went green.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1793682800378
     }
   ],
   "created_at_millis": 1793257332079,
@@ -21,7 +27,7 @@
   "position": "b27",
   "title": "🎲 Two seam window tests time out at 20 s when the machine's fast cores are committed",
   "type": "bug",
-  "updated_at_millis": 1793633237655,
+  "updated_at_millis": 1793682800378,
   "history": [
     {"field":"column","value":"backlog-lo","at":1793257332079}
   ]
