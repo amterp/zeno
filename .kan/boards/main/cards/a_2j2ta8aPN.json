@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "done",
   "comments": [
     {
       "id": "c_2luRWmka8",
@@ -18,19 +18,26 @@
       "body": "2026-10-27 re-triage: tooling feedback a_2o5tCfSnl adds a parallel integrator that followed the SessionStart guidance, declared a wait on gates and subagents, and ended several turns while a worker's done post stayed unread for over 30 minutes. Muster told the worker its recipient had read as working throughout. Pending feedback a_2doDlCl8P adds the same pattern in a review tool on 2026-10-23: worker reports waited about 25-30 minutes until a background subagent's completion woke the integrator.\n\nChecked current code: `messages/doorbell.rs::waits_for` permits ordinary wakes for `Activity::Waiting`, with a unit assertion for it. The report therefore does not establish that all `report --waiting` declarations suppress wakes. Record the effective activity, deciding screen rule and hook sequence when a turn ends with a background subagent running; the visible-working rule or another update may be leaving the recipient working. The SessionStart guidance explicitly covers waiting on a build, background job or subagent, so that supported use must still accept messages.",
       "author": "Alexander Terp",
       "created_at_millis": 1793143804810
+    },
+    {
+      "id": "c_2uWsI8wtv",
+      "body": "Done 2026-11-05 (in 0.22.0): recorded on Claude Code 2.1.318 - the 'Waiting for N background agents to finish' screen takes a typed line and /compact while the background agent runs, so it now reads idle with a readable prompt, above the busy-title rule. Remaining: a background agent's PostToolUse still marks the parent working through the hooks adapter (a_2uU2Hat6d).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1793901356765
     }
   ],
   "created_at_millis": 1792204511111,
   "creator": "Alexander Terp",
   "description": "Raised 2026-10-16 while building pane compact --then (a_2izzbA9cT) and the queued-compaction note (a_2izzbhXja). The background_agents_working rule reads that screen as working, so a compaction or a ring waits behind it, as it did for 20 minutes on 2026-10-14. But the screen came with herdr's manifests and has never been recorded here: Claude Code 2.1.288, recorded, goes idle at its prompt while a background agent runs and takes rings (docs/observations/claude-code-2.1.288.md, section 6). Record it with tools/detection-capture.py or ./dev --claude-code, note the version, and decide from the recording whether Claude Code is still inside its turn there (keep waiting) or would take a typed line.",
   "id": "a_2j2ta8aPN",
-  "position": "a6",
+  "position": "Yv2",
   "title": "Record Claude Code's 'Waiting for N background agents to finish' screen, and decide whether a compaction or ring may be typed there",
   "type": "chore",
-  "updated_at_millis": 1793589627241,
+  "updated_at_millis": 1793901357063,
   "history": [
     {"field":"column","value":"backlog-lo","at":1792204511111},
     {"field":"column","value":"backlog-hi","at":1792627656536},
-    {"field":"column","value":"next","at":1793589627241}
+    {"field":"column","value":"next","at":1793589627241},
+    {"field":"column","value":"done","at":1793901357063}
   ]
 }
