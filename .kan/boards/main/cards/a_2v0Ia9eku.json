@@ -6,6 +6,14 @@
     "backend"
   ],
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_2vIx0EcFY",
+      "body": "2026-11-06, evening: the owner dropped part 1. Helpers will not report `doing`: it adds to their load and misleads when one forgets, and the phone client is removing the line. Part 2 stands, marking a name taken from the session, along with makers passing a --name that says the task.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1794015935308
+    }
+  ],
   "created_at_millis": 1793971482552,
   "creator": "Alexander Terp",
   "description": "**Wanted:** the phone client's helper rows read \"Read galaxy+ocean message\" because Claude Code titles the session after Muster's wake and the pane takes that title as `Pane.name`. The owner accepted a design on 2026-11-06 (the phone client's mock-up helpers-mockup, direction B) that needs two things here.\n\n1. Document `doing` as a standard `--fact` key, and have the Muster skill and adapters tell helpers to run `\"$MUSTER_DAEMON\" report --fact doing=\"...\"` at the start and end of each stage of their brief, in about 40 characters. It lands in `Facts.other` today, so this adds no field. A hook cannot do it, because it sees only the wake and tool calls. Whether agents report reliably is untested.\n2. Mark a name taken from the session rather than given with `pane new --name`, so a client can hide one written about a wake. The Muster and parallel-work skills should also tell makers to pass a `--name` that says the task.\n\nNot checked: whether `report --clear` wipes the fact, read from the adapter's hooks and not run.",
@@ -13,7 +21,7 @@
   "position": "b1d",
   "title": "Helpers report what they are doing, and a name taken from the session is marked",
   "type": "feature",
-  "updated_at_millis": 1793971482552,
+  "updated_at_millis": 1794015935308,
   "history": [
     {"field":"column","value":"backlog-hi","at":1793971482552}
   ]
