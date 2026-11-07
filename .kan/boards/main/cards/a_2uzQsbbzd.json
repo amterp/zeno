@@ -5,16 +5,25 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_2vIt5lV86",
+      "body": "Approved by the owner on 2026-11-06, from the phone, for building tonight, including releasing Muster so the phone client's card a_2uzRbrNjc can use it. In progress on main4 in ../muster-4.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1794015784974
+    }
+  ],
   "created_at_millis": 1793969418224,
   "creator": "Alexander Terp",
   "description": "**Wanted:** the owner ran `/clear` at the desk and the agent's conversation in the phone client showed nothing (notes, 2026-11-03): \"there's nothing in the lookout messages with the agents to indicate that the context is cleared. Ideally, muster has a better visibility into this kind of stuff and thus can also provide it to lookout.\"\n\nThe API gives a pane's `session` and `facts.context_used`, and no event for either change. A client could only guess from `context_used` falling or `session` changing. Not checked: whether `session` changes on `/clear`, which a_2jSDHoYDD believed and did not verify. Compaction keeps the session.\n\n**Proposed:** an event on the API's watch stream with the pane, the kind (cleared, compacted) and the time, so a client can mark the moment in a conversation.",
   "id": "a_2uzQsbbzd",
-  "position": "b1c",
+  "position": "a0",
   "title": "API: say when an agent's context was cleared or compacted",
   "type": "feature",
-  "updated_at_millis": 1793969418224,
+  "updated_at_millis": 1794015785110,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1793969418224}
+    {"field":"column","value":"backlog-hi","at":1793969418224},
+    {"field":"column","value":"in-progress","at":1794015785110}
   ]
 }
