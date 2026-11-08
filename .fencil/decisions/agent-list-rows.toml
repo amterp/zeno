@@ -1,0 +1,32 @@
+id = "agent-list-rows"
+question = "How does a pane's row in the agent list show its state, its chord and its directory?"
+tags = ["ui", "agent-list"]
+paths = ["Sources/MusterMac/Sidebar.swift"]
+
+[[revisions]]
+n = 1
+date = 2026-11-08
+recorded_by = "claude-code"
+discussion = "ui-redesign-2026-11"
+level = "owner-decided"
+proposed_by = "agent"
+reversibility = "two-way"
+answer = '''
+Direction A from the mock-up page muster-ui-redesign. Rows keep today's order and two lines.
+Each state has an icon with a shape of its own, filled for blocked, stuck and done and outlined
+for working, waiting and idle. Blocked and stuck rows are tinted, with a colored bar on the left
+edge. Line two shows the directory's last part, with the full path on hover, after the state word
+and time held for a state that wants the person, or what a waiting agent waits on. A short bar
+that turns red as it fills replaces the context ring. The tab on screen sits on a raised panel.'''
+why = '''
+Every state was the same 7 px dot, so a blocked agent weighed as much as an idle one, and color
+alone does not survive a small size or a reader without color vision. Saying the state word only
+where it wants the person keeps calm rows quiet and leaves room for the directory, which the owner
+asked to see. The ring read as a loading spinner. B's one-line rows and C's ledger were the
+alternatives; the owner chose A.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-11-08
+  quote = "Yeah, I really like A, and I also like the [Needs] you strip from B, so definitely have that."
+  note = "On the page's question: which direction for the agent list, A, B, C, or A now with B's strip added later?"
