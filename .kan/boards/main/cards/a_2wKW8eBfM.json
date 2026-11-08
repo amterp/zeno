@@ -9,12 +9,12 @@
   "column": "backlog-hi",
   "created_at_millis": 1794167432626,
   "creator": "Alexander Terp",
-  "description": "The owner chose this on 2026-11-08 from the mock-up page muster-ui-redesign (now archived; version 3 holds every board): direction A for the agent list, direction B's Needs you strip on top of it, the strip and every tab foldable, the whole chord on every row, one-to-one conversations on their agent's row, and the pane-header, conversation and banner mock-ups as drawn.\n\nThe cards under this one are the parts that can be built separately. How Muster's chrome takes its colors, and how much space pane headers and gaps cost, is still being discussed with the owner; settle that before building the pane headers.",
+  "description": "The owner chose this on 2026-11-08 from the mock-up page muster-ui-redesign (now archived; version 3 holds every board): direction A for the agent list, direction B's Needs you strip on top of it, the strip and every tab foldable, the whole chord on every row, one-to-one conversations on their agent's row, flush pane headers, and the conversation and banner mock-ups as drawn. Muster takes on no theme: every new surface derives its colors from settings that already exist.\n\nThe decisions are in Fencil, from the discussion ui-redesign-2026-11: agent-list-rows, needs-you-strip, foldable-tabs, row-whole-chord, one-to-one-on-agent-row, pane-headers, chrome-colors and agent-identity-colors (`fencil show \u003cid\u003e`). The cards under this one are the parts that can be built separately.",
   "id": "a_2wKW8eBfM",
   "position": "Zu",
   "title": "🎨 Muster UI redesign: direction A with the Needs you strip",
   "type": "feature",
-  "updated_at_millis": 1794167621113,
+  "updated_at_millis": 1794168221831,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794167432626}
   ]
