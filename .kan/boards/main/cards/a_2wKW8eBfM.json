@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "muster-ui-redesign",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1794167432626,
+  "creator": "Alexander Terp",
+  "description": "The owner chose this on 2026-11-08 from the mock-up page muster-ui-redesign, whose version 3 holds every board: direction A for the agent list, direction B's Needs you strip on top of it, the strip and every tab foldable, and the pane-header, conversation and banner mock-ups as drawn. He also chose the whole chord on every row.\n\nThe cards under this one are the parts that can be built separately. One question is still with him: whether a one-to-one conversation with an agent that has a pane moves onto that agent's row. It has its own card, in uncommitted.",
+  "id": "a_2wKW8eBfM",
+  "position": "Zu",
+  "title": "🎨 Muster UI redesign: direction A with the Needs you strip",
+  "type": "feature",
+  "updated_at_millis": 1794167432626,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1794167432626}
+  ]
+}
