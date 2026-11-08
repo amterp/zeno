@@ -8,21 +8,22 @@
   "blocked_by": [
     "a_2wKqcjyIY"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1794167432845,
   "creator": "Alexander Terp",
   "description": "Today every state is the same 7 px dot, the context ring reads as a loading spinner, the chord's tab digit is nearly invisible, and a named pane's row says nothing about its directory (mock-up page muster-ui-redesign, section \"Today\").\n\nDirection A, as drawn on that page:\n- Each state gets an icon with its own shape: filled for blocked, stuck and done, outline for working, waiting and idle. It reads at 14 px and without color vision.\n- Blocked and stuck rows are tinted, with a colored bar on the row's left edge.\n- Every row draws the whole chord as two keycaps at full contrast (owner, 2026-11-08).\n- Line two shows the directory's last part, with the full path on hover. For a state that wants the person, the state word and how long it has held come first; a waiting agent says what it waits on.\n- A short context bar replaces the ring. It turns red as it fills; the percentage is on hover.\n- The tab on screen sits on a raised panel instead of carrying a 4 px dot.\n\nHow long a state has held is PaneStateChanged.since_ms, which the shell does not read yet. A named pane's directory needs the roster card beside this one. The shapes also settle a_2is53KFd3, where stuck's pink dot read as red. docs/architecture.md describes the state legend the borders and dots share.\n\nFencil decisions agent-list-rows and row-whole-chord (both owner-decided). The tints come from the color card (decision chrome-colors).\n\n## Plan (reviewed 2026-11-08)\n\nFrom the plan for the redesign, step 6; the parent card a_2wKW8eBfM has its overall shape, order and checks.\n\n`SidebarModel` stays the pure part and grows the decisions; `SidebarRowView` draws them.\n\n- `PaneAgent` reads `since_ms` from `PaneStateChanged`, which carries it already.\n- `SidebarModel` decides each pane row's line two (state phrase, then the directory's last part),\n  its tier (asks for you, wants a look, calm, absent), its tint, and its marks: the envelope badge,\n  helpers, bell, quiet, and the context bar replacing the ring.\n- A `StateIcon` type draws one path per state with `CAShapeLayer`, the shapes the mock-ups use. Not\n  SF Symbols, which have no filled octagon or matching weights at 14 pt, and whose look would change\n  with the OS.\n- Keycaps are a small layer-backed view shared by rows, the strip and pane headers.\n- Rows keep two heights (`SidebarModel.height`): one line for captions and Messages, two for panes,\n  raised from 32 to 40 pt for the second line and the keycaps.\n- The time held updates from one per-window timer that ticks on the minute, not one timer per row or\n  header; at 15 panes that is one wakeup a minute rather than fifteen.\n- `Presentation::SIDEBAR_WIDTH` and the Swift placeholder become 280. A window with a saved width\n  keeps it, the owner's included; the plan does not reset saved widths.\n- Tests: the existing `SidebarTests` keep their shape. New ones cover line two for each tier, the\n  directory shortening, the tint per state, the badge moving from Messages to a row, and a folded\n  tab's icons.",
   "id": "a_2wKW90pja",
   "parent": "a_2wKW8eBfM",
-  "position": "ZuV",
+  "position": "Zy",
   "related": [
     "a_2wKW9MjMH",
     "a_2is53KFd3"
   ],
   "title": "Agent list rows drawn as direction A: state shapes, whole chord, directory, context bar",
   "type": "enhancement",
-  "updated_at_millis": 1794170690966,
+  "updated_at_millis": 1794171670240,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1794167432845}
+    {"field":"column","value":"backlog-hi","at":1794167432845},
+    {"field":"column","value":"in-progress","at":1794171670240}
   ]
 }

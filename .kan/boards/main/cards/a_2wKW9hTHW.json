@@ -5,17 +5,18 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1794167433271,
   "creator": "Alexander Terp",
   "description": "Owner's request, 2026-11-08: every tab in the agent list can be folded.\n\nA folded tab keeps its caption and draws each of its agents' state icons in a row at the caption's right edge, so a blocked agent inside it still shows (mock-up page muster-ui-redesign, section \"Chosen\"). The Hidden group already folds (hiddenCollapsed in SidebarModel's presentation), so the same path from core to shell likely fits, and the fold should survive a restart the way that one does.\n\nOpen: a folded tab's chords still reach its panes, so whether the caption should show them somewhere.\n\nFencil decision foldable-tabs (owner-decided).\n\n## Plan (reviewed 2026-11-08)\n\nFrom the plan for the redesign, step 2; the parent card a_2wKW8eBfM has its overall shape, order and checks.\n\nThe Hidden group's fold is the model for storage: `SetHiddenCollapsed` reaches\n`session::set_hidden_collapsed`, which updates the window's `Presentation`, saves the window file\n(`windows/window-N.toml`) and announces `PresentationChanged`.\n\n- `Presentation` gains `folded_tabs: BTreeSet\u003cTabId\u003e` and `needs_you_folded: bool`, saved in the\n  window table beside `hidden_collapsed`. A file without them reads as nothing folded.\n- New requests `SetTabFolded { tab_id, folded }` and `SetNeedsYouFolded { folded }`.\n- `PresentationChanged` gains `needs_you_folded`, so the strip's fold comes back at startup and on\n  change the way `hidden_collapsed` does.\n- Each tab's fold reaches the shell as a `folded` flag on `RosterTab`, and `SetTabFolded`\n  republishes the roster, which `SetHiddenCollapsed` does not do today. The flag lives on the\n  roster rather than in `PresentationChanged` for the reason `RosterPane.on_screen` gives: two\n  messages joined in the shell disagree while one is in flight.\n- A folded tab that closes leaves the set when the roster next drops it, so the file does not\n  collect dead ids. A tab handed to another window arrives unfolded.\n- Folding is not a hide: chords still reach a folded tab's panes, and focusing one unfolds its tab.\n- A folded caption draws its panes' state icons from what the shell already has: the roster's pane\n  order and each pane's `PaneStateChanged`. `RosterTab` carries no copy of agent state, keeping the\n  roster about structure.\n- A window with one tab draws no tab caption today (`SidebarModel.rows`), and it gets no fold\n  control: folding its only tab would hide every agent and leave nothing to show. When a window goes\n  from two tabs to one, by a close or a move, the remaining tab's fold is cleared and saved, so a\n  tab with no caption is never folded.\n- Tests: the fold survives a save and reload; a file without the keys reads as unfolded; focusing a\n  pane in a folded tab unfolds it; two windows fold independently; a tab moved to another window\n  arrives unfolded; a window going from two tabs to one, with the remaining tab folded, unfolds it\n  and still reads unfolded after a reload.",
   "id": "a_2wKW9hTHW",
   "parent": "a_2wKW8eBfM",
-  "position": "Zut",
+  "position": "Zx",
   "title": "Fold and unfold each tab in the agent list",
   "type": "feature",
-  "updated_at_millis": 1794170689863,
+  "updated_at_millis": 1794171670417,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1794167433271}
+    {"field":"column","value":"backlog-hi","at":1794167433271},
+    {"field":"column","value":"in-progress","at":1794171670417}
   ]
 }
