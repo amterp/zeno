@@ -5,21 +5,22 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1794167434164,
   "creator": "Alexander Terp",
   "description": "From the mock-up page muster-ui-redesign, section \"Messages\". The conversation keeps its thread, message box and members, and takes the agent list's state icons and keycaps:\n- an avatar per author, with its state icon on the avatar's corner;\n- a blue bar and a \"To you\" tag on a message to the person, in place of the faint tint;\n- messages between agents folded into one line;\n- a question's answers as buttons numbered like the chords;\n- each member showing its chord, so its pane is one press away;\n- a message box with To chips and the chord that sends.\n\nAvatar colors are a_2o5jIMI5J's. The page proposes keeping those colors out of the sidebar, where color already means state.\n\nColors: the conversation sits in the pane area, so it takes the terminal's background and foreground (decision chrome-colors, and the color card). Fencil decision agent-identity-colors (owner-nodded, 2026-11-08): an agent's own color appears on its avatar in conversations and banners only, and callsigns in the agent list stay neutral for now.\n\n## Plan (reviewed 2026-11-08)\n\nFrom the plan for the redesign, step 8; the parent card a_2wKW8eBfM has its overall shape, order and checks.\n\nA restyle that keeps each view's structure: `ConversationView` keeps its thread, message box and\nmembers column, and `BannerCard` its parts.\n\n- The message box keeps `MessageBoxTextView` where `field(in:)` finds it, and `AnswerButtons` keeps\n  its `@FocusState` behavior; `ConversationTests` and `BannerTests` must pass unchanged.\n- Colors come from `ChromePalette`. Avatars take the agent's identity color (card `a_2o5jIMI5J`: a\n  hash of the pane id into a fixed palette clear of the state colors).\n- A banner for a one-to-one conversation is named after the agent, not `@human+\u003ccallsign\u003e`, once\n  step 4 knows the partner; until then it keeps the group's name.",
   "id": "a_2wKWB83DG",
   "parent": "a_2wKW8eBfM",
-  "position": "Zuzl",
+  "position": "Yur",
   "related": [
     "a_2o5jIMI5J",
     "a_2wKqcjyIY"
   ],
   "title": "Restyle the group conversation as on the mock-up page",
   "type": "enhancement",
-  "updated_at_millis": 1794170691553,
+  "updated_at_millis": 1794196921590,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1794167434164}
+    {"field":"column","value":"backlog-hi","at":1794167434164},
+    {"field":"column","value":"done","at":1794196921590}
   ]
 }
