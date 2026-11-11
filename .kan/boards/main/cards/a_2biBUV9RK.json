@@ -21,19 +21,22 @@
       "body": "Blocked until 2026-11-02 for the Codex recordings, which need model turns on the OpenAI account. The OpenCode half can be recorded on the free model ./dev --opencode uses.",
       "author": "Alexander Terp",
       "created_at_millis": 1792200747049
+    },
+    {
+      "id": "c_2xhM2DpHd",
+      "body": "2026-11-10: unblocked. The OpenAI account's limit that blocked the Codex recordings reset on 2026-11-02. Check `scheduler usage` for Codex headroom before recording.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1794369622970
     }
   ],
   "created_at_millis": 1791120807068,
   "creator": "Alexander Terp",
   "description": "Both harnesses have a /compact. Codex 0.154 needs an OpenAI login (not run, the account is near its monthly limit); OpenCode needs 1.18+ (not installed). Record each working as typed at an idle prompt, whether it takes a focus, then add [session] compact to codex.toml and opencode.toml (engine 11). Claude Code's is recorded in corpus/claude-code-2.1.289/compact.txt.",
   "id": "a_2biBUV9RK",
-  "labels": [
-    "blocked"
-  ],
   "position": "a5",
   "title": "Codex and OpenCode compaction: record /compact as typed and add it to their manifests",
   "type": "feature",
-  "updated_at_millis": 1792200747130,
+  "updated_at_millis": 1794369622970,
   "history": [
     {"field":"column","value":"backlog-lo","at":1791120807068},
     {"field":"column","value":"next","at":1791131314388},
