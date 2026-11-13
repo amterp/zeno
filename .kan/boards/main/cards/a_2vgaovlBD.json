@@ -18,6 +18,12 @@
       "body": "Filed by another project's orchestrator. Another instance, 2026-11-08 09:03-09:10, Mac Mini, integrator pane linen (Claude Code): a reviewer's report (#5 in linen+moss) was held because Claude Code's Heads up notice covered linen's prompt (Muster told the reviewer so). linen read the report with 'muster msg log' and then a 'muster msg read' that consumed it. After the notice cleared, the held wake was typed in anyway: 'linen+moss: 1 new (#5) ... Read: muster msg read --group linen+moss', and the read said 'nothing unread'. So a wake held behind a notice is also not re-checked against the read state when it is released.",
       "author": "Alexander Terp",
       "created_at_millis": 1794150386312
+    },
+    {
+      "id": "c_2z926A1Rr",
+      "body": "2026-11-13: not reproduced. The sighting's third case (wake held, agent reads, then free) already drops the wake, because a read clears woken; 195995aa keeps that as a regression test. Untested guesses: a read by a second participant in the same pane, or a ring left in the prompt and pressed later.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1794583351825
     }
   ],
   "created_at_millis": 1794072281434,
@@ -31,7 +37,7 @@
   ],
   "title": "A queued wake is delivered for a message read since it was queued",
   "type": "bug",
-  "updated_at_millis": 1794150386312,
+  "updated_at_millis": 1794583351825,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794072281434}
   ]
