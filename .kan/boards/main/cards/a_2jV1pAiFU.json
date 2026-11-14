@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "in-progress",
+  "column": "done",
   "comments": [
     {
       "id": "c_2o60ktbxe",
@@ -30,21 +30,28 @@
       "body": "Landed on local main as six commits, 9aab0684 to f225c0cf (not pushed). New tests kill the owning process by pid and by process group and see all five processes it started gone; each fails without the fix. Two full gate runs on this tree each had failures, all in tests with their own flaky cards, and each passed alone: a_2wTPddV7n and a_2m1K0HjTA in the first (load 17.6), a_2nSLy8B6Y in the second (load 15.8). The muster-daemon binary alone passed 645 of 645. The card stays in progress until the owner decides on the push. Follow-ups: a_2zrFdHg1A (closing a pane and other process groups, the owner's decision), a_2zrFdjAFX (`./dev --ssh` daemons in the devenv).",
       "author": "Alexander Terp",
       "created_at_millis": 1794690417159
+    },
+    {
+      "id": "c_2ztZ50Doa",
+      "body": "Pushed to origin/main on 2026-11-14 (9aab0684 to f225c0cf), on the owner's go-ahead after two gate runs that failed only on tests with existing flaky cards.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1794694250506
     }
   ],
   "created_at_millis": 1792271559724,
   "creator": "Alexander Terp",
   "description": "Filed by another project's orchestrator (an agent), not the owner: its attribution spike found these while sampling the Mac on 2026-10-17, and they are left untouched.\n\nTwo debug `muster-daemon`s started on 2026-10-03 10:59 from the muster-1 worktree are still alive 14 days later, reparented to launchd: pids 52348 and 52454, `~/src/muster-1/target/debug/muster-daemon --socket /tmp/muster-test/d37529-187/daemon.sock` and `.../d37712-187/daemon.sock`, `--data .../crates/muster-harness/../../deps/...`. Each holds one pane shell (`/bin/sh -l -i -c ... command eval \"$MUSTER_PANE_COMMAND\"`, pids 52364 and 52463) that starts a `sleep 1` every second: about 1,100 processes in 10 minutes between them, little CPU, but process churn every sampler on the Mac has to read. The `/tmp/muster-test/dNNNNN-187` socket names suggest a harness run whose test process died (or was killed) before its daemons were stopped, so nothing reaped them.\n\nWorth a look: whether muster-harness ties each daemon's life to the test process (a pipe the daemon watches, or a process group the harness kills on drop and on a panic), and whether `./dev --doctor` lists strays like these. The job scheduler has not signalled them; ending them is the owner's or muster's call.",
   "id": "a_2jV1pAiFU",
-  "position": "a0",
+  "position": "Yt0",
   "tags": [
     "stage-manager"
   ],
   "title": "🧟 Harness test daemons from 3 Oct still running, each pane shell looping sleep 1",
   "type": "bug",
-  "updated_at_millis": 1794690417160,
+  "updated_at_millis": 1794694250703,
   "history": [
     {"field":"column","value":"backlog-lo","at":1792271559724},
-    {"field":"column","value":"in-progress","at":1794683075132}
+    {"field":"column","value":"in-progress","at":1794683075132},
+    {"field":"column","value":"done","at":1794694250703}
   ]
 }
