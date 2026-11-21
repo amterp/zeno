@@ -19,12 +19,13 @@
   "description": "amterp, notes 2026-10-28: \"consider agy support\". Low priority, he said at triage on 2026-11-01.\n\n`agy` is Google's Antigravity CLI, a terminal coding agent. Muster already reads its state off the screen (`crates/muster-detect/manifests/antigravity.toml`, synced 2026-06-24), but `docs/cli/harnesses.md` lists it among \"every other harness\", which gets nothing beyond that. An adapter would give it what Claude Code, Codex and OpenCode get: its own report of its state, its context and model, rings at an empty prompt, and its session resumed after a restart. Start by finding out what hooks or plugin interface `agy` offers and how it names and resumes a session. Under MIP-5, a harness with an adapter also gets a `./dev` tier of its own.",
   "id": "a_2sQ4Jpobz",
   "position": "Zz",
+  "provenance": "approved",
   "related": [
     "a_2XO9XaBwG"
   ],
   "title": "Antigravity CLI (agy): an adapter, as Claude Code, Codex and OpenCode have",
   "type": "feature",
-  "updated_at_millis": 1795283060546,
+  "updated_at_millis": 1795283300308,
   "history": [
     {"field":"column","value":"backlog-lo","at":1793589609486},
     {"field":"column","value":"in-progress","at":1795283060394}
