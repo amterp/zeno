@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "the-stuck-label-can",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1795511787473,
+  "creator": "Alexander Terp",
+  "description": "From the follow-up review of a_32xpC43j3 in factory run muster-1124-lemon, declined there. The stuck label names the agent the pane's detection found, by the pid detection recorded. A miss on a later probe can retain the prior agent, and only a positive probe replaces the pid. So when an agent exits under a foreground wrapper that keeps the same process group, does more work and leaves queued input unread, the label can name the exited agent and its dead pid instead of the wrapper. A fix probes the group again at the moment the pane is found stopped and falls back to the leader on a miss, keeping the clear path free of process lookups. Review: round/review-3b-report.md, Follow-up section.",
+  "id": "a_35QawuSfu",
+  "position": "b3Z",
+  "provenance": "ai-proposed",
+  "title": "The stuck label can name an agent that has already exited under a wrapper that kept running",
+  "type": "bug",
+  "updated_at_millis": 1795511787473,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1795511787473}
+  ]
+}

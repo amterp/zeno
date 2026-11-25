@@ -12,6 +12,12 @@
       "body": "agent-approved: it fixes a defect (a flaky test); it overturns no decision, adds no interface, format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1795282530825
+    },
+    {
+      "id": "c_35QUZ0F8h",
+      "body": "Seen again 2026-11-24 in factory run muster-1124-lemon: the gate failed on this test alone (unwrap_err on an Ok UnixStream at foreign_master.rs:18, the forward still accepting), with the machine's load at 12.1 from three helpers running daemon suites beside it. The run changed nothing under crates/muster-ssh. Passed alone straight after (2.7 s).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1795511541944
     }
   ],
   "created_at_millis": 1795282528387,
@@ -22,7 +28,7 @@
   "provenance": "agent-approved",
   "title": "🎲 a_master_without_the_forward_is_ended_and_replaced saw the forward still accept under load",
   "type": "bug",
-  "updated_at_millis": 1795282530826,
+  "updated_at_millis": 1795511541944,
   "history": [
     {"field":"column","value":"backlog-hi","at":1795282528387}
   ]

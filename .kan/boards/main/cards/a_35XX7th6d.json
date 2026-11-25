@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "tell-someone-when-a",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1795528323482,
+  "creator": "Alexander Terp",
+  "description": "When a harness in a pane crashes, Muster tells nobody who can act. The owner asked for a way to survive harness crashes (2026-11-24).\n\n**What happened.** In factory run muster-1124-lemon, the lead (toad, Claude Code 2.1.331) segfaulted at 03:26:27, 27 ms after the daemon delivered bell's message to its messaging socket. The crash report is `~/Library/Logs/DiagnosticReports/2.1.331-2026-11-24-032646.ips` (SIGSEGV at 0xf28). The pane fell back to a shell, and `muster window` showed toad as `unknown`. At 03:28 the daemon logged `msg.group.stalled` with `activity: no agent` and told only bell, the member who had posted. Nothing reached @human, and the run sat dead for over four hours.\n\n**What Muster can see.** The daemon knows the agent left the pane's foreground, and the shell can report the exit status. A segfault (128+11) or a nonzero exit is not the same as `/exit`. The pane was also hidden, so it kept only 24 rows, and the error above them was lost.\n\n**Asked for.** An agent that exits abnormally reads as its own state (crashed, with its exit status), not `unknown`. Whoever started it, and @human for a pane with no maker, gets told once, with the crash report's path where macOS wrote one. Restarting it in its session works from that notice, which Restart Agent already does for an agent whose harness reported its session. Whether to restart without being asked is the maker's call; the phone client's side of that is on the phone client's board.\n\nDesign is open: how to tell a crash from a deliberate exit across harnesses, and whether to keep more scrollback for hidden panes.",
+  "id": "a_35XX7th6d",
+  "position": "b26",
+  "provenance": "approved",
+  "title": "Tell someone when a pane's harness crashes",
+  "type": "feature",
+  "updated_at_millis": 1795528323482,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1795528323482}
+  ]
+}

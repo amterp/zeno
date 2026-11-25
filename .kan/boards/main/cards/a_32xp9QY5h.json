@@ -5,25 +5,39 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_32xppJU5A",
       "body": "2026-11-19 re-triage: agent-approved - it fixes a defect reported in tooling feedback; it overturns no decision, adds no public interface, format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1795147717452
+    },
+    {
+      "id": "c_35Xo4nWu4",
+      "body": "Built as f9046dbd, a test and a docs line only: the refusal does not reproduce on current code. Posts to a pane whose agent quit, left, or never had one all post and say nobody was woken; the test pins that for both forms, and docs/cli/msg.md says so. Reviewed by a Codex reviewer. Gate: ./dev green at a31f3e16 on factory/muster-1124-lemon.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1795528974973
+    },
+    {
+      "id": "c_35Xo4wZmx",
+      "body": "Built in factory run muster-1124-lemon. Waiting for owner sign-off.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1795528975069
     }
   ],
   "created_at_millis": 1795147691550,
   "creator": "Alexander Terp",
   "description": "`muster msg post --to almond` failed with \"nobody here or on a machine linked to this one is called almond\" while the pane existed; `--group almond+berry` then posted and said \"not woken: almond (..., no agent in its pane)\", exit 6. The --to error reads as a wrong name. Resolve a callsign whose pane has no agent and post as the group form does, or say that in the error. From tooling feedback a_2zsVPaYdd.",
   "id": "a_32xp9QY5h",
-  "position": "b3K",
+  "position": "Zo",
   "provenance": "agent-approved",
   "title": "msg post --to says nobody is called X for a pane whose agent left",
   "type": "bug",
-  "updated_at_millis": 1795147717452,
+  "updated_at_millis": 1795528975215,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1795147691550}
+    {"field":"column","value":"backlog-lo","at":1795147691550},
+    {"field":"column","value":"in-progress","at":1795507331264},
+    {"field":"column","value":"review","at":1795528975215}
   ]
 }

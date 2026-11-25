@@ -12,6 +12,12 @@
       "body": "2026-11-20 re-triage: agent-approved - it fixes a defect reported in tooling feedback; it overturns no decision, adds no public interface, format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1795226212353
+    },
+    {
+      "id": "c_35Xd5Km6D",
+      "body": "Factory run muster-1124-lemon, 2026-11-24: left unbuilt after three attempts, none integrated. 59a8b0b9 and 131d509b (branch factory/muster-1124-lemon2) and dd8d8291 (factory/muster-1124-lemon2a) were each reviewed incorrect: review-2-report.md, review-2b-report.md and review-2c-report.md in the run directory, ~/factory/muster/muster-1124-lemon/round/. The last review's P1 is the blocker. The daemon's grid cannot prove what the composer holds: a draft typed after the decline can still be unpainted when the quiet period ends, so pressing Return on 'the prompt reads as the ring alone' can submit a person's words. Recommendation: press Return only on evidence from the harness itself (a hook reporting the composer's contents, or an idle report carrying the prompt), and otherwise keep holding the wake, which is today's behavior and the cheap failure.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1795528552467
     }
   ],
   "created_at_millis": 1795226187049,
@@ -25,9 +31,11 @@
   ],
   "title": "A wake typed into a Claude Code prompt after a declined permission dialog is left unsent",
   "type": "bug",
-  "updated_at_millis": 1795227097230,
+  "updated_at_millis": 1795528552617,
   "history": [
     {"field":"column","value":"backlog-hi","at":1795226187049},
-    {"field":"column","value":"next","at":1795227096972}
+    {"field":"column","value":"next","at":1795227096972},
+    {"field":"column","value":"in-progress","at":1795507330894},
+    {"field":"column","value":"next","at":1795528552617}
   ]
 }

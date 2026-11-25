@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "after-a-log-rotation",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1795511787193,
+  "creator": "Alexander Terp",
+  "description": "From the follow-up review of a_33mCMNOnE in factory run muster-1124-lemon, declined there. The unclean-end check reads which daemon last served from daemon.started, daemon.handoff.serving and daemon.log.continued, matched by pid. A successor flushes its buffered records at commit, before it serves; if that rotates the log and the handoff then rolls back, the new file opens with the successor's daemon.log.continued, the predecessor's later daemon.stopped does not count, and the next start warns daemon.previous.unclean wrongly. A failed ordinary start that rotates the log can likewise hide a real kill. The reviewer reproduced both with the debug daemon and a 4 MiB log. A fix carries the serving daemon's identity across rotation independently of the writer's pid and records which daemon resumes service when a handoff rolls back. Diagnostic only: no pane or session is affected. Review: round/review-1-report.md, Follow-up section.",
+  "id": "a_35QawS7Aj",
+  "position": "b3Y",
+  "provenance": "ai-proposed",
+  "title": "After a log rotation, daemon.previous.unclean can blame a failed successor or miss a real kill",
+  "type": "bug",
+  "updated_at_millis": 1795511787193,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1795511787193}
+  ]
+}

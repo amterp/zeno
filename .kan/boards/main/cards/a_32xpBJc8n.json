@@ -5,25 +5,39 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_32xpppZ84",
       "body": "2026-11-19 re-triage: agent-approved - it fixes a defect reported in tooling feedback; it overturns no decision, adds no public interface, format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1795147717775
+    },
+    {
+      "id": "c_35Xo5LPCs",
+      "body": "Built as d90b8bb5. PreCompact and PostCompact skip hook input carrying an agent_id key, and all four hooks match the key rather than the bare word. Inferred from Claude Code's documented hook input, not observed live. Reviewed by a Codex reviewer; its four P2s on the first attempt were fixed. Gate: ./dev green at a31f3e16 on factory/muster-1124-lemon.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1795528975312
+    },
+    {
+      "id": "c_35Xo5Vi5E",
+      "body": "Built in factory run muster-1124-lemon. Waiting for owner sign-off.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1795528975413
     }
   ],
   "created_at_millis": 1795147692717,
   "creator": "Alexander Terp",
   "description": "Claude Code 2.1.323 passes `agent_id` and `agent_type` to PreCompact, PostCompact and the post-compaction SessionStart hook when a subagent compacts. extras/claude-code/hooks/hooks.json reports `--compacting` on PreCompact and `compacted-in` on PostCompact without checking `agent_id`, so a subagent compacting should mark the pane compacting (inferred from the hook text, not yet observed). The PostToolUse hooks already skip input carrying `agent_id`; do the same here. From tooling feedback a_30soVTf5Z.",
   "id": "a_32xpBJc8n",
-  "position": "b3N",
+  "position": "Zn",
   "provenance": "agent-approved",
   "title": "A subagent's compaction marks the whole Claude Code pane compacting",
   "type": "bug",
-  "updated_at_millis": 1795147717775,
+  "updated_at_millis": 1795528975562,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1795147692717}
+    {"field":"column","value":"backlog-lo","at":1795147692717},
+    {"field":"column","value":"in-progress","at":1795508836316},
+    {"field":"column","value":"review","at":1795528975562}
   ]
 }

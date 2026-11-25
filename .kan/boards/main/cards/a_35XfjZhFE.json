@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-failed-restart-can",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "uncommitted",
+  "created_at_millis": 1795528654357,
+  "creator": "Alexander Terp",
+  "description": "Found by review of the restart card a_32xpDCgAL (factory run muster-1124-lemon, review-1b-report.md, 'Follow-up on 95be3bc9'), and declined for 0.30.0 by the lead as narrow and self-healing. If the shell starts another agent resuming the same session as the old one exits, and Restart Agent then fails (ShellAway or NotTyped), the cleanup compares session ids, so it removes the replacement's session and resume from the pane. Restart Agent stays disabled until the replacement reports again, and the kept resume can expire while it runs. Reproduced by the reviewer with a fake agent queued with --resume OLD_ID on the same shell line. Proposed fix: tie the cleanup to the process the restart ended, not the session id.",
+  "id": "a_35XfjZhFE",
+  "position": "b01",
+  "provenance": "ai-proposed",
+  "title": "A failed restart can clear a same-session replacement's resume until it reports",
+  "type": "bug",
+  "updated_at_millis": 1795528654357,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1795528654357}
+  ]
+}

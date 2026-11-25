@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_35QR5QS0G",
+      "body": "Parked in factory run muster-1124-lemon. Built as e1d150d2 on branch factory/muster-1124-lemon2 (not on the run branch): a wake carries one single-line message of at most 120 characters with no --option answers, and the message counts as read once the doorbell sees the prompt empty after its own Return. An independent Codex review ruled the read rule a P1: an empty prompt does not prove the model received the line (a UserPromptSubmit hook can reject it, a restart can replace the composer), so a message can be marked read that nobody saw. Two P2s: the body can imitate the wake's own attribution, and a carried --answer loses its question number. What acknowledges a carried message is the question this card left open, and the lead would not settle it unattended after that review. Follow-up: a_35QQjxC5T, with the options and a recommendation. Review: round/review-2b-report.md in the run directory. Nothing from this card is on the run branch, which builds and passes its gate without it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1795511408281
+    }
+  ],
   "created_at_millis": 1795147887030,
   "creator": "Alexander Terp",
   "description": "From the owner's note (2026-11-18), read back to him and confirmed: when a wake reaches an agent (`[muster] @human+squid: 1 new (#8) ... Read: muster msg read ...`), include the message itself when it is short enough, saving the agent a round trip. Open for the builder: the length threshold, and whether an inlined message counts as read.",
   "id": "a_32xuEhuRA",
-  "position": "b3Q",
+  "position": "Zs",
   "provenance": "approved",
   "title": "A wake carries a short message's text, so the agent need not run msg read",
   "type": "enhancement",
-  "updated_at_millis": 1795147887030,
+  "updated_at_millis": 1795511408281,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1795147887030}
+    {"field":"column","value":"backlog-lo","at":1795147887030},
+    {"field":"column","value":"in-progress","at":1795508625175}
   ]
 }
