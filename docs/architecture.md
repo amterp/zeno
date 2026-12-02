@@ -439,6 +439,19 @@ between "bytes" and "control":
   one, which changes with the app; every request it serves runs the daemon code a windowless CLI request reaches,
   so it is a third door into the one action path rather than a second implementation. `muster docs api` is the
   client author's guide, and its rules are in the schema's header.
+- **One daemon's API answers for every machine linked to it, through each other's API** (MIP-10, section 6). Over
+  a link a window holds, each daemon opens a channel to the other (`PeerFrame.api`, `api/over_link.rs`), says the
+  API's Hello, subscribes to the other's panes and sends it pane requests, as any program would. The side asked
+  serves the channel as an API connection of its own over a socket pair, which hears only its own machine, so
+  nothing is sent back where it came from and no machine is shown a third. So the API's rules hold across machines
+  by construction: the far daemon numbers its events and answers after them on the one channel, and remembers the
+  operation ids it carries out, kept apart per client because the near daemon prefixes each with the client's
+  name. The near daemon keeps each linked machine's panes (`api/linked.rs`) and publishes their changes under
+  that machine's source; one link at a time feeds a machine, and whatever an ended feed still delivers is dropped,
+  so a second window's link or an older link never doubles an event. A link that drops leaves the machine and its
+  panes unreachable with their last state until another catches them up, and a request carried meanwhile is not
+  sent, or unknown when the link went after it was sent (`api/carrying.rs`). A daemon before protocol 1.20 drops
+  these frames unread, so neither side opens a channel to one.
 - **The app is never napped.** It hosts the command socket agents drive the window through and the reader of
   every daemon's answers, and agents drive it hardest while nobody is looking - which is when macOS naps an app
   and runs every thread at the background priority, below a niced build. So the app holds a user-initiated

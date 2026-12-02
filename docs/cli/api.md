@@ -148,9 +148,11 @@ Makes a pane as `muster pane new --run` does: a command in a directory, which mu
 a tab of its own and hidden if asked. As a helper of another pane it is hidden among its maker's
 helpers, quiet unless asked otherwise, and in its maker's directory unless given one.
 
-It carries an operation id the client chooses, a UUID will do, which the daemon remembers for 24
-hours by the client's name, across a reconnect, a handoff and an orderly restart, so a client that
-gives no name in its Hello is refused INVALID. A repeat is never
+`machine`, a daemon's identity from `Source.daemon`, makes it on that machine: the answering
+daemon's own, or since 0.8 a machine linked to it ("Other machines"). It carries an operation id
+the client chooses, a UUID will do, which the daemon making the pane remembers for 24 hours by the
+client's name, across a reconnect, a handoff and an orderly restart, so a client that gives no
+name in its Hello is refused INVALID. A repeat is never
 carried out again: it is ALREADY_SO with the first pane, or UNKNOWN when the first may have run and
 lost its result. The header's "Operation ids" has the rest.
 
@@ -286,7 +288,10 @@ same as Claude Code's own title. Only Claude Code's adapter reports a session's 
 ### Machines
 
 `TOPIC_MACHINES`: each daemon in the snapshot, by its identity, its display name, its version and
-its features. Today that is the daemon answering.
+its features: the daemon answering first, then every machine linked to it. Since 0.8, a
+MachineChanged event when a machine is first linked, or when its daemon says something new of
+itself, such as a newer daemon that replaced it serving more. Whether a machine is reachable is its
+source's state, which every subscription hears.
 
 ### Messages
 
@@ -317,6 +322,38 @@ Joining starts a member's place at its Joined entry, past what came before, so p
 by member M when `places[M]` is at least N and no Joined entry for M follows N. A member on another
 machine is absent, its place unknown here: its own daemon keeps it.
 
+## Other machines
+
+Since 0.8, a daemon whose Welcome lists the field `machines.linked` answers for every machine
+linked to it, as a window links the laptop's daemon to a devenv's. Their panes arrive in the same
+snapshot and events as its own, each naming the daemon that runs it in `Pane.source`, and each
+machine's state is in `Snapshot.sources` and SourceChanged events:
+
+- CATCHING_UP: the link is up and that machine's panes are still being brought up to date.
+- CURRENT: what the snapshot holds of it is what it holds now.
+- UNREACHABLE: the link is down, since `unreachable_since_ms` by the answering daemon's clock. Each
+  of its panes reads `PANE_STATE_UNREACHABLE`, with `last_state` saying what it was last doing,
+  until the link is back and its daemon catches it up.
+
+Events from one machine keep that machine's order, and events from different machines have no
+order between them. A pane gone while the link was down closes when the machine catches up.
+
+A request about another machine's pane, or a `pane.new` naming another machine's identity in
+`machine`, is carried over the link to the daemon holding it, which carries it out by the same
+code as its own programs' requests and answers it. The answer comes back as it was given, after
+the events the request caused there have reached this subscription. Two answers are this daemon's
+own: NOT_SENT while the link is down, since the request never left, and UNKNOWN when the link went
+down after the request was sent, since it may have happened there. An operation id reaches the other
+daemon kept apart from every other client's, so asking again with the same id after an UNKNOWN never
+makes a pane twice. A request that machine's daemon does not list in its own features is refused
+UNSUPPORTED here, and nothing is sent.
+
+A daemon answers only for the machines linked to it directly: a client on the laptop sees the laptop
+and every devenv, and a client on a devenv sees that devenv and the laptop. The links are the ones a
+window holds, so with Muster's app closed another machine's panes stay as they were last known,
+unreachable. A machine whose Muster is older than 0.31 keeps its link for messages and is not in
+the API until it is updated; the daemon's log says so as `daemon.api.link_too_old`.
+
 ## Ending and budgets
 
 The daemon ends a connection with an `Ended` saying why, when it can: REPLACED when a newer daemon
@@ -327,6 +364,7 @@ fetches the pages it lacks.
 
 ## What the API does not do yet
 
-The CLI reaches further. Layout, tabs, windows and focus, and other machines' panes are later
-requests and topics (MIP-10, "How it lands"). A `muster` verb added later that reads or acts on
+The CLI reaches further. Layout, tabs, windows and focus, other machines' groups and what waits
+on the human there, and other machines with no window open are later requests and topics (MIP-10,
+"How it lands"). A `muster` verb added later that reads or acts on
 agents comes to the API in the same change, or the change says why not.
