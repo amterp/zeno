@@ -141,17 +141,9 @@ fn login_refusals_reach_the_api_and_wait_for_a_new_configuration() {
 fn an_inbound_peer_without_a_home_declaration_does_not_move_the_human() {
     let daemon = Daemon::start_built();
     let mut control = daemon.connect();
-    let mut log = daemon.connect();
-    expect(
-        &mut log,
-        session(proto::session_request::Request::FollowLog(proto::session_request::FollowLog {
-            after: None,
-        })),
-        proto::Outcome::Done,
-    );
+    let mut log = following(&daemon);
     let _peer = introduce(daemon.socket_path(), false);
-    let linked = log.logged_times_until("msg.peer.linked", 1, Duration::from_secs(10));
-    assert!(linked.iter().any(|line| line.line.contains("msg.peer.linked")));
+    wait_for_peer(&mut log);
     let reply = proto::msg_request::Request::GroupNew(proto::msg_request::GroupNew {
         group: "desk".to_string(),
         ..proto::msg_request::GroupNew::default()
@@ -161,6 +153,50 @@ fn an_inbound_peer_without_a_home_declaration_does_not_move_the_human() {
         proto::request::Service::Msg(proto::MsgRequest { caller: None, request: Some(reply) }),
         proto::Outcome::Done,
     );
+}
+
+#[test]
+fn a_dialer_learns_the_home_from_its_peers_reply() {
+    let ssh = Ssh::start();
+    let mut logged = following(&ssh.near);
+    let previous = introduce(ssh.near.socket_path(), true);
+    wait_for_peer(&mut logged);
+    drop(previous);
+
+    // The dialer already learned a remote home. Its new peer hosts the app.
+    set(&mut ssh.far.connect(), Vec::new(), false);
+    let mut near = ssh.near.connect();
+    set(&mut near, vec![ssh.machine("devenv")], false);
+    wait_for_peer(&mut logged);
+    expect(
+        &mut near,
+        proto::request::Service::Msg(proto::MsgRequest {
+            caller: None,
+            request: Some(proto::msg_request::Request::GroupNew(proto::msg_request::GroupNew {
+                group: "desk".to_string(),
+                ..proto::msg_request::GroupNew::default()
+            })),
+        }),
+        proto::Outcome::Done,
+    );
+    assert!(snapshot(&mut ssh.far.connect()).human.iter().any(|notice| notice.group == "desk"));
+}
+
+fn following(daemon: &Daemon) -> Control {
+    let mut log = daemon.connect();
+    expect(
+        &mut log,
+        session(proto::session_request::Request::FollowLog(proto::session_request::FollowLog {
+            after: None,
+        })),
+        proto::Outcome::Done,
+    );
+    log
+}
+
+fn wait_for_peer(log: &mut Control) {
+    let linked = log.logged_times_until("msg.peer.linked", 1, Duration::from_secs(10));
+    assert!(linked.iter().any(|line| line.line.contains("msg.peer.linked")));
 }
 
 fn introduce(socket: &Path, human_here: bool) -> UnixStream {

@@ -1556,6 +1556,25 @@ fn daemon_blocks(root: &toml::Table) -> Result<Vec<toml::Table>, String> {
         .collect()
 }
 
+/// Checks the identity and socket of a daemon reached over SSH.
+pub fn validate_ssh_daemon(id: &str, host: &str, socket: Option<&str>) -> Result<(), String> {
+    if id.is_empty()
+        || id.len() > 64
+        || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    {
+        return Err(format!(
+            "{id:?} cannot name an SSH machine. Use up to 64 letters, digits, dots, underscores or hyphens."
+        ));
+    }
+    if host.trim().is_empty() || host.starts_with('-') {
+        return Err(format!("{id:?} needs an SSH destination."));
+    }
+    if socket.is_some_and(|path| !std::path::Path::new(path).is_absolute()) {
+        return Err(format!("{id:?} needs an absolute path for its SSH socket."));
+    }
+    Ok(())
+}
+
 fn read_daemon(block: &toml::Table, index: usize) -> Result<(Daemon, Option<Rgb>), String> {
     let where_ = format!("the {} `[[daemon]]` block", ordinal(index));
     known_keys(block.keys(), &DAEMON_KEYS, &where_)?;
@@ -1579,18 +1598,11 @@ fn read_daemon(block: &toml::Table, index: usize) -> Result<(Daemon, Option<Rgb>
     let host = string(block, "host", &where_)?;
     let ssh_options = strings(block, "ssh_options", &where_)?;
 
-    let endpoint = match host {
-        Some(host) if host.is_empty() => {
-            return Err(format!(
-                "{where_} has an empty `host`, so there is nothing for ssh to connect to and \
-                 none of the file was applied. Either name a destination ssh accepts, or drop \
-                 the key to mean a daemon on this machine."
-            ));
-        }
-        Some(host) => {
+    let endpoint = if let Some(host) = host {
+            validate_ssh_daemon(&id, &host, socket.as_deref())
+                .map_err(|reason| format!("{where_}: {reason} The config did not take effect."))?;
             Endpoint::Ssh { host, options: ssh_options.unwrap_or_default(), socket_path: socket }
-        }
-        None => {
+    } else {
             if ssh_options.is_some() {
                 return Err(format!(
                     "{where_} sets `ssh_options` and no `host`, so it describes a daemon on \
@@ -1599,7 +1611,6 @@ fn read_daemon(block: &toml::Table, index: usize) -> Result<(Daemon, Option<Rgb>
                 ));
             }
             Endpoint::Local { socket_path: socket }
-        }
     };
     let chosen = match block.get("color") {
         None => None,

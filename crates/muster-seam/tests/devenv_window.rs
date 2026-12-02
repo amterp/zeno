@@ -138,6 +138,21 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
         on_devenv(window).len() == before + 1
     });
 
+    let near_instance = muster_harness::Control::connect(&near).welcome().instance;
+    stop(&near, Duration::from_secs(10)).expect("the scratch coordinator stops");
+    until_within(
+        "the window to restart its implicit coordinator",
+        LAUNCH_PATIENCE * 2,
+        || {
+            muster_daemon_client::dial(&near, muster_daemon_proto::ConnectionKind::Control, "test")
+                .is_ok_and(|(_, welcome)| welcome.instance != near_instance)
+        },
+        || format!("The window's log is {}", log.display()),
+    );
+    let link = muster_harness::requests::machine_link(
+        &mut muster_harness::Control::connect(&near),
+        "devenv",
+    );
     quitting_keeps_the_master(Path::new(&link.control_socket), &host);
 
     // And its socket is off the devenv, so what is left there does not look like a window that
@@ -388,17 +403,48 @@ fn an_image_upload_crosses_ssh_before_the_panes_held_input() {
                 })
         )
     });
-    let remote_answers = || {
-        muster_daemon_client::dial(
-            Path::new(&link.local_socket),
-            muster_daemon_proto::ConnectionKind::Control,
-            "test that quitting stopped the remote daemon",
-        )
-        .is_ok()
-    };
+    stop(&near, Duration::from_secs(10)).expect("the scratch coordinator stops");
+    let environment = std::collections::BTreeMap::from([
+        ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+        ("HOME".to_string(), home.to_string_lossy().into_owned()),
+        ("MUSTER_HOME".to_string(), home.to_string_lossy().into_owned()),
+    ]);
+    muster_daemon_client::launch::ensure_running(&muster_daemon_client::launch::Launch {
+        binary: &muster_harness::built_daemon(),
+        data: Some(Path::new(DAEMON_DATA)),
+        socket: &near,
+        environment: &environment,
+        impact: "the headless shutdown test cannot inspect the linked daemon",
+    })
+    .expect("the scratch coordinator starts headlessly");
+    let mut headless = muster_harness::Api::connect(&near);
+    let current = headless.subscribe(&[muster_api::Topic::Machines]).snapshot().clone();
+    if !current
+        .machine_links
+        .iter()
+        .any(|link| link.state() == muster_api::MachineLinkState::Unreachable)
+    {
+        headless.event_matching("the still-stopped remote daemon", |event| {
+            matches!(
+                &event.event,
+                Some(muster_api::event::Event::MachineLinkChanged(changed))
+                    if changed.link.as_ref().is_some_and(|link| {
+                        link.state() == muster_api::MachineLinkState::Unreachable
+                    })
+            )
+        });
+    }
     let observe_until = std::time::Instant::now() + Duration::from_secs(3);
     while std::time::Instant::now() < observe_until {
-        assert!(!remote_answers(), "the remote daemon still serves after quitting");
+        assert!(
+            muster_daemon_client::dial(
+                Path::new(&link.local_socket),
+                muster_daemon_proto::ConnectionKind::Control,
+                "test that quitting stopped the remote daemon",
+            )
+            .is_err(),
+            "the remote daemon still serves after quitting"
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
     assert!(Path::new(&link.control_socket).exists(), "the local daemon still holds the link");

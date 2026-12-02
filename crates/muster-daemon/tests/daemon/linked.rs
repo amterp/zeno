@@ -906,14 +906,16 @@ fn a_daemon_dialed_from_the_apps_machine_has_no_human_of_its_own() {
         ),
         proto::Outcome::Done,
     );
-    let _holding = link(&near, &far, &mut near_log, 1);
     let mut far_app = far.connect();
     expect(&mut far_app, attending_request(), proto::Outcome::Done);
     expect(
         &mut far_app,
-        session(proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks::default())),
+        session(
+            proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks::default()),
+        ),
         proto::Outcome::Done,
     );
+    let _holding = link(&near, &far, &mut near_log, 1);
     drop(far_app);
     until(
         "the far app to close",

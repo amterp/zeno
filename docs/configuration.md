@@ -820,6 +820,9 @@ reaches panes opened afterwards, because that is as far as the renderer takes it
 reach panes opened afterwards too, and for the same shape of reason: the daemon takes both when
 it builds a pane, so a pane you are already typing in keeps what it was made with.
 
+For an SSH daemon, use an \`id\` of up to 64 ASCII letters, digits, dots, underscores or hyphens.
+If you give it a \`socket\`, use an absolute path on the far machine.
+
 New daemon blocks attach as soon as the file is saved. Editing or removing an SSH block takes
 effect on save. Its existing sessions keep running on the far machine. The local daemon keeps
 the new SSH configuration, so closing Muster's app leaves the remaining links up. Save the config

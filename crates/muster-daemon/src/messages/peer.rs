@@ -376,12 +376,17 @@ fn hold_loop(
         }
         let human_here = configured_stop.is_none() || shared.machine_links.human_here(shared);
         match dial(shared.peers.us(), name, socket, human_here) {
-            Ok((stream, peer, speaks)) => {
+            Ok((stream, peer, speaks, human_there)) => {
                 said = false;
                 let since = std::time::Instant::now();
-                let Some(link) =
-                    serve_in_background(shared, stream, peer, speaks, configured_stop.cloned())
-                else {
+                let Some(link) = serve_in_background(
+                    shared,
+                    stream,
+                    peer,
+                    speaks,
+                    configured_stop.cloned(),
+                    human_there,
+                ) else {
                     break;
                 };
                 status(Ok(()));
@@ -444,7 +449,7 @@ fn dial(
     name: &str,
     socket: &str,
     human_here: bool,
-) -> Result<(UnixStream, Peer, proto::Version), String> {
+) -> Result<(UnixStream, Peer, proto::Version, bool), String> {
     let client = format!("muster-daemon {} peer", env!("CARGO_PKG_VERSION"));
     let (mut stream, welcome) =
         muster_daemon_client::dial(Path::new(socket), ConnectionKind::Peer, &client)
@@ -459,7 +464,12 @@ fn dial(
     let theirs = introduction(&mut stream)?;
     log::debug("msg.peer.introduced", fields! { "machine" => name, "calls_itself" => theirs.name });
     let peer = Peer { name: name.to_string(), calls_us: us.to_string() };
-    Ok((stream, peer, welcome.protocol.unwrap_or_default()))
+    Ok((
+        stream,
+        peer,
+        welcome.protocol.unwrap_or_default(),
+        !human_here && theirs.human_here == Some(true),
+    ))
 }
 
 fn introduction(stream: &mut UnixStream) -> Result<proto::Introduce, String> {
@@ -499,8 +509,8 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, speaks: proto:
             return;
         }
     };
-    let human_here = shared.machine_links.human_here(shared);
     let human_there = theirs.human_here.unwrap_or(true);
+    let human_here = !human_there && shared.machine_links.human_here(shared);
     let us = proto::Introduce {
         name: shared.peers.us().to_string(),
         you: theirs.name.clone(),
@@ -523,6 +533,7 @@ fn serve_in_background(
     peer: Peer,
     speaks: proto::Version,
     configured_stop: Option<Arc<AtomicBool>>,
+    human_there: bool,
 ) -> Option<Arc<Link>> {
     let link = Link::new(peer, speaks, &stream, configured_stop).ok()?;
     let (reading, serving) = (Arc::clone(&link), Arc::clone(shared));
@@ -541,7 +552,7 @@ fn serve_in_background(
         );
         return None;
     }
-    up(shared, &link, true, false);
+    up(shared, &link, true, human_there);
     Some(link)
 }
 
@@ -549,7 +560,7 @@ fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool, human_there: bool) {
     shared.peers.links().push(Arc::clone(link));
     shared.messages().service.linked(&link.peer);
     if human_there {
-        shared.machine_links.declared_by_peer(shared, &link.peer);
+        super::declare_human_home(shared, &link.peer);
     }
     log::info(
         "msg.peer.linked",

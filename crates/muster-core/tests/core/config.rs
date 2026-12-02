@@ -366,3 +366,15 @@ fn file(given: &Value) -> String {
         .map(|lines| lines.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n"))
         .unwrap_or_default()
 }
+
+#[test]
+fn ssh_configuration_rejects_names_and_paths_the_daemon_cannot_use() {
+    for (name, socket, detail) in [
+        ("Work PC", "/tmp/work.sock", "cannot name an SSH machine"),
+        ("work-pc", "relative.sock", "needs an absolute path"),
+    ] {
+        let text = format!("[[daemon]]\nid = {name:?}\nhost = \"work\"\nsocket = {socket:?}\n");
+        let error = config::parse(&text).unwrap_err();
+        assert!(error.contains(detail), "{error}");
+    }
+}

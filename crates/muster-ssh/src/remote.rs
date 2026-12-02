@@ -51,6 +51,7 @@ impl Remote {
         }
     }
 
+    #[must_use]
     pub fn only_master(mut self) -> Remote {
         self.only_master = true;
         self

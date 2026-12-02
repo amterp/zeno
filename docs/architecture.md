@@ -160,14 +160,15 @@ the forwarded path rather than through a second mechanism. Measured against the 
 it connects and reaches the far one per connection, so a remote socket that is not there yet costs nothing until
 something dials it.
 
-**The local daemon owns each configured SSH link.** The app sends the complete list to the first local
-daemon in the configuration, or to Muster's default local daemon if the file names none. The daemon
+**The local daemon owns each configured SSH link.** At launch, the app chooses the first local daemon in
+the configuration, or Muster's default local daemon if the file names none. Once that daemon
+accepts the list, the app keeps using it until relaunch. The daemon
 saves the list before applying it, opens one master per entry, and dials the far daemon through it.
 Every app attached to that local daemon uses the same forwards. Closing an app leaves the links up,
 and a restart or handoff restores the saved list. Removing an SSH entry takes effect on config reload.
 The far daemon and the processes it holds keep running.
 When the user quits and asks to end sessions, the local daemon stops the far daemon through the
-forward and suppresses its automatic restart until the app sends configuration again.
+forward and saves that it should stay stopped until the app sends configuration again.
 
 A link that fails before the remote daemon answers still has an entry in the API's machine status, by
 its configured name. OpenSSH runs in batch mode. Muster keeps its last error line and distinguishes

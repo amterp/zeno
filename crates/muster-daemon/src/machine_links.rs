@@ -40,6 +40,8 @@ struct Configured {
 struct Saved {
     machines: Vec<proto::SshMachine>,
     assets: proto::SshAssets,
+    #[serde(default)]
+    suspended: BTreeSet<String>,
 }
 
 impl MachineLinks {
@@ -75,14 +77,6 @@ impl MachineLinks {
         attended || crate::messages::human_home_is_here(shared)
     }
 
-    pub(crate) fn declared_by_peer(&self, shared: &Shared, peer: &muster_msg::Peer) {
-        let _configuration = poison::lock(&self.state, "machine links");
-        let attended = shared.lock().attended();
-        if !attended {
-            crate::messages::declare_human_home(shared, peer);
-        }
-    }
-
     pub(crate) fn configure(shared: &Arc<Shared>, asked: proto::SetMachineLinks) -> Reply {
         match shared.machine_links.set(shared, asked) {
             Ok(()) => Reply::done(),
@@ -92,18 +86,27 @@ impl MachineLinks {
 
     fn set(&self, shared: &Arc<Shared>, asked: proto::SetMachineLinks) -> Result<(), String> {
         validate(&asked.machines)?;
-        let saved = Saved { machines: asked.machines, assets: asked.assets.unwrap_or_default() };
+        let saved = Saved {
+            machines: asked.machines,
+            assets: asked.assets.unwrap_or_default(),
+            suspended: BTreeSet::new(),
+        };
         let mut state = poison::lock(&self.state, "machine links");
         if state.paused {
             return Err(HANDING_OVER.to_string());
         }
         if state.saved.as_ref() != Some(&saved) {
-            let bytes = serde_json::to_vec(&saved).map_err(|error| error.to_string())?;
-            crate::persist::write(&self.path, &bytes)
-                .map_err(|error| format!("could not keep the SSH configuration: {error}"))?;
-            state.saved = Some(saved);
+            self.save(&mut state, saved)?;
         }
         self.reconcile(shared, &mut state, asked.retry_refused);
+        Ok(())
+    }
+
+    fn save(&self, state: &mut Configured, saved: Saved) -> Result<(), String> {
+        let bytes = serde_json::to_vec(&saved).map_err(|error| error.to_string())?;
+        crate::persist::write(&self.path, &bytes)
+            .map_err(|error| format!("could not keep the SSH configuration: {error}"))?;
+        state.saved = Some(saved);
         Ok(())
     }
 
@@ -136,11 +139,30 @@ impl MachineLinks {
 
     pub(crate) fn stop_linked_daemon(&self, asked: &proto::StopLinkedDaemon) -> Reply {
         let worker = {
-            let state = poison::lock(&self.state, "machine links");
-            let Some(worker) = state.workers.get(&asked.name) else {
+            let mut state = poison::lock(&self.state, "machine links");
+            if state.paused {
+                return Reply::refused(HANDING_OVER);
+            }
+            let Some((worker, mut saved)) = state
+                .workers
+                .get(&asked.name)
+                .zip(state.saved.clone())
+                .map(|(worker, saved)| (Arc::clone(worker), saved))
+            else {
                 return Reply::not_there(format!("no configured SSH link named {}", asked.name));
             };
-            Arc::clone(worker)
+            if !worker.matches_socket(&asked.local_socket) {
+                return Reply::refused(
+                    "the configured SSH link changed before its daemon could be stopped",
+                );
+            }
+            if saved.suspended.insert(asked.name.clone())
+                && let Err(reason) = self.save(&mut state, saved)
+            {
+                return Reply::refused(reason);
+            }
+            worker.suppress_start.store(true, Ordering::Release);
+            worker
         };
         if let Err(reason) = worker.stop_far(&asked.local_socket) {
             return Reply::refused(reason);
@@ -169,7 +191,7 @@ impl MachineLinks {
             let remains = saved.machines.iter().any(|machine| machine.name == *name);
             let same = remains && saved.machines.contains(&worker.machine);
             if same
-                && !worker.suppress_start.load(Ordering::Acquire)
+                && saved.suspended.contains(name) == worker.suppress_start.load(Ordering::Acquire)
                 && !(retry_refused && worker.is_refused())
             {
                 return true;
@@ -185,7 +207,8 @@ impl MachineLinks {
             if state.workers.contains_key(&machine.name) {
                 continue;
             }
-            let worker = Arc::new(Worker::new(machine.clone()));
+            let worker =
+                Arc::new(Worker::new(machine.clone(), saved.suspended.contains(&machine.name)));
             worker.report(shared, api::MachineLinkState::Connecting, String::new());
             state.workers.insert(machine.name.clone(), Arc::clone(&worker));
             let serving = Arc::clone(shared);
@@ -216,14 +239,13 @@ impl MachineLinks {
 fn validate(machines: &[proto::SshMachine]) -> Result<(), String> {
     let mut names = BTreeSet::new();
     for machine in machines {
-        if !muster_msg::is_machine(&machine.name) || !names.insert(&machine.name) {
-            return Err(format!("{} is an invalid or repeated machine id", machine.name));
-        }
-        if machine.host.trim().is_empty() || machine.host.starts_with('-') {
-            return Err(format!("{} needs an SSH destination", machine.name));
-        }
-        if machine.socket.as_ref().is_some_and(|path| !Path::new(path).is_absolute()) {
-            return Err(format!("{} needs an absolute path for its SSH socket", machine.name));
+        muster_core::config::validate_ssh_daemon(
+            &machine.name,
+            &machine.host,
+            machine.socket.as_deref(),
+        )?;
+        if !names.insert(&machine.name) {
+            return Err(format!("{} is a repeated SSH machine id", machine.name));
         }
     }
     Ok(())
@@ -249,12 +271,12 @@ struct LinkState {
 }
 
 impl Worker {
-    fn new(machine: proto::SshMachine) -> Worker {
+    fn new(machine: proto::SshMachine, suspended: bool) -> Worker {
         Worker {
             machine,
             stop: Arc::new(AtomicBool::new(false)),
             refused: AtomicBool::new(false),
-            suppress_start: AtomicBool::new(false),
+            suppress_start: AtomicBool::new(suspended),
             launching: Mutex::new(()),
             state: Mutex::new(LinkState::default()),
         }
@@ -273,17 +295,13 @@ impl Worker {
         drop(tunnel);
     }
 
+    fn matches_socket(&self, local_socket: &str) -> bool {
+        let state = poison::lock(&self.state, "machine link");
+        !self.stopped()
+            && state.ready.as_ref().is_some_and(|ready| ready.local_socket == local_socket)
+    }
+
     fn stop_far(&self, local_socket: &str) -> Result<(), String> {
-        {
-            let state = poison::lock(&self.state, "machine link");
-            if self.stopped()
-                || state.ready.as_ref().is_none_or(|ready| ready.local_socket != local_socket)
-            {
-                return Err("the configured SSH link changed before its daemon could be stopped"
-                    .to_string());
-            }
-            self.suppress_start.store(true, Ordering::Release);
-        }
         // A start already in progress finishes before the stop is sent.
         let _launching = poison::lock(&self.launching, "launching a linked daemon");
         if self.stop.load(Ordering::Acquire) {
