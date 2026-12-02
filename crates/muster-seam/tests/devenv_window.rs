@@ -138,22 +138,8 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
         on_devenv(window).len() == before + 1
     });
 
-    let near_instance = muster_harness::Control::connect(&near).welcome().instance;
-    stop(&near, Duration::from_secs(10)).expect("the scratch coordinator stops");
-    until_within(
-        "the window to restart its implicit coordinator",
-        LAUNCH_PATIENCE * 2,
-        || {
-            muster_daemon_client::dial(&near, muster_daemon_proto::ConnectionKind::Control, "test")
-                .is_ok_and(|(_, welcome)| welcome.instance != near_instance)
-        },
-        || format!("The window's log is {}", log.display()),
-    );
-    let link = muster_harness::requests::machine_link(
-        &mut muster_harness::Control::connect(&near),
-        "devenv",
-    );
-    quitting_keeps_the_master(Path::new(&link.control_socket), &host);
+    let control = restart_implicit_coordinator(&near, &log);
+    quitting_keeps_the_master(Path::new(&control), &host);
 
     // And its socket is off the devenv, so what is left there does not look like a window that
     // might answer.
@@ -166,6 +152,22 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
         ),
     );
     assert!(left.trim().is_empty(), "the window's socket outlived it on the devenv: {left}");
+}
+
+fn restart_implicit_coordinator(near: &Path, log: &Path) -> String {
+    let near_instance = muster_harness::Control::connect(near).welcome().instance;
+    stop(near, Duration::from_secs(10)).expect("the scratch coordinator stops");
+    until_within(
+        "the window to restart its implicit coordinator",
+        LAUNCH_PATIENCE * 2,
+        || {
+            muster_daemon_client::dial(near, muster_daemon_proto::ConnectionKind::Control, "test")
+                .is_ok_and(|(_, welcome)| welcome.instance != near_instance)
+        },
+        || format!("The window's log is {}", log.display()),
+    );
+    muster_harness::requests::machine_link(&mut muster_harness::Control::connect(near), "devenv")
+        .control_socket
 }
 
 /// A tab on the devenv's daemon, made through the window: its pane's id and callsign.
