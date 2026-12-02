@@ -10,13 +10,19 @@
     "a_2q47TGEHt",
     "a_2q47TbbXx"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3AE13SoZA",
       "body": "Provenance approved under the owner's-own-ask rule. The owner, 2026-12-02 by Muster message to the phone-client integrator: agents on winbox do not appear in the phone client and he cannot talk to them; he asked us to 'fully think through and implement support for agents and whatnot running on other machines and being able to talk to them and be able to spawn them out of the other machines through the muster demon'. MIP-10 (accepted) already designs this stage.",
       "author": "Alexander Terp",
       "created_at_millis": 1796220625065
+    },
+    {
+      "id": "c_3AJBE1aFi",
+      "body": "On local main 2026-12-02 (flint, Codex gpt-6.2-sol xhigh; reviewed by a Claude and a Codex helper, findings fixed). ./dev passed on 097e52fa; the ssh tier passed at 0e195248 and its real-ssh API test on the rebased commit. Not pushed or released.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796232932414
     }
   ],
   "created_at_millis": 1793241772169,
@@ -27,13 +33,14 @@
     "ai-lo"
   ],
   "parent": "a_2q2f4W4BF",
-  "position": "Zq",
+  "position": "Zi",
   "provenance": "approved",
   "title": "MIP-10 stage 4: links the daemon holds, so Muster can be closed",
   "type": "feature",
-  "updated_at_millis": 1796224101491,
+  "updated_at_millis": 1796232932485,
   "history": [
     {"field":"column","value":"backlog-lo","at":1793241772169},
-    {"field":"column","value":"in-progress","at":1796224101491}
+    {"field":"column","value":"in-progress","at":1796224101491},
+    {"field":"column","value":"review","at":1796232932306}
   ]
 }
