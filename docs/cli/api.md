@@ -365,6 +365,23 @@ window holds, so with Muster's app closed another machine's panes stay as they w
 unreachable. A machine whose Muster is older than 0.31 keeps its link for messages and is not in
 the API until it is updated; the daemon's log says so as `daemon.api.link_too_old`.
 
+A daemon whose Welcome also lists the field `groups.linked` shows in `TOPIC_MESSAGES` the groups
+kept on the machines linked to it, which nobody here has to join. Each is named as the link names
+its machine, the name in the person's config: a group `pair` kept on `winbox` is `pair@winbox`,
+its members there read `builder@winbox`, and this machine's members lose their suffix, as they
+would if somebody here joined it. `Group.home` names the daemon keeping it, its events carry that
+daemon in `Event.source`, and `human_place` is absent, since the human here is not a member.
+Whether a followed group is behind is its machine's state: CURRENT in `Snapshot.sources` means
+it is as that daemon holds it now.
+
+This daemon keeps none of their posts. It holds each group as the keeping daemon last described it,
+and `msg.history` of it is carried to that daemon and answered in this daemon's names. So a link
+that was down for a day costs one snapshot when it comes back: a group made meanwhile arrives as
+GroupMade with `latest` saying how far it has got, and a client pages what it lacks. While the link
+is down such a group stays as last known, and `msg.history` of it is answered NOT_SENT. A group
+that somebody here has joined is shown once, as the copy this daemon holds, and as followed again
+once they leave.
+
 ## Ending and budgets
 
 The daemon ends a connection with an `Ended` saying why, when it can: REPLACED when a newer daemon

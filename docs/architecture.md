@@ -441,10 +441,11 @@ between "bytes" and "control":
   client author's guide, and its rules are in the schema's header.
 - **One daemon's API answers for every machine linked to it, through each other's API** (MIP-10, section 6). Over
   a link a window holds, each daemon opens a channel to the other (`PeerFrame.api`, `api/over_link.rs`), says the
-  API's Hello, subscribes to the other's panes and sends it pane requests, as any program would. The side asked
-  serves the channel as an API connection of its own over a socket pair, which hears only its own machine, so
-  nothing is sent back where it came from and no machine is shown a third, and which is refused every `msg.*`
-  request, so a channel is no way around the name checks the link applies to messages. So the API's rules hold across machines
+  API's Hello, subscribes to the other's panes and groups and sends it pane requests, as any program would. The
+  side asked serves the channel as an API connection of its own over a socket pair, which hears only its own
+  machine, so nothing is sent back where it came from and no machine is shown a third, and which reads messages
+  and is refused every `msg.*` request that writes, so a channel is no way around the name checks the link applies
+  to messages. So the API's rules hold across machines
   by construction: the far daemon numbers its events and answers after them on the one channel, and remembers the
   operation ids it carries out, kept apart per client because the near daemon prefixes each with the client's
   name. The near daemon keeps each linked machine's panes (`api/linked.rs`) and publishes their changes under
@@ -453,6 +454,14 @@ between "bytes" and "control":
   panes unreachable with their last state until another catches them up, and a request carried meanwhile is not
   sent, or unknown when the link went after it was sent (`api/carrying.rs`). A daemon before protocol 1.20 drops
   these frames unread, so neither side opens a channel to one.
+- **A group kept on another machine is followed, not copied** (MIP-10, section 6). The near daemon keeps each
+  linked machine's groups as that machine last described them, in the near daemon's names (`api/followed.rs`), and
+  passes their events on; it holds none of their posts, and carries `msg.history` to the machine keeping them. So
+  however long a link was down, coming back costs one snapshot: groups made meanwhile arrive with how far they
+  have got, and a client pages what it lacks from the daemon that has it. The alternative, a copy of every group
+  on every machine, would have the near daemon fetch and store a day's posts nobody may read. A group somebody on
+  the near machine joined is already held there as a replica, which the messages topic shows; the followed copy
+  steps aside for it, decided under the messages lock, which is taken before the linked machines' lock.
 - **The app is never napped.** It hosts the command socket agents drive the window through and the reader of
   every daemon's answers, and agents drive it hardest while nobody is looking - which is when macOS naps an app
   and runs every thread at the background priority, below a niced build. So the app holds a user-initiated
