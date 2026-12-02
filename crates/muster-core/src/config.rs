@@ -1599,18 +1599,18 @@ fn read_daemon(block: &toml::Table, index: usize) -> Result<(Daemon, Option<Rgb>
     let ssh_options = strings(block, "ssh_options", &where_)?;
 
     let endpoint = if let Some(host) = host {
-            validate_ssh_daemon(&id, &host, socket.as_deref())
-                .map_err(|reason| format!("{where_}: {reason} The config did not take effect."))?;
-            Endpoint::Ssh { host, options: ssh_options.unwrap_or_default(), socket_path: socket }
+        validate_ssh_daemon(&id, &host, socket.as_deref())
+            .map_err(|reason| format!("{where_}: {reason} The config did not take effect."))?;
+        Endpoint::Ssh { host, options: ssh_options.unwrap_or_default(), socket_path: socket }
     } else {
-            if ssh_options.is_some() {
-                return Err(format!(
-                    "{where_} sets `ssh_options` and no `host`, so it describes a daemon on \
+        if ssh_options.is_some() {
+            return Err(format!(
+                "{where_} sets `ssh_options` and no `host`, so it describes a daemon on \
                      this machine reached over ssh, which is not a thing. None of the file was \
                      applied. Add the `host` this was meant for, or drop the options."
-                ));
-            }
-            Endpoint::Local { socket_path: socket }
+            ));
+        }
+        Endpoint::Local { socket_path: socket }
     };
     let chosen = match block.get("color") {
         None => None,

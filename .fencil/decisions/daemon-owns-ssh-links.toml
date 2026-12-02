@@ -25,3 +25,30 @@ opens or closes. A full replacement gives the daemon a definite answer when the 
 host, even if the host was offline. Leaving per-app reverse forwards with the apps keeps their
 command sockets tied to their actual lifetimes.
 '''
+
+[[revisions]]
+id = "wq7wahuz"
+base = "aejkjgwf"
+date = 2026-12-02
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The local daemon owns each configured SSH master from the first connection until the app
+removes the machine or the daemon stops. Windows use the same local forward. Each app registers
+its own reverse forward for its command socket and removes only that reverse forward on quit.
+
+The app first chooses the first local daemon in the configuration. With no local daemon in the
+file, Muster uses its default local daemon. The app remembers the chosen socket across relaunches,
+until the daemon accepts an empty SSH list. The last complete SSH configuration accepted there
+persists across daemon restarts and handoffs. An SSH edit applies on config reload, including
+removal.
+'''
+why = '''
+A single owner keeps the API working when no app is open and avoids a transfer whenever an app
+opens or closes. A full replacement gives the daemon a definite answer when the owner deletes a
+host, even if the host was offline. Leaving per-app reverse forwards with the apps keeps their
+command sockets tied to their actual lifetimes.
+'''
+change = "Remember the coordinator across app relaunches, so reordering local daemons cannot create a second SSH master."

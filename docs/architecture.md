@@ -160,10 +160,11 @@ the forwarded path rather than through a second mechanism. Measured against the 
 it connects and reaches the far one per connection, so a remote socket that is not there yet costs nothing until
 something dials it.
 
-**The local daemon owns each configured SSH link.** At launch, the app chooses the first local daemon in
-the configuration, or Muster's default local daemon if the file names none. Once that daemon
-accepts the list, the app keeps using it until relaunch. The daemon
-saves the list before applying it, opens one master per entry, and dials the far daemon through it.
+**The local daemon owns each configured SSH link.** The first time it sends SSH configuration,
+the app chooses the first local daemon in the file, or Muster's default local daemon if the file
+names none. The app remembers that socket across relaunches so reordering the file leaves one owner.
+Removing every SSH entry releases that choice once the daemon accepts the empty list. The daemon saves the list before applying it, opens one master per entry, and dials the far daemon
+through it.
 Every app attached to that local daemon uses the same forwards. Closing an app leaves the links up,
 and a restart or handoff restores the saved list. Removing an SSH entry takes effect on config reload.
 The far daemon and the processes it holds keep running.

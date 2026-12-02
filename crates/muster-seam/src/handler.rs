@@ -2457,12 +2457,17 @@ fn claim_app(claim: proto::ClaimApp) -> Response {
         &claim.command_socket_path,
         claim.ask.unwrap_or_default(),
     ) {
-        Ok(crate::app_lock::Claim::Claimed { state }) => Response {
-            payload: Some(response::Payload::AppClaim(proto::AppClaim {
-                claimed: true,
-                state_directory: state.map(|state| state.display().to_string()).unwrap_or_default(),
-            })),
-        },
+        Ok(crate::app_lock::Claim::Claimed { state }) => {
+            session::machine_links::remember_in(state.as_deref());
+            Response {
+                payload: Some(response::Payload::AppClaim(proto::AppClaim {
+                    claimed: true,
+                    state_directory: state
+                        .map(|state| state.display().to_string())
+                        .unwrap_or_default(),
+                })),
+            }
+        }
         Ok(crate::app_lock::Claim::HandedOver) => Response {
             payload: Some(response::Payload::AppClaim(proto::AppClaim {
                 claimed: false,

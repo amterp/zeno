@@ -75,7 +75,7 @@ pub(crate) mod attaching;
 pub(crate) mod banners;
 pub(crate) mod conversation;
 pub(crate) mod lifecycle;
-mod machine_links;
+pub(crate) mod machine_links;
 mod other_installs;
 mod partners;
 pub(crate) mod posting;
@@ -8103,7 +8103,7 @@ fn close_daemons(daemons: &[(DaemonId, String)], coordinator: Option<&Path>) {
     for (daemon, socket_path) in daemons {
         let result = match coordinator {
             Some(coordinator) => machine_links::stop(coordinator, daemon, socket_path),
-            None => launch::stop(socket_path.as_ref(), PATIENCE).map_err(|error| error.to_string()),
+            None => launch::stop(socket_path.as_ref(), PATIENCE),
         };
         match result {
             Ok(()) => stopped += 1,

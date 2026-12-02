@@ -19,24 +19,47 @@ use super::{Severity, Unattached, carried, clear_problem, raise_problem, start_h
 struct Plan {
     socket: PathBuf,
     implicit: bool,
-    applied: bool,
     set: proto::SetMachineLinks,
 }
 
-static CURRENT: Mutex<(u64, Option<Plan>)> = Mutex::new((0, None));
+struct Configuration {
+    generation: u64,
+    plan: Option<Plan>,
+    owner: Option<PathBuf>,
+    record: Option<PathBuf>,
+}
+
+static CURRENT: Mutex<Configuration> =
+    Mutex::new(Configuration { generation: 0, plan: None, owner: None, record: None });
 static SENDING: Mutex<()> = Mutex::new(());
 const PROBLEM: &str = "machine-links-configuration";
 
+pub(crate) fn remember_in(directory: Option<&Path>) {
+    let record = directory.map(|directory| directory.join("ssh-coordinator"));
+    let owner = record
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .filter(|socket| !socket.is_empty())
+        .map(PathBuf::from);
+    let mut current = poison::lock(&CURRENT, "machine link configuration");
+    current.record = record;
+    current.owner = owner;
+}
+
 pub(super) fn configure(daemons: &[Daemon], retry_refused: bool) {
-    let local = daemons.iter().find(|daemon| matches!(daemon.endpoint, Endpoint::Local { .. }));
-    let socket = match local.map(|daemon| &daemon.endpoint) {
-        Some(Endpoint::Local { socket_path: Some(path) }) => PathBuf::from(path),
-        _ => {
-            let Some(home) = proto::install::muster_home(|name| std::env::var(name).ok()) else {
-                return;
-            };
-            proto::install::socket_path(&home)
-        }
+    let default = proto::install::muster_home(|name| std::env::var(name).ok())
+        .as_deref()
+        .map(proto::install::socket_path);
+    let locals: Vec<_> = daemons
+        .iter()
+        .filter_map(|daemon| match &daemon.endpoint {
+            Endpoint::Local { socket_path: Some(path) } => Some(PathBuf::from(path)),
+            Endpoint::Local { socket_path: None } => default.clone(),
+            Endpoint::Ssh { .. } => None,
+        })
+        .collect();
+    let Some(candidate) = locals.first().cloned().or_else(|| default.clone()) else {
+        return;
     };
     let machines: Vec<_> = daemons.iter().filter_map(ssh_machine).collect();
     let assets = carried();
@@ -53,17 +76,14 @@ pub(super) fn configure(daemons: &[Daemon], retry_refused: bool) {
         retry_refused,
     };
     let generation = {
-        let _sending = poison::lock(&SENDING, "sending machine link configuration");
         let mut current = poison::lock(&CURRENT, "machine link configuration");
-        let previous = current.1.as_ref().filter(|plan| plan.applied);
-        let applied = previous.is_some();
-        let (socket, implicit) = previous.map_or_else(
-            || (socket, local.is_none() && !set.machines.is_empty()),
-            |plan| (plan.socket.clone(), plan.implicit),
-        );
-        current.0 += 1;
-        current.1 = Some(Plan { socket, implicit, applied, set });
-        current.0
+        let socket = current.owner.clone().unwrap_or(candidate);
+        let implicit = default.as_ref() == Some(&socket)
+            && !locals.contains(&socket)
+            && (!set.machines.is_empty() || current.owner.is_some());
+        current.generation += 1;
+        current.plan = Some(Plan { socket, implicit, set });
+        current.generation
     };
     let started = std::thread::Builder::new()
         .name("configure-machine-links".to_string())
@@ -75,13 +95,14 @@ pub(super) fn configure(daemons: &[Daemon], retry_refused: bool) {
 
 pub(super) fn reset() {
     let _ = take_coordinator();
+    remember_in(None);
 }
 
 pub(super) fn take_coordinator() -> Option<PathBuf> {
     let _sending = poison::lock(&SENDING, "sending machine link configuration");
     let mut current = poison::lock(&CURRENT, "machine link configuration");
-    current.0 += 1;
-    current.1.take().map(|plan| plan.socket)
+    current.generation += 1;
+    current.plan.take().map(|plan| plan.socket)
 }
 
 pub(super) fn stop(
@@ -112,77 +133,114 @@ fn publish(generation: u64) {
     loop {
         let (socket, implicit) = {
             let current = poison::lock(&CURRENT, "machine link configuration");
-            let Some(plan) = &current.1 else { return };
-            if generation != current.0 {
+            let Some(plan) = &current.plan else { return };
+            if generation != current.generation {
                 return;
             }
             (plan.socket.clone(), plan.implicit)
         };
-        if implicit && let Ok(here) = start_here("the window cannot reach SSH machines") {
-            if handover::age(&here.welcome.daemon_version) == Age::Older {
-                let _ = handover::hand_over(
-                    &socket,
-                    Path::new(&here.binary),
-                    here.data.as_deref().map(Path::new),
-                    here.welcome.instance,
-                );
-            }
+        if implicit
+            && let Ok(here) = start_here("the window cannot reach SSH machines")
+            && handover::age(&here.welcome.daemon_version) == Age::Older
+        {
+            let _ = handover::hand_over(
+                &socket,
+                Path::new(&here.binary),
+                here.data.as_deref().map(Path::new),
+                here.welcome.instance,
+            );
         }
-        if let Ok((mut stream, welcome)) = connect(&socket) {
-            if welcome
+        if let Ok((mut stream, welcome)) = connect(&socket)
+            && welcome
                 .protocol
                 .is_some_and(|protocol| protocol.minor >= proto::version::MACHINE_LINKS)
-            {
-                let sent = {
-                    let _sending = poison::lock(&SENDING, "sending machine link configuration");
-                    let set = {
-                        let current = poison::lock(&CURRENT, "machine link configuration");
-                        let Some(plan) = &current.1 else { return };
-                        if generation != current.0 {
-                            return;
-                        }
-                        plan.set.clone()
-                    };
-                    let replied = ask(&mut stream, Asked::SetMachineLinks(set));
-                    if replied.as_ref().is_ok_and(|answer| answer.outcome() == proto::Outcome::Done)
-                    {
-                        let mut current = poison::lock(&CURRENT, "machine link configuration");
-                        if current.0 == generation
-                            && let Some(plan) = &mut current.1
-                        {
-                            plan.applied = true;
-                        }
+        {
+            let sent = {
+                let _sending = poison::lock(&SENDING, "sending machine link configuration");
+                let (set, record) = {
+                    let mut current = poison::lock(&CURRENT, "machine link configuration");
+                    let Some(plan) = &current.plan else { return };
+                    if generation != current.generation {
+                        return;
                     }
-                    replied
+                    let set = plan.set.clone();
+                    let record = current.record.clone();
+                    if !set.machines.is_empty() {
+                        // Pin before sending: the daemon can keep the list even if its reply is lost.
+                        current.owner = Some(socket.clone());
+                    }
+                    (set, record)
                 };
-                match sent {
-                    Ok(answer) if answer.outcome() == proto::Outcome::Done => {
-                        clear_problem(PROBLEM, "accepted");
-                        if !implicit || !wait_for_coordinator_loss(&mut stream, generation) {
-                            return;
-                        }
-                        attempts = reconnect::Attempts::new();
-                    }
-                    Ok(answer)
-                        if answer.reason
-                            != "the daemon is handing its panes to a new one; ask the new one once it serves" =>
+                if !set.machines.is_empty()
+                    && let Some(record) = &record
+                    && let Err(error) = write_owner(record, &socket)
+                {
+                    raise_problem(
+                        PROBLEM,
+                        Severity::Warning,
+                        &format!(
+                            "Muster could not remember which local daemon owns the SSH links. {error}"
+                        ),
+                    );
+                    return;
+                }
+                let empty = set.machines.is_empty();
+                let replied = ask(&mut stream, Asked::SetMachineLinks(set));
+                if empty
+                    && replied.as_ref().is_ok_and(|answer| answer.outcome() == proto::Outcome::Done)
+                {
+                    if let Some(record) = record
+                        && let Err(error) = std::fs::remove_file(&record)
+                        && error.kind() != io::ErrorKind::NotFound
                     {
                         raise_problem(
                             PROBLEM,
                             Severity::Warning,
                             &format!(
-                                "The local daemon could not keep the SSH configuration. {}",
-                                answer.reason
+                                "Muster could not forget the previous SSH coordinator. {error}"
                             ),
                         );
                         return;
                     }
-                    _ => {}
+                    poison::lock(&CURRENT, "machine link configuration").owner = None;
+                    clear_problem(PROBLEM, "accepted");
+                    return;
                 }
+                replied
+            };
+            match sent {
+                Ok(answer) if answer.outcome() == proto::Outcome::Done => {
+                    clear_problem(PROBLEM, "accepted");
+                    if !implicit || !wait_for_coordinator_loss(&mut stream, generation) {
+                        return;
+                    }
+                    attempts = reconnect::Attempts::new();
+                }
+                Ok(answer)
+                    if answer.reason
+                        != "the daemon is handing its panes to a new one; ask the new one once it serves" =>
+                {
+                    raise_problem(
+                        PROBLEM,
+                        Severity::Warning,
+                        &format!(
+                            "The local daemon could not keep the SSH configuration. {}",
+                            answer.reason
+                        ),
+                    );
+                    return;
+                }
+                _ => {}
             }
         }
         std::thread::sleep(Duration::from_nanos(attempts.failed().after));
     }
+}
+
+fn write_owner(record: &Path, socket: &Path) -> io::Result<()> {
+    let staged = record.with_extension("new");
+    std::fs::write(&staged, socket.as_os_str().as_encoded_bytes())?;
+    std::fs::rename(staged, record)
 }
 
 /// Waits on the local daemon a remote-only app started. A configured local backend already
@@ -191,7 +249,7 @@ fn wait_for_coordinator_loss(stream: &mut UnixStream, generation: u64) -> bool {
     if stream.set_read_timeout(Some(Duration::from_secs(1))).is_err() {
         return false;
     }
-    while poison::lock(&CURRENT, "machine link configuration").0 == generation {
+    while poison::lock(&CURRENT, "machine link configuration").generation == generation {
         match stream.read(&mut [0]) {
             Ok(0) => return true,
             Ok(_) => {}
@@ -216,7 +274,7 @@ pub(super) fn get(
 ) -> Result<proto::MachineLinkInfo, Unattached> {
     let coordinator_socket = {
         let current = poison::lock(&CURRENT, "machine link configuration");
-        let Some(plan) = &current.1 else { return Err(Unattached::Abandoned) };
+        let Some(plan) = &current.plan else { return Err(Unattached::Abandoned) };
         plan.socket.clone()
     };
     let (mut stream, welcome) = connect(&coordinator_socket).map_err(Unattached::Failed)?;
@@ -251,13 +309,13 @@ pub(super) fn get(
 }
 
 fn connect(path: &Path) -> Result<(UnixStream, proto::Welcome), String> {
+    const PATIENCE: Duration = Duration::from_secs(8);
     let (stream, welcome) = muster_daemon_client::dial(
         path,
         proto::ConnectionKind::Control,
         "muster SSH configuration",
     )
     .map_err(|error| error.to_string())?;
-    const PATIENCE: Duration = Duration::from_secs(8);
     stream.set_read_timeout(Some(PATIENCE)).map_err(|error| error.to_string())?;
     stream.set_write_timeout(Some(PATIENCE)).map_err(|error| error.to_string())?;
     Ok((stream, welcome))
@@ -291,7 +349,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reordering_local_daemons_keeps_the_coordinator_after_it_accepts_links() {
+    fn reordering_local_daemons_keeps_the_coordinator_after_relaunch() {
         let _turn = crate::testing::fresh_session();
         let local = |name: &str| Daemon {
             id: DaemonId::new(name),
@@ -304,13 +362,14 @@ mod tests {
         };
         let (first, second) = (local("first"), local("second"));
         configure(&[first.clone(), second.clone()], false);
-        let original = {
-            let mut current = poison::lock(&CURRENT, "machine link configuration");
-            let plan = current.1.as_mut().expect("the app selected a coordinator");
-            plan.applied = true;
-            plan.socket.clone()
-        };
+        let original = take_coordinator().unwrap();
+        let directory =
+            std::env::temp_dir().join(format!("muster-coordinator-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        write_owner(&directory.join("ssh-coordinator"), &original).unwrap();
+        remember_in(Some(&directory));
         configure(&[second, first], true);
         assert_eq!(take_coordinator(), Some(original));
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }
