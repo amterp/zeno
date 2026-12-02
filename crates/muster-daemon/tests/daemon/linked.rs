@@ -315,11 +315,11 @@ impl Inbox {
     }
 }
 
-fn named(name: &str) -> msg_request::Caller {
+pub(crate) fn named(name: &str) -> msg_request::Caller {
     msg_request::Caller { as_name: Some(name.to_string()), ..msg_request::Caller::default() }
 }
 
-fn msg(caller: &msg_request::Caller, asked: Asked) -> Service {
+pub(crate) fn msg(caller: &msg_request::Caller, asked: Asked) -> Service {
     Service::Msg(proto::MsgRequest { caller: Some(caller.clone()), request: Some(asked) })
 }
 
@@ -331,7 +331,12 @@ fn msg_answer(asked: &muster_harness::Asked) -> &proto::MsgAnswer {
 }
 
 /// Joins `group` as `name`, returning the group as the daemon names it.
-fn join(control: &mut Control, caller: &msg_request::Caller, name: &str, group: &str) -> String {
+pub(crate) fn join(
+    control: &mut Control,
+    caller: &msg_request::Caller,
+    name: &str,
+    group: &str,
+) -> String {
     let asked = Asked::Join(msg_request::Join {
         name: Some(name.to_string()),
         group: Some(group.to_string()),
@@ -344,7 +349,12 @@ fn join(control: &mut Control, caller: &msg_request::Caller, name: &str, group: 
     }
 }
 
-fn post(caller: &msg_request::Caller, group: Option<&str>, to: &[&str], body: &str) -> Service {
+pub(crate) fn post(
+    caller: &msg_request::Caller,
+    group: Option<&str>,
+    to: &[&str],
+    body: &str,
+) -> Service {
     let asked = Asked::Post(msg_request::Post {
         group: group.map(str::to_string),
         to: to.iter().map(|name| (*name).to_string()).collect(),
@@ -365,7 +375,10 @@ fn reached(asked: &muster_harness::Asked) -> Vec<(String, msg_answer::Reach)> {
 
 /// The messages a read or log returned, as `group author: body`, and the machine each group
 /// may be behind.
-fn read(control: &mut Control, caller: &msg_request::Caller) -> (Vec<String>, Vec<String>) {
+pub(crate) fn read(
+    control: &mut Control,
+    caller: &msg_request::Caller,
+) -> (Vec<String>, Vec<String>) {
     let asked = expect(
         control,
         msg(caller, Asked::Read(msg_request::Read { group: None })),

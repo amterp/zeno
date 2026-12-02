@@ -487,3 +487,131 @@ fn a_far_daemon_too_old_to_carry_the_api_keeps_its_link_and_stays_out_of_the_nea
     let snapshot = near.api().subscribe(&[api::Topic::Machines]).snapshot().clone();
     assert_eq!(snapshot.machines.len(), 1, "the near daemon alone: {snapshot:?}");
 }
+
+/// The card's proof for stage 3b, on one machine: two agents on the far daemon talk in a group
+/// kept there, which no member here has joined. A client of the near daemon sees the group, its
+/// members and every post, pages its history through the near daemon, and sees a group made
+/// while the link was down once the link is back.
+#[test]
+fn a_client_of_the_near_daemon_follows_a_conversation_kept_on_the_far_one() {
+    use crate::linked::{join, msg, named, post as post_as, read};
+
+    let (near, far) = (daemon(), daemon());
+    let far_machine = identity(&far);
+    let mut far_control = far.connect();
+    join(&mut far_control, &named("builder"), "builder", "pair");
+    join(&mut far_control, &named("critic"), "critic", "pair");
+    // Each reads first, as an agent does, or the guard holds its post.
+    let say = |control: &mut Control, author: &str, group: &str, body: &str| {
+        read(control, &named(author));
+        expect(control, post_as(&named(author), Some(group), &[], body), proto::Outcome::Done);
+    };
+    say(&mut far_control, "builder", "pair", "rebased");
+
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Messages]);
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let holding = link(&near, &far, &mut near_log, 1);
+    let made = client.event_matching("the far group", |event| {
+        matches!(&event.event, Some(Event::GroupMade(made))
+            if made.group.as_ref().is_some_and(|group| group.name == "pair@far"))
+    });
+    let Some(Event::GroupMade(api::GroupMade { group: Some(pair) })) = made.event else {
+        unreachable!()
+    };
+    assert_eq!(pair.home.as_ref().map(|home| home.daemon.as_str()), Some(far_machine.as_str()));
+    assert_eq!(pair.members, ["builder@far", "critic@far"], "in this daemon's names");
+    assert_eq!(
+        made.source.as_ref().map(|source| source.daemon.as_str()),
+        Some(far_machine.as_str())
+    );
+
+    let posts = |client: &mut Api, group: &str| -> Vec<String> {
+        let asked = client.ask(history(group, 0, 0));
+        assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
+        assert_eq!(asked.page().group, group);
+        asked
+            .page()
+            .entries
+            .iter()
+            .filter_map(|entry| match &entry.what {
+                Some(api::entry::What::Post(post)) => {
+                    Some(format!("{}: {}", post.author, post.body))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        posts(&mut client, "pair@far"),
+        ["builder@far: rebased"],
+        "paged from the far daemon"
+    );
+
+    say(&mut far_control, "critic", "pair", "looks good");
+    client.event_matching("the far post", |event| {
+        matches!(&event.event, Some(Event::Logged(logged)) if logged.group == "pair@far"
+            && matches!(&logged.entry.as_ref().and_then(|entry| entry.what.clone()),
+                Some(api::entry::What::Post(post)) if post.author == "critic@far" && post.body == "looks good"))
+    });
+
+    cut(holding, &mut near_log, &mut far_log, 1);
+    // Made outright: a join of a name no group has asks the unreachable near daemon first.
+    let later = proto::msg_request::Request::GroupNew(proto::msg_request::GroupNew {
+        group: "later".to_string(),
+        policy: None,
+    });
+    expect(&mut far_control, msg(&named("scout"), later), proto::Outcome::Done);
+    join(&mut far_control, &named("scout"), "scout", "later");
+    say(&mut far_control, "scout", "later", "while you were away");
+    let _holding = link(&near, &far, &mut near_log, 2);
+    client.event_matching("the group made while the link was down", |event| {
+        matches!(&event.event, Some(Event::GroupMade(made))
+            if made.group.as_ref().is_some_and(|group| group.name == "later@far" && group.latest >= 2))
+    });
+    assert_eq!(posts(&mut client, "later@far"), ["scout@far: while you were away"]);
+
+    let delete = proto::msg_request::Request::GroupDelete(proto::msg_request::GroupDelete {
+        group: "later".to_string(),
+    });
+    let person = proto::msg_request::Caller::default();
+    expect(&mut far_control, msg(&person, delete), proto::Outcome::Done);
+    client.event_matching("the far group deleted", |event| {
+        matches!(&event.event, Some(Event::GroupDeleted(deleted)) if deleted.group == "later@far")
+    });
+}
+
+/// A member here joins a group kept on the far daemon, so this daemon holds a replica of it: the
+/// group is shown once, as the replica, and shown as followed again once the member leaves.
+#[test]
+fn a_followed_group_this_daemon_replicates_is_shown_once() {
+    use crate::linked::{join, msg, named};
+
+    let (near, far) = (daemon(), daemon());
+    let mut far_control = far.connect();
+    join(&mut far_control, &named("builder"), "builder", "pair");
+    let mut near_log = following(&near);
+    let _holding = link(&near, &far, &mut near_log, 1);
+    let shown = |near: &Daemon| -> Vec<api::Group> {
+        let snapshot = near.api().subscribe(&[api::Topic::Messages]).snapshot().clone();
+        snapshot.groups.into_iter().filter(|group| group.name == "pair@far").collect()
+    };
+    until_some("the far group to be followed", || (shown(&near).len() == 1).then_some(()));
+
+    let mut near_control = near.connect();
+    let joined = join(&mut near_control, &named("reviewer"), "reviewer", "pair@far");
+    assert_eq!(joined, "pair@far");
+    let held = shown(&near);
+    assert_eq!(held.len(), 1, "once: {held:?}");
+    assert_eq!(held[0].home.as_ref().map(|home| home.daemon.as_str()), Some(""), "the replica");
+
+    let leave = proto::msg_request::Request::Leave(proto::msg_request::Leave {
+        group: Some("pair@far".to_string()),
+    });
+    expect(&mut near_control, msg(&named("reviewer"), leave), proto::Outcome::Done);
+    until_some("the group to be followed again", || {
+        let held = shown(&near);
+        (held.len() == 1 && held[0].home.as_ref().is_some_and(|home| !home.daemon.is_empty()))
+            .then_some(())
+    });
+}

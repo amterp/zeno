@@ -8,6 +8,12 @@
 //! panes read unreachable, and once the window links the two again, asking with the same operation
 //! id makes nothing twice. Nothing from the dropped link reaches the program twice.
 //!
+//! Two agents on the devenv talk in a group kept there, which nobody on the laptop has joined, and
+//! the program follows the conversation and pages its history through the laptop's daemon. While
+//! the link is down, one of them makes a group and posts in it, and the program sees that group and
+//! its post once the link is back. The agents are this test speaking the daemon's protocol to the
+//! devenv's daemon by name, over an ssh connection of the test's own that outlives the window's.
+//!
 //! Out of the default gate, and marked `#[ignore]` to keep it there: it needs the devenv
 //! container (`docs/testing.md`), which `./dev --ssh` brings up. Its own binary because it points
 //! `MUSTER_HOME` at a scratch home before anything reads it.
@@ -24,9 +30,10 @@ use muster_daemon_client::launch::stop;
 use muster_daemon_client::remote::Installed;
 use muster_daemon_proto as proto;
 use muster_daemon_proto::launch::LAUNCH_PATIENCE;
+use muster_daemon_proto::msg_request::{self, Caller};
 use muster_harness::requests::{expect, session};
 use muster_harness::{Api, Control, DAEMON_DATA, Daemon, built_linux_daemons, until_within};
-use muster_harness::{new_pane, on_pane, read_pane};
+use muster_harness::{history, new_pane, on_pane, read_pane};
 use muster_ssh::remote_environment;
 use prost::Message;
 
@@ -69,7 +76,7 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
     let laptop = Daemon::start_built();
     let mut near_log = following(&laptop);
     let mut client = Api::connect(laptop.socket_path());
-    client.subscribe(&[api::Topic::Panes, api::Topic::Machines]);
+    client.subscribe(&[api::Topic::Panes, api::Topic::Machines, api::Topic::Messages]);
 
     let turn = muster::testing::fresh_session();
     let socket = home.join("command.sock");
@@ -89,6 +96,9 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
 
     let shell = drive_a_devenv_shell(&mut client, &devenv_machine);
 
+    let (mut agents, _tunnel) = reach_the_devenv_daemon(&home, &installed, &host, &options);
+    follow_a_devenv_conversation(&mut client, &mut agents);
+
     // The devenv's daemon is stopped, a pane.new crosses to it, and the ssh connection drops
     // before it can answer: the request may have happened, so its answer is unknown.
     let lost = || {
@@ -99,7 +109,20 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
             ..api::NewPane::default()
         })
     };
-    let events = lose_the_answer(&mut client, lost(), &host, &options);
+    // While the devenv's daemon is stopped and the link is down, an agent there makes a group,
+    // which its daemon does once it runs again, before the window links the two again.
+    let mut making = None;
+    let events = lose_the_answer(&mut client, lost(), &host, &options, || {
+        let later = msg_request::Request::GroupNew(msg_request::GroupNew {
+            group: "later".to_string(),
+            policy: None,
+        });
+        making = Some(agents.send(msg(&named("scout"), later)));
+    });
+    let made = answer_to(&mut agents, making.expect("sent while the daemon was stopped"));
+    assert_eq!(made.outcome(), proto::Outcome::Done, "{}", made.reason);
+    join(&mut agents, "scout", "later");
+    say(&mut agents, "scout", "later", "while you were away");
 
     // The window's ssh comes back on its own, and the link with it. Its panes were unreachable
     // meanwhile, and are current again.
@@ -125,6 +148,10 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
             if appeared.pane.as_ref().is_some_and(|pane| pane.pane == shell))
     });
     assert!(!appeared_again, "the shell the program held already appeared again: {back:?}");
+    hears(&back, &mut client, "the group made while the link was down", |event| {
+        group_made(event, "later@devenv")
+    });
+    assert_eq!(posts(&mut client, "later@devenv"), ["scout@devenv: while you were away"]);
 
     let again = client.ask(lost());
     assert!(
@@ -142,6 +169,35 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
     let _ = stop(&forwarded, Duration::from_secs(10));
     drop(turn);
     drop(muster::testing::fresh_session());
+}
+
+/// Two agents on the devenv talk in a group kept there, and the laptop's client follows it.
+fn follow_a_devenv_conversation(client: &mut Api, agents: &mut Control) {
+    join(agents, "builder", "pair");
+    join(agents, "critic", "pair");
+    say(agents, "builder", "pair", "rebased");
+    say(agents, "critic", "pair", "looks good");
+    // The laptop is linked already, so it hears the group made and then each join.
+    client.event_matching("the devenv's group, with both its members", |event| {
+        let group = match &event.event {
+            Some(
+                api::event::Event::GroupMade(api::GroupMade { group })
+                | api::event::Event::GroupChanged(api::GroupChanged { group }),
+            ) => group.as_ref(),
+            _ => None,
+        };
+        group.is_some_and(|group| {
+            group.name == "pair@devenv" && group.members == ["builder@devenv", "critic@devenv"]
+        })
+    });
+    client.event_matching("the critic's post", |event| {
+        matches!(&event.event, Some(api::event::Event::Logged(logged)) if logged.group == "pair@devenv"
+            && posted(logged.entry.as_ref()).is_some_and(|post| post == "critic@devenv: looks good"))
+    });
+    assert_eq!(
+        posts(client, "pair@devenv"),
+        ["builder@devenv: rebased", "critic@devenv: looks good"]
+    );
 }
 
 /// Makes a shell on the devenv through the laptop's daemon, types into it and reads it back.
@@ -181,6 +237,7 @@ fn lose_the_answer(
     request: api::request::Request,
     host: &str,
     options: &[String],
+    while_stopped: impl FnOnce(),
 ) -> Vec<api::Event> {
     over_ssh(host, options, "pkill -STOP -f '[m]uster-daemon'");
     let correlation = client.send(request);
@@ -207,8 +264,123 @@ fn lose_the_answer(
         }
     };
     assert_eq!(answer.outcome(), api::Outcome::Unknown, "{answer:?}");
+    while_stopped();
     over_ssh(host, options, "pkill -CONT -f '[m]uster-daemon'");
     events
+}
+
+/// A connection to the devenv's daemon over an ssh connection of the test's own, which the window
+/// dropping its own leaves in place. The forward ends with the returned guard.
+fn reach_the_devenv_daemon(
+    home: &Path,
+    installed: &Installed,
+    host: &str,
+    options: &[String],
+) -> (Control, Tunnel) {
+    let local = home.join("agents.sock");
+    let child = Command::new("ssh")
+        .args(["-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes"])
+        .args(["-o", "StreamLocalBindUnlink=yes"])
+        .args(options)
+        .arg("-L")
+        .arg(format!("{}:{}", local.display(), installed.socket.display()))
+        .arg(host)
+        .spawn()
+        .expect("ssh runs");
+    let tunnel = Tunnel(child);
+    let deadline = Instant::now() + LAUNCH_PATIENCE;
+    loop {
+        if let Ok(control) = Control::try_connect(&local) {
+            return (control, tunnel);
+        }
+        assert!(Instant::now() < deadline, "the forward to the devenv's daemon never answered");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+struct Tunnel(std::process::Child);
+
+impl Drop for Tunnel {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn named(name: &str) -> Caller {
+    Caller { as_name: Some(name.to_string()), ..Caller::default() }
+}
+
+fn msg(caller: &Caller, asked: msg_request::Request) -> proto::request::Service {
+    proto::request::Service::Msg(proto::MsgRequest {
+        caller: Some(caller.clone()),
+        request: Some(asked),
+    })
+}
+
+fn join(agents: &mut Control, name: &str, group: &str) {
+    let asked = msg_request::Request::Join(msg_request::Join {
+        name: Some(name.to_string()),
+        group: Some(group.to_string()),
+        pull: false,
+    });
+    expect(agents, msg(&named(name), asked), proto::Outcome::Done);
+}
+
+/// Posts as `author`, reading first as an agent does, or the daemon holds the post until it has.
+fn say(agents: &mut Control, author: &str, group: &str, body: &str) {
+    let read = msg_request::Request::Read(msg_request::Read { group: None });
+    expect(agents, msg(&named(author), read), proto::Outcome::Done);
+    let post = msg_request::Request::Post(msg_request::Post {
+        group: Some(group.to_string()),
+        body: body.to_string(),
+        ..msg_request::Post::default()
+    });
+    expect(agents, msg(&named(author), post), proto::Outcome::Done);
+}
+
+fn answer_to(agents: &mut Control, id: u64) -> proto::Answer {
+    loop {
+        match agents.next_message(LAUNCH_PATIENCE) {
+            Some(proto::control_message::Message::Answer(answer)) if answer.id == id => {
+                return answer;
+            }
+            Some(_) => {}
+            None => panic!("request {id} to the devenv's daemon was never answered"),
+        }
+    }
+}
+
+fn group_made(event: &api::Event, name: &str) -> bool {
+    matches!(&event.event, Some(api::event::Event::GroupMade(made))
+        if made.group.as_ref().is_some_and(|group| group.name == name))
+}
+
+/// The first event in `already` that `matches`, or else the next one `client` hears.
+fn hears(
+    already: &[api::Event],
+    client: &mut Api,
+    what: &str,
+    matches: impl Fn(&api::Event) -> bool,
+) -> api::Event {
+    match already.iter().find(|event| matches(event)) {
+        Some(event) => event.clone(),
+        None => client.event_matching(what, matches),
+    }
+}
+
+fn posted(entry: Option<&api::Entry>) -> Option<String> {
+    match entry.and_then(|entry| entry.what.as_ref()) {
+        Some(api::entry::What::Post(post)) => Some(format!("{}: {}", post.author, post.body)),
+        _ => None,
+    }
+}
+
+/// The posts of `group` as the laptop's daemon pages them.
+fn posts(client: &mut Api, group: &str) -> Vec<String> {
+    let asked = client.ask(history(group, 0, 0));
+    assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
+    asked.page().entries.iter().filter_map(|entry| posted(Some(entry))).collect()
 }
 
 /// Reads `pane` through `client` until `shows` holds of its text.
