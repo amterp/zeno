@@ -15,7 +15,7 @@ use proto::msg_answer::{self, Answer};
 use proto::msg_request::{self, Request as Asked};
 use proto::request::Service;
 
-const LINKING: Duration = Duration::from_secs(20);
+pub(crate) const LINKING: Duration = Duration::from_secs(20);
 
 struct HoldCarriedReply {
     held: std::sync::mpsc::Sender<()>,
@@ -397,11 +397,11 @@ fn who(control: &mut Control, group: &str) -> Vec<(String, msg_answer::Liveness)
 
 /// Tells `near` that the machine it calls `far` has its daemon at `far`'s socket, and returns
 /// the connection holding that, once the link is up.
-fn link(near: &Daemon, far: &Daemon, logging: &mut Control, times: usize) -> Control {
+pub(crate) fn link(near: &Daemon, far: &Daemon, logging: &mut Control, times: usize) -> Control {
     link_at(near, far.socket_path(), logging, times)
 }
 
-fn link_at(
+pub(crate) fn link_at(
     near: &Daemon,
     socket: &std::path::Path,
     logging: &mut Control,
@@ -520,7 +520,7 @@ fn rung(daemon: &Daemon) -> Vec<String> {
 }
 
 /// Hangs up the request holding the link, and waits for both daemons to say it is down.
-fn cut(holding: Control, near_log: &mut Control, far_log: &mut Control, times: usize) {
+pub(crate) fn cut(holding: Control, near_log: &mut Control, far_log: &mut Control, times: usize) {
     drop(holding);
     for log in [near_log, far_log] {
         let lines = log.logged_times_until("msg.peer.unlinked", times, LINKING);

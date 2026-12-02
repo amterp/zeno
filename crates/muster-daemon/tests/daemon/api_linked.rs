@@ -1,0 +1,361 @@
+//! Other machines' panes through one daemon's API (MIP-10, section 6): a program connected to
+//! the near daemon sees the far daemon's panes once the two are linked, drives them through the
+//! near one, and is told when the link is down that its requests were not sent, or, when the link
+//! went down after sending one, that whether it happened is unknown. Both daemons run here, linked
+//! as `linked.rs` links them.
+
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use prost::Message;
+
+use crate::linked::{cut, link, link_at};
+use crate::support::*;
+use api::event::Event;
+use api::pane_request::Request as Pane;
+
+fn identity(daemon: &Daemon) -> String {
+    daemon.api().welcome().machine.as_ref().and_then(|m| m.source.clone()).unwrap().daemon
+}
+
+fn send(pane: &str, text: &str) -> api::request::Request {
+    on_pane(Pane::Send(api::SendToPane {
+        pane: pane.to_string(),
+        text: text.to_string(),
+        enter: true,
+        confirm: true,
+        ..api::SendToPane::default()
+    }))
+}
+
+fn made(asked: &ApiAsked) -> api::MadePane {
+    match &asked.answer.detail {
+        Some(api::answer::Detail::Made(made)) => made.clone(),
+        _ => panic!("the answer names no pane: {:?}", asked.answer),
+    }
+}
+
+/// A shell pane on `daemon`, made through its own API, once its prompt shows.
+fn shell_on(daemon: &Daemon, operation: &str) -> String {
+    let asked = daemon.api().ask(new_pane(api::NewPane {
+        operation: operation.to_string(),
+        ..api::NewPane::default()
+    }));
+    let pane = made(&asked).pane;
+    until_text(&mut daemon.connect(), &pane, "$");
+    pane
+}
+
+/// The pane an event says something of, if it does.
+fn pane_in(event: &api::Event) -> Option<&api::Pane> {
+    match &event.event {
+        Some(
+            Event::PaneAppeared(api::PaneAppeared { pane })
+            | Event::PaneChanged(api::PaneChanged { pane }),
+        ) => pane.as_deref(),
+        _ => None,
+    }
+}
+
+fn source_state(event: &api::Event, machine: &str) -> Option<api::SourceStatus> {
+    match &event.event {
+        Some(Event::SourceChanged(api::SourceChanged { status: Some(status) }))
+            if status.source.as_ref().is_some_and(|source| source.daemon == machine) =>
+        {
+            Some(status.clone())
+        }
+        _ => None,
+    }
+}
+
+/// Waits until `client` hears that `machine` reads `state`.
+fn until_machine(client: &mut Api, machine: &str, state: api::SourceState) -> api::SourceStatus {
+    let event = client.event_matching(&format!("{machine} to read {state:?}"), |event| {
+        source_state(event, machine).is_some_and(|status| status.state() == state)
+    });
+    source_state(&event, machine).unwrap()
+}
+
+/// The card's proof, on one machine: a client of the near daemon sees the far daemon's pane,
+/// with the far daemon named as its source, types into it and reads the confirmation and what
+/// it printed, makes a pane there, and is answered the same pane when it asks again with the
+/// same operation id.
+#[test]
+fn a_client_of_the_near_daemon_sees_and_drives_the_far_ones_panes() {
+    let (near, far) = (daemon(), daemon());
+    let far_machine = identity(&far);
+    let far_pane = shell_on(&far, "far-1");
+    let near_pane = shell_on(&near, "near-0");
+
+    let mut client = near.api();
+    let subscribed = client.subscribe(&[api::Topic::Panes, api::Topic::Machines]);
+    assert_eq!(subscribed.snapshot().machines.len(), 1, "only the near daemon, before the link");
+    let mut near_log = following(&near);
+    let _holding = link(&near, &far, &mut near_log, 1);
+
+    let machine = client.event_matching("the far machine", |event| {
+        matches!(&event.event, Some(Event::MachineChanged(changed))
+            if changed.machine.as_ref().and_then(|m| m.source.as_ref())
+                .is_some_and(|source| source.daemon == far_machine))
+    });
+    let Some(Event::MachineChanged(changed)) = machine.event else { unreachable!() };
+    let features = changed.machine.unwrap().features.unwrap();
+    assert!(features.requests.iter().any(|request| request == "pane.send"), "{features:?}");
+    let seen = client.event_matching("the far pane", |event| {
+        pane_in(event).is_some_and(|pane| pane.pane == far_pane)
+    });
+    let seen = pane_in(&seen).unwrap();
+    assert_eq!(seen.source.as_ref().unwrap().daemon, far_machine, "named by the far daemon");
+    until_machine(&mut client, &far_machine, api::SourceState::Current);
+    until_some("the far daemon's programs to see the near pane, over the same link", || {
+        let snapshot = far.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
+        snapshot.panes.iter().any(|pane| pane.pane == near_pane).then_some(())
+    });
+
+    let typed = client.ask(send(&far_pane, "echo carried-$((6*7))"));
+    assert_eq!(typed.outcome(), api::Outcome::Done, "{:?}", typed.answer);
+    until_some("the far pane to print what the near daemon sent it", || {
+        let read = client.ask(read_pane(&far_pane, None));
+        read.pane_text().text.lines().any(|row| row.trim_end() == "carried-42").then_some(())
+    });
+
+    let new_there = || {
+        new_pane(api::NewPane {
+            operation: "near-1".to_string(),
+            machine: far_machine.clone(),
+            name: "made-from-near".to_string(),
+            ..api::NewPane::default()
+        })
+    };
+    let asked = client.ask(new_there());
+    assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
+    let there = made(&asked);
+    let heard = asked
+        .events
+        .iter()
+        .find(|event| pane_in(event).is_some_and(|pane| pane.pane == there.pane));
+    let heard = heard.expect("the new pane reached the near view before the answer");
+    assert_eq!(heard.correlation, asked.answer.correlation, "and as this request's own");
+    let far_snapshot = far.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
+    assert!(far_snapshot.panes.iter().any(|pane| pane.pane == there.pane), "made on far");
+
+    let again = client.ask(new_there());
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_eq!(made(&again).pane, there.pane, "the first answer's pane, made once");
+
+    let closed = client.ask(on_pane(Pane::Close(api::ClosePane { pane: there.pane.clone() })));
+    assert_eq!(closed.outcome(), api::Outcome::Done, "{:?}", closed.answer);
+    assert!(
+        closed.events.iter().any(|event| {
+            matches!(&event.event, Some(Event::PaneClosed(gone)) if gone.pane == there.pane)
+        }),
+        "the close reached the near view before the answer: {:?}",
+        closed.events
+    );
+}
+
+/// A link that goes down leaves the far panes in the snapshot, unreachable with what they were
+/// last doing; a request about one is not sent; and the link coming back brings them back.
+#[test]
+fn a_cut_link_leaves_the_far_panes_unreachable_and_requests_about_them_not_sent() {
+    let (near, far) = (daemon(), daemon());
+    let far_machine = identity(&far);
+    let far_pane = shell_on(&far, "far-1");
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Panes]);
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let holding = link(&near, &far, &mut near_log, 1);
+    until_machine(&mut client, &far_machine, api::SourceState::Current);
+    let before = near.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
+    let before = before.panes.iter().find(|pane| pane.pane == far_pane).unwrap().state();
+
+    cut(holding, &mut near_log, &mut far_log, 1);
+    let unreachable = client.event_matching("the far pane unreachable", |event| {
+        pane_in(event).is_some_and(|pane| {
+            pane.pane == far_pane && pane.state() == api::PaneState::Unreachable
+        })
+    });
+    assert_eq!(pane_in(&unreachable).unwrap().last_state(), before, "with its last state");
+    let status = until_machine(&mut client, &far_machine, api::SourceState::Unreachable);
+    assert!(status.unreachable_since_ms.is_some(), "{status:?}");
+    let later = near.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
+    let held = later.panes.iter().find(|pane| pane.pane == far_pane);
+    assert_eq!(held.map(api::Pane::state), Some(api::PaneState::Unreachable), "{later:?}");
+
+    let typed = client.ask(send(&far_pane, "echo never"));
+    assert_eq!(typed.outcome(), api::Outcome::NotSent, "{:?}", typed.answer);
+
+    let _holding = link(&near, &far, &mut near_log, 2);
+    until_machine(&mut client, &far_machine, api::SourceState::Current);
+    let back = near.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
+    let back = back.panes.iter().find(|pane| pane.pane == far_pane).map(api::Pane::state);
+    assert_eq!(back, Some(before), "its state again once the far daemon caught it up");
+}
+
+/// Passes the link through, until the near daemon carries a `pane.new` across: that is passed on,
+/// and then the link is cut before anything comes back, the first time only.
+struct CutAfterCarriedNewPane {
+    cut: AtomicBool,
+}
+
+impl muster_harness::Pump for CutAfterCarriedNewPane {
+    fn carry(&self, mut client: UnixStream, daemon: &Path) {
+        use proto::connection::{receive, send};
+        use proto::peer_frame::Frame;
+
+        let mut upstream = UnixStream::connect(daemon).unwrap();
+        let hello = receive::<proto::Hello>(&mut client).unwrap().unwrap();
+        send(&mut upstream, &hello).unwrap();
+        let welcome = receive::<proto::HelloAnswer>(&mut upstream).unwrap().unwrap();
+        send(&mut client, &welcome).unwrap();
+        let cutting = Arc::new(AtomicBool::new(false));
+        let (mut back, mut back_to) = (upstream.try_clone().unwrap(), client.try_clone().unwrap());
+        let returning = Arc::clone(&cutting);
+        std::thread::spawn(move || {
+            while let Ok(Some(frame)) = receive::<proto::PeerFrame>(&mut back) {
+                if returning.load(Ordering::SeqCst) || send(&mut back_to, &frame).is_err() {
+                    break;
+                }
+            }
+            let _ = back.shutdown(Shutdown::Both);
+            let _ = back_to.shutdown(Shutdown::Both);
+        });
+        while let Ok(Some(frame)) = receive::<proto::PeerFrame>(&mut client) {
+            let carries_a_new_pane = matches!(&frame.frame, Some(Frame::Api(carried))
+            if !carried.yours && api::Request::decode(carried.frame.as_slice()).is_ok_and(|r| {
+                matches!(r.request, Some(api::request::Request::Pane(api::PaneRequest {
+                    request: Some(Pane::New(_)),
+                })))
+            }));
+            let cut_now = carries_a_new_pane && !self.cut.swap(true, Ordering::SeqCst);
+            if cut_now {
+                cutting.store(true, Ordering::SeqCst);
+            }
+            if send(&mut upstream, &frame).is_err() {
+                break;
+            }
+            if cut_now {
+                // Long enough for the far daemon to make the pane before the link goes.
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                break;
+            }
+        }
+        let _ = upstream.shutdown(Shutdown::Both);
+        let _ = client.shutdown(Shutdown::Both);
+    }
+}
+
+/// The card's second proof: the link drops after a `pane.new` crossed it and before its answer
+/// came back, so the answer is unknown; the pane was made; and asking again with the same
+/// operation id once the link is back is answered with that pane, made once.
+#[test]
+fn a_link_dropped_mid_request_answers_unknown_and_a_retry_makes_nothing_twice() {
+    let (near, far) = (daemon(), daemon());
+    let far_machine = identity(&far);
+    let relay = muster_harness::Relay::start(
+        far.root(),
+        far.socket_path(),
+        Arc::new(CutAfterCarriedNewPane { cut: AtomicBool::new(false) }),
+    );
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Panes]);
+    let mut near_log = following(&near);
+    let _holding = link_at(&near, relay.socket_path(), &mut near_log, 1);
+    until_machine(&mut client, &far_machine, api::SourceState::Current);
+
+    let new_there = || {
+        new_pane(api::NewPane {
+            operation: "lost-1".to_string(),
+            machine: far_machine.clone(),
+            name: "lost-answer".to_string(),
+            ..api::NewPane::default()
+        })
+    };
+    let asked = client.ask(new_there());
+    assert_eq!(asked.outcome(), api::Outcome::Unknown, "{:?}", asked.answer);
+    let made_there = || {
+        far.api()
+            .subscribe(&[api::Topic::Panes])
+            .snapshot()
+            .clone()
+            .panes
+            .into_iter()
+            .filter(|pane| pane.name == "lost-answer")
+    };
+    assert_eq!(made_there().count(), 1, "the far daemon made it though its answer was lost");
+
+    // The window still holds the link, so the near daemon dials again.
+    until_machine(&mut client, &far_machine, api::SourceState::Current);
+    let again = client.ask(new_there());
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_eq!(made(&again).pane, made_there().next().unwrap().pane);
+    assert_eq!(made_there().count(), 1, "and made once");
+}
+
+/// A pane request carried to the far daemon reaches it under the near daemon's name, so the far
+/// daemon keeps each near client's operation ids apart: two clients using one id make two panes.
+#[test]
+fn two_clients_of_the_near_daemon_keep_their_operation_ids_apart_on_the_far_one() {
+    let (near, far) = (daemon(), daemon());
+    let far_machine = identity(&far);
+    let mut near_log = following(&near);
+    let _holding = link(&near, &far, &mut near_log, 1);
+    let mut watching = near.api();
+    watching.subscribe(&[api::Topic::Panes]);
+    until_machine(&mut watching, &far_machine, api::SourceState::Current);
+
+    let ask_as = |client: &str| {
+        let mut api = Api::connect_as(
+            near.socket_path(),
+            api::Client { name: client.to_string(), version: "1".to_string() },
+        );
+        api.ask(new_pane(api::NewPane {
+            operation: "same".to_string(),
+            machine: far_machine.clone(),
+            ..api::NewPane::default()
+        }))
+    };
+    let (first, second) = (ask_as("one"), ask_as("two"));
+    assert_eq!((first.outcome(), second.outcome()), (api::Outcome::Done, api::Outcome::Done));
+    assert_ne!(made(&first).pane, made(&second).pane);
+}
+
+/// A far daemon too old to carry the API over a link: the link still carries messages, its
+/// machine is not in the near API, and the near daemon says why in its log.
+struct OldProtocol;
+
+impl muster_harness::Pump for OldProtocol {
+    fn carry(&self, mut client: UnixStream, daemon: &Path) {
+        use proto::connection::{receive, send};
+        let mut upstream = UnixStream::connect(daemon).unwrap();
+        let hello = receive::<proto::Hello>(&mut client).unwrap().unwrap();
+        send(&mut upstream, &hello).unwrap();
+        let mut welcome = receive::<proto::HelloAnswer>(&mut upstream).unwrap().unwrap();
+        if let Some(proto::hello_answer::Answer::Welcome(welcome)) = welcome.answer.as_mut() {
+            welcome.protocol.as_mut().unwrap().minor = 19;
+        }
+        send(&mut client, &welcome).unwrap();
+        let (mut back, mut back_to) = (upstream.try_clone().unwrap(), client.try_clone().unwrap());
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut back, &mut back_to);
+            let _ = back_to.shutdown(Shutdown::Both);
+        });
+        let _ = std::io::copy(&mut client, &mut upstream);
+        let _ = upstream.shutdown(Shutdown::Both);
+    }
+}
+
+#[test]
+fn a_far_daemon_too_old_to_carry_the_api_keeps_its_link_and_stays_out_of_the_near_api() {
+    let (near, far) = (daemon(), daemon());
+    let relay = muster_harness::Relay::start(far.root(), far.socket_path(), Arc::new(OldProtocol));
+    let mut near_log = following(&near);
+    let _holding = link_at(&near, relay.socket_path(), &mut near_log, 1);
+    near_log.logged_until("daemon.api.link_too_old", crate::linked::LINKING);
+
+    let snapshot = near.api().subscribe(&[api::Topic::Machines]).snapshot().clone();
+    assert_eq!(snapshot.machines.len(), 1, "the near daemon alone: {snapshot:?}");
+}

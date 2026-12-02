@@ -7,6 +7,7 @@ mod api_attention;
 mod api_canvas;
 mod api_corpus;
 mod api_driving;
+mod api_linked;
 mod api_messages;
 mod api_panes;
 mod api_posting;
