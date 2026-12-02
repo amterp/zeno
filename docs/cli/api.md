@@ -338,8 +338,9 @@ machine's state is in `Snapshot.sources` and SourceChanged events:
 Events from one machine keep that machine's order, and events from different machines have no
 order between them. A pane gone while the link was down closes when the machine catches up.
 
-A request about another machine's pane, or a `pane.new` naming another machine's identity in
-`machine`, is carried over the link to the daemon holding it, which carries it out by the same
+A request about another machine's pane, a `pane.new` naming another machine's identity in
+`machine` or a pane there in `helper_of`, and a `pane.reopen` naming by its id a pane that closed
+there, are carried over the link to the daemon holding it, which carries it out by the same
 code as its own programs' requests and answers it. The answer comes back as it was given, after
 the events the request caused there have reached this subscription. Two answers are this daemon's
 own: NOT_SENT while the link is down, since the request never left, and UNKNOWN when the link went

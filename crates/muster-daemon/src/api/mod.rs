@@ -179,7 +179,7 @@ fn serve_as(mut stream: UnixStream, hello: &[u8], shared: &Arc<Shared>, reach: h
     let id = outbox.id;
     shared.api.open(outbox.clone(), reach);
     log::info("daemon.api.opened", fields! { "connection" => id, "client" => client });
-    let caller = Caller { connection: id, client: name, outbox: outbox.clone() };
+    let caller = Caller { connection: id, client: name, outbox: outbox.clone(), reach };
     loop {
         match connection::receive::<api::Request>(&mut stream) {
             Ok(Some(request)) => handle(shared, &caller, request),
@@ -212,10 +212,21 @@ struct Caller {
     /// The client's name from its Hello, which scopes its operation ids.
     client: String,
     outbox: Outbox,
+    reach: hub::Reach,
 }
 
 fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
     use api::request::Request as Namespace;
+    if caller.reach == hub::Reach::OwnOnly && matches!(request.request, Some(Namespace::Msg(_))) {
+        // The link for messages checks every name another machine sends, so that it cannot act
+        // as this machine's participants; a channel of the API must not be a way around that.
+        let answer = refused(
+            request.correlation,
+            api::Refusal::Unsupported,
+            "a connection from another machine's daemon is served its panes alone; messages              cross the link as messages",
+        );
+        return shared.api.answer(caller.connection, answer);
+    }
     if request.correlation.len() <= LONGEST_CORRELATION
         && carrying::carried(shared, caller, &request)
     {

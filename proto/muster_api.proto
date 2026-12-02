@@ -157,8 +157,9 @@
 // panes, with `Pane.last_state` saying what it was last doing; a pane gone meanwhile closes when
 // the machine has caught up. A daemon answers only for the machines linked to it directly.
 //
-// A request about another machine's pane, or a `pane.new` naming another machine, is carried over
-// the link to the daemon holding it, which carries it out and answers it; the answer comes back
+// A request about another machine's pane, a `pane.new` naming another machine or a helper's maker
+// there, and a `pane.reopen` naming by id a pane that closed there, are carried over the link to
+// the daemon holding it, which carries it out and answers it; the answer comes back
 // as given, after the events it caused there. NOT_SENT means the link was down; UNKNOWN means it
 // went down after the request was sent. An operation id reaches that daemon kept apart from every
 // other client's, so a retry with the same id is answered as the header's "Operation ids" says. A
@@ -769,8 +770,8 @@ message Event {
 }
 
 // A daemon this one answers for, whole: one linked for the first time, or one whose daemon now
-// says something else of itself, such as a newer daemon that replaced it serving more. It names
-// the machine; `Event.source` is the answering daemon's own.
+// says something else of itself, such as a newer daemon that replaced it serving more.
+// `Event.source` is that daemon's.
 message MachineChanged {
   Machine machine = 1;
 }

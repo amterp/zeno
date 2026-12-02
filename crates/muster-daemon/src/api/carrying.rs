@@ -22,12 +22,13 @@ use crate::session::Shared;
 /// Carries `request` to the linked machine it is about, and answers the caller. False, having
 /// done nothing, when it is about no linked machine.
 pub(super) fn carried(shared: &Shared, caller: &Caller, request: &api::Request) -> bool {
-    if shared.api.reach(caller.connection) != Some(Reach::Linked) {
+    if caller.reach != Reach::Linked {
         return false;
     }
     let Some((name, subject)) = about(request) else { return false };
     let reaching = match subject {
         About::Pane(pane) => shared.linked.holding(pane),
+        About::Closed(pane) => shared.linked.closed(pane),
         About::Machine(machine) if machine != shared.api.source().daemon => {
             shared.linked.machine(machine)
         }
@@ -41,6 +42,8 @@ pub(super) fn carried(shared: &Shared, caller: &Caller, request: &api::Request) 
 
 enum About<'a> {
     Pane(&'a str),
+    /// A pane closed on another machine, by its id or the callsign it closed with.
+    Closed(&'a str),
     Machine(&'a str),
 }
 
@@ -56,6 +59,11 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             Pane::New(asked) if !asked.machine.is_empty() => {
                 Some(("pane.new", About::Machine(&asked.machine)))
             }
+            // A helper is made on its maker's machine.
+            Pane::New(asked) if !asked.helper_of.is_empty() => {
+                Some(("pane.new", About::Pane(&asked.helper_of)))
+            }
+            Pane::Reopen(asked) => Some(("pane.reopen", About::Closed(&asked.pane))),
             Pane::Send(asked) => Some(("pane.send", About::Pane(&asked.pane))),
             Pane::Close(asked) => Some(("pane.close", About::Pane(&asked.pane))),
             Pane::Compact(asked) => Some(("pane.compact", About::Pane(&asked.pane))),
@@ -67,7 +75,7 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
                 placement: Some(api::new_canvas::Placement::Beside(beside)),
                 ..
             }) => Some(("pane.new_canvas", About::Pane(&beside.pane))),
-            Pane::New(_) | Pane::NewCanvas(_) | Pane::Reopen(_) => None,
+            Pane::New(_) | Pane::NewCanvas(_) => None,
         },
         _ => None,
     }

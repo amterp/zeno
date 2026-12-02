@@ -443,7 +443,8 @@ between "bytes" and "control":
   a link a window holds, each daemon opens a channel to the other (`PeerFrame.api`, `api/over_link.rs`), says the
   API's Hello, subscribes to the other's panes and sends it pane requests, as any program would. The side asked
   serves the channel as an API connection of its own over a socket pair, which hears only its own machine, so
-  nothing is sent back where it came from and no machine is shown a third. So the API's rules hold across machines
+  nothing is sent back where it came from and no machine is shown a third, and which is refused every `msg.*`
+  request, so a channel is no way around the name checks the link applies to messages. So the API's rules hold across machines
   by construction: the far daemon numbers its events and answers after them on the one channel, and remembers the
   operation ids it carries out, kept apart per client because the near daemon prefixes each with the client's
   name. The near daemon keeps each linked machine's panes (`api/linked.rs`) and publishes their changes under

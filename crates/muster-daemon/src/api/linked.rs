@@ -9,7 +9,7 @@
 //! Everything here is published under this module's own lock, which is taken before the hub's
 //! and never with the session's or the messages lock held.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -61,9 +61,15 @@ struct Known {
     state: api::SourceState,
     unreachable_since_ms: Option<u64>,
     panes: BTreeMap<String, api::Pane>,
+    /// The panes that closed most recently, newest last, which `pane.reopen` may bring back.
+    closed: VecDeque<String>,
     /// The feed whose news is taken, while one is.
     feed: Option<(u64, Arc<dyn Carrier>)>,
 }
+
+/// How many closed panes are remembered for each machine. Its own daemon remembers 64 for an
+/// hour, and a reopen of one forgotten here is refused NOT_FOUND by this daemon.
+const CLOSED_REMEMBERED: usize = 64;
 
 impl Known {
     fn status(&self) -> api::SourceStatus {
@@ -108,6 +114,10 @@ impl Known {
 
     fn drop_pane(&mut self, hub: &Api, pane: &str, cause: Option<&Cause>) {
         if let Some(gone) = self.panes.remove(pane) {
+            if self.closed.len() == CLOSED_REMEMBERED {
+                self.closed.pop_front();
+            }
+            self.closed.push_back(pane.to_string());
             let source = gone.source.unwrap_or_else(|| self.source());
             let pane = pane.to_string();
             hub.publish_from(&source, Feed::Linked, cause, || {
@@ -144,6 +154,7 @@ impl Linked {
             state: api::SourceState::Unspecified,
             unreachable_since_ms: None,
             panes: BTreeMap::new(),
+            closed: VecDeque::new(),
             feed: None,
         });
         if held.feed.is_some() {
@@ -152,7 +163,8 @@ impl Linked {
         held.feed = Some((id, carrier));
         if held.machine != machine {
             held.machine = machine.clone();
-            hub.publish(api::Topic::Machines, None, || {
+            let source = held.source();
+            hub.publish_from(&source, api::Topic::Machines, None, || {
                 api::event::Event::MachineChanged(api::MachineChanged { machine: Some(machine) })
             });
         }
@@ -285,6 +297,16 @@ impl Linked {
     pub(crate) fn holding(&self, pane: &str) -> Option<Reaching> {
         let view = self.view();
         view.machines.values().find(|held| held.panes.contains_key(pane)).map(Reaching::of)
+    }
+
+    /// Where a `pane.reopen` of `pane`, by its id, is carried: the machine it last closed on.
+    /// `None` when no linked machine remembers closing it.
+    pub(crate) fn closed(&self, pane: &str) -> Option<Reaching> {
+        let view = self.view();
+        view.machines
+            .values()
+            .find(|held| !held.panes.contains_key(pane) && held.closed.iter().any(|id| id == pane))
+            .map(Reaching::of)
     }
 
     /// How to reach the linked machine whose daemon is `machine`, by its identity. `None` when
@@ -580,6 +602,35 @@ mod tests {
         linked.join(&hub, &joining, Reach::OwnOnly, &topics, &mut snapshot);
         assert!(snapshot.panes.is_empty() && snapshot.sources.is_empty(), "{snapshot:?}");
         assert_eq!(snapshot.machines, [hub.machine()]);
+    }
+
+    #[test]
+    fn a_closed_pane_is_remembered_on_its_machine_and_the_machine_named_by_its_own_source() {
+        let (hub, linked) = (hub(), Linked::default());
+        let (mut client, _) = subscribed(&hub, &linked, &[api::Topic::Machines]);
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        match next(&mut client) {
+            api::daemon_message::Message::Event(event) => {
+                assert!(matches!(event.event, Some(api::event::Event::MachineChanged(_))));
+                assert_eq!(event.source, Some(far_source(1)), "from the machine it names");
+            }
+            other => panic!("expected the machine, got {other:?}"),
+        }
+        linked.caught_up(
+            &hub,
+            &feeding,
+            vec![pane("p1", api::PaneState::Idle)],
+            api::SourceState::Current,
+            6,
+        );
+        assert!(linked.closed("p1").is_none(), "an open pane is not reopened");
+        let closed = api::Event {
+            source: Some(far_source(1)),
+            event: Some(api::event::Event::PaneClosed(api::PaneClosed { pane: "p1".to_string() })),
+            ..api::Event::default()
+        };
+        linked.heard(&hub, &feeding, closed, None, 7);
+        assert_eq!(linked.closed("p1").unwrap().called(), "devenv (dfar)");
     }
 
     #[test]

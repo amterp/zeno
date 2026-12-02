@@ -155,6 +155,88 @@ fn a_client_of_the_near_daemon_sees_and_drives_the_far_ones_panes() {
         "the close reached the near view before the answer: {:?}",
         closed.events
     );
+    let reopened = client.ask(on_pane(Pane::Reopen(api::ReopenPane {
+        operation: "near-reopen".to_string(),
+        pane: there.pane.clone(),
+    })));
+    assert_eq!(reopened.outcome(), api::Outcome::Done, "{:?}", reopened.answer);
+    assert_eq!(made(&reopened).pane, there.pane, "the same pane, back on the far daemon");
+
+    let helper = client.ask(new_pane(api::NewPane {
+        operation: "near-helper".to_string(),
+        helper_of: far_pane.clone(),
+        ..api::NewPane::default()
+    }));
+    assert_eq!(helper.outcome(), api::Outcome::Done, "{:?}", helper.answer);
+    let helper = made(&helper).pane;
+    let far_snapshot = far.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
+    let made_there = far_snapshot.panes.iter().find(|pane| pane.pane == helper);
+    assert_eq!(
+        made_there.map(|pane| pane.maker.as_str()),
+        Some(far_pane.as_str()),
+        "on its maker's machine"
+    );
+}
+
+/// Another machine's daemon reads this one's panes over a channel of the link, and a channel is
+/// never a way to post as this machine's participants: the link for messages checks every name
+/// it carries, and a channel does not.
+#[test]
+fn a_channel_from_another_daemon_is_served_panes_and_refused_messages() {
+    use proto::peer_frame::Frame;
+
+    let far = daemon();
+    let (mut link, _) = proto::connection::connect(
+        far.socket_path(),
+        proto::ConnectionKind::Peer,
+        "a test posing as another daemon",
+    )
+    .unwrap();
+    let introduce = proto::Introduce { name: "near".to_string(), you: "far".to_string() };
+    proto::connection::send(
+        &mut link,
+        &proto::PeerFrame { frame: Some(Frame::Introduce(introduce)) },
+    )
+    .unwrap();
+    let mut on_channel = |frame: Vec<u8>| -> Vec<u8> {
+        let carried = proto::ApiFrame { channel: 1, yours: false, frame, end: false };
+        proto::connection::send(&mut link, &proto::PeerFrame { frame: Some(Frame::Api(carried)) })
+            .unwrap();
+        loop {
+            let frame = proto::connection::receive::<proto::PeerFrame>(&mut link).unwrap().unwrap();
+            if let Some(Frame::Api(carried)) = frame.frame
+                && carried.yours
+                && carried.channel == 1
+            {
+                return carried.frame;
+            }
+        }
+    };
+    let hello = muster_api::connection::hello(test_client());
+    let welcomed = api::HelloAnswer::decode(on_channel(hello.encode_to_vec()).as_slice()).unwrap();
+    assert!(matches!(welcomed.answer, Some(api::hello_answer::Answer::Welcome(_))), "{welcomed:?}");
+    let mut ask = |request: api::request::Request| -> api::Answer {
+        let request = api::Request { correlation: "c".to_string(), request: Some(request) };
+        let answered = on_channel(request.encode_to_vec());
+        match api::DaemonMessage::decode(answered.as_slice()).unwrap().message {
+            Some(api::daemon_message::Message::Answer(answer)) => answer,
+            other => panic!("expected an answer, got {other:?}"),
+        }
+    };
+    let posted = ask(post(api::NewPost {
+        operation: "p".to_string(),
+        body: "as somebody here".to_string(),
+        r#as: "builder".to_string(),
+        ..api::NewPost::default()
+    }));
+    assert_eq!(
+        (posted.outcome(), posted.refusal()),
+        (api::Outcome::Refused, api::Refusal::Unsupported),
+        "{posted:?}"
+    );
+    let made =
+        ask(new_pane(api::NewPane { operation: "n".to_string(), ..api::NewPane::default() }));
+    assert_eq!(made.outcome(), api::Outcome::Done, "{made:?}");
 }
 
 /// A link that goes down leaves the far panes in the snapshot, unreachable with what they were
