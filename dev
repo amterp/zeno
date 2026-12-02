@@ -597,6 +597,8 @@ SKIPPED_SUITES = [
       "skipped": 2, "note": "need the devenv container; ./dev --ssh runs them" },
     { "language": "Rust", "suite": "muster-seam's laptop and devenv agents sharing a group",
       "skipped": 1, "note": "needs the devenv container; ./dev --ssh runs it" },
+    { "language": "Rust", "suite": "muster-seam's laptop program driving a devenv pane through the API",
+      "skipped": 1, "note": "needs the devenv container; ./dev --ssh runs it" },
     { "language": "Rust", "suite": "muster-seam's devenv restarted under a tab interleaving it with the laptop",
       "skipped": 1, "note": "needs the devenv container; ./dev --ssh runs it" },
     { "language": "Rust", "suite": "fresh_session's doc example", "skipped": 1,

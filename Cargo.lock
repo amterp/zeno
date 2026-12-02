@@ -829,6 +829,7 @@ name = "muster-seam"
 version = "0.30.0"
 dependencies = [
  "libc",
+ "muster-api",
  "muster-core",
  "muster-daemon-client",
  "muster-daemon-proto",
