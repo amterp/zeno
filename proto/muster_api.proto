@@ -1252,14 +1252,19 @@ enum Change {
 
 // A group appeared: made here, or a replica first heard of from its home. Its `latest` is the
 // number before its first entry, and a Logged event follows for each entry it already holds;
-// the human's place in it comes in the Unread event after them.
+// the human's place in it comes in the Unread event after them. A group followed on a linked
+// machine (the header's "Other machines") is the exception: its `latest` is how far it has got,
+// no Logged follows for what it already holds, and `msg.history` pages those entries.
 message GroupMade {
   Group group = 1;
 }
 
 // A group's members, policy, paused or home changed. Replaces what the client held of it, but
 // for `latest` and `human_place`, which Logged and Unread events move. A group made again under
-// a deleted group's name comes as GroupDeleted, then GroupMade.
+// a deleted group's name comes as GroupDeleted, then GroupMade. For a group followed on a linked
+// machine, once that machine catches up after its link was down, `latest` is news too: entries
+// posted meanwhile come as no Logged, and a client pages them with `msg.history` after the last
+// entry it holds.
 message GroupChanged {
   Group group = 1;
 }
@@ -1270,7 +1275,8 @@ message GroupDeleted {
 }
 
 // An entry was added to a group's log: a post, with its body, a member joining or leaving, or a
-// change to the group. Each entry after the snapshot's `latest` comes as one, in order.
+// change to the group. Each entry after the snapshot's `latest` comes as one, in order, but for
+// a group followed on a linked machine while that machine's link is down: see GroupChanged.
 message Logged {
   string group = 1;
   Entry entry = 2;

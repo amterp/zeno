@@ -241,7 +241,7 @@ impl Api {
             detail: Some(api::answer::Detail::Snapshot(snapshot)),
             ..api::Answer::default()
         });
-        if let Some(size) = too_large(&answer) {
+        if let Some(size) = too_large(&answer, open.reach) {
             open.subscription = None;
             log::warn(
                 "daemon.api.snapshot_too_large",
@@ -255,9 +255,10 @@ impl Api {
                 },
             );
             let reason = format!(
-                "the snapshot of these topics came to {size} bytes, past the {LARGEST_MESSAGE} a \
-                 message may be, so this connection now holds no subscription; subscribe to \
-                 fewer topics on each of several connections"
+                "the snapshot of these topics came to {size} bytes, past the {} a message may be, \
+                 so this connection now holds no subscription; subscribe to fewer topics on each \
+                 of several connections",
+                largest(open.reach)
             );
             let refused = super::refused(correlation, api::Refusal::Unspecified, reason);
             let at = Position::default();
@@ -269,7 +270,14 @@ impl Api {
         let mut delivered = open.outbox.push_at(frame(answer), at);
         for held in subscription.held.take().unwrap_or_default().events {
             delivered = delivered
-                && deliver(&open.outbox, subscription, &held.source, held.event, held.correlation);
+                && deliver(
+                    &open.outbox,
+                    open.reach,
+                    subscription,
+                    &held.source,
+                    held.event,
+                    held.correlation,
+                );
         }
         open.ended |= !delivered;
     }
@@ -286,7 +294,7 @@ impl Api {
             .unwrap_or_default();
         answer.epoch = at.epoch;
         answer.through = at.number;
-        if !open.outbox.push_at(answer_frame(connection, answer), at) {
+        if !open.outbox.push_at(answer_frame(connection, open.reach, answer), at) {
             open.ended = true;
         }
     }
@@ -396,7 +404,14 @@ impl Api {
                     }
                 }
                 None => {
-                    open.ended |= !deliver(&open.outbox, subscription, &source, event, correlation);
+                    open.ended |= !deliver(
+                        &open.outbox,
+                        open.reach,
+                        subscription,
+                        &source,
+                        event,
+                        correlation,
+                    );
                 }
             }
         }
@@ -438,6 +453,7 @@ impl Connections {
 /// Numbers `event` and queues it. False when the connection fell behind.
 fn deliver(
     outbox: &Outbox,
+    reach: Reach,
     subscription: &mut Subscription,
     source: &api::Source,
     event: api::event::Event,
@@ -453,7 +469,7 @@ fn deliver(
     };
     let at = Position { epoch: subscription.epoch, number: subscription.last };
     let numbered = api::daemon_message::Message::Event(numbered);
-    if let Some(size) = too_large(&numbered) {
+    if let Some(size) = too_large(&numbered, reach) {
         log::warn(
             "daemon.api.event_too_large",
             fields! {
@@ -475,7 +491,7 @@ fn deliver(
 /// `answer` as a frame a client can read. One past [`LARGEST_MESSAGE`] is replaced by an answer
 /// saying so, which keeps a refusal's code and is otherwise UNKNOWN, since what was asked may
 /// have been done.
-fn answer_frame(connection: u64, answer: api::Answer) -> Arc<[u8]> {
+fn answer_frame(connection: u64, reach: Reach, answer: api::Answer) -> Arc<[u8]> {
     let refused = answer.outcome() == api::Outcome::Refused;
     let mut instead = api::Answer {
         correlation: answer.correlation.clone(),
@@ -486,7 +502,7 @@ fn answer_frame(connection: u64, answer: api::Answer) -> Arc<[u8]> {
         ..api::Answer::default()
     };
     let answer = api::daemon_message::Message::Answer(answer);
-    let Some(size) = too_large(&answer) else { return frame(answer) };
+    let Some(size) = too_large(&answer, reach) else { return frame(answer) };
     log::warn(
         "daemon.api.answer_too_large",
         fields! {
@@ -498,17 +514,32 @@ fn answer_frame(connection: u64, answer: api::Answer) -> Arc<[u8]> {
         },
     );
     instead.reason = format!(
-        "the answer came to {size} bytes, past the {LARGEST_MESSAGE} a message may be, so this \
-         was sent in its place"
+        "the answer came to {size} bytes, past the {} a message may be, so this was sent in its \
+         place",
+        largest(reach)
     );
     frame(api::daemon_message::Message::Answer(instead))
 }
 
-/// What `message` comes to as a DaemonMessage, when that is more than a client may read.
-fn too_large(message: &api::daemon_message::Message) -> Option<usize> {
+/// What `message` comes to as a DaemonMessage, when that is more than a client on a connection
+/// that hears `reach` may read.
+fn too_large(message: &api::daemon_message::Message, reach: Reach) -> Option<usize> {
     let size = message.encoded_len();
-    (size > LARGEST_MESSAGE as usize).then_some(size)
+    (size > largest(reach)).then_some(size)
 }
+
+/// The most a message to a connection that hears `reach` may be. One from another machine's
+/// daemon crosses the link wrapped in a peer frame, which has to fit the link's own limit, so its
+/// messages leave room for the wrapper and a refusal is sent in place of one the link would drop.
+fn largest(reach: Reach) -> usize {
+    match reach {
+        Reach::Linked => LARGEST_MESSAGE as usize,
+        Reach::OwnOnly => LARGEST_MESSAGE as usize - PEER_FRAME_ROOM,
+    }
+}
+
+/// More than an ApiFrame and the PeerFrame around it add to the message they carry.
+const PEER_FRAME_ROOM: usize = 1024;
 
 fn end(open: &mut Connection, reason: api::ended::Reason) {
     if open.ended {

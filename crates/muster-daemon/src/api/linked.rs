@@ -482,11 +482,15 @@ impl Linked {
     pub(crate) fn replicas_gained(&self, hub: &Api, names: &BTreeSet<String>) {
         let mut view = self.view();
         let View { machines, replicated } = &mut *view;
+        let gained: BTreeSet<&String> = names.difference(replicated).collect();
+        if gained.is_empty() {
+            return;
+        }
         for held in machines.values() {
             let source = held.source();
             for group in held.groups.keys() {
                 let name = followed::name(&held.peer, group);
-                if names.contains(&name) && !replicated.contains(&name) {
+                if gained.contains(&name) {
                     hub.publish_from(&source, Feed::LinkedGroups, None, || {
                         api::event::Event::GroupDeleted(api::GroupDeleted { group: name.clone() })
                     });
@@ -502,11 +506,15 @@ impl Linked {
     pub(crate) fn replicas_lost(&self, hub: &Api, names: BTreeSet<String>) {
         let mut view = self.view();
         let View { machines, replicated } = &mut *view;
+        let lost: BTreeSet<&String> = replicated.difference(&names).collect();
+        if lost.is_empty() {
+            return;
+        }
         for held in machines.values() {
-            let (source, daemon) = (held.source(), held.source().daemon);
-            for group in held.groups.values() {
-                let shown = followed::group(&held.peer, &daemon, group);
-                if replicated.contains(&shown.name) && !names.contains(&shown.name) {
+            let source = held.source();
+            for (group, kept) in &held.groups {
+                if lost.contains(&followed::name(&held.peer, group)) {
+                    let shown = followed::group(&held.peer, &source.daemon, kept);
                     hub.publish_from(&source, Feed::LinkedGroups, None, || {
                         api::event::Event::GroupMade(api::GroupMade { group: Some(shown) })
                     });
@@ -743,7 +751,7 @@ mod tests {
         linked.lost(&hub, &feeding, 7);
 
         let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8).unwrap();
-        let groups = vec![kept("busy", 0, 5), kept("redo", 4, 1), kept("quiet", 0, 1)];
+        let groups = vec![kept("busy", 0, 5), kept("redo", 4, 6), kept("quiet", 0, 1)];
         linked.caught_up(&hub, &feeding, vec![], Some(groups), api::SourceState::Current, 9);
         let told: Vec<_> = (0..3).map(|_| named_in(&next_about_groups(&mut client))).collect();
         assert_eq!(
@@ -751,7 +759,7 @@ mod tests {
             [
                 ("changed", "busy@devenv".to_string(), 5),
                 ("deleted", "redo@devenv".to_string(), 0),
-                ("made", "redo@devenv".to_string(), 1),
+                ("made", "redo@devenv".to_string(), 6),
             ],
             "posts made meanwhile move latest, and a group made again is another group"
         );

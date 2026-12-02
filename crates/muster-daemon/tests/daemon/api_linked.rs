@@ -719,3 +719,51 @@ fn a_channel_from_another_daemon_reads_only_the_groups_kept_here() {
     };
     assert_eq!(heard, "own", "the copy's post never reached the channel");
 }
+
+/// Each of two linked daemons pages the other's group at the same time, many times over. Neither
+/// holds its own messages while it waits for the other's page, so neither waits on the other.
+#[test]
+fn two_linked_daemons_page_each_others_groups_at_once() {
+    use crate::linked::{join, named};
+
+    let (near, far) = (daemon(), daemon());
+    join(&mut far.connect(), &named("builder"), "builder", "there");
+    join(&mut near.connect(), &named("critic"), "critic", "here");
+    let mut near_log = following(&near);
+    let mut near_client = near.api();
+    near_client.subscribe(&[api::Topic::Messages]);
+    let mut far_client = far.api();
+    far_client.subscribe(&[api::Topic::Messages]);
+    let _holding = link(&near, &far, &mut near_log, 1);
+    let made_named = |client: &mut Api, what: &str, prefix: &'static str| -> String {
+        let made = client.event_matching(what, |event| {
+            matches!(&event.event, Some(Event::GroupMade(made))
+                if made.group.as_ref().is_some_and(|group| group.name.starts_with(prefix)))
+        });
+        let Some(Event::GroupMade(api::GroupMade { group: Some(group) })) = made.event else {
+            unreachable!()
+        };
+        group.name
+    };
+    let there = made_named(&mut near_client, "the far group, near", "there@");
+    let here = made_named(&mut far_client, "the near group, far", "here@");
+
+    let started = std::time::Instant::now();
+    let paging =
+        [(near.socket_path().to_path_buf(), there), (far.socket_path().to_path_buf(), here)].map(
+            |(socket, group)| {
+                std::thread::spawn(move || {
+                    let mut client = Api::connect(&socket);
+                    for _ in 0..20 {
+                        let paged = client.ask(history(&group, 0, 0));
+                        assert_eq!(paged.outcome(), api::Outcome::Done, "{:?}", paged.answer);
+                    }
+                })
+            },
+        );
+    for pager in paging {
+        pager.join().expect("each pages the other's group");
+    }
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(20), "took {took:?}");
+}
