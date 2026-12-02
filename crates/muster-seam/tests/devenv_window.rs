@@ -387,9 +387,17 @@ fn an_image_upload_crosses_ssh_before_the_panes_held_input() {
     assert!(output.status.success(), "reading the remote image failed");
     assert_eq!(output.stdout, png);
 
+    ending_sessions_keeps_far_daemon_stopped(&home, &near, &link);
+}
+
+fn ending_sessions_keeps_far_daemon_stopped(
+    home: &Path,
+    near: &Path,
+    link: &muster_daemon_proto::MachineLinkInfo,
+) {
     // Ending sessions suppresses the coordinator's remote restart even though this window is
     // configured to show only the remote daemon and the local coordinator stays running.
-    let mut api = muster_harness::Api::connect(&near);
+    let mut api = muster_harness::Api::connect(near);
     api.subscribe(&[muster_api::Topic::Machines]);
     assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: true })));
     api.event_matching("the stopped remote daemon", |event| {
@@ -401,7 +409,7 @@ fn an_image_upload_crosses_ssh_before_the_panes_held_input() {
                 })
         )
     });
-    stop(&near, Duration::from_secs(10)).expect("the scratch coordinator stops");
+    stop(near, Duration::from_secs(10)).expect("the scratch coordinator stops");
     let environment = std::collections::BTreeMap::from([
         ("PATH".to_string(), "/usr/bin:/bin".to_string()),
         ("HOME".to_string(), home.to_string_lossy().into_owned()),
@@ -410,12 +418,12 @@ fn an_image_upload_crosses_ssh_before_the_panes_held_input() {
     muster_daemon_client::launch::ensure_running(&muster_daemon_client::launch::Launch {
         binary: &muster_harness::built_daemon(),
         data: Some(Path::new(DAEMON_DATA)),
-        socket: &near,
+        socket: near,
         environment: &environment,
         impact: "the headless shutdown test cannot inspect the linked daemon",
     })
     .expect("the scratch coordinator starts headlessly");
-    let mut headless = muster_harness::Api::connect(&near);
+    let mut headless = muster_harness::Api::connect(near);
     let current = headless.subscribe(&[muster_api::Topic::Machines]).snapshot().clone();
     if !current
         .machine_links
