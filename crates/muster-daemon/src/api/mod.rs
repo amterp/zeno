@@ -223,7 +223,8 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
         let answer = refused(
             request.correlation,
             api::Refusal::Unsupported,
-            "a connection from another machine's daemon is served its panes alone; messages              cross the link as messages",
+            "a connection from another machine's daemon is served its panes alone; messages \
+             cross the link as messages",
         );
         return shared.api.answer(caller.connection, answer);
     }

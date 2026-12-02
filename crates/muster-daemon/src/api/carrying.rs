@@ -42,7 +42,7 @@ pub(super) fn carried(shared: &Shared, caller: &Caller, request: &api::Request) 
 
 enum About<'a> {
     Pane(&'a str),
-    /// A pane closed on another machine, by its id or the callsign it closed with.
+    /// A pane closed on another machine, by its id: callsigns repeat across machines.
     Closed(&'a str),
     Machine(&'a str),
 }
