@@ -8049,7 +8049,7 @@ pub(crate) fn quitting(close_sessions: bool) {
             save(&mut session, window);
         }
     }
-    machine_links::reset();
+    let coordinator = machine_links::take_coordinator();
     end_window_forwards();
     if close_sessions {
         let (remote, local): (Vec<_>, Vec<_>) = {
@@ -8062,10 +8062,11 @@ pub(crate) fn quitting(close_sessions: bool) {
                 })
                 .partition(|(remote, _, _)| *remote)
         };
-        for ends in [remote, local] {
-            let sockets: Vec<_> = ends.into_iter().map(|(_, id, socket)| (id, socket)).collect();
-            close_daemons(&sockets);
-        }
+        let sockets = |ends: Vec<(_, _, _)>| {
+            ends.into_iter().map(|(_, id, socket)| (id, socket)).collect::<Vec<_>>()
+        };
+        close_daemons(&sockets(remote), coordinator.as_deref());
+        close_daemons(&sockets(local), None);
     }
 }
 
@@ -8096,11 +8097,15 @@ fn end_window_forwards() {
 /// A daemon that will not answer is reported and left. It is still running, its agents are
 /// still going, and the honest thing is to say which one rather than to insist - `muster
 /// window` names every daemon and its socket, which is what makes ending one by hand safe.
-fn close_daemons(daemons: &[(DaemonId, String)]) {
+fn close_daemons(daemons: &[(DaemonId, String)], coordinator: Option<&Path>) {
     const PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
     let (mut stopped, mut refused) = (0usize, Vec::new());
     for (daemon, socket_path) in daemons {
-        match launch::stop(socket_path.as_ref(), PATIENCE) {
+        let result = match coordinator {
+            Some(coordinator) => machine_links::stop(coordinator, daemon, socket_path),
+            None => launch::stop(socket_path.as_ref(), PATIENCE).map_err(|error| error.to_string()),
+        };
+        match result {
             Ok(()) => stopped += 1,
             Err(failure) => {
                 refused.push(daemon.to_string());

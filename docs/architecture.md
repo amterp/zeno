@@ -166,6 +166,8 @@ saves the list before applying it, opens one master per entry, and dials the far
 Every app attached to that local daemon uses the same forwards. Closing an app leaves the links up,
 and a restart or handoff restores the saved list. Removing an SSH entry takes effect on config reload.
 The far daemon and the processes it holds keep running.
+When the user quits and asks to end sessions, the local daemon stops the far daemon through the
+forward and suppresses its automatic restart until the app sends configuration again.
 
 A link that fails before the remote daemon answers still has an entry in the API's machine status, by
 its configured name. OpenSSH runs in batch mode. Muster keeps its last error line and distinguishes

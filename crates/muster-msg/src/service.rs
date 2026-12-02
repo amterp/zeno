@@ -2612,6 +2612,11 @@ impl<S: Store> Messaging<S> {
         Ok(name)
     }
 
+    /// Whether this daemon keeps the human's place in conversations.
+    pub fn human_home_is_here(&self) -> bool {
+        self.human_home.is_none()
+    }
+
     /// Keeps the home declared by the app's machine, here or through a peer's introduction.
     pub fn declare_human_home(&mut self, peer: Option<&Peer>) -> Result<(), Refusal> {
         let home = peer

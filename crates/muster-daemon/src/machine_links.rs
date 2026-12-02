@@ -15,7 +15,7 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::{fields, reconnect};
 use muster_daemon_client::{environment, install::Carried, launch::Reached, remote};
 use muster_daemon_proto as proto;
-use muster_ssh::{Failure, FailureKind, Forward, Report, State, Tunnel};
+use muster_ssh::{Failure, FailureKind, Forward, Remote, Report, State, Tunnel};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -66,13 +66,15 @@ impl MachineLinks {
         }
     }
 
-    pub(crate) fn human_here(&self) -> bool {
-        poison::lock(&self.state, "machine links").saved.is_some()
+    pub(crate) fn human_here(&self, shared: &Shared) -> bool {
+        let state = poison::lock(&self.state, "machine links");
+        state.saved.is_some() && crate::messages::human_home_is_here(shared)
     }
 
     pub(crate) fn declared_by_peer(&self, shared: &Shared, peer: &muster_msg::Peer) {
-        let state = poison::lock(&self.state, "machine links");
-        if state.saved.is_none() {
+        let _configuration = poison::lock(&self.state, "machine links");
+        let attended = shared.lock().attended();
+        if !attended {
             crate::messages::declare_human_home(shared, Some(peer));
         }
     }
@@ -102,7 +104,7 @@ impl MachineLinks {
         Ok(())
     }
 
-    pub(crate) fn get(&self, asked: proto::GetMachineLink) -> Reply {
+    pub(crate) fn get(&self, asked: &proto::GetMachineLink) -> Reply {
         let name = &asked.name;
         let state = poison::lock(&self.state, "machine links");
         let Some(worker) = state.workers.get(name) else {
@@ -129,13 +131,24 @@ impl MachineLinks {
         }
     }
 
+    pub(crate) fn stop_linked_daemon(&self, asked: &proto::StopLinkedDaemon) -> Reply {
+        let worker = {
+            let state = poison::lock(&self.state, "machine links");
+            let Some(worker) = state.workers.get(&asked.name) else {
+                return Reply::not_there(format!("no configured SSH link named {}", asked.name));
+            };
+            Arc::clone(worker)
+        };
+        if let Err(reason) = worker.stop_far(&asked.local_socket) {
+            return Reply::refused(reason);
+        }
+        Reply::done()
+    }
+
     pub(crate) fn start(shared: &Arc<Shared>) {
         let links = &shared.machine_links;
         let mut state = poison::lock(&links.state, "machine links");
         state.paused = false;
-        if state.saved.is_some() {
-            crate::messages::declare_human_home(shared, None);
-        }
         links.reconcile(shared, &mut state, false);
     }
 
@@ -152,7 +165,10 @@ impl MachineLinks {
         state.workers.retain(|name, worker| {
             let remains = saved.machines.iter().any(|machine| machine.name == *name);
             let same = remains && saved.machines.contains(&worker.machine);
-            if same && !(retry_refused && worker.is_refused()) {
+            if same
+                && !worker.suppress_start.load(Ordering::Acquire)
+                && !(retry_refused && worker.is_refused())
+            {
                 return true;
             }
             worker.stop();
@@ -215,6 +231,8 @@ struct Worker {
     machine: proto::SshMachine,
     stop: Arc<AtomicBool>,
     refused: AtomicBool,
+    suppress_start: AtomicBool,
+    launching: Mutex<()>,
     state: Mutex<LinkState>,
 }
 
@@ -233,6 +251,8 @@ impl Worker {
             machine,
             stop: Arc::new(AtomicBool::new(false)),
             refused: AtomicBool::new(false),
+            suppress_start: AtomicBool::new(false),
+            launching: Mutex::new(()),
             state: Mutex::new(LinkState::default()),
         }
     }
@@ -248,6 +268,26 @@ impl Worker {
             state.tunnel.take()
         };
         drop(tunnel);
+    }
+
+    fn stop_far(&self, local_socket: &str) -> Result<(), String> {
+        {
+            let state = poison::lock(&self.state, "machine link");
+            if self.stopped()
+                || state.ready.as_ref().is_none_or(|ready| ready.local_socket != local_socket)
+            {
+                return Err("the configured SSH link changed before its daemon could be stopped"
+                    .to_string());
+            }
+            self.suppress_start.store(true, Ordering::Release);
+        }
+        // A start already in progress finishes before the stop is sent.
+        let _launching = poison::lock(&self.launching, "launching a linked daemon");
+        if self.stop.load(Ordering::Acquire) {
+            return Err("the SSH link was removed before its daemon could be stopped".to_string());
+        }
+        muster_daemon_client::launch::stop(Path::new(local_socket), Duration::from_secs(5))
+            .map_err(|error| error.to_string())
     }
 
     fn stopped(&self) -> bool {
@@ -310,16 +350,15 @@ impl Worker {
     fn connect(self: &Arc<Self>, shared: &Arc<Shared>, paths: &Paths) -> Result<(), Failure> {
         let claim = paths.claim()?;
         let machine = &self.machine;
-        let (far_socket, managed) = match &machine.socket {
-            Some(socket) => (socket.clone(), None),
-            None => {
-                let far =
-                    muster_ssh::remote_environment_classified(&machine.host, &machine.options)?;
-                let installed = remote::Installed::on(&far).ok_or_else(|| {
-                    unavailable("SSH answered, but its environment names no home")
-                })?;
-                (installed.socket.to_string_lossy().into_owned(), Some((installed, far)))
-            }
+        let (far_socket, managed) = if let Some(socket) = &machine.socket {
+            (socket.clone(), None)
+        } else {
+            let environment =
+                muster_ssh::remote_environment_classified(&machine.host, &machine.options)?;
+            let installed = remote::Installed::on(&environment)
+                .ok_or_else(|| unavailable("SSH answered, but its environment names no home"))?;
+            let socket = installed.socket.to_string_lossy().into_owned();
+            (socket, Some(Managed { installed, environment }))
         };
         if self.stopped() {
             return Ok(());
@@ -353,8 +392,8 @@ impl Worker {
             remote_socket: far_socket,
             ..proto::MachineLinkInfo::default()
         };
-        if let Some((_, far)) = &managed {
-            ready.remote_home = proto::install::muster_home(|name| far.get(name).cloned())
+        if let Some(managed) = &managed {
+            ready.remote_home = proto::install::muster_home(|name| managed.environment.get(name).cloned())
                 .map(|path| path.to_string_lossy().into_owned());
         }
         {
@@ -368,26 +407,8 @@ impl Worker {
             state.tunnel = Some((tunnel, claim));
         }
         let start_if_needed = || {
-            let Some((installed, far)) = &managed else { return };
-            if self.stopped() || !remote.master_answers() {
-                return;
-            }
-            let assets = shared.machine_links.assets();
-            match remote::ensure_running(
-                &remote,
-                installed,
-                &assets,
-                Path::new(&paths.local),
-                &environment::for_far_daemon(far),
-            ) {
-                Ok((reached, _)) => {
-                    let mut state = poison::lock(&self.state, "machine link");
-                    let info = state.ready.get_or_insert_with(|| ready.clone());
-                    if reached == Reached::Started {
-                        info.started = true;
-                    }
-                }
-                Err(detail) => self.report(shared, api::MachineLinkState::Unreachable, detail),
+            if let Some(managed) = &managed {
+                self.start_if_needed(shared, &remote, managed, &ready);
             }
         };
         if managed.is_some() {
@@ -419,6 +440,36 @@ impl Worker {
         Ok(())
     }
 
+    fn start_if_needed(
+        &self,
+        shared: &Shared,
+        remote: &Remote,
+        managed: &Managed,
+        ready: &proto::MachineLinkInfo,
+    ) {
+        let _launching = poison::lock(&self.launching, "launching a linked daemon");
+        if self.stopped() || self.suppress_start.load(Ordering::Acquire) || !remote.master_answers() {
+            return;
+        }
+        let assets = shared.machine_links.assets();
+        match remote::ensure_running(
+            remote,
+            &managed.installed,
+            &assets,
+            Path::new(&ready.local_socket),
+            &environment::for_far_daemon(&managed.environment),
+        ) {
+            Ok((reached, _)) => {
+                let mut state = poison::lock(&self.state, "machine link");
+                let info = state.ready.get_or_insert_with(|| ready.clone());
+                if reached == Reached::Started {
+                    info.started = true;
+                }
+            }
+            Err(detail) => self.report(shared, api::MachineLinkState::Unreachable, detail),
+        }
+    }
+
     fn pause(&self, wait: Duration) {
         let slice = Duration::from_millis(100);
         let deadline = std::time::Instant::now() + wait;
@@ -430,6 +481,11 @@ impl Worker {
             std::thread::sleep(remaining.min(slice));
         }
     }
+}
+
+struct Managed {
+    installed: remote::Installed,
+    environment: BTreeMap<String, String>,
 }
 
 fn unavailable(detail: impl Into<String>) -> Failure {

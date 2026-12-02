@@ -121,10 +121,9 @@ impl WindowForward {
     pub fn start(forward: Forward) -> WindowForward {
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&stopping);
-        let master = control_identity(&forward.control_path);
+        let mut master = control_identity(&forward.control_path);
         forward_back(&forward);
         let worker = std::thread::spawn(move || {
-            let mut master = master;
             while sleep_unless_stopping(STOP_CHECK, &stop) {
                 let next = control_identity(&forward.control_path);
                 if next != master {

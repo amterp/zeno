@@ -77,6 +77,7 @@ pub fn service_name(service: &request::Service) -> &'static str {
             }
             Some(session_request::Request::SetMachineLinks(_)) => "session.set_machine_links",
             Some(session_request::Request::GetMachineLink(_)) => "session.get_machine_link",
+            Some(session_request::Request::StopLinkedDaemon(_)) => "session.stop_linked_daemon",
             None => "session",
         },
         Service::Tab(asked) => match &asked.request {

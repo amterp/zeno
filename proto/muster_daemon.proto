@@ -187,6 +187,9 @@ message SessionRequest {
     SetMachineLinks set_machine_links = 25;
     // Since 1.20. The app reads the local paths and status of one configured link.
     GetMachineLink get_machine_link = 26;
+    // Since 1.20. Stops the far daemon through this daemon's SSH forward and suppresses its
+    // automatic restart until a new configuration is accepted.
+    StopLinkedDaemon stop_linked_daemon = 27;
   }
 
   // The callsigns the asker's other machines hold, which the daemon passes over for every pane
@@ -1644,6 +1647,12 @@ message GetMachineLink {
   string name = 1;
   // Apps supply their expected configuration so another app's edit cannot redirect an attach.
   SshMachine expected = 2;
+}
+
+message StopLinkedDaemon {
+  string name = 1;
+  // The app's forward for the daemon it intends to stop.
+  string local_socket = 2;
 }
 
 message MachineLinkInfo {

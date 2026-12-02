@@ -64,9 +64,33 @@ pub(super) fn configure(daemons: &[Daemon], retry_refused: bool) {
 }
 
 pub(super) fn reset() {
+    let _ = take_coordinator();
+}
+
+pub(super) fn take_coordinator() -> Option<PathBuf> {
+    let _sending = poison::lock(&SENDING, "sending machine link configuration");
     let mut current = poison::lock(&CURRENT, "machine link configuration");
     current.0 += 1;
-    current.1 = None;
+    current.1.take().map(|plan| plan.socket)
+}
+
+pub(super) fn stop(
+    coordinator: &Path,
+    daemon: &DaemonId,
+    local_socket: &str,
+) -> Result<(), String> {
+    let (mut stream, _) = connect(coordinator)?;
+    // A stop comes after any install or start the daemon already sent to the remote machine.
+    stream.set_read_timeout(Some(proto::launch::LAUNCH_PATIENCE + Duration::from_secs(5)))
+        .map_err(|error| error.to_string())?;
+    let answer = ask(&mut stream, Asked::StopLinkedDaemon(proto::StopLinkedDaemon {
+        name: daemon.to_string(),
+        local_socket: local_socket.to_string(),
+    }))?;
+    match answer.outcome() {
+        proto::Outcome::Done => Ok(()),
+        _ => Err(answer.reason),
+    }
 }
 
 fn publish(generation: u64) {

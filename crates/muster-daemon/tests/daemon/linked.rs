@@ -898,6 +898,12 @@ fn a_daemon_dialed_from_the_apps_machine_has_no_human_of_its_own() {
     let (near, far) = (daemon(), daemon());
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     let mut near_log = following(&near);
+    // This machine previously hosted the app. With the app closed, accept the new home.
+    expect(
+        &mut far_control,
+        session(proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks::default())),
+        proto::Outcome::Done,
+    );
     let _holding = link(&near, &far, &mut near_log, 1);
     let person = msg_request::Caller::default();
 

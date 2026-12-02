@@ -1557,7 +1557,9 @@ impl Session {
                     self.callsigns_elsewhere = set.callsigns;
                     Reply::done()
                 }
-                S::SetMachineLinks(_) | S::GetMachineLink(_) => Reply::unsupported(),
+                S::SetMachineLinks(_) | S::GetMachineLink(_) | S::StopLinkedDaemon(_) => {
+                    Reply::unsupported()
+                },
                 S::ReadGrids(_) => self.grids(),
                 S::FollowLog(follow) => self.follow_log(asker, follow.after),
                 S::Replace(replace) => return self.replace(replace),

@@ -420,7 +420,10 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
             })) => Handled::Reply(crate::machine_links::MachineLinks::configure(shared, links)),
             Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::GetMachineLink(asked)),
-            })) => Handled::Reply(shared.machine_links.get(asked)),
+            })) => Handled::Reply(shared.machine_links.get(&asked)),
+            Some(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::StopLinkedDaemon(asked)),
+            })) => Handled::Reply(shared.machine_links.stop_linked_daemon(&asked)),
             // Outside the session's lock: messages have their own (crate::messages).
             Some(Service::Msg(message)) => {
                 let handled = match &sender {
