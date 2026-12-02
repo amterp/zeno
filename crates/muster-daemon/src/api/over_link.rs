@@ -452,9 +452,13 @@ fn read_through(
         let carrier: Arc<dyn Carrier> = Arc::clone(follower) as Arc<dyn Carrier>;
         let peer = link.peer.clone();
         if let Some(feeding) = shared.api.linked.claim(
-            &shared.api, machine.clone(), carrier, peer, now_ms(), configured,
-        )
-        {
+            &shared.api,
+            machine.clone(),
+            carrier,
+            peer,
+            now_ms(),
+            configured,
+        ) {
             break feeding;
         }
         // Another link reads this machine: this one stands by until that one ends.

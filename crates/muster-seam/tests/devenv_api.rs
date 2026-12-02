@@ -114,46 +114,28 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
     // While the devenv's daemon is stopped and the link is down, an agent there makes a group,
     // which its daemon does once it runs again, before the window links the two again.
     let mut making = None;
-    let events = lose_the_answer(&mut client, lost(), &host, &options, Path::new(&link.control_socket), || {
-        let later = msg_request::Request::GroupNew(msg_request::GroupNew {
-            group: "later".to_string(),
-            policy: None,
-        });
-        making = Some(agents.send(msg(&named("scout"), later)));
-    });
+    let events = lose_the_answer(
+        &mut client,
+        lost(),
+        &host,
+        &options,
+        Path::new(&link.control_socket),
+        || {
+            let later = msg_request::Request::GroupNew(msg_request::GroupNew {
+                group: "later".to_string(),
+                policy: None,
+            });
+            making = Some(agents.send(msg(&named("scout"), later)));
+        },
+    );
     let made = answer_to(&mut agents, making.expect("sent while the daemon was stopped"));
     assert_eq!(made.outcome(), proto::Outcome::Done, "{}", made.reason);
     join(&mut agents, "scout", "later");
     say(&mut agents, "scout", "later", "while you were away");
 
-    // The window's ssh comes back on its own, and the link with it. Its panes were unreachable
-    // meanwhile, and are current again.
+    // The daemon reopens its SSH link. The same panes and new groups become visible.
     until_linked(&mut near_log, 2, &log);
-    let mut heard = events;
-    let back = loop {
-        let event = client.next_event();
-        let current = source_state(&event, &devenv_machine)
-            .is_some_and(|status| status.state() == api::SourceState::Current);
-        heard.push(event);
-        if current {
-            break heard;
-        }
-    };
-    let unreachable = back.iter().filter_map(pane_in).any(|pane| {
-        pane.pane == shell
-            && pane.state() == api::PaneState::Unreachable
-            && pane.source.as_ref().is_some_and(|source| source.daemon == devenv_machine)
-    });
-    assert!(unreachable, "the devenv shell read unreachable while the link was down: {back:?}");
-    let appeared_again = back.iter().any(|event| {
-        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
-            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == shell))
-    });
-    assert!(!appeared_again, "the shell the program held already appeared again: {back:?}");
-    hears(&back, &mut client, "the group made while the link was down", |event| {
-        group_made(event, "later@devenv")
-    });
-    assert_eq!(posts(&mut client, "later@devenv"), ["scout@devenv: while you were away"]);
+    check_ssh_caught_up(&mut client, &devenv_machine, &shell, events);
 
     let again = client.ask(lost());
     assert!(
@@ -176,10 +158,45 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
     read_and_make_panes_without_app(&laptop, &devenv_machine, &shell);
 }
 
+fn check_ssh_caught_up(
+    client: &mut Api,
+    devenv_machine: &str,
+    shell: &str,
+    mut heard: Vec<api::Event>,
+) {
+    let back = loop {
+        let event = client.next_event();
+        let current = source_state(&event, devenv_machine)
+            .is_some_and(|status| status.state() == api::SourceState::Current);
+        heard.push(event);
+        if current {
+            break heard;
+        }
+    };
+    let unreachable = back.iter().filter_map(pane_in).any(|pane| {
+        pane.pane == shell
+            && pane.state() == api::PaneState::Unreachable
+            && pane.source.as_ref().is_some_and(|source| source.daemon == devenv_machine)
+    });
+    assert!(unreachable, "the devenv shell read unreachable while the link was down: {back:?}");
+    let appeared_again = back.iter().any(|event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == shell))
+    });
+    assert!(!appeared_again, "the shell the program held already appeared again: {back:?}");
+    hears(&back, client, "the group made while the link was down", |event| {
+        group_made(event, "later@devenv")
+    });
+    assert_eq!(posts(client, "later@devenv"), ["scout@devenv: while you were away"]);
+}
+
 fn read_and_make_panes_without_app(laptop: &Daemon, devenv_machine: &str, shell: &str) {
     let mut headless = Api::connect(laptop.socket_path());
-    let subscribed = headless.subscribe(&[api::Topic::Machines, api::Topic::Panes]);
-    assert!(subscribed.snapshot().panes.iter().any(|pane| pane.pane == shell));
+    let subscribed =
+        headless.subscribe(&[api::Topic::Machines, api::Topic::Panes, api::Topic::Messages]);
+    let snapshot = subscribed.snapshot();
+    assert!(snapshot.panes.iter().any(|pane| pane.pane == shell));
+    assert!(snapshot.groups.iter().any(|group| group.name == "later@devenv"));
     let asked = headless.ask(new_pane(api::NewPane {
         operation: "headless-devenv-shell".to_string(),
         machine: devenv_machine.to_string(),

@@ -372,8 +372,9 @@ lets a client show a host that has never connected. Authentication and host key 
 SSH's last error line and wait for an explicit config reload. Unreachable connections retry.
 
 On a config reload that removes a machine, `MachineLinkChanged.removed` removes the named link.
-`MachineRemoved` tells every subscription to clear the far daemon's source, machine, and any
-cached panes. A link that is temporarily unreachable keeps those records.
+`MachineRemoved` tells subscriptions that include linked sources to clear the far daemon's
+source and machine, along with its cached panes and followed groups. A link that is temporarily
+unreachable keeps those records.
 
 A daemon whose Welcome also lists the field `groups.linked` shows in `TOPIC_MESSAGES` the groups
 kept on the machines linked to it, which nobody here has to join. Each is named as the link names
