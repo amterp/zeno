@@ -828,6 +828,7 @@ fn a_peer_acting_as_this_machines_own_is_refused() {
         name: "far".to_string(),
         you: "here".to_string(),
         human_here: Some(true),
+        home_claim_id: None,
     };
     let frame = |frame| proto::PeerFrame { frame: Some(frame) };
     proto::connection::send(&mut peer, &frame(Frame::Introduce(introduce))).unwrap();

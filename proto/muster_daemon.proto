@@ -2896,6 +2896,9 @@ message Introduce {
   string you = 2;
   // Since 1.20. The sender declares that its machine is the human's home.
   optional bool human_here = 3;
+  // Since 1.20. A stable daemon identity breaks a tie between two SSH coordinators claiming
+  // the home. The dialer includes it in a claim; the receiver includes it when deciding a tie.
+  optional string home_claim_id = 4;
 }
 
 message PeerCall {

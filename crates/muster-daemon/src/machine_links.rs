@@ -77,6 +77,13 @@ impl MachineLinks {
         attended || crate::messages::human_home_is_here(shared)
     }
 
+    pub(crate) fn has_outgoing_links(&self) -> bool {
+        poison::lock(&self.state, "machine links")
+            .saved
+            .as_ref()
+            .is_some_and(|saved| !saved.machines.is_empty())
+    }
+
     pub(crate) fn configure(shared: &Arc<Shared>, asked: proto::SetMachineLinks) -> Reply {
         match shared.machine_links.set(shared, asked) {
             Ok(()) => Reply::done(),

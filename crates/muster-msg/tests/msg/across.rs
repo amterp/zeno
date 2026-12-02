@@ -2004,7 +2004,7 @@ fn a_member_that_left_and_rejoined_across_a_page_boundary_is_kept() {
 /// The devenv once the laptop's daemon has dialed it: the human is homed on the laptop.
 fn dialed() -> Wire {
     let mut wire = Wire::new();
-    wire.devenv.declare_human_home(&Side::Devenv.peer()).unwrap();
+    wire.devenv.declare_human_home(Some(&Side::Devenv.peer())).unwrap();
     wire
 }
 

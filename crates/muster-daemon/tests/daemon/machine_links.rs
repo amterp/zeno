@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use muster_api as api;
 use muster_daemon_proto as proto;
-use muster_harness::requests::{create, expect, in_new_tab, machine_link, make, session, snapshot};
+use muster_harness::requests::{
+    attending_request, create, expect, in_new_tab, machine_link, make, session, snapshot,
+};
 use muster_harness::{Api, Control, Daemon, built_daemon, until};
 
 struct Ssh {
@@ -143,7 +145,7 @@ fn an_inbound_peer_without_a_home_declaration_does_not_move_the_human() {
     let mut control = daemon.connect();
     let mut log = following(&daemon);
     let _peer = introduce(daemon.socket_path(), false);
-    wait_for_peer(&mut log);
+    wait_for_peers(&mut log, 1);
     let reply = proto::msg_request::Request::GroupNew(proto::msg_request::GroupNew {
         group: "desk".to_string(),
         ..proto::msg_request::GroupNew::default()
@@ -160,14 +162,14 @@ fn a_dialer_learns_the_home_from_its_peers_reply() {
     let ssh = Ssh::start();
     let mut logged = following(&ssh.near);
     let previous = introduce(ssh.near.socket_path(), true);
-    wait_for_peer(&mut logged);
+    wait_for_peers(&mut logged, 1);
     drop(previous);
 
     // The dialer already learned a remote home. Its new peer hosts the app.
     set(&mut ssh.far.connect(), Vec::new(), false);
     let mut near = ssh.near.connect();
     set(&mut near, vec![ssh.machine("devenv")], false);
-    wait_for_peer(&mut logged);
+    wait_for_peers(&mut logged, 2);
     expect(
         &mut near,
         proto::request::Service::Msg(proto::MsgRequest {
@@ -182,6 +184,47 @@ fn a_dialer_learns_the_home_from_its_peers_reply() {
     assert!(snapshot(&mut ssh.far.connect()).human.iter().any(|notice| notice.group == "desk"));
 }
 
+#[test]
+fn two_coordinators_do_not_both_defer_the_human_home_to_their_peer() {
+    let ssh = Ssh::start();
+    let path = format!("{}:/usr/bin:/bin", ssh.far.root().display());
+    let other = Daemon::start_with(
+        built_daemon(),
+        &[("PATH", &path), ("MUSTER_TEST_SSH_LOG", ssh.log.to_str().unwrap())],
+    );
+    let mut first_log = following(&ssh.near);
+    let mut second_log = following(&other);
+    let mut first_window = ssh.near.connect();
+    let mut second_window = other.connect();
+    expect(&mut first_window, attending_request(), proto::Outcome::Done);
+    expect(&mut second_window, attending_request(), proto::Outcome::Done);
+    let mut outgoing = ssh.machine("second");
+    outgoing.socket = Some(other.socket_path().display().to_string());
+    let mut incoming = ssh.machine("first");
+    incoming.socket = Some(ssh.near.socket_path().display().to_string());
+    set(&mut ssh.near.connect(), vec![outgoing], false);
+    set(&mut other.connect(), vec![incoming], false);
+    wait_for_peers(&mut first_log, 2);
+    wait_for_peers(&mut second_log, 2);
+    drop((first_window, second_window));
+
+    expect(
+        &mut ssh.near.connect(),
+        proto::request::Service::Msg(proto::MsgRequest {
+            caller: None,
+            request: Some(proto::msg_request::Request::GroupNew(proto::msg_request::GroupNew {
+                group: "after-quit".to_string(),
+                ..proto::msg_request::GroupNew::default()
+            })),
+        }),
+        proto::Outcome::Done,
+    );
+    let created = |daemon: &Daemon| {
+        snapshot(&mut daemon.connect()).human.iter().any(|notice| notice.group == "after-quit")
+    };
+    assert!(created(&ssh.near) || created(&other));
+}
+
 fn following(daemon: &Daemon) -> Control {
     let mut log = daemon.connect();
     expect(
@@ -194,9 +237,9 @@ fn following(daemon: &Daemon) -> Control {
     log
 }
 
-fn wait_for_peer(log: &mut Control) {
-    let linked = log.logged_times_until("msg.peer.linked", 1, Duration::from_secs(10));
-    assert!(linked.iter().any(|line| line.line.contains("msg.peer.linked")));
+fn wait_for_peers(log: &mut Control, count: usize) {
+    let linked = log.logged_times_until("msg.peer.linked", count, Duration::from_secs(10));
+    assert!(linked.iter().filter(|line| line.line.contains("msg.peer.linked")).count() >= count);
 }
 
 fn introduce(socket: &Path, human_here: bool) -> UnixStream {
@@ -206,6 +249,7 @@ fn introduce(socket: &Path, human_here: bool) -> UnixStream {
         name: "visiting".to_string(),
         you: "here".to_string(),
         human_here: Some(human_here),
+        home_claim_id: None,
     });
     proto::connection::send(&mut stream, &proto::PeerFrame { frame: Some(frame) }).unwrap();
     let _: Option<proto::PeerFrame> = proto::connection::receive(&mut stream).unwrap();

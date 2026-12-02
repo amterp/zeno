@@ -375,8 +375,15 @@ fn hold_loop(
             continue;
         }
         let human_here = configured_stop.is_none() || shared.machine_links.human_here(shared);
-        match dial(shared.peers.us(), name, socket, human_here) {
-            Ok((stream, peer, speaks, human_there)) => {
+        let introduce = proto::Introduce {
+            name: shared.peers.us().to_string(),
+            you: name.to_string(),
+            human_here: Some(human_here),
+            home_claim_id: (human_here && configured_stop.is_some())
+                .then(|| shared.api.source().daemon),
+        };
+        match dial(socket, introduce) {
+            Ok((stream, peer, speaks, home)) => {
                 said = false;
                 let since = std::time::Instant::now();
                 let Some(link) = serve_in_background(
@@ -385,7 +392,7 @@ fn hold_loop(
                     peer,
                     speaks,
                     configured_stop.cloned(),
-                    human_there,
+                    home,
                 ) else {
                     break;
                 };
@@ -443,33 +450,38 @@ fn pause(wait: Duration, hung_up: &dyn Fn() -> bool) {
     }
 }
 
+enum Home {
+    Unchanged,
+    Here,
+    There,
+}
+
 /// Dials the daemon at `socket` and introduces this one to it.
 fn dial(
-    us: &str,
-    name: &str,
     socket: &str,
-    human_here: bool,
-) -> Result<(UnixStream, Peer, proto::Version, bool), String> {
+    introduce: proto::Introduce,
+) -> Result<(UnixStream, Peer, proto::Version, Home), String> {
     let client = format!("muster-daemon {} peer", env!("CARGO_PKG_VERSION"));
     let (mut stream, welcome) =
         muster_daemon_client::dial(Path::new(socket), ConnectionKind::Peer, &client)
             .map_err(|error| error.to_string())?;
-    let introduce = proto::Introduce {
-        name: us.to_string(),
-        you: name.to_string(),
-        human_here: Some(human_here),
-    };
+    let peer = Peer { name: introduce.you.clone(), calls_us: introduce.name.clone() };
+    let claimed = introduce.home_claim_id.is_some();
     connection::send(&mut stream, &PeerFrame { frame: Some(Frame::Introduce(introduce)) })
         .map_err(|error| format!("the introduction could not be sent: {error}"))?;
     let theirs = introduction(&mut stream)?;
-    log::debug("msg.peer.introduced", fields! { "machine" => name, "calls_itself" => theirs.name });
-    let peer = Peer { name: name.to_string(), calls_us: us.to_string() };
-    Ok((
-        stream,
-        peer,
-        welcome.protocol.unwrap_or_default(),
-        !human_here && theirs.human_here == Some(true),
-    ))
+    log::debug(
+        "msg.peer.introduced",
+        fields! { "machine" => peer.name, "calls_itself" => theirs.name },
+    );
+    let home = if theirs.human_here == Some(true) {
+        Home::There
+    } else if claimed && theirs.home_claim_id.is_some() {
+        Home::Here
+    } else {
+        Home::Unchanged
+    };
+    Ok((stream, peer, welcome.protocol.unwrap_or_default(), home))
 }
 
 fn introduction(stream: &mut UnixStream) -> Result<proto::Introduce, String> {
@@ -510,18 +522,33 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, speaks: proto:
         }
     };
     let human_there = theirs.human_here.unwrap_or(true);
-    let human_here = !human_there && shared.machine_links.human_here(shared);
+    let willing_to_claim = shared.machine_links.human_here(shared);
+    let claim_id = (human_there
+        && willing_to_claim
+        && theirs.home_claim_id.is_some()
+        && shared.machine_links.has_outgoing_links())
+    .then(|| shared.api.source().daemon);
+    let won_tie =
+        claim_id.as_ref().zip(theirs.home_claim_id.as_ref()).is_some_and(|(us, them)| us < them);
+    let home = if won_tie {
+        Home::Here
+    } else if human_there {
+        Home::There
+    } else {
+        Home::Unchanged
+    };
     let us = proto::Introduce {
         name: shared.peers.us().to_string(),
         you: theirs.name.clone(),
-        human_here: Some(human_here),
+        human_here: Some(won_tie || (!human_there && willing_to_claim)),
+        home_claim_id: claim_id,
     };
     if connection::send(&mut stream, &PeerFrame { frame: Some(Frame::Introduce(us)) }).is_err() {
         return;
     }
     let peer = Peer { name: theirs.name, calls_us: theirs.you };
     let Ok(link) = Link::new(peer, speaks, &stream, None) else { return };
-    up(shared, &link, false, human_there);
+    up(shared, &link, false, home);
     let why = read(shared, &link, stream);
     ended(shared, &link, &why);
 }
@@ -533,7 +560,7 @@ fn serve_in_background(
     peer: Peer,
     speaks: proto::Version,
     configured_stop: Option<Arc<AtomicBool>>,
-    human_there: bool,
+    home: Home,
 ) -> Option<Arc<Link>> {
     let link = Link::new(peer, speaks, &stream, configured_stop).ok()?;
     let (reading, serving) = (Arc::clone(&link), Arc::clone(shared));
@@ -552,15 +579,17 @@ fn serve_in_background(
         );
         return None;
     }
-    up(shared, &link, true, human_there);
+    up(shared, &link, true, home);
     Some(link)
 }
 
-fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool, human_there: bool) {
+fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool, home: Home) {
     shared.peers.links().push(Arc::clone(link));
     shared.messages().service.linked(&link.peer);
-    if human_there {
-        super::declare_human_home(shared, &link.peer);
+    match home {
+        Home::Unchanged => {}
+        Home::Here => super::declare_human_home(shared, None),
+        Home::There => super::declare_human_home(shared, Some(&link.peer)),
     }
     log::info(
         "msg.peer.linked",
