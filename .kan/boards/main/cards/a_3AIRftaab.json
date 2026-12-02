@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "pane-close-on-a",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796231181520,
+  "creator": "Alexander Terp",
+  "description": "Seen 2026-12-02 on Muster 0.29.2-dev: 'muster pane close unicorn', where unicorn was a local hidden helper that had probably just closed with its maker, answered 'the daemon winbox is not showing that pane or tab in this window, so nothing was asked of anything'. unicorn was never on winbox. The refusal should say the callsign names no open pane (or that it closed), not name an unrelated linked machine's daemon.",
+  "id": "a_3AIRftaab",
+  "position": "b3f",
+  "provenance": "ai-proposed",
+  "title": "pane close on a callsign that just closed blames another machine's daemon",
+  "type": "bug",
+  "updated_at_millis": 1796231181520,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796231181520}
+  ]
+}
