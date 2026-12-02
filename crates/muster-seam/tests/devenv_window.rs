@@ -1,6 +1,6 @@
 //! A program in a devenv pane drives the window that pane is drawn in.
 //!
-//! The window forwards its own socket to the devenv over the ssh master it already holds, and
+//! The window forwards its socket to the devenv over the local daemon’s SSH master, and
 //! tells every pane it makes there where that socket answers. So `muster pane new` typed into a
 //! devenv pane makes a pane in the laptop's window, exactly as it does in a laptop pane.
 //!
@@ -43,7 +43,7 @@ fn devenv() -> (String, Vec<String>) {
 #[test]
 #[ignore = "needs the devenv container; run through ./dev --ssh"]
 fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
-    let turn = muster::testing::fresh_session();
+    let _turn = muster::testing::fresh_session();
     let home = scratch_home();
     let (host, options) = devenv();
     let far = remote_environment(&host, &options).unwrap();
@@ -157,8 +157,6 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
 
     // And its socket is off the devenv, so what is left there does not look like a window that
     // might answer.
-    drop(turn);
-    drop(muster::testing::fresh_session());
     let left = over_ssh(
         &host,
         &options,
