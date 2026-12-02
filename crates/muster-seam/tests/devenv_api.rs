@@ -174,8 +174,8 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
     drop(turn);
     drop(muster::testing::fresh_session());
     let mut headless = Api::connect(laptop.socket_path());
-    let snapshot = headless.subscribe(&[api::Topic::Machines, api::Topic::Panes]).snapshot();
-    assert!(snapshot.panes.iter().any(|pane| pane.pane == shell));
+    let subscribed = headless.subscribe(&[api::Topic::Machines, api::Topic::Panes]);
+    assert!(subscribed.snapshot().panes.iter().any(|pane| pane.pane == shell));
     let asked = headless.ask(new_pane(api::NewPane {
         operation: "headless-devenv-shell".to_string(),
         machine: devenv_machine,

@@ -2619,8 +2619,12 @@ impl<S: Store> Messaging<S> {
         if self.human_home == home {
             return Ok(());
         }
-        self.human_home = home;
-        self.save()
+        let before = std::mem::replace(&mut self.human_home, home);
+        if let Err(error) = self.save() {
+            self.human_home = before;
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Where the human is homed when that is elsewhere.

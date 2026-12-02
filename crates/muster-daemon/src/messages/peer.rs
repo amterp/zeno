@@ -441,7 +441,7 @@ fn pause(wait: Duration, hung_up: &dyn Fn() -> bool) {
 fn dial(us: &str, name: &str, socket: &str) -> Result<(UnixStream, Peer, proto::Version), String> {
     let client = format!("muster-daemon {} peer", env!("CARGO_PKG_VERSION"));
     let (mut stream, welcome) =
-        connection::connect(Path::new(socket), ConnectionKind::Peer, &client)
+        muster_daemon_client::dial(Path::new(socket), ConnectionKind::Peer, &client)
             .map_err(|error| error.to_string())?;
     let introduce =
         proto::Introduce { name: us.to_string(), you: name.to_string(), human_here: true };
@@ -502,7 +502,7 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, speaks: proto:
     }
     let peer = Peer { name: theirs.name, calls_us: theirs.you };
     let Ok(link) = Link::new(peer, speaks, &stream, None) else { return };
-    up(shared, &link, false, human_there && !human_here);
+    up(shared, &link, false, human_there);
     let why = read(shared, &link, stream);
     ended(shared, &link, &why);
 }
@@ -539,20 +539,8 @@ fn serve_in_background(
 fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool, human_there: bool) {
     shared.peers.links().push(Arc::clone(link));
     shared.messages().service.linked(&link.peer);
-    if human_there
-        && let Err(refusal) = shared.messages().service.declare_human_home(Some(&link.peer))
-    {
-        log::warn(
-            "msg.peer.home_unsaved",
-            fields! {
-                "machine" => link.peer.name,
-                "error" => super::words(&refusal),
-                "impact" => "the person is known to be on that machine until this daemon \
-                             restarts; after that a person's shell here is taken for a human of \
-                             this machine's own again, until the link is up",
-                "check" => "whether the disk holding the message store is full or read-only",
-            },
-        );
+    if human_there {
+        shared.machine_links.declared_by_peer(shared, &link.peer);
     }
     log::info(
         "msg.peer.linked",

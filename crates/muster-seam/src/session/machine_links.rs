@@ -130,12 +130,12 @@ pub(super) fn get(
     options: &[String],
     socket: Option<&str>,
 ) -> Result<proto::MachineLinkInfo, Unattached> {
-    let socket = {
+    let coordinator_socket = {
         let current = poison::lock(&CURRENT, "machine link configuration");
         let Some(plan) = &current.1 else { return Err(Unattached::Abandoned) };
         plan.socket.clone()
     };
-    let (mut stream, welcome) = connect(&socket).map_err(Unattached::Failed)?;
+    let (mut stream, welcome) = connect(&coordinator_socket).map_err(Unattached::Failed)?;
     if let Some(old) = proto::version::too_old(
         "the local daemon",
         welcome.protocol.as_ref(),
@@ -152,9 +152,11 @@ pub(super) fn get(
         options: options.to_vec(),
         socket: socket.map(str::to_string),
     };
-    let answer = ask(&mut stream, Asked::GetMachineLink(proto::GetMachineLink {
-        name, expected: Some(expected),
-    })).map_err(Unattached::Failed)?;
+    let answer = ask(
+        &mut stream,
+        Asked::GetMachineLink(proto::GetMachineLink { name, expected: Some(expected) }),
+    )
+    .map_err(Unattached::Failed)?;
     let outcome = answer.outcome();
     match answer.detail {
         Some(proto::answer::Detail::MachineLink(info)) if !info.local_socket.is_empty() => Ok(info),
@@ -165,15 +167,15 @@ pub(super) fn get(
 }
 
 fn connect(path: &Path) -> Result<(std::os::unix::net::UnixStream, proto::Welcome), String> {
-    let mut stream = std::os::unix::net::UnixStream::connect(path).map_err(|error| {
-        format!("could not connect to the local daemon at {}: {error}", path.display())
-    })?;
+    let (stream, welcome) = muster_daemon_client::dial(
+        path,
+        proto::ConnectionKind::Control,
+        "muster SSH configuration",
+    )
+    .map_err(|error| error.to_string())?;
     const PATIENCE: Duration = Duration::from_secs(8);
     stream.set_read_timeout(Some(PATIENCE)).map_err(|error| error.to_string())?;
     stream.set_write_timeout(Some(PATIENCE)).map_err(|error| error.to_string())?;
-    let welcome =
-        connection::open(&mut stream, proto::ConnectionKind::Control, "muster SSH configuration")
-            .map_err(|error| error.to_string())?;
     Ok((stream, welcome))
 }
 

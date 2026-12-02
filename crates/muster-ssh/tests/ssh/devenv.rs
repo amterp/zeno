@@ -16,7 +16,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use muster_ssh::{Forward, Tunnel};
+use muster_ssh::{Forward, Reverse, Tunnel, WindowForward};
 
 /// Where the container is, and how to reach it.
 ///
@@ -247,6 +247,26 @@ fn dropping_a_tunnel_leaves_no_master_behind() {
     let control = tunnel.control_path().to_string();
     let local = tunnel.local_socket_path().to_string();
     assert!(tunnel.remote().run(&["true"]).is_ok(), "it should carry a command to begin with");
+
+    let (host, options) = devenv();
+    let window = |name: &str| {
+        let mut forward = forward("teardown", &host, &options);
+        let remote_path = format!("/tmp/muster-devenv-teardown-{name}.sock");
+        forward.reverse = Some(Reverse {
+            remote_path: remote_path.clone(),
+            local_path: format!("/tmp/muster-devenv-teardown-{name}-local.sock"),
+        });
+        (WindowForward::start(forward), remote_path)
+    };
+    let (first, first_path) = window("first");
+    let (second, second_path) = window("second");
+    let remote = tunnel.remote().only_master();
+    let exists = |path: &str| remote.run(&["test", "-S", path]).is_ok();
+    assert!(exists(&first_path) && exists(&second_path));
+    drop(first);
+    assert!(!exists(&first_path) && exists(&second_path));
+    assert_eq!(master_pid(&tunnel), pid, "the windows share the same master");
+    drop(second);
 
     drop(tunnel);
 

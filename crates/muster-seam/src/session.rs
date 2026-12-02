@@ -701,7 +701,7 @@ fn reach(daemon: &DaemonId, endpoint: &Endpoint) -> Result<Reached, Unattached> 
             };
             let handover = info.remote_home.as_deref().and_then(|home| {
                 let installed = remote::Installed::in_home(Path::new(home));
-                let (_, welcome) = muster_daemon_proto::connection::connect(
+                let (_, welcome) = muster_daemon_client::dial(
                     Path::new(&info.local_socket),
                     muster_daemon_proto::ConnectionKind::Control,
                     "muster SSH handover",

@@ -1,6 +1,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use muster_api as api;
 use muster_daemon_proto as proto;
@@ -140,7 +141,17 @@ fn login_refusals_reach_the_api_and_wait_for_a_new_configuration() {
 fn an_inbound_peer_without_a_home_declaration_does_not_move_the_human() {
     let daemon = Daemon::start_built();
     let mut control = daemon.connect();
+    let mut log = daemon.connect();
+    expect(
+        &mut log,
+        session(proto::session_request::Request::FollowLog(proto::session_request::FollowLog {
+            after: None,
+        })),
+        proto::Outcome::Done,
+    );
     let _peer = introduce(daemon.socket_path(), false);
+    let linked = log.logged_times_until("msg.peer.linked", 1, Duration::from_secs(10));
+    assert!(linked.iter().any(|line| line.line.contains("msg.peer.linked")));
     let reply = proto::msg_request::Request::GroupNew(proto::msg_request::GroupNew {
         group: "desk".to_string(),
         ..proto::msg_request::GroupNew::default()

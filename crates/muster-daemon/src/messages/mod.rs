@@ -47,6 +47,18 @@ pub(crate) struct Block {
     pub(crate) since_ms: u64,
     pub(crate) person_told: bool,
 }
+pub(crate) fn declare_human_home(shared: &Shared, peer: Option<&muster_msg::Peer>) {
+    if let Err(error) = shared.messages().service.declare_human_home(peer) {
+        log::warn(
+            "msg.peer.home_unsaved",
+            fields! {
+                "machine" => peer.map_or("this machine", |peer| &peer.name),
+                "error" => words(&error),
+            },
+        );
+    }
+}
+
 pub(crate) use peer::Peers;
 #[cfg(test)]
 pub(crate) use presence::Panes as TestPresence;

@@ -70,6 +70,13 @@ impl MachineLinks {
         poison::lock(&self.state, "machine links").saved.is_some()
     }
 
+    pub(crate) fn declared_by_peer(&self, shared: &Shared, peer: &muster_msg::Peer) {
+        let state = poison::lock(&self.state, "machine links");
+        if state.saved.is_none() {
+            crate::messages::declare_human_home(shared, Some(peer));
+        }
+    }
+
     pub(crate) fn configure(shared: &Arc<Shared>, asked: proto::SetMachineLinks) -> Reply {
         match shared.machine_links.set(shared, asked) {
             Ok(()) => Reply::done(),
@@ -90,7 +97,7 @@ impl MachineLinks {
                 .map_err(|error| format!("could not keep the SSH configuration: {error}"))?;
             state.saved = Some(saved);
         }
-        home_here(shared);
+        crate::messages::declare_human_home(shared, None);
         self.reconcile(shared, &mut state, asked.retry_refused);
         Ok(())
     }
@@ -127,7 +134,7 @@ impl MachineLinks {
         let mut state = poison::lock(&links.state, "machine links");
         state.paused = false;
         if state.saved.is_some() {
-            home_here(shared);
+            crate::messages::declare_human_home(shared, None);
         }
         links.reconcile(shared, &mut state, false);
     }
@@ -184,12 +191,6 @@ impl MachineLinks {
             data: assets.and_then(|assets| assets.data.as_deref()).map(PathBuf::from),
             extras: assets.and_then(|assets| assets.extras.as_deref()).map(PathBuf::from),
         }
-    }
-}
-
-fn home_here(shared: &Shared) {
-    if let Err(error) = shared.messages().service.declare_human_home(None) {
-        log::warn("machine_links.home_unsaved", fields! { "reason" => format!("{error:?}") });
     }
 }
 
@@ -365,10 +366,10 @@ impl Worker {
             state.tunnel = Some((tunnel, claim));
         }
         let start_if_needed = || {
+            let Some((installed, far)) = &managed else { return };
             if self.stopped() || !remote.master_answers() {
                 return;
             }
-            let Some((installed, far)) = &managed else { return };
             let assets = shared.machine_links.assets();
             match remote::ensure_running(
                 &remote,
@@ -398,8 +399,10 @@ impl Worker {
             &|result| match result {
                 Ok(()) => self.report(shared, api::MachineLinkState::Connected, String::new()),
                 Err(detail) => {
-                    self.report(shared, api::MachineLinkState::Unreachable, detail.to_string());
-                    start_if_needed();
+                    if remote.master_answers() {
+                        self.report(shared, api::MachineLinkState::Unreachable, detail.to_string());
+                        start_if_needed();
+                    }
                 }
             },
         );

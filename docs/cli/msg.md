@@ -26,8 +26,8 @@ network, as Codex's does, the daemon cannot listen, and the verb exits 3 with wh
 
 An agent in a pane on an SSH machine does the same with the agents on that machine. Muster
 installs a `muster` there beside the daemon, every pane there finds it on its `PATH`, and it asks
-that machine's daemon. While a window is attached to both machines, agents on each reach the
-other's by name or pane, and share groups with them (below).
+that machine's daemon. While the two daemons are linked, agents can reach one another by name or
+pane and share groups, even with the app closed.
 
 ## Who you are
 
@@ -747,8 +747,8 @@ from the other:
 - **Each machine wakes its own agents.** A post is numbered on the group's machine, and the guard
   counts what you have not read there, so it holds across machines as it does on one. A post's
   answer says what each machine did for its own agents.
-- **Without the link, nothing crosses.** With no window attached to both, or while the connection
-  is down, a post, join or leave for a group kept on the other machine is refused at once, naming
+- **Without the link, nothing crosses.** While the connection is down, a post, join or leave for a
+  group kept on the other machine is refused at once, naming
   the machine: exit 1, `unreachable` in `--json`. Nothing is queued, since a queued post would land
   behind messages its author never saw. Groups kept here work as ever. `read`, `log` and `wait`
   answer from this machine's copy, which after its daemon restarts or updates holds nothing until

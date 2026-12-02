@@ -15,8 +15,8 @@ pub mod records;
 pub mod remote;
 pub mod stream;
 
-pub use muster_daemon_launch::{environment, silence_sigpipe};
+pub use muster_daemon_launch::{dial, environment, silence_sigpipe};
 
 // The client's own connections dial the way a start does, so the two share the one bounded
 // handshake.
-pub(crate) use muster_daemon_launch::{after_marker, dial, start_marker};
+pub(crate) use muster_daemon_launch::{after_marker, start_marker};

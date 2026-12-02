@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::{clock, log, poison};
 use muster_core::fields;
-use muster_core::reconnect::{self, Attempts};
+use muster_core::reconnect::Attempts;
 
 use crate::remote::{Remote, master_client_arguments, quoted};
 
@@ -433,8 +433,10 @@ impl Tunnel {
                 };
 
                 let failed = poison::lock(&child, "ssh-child").failure();
-                if let Some(failed) = failed.filter(Failure::is_lasting) {
-                    report(State::Refused(failed));
+                if let Some(failed) = &failed
+                    && failed.is_lasting()
+                {
+                    report(State::Refused(failed.clone()));
                     end_master(&forward, &child);
                     return;
                 }
@@ -455,10 +457,10 @@ impl Tunnel {
                         },
                     );
                 }
-                if retry.report {
-                    report(State::Unreachable {
-                        detail: reconnect::unreachable(&forward.host, retry.attempt),
-                    });
+                if let Some(failed) = failed {
+                    report(State::Unreachable { detail: failed.detail });
+                } else if retry.report {
+                    report(State::Unreachable { detail: down });
                 }
 
                 if !sleep_unless_stopping(Duration::from_nanos(retry.after), &stopping) {
