@@ -183,6 +183,10 @@ message SessionRequest {
     SetCompactionRules set_compaction_rules = 21;
     // Since 1.16.
     SetCallsignsElsewhere set_callsigns_elsewhere = 22;
+    // Since 1.22. The app's full SSH configuration. An empty list clears the stored links.
+    SetMachineLinks set_machine_links = 25;
+    // Since 1.22. The app reads the local paths and status of one configured link.
+    GetMachineLink get_machine_link = 26;
   }
 
   // The callsigns the asker's other machines hold, which the daemon passes over for every pane
@@ -1610,7 +1614,45 @@ message Answer {
     CanvasWritten canvas_written = 19;
     // Since 1.17.
     CanvasRead canvas_read = 20;
+    MachineLinkInfo machine_link = 25;
   }
+}
+
+message SetMachineLinks {
+  repeated SshMachine machines = 1;
+  SshAssets assets = 2;
+  bool retry_refused = 3;
+}
+
+message SshMachine {
+  string name = 1;
+  string host = 2;
+  repeated string options = 3;
+  optional string socket = 4;
+}
+
+// Local paths for installing a managed daemon on its SSH host.
+message SshAssets {
+  optional string linux = 1;
+  optional string mac = 2;
+  optional string mac_cli = 3;
+  optional string data = 4;
+  optional string extras = 5;
+}
+
+message GetMachineLink {
+  string name = 1;
+  // Apps supply their expected configuration so another app's edit cannot redirect an attach.
+  SshMachine expected = 2;
+}
+
+message MachineLinkInfo {
+  // Filled once the forward reaches an answering daemon.
+  string local_socket = 1;
+  string control_socket = 2;
+  string remote_socket = 3;
+  optional string remote_home = 4;
+  bool started = 5;
 }
 
 // What a canvas holds: one self-contained document. Since 1.17.
@@ -2843,6 +2885,8 @@ message Introduce {
   // What the sender calls the receiver. The dialer's comes from the app; the one dialed says
   // the name it was introduced by.
   string you = 2;
+  // Since 1.22. The sender declares that its machine is the human's home.
+  bool human_here = 3;
 }
 
 message PeerCall {

@@ -84,6 +84,7 @@ pub(crate) enum Feed {
     /// The groups kept on the machines linked to this one and followed here, joined while the
     /// messages lock is held as well, since a replica here takes a followed group's place.
     LinkedGroups,
+    MachineLinks,
 }
 
 impl From<api::Topic> for Feed {

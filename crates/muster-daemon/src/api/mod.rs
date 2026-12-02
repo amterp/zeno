@@ -114,6 +114,7 @@ pub(crate) fn features() -> api::Features {
             // 0.8: other machines' panes, and requests carried to them.
             "machines.linked".into(),
             "groups.linked".into(),
+            "machines.ssh_links".into(),
         ],
     }
 }

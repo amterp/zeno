@@ -693,16 +693,19 @@ dependencies = [
  "muster-api",
  "muster-baseline",
  "muster-core",
+ "muster-daemon-client",
  "muster-daemon-proto",
  "muster-detect",
  "muster-frame",
  "muster-harness",
  "muster-msg",
+ "muster-ssh",
  "muster-vt",
  "prost",
  "prost-reflect",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

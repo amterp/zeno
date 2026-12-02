@@ -732,6 +732,9 @@ message Snapshot {
   Attention attention = 13;
   // TOPIC_PLACES: where each member has read, for each group with a member on this machine.
   repeated Places places = 14;
+  // TOPIC_MACHINES, since 0.10: the daemon's configured SSH links, including hosts whose
+  // daemon has never answered and therefore has no Source yet.
+  repeated MachineLink machine_links = 16;
 }
 
 message SourceStatus {
@@ -785,6 +788,10 @@ message Event {
     Places places = 50;
     // TOPIC_MACHINES, since 0.8.
     MachineChanged machine_changed = 60;
+    // TOPIC_MACHINES, since 0.10.
+    MachineLinkChanged machine_link_changed = 63;
+    // Whatever the topics, since 0.10.
+    MachineRemoved machine_removed = 64;
   }
 }
 
@@ -793,6 +800,37 @@ message Event {
 // `Event.source` is that daemon's.
 message MachineChanged {
   Machine machine = 1;
+}
+
+// One configured SSH link, keyed by the daemon id in the app's configuration.
+message MachineLink {
+  string name = 1;
+  MachineLinkState state = 2;
+  // The last line SSH reported, or why the link is still down.
+  string detail = 3;
+  // The far daemon's source, once known.
+  Source source = 4;
+}
+
+enum MachineLinkState {
+  MACHINE_LINK_STATE_UNSPECIFIED = 0;
+  MACHINE_LINK_STATE_CONNECTING = 1;
+  MACHINE_LINK_STATE_CONNECTED = 2;
+  MACHINE_LINK_STATE_UNREACHABLE = 3;
+  // SSH refused the login. An explicit configuration update tries again.
+  MACHINE_LINK_STATE_AUTHENTICATION_FAILED = 4;
+  MACHINE_LINK_STATE_HOST_KEY_FAILED = 5;
+}
+
+message MachineLinkChanged {
+  MachineLink link = 1;
+  // When set, remove the entry keyed by link.name.
+  bool removed = 2;
+}
+
+message MachineRemoved {
+  // Remove this source and anything still cached from it.
+  Source source = 1;
 }
 
 message SourceChanged {

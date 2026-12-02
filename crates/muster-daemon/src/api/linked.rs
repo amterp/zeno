@@ -20,7 +20,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use muster_api as api;
@@ -66,6 +66,7 @@ struct View {
     /// The groups this daemon holds replicas of, by the names it gives them, which the messages
     /// topic shows in place of a followed copy.
     replicated: BTreeSet<String>,
+    links: BTreeMap<String, api::MachineLink>,
 }
 
 /// A machine linked to this daemon, as last heard.
@@ -258,6 +259,37 @@ impl Linked {
         poison::lock(&self.view, "daemon.api.linked")
     }
 
+    pub(crate) fn set_link(&self, hub: &Api, mut link: api::MachineLink) {
+        let mut view = self.view();
+        if let Some(before) = view.links.get(&link.name) {
+            link.source.clone_from(&before.source);
+            if *before == link {
+                return;
+            }
+        }
+        view.links.insert(link.name.clone(), link.clone());
+        link_changed(hub, link, false);
+    }
+
+    pub(crate) fn remove_link(&self, hub: &Api, name: &str) {
+        let mut view = self.view();
+        let Some(link) = view.links.remove(name) else { return };
+        if let Some(source) = &link.source
+            && !view
+                .links
+                .values()
+                .any(|link| link.source.as_ref().is_some_and(|other| other.daemon == source.daemon))
+            && view.machines.remove(&source.daemon).is_some()
+        {
+            hub.publish_from(source, Feed::LinkedSources, None, || {
+                api::event::Event::MachineRemoved(api::MachineRemoved {
+                    source: Some(source.clone()),
+                })
+            });
+        }
+        link_changed(hub, link, true);
+    }
+
     /// A link's read of a machine was welcomed by its daemon, `machine`. The feed it starts, or
     /// `None` while another feed of that machine is taken. `own` is this daemon's identity, which
     /// is never taken as another machine's.
@@ -268,12 +300,24 @@ impl Linked {
         carrier: Arc<dyn Carrier>,
         peer: Peer,
         now_ms: u64,
+        configured: Option<(&str, &AtomicBool)>,
     ) -> Option<Feeding> {
-        let identity = machine.source.as_ref()?.daemon.clone();
+        let source = machine.source.as_ref()?;
+        let identity = source.daemon.clone();
         if identity.is_empty() || identity == hub.source().daemon {
             return None;
         }
         let mut view = self.view();
+        if let Some((name, stopped)) = configured {
+            if stopped.load(Ordering::Acquire) {
+                return None;
+            }
+            let link = view.links.get_mut(name)?;
+            if link.source.as_ref() != Some(source) {
+                link.source = Some(source.clone());
+                link_changed(hub, link.clone(), false);
+            }
+        }
         let id = self.next_feed.fetch_add(1, Ordering::Relaxed) + 1;
         // Unspecified until the claim below says it is catching up, which tells the hub.
         let held = view.machines.entry(identity.clone()).or_insert_with(|| Known {
@@ -445,6 +489,8 @@ impl Linked {
             snapshot.machines.push(hub.machine());
             if linked {
                 snapshot.machines.extend(view.machines.values().map(|held| held.machine.clone()));
+                snapshot.machine_links.extend(view.links.values().cloned());
+                hub.join(joining, Feed::MachineLinks);
             }
             hub.join(joining, api::Topic::Machines);
         }
@@ -557,6 +603,12 @@ impl Linked {
     pub(crate) fn machine(&self, machine: &str) -> Option<Reaching> {
         self.view().machines.get(machine).map(Reaching::of)
     }
+}
+
+fn link_changed(hub: &Api, link: api::MachineLink, removed: bool) {
+    hub.publish(Feed::MachineLinks, None, || {
+        api::event::Event::MachineLinkChanged(api::MachineLinkChanged { link: Some(link), removed })
+    });
 }
 
 /// A linked machine a request is for.
@@ -742,7 +794,7 @@ mod tests {
     fn a_link_back_tells_what_changed_in_each_group_meanwhile() {
         let (hub, linked) = (hub(), Linked::default());
         let mut client = following(&hub, &linked);
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         let groups = vec![kept("busy", 0, 2), kept("redo", 0, 4), kept("quiet", 0, 1)];
         linked.caught_up(&hub, &feeding, vec![], Some(groups), api::SourceState::Current, 6);
         for name in ["busy@devenv", "quiet@devenv", "redo@devenv"] {
@@ -750,7 +802,7 @@ mod tests {
         }
         linked.lost(&hub, &feeding, 7);
 
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8, None).unwrap();
         let groups = vec![kept("busy", 0, 5), kept("redo", 4, 6), kept("quiet", 0, 1)];
         linked.caught_up(&hub, &feeding, vec![], Some(groups), api::SourceState::Current, 9);
         let told: Vec<_> = (0..3).map(|_| named_in(&next_about_groups(&mut client))).collect();
@@ -769,14 +821,14 @@ mod tests {
     fn a_machine_linked_again_under_another_name_renames_its_groups() {
         let (hub, linked) = (hub(), Linked::default());
         let mut client = following(&hub, &linked);
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         let groups = || Some(vec![kept("pair", 0, 2)]);
         linked.caught_up(&hub, &feeding, vec![], groups(), api::SourceState::Current, 6);
         assert_eq!(named_in(&next_about_groups(&mut client)).1, "pair@devenv");
         linked.lost(&hub, &feeding, 7);
 
         let renamed = Peer { name: "box".to_string(), calls_us: "laptop".to_string() };
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), renamed, 8).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), renamed, 8, None).unwrap();
         linked.caught_up(&hub, &feeding, vec![], groups(), api::SourceState::Current, 9);
         assert_eq!(named_in(&next_about_groups(&mut client)), ("deleted", "pair@devenv".into(), 0));
         assert_eq!(named_in(&next_about_groups(&mut client)), ("made", "pair@box".into(), 2));
@@ -788,12 +840,12 @@ mod tests {
     fn a_machine_read_for_its_panes_alone_shows_no_groups() {
         let (hub, linked) = (hub(), Linked::default());
         let mut client = following(&hub, &linked);
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         let groups = Some(vec![kept("pair", 0, 2)]);
         linked.caught_up(&hub, &feeding, vec![], groups, api::SourceState::Current, 6);
         assert_eq!(named_in(&next_about_groups(&mut client)).1, "pair@devenv");
         linked.lost(&hub, &feeding, 7);
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8, None).unwrap();
         linked.caught_up(&hub, &feeding, vec![], None, api::SourceState::Current, 9);
         assert_eq!(named_in(&next_about_groups(&mut client)), ("deleted", "pair@devenv".into(), 0));
         assert!(linked.group("pair@devenv").is_none());
@@ -825,7 +877,7 @@ mod tests {
     fn a_machine_caught_up_shows_its_panes_and_reads_current() {
         let (hub, linked) = (hub(), Linked::default());
         let (mut client, _) = subscribed(&hub, &linked, &[api::Topic::Panes, api::Topic::Machines]);
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         assert!(matches!(next_event(&mut client), api::event::Event::MachineChanged(_)));
         assert!(matches!(next_event(&mut client), api::event::Event::SourceChanged(_)));
 
@@ -857,7 +909,7 @@ mod tests {
     #[test]
     fn a_lost_feed_leaves_each_pane_unreachable_with_what_it_was_doing() {
         let (hub, linked) = (hub(), Linked::default());
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         let panes = vec![pane("p1", api::PaneState::Working), pane("p2", api::PaneState::Blocked)];
         linked.caught_up(&hub, &feeding, panes, None, api::SourceState::Current, 6);
 
@@ -887,9 +939,9 @@ mod tests {
     #[test]
     fn an_ended_feed_is_dropped_and_the_next_one_catches_the_machine_up() {
         let (hub, linked) = (hub(), Linked::default());
-        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         assert!(
-            linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).is_none(),
+            linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).is_none(),
             "a second link to the same machine waits while the first feeds it"
         );
         linked.caught_up(
@@ -902,7 +954,7 @@ mod tests {
         );
         linked.lost(&hub, &first, 7);
 
-        let second = linked.claim(&hub, far(2), Arc::new(Nowhere), peer(), 8).unwrap();
+        let second = linked.claim(&hub, far(2), Arc::new(Nowhere), peer(), 8, None).unwrap();
         let (mut client, snapshot) = subscribed(&hub, &linked, &[api::Topic::Panes]);
         assert_eq!(snapshot.panes.len(), 1);
         linked.heard(&hub, &first, appeared(pane("old", api::PaneState::Working)), None, 9);
@@ -924,13 +976,13 @@ mod tests {
     #[test]
     fn a_pane_gone_while_the_link_was_down_closes_when_the_machine_catches_up() {
         let (hub, linked) = (hub(), Linked::default());
-        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         let panes = vec![pane("p1", api::PaneState::Idle), pane("p2", api::PaneState::Idle)];
         linked.caught_up(&hub, &first, panes, None, api::SourceState::Current, 6);
         linked.lost(&hub, &first, 7);
         let (mut client, _) = subscribed(&hub, &linked, &[api::Topic::Panes]);
 
-        let second = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8).unwrap();
+        let second = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8, None).unwrap();
         let _ = next_event(&mut client);
         linked.caught_up(
             &hub,
@@ -956,7 +1008,7 @@ mod tests {
     #[test]
     fn a_connection_from_a_peer_hears_this_daemon_alone() {
         let (hub, linked) = (hub(), Linked::default());
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         linked.caught_up(
             &hub,
             &feeding,
@@ -982,7 +1034,7 @@ mod tests {
     fn a_closed_pane_is_remembered_on_its_machine_and_the_machine_named_by_its_own_source() {
         let (hub, linked) = (hub(), Linked::default());
         let (mut client, _) = subscribed(&hub, &linked, &[api::Topic::Machines]);
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         match next(&mut client) {
             api::daemon_message::Message::Event(event) => {
                 assert!(matches!(event.event, Some(api::event::Event::MachineChanged(_))));
@@ -1011,7 +1063,7 @@ mod tests {
     #[test]
     fn no_request_is_carried_to_a_machine_until_its_snapshot_is_taken_in() {
         let (hub, linked) = (hub(), Linked::default());
-        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         linked.caught_up(
             &hub,
             &first,
@@ -1023,7 +1075,7 @@ mod tests {
         assert!(linked.holding("p1").unwrap().carrier.is_some());
         linked.lost(&hub, &first, 7);
 
-        let second = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8).unwrap();
+        let second = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8, None).unwrap();
         assert!(
             linked.holding("p1").unwrap().carrier.is_none(),
             "the far daemon would answer before this one heard what the request did there"
@@ -1052,7 +1104,7 @@ mod tests {
         theirs.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         let joining = hub.begin(connection).unwrap();
 
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         linked.caught_up(&hub, &feeding, Vec::new(), None, api::SourceState::Current, 6);
         let mut snapshot = api::Snapshot::default();
         linked.join(&hub, &joining, Reach::Linked, &BTreeSet::new(), &mut snapshot);
@@ -1078,6 +1130,6 @@ mod tests {
     #[test]
     fn this_daemon_is_never_taken_for_a_linked_machine() {
         let (hub, linked) = (hub(), Linked::default());
-        assert!(linked.claim(&hub, hub.machine(), Arc::new(Nowhere), peer(), 5).is_none());
+        assert!(linked.claim(&hub, hub.machine(), Arc::new(Nowhere), peer(), 5, None).is_none());
     }
 }

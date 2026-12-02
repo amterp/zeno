@@ -22,6 +22,7 @@ mod handoff;
 mod hold;
 mod images;
 mod input;
+mod machine_links;
 mod messages;
 mod operations;
 mod pane;
@@ -311,6 +312,7 @@ pub(crate) fn serve(
         .name("signals".to_string())
         .spawn(move || wait_for_signals(&signals, &stopping))
         .map_err(|error| format!("could not start the signal thread: {error}"))?;
+    machine_links::MachineLinks::start(shared);
     let accepting = Arc::clone(shared);
     std::thread::Builder::new()
         .name("accept".to_string())
@@ -354,6 +356,7 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
             }
         }
     }
+    shared.machine_links.pause();
     // Closing every pane ended every API connection, saying why; this lets that be read.
     shared.api.flush(API_FLUSH);
     persister.wait_until_stopped(LAST_WRITE);

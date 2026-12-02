@@ -444,16 +444,18 @@ fn read_through(
             "its daemon calls itself {identity:?}, which is this daemon or nobody"
         )));
     }
+    let configured = link.configured_stop.as_deref().map(|stop| (link.peer.name.as_str(), stop));
     let feeding = loop {
+        if link.is_closed() || configured.is_some_and(|(_, stop)| stop.load(Ordering::Acquire)) {
+            return Err(Stop::Again("the link ended".to_string()));
+        }
         let carrier: Arc<dyn Carrier> = Arc::clone(follower) as Arc<dyn Carrier>;
         let peer = link.peer.clone();
-        if let Some(feeding) =
-            shared.api.linked.claim(&shared.api, machine.clone(), carrier, peer, now_ms())
+        if let Some(feeding) = shared.api.linked.claim(
+            &shared.api, machine.clone(), carrier, peer, now_ms(), configured,
+        )
         {
             break feeding;
-        }
-        if link.is_closed() {
-            return Err(Stop::Again("the link ended".to_string()));
         }
         // Another link reads this machine: this one stands by until that one ends.
         match inbound.recv_timeout(STANDING_BY) {

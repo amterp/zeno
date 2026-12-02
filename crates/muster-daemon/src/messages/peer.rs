@@ -69,6 +69,7 @@ fn callsigns<'a>(shared: &Shared, names: impl IntoIterator<Item = &'a str>) -> C
 #[derive(Debug)]
 pub(crate) struct Link {
     pub(crate) peer: Peer,
+    pub(crate) configured_stop: Option<Arc<AtomicBool>>,
     /// The protocol the other daemon said it speaks when the connection opened, which says
     /// which calls it knows.
     pub(crate) speaks: proto::Version,
@@ -87,9 +88,15 @@ pub(crate) struct Link {
 }
 
 impl Link {
-    fn new(peer: Peer, speaks: proto::Version, stream: &UnixStream) -> std::io::Result<Arc<Link>> {
+    fn new(
+        peer: Peer,
+        speaks: proto::Version,
+        stream: &UnixStream,
+        configured_stop: Option<Arc<AtomicBool>>,
+    ) -> std::io::Result<Arc<Link>> {
         Ok(Arc::new(Link {
             peer,
+            configured_stop,
             speaks,
             writer: Mutex::new(stream.try_clone()?),
             shutter: stream.try_clone()?,
@@ -336,6 +343,29 @@ pub(crate) fn hold(
             &format!("{name:?} cannot name a machine: use letters, digits, '.', '_' and '-'"),
         );
     }
+    hold_loop(shared, name, socket, hung_up, None, &|_| {});
+    Reply::done()
+}
+
+pub(crate) fn hold_configured(
+    shared: &Arc<Shared>,
+    name: &str,
+    socket: &str,
+    stopped: &dyn Fn() -> bool,
+    configured_stop: &Arc<AtomicBool>,
+    status: &dyn Fn(Result<(), &str>),
+) {
+    hold_loop(shared, name, socket, stopped, Some(configured_stop), status);
+}
+
+fn hold_loop(
+    shared: &Arc<Shared>,
+    name: &str,
+    socket: &str,
+    hung_up: &dyn Fn() -> bool,
+    configured_stop: Option<&Arc<AtomicBool>>,
+    status: &dyn Fn(Result<(), &str>),
+) {
     log::info("msg.peer.holding", fields! { "machine" => name, "socket" => socket });
     let mut wait = Duration::from_millis(250);
     let mut said = false;
@@ -348,7 +378,12 @@ pub(crate) fn hold(
             Ok((stream, peer, speaks)) => {
                 said = false;
                 let since = std::time::Instant::now();
-                let Some(link) = serve_in_background(shared, stream, peer, speaks) else { break };
+                let Some(link) =
+                    serve_in_background(shared, stream, peer, speaks, configured_stop.cloned())
+                else {
+                    break;
+                };
+                status(Ok(()));
                 while !link.closed.load(Ordering::Acquire) && !hung_up() {
                     std::thread::sleep(LOOK_UP);
                 }
@@ -363,6 +398,7 @@ pub(crate) fn hold(
                 pause(wait, hung_up);
             }
             Err(error) => {
+                status(Err(&error));
                 if said {
                     log::debug(
                         "msg.peer.unreachable",
@@ -379,9 +415,8 @@ pub(crate) fn hold(
                             "impact" => "groups kept on that machine refuse changes from this \
                                          one, and this machine's groups cannot reach members \
                                          there, until the link is up; this is tried again",
-                            "check" => "whether the window's ssh connection to that machine is \
-                                        up (`muster window` says), and whether its daemon is \
-                                        running and as new as this one",
+                            "check" => "whether SSH reaches the machine and whether its daemon is \
+                                        running and speaks this protocol",
                         },
                     );
                 }
@@ -391,7 +426,6 @@ pub(crate) fn hold(
         }
     }
     log::info("msg.peer.released", fields! { "machine" => name });
-    Reply::done()
 }
 
 /// Sleeps for `wait`, or until the app hangs up.
@@ -409,7 +443,8 @@ fn dial(us: &str, name: &str, socket: &str) -> Result<(UnixStream, Peer, proto::
     let (mut stream, welcome) =
         connection::connect(Path::new(socket), ConnectionKind::Peer, &client)
             .map_err(|error| error.to_string())?;
-    let introduce = proto::Introduce { name: us.to_string(), you: name.to_string() };
+    let introduce =
+        proto::Introduce { name: us.to_string(), you: name.to_string(), human_here: true };
     connection::send(&mut stream, &PeerFrame { frame: Some(Frame::Introduce(introduce)) })
         .map_err(|error| format!("the introduction could not be sent: {error}"))?;
     let theirs = introduction(&mut stream)?;
@@ -455,13 +490,19 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, speaks: proto:
             return;
         }
     };
-    let us = proto::Introduce { name: shared.peers.us().to_string(), you: theirs.name.clone() };
+    let human_here = shared.machine_links.human_here();
+    let human_there = theirs.human_here || speaks.minor < proto::version::MACHINE_LINKS;
+    let us = proto::Introduce {
+        name: shared.peers.us().to_string(),
+        you: theirs.name.clone(),
+        human_here,
+    };
     if connection::send(&mut stream, &PeerFrame { frame: Some(Frame::Introduce(us)) }).is_err() {
         return;
     }
     let peer = Peer { name: theirs.name, calls_us: theirs.you };
-    let Ok(link) = Link::new(peer, speaks, &stream) else { return };
-    up(shared, &link, false);
+    let Ok(link) = Link::new(peer, speaks, &stream, None) else { return };
+    up(shared, &link, false, human_there && !human_here);
     let why = read(shared, &link, stream);
     ended(shared, &link, &why);
 }
@@ -472,8 +513,9 @@ fn serve_in_background(
     stream: UnixStream,
     peer: Peer,
     speaks: proto::Version,
+    configured_stop: Option<Arc<AtomicBool>>,
 ) -> Option<Arc<Link>> {
-    let link = Link::new(peer, speaks, &stream).ok()?;
+    let link = Link::new(peer, speaks, &stream, configured_stop).ok()?;
     let (reading, serving) = (Arc::clone(&link), Arc::clone(shared));
     let started = std::thread::Builder::new().name("peer".to_string()).spawn(move || {
         let why = read(&serving, &reading, stream);
@@ -490,14 +532,16 @@ fn serve_in_background(
         );
         return None;
     }
-    up(shared, &link, true);
+    up(shared, &link, true, false);
     Some(link)
 }
 
-fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool) {
+fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool, human_there: bool) {
     shared.peers.links().push(Arc::clone(link));
     shared.messages().service.linked(&link.peer);
-    if !dialed && let Err(refusal) = shared.messages().service.dialed_by(&link.peer) {
+    if human_there
+        && let Err(refusal) = shared.messages().service.declare_human_home(Some(&link.peer))
+    {
         log::warn(
             "msg.peer.home_unsaved",
             fields! {

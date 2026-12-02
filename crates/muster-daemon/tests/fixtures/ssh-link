@@ -1,0 +1,34 @@
+#!/bin/sh
+ctl= near= far= operation= master=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -S) ctl="$2"; shift 2 ;;
+        -L) near="${2%%:*}"; far="${2#*:}"; shift 2 ;;
+        -O) operation="$2"; shift 2 ;;
+        -M) master=yes; shift ;;
+        -N) shift ;;
+        -o|-F) shift 2 ;;
+        *) break ;;
+    esac
+done
+
+case "$operation" in
+    check) test -f "$ctl" && kill -0 "$(cat "$ctl")" 2>/dev/null; exit ;;
+    exit)
+        if test -f "$ctl"; then
+            kill -KILL "$(cat "$ctl")" 2>/dev/null
+            rm -f "$ctl"
+        fi
+        exit 0 ;;
+esac
+
+if [ "$master" != yes ]; then exit 0; fi
+printf '%s\n' "$1" >> "$MUSTER_TEST_SSH_LOG"
+case "$1" in
+    auth) printf 'Trying key\nauth: Permission denied (publickey).\n' >&2; exit 255 ;;
+    changed-key) printf 'Host key verification failed.\n' >&2; exit 255 ;;
+    offline) printf 'ssh: connect to host offline: Network is unreachable\n' >&2; exit 255 ;;
+esac
+ln -s "$far" "$near" || exit 255
+echo "$$" > "$ctl"
+exec sleep 600

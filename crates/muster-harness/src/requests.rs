@@ -11,6 +11,23 @@ pub fn session(request: session_request::Request) -> Service {
     Service::Session(proto::SessionRequest { request: Some(request) })
 }
 
+/// The daemon-owned SSH forward once it reaches an answering remote daemon.
+pub fn machine_link(control: &mut Control, name: &str) -> proto::MachineLinkInfo {
+    until_some("the daemon to connect its SSH link", || {
+        let answer =
+            control.ask(session(session_request::Request::GetMachineLink(proto::GetMachineLink {
+                name: name.to_string(),
+                expected: None,
+            })));
+        match answer.answer.detail {
+            Some(proto::answer::Detail::MachineLink(ready)) if !ready.local_socket.is_empty() => {
+                Some(ready)
+            }
+            _ => None,
+        }
+    })
+}
+
 pub fn tab(request: tab_request::Request) -> Service {
     Service::Tab(proto::TabRequest { request: Some(request) })
 }

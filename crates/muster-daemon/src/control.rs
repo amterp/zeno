@@ -415,6 +415,12 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
                 });
                 continue;
             }
+            Some(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::SetMachineLinks(links)),
+            })) => Handled::Reply(crate::machine_links::MachineLinks::configure(shared, links)),
+            Some(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::GetMachineLink(asked)),
+            })) => Handled::Reply(shared.machine_links.get(asked)),
             // Outside the session's lock: messages have their own (crate::messages).
             Some(Service::Msg(message)) => {
                 let handled = match &sender {
@@ -667,12 +673,14 @@ fn from_agent(
 /// decided, and says whether this daemon stops because of it.
 fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> (Reply, Option<Stop>) {
     shared.messages().handing_over(true);
+    shared.machine_links.pause();
     shared.peers.close_all();
     let reply = handoff::hand_over(shared, replacement);
     if reply.outcome == proto::Outcome::Done {
         return (reply, Some(Stop::HandedOff));
     }
     shared.messages().handing_over(false);
+    crate::machine_links::MachineLinks::start(shared);
     shared.doorbell.nudge();
     (reply, None)
 }

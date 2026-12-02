@@ -1,0 +1,489 @@
+//! SSH links configured by the app and owned by the daemon it runs on.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{DirBuilder, File};
+use std::io;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use muster_api as api;
+use muster_core::diagnostics::{log, poison};
+use muster_core::{fields, reconnect};
+use muster_daemon_client::{environment, install::Carried, launch::Reached, remote};
+use muster_daemon_proto as proto;
+use muster_ssh::{Failure, FailureKind, Forward, Report, State, Tunnel};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::messages::peer;
+use crate::session::{HANDING_OVER, Reply, Shared};
+
+#[derive(Debug)]
+pub(crate) struct MachineLinks {
+    path: PathBuf,
+    socket: PathBuf,
+    state: Mutex<Configured>,
+}
+
+#[derive(Debug, Default)]
+struct Configured {
+    saved: Option<Saved>,
+    workers: BTreeMap<String, Arc<Worker>>,
+    paused: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+struct Saved {
+    machines: Vec<proto::SshMachine>,
+    assets: proto::SshAssets,
+}
+
+impl MachineLinks {
+    pub(crate) fn beside(socket: &Path) -> MachineLinks {
+        let path = socket.with_extension("links.json");
+        let saved = match std::fs::read(&path) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(saved) => Some(saved),
+                Err(error) => {
+                    log::warn("machine_links.invalid", fields! { "error" => error });
+                    None
+                }
+            },
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => {
+                log::warn("machine_links.unreadable", fields! { "error" => error });
+                None
+            }
+        };
+        MachineLinks {
+            path,
+            socket: socket.to_path_buf(),
+            state: Mutex::new(Configured { saved, ..Configured::default() }),
+        }
+    }
+
+    pub(crate) fn human_here(&self) -> bool {
+        poison::lock(&self.state, "machine links").saved.is_some()
+    }
+
+    pub(crate) fn configure(shared: &Arc<Shared>, asked: proto::SetMachineLinks) -> Reply {
+        match shared.machine_links.set(shared, asked) {
+            Ok(()) => Reply::done(),
+            Err(detail) => Reply::refused(detail),
+        }
+    }
+
+    fn set(&self, shared: &Arc<Shared>, asked: proto::SetMachineLinks) -> Result<(), String> {
+        validate(&asked.machines)?;
+        let saved = Saved { machines: asked.machines, assets: asked.assets.unwrap_or_default() };
+        let mut state = poison::lock(&self.state, "machine links");
+        if state.paused {
+            return Err(HANDING_OVER.to_string());
+        }
+        if state.saved.as_ref() != Some(&saved) {
+            let bytes = serde_json::to_vec(&saved).map_err(|error| error.to_string())?;
+            crate::persist::write(&self.path, &bytes)
+                .map_err(|error| format!("could not keep the SSH configuration: {error}"))?;
+            state.saved = Some(saved);
+        }
+        home_here(shared);
+        self.reconcile(shared, &mut state, asked.retry_refused);
+        Ok(())
+    }
+
+    pub(crate) fn get(&self, asked: proto::GetMachineLink) -> Reply {
+        let name = &asked.name;
+        let state = poison::lock(&self.state, "machine links");
+        let Some(worker) = state.workers.get(name) else {
+            return Reply::not_there(format!("no configured SSH link named {name}"));
+        };
+        if asked.expected.as_ref().is_some_and(|expected| *expected != worker.machine) {
+            return Reply::refused(format!(
+                "the local daemon has a different configuration for {name}"
+            ));
+        }
+        let state = poison::lock(&worker.state, "machine link");
+        match &state.ready {
+            Some(ready) if state.status == api::MachineLinkState::Connected => Reply {
+                detail: Some(Box::new(proto::answer::Detail::MachineLink(ready.clone()))),
+                ..Reply::done()
+            },
+            _ if state.detail.is_empty() => Reply {
+                detail: Some(Box::new(proto::answer::Detail::MachineLink(
+                    proto::MachineLinkInfo::default(),
+                ))),
+                ..Reply::done()
+            },
+            _ => Reply::refused(state.detail.clone()),
+        }
+    }
+
+    pub(crate) fn start(shared: &Arc<Shared>) {
+        let links = &shared.machine_links;
+        let mut state = poison::lock(&links.state, "machine links");
+        state.paused = false;
+        if state.saved.is_some() {
+            home_here(shared);
+        }
+        links.reconcile(shared, &mut state, false);
+    }
+
+    pub(crate) fn pause(&self) {
+        let mut state = poison::lock(&self.state, "machine links");
+        state.paused = true;
+        for worker in std::mem::take(&mut state.workers).into_values() {
+            worker.stop();
+        }
+    }
+
+    fn reconcile(&self, shared: &Arc<Shared>, state: &mut Configured, retry_refused: bool) {
+        let Some(saved) = &state.saved else { return };
+        state.workers.retain(|name, worker| {
+            let remains = saved.machines.iter().any(|machine| machine.name == *name);
+            let same = remains && saved.machines.contains(&worker.machine);
+            if same && !(retry_refused && worker.is_refused()) {
+                return true;
+            }
+            worker.stop();
+            if !same {
+                shared.api.linked.remove_link(&shared.api, name);
+            }
+            false
+        });
+
+        for machine in &saved.machines {
+            if state.workers.contains_key(&machine.name) {
+                continue;
+            }
+            let worker = Arc::new(Worker::new(machine.clone()));
+            worker.report(shared, api::MachineLinkState::Connecting, String::new());
+            state.workers.insert(machine.name.clone(), Arc::clone(&worker));
+            let serving = Arc::clone(shared);
+            let running = Arc::clone(&worker);
+            let socket = self.socket.clone();
+            let launched = std::thread::Builder::new()
+                .name(format!("ssh-{}", machine.name))
+                .spawn(move || running.run(&serving, &socket));
+            if let Err(error) = launched {
+                worker.report(shared, api::MachineLinkState::Unreachable, error.to_string());
+            }
+        }
+    }
+
+    fn assets(&self) -> Carried {
+        let state = poison::lock(&self.state, "machine links");
+        let assets = state.saved.as_ref().map(|saved| &saved.assets);
+        Carried {
+            linux: assets.and_then(|assets| assets.linux.as_deref()).map(PathBuf::from),
+            mac: assets.and_then(|assets| assets.mac.as_deref()).map(PathBuf::from),
+            mac_cli: assets.and_then(|assets| assets.mac_cli.as_deref()).map(PathBuf::from),
+            data: assets.and_then(|assets| assets.data.as_deref()).map(PathBuf::from),
+            extras: assets.and_then(|assets| assets.extras.as_deref()).map(PathBuf::from),
+        }
+    }
+}
+
+fn home_here(shared: &Shared) {
+    if let Err(error) = shared.messages().service.declare_human_home(None) {
+        log::warn("machine_links.home_unsaved", fields! { "reason" => format!("{error:?}") });
+    }
+}
+
+fn validate(machines: &[proto::SshMachine]) -> Result<(), String> {
+    let mut names = BTreeSet::new();
+    for machine in machines {
+        if !muster_msg::is_machine(&machine.name) || !names.insert(&machine.name) {
+            return Err(format!("{} is an invalid or repeated machine id", machine.name));
+        }
+        if machine.host.trim().is_empty() || machine.host.starts_with('-') {
+            return Err(format!("{} needs an SSH destination", machine.name));
+        }
+        if machine.socket.as_ref().is_some_and(|path| !Path::new(path).is_absolute()) {
+            return Err(format!("{} needs an absolute path for its SSH socket", machine.name));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug)]
+struct Worker {
+    machine: proto::SshMachine,
+    stop: Arc<AtomicBool>,
+    refused: AtomicBool,
+    state: Mutex<LinkState>,
+}
+
+#[derive(Debug, Default)]
+struct LinkState {
+    status: api::MachineLinkState,
+    detail: String,
+    ready: Option<proto::MachineLinkInfo>,
+    // The master must end before its claim is released.
+    tunnel: Option<(Tunnel, File)>,
+}
+
+impl Worker {
+    fn new(machine: proto::SshMachine) -> Worker {
+        Worker {
+            machine,
+            stop: Arc::new(AtomicBool::new(false)),
+            refused: AtomicBool::new(false),
+            state: Mutex::new(LinkState::default()),
+        }
+    }
+
+    fn is_refused(&self) -> bool {
+        self.refused.load(Ordering::Acquire)
+    }
+
+    fn stop(&self) {
+        let tunnel = {
+            let mut state = poison::lock(&self.state, "machine link");
+            self.stop.store(true, Ordering::Release);
+            state.tunnel.take()
+        };
+        drop(tunnel);
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Acquire) || self.is_refused()
+    }
+
+    fn report(&self, shared: &Shared, status: api::MachineLinkState, detail: String) {
+        let mut state = poison::lock(&self.state, "machine link");
+        if self.stopped() {
+            return;
+        }
+        if matches!(
+            status,
+            api::MachineLinkState::AuthenticationFailed | api::MachineLinkState::HostKeyFailed
+        ) {
+            self.refused.store(true, Ordering::Release);
+        }
+        state.status = status;
+        state.detail = detail;
+        shared.api.linked.set_link(
+            &shared.api,
+            api::MachineLink {
+                name: self.machine.name.clone(),
+                state: status.into(),
+                detail: state.detail.clone(),
+                source: None,
+            },
+        );
+    }
+
+    fn failed(&self, shared: &Shared, why: Failure) {
+        let status = match why.kind {
+            FailureKind::Authentication => api::MachineLinkState::AuthenticationFailed,
+            FailureKind::HostKey => api::MachineLinkState::HostKeyFailed,
+            FailureKind::Unreachable => api::MachineLinkState::Unreachable,
+        };
+        self.report(shared, status, why.detail);
+    }
+
+    fn run(self: &Arc<Self>, shared: &Arc<Shared>, socket: &Path) {
+        let paths = match Paths::for_link(socket, &self.machine) {
+            Ok(paths) => paths,
+            Err(problem) => {
+                self.report(shared, api::MachineLinkState::Unreachable, problem.to_string());
+                return;
+            }
+        };
+        let mut attempts = reconnect::Attempts::new();
+        while !self.stopped() {
+            match self.connect(shared, &paths) {
+                Ok(()) => break,
+                Err(why) => {
+                    self.failed(shared, why);
+                    self.pause(Duration::from_nanos(attempts.failed().after));
+                }
+            }
+        }
+    }
+
+    fn connect(self: &Arc<Self>, shared: &Arc<Shared>, paths: &Paths) -> Result<(), Failure> {
+        let claim = paths.claim()?;
+        let machine = &self.machine;
+        let (far_socket, managed) = match &machine.socket {
+            Some(socket) => (socket.clone(), None),
+            None => {
+                let far =
+                    muster_ssh::remote_environment_classified(&machine.host, &machine.options)?;
+                let installed = remote::Installed::on(&far).ok_or_else(|| {
+                    unavailable("SSH answered, but its environment names no home")
+                })?;
+                (installed.socket.to_string_lossy().into_owned(), Some((installed, far)))
+            }
+        };
+        if self.stopped() {
+            return Ok(());
+        }
+        let forward = Forward {
+            host: machine.host.clone(),
+            options: machine.options.clone(),
+            control_path: paths.control.clone(),
+            local_socket: paths.local.clone(),
+            remote_socket: far_socket.clone(),
+            reverse: None,
+        };
+        let reporting = Arc::clone(self);
+        let api = Arc::downgrade(shared);
+        let report: Report = Arc::new(move |status| {
+            if let Some(shared) = api.upgrade() {
+                match status {
+                    State::Refused(why) => reporting.failed(&shared, why),
+                    State::Unreachable { detail } => {
+                        reporting.report(&shared, api::MachineLinkState::Unreachable, detail);
+                    }
+                    State::Reachable => {}
+                }
+            }
+        });
+        let tunnel = Tunnel::open_until(forward, report, &self.stop)?;
+        let remote = tunnel.remote().only_master();
+        let mut ready = proto::MachineLinkInfo {
+            local_socket: paths.local.clone(),
+            control_socket: paths.control.clone(),
+            remote_socket: far_socket,
+            ..proto::MachineLinkInfo::default()
+        };
+        if let Some((_, far)) = &managed {
+            ready.remote_home = proto::install::muster_home(|name| far.get(name).cloned())
+                .map(|path| path.to_string_lossy().into_owned());
+        }
+        {
+            let mut state = poison::lock(&self.state, "machine link");
+            if self.stopped() {
+                return Ok(());
+            }
+            state.ready = Some(ready);
+            state.tunnel = Some((tunnel, claim));
+        }
+        let start_if_needed = || {
+            if self.stopped() || !remote.master_answers() {
+                return;
+            }
+            let Some((installed, far)) = &managed else { return };
+            let assets = shared.machine_links.assets();
+            match remote::ensure_running(
+                &remote,
+                installed,
+                &assets,
+                Path::new(&paths.local),
+                &environment::for_far_daemon(far),
+            ) {
+                Ok((Reached::Started, _)) => {
+                    if let Some(ready) = &mut poison::lock(&self.state, "machine link").ready {
+                        ready.started = true;
+                    }
+                }
+                Ok(_) => {}
+                Err(detail) => self.report(shared, api::MachineLinkState::Unreachable, detail),
+            }
+        };
+        if managed.is_some() {
+            start_if_needed();
+        }
+        peer::hold_configured(
+            shared,
+            &machine.name,
+            &paths.local,
+            &|| self.stopped(),
+            &self.stop,
+            &|result| match result {
+                Ok(()) => self.report(shared, api::MachineLinkState::Connected, String::new()),
+                Err(detail) => {
+                    self.report(shared, api::MachineLinkState::Unreachable, detail.to_string());
+                    start_if_needed();
+                }
+            },
+        );
+        self.stop();
+        Ok(())
+    }
+
+    fn pause(&self, wait: Duration) {
+        let slice = Duration::from_millis(100);
+        let deadline = std::time::Instant::now() + wait;
+        while !self.stopped() {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            std::thread::sleep(remaining.min(slice));
+        }
+    }
+}
+
+fn unavailable(detail: impl Into<String>) -> Failure {
+    Failure { kind: FailureKind::Unreachable, detail: detail.into() }
+}
+
+struct Paths {
+    local: String,
+    control: String,
+    lock: PathBuf,
+}
+
+impl Paths {
+    fn for_link(socket: &Path, machine: &proto::SshMachine) -> io::Result<Paths> {
+        let directory = transport_directory()?;
+        let mut hash = Sha256::new();
+        hash.update(socket.as_os_str().as_encoded_bytes());
+        hash.update([0]);
+        hash.update(prost::Message::encode_to_vec(machine));
+        let key = format!("{:x}", hash.finalize());
+        let base = directory.join(&key[..24]);
+        Ok(Paths {
+            local: base.with_extension("sock").to_string_lossy().into_owned(),
+            control: base.with_extension("ctl").to_string_lossy().into_owned(),
+            lock: base.with_extension("lock"),
+        })
+    }
+
+    fn claim(&self) -> Result<File, Failure> {
+        let lock = File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(&self.lock)
+            .map_err(|error| unavailable(error.to_string()))?;
+        // SAFETY: flock only borrows the open descriptor.
+        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == -1 {
+            return Err(unavailable(format!(
+                "waiting for the previous SSH link owner ({})",
+                io::Error::last_os_error()
+            )));
+        }
+        if Path::new(&self.control).exists() {
+            let _ = muster_ssh::end_master_at(&self.control);
+        }
+        Ok(lock)
+    }
+}
+
+/// Unix sockets have to fit even when the daemon's state directory is deep under HOME.
+fn transport_directory() -> io::Result<PathBuf> {
+    // SAFETY: geteuid takes no arguments.
+    let owner = unsafe { libc::geteuid() };
+    let directory = PathBuf::from(format!("/tmp/muster-ssh-{owner}"));
+    match DirBuilder::new().mode(0o700).create(&directory) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
+    let metadata = std::fs::symlink_metadata(&directory)?;
+    if !metadata.is_dir() || metadata.uid() != owner || metadata.mode() & 0o077 != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{} is not a private directory owned by this user", directory.display()),
+        ));
+    }
+    Ok(directory)
+}

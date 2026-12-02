@@ -37,6 +37,7 @@ mod harness_hooks;
 mod lifecycle;
 mod linked;
 mod log;
+mod machine_links;
 mod messaging;
 mod migration;
 mod opencode_live;

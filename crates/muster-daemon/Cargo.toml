@@ -14,14 +14,17 @@ libc.workspace = true
 muster-adapters.workspace = true
 muster-api.workspace = true
 muster-core.workspace = true
+muster-daemon-client.workspace = true
 muster-daemon-proto = { workspace = true, features = ["serde"] }
 muster-detect.workspace = true
 muster-msg.workspace = true
+muster-ssh.workspace = true
 muster-frame.workspace = true
 muster-vt.workspace = true
 prost.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 
 [target.'cfg(target_env = "musl")'.dependencies]
 mimalloc.workspace = true

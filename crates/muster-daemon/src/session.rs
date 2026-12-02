@@ -121,6 +121,7 @@ pub(crate) struct Shared {
     pub(crate) doorbell: Doorbell,
     /// Links to other machines' daemons, which groups span machines over.
     pub(crate) peers: Peers,
+    pub(crate) machine_links: crate::machine_links::MachineLinks,
     /// The manifests panes are detected by, which the doorbell reads a prompt with too.
     pub(crate) detecting: Arc<Detecting>,
     /// Told when the daemon should exit, and why.
@@ -187,6 +188,7 @@ impl Shared {
                 messages: Mutex::new(messages),
                 doorbell: Doorbell::default(),
                 peers: Peers::beside(&socket.path),
+                machine_links: crate::machine_links::MachineLinks::beside(&socket.path),
                 detecting: Arc::clone(&detecting),
                 session: Mutex::new(Session {
                     instance,
@@ -1555,6 +1557,7 @@ impl Session {
                     self.callsigns_elsewhere = set.callsigns;
                     Reply::done()
                 }
+                S::SetMachineLinks(_) | S::GetMachineLink(_) => Reply::unsupported(),
                 S::ReadGrids(_) => self.grids(),
                 S::FollowLog(follow) => self.follow_log(asker, follow.after),
                 S::Replace(replace) => return self.replace(replace),

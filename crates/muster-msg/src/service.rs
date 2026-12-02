@@ -2612,16 +2612,18 @@ impl<S: Store> Messaging<S> {
         Ok(name)
     }
 
-    /// Records that `peer`'s daemon dialed this one. The app's daemon is the one that dials, so
-    /// the human is homed there, and this daemon has none of its own (MIP-4, section 10).
-    pub fn dialed_by(&mut self, peer: &Peer) -> Result<(), Refusal> {
-        self.human_home =
-            Some(HumanHome { machine: peer.name.clone(), calls_us: peer.calls_us.clone() });
+    /// Keeps the home declared by the app's machine, here or through a peer's introduction.
+    pub fn declare_human_home(&mut self, peer: Option<&Peer>) -> Result<(), Refusal> {
+        let home = peer
+            .map(|peer| HumanHome { machine: peer.name.clone(), calls_us: peer.calls_us.clone() });
+        if self.human_home == home {
+            return Ok(());
+        }
+        self.human_home = home;
         self.save()
     }
 
-    /// Where the human is homed when that is not here: the machine that last dialed this
-    /// daemon, unless a window attends it, since then the app runs on this machine.
+    /// Where the human is homed when that is elsewhere.
     pub(crate) fn human_elsewhere(&self, presence: &dyn Presence) -> Option<&HumanHome> {
         self.human_home.as_ref().filter(|_| !presence.attended())
     }

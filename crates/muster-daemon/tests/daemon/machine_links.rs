@@ -1,0 +1,166 @@
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+
+use muster_api as api;
+use muster_daemon_proto as proto;
+use muster_harness::requests::{create, expect, in_new_tab, machine_link, make, session, snapshot};
+use muster_harness::{Api, Control, Daemon, built_daemon, until};
+
+struct Ssh {
+    log: PathBuf,
+    near: Daemon,
+    far: Daemon,
+}
+
+impl Ssh {
+    fn start() -> Ssh {
+        let far = Daemon::start_built();
+        let ssh = far.root().join("ssh");
+        std::fs::write(&ssh, include_str!("../fixtures/ssh-link")).unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let path = format!("{}:/usr/bin:/bin", far.root().display());
+        let log = far.root().join("ssh-calls");
+        let near = Daemon::start_with(
+            built_daemon(),
+            &[("PATH", &path), ("MUSTER_TEST_SSH_LOG", log.to_str().unwrap())],
+        );
+        Ssh { log, near, far }
+    }
+
+    fn calls(&self, host: &str) -> usize {
+        std::fs::read_to_string(&self.log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|asked| *asked == host)
+            .count()
+    }
+
+    fn machine(&self, host: &str) -> proto::SshMachine {
+        proto::SshMachine {
+            name: host.to_string(),
+            host: host.to_string(),
+            socket: Some(self.far.socket_path().to_str().unwrap().to_string()),
+            ..proto::SshMachine::default()
+        }
+    }
+
+    fn statuses(&self) -> api::Snapshot {
+        Api::connect(self.near.socket_path())
+            .subscribe(&[api::Topic::Machines, api::Topic::Panes])
+            .snapshot()
+            .clone()
+    }
+}
+
+fn set(control: &mut Control, machines: Vec<proto::SshMachine>, retry_refused: bool) {
+    expect(
+        control,
+        session(proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks {
+            machines,
+            retry_refused,
+            ..proto::SetMachineLinks::default()
+        })),
+        proto::Outcome::Done,
+    );
+}
+
+#[test]
+fn two_apps_share_the_link_and_a_successor_restores_it_without_either_app() {
+    let mut ssh = Ssh::start();
+    let mut far = ssh.far.connect();
+    make(&mut far, create("remote-pane", in_new_tab("remote-tab")));
+    let mut first_app = ssh.near.connect();
+    let mut second_app = ssh.near.connect();
+    let machines = vec![ssh.machine("devenv")];
+    set(&mut first_app, machines.clone(), false);
+    let first = machine_link(&mut first_app, "devenv");
+    set(&mut second_app, machines, false);
+    let second = machine_link(&mut second_app, "devenv");
+    assert_eq!(first, second);
+    drop((first_app, second_app));
+
+    let visible = || ssh.statuses().panes.iter().any(|pane| pane.pane == "remote-pane");
+    until("the API to see the remote pane after both apps close", visible, || {
+        format!("{:?}", ssh.statuses())
+    });
+    assert_eq!(ssh.calls("devenv"), 1);
+
+    let replaced = ssh.near.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{replaced:?}");
+    let visible = || ssh.statuses().panes.iter().any(|pane| pane.pane == "remote-pane");
+    until("the successor to see the remote pane", visible, || format!("{:?}", ssh.statuses()));
+    assert_eq!(machine_link(&mut ssh.near.connect(), "devenv"), first);
+    assert_eq!(ssh.calls("devenv"), 2, "the successor opened one tunnel");
+
+    let mut client = Api::connect(ssh.near.socket_path());
+    client.subscribe(&[api::Topic::Panes, api::Topic::Machines]);
+    set(&mut ssh.near.connect(), Vec::new(), false);
+    client.event_matching("the removed machine", |event| {
+        matches!(event.event, Some(api::event::Event::MachineRemoved(_)))
+    });
+    let current = ssh.statuses();
+    assert!(current.machine_links.is_empty());
+    assert!(current.panes.iter().all(|pane| pane.pane != "remote-pane"));
+    assert!(snapshot(&mut far).panes.iter().any(|pane| pane.pane == "remote-pane"));
+    assert!(!Path::new(&first.control_socket).exists());
+}
+
+#[test]
+fn login_refusals_reach_the_api_and_wait_for_a_new_configuration() {
+    let ssh = Ssh::start();
+    let machines = ["auth", "changed-key", "offline"].map(|host| ssh.machine(host)).to_vec();
+    set(&mut ssh.near.connect(), machines.clone(), false);
+    until(
+        "reachability failures to retry",
+        || ssh.calls("offline") >= 2,
+        || format!("{:?}", ssh.statuses()),
+    );
+    let snapshot = ssh.statuses();
+    let for_host =
+        |host: &str| snapshot.machine_links.iter().find(|link| link.name == host).unwrap();
+    let auth = for_host("auth");
+    assert_eq!(auth.state(), api::MachineLinkState::AuthenticationFailed);
+    assert_eq!(auth.detail, "auth: Permission denied (publickey).");
+    let host_key = for_host("changed-key");
+    assert_eq!(host_key.state(), api::MachineLinkState::HostKeyFailed);
+    assert_eq!(host_key.detail, "Host key verification failed.");
+    assert_eq!(ssh.calls("auth"), 1);
+    assert_eq!(ssh.calls("changed-key"), 1);
+
+    set(&mut ssh.near.connect(), machines, true);
+    until(
+        "both refused logins to try again",
+        || ssh.calls("auth") == 2 && ssh.calls("changed-key") == 2,
+        || format!("{:?}", ssh.statuses()),
+    );
+}
+
+#[test]
+fn an_inbound_peer_without_a_home_declaration_does_not_move_the_human() {
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    let _peer = introduce(daemon.socket_path(), false);
+    let reply = proto::msg_request::Request::GroupNew(proto::msg_request::GroupNew {
+        group: "desk".to_string(),
+        ..proto::msg_request::GroupNew::default()
+    });
+    expect(
+        &mut control,
+        proto::request::Service::Msg(proto::MsgRequest { caller: None, request: Some(reply) }),
+        proto::Outcome::Done,
+    );
+}
+
+fn introduce(socket: &Path, human_here: bool) -> UnixStream {
+    let (mut stream, _) =
+        proto::connection::connect(socket, proto::ConnectionKind::Peer, "test peer").unwrap();
+    let frame = proto::peer_frame::Frame::Introduce(proto::Introduce {
+        name: "visiting".to_string(),
+        you: "here".to_string(),
+        human_here,
+    });
+    proto::connection::send(&mut stream, &proto::PeerFrame { frame: Some(frame) }).unwrap();
+    let _: Option<proto::PeerFrame> = proto::connection::receive(&mut stream).unwrap();
+    stream
+}

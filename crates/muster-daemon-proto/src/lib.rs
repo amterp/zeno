@@ -75,6 +75,8 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::SetCallsignsElsewhere(_)) => {
                 "session.set_callsigns_elsewhere"
             }
+            Some(session_request::Request::SetMachineLinks(_)) => "session.set_machine_links",
+            Some(session_request::Request::GetMachineLink(_)) => "session.get_machine_link",
             None => "session",
         },
         Service::Tab(asked) => match &asked.request {
