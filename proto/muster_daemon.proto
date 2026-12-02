@@ -2814,7 +2814,10 @@ message PeerFrame {
 // reads the other's panes, and acts on them, through the other's own API (MIP-10, section 6).
 // Either side opens one, with the API's Hello as its first frame, and the other serves it as an
 // API connection of its own that hears only its own machine: its answers come back on the same
-// channel. A daemon before 1.20 would drop these unread, so neither side opens one to it.
+// channel. That connection is served pane requests, `api.subscribe` to the panes and machines
+// topics, and `api.read_pane`, and refuses the rest, though its Welcome lists everything the
+// daemon serves its own programs: what the daemon opening the channel shows of the other machine.
+// A daemon before 1.20 would drop these unread, so neither side opens one to it.
 message ApiFrame {
   // Chosen by the side that opened the channel, apart from every other channel it opened on this
   // link.

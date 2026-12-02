@@ -275,21 +275,20 @@ impl Linked {
     }
 
     /// The linked machines' part of a subscription's snapshot, for a connection that hears
-    /// `reach` and is told this daemon is `own`, joining their feeds. One of these locks is held for the whole of it, so no change
+    /// `reach`, joining their feeds. One of these locks is held for the whole of it, so no change
     /// falls between a part and its feed.
     pub(crate) fn join(
         &self,
         hub: &Api,
         joining: &Joining,
         reach: Reach,
-        own: api::Machine,
         topics: &std::collections::BTreeSet<api::Topic>,
         snapshot: &mut api::Snapshot,
     ) {
         let view = self.view();
         let linked = reach == Reach::Linked;
         if topics.contains(&api::Topic::Machines) {
-            snapshot.machines.push(own);
+            snapshot.machines.push(hub.machine());
             if linked {
                 snapshot.machines.extend(view.machines.values().map(|held| held.machine.clone()));
             }
@@ -437,7 +436,7 @@ mod tests {
         let joining = hub.begin(connection).unwrap();
         let topics: BTreeSet<api::Topic> = topics.iter().copied().collect();
         let mut snapshot = api::Snapshot::default();
-        linked.join(hub, &joining, Reach::Linked, hub.machine(), &topics, &mut snapshot);
+        linked.join(hub, &joining, Reach::Linked, &topics, &mut snapshot);
         hub.go_live(&joining, String::new(), snapshot);
         let snapshot = match next(&mut theirs) {
             api::daemon_message::Message::Answer(api::Answer {
@@ -620,7 +619,7 @@ mod tests {
         let joining = hub.begin(connection).unwrap();
         let topics = [api::Topic::Panes, api::Topic::Machines].into_iter().collect();
         let mut snapshot = api::Snapshot::default();
-        linked.join(&hub, &joining, Reach::OwnOnly, hub.machine(), &topics, &mut snapshot);
+        linked.join(&hub, &joining, Reach::OwnOnly, &topics, &mut snapshot);
         assert!(snapshot.panes.is_empty() && snapshot.sources.is_empty(), "{snapshot:?}");
         assert_eq!(snapshot.machines, [hub.machine()]);
     }
@@ -699,7 +698,7 @@ mod tests {
         let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
         linked.caught_up(&hub, &feeding, Vec::new(), api::SourceState::Current, 6);
         let mut snapshot = api::Snapshot::default();
-        linked.join(&hub, &joining, Reach::Linked, hub.machine(), &BTreeSet::new(), &mut snapshot);
+        linked.join(&hub, &joining, Reach::Linked, &BTreeSet::new(), &mut snapshot);
         hub.go_live(&joining, String::new(), snapshot);
         hub.answer(
             connection,

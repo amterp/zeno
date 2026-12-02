@@ -116,20 +116,6 @@ pub(crate) fn features() -> api::Features {
     }
 }
 
-/// This daemon, as a connection that hears `reach` is welcomed by it: one another machine's
-/// daemon opened is told only of what it is served.
-fn machine_for(shared: &Shared, reach: hub::Reach) -> api::Machine {
-    let mut machine = shared.api.machine();
-    if reach == hub::Reach::OwnOnly {
-        let features = machine.features.get_or_insert_default();
-        features.requests.retain(|request| !request.starts_with("msg."));
-        features.topics = PEER_TOPICS.iter().map(|topic| (*topic).into()).collect();
-        features.options.retain(|option| !option.starts_with("msg."));
-        features.fields.retain(|field| !field.starts_with("msg."));
-    }
-    machine
-}
-
 /// Serves an API connection whose Hello, `hello`, has been read and not yet answered.
 pub(crate) fn serve(stream: UnixStream, hello: &[u8], shared: &Arc<Shared>) {
     serve_as(stream, hello, shared, hub::Reach::Linked);
@@ -161,7 +147,9 @@ fn serve_as(mut stream: UnixStream, hello: &[u8], shared: &Arc<Shared>, reach: h
     let answer = match judged {
         Ok(()) => api::hello_answer::Answer::Welcome(api::Welcome {
             api: Some(API),
-            machine: Some(machine_for(shared, reach)),
+            // Whatever the reach: another machine's daemon shows its own programs what this one
+            // serves programs here, which is not what it is served itself (`PEER_TOPICS`).
+            machine: Some(shared.api.machine()),
         }),
         Err(reason) => {
             log::warn(
@@ -365,8 +353,7 @@ fn subscribe(shared: &Shared, caller: &Caller, correlation: String, asked: &api:
     if reach == hub::Reach::Linked {
         topics::join_under_messages(shared, &joining, &topics, &mut snapshot);
     }
-    let own = machine_for(shared, reach);
-    shared.linked.join(&shared.api, &joining, reach, own, &topics, &mut snapshot);
+    shared.linked.join(&shared.api, &joining, reach, &topics, &mut snapshot);
     shared.api.go_live(&joining, correlation, snapshot);
 }
 

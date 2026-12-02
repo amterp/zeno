@@ -335,8 +335,9 @@ machine is absent, its place unknown here: its own daemon keeps it.
 Since 0.8, a daemon whose Welcome lists the field `machines.linked` answers for every machine
 linked to it, as a window links the laptop's daemon to a devenv's. Their panes arrive in the same
 snapshot and events as its own, each naming the daemon that runs it in `Pane.source`. Each machine is
-in `TOPIC_MACHINES` with what its daemon serves this one, which is its pane requests and no `msg.*`,
-and its state is in `Snapshot.sources` and SourceChanged events:
+in `TOPIC_MACHINES` with its own daemon's features, as that daemon's own programs see them, so a
+client asks there whether a request about one of its panes is served. Its state is in
+`Snapshot.sources` and SourceChanged events:
 
 - CATCHING_UP: the link is up and that machine's panes are still being brought up to date.
 - CURRENT: what the snapshot holds of it is what it holds now.

@@ -104,8 +104,8 @@ fn a_client_of_the_near_daemon_sees_and_drives_the_far_ones_panes() {
     let Some(Event::MachineChanged(changed)) = machine.event else { unreachable!() };
     let changed = changed.machine.unwrap();
     assert_eq!(changed.name, "far", "named as the link names it, not by its host name");
-    let features = changed.features.unwrap();
-    assert!(features.requests.iter().any(|request| request == "pane.send"), "{features:?}");
+    let own = far.api().welcome().machine.clone().unwrap().features;
+    assert_eq!(changed.features, own, "the far daemon's own features, as its programs see them");
     let seen = client.event_matching("the far pane", |event| {
         pane_in(event).is_some_and(|pane| pane.pane == far_pane)
     });
@@ -200,9 +200,8 @@ fn a_channel_from_another_daemon_is_served_panes_and_refused_messages() {
         panic!("{welcomed:?}")
     };
     let features = welcome.machine.unwrap().features.unwrap();
-    assert!(features.requests.iter().all(|request| !request.starts_with("msg.")), "{features:?}");
-    let topics = [api::Topic::Panes, api::Topic::Machines].map(i32::from);
-    assert_eq!(features.topics, topics, "what the channel is served, and nothing else");
+    let own = far.api().welcome().machine.clone().unwrap().features.unwrap();
+    assert_eq!(features, own, "what the daemon serves its programs, for the other to show them");
     let welcomed_as = features;
     let mut ask = |request: api::request::Request| -> api::Answer {
         let request = api::Request { correlation: "c".to_string(), request: Some(request) };
