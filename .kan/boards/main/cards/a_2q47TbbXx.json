@@ -8,7 +8,7 @@
   "blocked_by": [
     "a_2q47RHHrM"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3AE12x1iJ",
@@ -21,6 +21,12 @@
       "author": "Alexander Terp",
       "created_at_millis": 1796227957406,
       "body": "How a followed group behaves after a long disconnect, which the MIP left open: the near daemon keeps each followed group's description and none of its posts, and carries `msg.history` to the daemon keeping the group. So a link that comes back after any length of time costs one snapshot of the far daemon's groups. A group made meanwhile arrives as GroupMade with `latest` saying how far it has got, a group deleted meanwhile as GroupDeleted, and a client pages the posts it lacks from the far daemon through the near one. While the link is down a followed group stays as last known, its machine reads UNREACHABLE in the snapshot's sources (which is how a copy says it is behind), and `msg.history` of it answers NOT_SENT. Holding copies instead would have the near daemon fetch and store a day's posts nobody may read. Recorded in docs/architecture.md (\"A group kept on another machine is followed, not copied\") and docs/cli/api.md.\n\nDesign note: the MIP proposed a new peer request for this. Stage 3 carries the far daemon's own API over the link, so the near daemon subscribes to the far daemon's messages topic on that channel instead, and no peer frame was added. Built on branch mip10-stage-3b (6db22a57, f934e301, 92c99435), by bonsai."
+    },
+    {
+      "id": "c_adWDkItzJ",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796231143912,
+      "body": "Ready for review on branch mip10-stage-3b (6db22a57 through 5430218f), by bonsai. A daemon shows the groups kept on the machines linked to it in its messages topic, named as the link names the machine (`pair@winbox`), without anyone joining them, and carries `msg.history` of them across. Clients see it as the Welcome field \"groups.linked\" (API 0.8; no protocol change).\n\nProofs: two-daemon and three-daemon tests in crates/muster-daemon/tests/daemon/api_linked.rs (a followed conversation, including a group made while the link was cut; the switch to and from a replica; a peer channel that never sees a third machine's copy; two daemons paging each other at once), unit tests in api/linked.rs and api/followed.rs, and crates/muster-seam/tests/devenv_api.rs against a real devenv: two devenv agents converse, a group is made and posted in while the devenv's daemon is stopped and the window's ssh connection gone, and the laptop's client sees all of it. The gate passed on 5430218f, and the devenv test passed against the devenv container. Two review rounds by a helper found 3 P1 and 8 P2, all fixed; the third round found none.\n\nNot done here: attention and unread counts for followed groups (the human is not a member), and posting into a followed group from this machine without joining it."
     }
   ],
   "created_at_millis": 1793241771966,
@@ -35,9 +41,10 @@
   "provenance": "approved",
   "title": "MIP-10 stage 3b: following other machines' groups without joining",
   "type": "feature",
-  "updated_at_millis": 1796227957406,
+  "updated_at_millis": 1796231143912,
   "history": [
     {"field":"column","value":"backlog-lo","at":1793241771966},
-    {"field":"column","value":"in-progress","at":1796227957406}
+    {"field":"column","value":"in-progress","at":1796227957406},
+    {"field":"column","value":"review","at":1796231143912}
   ]
 }
