@@ -2899,6 +2899,8 @@ message Introduce {
   // Since 1.20. A stable daemon identity breaks a tie between two SSH coordinators claiming
   // the home. The dialer includes it in a claim; the receiver includes it when deciding a tie.
   optional string home_claim_id = 4;
+  // Since 1.20. An attending app's declaration takes precedence over a saved claim.
+  bool home_attended = 5;
 }
 
 message PeerCall {

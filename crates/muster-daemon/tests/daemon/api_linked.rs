@@ -179,6 +179,7 @@ fn a_channel_from_another_daemon_is_served_panes_and_refused_messages() {
         you: "far".to_string(),
         human_here: Some(true),
         home_claim_id: None,
+        home_attended: false,
     };
     proto::connection::send(
         &mut link,

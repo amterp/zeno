@@ -207,22 +207,42 @@ fn two_coordinators_do_not_both_defer_the_human_home_to_their_peer() {
     wait_for_peers(&mut first_log, 2);
     wait_for_peers(&mut second_log, 2);
     drop((first_window, second_window));
+    until(
+        "both daemons to register their windows closing",
+        || {
+            [&ssh.near, &other]
+                .into_iter()
+                .all(|daemon| !snapshot(&mut daemon.connect()).presence.unwrap().attended)
+        },
+        || "a window is still attending",
+    );
 
+    create_human_group(&ssh.near, "from-first");
+    create_human_group(&other, "from-second");
+    let groups = |daemon: &Daemon| {
+        snapshot(&mut daemon.connect())
+            .human
+            .into_iter()
+            .filter(|notice| notice.group.starts_with("from-"))
+            .count()
+    };
+    let first = groups(&ssh.near);
+    let second = groups(&other);
+    assert!((first, second) == (2, 0) || (first, second) == (0, 2), "{first}, {second}");
+}
+
+fn create_human_group(daemon: &Daemon, group: &str) {
     expect(
-        &mut ssh.near.connect(),
+        &mut daemon.connect(),
         proto::request::Service::Msg(proto::MsgRequest {
             caller: None,
             request: Some(proto::msg_request::Request::GroupNew(proto::msg_request::GroupNew {
-                group: "after-quit".to_string(),
+                group: group.to_string(),
                 ..proto::msg_request::GroupNew::default()
             })),
         }),
         proto::Outcome::Done,
     );
-    let created = |daemon: &Daemon| {
-        snapshot(&mut daemon.connect()).human.iter().any(|notice| notice.group == "after-quit")
-    };
-    assert!(created(&ssh.near) || created(&other));
 }
 
 fn following(daemon: &Daemon) -> Control {
@@ -250,6 +270,7 @@ fn introduce(socket: &Path, human_here: bool) -> UnixStream {
         you: "here".to_string(),
         human_here: Some(human_here),
         home_claim_id: None,
+        home_attended: false,
     });
     proto::connection::send(&mut stream, &proto::PeerFrame { frame: Some(frame) }).unwrap();
     let _: Option<proto::PeerFrame> = proto::connection::receive(&mut stream).unwrap();

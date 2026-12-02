@@ -374,13 +374,14 @@ fn hold_loop(
             std::thread::sleep(LOOK_UP);
             continue;
         }
-        let human_here = configured_stop.is_none() || shared.machine_links.human_here(shared);
+        let claim = shared.machine_links.human_claim(shared);
         let introduce = proto::Introduce {
             name: shared.peers.us().to_string(),
             you: name.to_string(),
-            human_here: Some(human_here),
-            home_claim_id: (human_here && configured_stop.is_some())
+            human_here: Some(configured_stop.is_none() || claim.is_some()),
+            home_claim_id: (claim.is_some() && configured_stop.is_some())
                 .then(|| shared.api.source().daemon),
+            home_attended: claim.is_some_and(|claim| claim.attended),
         };
         match dial(socket, introduce) {
             Ok((stream, peer, speaks, home)) => {
@@ -522,14 +523,15 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, speaks: proto:
         }
     };
     let human_there = theirs.human_here.unwrap_or(true);
-    let willing_to_claim = shared.machine_links.human_here(shared);
+    let claim = shared.machine_links.human_claim(shared);
+    let attended = claim.as_ref().is_some_and(|claim| claim.attended);
     let claim_id = (human_there
-        && willing_to_claim
         && theirs.home_claim_id.is_some()
-        && shared.machine_links.has_outgoing_links())
+        && claim.as_ref().is_some_and(|claim| claim.coordinator))
     .then(|| shared.api.source().daemon);
-    let won_tie =
-        claim_id.as_ref().zip(theirs.home_claim_id.as_ref()).is_some_and(|(us, them)| us < them);
+    let won_tie = claim_id.as_ref().zip(theirs.home_claim_id.as_ref()).is_some_and(|(us, them)| {
+        (attended, std::cmp::Reverse(us)) > (theirs.home_attended, std::cmp::Reverse(them))
+    });
     let home = if won_tie {
         Home::Here
     } else if human_there {
@@ -540,8 +542,9 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, speaks: proto:
     let us = proto::Introduce {
         name: shared.peers.us().to_string(),
         you: theirs.name.clone(),
-        human_here: Some(won_tie || (!human_there && willing_to_claim)),
+        human_here: Some(won_tie || (!human_there && claim.is_some())),
         home_claim_id: claim_id,
+        home_attended: attended,
     };
     if connection::send(&mut stream, &PeerFrame { frame: Some(Frame::Introduce(us)) }).is_err() {
         return;

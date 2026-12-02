@@ -44,6 +44,11 @@ struct Saved {
     suspended: BTreeSet<String>,
 }
 
+pub(crate) struct HumanClaim {
+    pub(crate) attended: bool,
+    pub(crate) coordinator: bool,
+}
+
 impl MachineLinks {
     pub(crate) fn beside(socket: &Path) -> MachineLinks {
         let path = socket.with_extension("links.json");
@@ -68,20 +73,12 @@ impl MachineLinks {
         }
     }
 
-    pub(crate) fn human_here(&self, shared: &Shared) -> bool {
+    pub(crate) fn human_claim(&self, shared: &Shared) -> Option<HumanClaim> {
         let state = poison::lock(&self.state, "machine links");
-        if state.saved.is_none() {
-            return false;
-        }
+        let saved = state.saved.as_ref()?;
         let attended = shared.lock().attended();
-        attended || crate::messages::human_home_is_here(shared)
-    }
-
-    pub(crate) fn has_outgoing_links(&self) -> bool {
-        poison::lock(&self.state, "machine links")
-            .saved
-            .as_ref()
-            .is_some_and(|saved| !saved.machines.is_empty())
+        (attended || crate::messages::human_home_is_here(shared))
+            .then_some(HumanClaim { attended, coordinator: !saved.machines.is_empty() })
     }
 
     pub(crate) fn configure(shared: &Arc<Shared>, asked: proto::SetMachineLinks) -> Reply {
