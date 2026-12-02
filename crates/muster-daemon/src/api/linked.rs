@@ -337,7 +337,7 @@ impl Linked {
         if held.peer != peer {
             // Linked under another name: its groups go under the old names, and its catch-up
             // makes them again under the new ones.
-            let View { machines, replicated } = &mut *view;
+            let View { machines, replicated, .. } = &mut *view;
             let held = machines.get_mut(&identity).expect("inserted above");
             for group in std::mem::take(&mut held.groups).into_keys() {
                 let name = followed::name(&held.peer, &group);
@@ -383,7 +383,7 @@ impl Linked {
         now_ms: u64,
     ) {
         let mut view = self.view();
-        let View { machines, replicated } = &mut *view;
+        let View { machines, replicated, .. } = &mut *view;
         let Some(held) = Self::fed(machines, feeding) else { return };
         // Read without its groups, it is followed for its panes alone, and shows none.
         held.caught_up_groups(hub, replicated, groups.unwrap_or_default());
@@ -417,7 +417,7 @@ impl Linked {
         now_ms: u64,
     ) {
         let mut view = self.view();
-        let View { machines, replicated } = &mut *view;
+        let View { machines, replicated, .. } = &mut *view;
         let Some(held) = Self::fed(machines, feeding) else { return };
         let from_it = event.source.as_ref().is_some_and(|source| source.daemon == feeding.machine);
         if !from_it {
@@ -527,7 +527,7 @@ impl Linked {
     /// again while the replica lasts. Called holding the messages lock.
     pub(crate) fn replicas_gained(&self, hub: &Api, names: &BTreeSet<String>) {
         let mut view = self.view();
-        let View { machines, replicated } = &mut *view;
+        let View { machines, replicated, .. } = &mut *view;
         let gained: BTreeSet<&String> = names.difference(replicated).collect();
         if gained.is_empty() {
             return;
@@ -551,7 +551,7 @@ impl Linked {
     /// the messages lock.
     pub(crate) fn replicas_lost(&self, hub: &Api, names: BTreeSet<String>) {
         let mut view = self.view();
-        let View { machines, replicated } = &mut *view;
+        let View { machines, replicated, .. } = &mut *view;
         let lost: BTreeSet<&String> = replicated.difference(&names).collect();
         if lost.is_empty() {
             return;
