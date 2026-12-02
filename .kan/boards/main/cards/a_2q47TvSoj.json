@@ -10,7 +10,7 @@
     "a_2q47TGEHt",
     "a_2q47TbbXx"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3AE13SoZA",
@@ -27,12 +27,13 @@
     "ai-lo"
   ],
   "parent": "a_2q2f4W4BF",
-  "position": "b24",
+  "position": "Zq",
   "provenance": "approved",
   "title": "MIP-10 stage 4: links the daemon holds, so Muster can be closed",
   "type": "feature",
-  "updated_at_millis": 1796220625129,
+  "updated_at_millis": 1796224101491,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1793241772169}
+    {"field":"column","value":"backlog-lo","at":1793241772169},
+    {"field":"column","value":"in-progress","at":1796224101491}
   ]
 }
