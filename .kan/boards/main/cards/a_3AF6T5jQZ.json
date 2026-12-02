@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "api-announce-a",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1796223216499,
+  "creator": "Alexander Terp",
+  "description": "The phone client found (2026-12-02) that TOPIC_MACHINES sends no event, so a machine linked after a client subscribes has no name until the next snapshot, and its panes read with machine ''. Related to MIP-10 stage 3a (a_2q47TGEHt).",
+  "id": "a_3AF6T5jQZ",
+  "position": "b3b",
+  "provenance": "ai-proposed",
+  "title": "API: announce a machine linked mid-subscription in the machines topic",
+  "type": "enhancement",
+  "updated_at_millis": 1796223216499,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796223216499}
+  ]
+}

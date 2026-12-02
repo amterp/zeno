@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "give-each-group",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796221875414,
+  "creator": "Alexander Terp",
+  "description": "The phone client needs to tie a group's members to panes, and today it parses names to do it. Muster's API gives a group's members, a post's author and addressees, a waiting post's author and the keys of Places as strings. A member on another machine is `\u003cname\u003e@\u003cmachine\u003e` in this daemon's own name for that machine (MIP-4 section 11, muster-msg names.rs split_machine), and an agent known by its pane is its pane id. So the phone client splits a name at its last `@` and reads the left side as a pane when an open pane has that id or it has the shape of Muster's minted ids. A participant named like a pane id is misread as a closed pane, and the machine part matches neither Machine.name nor Source.daemon, so the phone client can find a member's machine only through its pane.\n\nThe ask, for a later minor of the API: beside each of those names, give the pane id when the member is a pane and the daemon identity (Source.daemon) it runs on. Clients keep addressing members by the name as written.\n\nThis extends the phone client's card a_2sBdkfZTr, which asked for a member's kind. The phone client's plan for agents on other machines records the parsing as decision remote-conversations (the phone client's .fencil/discussions/other-machines.md).",
+  "id": "a_3AEXa2pgL",
+  "position": "b3a",
+  "provenance": "ai-proposed",
+  "title": "Give each group member's pane id and daemon as fields in the API",
+  "type": "enhancement",
+  "updated_at_millis": 1796221879314,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796221875414}
+  ]
+}
