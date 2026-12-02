@@ -1,0 +1,28 @@
+# What ssh in batch mode does when a login needs a human. A scratch sshd run as this user on
+# 127.0.0.1 (UsePAM no, StrictModes no), client with -F /dev/null, IdentityAgent=none,
+# IdentitiesOnly=yes, BatchMode=yes. encrypted_key has a passphrase. macOS 26.4.1, OpenSSH_10.2p1.
+
+## server: publickey only, encrypted_key.pub authorized
+### passphrase-key (-v, selected lines)
+debug1: Authentications that can continue: publickey
+debug1: Offering public key: $SPIKE/encrypted_key ED25519 SHA256:bIApxIeFbHFk1JTrbTXTQAz1jCdwp+r68Esk24c886w explicit
+debug1: Server accepts key: $SPIKE/encrypted_key ED25519 SHA256:bIApxIeFbHFk1JTrbTXTQAz1jCdwp+r68Esk24c886w explicit
+amterp@127.0.0.1: Permission denied (publickey).
+### passphrase-key-master (Muster's master arguments)
+amterp@127.0.0.1: Permission denied (publickey).
+
+## server: password and keyboard-interactive only
+### password-only
+amterp@127.0.0.1: Permission denied (password,keyboard-interactive).
+
+## results
+passphrase-key exit=255 seconds=0
+passphrase-key-master exit=255 seconds=0
+password-only exit=255 seconds=0
+done
+
+## winbox itself (sshd in WSL, port 2222), a key it does not hold, ssh -v selected lines
+debug1: Authentications that can continue: publickey
+debug1: Offering public key: $SPIKE/encrypted_key ED25519 SHA256:bIApxIeFbHFk1JTrbTXTQAz1jCdwp+r68Esk24c886w explicit
+debug1: Authentications that can continue: publickey
+amterp@winbox.<tailnet>.ts.net: Permission denied (publickey).

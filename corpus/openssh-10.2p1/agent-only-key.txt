@@ -1,0 +1,16 @@
+# A key that exists only in the launchd ssh agent, used from a scratch .app opened with
+# `env -i open -n -a` (no environment given). The passphrase key was added for 300 s with
+# ssh-add -t 300 and removed after; a scratch loopback sshd authorized only it.
+
+Identity added: $SPIKE/encrypted_key (spike-encrypted)
+Lifetime set to 00:05:00
+ssh-add exit=0
+Identity removed: $SPIKE/encrypted_key.pub ED25519 (spike-encrypted)
+ssh-add -d exit=0
+## inside the app
+SSH_AUTH_SOCK=/var/run/com.apple.launchd.fxqjUCtVoQ/Listeners
+256 SHA256:bIApxIeFbHFk1JTrbTXTQAz1jCdwp+r68Esk24c886w spike-encrypted (ED25519)
+Warning: Permanently added '[127.0.0.1]:22944' (ED25519) to the list of known hosts.
+logged-in-through-agent
+ssh exit=0
+done

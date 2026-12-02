@@ -1,0 +1,92 @@
+# A scratch .app (LSUIElement, ad-hoc signed) opened with `env -i /usr/bin/open -n -a`, as
+# crates/muster-daemon-launch opens MusterSessions.app. Its executable ran ssh to the host
+# alias Muster's config names for winbox (`workbox`, a Tailscale name, port 2222).
+# macOS 26.4.1 arm64, OpenSSH_10.2p1, 2026-12-02. Scratch paths shortened to $SPIKE.
+
+## run: out-appenv
+# open given --env HOME USER LOGNAME SHELL PATH TMPDIR LANG SSH_AUTH_SOCK, as the app gives its daemon
+### environment the process received (selected)
+__CFBundleIdentifier=dev.amterp.muster.spike4probe
+HOME=/Users/amterp
+PATH=/Users/amterp/.muster/bin:/usr/bin:/bin:/usr/sbin:/sbin
+SSH_AUTH_SOCK=/var/run/com.apple.launchd.fxqjUCtVoQ/Listeners
+XPC_SERVICE_NAME=0
+### ppid, comm
+    1 /bin/sh
+### ssh-add -l
+The agent has no identities.
+exit=1
+### results
+a-batch-true exit=0 seconds=0
+d-encrypted-key exit=255 seconds=0
+d2-bare-own-key exit=0 seconds=1
+e-unknown-hostkey exit=255 seconds=0
+b-master forwarded after 2 quarter-seconds
+b-check exit=0 seconds=0
+b-command-over-master exit=0 seconds=0
+b-exit exit=0 seconds=1
+b-master exit=255
+f-master-encrypted-key exit=255 seconds=0
+done
+### a-batch-true stderr
+### d2-bare-own-key stderr
+### e-unknown-hostkey stderr
+No ED25519 host key is known for [winbox.<tailnet>.ts.net]:2222 and you have requested strict checking.
+Host key verification failed.
+### b-master stderr
+### b-check stderr
+Master running (pid=74986)
+### b-command-over-master stderr
+### b-exit stderr
+Exit request sent.
+### f-master-encrypted-key stderr
+amterp@winbox.<tailnet>.ts.net: Permission denied (publickey).
+### b-command-over-master stdout
+Linux 6.18.58.1-microsoft-standard-WSL2
+
+## run: out-noenv
+# open given no environment but the probe's output directory
+### environment the process received (selected)
+HOME=/Users/amterp
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+SSH_AUTH_SOCK=/var/run/com.apple.launchd.fxqjUCtVoQ/Listeners
+XPC_SERVICE_NAME=0
+__CFBundleIdentifier=dev.amterp.muster.spike4probe
+### ppid, comm
+    1 /bin/sh
+### ssh-add -l
+The agent has no identities.
+exit=1
+### results
+a-batch-true exit=0 seconds=0
+d-encrypted-key exit=255 seconds=0
+d2-bare-own-key exit=0 seconds=1
+e-unknown-hostkey exit=255 seconds=0
+b-master forwarded after 2 quarter-seconds
+b-check exit=0 seconds=0
+b-command-over-master exit=0 seconds=0
+b-exit exit=0 seconds=1
+b-master exit=255
+f-master-encrypted-key exit=255 seconds=0
+done
+### a-batch-true stderr
+### d2-bare-own-key stderr
+### e-unknown-hostkey stderr
+No ED25519 host key is known for [winbox.<tailnet>.ts.net]:2222 and you have requested strict checking.
+Host key verification failed.
+### b-master stderr
+### b-check stderr
+Master running (pid=74985)
+### b-command-over-master stderr
+### b-exit stderr
+Exit request sent.
+### f-master-encrypted-key stderr
+amterp@winbox.<tailnet>.ts.net: Permission denied (publickey).
+### b-command-over-master stdout
+Linux 6.18.58.1-microsoft-standard-WSL2
+
+# Cases: a = ssh -o BatchMode=yes -S none workbox true; d2 = same with -F /dev/null and the key named;
+# e = strict host key checking against an empty known_hosts; b = a master with Muster's master_arguments
+# (-N -M -S -L local:far, BatchMode, ExitOnForwardFailure, ServerAlive 15/3, ControlPersist=no) forwarding
+# to a far path nothing listens on, then -O check, a command over the master, -O exit (a master told
+# to exit returns 255); f = that master with a key winbox does not hold.

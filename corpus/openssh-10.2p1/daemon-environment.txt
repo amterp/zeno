@@ -1,0 +1,25 @@
+# The installed CLI (/Applications/Muster.app/Contents/MacOS/muster-cli, 0.29.2-dev) run as
+# `muster msg groups` with a scratch MUSTER_HOME and an environment like an ssh login to this Mac:
+# env -i HOME USER LOGNAME SHELL PATH=/usr/bin:/bin:/usr/sbin:/sbin SSH_CONNECTION=... (no SSH_AUTH_SOCK).
+# The daemon it started, read with ps -E, then stopped.
+msg groups exit=0
+daemon pid=90201
+    1 /Applications/Muster.app/Contents/Library/MusterSessions.app/Contents/MacOS/muster-daemon --socket /var/folders/5p/tw1cmgbs6xnd5wl087xjm9sc0000gn/T/ms4h/daemon/release.sock --launch --- muster-daemon start 90196-1796223903223557000-0 ---
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+XPC_SERVICE_NAME=application.dev.amterp.muster.sessions.337470639.337470644.C040F84A-A58F-4FC6-8BB0-2F3544DD3960
+SSH_AUTH_SOCK=/var/run/com.apple.launchd.fxqjUCtVoQ/Listeners
+daemon stopped
+### stderr
+muster: no muster-daemon was running at /var/folders/5p/tw1cmgbs6xnd5wl087xjm9sc0000gn/T/ms4h/daemon/release.sock, so this is starting one (/Applications/Muster.app/Contents/Library/MusterSessions.app/Contents/MacOS/muster-daemon). It brings back the tabs it saved, each pane as a shell.
+
+# The owner's running daemon (pid 1786, opened by the app through Launch Services), read with ps -E:
+PATH=/Users/amterp/.muster/bin:/usr/bin:/bin:/usr/sbin:/sbin
+SSH_AUTH_SOCK=/var/run/com.apple.launchd.fxqjUCtVoQ/Listeners
+XPC_SERVICE_NAME=application.dev.amterp.muster.sessions.337470639.337470644.726D7939-86FD-46BD-B0A8-B68528F7EC03
+
+# winbox's daemon (Linux, WSL2; started over ssh by the app's install), /proc/<pid>/environ:
+pid=548691 ppid=1 PATH=/home/amterp/bin:...:/snap/bin   (no SSH_AUTH_SOCK, no SSH_CONNECTION)
+
+# From a pane of the owner's daemon: nc -z -G 5 to winbox's LAN address
+<lan address> port 2222: Operation timed out
+<lan address> port 22:   succeeded
