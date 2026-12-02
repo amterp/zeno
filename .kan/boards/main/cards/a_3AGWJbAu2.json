@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "a-pane-can-join-a",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3AGWKL8VK",
+      "body": "agent-approved: fixes a defect (first test, defect part); no public interface, persisted format or dependency; nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796226593732
+    }
+  ],
+  "created_at_millis": 1796226593347,
+  "creator": "Alexander Terp",
+  "description": "Found by a phone-client review on 2026-12-02 against an isolated installed daemon: pane B joined a group under the id of open pane A on the same machine and posted a question logged under A's id. may_become checks pane_named (callsigns and given names), not pane ids, for a name without an existing participant. A client such as the phone client, which reads a member that looks like a pane id as that pane, then attributes B's question to A and can offer A's actions (compact) from B's conversation. Refuse a chosen name equal to any pane id on that machine; card a_3AEXa2pgL (structured member identity) is the full fix for clients.",
+  "id": "a_3AGWJbAu2",
+  "position": "b27",
+  "provenance": "agent-approved",
+  "title": "A pane can join a group under another open pane's id",
+  "type": "bug",
+  "updated_at_millis": 1796226593732,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796226593347}
+  ]
+}
