@@ -282,13 +282,18 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
         Some(Namespace::Msg(api::MsgRequest {
             request: Some(api::msg_request::Request::History(asked)),
         })) => {
-            let answer = match shared.messages().history(&asked) {
+            let own_only = caller.reach == hub::Reach::OwnOnly;
+            let answer = match shared.messages().history(&asked, own_only) {
                 Ok(page) => api::Answer {
                     correlation,
                     outcome: api::Outcome::Done.into(),
                     detail: Some(api::answer::Detail::Page(page)),
                     ..api::Answer::default()
                 },
+                // Not held here, so a linked machine's, unless it went meanwhile.
+                Err(_) if !own_only && carrying::history(shared, caller, &correlation, &asked) => {
+                    return;
+                }
                 Err(reason) => refused(correlation, api::Refusal::NotFound, reason),
             };
             shared.api.answer(caller.connection, answer);

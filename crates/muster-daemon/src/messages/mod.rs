@@ -300,13 +300,15 @@ impl Messages {
         &self.published
     }
 
-    /// The page of a group's log an API client asked for, or why there is none.
+    /// The page of a group's log an API client asked for, or why there is none. A connection
+    /// from another machine's daemon, `own_only`, pages only the groups kept here.
     pub(crate) fn history(
         &mut self,
         asked: &muster_api::History,
+        own_only: bool,
     ) -> Result<muster_api::Page, String> {
         self.published.publish(&self.service, &self.api, None);
-        self.published.history(&self.service, asked)
+        self.published.history(&self.service, asked, own_only)
     }
 
     /// Marks a handoff as under way, or as over because it failed. Taken under this lock, so a

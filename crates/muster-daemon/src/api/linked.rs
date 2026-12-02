@@ -152,17 +152,26 @@ impl Known {
     ) {
         let before = self.groups.get(&group.name);
         let (made, news) = (before.is_none(), before != Some(&group));
+        let replaced = before.is_some_and(|before| super::messages::replaced(before, &group));
         let shown = followed::group(&self.peer, &self.source().daemon, &group);
         self.groups.insert(group.name.clone(), group);
         if replicated.contains(&shown.name) || !news {
             return;
         }
-        let event = if made {
+        let source = self.source();
+        if replaced {
+            // Deleted and made again while the link was down: its log is another's.
+            let name = shown.name.clone();
+            hub.publish_from(&source, Feed::LinkedGroups, cause, || {
+                api::event::Event::GroupDeleted(api::GroupDeleted { group: name })
+            });
+        }
+        let event = if made || replaced {
             api::event::Event::GroupMade(api::GroupMade { group: Some(shown) })
         } else {
             api::event::Event::GroupChanged(api::GroupChanged { group: Some(shown) })
         };
-        hub.publish_from(&self.source(), Feed::LinkedGroups, cause, || event);
+        hub.publish_from(&source, Feed::LinkedGroups, cause, || event);
     }
 
     fn drop_group(
@@ -281,7 +290,22 @@ impl Linked {
             return None;
         }
         held.feed = Some(Taken { id, carrier, caught_up: false });
-        held.peer = peer;
+        if held.peer != peer {
+            // Linked under another name: its groups go under the old names, and its catch-up
+            // makes them again under the new ones.
+            let View { machines, replicated } = &mut *view;
+            let held = machines.get_mut(&identity).expect("inserted above");
+            for group in std::mem::take(&mut held.groups).into_keys() {
+                let name = followed::name(&held.peer, &group);
+                if !replicated.contains(&name) {
+                    hub.publish_from(&held.source(), Feed::LinkedGroups, None, || {
+                        api::event::Event::GroupDeleted(api::GroupDeleted { group: name })
+                    });
+                }
+            }
+            held.peer = peer;
+        }
+        let held = view.machines.get_mut(&identity).expect("inserted above");
         if held.machine != machine {
             held.machine = machine.clone();
             let source = held.source();
@@ -317,9 +341,8 @@ impl Linked {
         let mut view = self.view();
         let View { machines, replicated } = &mut *view;
         let Some(held) = Self::fed(machines, feeding) else { return };
-        if let Some(groups) = groups {
-            held.caught_up_groups(hub, replicated, groups);
-        }
+        // Read without its groups, it is followed for its panes alone, and shows none.
+        held.caught_up_groups(hub, replicated, groups.unwrap_or_default());
         let panes: BTreeMap<String, api::Pane> = panes
             .into_iter()
             .filter(|pane| pane.source.as_ref().is_some_and(|s| s.daemon == feeding.machine))
@@ -453,15 +476,31 @@ impl Linked {
         hub.join(joining, Feed::LinkedGroups);
     }
 
-    /// The groups this daemon now holds replicas of, `names`, as the messages topic has just shown
-    /// them. A followed group whose replica has gone is shown again, after the messages topic said
-    /// the replica was deleted; one that gained a replica is shown by the messages topic alone from
-    /// now on. Called holding the messages lock.
-    pub(crate) fn replicas(&self, hub: &Api, names: BTreeSet<String>) {
+    /// The groups this daemon holds replicas of, `names`, before the messages topic tells of any
+    /// replica made: a followed group that gained one is told gone first, and is never told of
+    /// again while the replica lasts. Called holding the messages lock.
+    pub(crate) fn replicas_gained(&self, hub: &Api, names: &BTreeSet<String>) {
         let mut view = self.view();
-        if view.replicated == names {
-            return;
+        let View { machines, replicated } = &mut *view;
+        for held in machines.values() {
+            let source = held.source();
+            for group in held.groups.keys() {
+                let name = followed::name(&held.peer, group);
+                if names.contains(&name) && !replicated.contains(&name) {
+                    hub.publish_from(&source, Feed::LinkedGroups, None, || {
+                        api::event::Event::GroupDeleted(api::GroupDeleted { group: name.clone() })
+                    });
+                }
+            }
         }
+        replicated.extend(names.iter().cloned());
+    }
+
+    /// The groups this daemon holds replicas of, `names`, once the messages topic has told of
+    /// every replica gone: a followed group whose replica went is told of again. Called holding
+    /// the messages lock.
+    pub(crate) fn replicas_lost(&self, hub: &Api, names: BTreeSet<String>) {
+        let mut view = self.view();
         let View { machines, replicated } = &mut *view;
         for held in machines.values() {
             let (source, daemon) = (held.source(), held.source().daemon);
@@ -478,13 +517,9 @@ impl Linked {
     }
 
     /// Where `msg.history` of `group`, as this daemon names it, is carried: the machine keeping
-    /// it, and its name there. `None` for a group no linked machine keeps, or one held here as a
-    /// replica.
+    /// it, and its name there. `None` for a group no linked machine keeps.
     pub(crate) fn group(&self, group: &str) -> Option<(Reaching, String)> {
         let view = self.view();
-        if view.replicated.contains(group) {
-            return None;
-        }
         view.machines.values().find_map(|held| {
             let kept = held.groups.keys().find(|name| followed::name(&held.peer, name) == group)?;
             Some((Reaching::of(held), kept.clone()))
@@ -637,6 +672,123 @@ mod tests {
             other => panic!("expected a snapshot, got {other:?}"),
         };
         (theirs, snapshot)
+    }
+
+    /// A client subscribed to the linked machines' panes and groups, whose snapshot has been read.
+    fn following(hub: &Api, linked: &Linked) -> UnixStream {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let outbox = Outbox::open(&ours).unwrap();
+        let connection = outbox.id;
+        hub.open(outbox, Reach::Linked);
+        theirs.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let joining = hub.begin(connection).unwrap();
+        let topics: BTreeSet<api::Topic> = [api::Topic::Panes].into_iter().collect();
+        let mut snapshot = api::Snapshot::default();
+        linked.join(hub, &joining, Reach::Linked, &topics, &mut snapshot);
+        linked.join_groups(hub, &joining, &mut snapshot);
+        hub.go_live(&joining, String::new(), snapshot);
+        next(&mut theirs);
+        theirs
+    }
+
+    /// The next event about a group, past every other.
+    fn next_about_groups(client: &mut UnixStream) -> api::event::Event {
+        loop {
+            let event = next_event(client);
+            if matches!(
+                event,
+                api::event::Event::GroupMade(_)
+                    | api::event::Event::GroupChanged(_)
+                    | api::event::Event::GroupDeleted(_)
+                    | api::event::Event::Logged(_)
+            ) {
+                return event;
+            }
+        }
+    }
+
+    fn kept(name: &str, held_after: u64, latest: u64) -> api::Group {
+        api::Group {
+            name: name.to_string(),
+            home: Some(api::Home { daemon: "dfar".to_string(), machine: "far-host".to_string() }),
+            held_after,
+            latest,
+            ..api::Group::default()
+        }
+    }
+
+    fn named_in(event: &api::event::Event) -> (&'static str, String, u64) {
+        match event {
+            api::event::Event::GroupMade(api::GroupMade { group: Some(group) }) => {
+                ("made", group.name.clone(), group.latest)
+            }
+            api::event::Event::GroupChanged(api::GroupChanged { group: Some(group) }) => {
+                ("changed", group.name.clone(), group.latest)
+            }
+            api::event::Event::GroupDeleted(deleted) => ("deleted", deleted.group.clone(), 0),
+            other => panic!("expected an event about a group, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_link_back_tells_what_changed_in_each_group_meanwhile() {
+        let (hub, linked) = (hub(), Linked::default());
+        let mut client = following(&hub, &linked);
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        let groups = vec![kept("busy", 0, 2), kept("redo", 0, 4), kept("quiet", 0, 1)];
+        linked.caught_up(&hub, &feeding, vec![], Some(groups), api::SourceState::Current, 6);
+        for name in ["busy@devenv", "quiet@devenv", "redo@devenv"] {
+            assert_eq!(named_in(&next_about_groups(&mut client)).1, name);
+        }
+        linked.lost(&hub, &feeding, 7);
+
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8).unwrap();
+        let groups = vec![kept("busy", 0, 5), kept("redo", 4, 1), kept("quiet", 0, 1)];
+        linked.caught_up(&hub, &feeding, vec![], Some(groups), api::SourceState::Current, 9);
+        let told: Vec<_> = (0..3).map(|_| named_in(&next_about_groups(&mut client))).collect();
+        assert_eq!(
+            told,
+            [
+                ("changed", "busy@devenv".to_string(), 5),
+                ("deleted", "redo@devenv".to_string(), 0),
+                ("made", "redo@devenv".to_string(), 1),
+            ],
+            "posts made meanwhile move latest, and a group made again is another group"
+        );
+    }
+
+    #[test]
+    fn a_machine_linked_again_under_another_name_renames_its_groups() {
+        let (hub, linked) = (hub(), Linked::default());
+        let mut client = following(&hub, &linked);
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        let groups = || Some(vec![kept("pair", 0, 2)]);
+        linked.caught_up(&hub, &feeding, vec![], groups(), api::SourceState::Current, 6);
+        assert_eq!(named_in(&next_about_groups(&mut client)).1, "pair@devenv");
+        linked.lost(&hub, &feeding, 7);
+
+        let renamed = Peer { name: "box".to_string(), calls_us: "laptop".to_string() };
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), renamed, 8).unwrap();
+        linked.caught_up(&hub, &feeding, vec![], groups(), api::SourceState::Current, 9);
+        assert_eq!(named_in(&next_about_groups(&mut client)), ("deleted", "pair@devenv".into(), 0));
+        assert_eq!(named_in(&next_about_groups(&mut client)), ("made", "pair@box".into(), 2));
+        assert!(linked.group("pair@devenv").is_none());
+        assert_eq!(linked.group("pair@box").map(|(_, kept)| kept), Some("pair".to_string()));
+    }
+
+    #[test]
+    fn a_machine_read_for_its_panes_alone_shows_no_groups() {
+        let (hub, linked) = (hub(), Linked::default());
+        let mut client = following(&hub, &linked);
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        let groups = Some(vec![kept("pair", 0, 2)]);
+        linked.caught_up(&hub, &feeding, vec![], groups, api::SourceState::Current, 6);
+        assert_eq!(named_in(&next_about_groups(&mut client)).1, "pair@devenv");
+        linked.lost(&hub, &feeding, 7);
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8).unwrap();
+        linked.caught_up(&hub, &feeding, vec![], None, api::SourceState::Current, 9);
+        assert_eq!(named_in(&next_about_groups(&mut client)), ("deleted", "pair@devenv".into(), 0));
+        assert!(linked.group("pair@devenv").is_none());
     }
 
     fn next(client: &mut UnixStream) -> api::daemon_message::Message {

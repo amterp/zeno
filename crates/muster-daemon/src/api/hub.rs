@@ -111,6 +111,18 @@ struct Holding {
     bytes: usize,
 }
 
+/// What a connection from another machine's daemon is sent of an event this daemon publishes.
+#[derive(Clone, Copy)]
+pub(crate) enum ForPeers {
+    Same,
+    /// Nothing: the event is about something this daemon holds for its own programs alone,
+    /// another machine's or a copy of one.
+    Withheld,
+    /// What the function makes of it, for an event that carries something of this machine's
+    /// own, such as where the human here has read.
+    Projected(fn(api::event::Event) -> api::event::Event),
+}
+
 /// An event held unnumbered, with the correlation id it carries to this subscription and the
 /// source it names.
 #[derive(Debug)]
@@ -288,7 +300,19 @@ impl Api {
         cause: Option<&Cause>,
         event: impl FnOnce() -> api::event::Event,
     ) {
-        self.send(None, Some(feed.into()), cause, event);
+        self.send(None, Some(feed.into()), cause, ForPeers::Same, event);
+    }
+
+    /// [`Self::publish`] for an event that a connection from another machine's daemon is sent
+    /// as `peers` says.
+    pub(crate) fn publish_for(
+        &self,
+        feed: impl Into<Feed>,
+        cause: Option<&Cause>,
+        peers: ForPeers,
+        event: impl FnOnce() -> api::event::Event,
+    ) {
+        self.send(None, Some(feed.into()), cause, peers, event);
     }
 
     /// [`Self::publish`] for an event from another machine, `source`, which no connection that
@@ -300,7 +324,7 @@ impl Api {
         cause: Option<&Cause>,
         event: impl FnOnce() -> api::event::Event,
     ) {
-        self.send(Some(source), Some(feed.into()), cause, event);
+        self.send(Some(source), Some(feed.into()), cause, ForPeers::Withheld, event);
     }
 
     /// Tells every subscription this daemon's state now. Called with the session locked.
@@ -310,7 +334,7 @@ impl Api {
             state: state.into(),
             unreachable_since_ms: None,
         };
-        self.send(None, None, None, || {
+        self.send(None, None, None, ForPeers::Same, || {
             api::event::Event::SourceChanged(api::SourceChanged { status: Some(status) })
         });
     }
@@ -319,35 +343,44 @@ impl Api {
     /// own source. Called holding the lock of [`super::linked::Linked`].
     pub(crate) fn linked_source_changed(&self, status: api::SourceStatus) {
         let source = status.source.clone().unwrap_or_default();
-        self.send(Some(&source), Some(Feed::LinkedSources), None, || {
+        self.send(Some(&source), Some(Feed::LinkedSources), None, ForPeers::Withheld, || {
             api::event::Event::SourceChanged(api::SourceChanged { status: Some(status) })
         });
     }
 
     /// Delivers to subscriptions that joined `feed`, or to all of them when it is `None`, as an
-    /// event from `from`, or from this daemon when that is `None`.
+    /// event from `from`, or from this daemon when that is `None`, and to a connection from
+    /// another machine's daemon as `peers` says.
     fn send(
         &self,
         from: Option<&api::Source>,
         feed: Option<Feed>,
         cause: Option<&Cause>,
+        peers: ForPeers,
         event: impl FnOnce() -> api::event::Event,
     ) {
         let mut connections = self.connections();
         let source = from.cloned().unwrap_or_else(|| self.source());
         let mut make = Some(event);
         let mut built = None;
+        let mut projected = None;
         for open in connections.open.iter_mut().filter(|open| !open.ended) {
-            if from.is_some() && open.reach == Reach::OwnOnly {
+            let to_peer = open.reach == Reach::OwnOnly;
+            if to_peer && matches!(peers, ForPeers::Withheld) {
                 continue;
             }
             let Some(subscription) = open.subscription.as_mut() else { continue };
             if feed.is_some_and(|feed| !subscription.joined.contains(&feed)) {
                 continue;
             }
-            let event = built
-                .get_or_insert_with(|| make.take().expect("an event is built at most once")())
-                .clone();
+            let built =
+                built.get_or_insert_with(|| make.take().expect("an event is built at most once")());
+            let event = match peers {
+                ForPeers::Projected(project) if to_peer => {
+                    projected.get_or_insert_with(|| project(built.clone())).clone()
+                }
+                _ => built.clone(),
+            };
             let correlation = cause
                 .filter(|cause| cause.connection == open.outbox.id)
                 .map(|cause| cause.correlation.clone())

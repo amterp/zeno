@@ -501,11 +501,28 @@ fn feed(
             .map_err(|error| Stop::Again(format!("a frame did not decode: {error}")))?
             .message;
         match message {
+            // Refused for any reason, its panes are still worth having: a daemon that serves its
+            // channels panes alone refuses it as unsupported, and one whose groups are too many
+            // for one snapshot refuses it as too large.
             Some(api::daemon_message::Message::Answer(answer))
                 if answer.correlation == SUBSCRIBING
                     && groups
-                    && answer.refusal() == api::Refusal::Unsupported =>
+                    && answer.outcome() == api::Outcome::Refused =>
             {
+                if answer.refusal() != api::Refusal::Unsupported {
+                    log::warn(
+                        "daemon.api.link_groups_refused",
+                        fields! {
+                            "machine" => link.peer.name,
+                            "reason" => answer.reason,
+                            "impact" => "its panes are shown and driven from here, and its groups \
+                                         are not: a client here sees none of its conversations",
+                            "check" => "the link reads its groups again when it next comes up; \
+                                        if the reason is size, that machine holds more groups \
+                                        than one snapshot carries",
+                        },
+                    );
+                }
                 groups = false;
                 subscribe(&[api::Topic::Panes])?;
             }

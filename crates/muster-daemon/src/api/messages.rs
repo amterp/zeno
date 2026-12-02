@@ -8,7 +8,7 @@ use muster_api as api;
 use muster_msg::{Entry, GroupSummary, Messaging, Policy, Store, What};
 use prost::Message;
 
-use super::hub::{Api, Cause, Feed};
+use super::hub::{Api, Cause, Feed, ForPeers};
 
 /// How many of a group's waiting messages an `Unread` lists. A backlog past it is still counted,
 /// and keeps every frame bounded however long the human stays away.
@@ -59,17 +59,26 @@ impl Published {
         api: &Api,
         cause: Option<&Cause>,
     ) {
-        let api = &Telling { api, cause };
+        let telling = Telling { api, cause, peers: ForPeers::Projected(without_human_place) };
         let summaries = service.groups();
         let held: BTreeSet<&str> = summaries.iter().map(|summary| summary.name.as_str()).collect();
+        let replicas: BTreeSet<String> = summaries
+            .iter()
+            .filter(|summary| summary.home.is_some())
+            .map(|summary| summary.name.clone())
+            .collect();
+        // A followed copy of a group made a replica here goes before the replica is told of, and
+        // comes back after a replica that went is told gone.
+        api.linked.replicas_gained(api, &replicas);
         let gone: Vec<String> =
             self.groups.keys().filter(|name| !held.contains(name.as_str())).cloned().collect();
         for name in gone {
             if let Some(kept) = self.groups.remove(&name) {
-                deleted(api, kept);
+                deleted(&telling.about(&kept.group), kept);
             }
         }
         for summary in summaries {
+            let api = &telling.about_summary(&summary);
             let place = service.human_place(&summary.name);
             let group = self.group_of(&summary, place);
             let kept = match self.groups.remove(&summary.name) {
@@ -106,13 +115,19 @@ impl Published {
             }
             self.groups.insert(summary.name, Kept { unread, places, ..kept });
         }
-        let replicas = self.groups.values().filter(|kept| is_replica(&kept.group));
-        api.api.linked.replicas(api.api, replicas.map(|kept| kept.group.name.clone()).collect());
+        api.linked.replicas_lost(api, replicas);
     }
 
     /// Every group, as last published.
     pub(crate) fn groups(&self) -> Vec<api::Group> {
         self.groups.values().map(|kept| kept.group.clone()).collect()
+    }
+
+    /// The groups kept here, as another machine's daemon is shown them: without the copies of
+    /// other machines' groups held here, and without where the human here has read.
+    pub(crate) fn own_groups(&self) -> Vec<api::Group> {
+        let own = self.groups.values().filter(|kept| !is_replica(&kept.group));
+        own.map(|kept| api::Group { human_place: None, ..kept.group.clone() }).collect()
     }
 
     /// Where each member has read, for every group with a member on this machine, as last
@@ -131,14 +146,17 @@ impl Published {
         told.filter(|told| told.unread.count > 0).map(|told| told.unread.clone()).collect()
     }
 
-    /// The page of a group's log `asked` for, or why there is none.
+    /// The page of a group's log `asked` for, or why there is none. A connection from another
+    /// machine's daemon, `own_only`, is given none of a copy of a third machine's group.
     pub(crate) fn history<S: Store>(
         &self,
         service: &Messaging<S>,
         asked: &api::History,
+        own_only: bool,
     ) -> Result<api::Page, String> {
         let group = asked.group.clone();
-        let (Some(entries), Some(kept)) = (service.entries(&group), self.groups.get(&group)) else {
+        let kept = self.groups.get(&group).filter(|kept| !own_only || !is_replica(&kept.group));
+        let (Some(entries), Some(kept)) = (service.entries(&group), kept) else {
             if service.deleted(&group) {
                 return Ok(api::Page { group, deleted: true, ..api::Page::default() });
             }
@@ -193,15 +211,46 @@ impl Published {
     }
 }
 
-/// The subscribers being told, and the API request that caused what they are told, if one did.
+/// The subscribers being told, the API request that caused what they are told, if one did, and
+/// what a connection from another machine's daemon is told of it.
 struct Telling<'a> {
     api: &'a Api,
     cause: Option<&'a Cause>,
+    peers: ForPeers,
 }
 
-impl Telling<'_> {
+impl<'a> Telling<'a> {
     fn publish(&self, feed: impl Into<Feed>, event: impl FnOnce() -> api::event::Event) {
-        self.api.publish(feed, self.cause, event);
+        self.api.publish_for(feed, self.cause, self.peers, event);
+    }
+
+    /// Telling of `group`: another machine's daemon hears nothing of a copy of a third's.
+    fn about(&self, group: &api::Group) -> Telling<'a> {
+        self.with_peers(is_replica(group))
+    }
+
+    fn about_summary(&self, summary: &GroupSummary) -> Telling<'a> {
+        self.with_peers(summary.home.is_some())
+    }
+
+    fn with_peers(&self, replica: bool) -> Telling<'a> {
+        let peers = if replica { ForPeers::Withheld } else { self.peers };
+        Telling { api: self.api, cause: self.cause, peers }
+    }
+}
+
+/// An event about a group kept here, as another machine's daemon is sent it.
+fn without_human_place(event: api::event::Event) -> api::event::Event {
+    match event {
+        api::event::Event::GroupMade(api::GroupMade { group }) => {
+            let group = group.map(|group| api::Group { human_place: None, ..group });
+            api::event::Event::GroupMade(api::GroupMade { group })
+        }
+        api::event::Event::GroupChanged(api::GroupChanged { group }) => {
+            let group = group.map(|group| api::Group { human_place: None, ..group });
+            api::event::Event::GroupChanged(api::GroupChanged { group })
+        }
+        event => event,
     }
 }
 
@@ -212,7 +261,7 @@ fn is_replica(group: &api::Group) -> bool {
 
 /// Whether `now` is another group under the name `before` had: one deleted and made again, or a
 /// replica its home started over.
-fn replaced(before: &api::Group, now: &api::Group) -> bool {
+pub(super) fn replaced(before: &api::Group, now: &api::Group) -> bool {
     now.held_after != before.held_after || now.latest < before.latest
 }
 

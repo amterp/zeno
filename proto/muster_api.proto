@@ -170,9 +170,11 @@
 // on the machines linked to it, named as the link names that machine: `pair` kept on `winbox` is
 // `pair@winbox`, and its members' names read as they would if somebody here joined it. It keeps
 // none of their posts: `msg.history` of such a group is carried to the daemon keeping it, so a
-// link down for a day costs one snapshot once it is back, and a group made meanwhile arrives as
-// GroupMade with `latest` saying how far it has got. A group somebody here has joined is shown
-// once, as the copy this daemon holds.
+// link down for a day costs one snapshot once it is back. A group made meanwhile then arrives as
+// GroupMade with `latest` saying how far it has got, and one that gained posts meanwhile as
+// GroupChanged with a higher `latest` and no Logged for them, to page with `msg.history`. A group
+// somebody here has joined is shown once, as the copy this daemon holds, and another machine's
+// daemon is never shown such a copy.
 //
 // ## Reading a pane
 //

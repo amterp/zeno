@@ -376,11 +376,24 @@ it is as that daemon holds it now.
 
 This daemon keeps none of their posts. It holds each group as the keeping daemon last described it,
 and `msg.history` of it is carried to that daemon and answered in this daemon's names. So a link
-that was down for a day costs one snapshot when it comes back: a group made meanwhile arrives as
-GroupMade with `latest` saying how far it has got, and a client pages what it lacks. While the link
-is down such a group stays as last known, and `msg.history` of it is answered NOT_SENT. A group
-that somebody here has joined is shown once, as the copy this daemon holds, and as followed again
-once they leave.
+that was down for a day costs one snapshot when it comes back. Once the machine reads CURRENT
+again:
+
+- a group made meanwhile arrives as GroupMade, with `latest` saying how far it has got;
+- a group that gained posts meanwhile arrives as GroupChanged with a higher `latest`, and with no
+  Logged for those posts: page them with `msg.history` after the last entry you hold;
+- a group deleted and made again under the same name arrives as GroupDeleted and then GroupMade,
+  since its log is another group's;
+- a group deleted meanwhile arrives as GroupDeleted.
+
+While the link is down such a group stays as last known, and `msg.history` of it is answered
+NOT_SENT. A machine whose daemon refuses to show its groups, as one too old to or with too many
+for one snapshot, is shown for its panes alone, and none of its groups. If the link's name for a
+machine changes, its groups go under the old names and come again under the new ones.
+
+A group that somebody here joins is shown once, as the copy this daemon holds: a subscriber is told
+the followed group is deleted, then that the copy is made, and the other way round when they leave.
+Another machine's daemon is never shown that copy, only the groups kept here.
 
 ## Ending and budgets
 

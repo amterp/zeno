@@ -581,37 +581,141 @@ fn a_client_of_the_near_daemon_follows_a_conversation_kept_on_the_far_one() {
     });
 }
 
-/// A member here joins a group kept on the far daemon, so this daemon holds a replica of it: the
-/// group is shown once, as the replica, and shown as followed again once the member leaves.
+/// A member here joins a group kept on the far daemon, so this daemon holds a replica of it: a
+/// client already subscribed is told the followed group is gone before it is told of the replica,
+/// and the other way round once the member leaves, so it holds one group of that name throughout.
 #[test]
 fn a_followed_group_this_daemon_replicates_is_shown_once() {
     use crate::linked::{join, msg, named};
 
     let (near, far) = (daemon(), daemon());
+    let far_machine = identity(&far);
     let mut far_control = far.connect();
     join(&mut far_control, &named("builder"), "builder", "pair");
     let mut near_log = following(&near);
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Messages]);
     let _holding = link(&near, &far, &mut near_log, 1);
-    let shown = |near: &Daemon| -> Vec<api::Group> {
-        let snapshot = near.api().subscribe(&[api::Topic::Messages]).snapshot().clone();
-        snapshot.groups.into_iter().filter(|group| group.name == "pair@far").collect()
+    let about_pair = |client: &mut Api, what: &str| -> (&'static str, String) {
+        let event = client.event_matching(what, |event| match &event.event {
+            Some(Event::GroupMade(made)) => {
+                made.group.as_ref().is_some_and(|group| group.name == "pair@far")
+            }
+            Some(Event::GroupDeleted(deleted)) => deleted.group == "pair@far",
+            _ => false,
+        });
+        match event.event {
+            Some(Event::GroupMade(made)) => ("made", made.group.unwrap().home.unwrap().daemon),
+            _ => ("deleted", String::new()),
+        }
     };
-    until_some("the far group to be followed", || (shown(&near).len() == 1).then_some(()));
+    assert_eq!(about_pair(&mut client, "the followed group"), ("made", far_machine.clone()));
 
     let mut near_control = near.connect();
     let joined = join(&mut near_control, &named("reviewer"), "reviewer", "pair@far");
     assert_eq!(joined, "pair@far");
-    let held = shown(&near);
+    assert_eq!(about_pair(&mut client, "the followed group gone"), ("deleted", String::new()));
+    assert_eq!(about_pair(&mut client, "the replica"), ("made", String::new()));
+    let held = near.api().subscribe(&[api::Topic::Messages]).snapshot().clone();
+    let held: Vec<_> = held.groups.iter().filter(|group| group.name == "pair@far").collect();
     assert_eq!(held.len(), 1, "once: {held:?}");
-    assert_eq!(held[0].home.as_ref().map(|home| home.daemon.as_str()), Some(""), "the replica");
 
     let leave = proto::msg_request::Request::Leave(proto::msg_request::Leave {
         group: Some("pair@far".to_string()),
     });
     expect(&mut near_control, msg(&named("reviewer"), leave), proto::Outcome::Done);
-    until_some("the group to be followed again", || {
-        let held = shown(&near);
-        (held.len() == 1 && held[0].home.as_ref().is_some_and(|home| !home.daemon.is_empty()))
-            .then_some(())
-    });
+    assert_eq!(about_pair(&mut client, "the replica gone"), ("deleted", String::new()));
+    assert_eq!(about_pair(&mut client, "the followed group again"), ("made", far_machine));
+}
+
+/// A daemon holding a copy of a third machine's group shows another machine's daemon its own
+/// groups alone over a channel of the link: never the copy, its posts, or where the human here
+/// has read.
+#[test]
+fn a_channel_from_another_daemon_reads_only_the_groups_kept_here() {
+    use crate::linked::{join, named, post as post_as, read};
+    use proto::peer_frame::Frame;
+
+    let (middle, third) = (daemon(), daemon());
+    let mut third_control = third.connect();
+    join(&mut third_control, &named("builder"), "builder", "pair");
+    let mut middle_log = following(&middle);
+    let _holding = link(&middle, &third, &mut middle_log, 1);
+    let mut middle_control = middle.connect();
+    assert_eq!(join(&mut middle_control, &named("reviewer"), "reviewer", "pair@far"), "pair@far");
+    join(&mut middle_control, &named("reviewer"), "reviewer", "own");
+    let person = proto::msg_request::Caller::default();
+    join(&mut middle_control, &person, "@human", "own");
+    read(&mut middle_control, &person);
+
+    let (mut link, _) = proto::connection::connect(
+        middle.socket_path(),
+        proto::ConnectionKind::Peer,
+        "a test posing as another daemon",
+    )
+    .unwrap();
+    let introduce = proto::Introduce { name: "other".to_string(), you: "middle".to_string() };
+    let introducing = proto::PeerFrame { frame: Some(Frame::Introduce(introduce)) };
+    proto::connection::send(&mut link, &introducing).unwrap();
+    let mut on_channel = |frame: Option<Vec<u8>>| -> Vec<u8> {
+        if let Some(frame) = frame {
+            let carried = proto::ApiFrame { channel: 1, yours: false, frame, end: false };
+            let frame = proto::PeerFrame { frame: Some(Frame::Api(carried)) };
+            proto::connection::send(&mut link, &frame).unwrap();
+        }
+        loop {
+            let frame = proto::connection::receive::<proto::PeerFrame>(&mut link).unwrap().unwrap();
+            if let Some(Frame::Api(carried)) = frame.frame
+                && carried.yours
+                && carried.channel == 1
+            {
+                return carried.frame;
+            }
+        }
+    };
+    on_channel(Some(muster_api::connection::hello(test_client()).encode_to_vec()));
+    let mut ask = |request: api::request::Request| -> api::Answer {
+        let request = api::Request { correlation: "c".to_string(), request: Some(request) };
+        let mut answered = on_channel(Some(request.encode_to_vec()));
+        loop {
+            match api::DaemonMessage::decode(answered.as_slice()).unwrap().message {
+                Some(api::daemon_message::Message::Answer(answer)) => return answer,
+                _ => answered = on_channel(None),
+            }
+        }
+    };
+    let subscribed = ask(subscribe_to(&[api::Topic::Messages]));
+    let Some(api::answer::Detail::Snapshot(snapshot)) = subscribed.detail else {
+        panic!("{subscribed:?}")
+    };
+    let names: Vec<&str> = snapshot.groups.iter().map(|group| group.name.as_str()).collect();
+    assert_eq!(names, ["own"], "the copy of the third machine's group is not this machine's");
+    assert_eq!(snapshot.groups[0].human_place, None, "where the human here read is not told");
+    let copied = ask(history("pair@far", 0, 0));
+    assert_eq!(copied.refusal(), api::Refusal::NotFound, "{copied:?}");
+
+    // A post in the copied group, then one in this machine's own: the channel hears the second
+    // alone.
+    let mut client = middle.api();
+    client.subscribe(&[api::Topic::Messages]);
+    read(&mut third_control, &named("builder"));
+    let elsewhere = post_as(&named("builder"), Some("pair"), &[], "elsewhere");
+    expect(&mut third_control, elsewhere, proto::Outcome::Done);
+    client.event_matching(
+        "the copy's post",
+        |event| matches!(&event.event, Some(Event::Logged(logged)) if logged.group == "pair@far"),
+    );
+    read(&mut middle_control, &named("reviewer"));
+    let here = post_as(&named("reviewer"), Some("own"), &[], "here");
+    expect(&mut middle_control, here, proto::Outcome::Done);
+    let heard = loop {
+        let frame = on_channel(None);
+        if let Some(api::daemon_message::Message::Event(event)) =
+            api::DaemonMessage::decode(frame.as_slice()).unwrap().message
+            && let Some(Event::Logged(logged)) = event.event
+        {
+            break logged.group;
+        }
+    };
+    assert_eq!(heard, "own", "the copy's post never reached the channel");
 }
