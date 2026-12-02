@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "dev-ssh-stalls",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3AH1V0HmD",
+      "body": "agent-approved: fixes a defect in the gate (first test, defect part); no public interface, persisted format or dependency; nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796227791986
+    }
+  ],
+  "created_at_millis": 1796227791583,
+  "creator": "Alexander Terp",
+  "description": "Seen 2026-12-02 by an unattended agent: Docker's credential helper waits on the locked login keychain, so the image pull in ./dev --ssh hangs with no message while the owner's screen is locked. Workaround used: run the tier with a scratch DOCKER_CONFIG holding no credential store (the images are public). The tier could do that itself, or time out the pull with a message naming the cause.",
+  "id": "a_3AH1UFgM4",
+  "position": "b3d",
+  "provenance": "agent-approved",
+  "title": "./dev --ssh stalls pulling images while the Mac's screen is locked",
+  "type": "bug",
+  "updated_at_millis": 1796227791986,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796227791583}
+  ]
+}
