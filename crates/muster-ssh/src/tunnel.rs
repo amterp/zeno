@@ -1,17 +1,57 @@
 use std::collections::BTreeMap;
-use std::io;
+use std::io::{self, BufRead, BufReader};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::{clock, log, poison};
 use muster_core::fields;
 use muster_core::reconnect::{self, Attempts};
 
-use crate::remote::{Remote, client_arguments, quoted};
+use crate::remote::{Remote, master_client_arguments, quoted};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureKind {
+    Authentication,
+    HostKey,
+    Unreachable,
+}
+
+#[derive(Debug, Clone)]
+pub struct Failure {
+    pub kind: FailureKind,
+    pub detail: String,
+}
+
+impl Failure {
+    fn new(detail: String) -> Failure {
+        let kind = if detail.contains("Host key verification failed") {
+            FailureKind::HostKey
+        } else if detail.contains("Permission denied (")
+            || detail.contains("Too many authentication failures")
+        {
+            FailureKind::Authentication
+        } else {
+            FailureKind::Unreachable
+        };
+        Failure { kind, detail }
+    }
+
+    pub fn is_lasting(&self) -> bool {
+        self.kind != FailureKind::Unreachable
+    }
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.detail)
+    }
+}
 
 /// What a tunnel says about itself, to whoever is holding it.
 ///
@@ -22,6 +62,9 @@ use crate::remote::{Remote, client_arguments, quoted};
 pub enum State {
     /// It has been down long enough to be worth telling somebody, and here is what to say.
     Unreachable { detail: String },
+
+    /// A login refusal stays in force until the owner asks for another connection.
+    Refused(Failure),
 
     /// It is up and has held long enough to count, so anything said about it can be taken
     /// back.
@@ -65,6 +108,50 @@ pub struct Reverse {
     pub remote_path: String,
     /// The socket on this machine a connection over there reaches.
     pub local_path: String,
+}
+
+/// A window's reverse forward on a master owned by another process.
+#[derive(Debug)]
+pub struct WindowForward {
+    stopping: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl WindowForward {
+    pub fn start(forward: Forward) -> WindowForward {
+        let stopping = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&stopping);
+        let master = control_identity(&forward.control_path);
+        forward_back(&forward);
+        let worker = std::thread::spawn(move || {
+            let mut master = master;
+            while sleep_unless_stopping(STOP_CHECK, &stop) {
+                let next = control_identity(&forward.control_path);
+                if next != master {
+                    master = next;
+                    if master.is_some() {
+                        forward_back(&forward);
+                    }
+                }
+            }
+            take_back(&forward);
+        });
+        WindowForward { stopping, worker: Some(worker) }
+    }
+}
+
+impl Drop for WindowForward {
+    fn drop(&mut self) {
+        self.stopping.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn control_identity(path: &str) -> Option<(u64, u64, i64, i64)> {
+    let file = std::fs::metadata(path).ok()?;
+    Some((file.dev(), file.ino(), file.ctime(), file.ctime_nsec()))
 }
 
 /// The longest a unix socket path can be, near enough.
@@ -148,8 +235,9 @@ pub fn reverse_arguments(forward: &Forward, reverse: &Reverse) -> Vec<String> {
 #[derive(Debug)]
 pub struct Tunnel {
     forward: Forward,
-    child: Arc<Mutex<Child>>,
+    child: Arc<Mutex<Master>>,
     stopping: Arc<AtomicBool>,
+    supervisor: Option<JoinHandle<()>>,
 }
 
 impl Tunnel {
@@ -169,15 +257,25 @@ impl Tunnel {
     /// adapter's first request, and it already says what a silent daemon means - checking it
     /// here would put the daemon's vocabulary in a crate that has none.
     pub fn open(forward: Forward, report: Report) -> Result<Tunnel, String> {
-        if forward.local_socket.len() > SUN_PATH_LIMIT {
-            return Err(format!(
+        Self::open_until(forward, report, &AtomicBool::new(false)).map_err(|why| why.detail)
+    }
+
+    pub fn open_until(
+        forward: Forward,
+        report: Report,
+        cancel: &AtomicBool,
+    ) -> Result<Tunnel, Failure> {
+        if forward.local_socket.len() > SUN_PATH_LIMIT
+            || forward.control_path.len() > SUN_PATH_LIMIT
+        {
+            return Err(Failure::new(format!(
                 "the local end of this daemon's tunnel would be {} bytes of path, and a unix \
                  socket has about {SUN_PATH_LIMIT} to spend ({}). Nothing was connected, so \
                  that daemon's panes are absent from the window. Shorten the daemon's name in \
                  the config file, or point TMPDIR somewhere shorter.",
                 forward.local_socket.len(),
                 forward.local_socket,
-            ));
+            )));
         }
         // Paths left behind by a run that crashed, and ssh will not replace either: a stale
         // local socket binds nothing and refuses everything, and `-M -S` onto a path that
@@ -188,14 +286,15 @@ impl Tunnel {
         let _ = std::fs::remove_file(&forward.control_path);
 
         let child = spawn(&forward)?;
-        let tunnel = Tunnel {
+        let mut tunnel = Tunnel {
             forward,
             child: Arc::new(Mutex::new(child)),
             stopping: Arc::new(AtomicBool::new(false)),
+            supervisor: None,
         };
-        tunnel.wait_for_socket()?;
+        tunnel.wait_for_socket(cancel)?;
         forward_back(&tunnel.forward);
-        tunnel.supervise(report);
+        tunnel.supervisor = Some(tunnel.supervise(report));
         Ok(tunnel)
     }
 
@@ -230,7 +329,7 @@ impl Tunnel {
         &self.forward.host
     }
 
-    fn wait_for_socket(&self) -> Result<(), String> {
+    fn wait_for_socket(&self, cancel: &AtomicBool) -> Result<(), Failure> {
         let deadline = Instant::now() + Tunnel::READY_TIMEOUT;
         while Instant::now() < deadline {
             if Path::new(&self.forward.local_socket).exists() {
@@ -244,28 +343,19 @@ impl Tunnel {
                 );
                 return Ok(());
             }
-            // Exited early means the forward was refused, and ssh has already said why on the
-            // stderr this process inherits.
-            if let Ok(Some(status)) = poison::lock(&self.child, "ssh-child").try_wait() {
-                return Err(format!(
-                    "ssh to {} ended before it forwarded anything ({status}). That daemon's \
-                     panes are absent from the window and nothing else is affected. Its own \
-                     message is above this; the usual causes are a host this machine cannot \
-                     reach, a key that needs a passphrase - Muster runs ssh in batch mode and \
-                     cannot answer a prompt - or a remote socket path that does not exist.",
-                    self.forward.host,
-                ));
+            if let Some(failure) = poison::lock(&self.child, "ssh-child").failure() {
+                return Err(failure);
+            }
+            if cancel.load(Ordering::Acquire) {
+                return Err(Failure::new("the link was canceled".to_string()));
             }
             std::thread::sleep(Duration::from_millis(25));
         }
-        Err(format!(
-            "ssh to {} did not forward a socket within {} seconds, so that daemon's panes are \
-             absent from the window. It is still connecting, or the far end is not answering; \
-             check that the host is reachable and that a daemon is listening at {}.",
+        Err(Failure::new(format!(
+            "ssh to {} did not open a forward within {} seconds",
             self.forward.host,
             Tunnel::READY_TIMEOUT.as_secs(),
-            self.forward.remote_socket,
-        ))
+        )))
     }
 
     /// Brings the connection back when it dies, and says when it cannot.
@@ -292,7 +382,7 @@ impl Tunnel {
     ///
     /// The control path can answer after our child exits. The local forward then tells
     /// a backgrounded master apart from a replacement that carries no panes.
-    fn supervise(&self, report: Report) {
+    fn supervise(&self, report: Report) -> JoinHandle<()> {
         let forward = self.forward.clone();
         let child = Arc::clone(&self.child);
         let stopping = Arc::clone(&self.stopping);
@@ -342,6 +432,12 @@ impl Tunnel {
                     }
                 };
 
+                let failed = poison::lock(&child, "ssh-child").failure();
+                if let Some(failed) = failed.filter(Failure::is_lasting) {
+                    report(State::Refused(failed));
+                    end_master(&forward, &child);
+                    return;
+                }
                 let retry = attempts.failed();
                 if retry.logged {
                     log::warn(
@@ -373,13 +469,13 @@ impl Tunnel {
                     return;
                 }
             }
-        });
+        })
     }
 }
 
 /// Ends the master that stopped answering and starts another, saying whether it is worth going
 /// on: `false` when the tunnel was dropped while this was under way.
-fn reopen(forward: &Forward, child: &Arc<Mutex<Child>>, stopping: &Arc<AtomicBool>) -> bool {
+fn reopen(forward: &Forward, child: &Arc<Mutex<Master>>, stopping: &Arc<AtomicBool>) -> bool {
     // Ended rather than abandoned, and this is where the leak started: the loop
     // used to unlink both paths and spawn over the top, so a master that was
     // still connected went on holding an authenticated session nothing could
@@ -510,9 +606,9 @@ fn control(forward: &Forward, request: &str) -> Result<(), Unanswered> {
     )
 }
 
-fn check_tunnel(forward: &Forward, child: &Mutex<Child>) -> Result<(), Unanswered> {
+fn check_tunnel(forward: &Forward, child: &Mutex<Master>) -> Result<(), Unanswered> {
     let answer = control(forward, "check");
-    let status = poison::lock(child, "ssh-child").try_wait();
+    let status = poison::lock(child, "ssh-child").process.try_wait();
     answer?;
     // The original master has ExitOnForwardFailure. Once it exits, another master answering
     // at that control path may have inherited the forward or started without one.
@@ -673,16 +769,21 @@ fn forward_back(forward: &Forward) {
         ))
     } else {
         let directory = reverse.remote_path.rsplit_once('/').map_or(".", |(parent, _)| parent);
-        Remote::of(forward)
-            .shell(&format!(
-                "mkdir -p {} && rm -f {}",
-                quoted(directory),
-                quoted(&reverse.remote_path)
-            ))
-            .and_then(|_| {
+        let mut arguments = through_master(forward);
+        arguments.extend([
+            "mkdir".to_string(),
+            "-p".to_string(),
+            quoted(directory),
+            "&&".to_string(),
+            "rm".to_string(),
+            "-f".to_string(),
+            quoted(&reverse.remote_path),
+        ]);
+        bounded(&forward.control_path, "prepare reverse path", arguments)
+            .and_then(|()| {
                 bounded(&forward.control_path, "-O forward -R", reverse_arguments(forward, reverse))
-                    .map_err(Unanswered::into_detail)
             })
+            .map_err(Unanswered::into_detail)
     };
     match outcome {
         Ok(()) => log::info(
@@ -715,7 +816,10 @@ fn forward_back(forward: &Forward) {
 /// otherwise hold that up for as long as ssh takes to notice.
 fn take_back(forward: &Forward) {
     let Some(reverse) = &forward.reverse else { return };
-    let mut arguments = client_arguments(&forward.host, &forward.options, &forward.control_path);
+    let mut cancel = reverse_arguments(forward, reverse);
+    cancel[1] = "cancel".to_string();
+    let _ = bounded(&forward.control_path, "-O cancel -R", cancel);
+    let mut arguments = through_master(forward);
     arguments.extend(["rm".to_string(), "-f".to_string(), quoted(&reverse.remote_path)]);
     let removed = bounded(&forward.control_path, "rm -f", arguments);
     if let Err(detail) = removed.map_err(Unanswered::into_detail) {
@@ -728,6 +832,10 @@ fn take_back(forward: &Forward) {
             },
         );
     }
+}
+
+fn through_master(forward: &Forward) -> Vec<String> {
+    master_client_arguments(&forward.host, &forward.control_path)
 }
 
 /// What a finished ssh had to say for itself, in one line.
@@ -746,12 +854,12 @@ fn stderr_of(mut asked: Child) -> String {
 /// eighteen authenticated connections running on the far machine because it was not
 /// (kan a_2J1KYPWhZ). So the master is asked to leave through its control path first; the kill
 /// stays as the fallback for one that never answered, and is also what reaps the handle.
-fn end_master(forward: &Forward, child: &Arc<Mutex<Child>>) {
+fn end_master(forward: &Forward, child: &Arc<Mutex<Master>>) {
     let asked = control(forward, "exit").map_err(Unanswered::into_detail);
     {
         let mut child = poison::lock(child, "ssh-child");
-        let _ = child.kill();
-        let _ = child.wait();
+        let _ = child.process.kill();
+        let _ = child.process.wait();
     }
     log::debug(
         "tunnel.master_ended",
@@ -774,7 +882,7 @@ fn end_master(forward: &Forward, child: &Arc<Mutex<Child>>) {
 /// For a master nothing in this process started, so there is no [`Forward`] to address it by.
 /// ssh still wants a destination on the command line, but a `-O` request never resolves or
 /// dials it: it only talks to the socket at the path.
-pub(crate) fn end_master_at(control_path: &str) -> Result<(), String> {
+pub fn end_master_at(control_path: &str) -> Result<(), String> {
     bounded(control_path, "-O exit", ["-O", "exit", "-S", control_path, "muster-left-behind"])
         .map_err(Unanswered::into_detail)
 }
@@ -787,7 +895,7 @@ pub(crate) fn end_master_at(control_path: &str) -> Result<(), String> {
 /// bridge depends on, and it needs no vocabulary from any daemon.
 fn confirm(
     forward: &Forward,
-    child: &Arc<Mutex<Child>>,
+    child: &Arc<Mutex<Master>>,
     stopping: &Arc<AtomicBool>,
 ) -> Result<(), String> {
     let deadline = Instant::now() + CONFIRM_WITHIN;
@@ -795,7 +903,7 @@ fn confirm(
         if stopping.load(Ordering::Relaxed) {
             return Err("the tunnel was taken down while it was being checked".to_string());
         }
-        if let Ok(Some(status)) = poison::lock(child, "ssh-child").try_wait() {
+        if let Ok(Some(status)) = poison::lock(child, "ssh-child").process.try_wait() {
             return Err(format!(
                 "ssh ended before it forwarded anything ({status}); its own message is on this \
                  run's error output"
@@ -810,36 +918,71 @@ fn confirm(
         }
         std::thread::sleep(Duration::from_millis(25));
     }
-    Remote::of(forward)
-        .run(&["true"])
-        .map(|_| ())
-        .map_err(|error| format!("the master would not carry a command ({error})"))
+    let mut arguments = through_master(forward);
+    arguments.push("true".to_string());
+    bounded(&forward.control_path, "true", arguments)
+        .map_err(|error| format!("the master would not carry a command ({})", error.into_detail()))
 }
 
 impl Drop for Tunnel {
     fn drop(&mut self) {
         self.stopping.store(true, Ordering::Relaxed);
+        if let Some(supervisor) = self.supervisor.take() {
+            let _ = supervisor.join();
+        }
         take_back(&self.forward);
         end_master(&self.forward, &self.child);
     }
 }
 
-fn spawn(forward: &Forward) -> Result<Child, String> {
-    Command::new("ssh")
+#[derive(Debug)]
+struct Master {
+    process: Child,
+    stderr: Arc<Mutex<String>>,
+    drained: Option<std::sync::mpsc::Receiver<()>>,
+}
+
+impl Master {
+    fn failure(&mut self) -> Option<Failure> {
+        let status = self.process.try_wait().ok()??;
+        if let Some(drained) = self.drained.take() {
+            let _ = drained.recv_timeout(Duration::from_millis(100));
+        }
+        let detail = poison::lock(&self.stderr, "ssh-stderr");
+        Some(Failure::new(if detail.is_empty() {
+            format!("ssh exited ({status})")
+        } else {
+            detail.clone()
+        }))
+    }
+}
+
+fn spawn(forward: &Forward) -> Result<Master, Failure> {
+    let mut process = Command::new("ssh")
         .args(master_arguments(forward))
+        .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        // Inherited, so ssh's own account of a refused key or an unknown host reaches whoever
-        // is reading this run's output. Nothing here could reword it better.
-        .stderr(Stdio::inherit())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| {
-            format!(
-                "could not run ssh to reach {} ({error}), so that daemon's panes are absent \
-                 from the window and nothing else is affected. Check that ssh is on PATH.",
-                forward.host,
-            )
-        })
+            Failure::new(format!("could not run ssh to {} ({error})", forward.host))
+        })?;
+    let stderr = Arc::new(Mutex::new(String::new()));
+    let last_line = Arc::clone(&stderr);
+    let (done, drained) = std::sync::mpsc::channel();
+    if let Some(pipe) = process.stderr.take() {
+        std::thread::spawn(move || {
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                let line = line.trim();
+                if !line.is_empty() {
+                    *poison::lock(&last_line, "ssh-stderr") = line.to_string();
+                }
+            }
+            let _ = done.send(());
+        });
+    }
+    Ok(Master { process, stderr, drained: Some(drained) })
 }
 
 /// What the environment looks like on the far end.
@@ -860,26 +1003,31 @@ pub fn remote_environment(
     host: &str,
     options: &[String],
 ) -> Result<BTreeMap<String, String>, String> {
-    let mut arguments: Vec<String> = vec!["-o".to_string(), "BatchMode=yes".to_string()];
+    remote_environment_classified(host, options).map_err(|why| why.detail)
+}
+
+pub fn remote_environment_classified(
+    host: &str,
+    options: &[String],
+) -> Result<BTreeMap<String, String>, Failure> {
+    let mut arguments: Vec<String> =
+        ["-S", "none", "-o", "ControlMaster=no", "-o", "ControlPersist=no", "-o", "BatchMode=yes"]
+            .map(str::to_string)
+            .to_vec();
     arguments.extend(options.iter().cloned());
     arguments.extend(["-o".to_string(), "ConnectTimeout=15".to_string()]);
-    arguments.push(host.to_string());
-    arguments.push("env".to_string());
-
-    let output =
-        Command::new("ssh").args(&arguments).stdin(Stdio::null()).output().map_err(|error| {
-            format!(
-                "could not run ssh to ask {host} about itself ({error}). Check that ssh is on \
-                 PATH."
-            )
-        })?;
+    arguments.extend([host.to_string(), "env".to_string()]);
+    let output = Command::new("ssh")
+        .args(&arguments)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| Failure::new(format!("could not run ssh to {host} ({error})")))?;
     if !output.status.success() {
-        return Err(format!(
-            "ssh to {host} would not run ({}), so there is no way to work out where its \
-             daemon is listening. Either name the socket in the config file's `socket` key, or \
-             fix the connection - ssh's own message: {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim(),
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let last = stderr.lines().rev().map(str::trim).find(|line| !line.is_empty());
+        return Err(Failure::new(
+            last.map_or_else(|| format!("ssh exited ({})", output.status), str::to_string),
         ));
     }
     Ok(parse_environment(&String::from_utf8_lossy(&output.stdout)))

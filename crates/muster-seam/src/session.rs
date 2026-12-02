@@ -844,6 +844,10 @@ fn tunnel_state(daemon: &DaemonId, state: &TunnelState) {
             health(daemon, Health::Stale, detail);
             raise_problem(&reconnect::key(daemon.as_str()), Severity::Warning, detail);
         }
+        TunnelState::Refused(why) => {
+            health(daemon, Health::Stale, &why.detail);
+            raise_problem(&reconnect::key(daemon.as_str()), Severity::Warning, &why.detail);
+        }
         TunnelState::Reachable => clear_problem(&reconnect::key(daemon.as_str()), "reachable"),
     }
 }

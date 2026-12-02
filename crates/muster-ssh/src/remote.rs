@@ -19,6 +19,7 @@ pub struct Remote {
     /// master is not there to ride and ssh connects on its own.
     options: Vec<String>,
     control_path: String,
+    only_master: bool,
 }
 
 /// What the far machine says it is, in `uname`'s words.
@@ -41,12 +42,18 @@ impl Platform {
 
 impl Remote {
     /// The far end of the master this forward opens.
-    pub(crate) fn of(forward: &Forward) -> Remote {
+    pub fn of(forward: &Forward) -> Remote {
         Remote {
             host: forward.host.clone(),
             options: forward.options.clone(),
             control_path: forward.control_path.clone(),
+            only_master: false,
         }
+    }
+
+    pub fn only_master(mut self) -> Remote {
+        self.only_master = true;
+        self
     }
 
     pub fn host(&self) -> &str {
@@ -76,8 +83,13 @@ impl Remote {
 
     /// The same, with bytes on the command's standard input.
     fn run_on(&self, argv: &[&str], input: &[u8]) -> Result<String, String> {
+        let arguments = if self.only_master {
+            master_client_arguments(&self.host, &self.control_path)
+        } else {
+            client_arguments(&self.host, &self.options, &self.control_path)
+        };
         let mut child = Command::new("ssh")
-            .args(client_arguments(&self.host, &self.options, &self.control_path))
+            .args(arguments)
             .args(argv)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -210,6 +222,24 @@ pub(crate) fn client_arguments(host: &str, options: &[String], control_path: &st
     arguments
 }
 
+pub(crate) fn master_client_arguments(host: &str, control_path: &str) -> Vec<String> {
+    [
+        "-F",
+        "/dev/null",
+        "-S",
+        control_path,
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ControlMaster=no",
+        "-o",
+        "ProxyCommand=false",
+        host,
+    ]
+    .map(str::to_string)
+    .to_vec()
+}
+
 /// One shell word, whatever is in it.
 ///
 /// Needed twice over for anything sent through [`Remote::run`]: ssh hands the far shell a
@@ -266,6 +296,7 @@ mod tests {
             host: "nowhere.invalid".to_string(),
             options: Vec::new(),
             control_path: "/tmp/muster-test-no-such-master.ctl".to_string(),
+            only_master: false,
         };
         assert!(!remote.master_answers());
     }
