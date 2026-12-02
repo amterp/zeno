@@ -140,7 +140,8 @@ fn a_subscription_starts_from_a_snapshot_in_an_epoch_of_its_own() {
         snapshot.sources,
         [api::SourceStatus {
             source: Some(source.clone()),
-            state: api::SourceState::Current.into()
+            state: api::SourceState::Current.into(),
+            unreachable_since_ms: None,
         }]
     );
     assert_eq!(snapshot.machines.len(), 1);
@@ -230,7 +231,8 @@ fn a_restoring_daemon_says_so_and_then_that_it_is_current() {
         snapshot.sources,
         [api::SourceStatus {
             source: Some(source.clone()),
-            state: api::SourceState::Restoring.into()
+            state: api::SourceState::Restoring.into(),
+            unreachable_since_ms: None,
         }],
         "{TABS} tabs take longer than one answer to bring back"
     );
@@ -238,8 +240,11 @@ fn a_restoring_daemon_says_so_and_then_that_it_is_current() {
     let event = api.next_event();
     assert_eq!((event.epoch, event.number), (snapshot.epoch, 1));
     assert_eq!(event.source.as_ref(), Some(&source));
-    let current =
-        api::SourceStatus { source: Some(source), state: api::SourceState::Current.into() };
+    let current = api::SourceStatus {
+        source: Some(source),
+        state: api::SourceState::Current.into(),
+        unreachable_since_ms: None,
+    };
     assert_eq!(
         event.event,
         Some(api::event::Event::SourceChanged(api::SourceChanged { status: Some(current) }))

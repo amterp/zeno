@@ -41,7 +41,7 @@
                       ],
                       "topics": ["TOPIC_PANES", "TOPIC_MACHINES", "TOPIC_MESSAGES", "TOPIC_ATTENTION", "TOPIC_PLACES"],
                       "options": ["msg.post.answer_in_words", "msg.post.recommended", "msg.post.no_reply"],
-                      "fields": ["pane.session_transcript", "msg.post.recipient_outcomes"]
+                      "fields": ["pane.session_transcript", "msg.post.recipient_outcomes", "machines.linked"]
                     }
                   }
                 }

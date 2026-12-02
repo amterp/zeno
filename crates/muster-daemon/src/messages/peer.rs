@@ -31,6 +31,7 @@ use proto::{ConnectionKind, PeerFrame};
 
 use super::presence::Panes;
 use super::{Holding, LOOK_UP, now_ms, wire};
+use crate::api::over_link::{self, Channels};
 use crate::session::{Reply, Shared};
 
 /// How long a call waits for its reply before the link counts as down for it.
@@ -78,6 +79,8 @@ pub(crate) struct Link {
     /// Calls from the other end that it no longer wants answered: carried waits whose callers
     /// hung up.
     cancelled: Mutex<HashSet<u64>>,
+    /// Connections of the API carried over this link, either way (`crate::api::over_link`).
+    pub(crate) channels: Channels,
 }
 
 impl Link {
@@ -90,7 +93,18 @@ impl Link {
             next: AtomicU64::new(1),
             closed: AtomicBool::new(false),
             cancelled: Mutex::new(HashSet::new()),
+            channels: Channels::default(),
         }))
+    }
+
+    /// Sends a frame of an API channel.
+    pub(crate) fn send_api(&self, frame: proto::ApiFrame) -> std::io::Result<()> {
+        self.send(Frame::Api(frame))
+    }
+
+    /// Whether the link has ended.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
     }
 
     fn send(&self, frame: Frame) -> std::io::Result<()> {
@@ -503,6 +517,7 @@ fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool) {
     );
     // A notice held for the person until their machine was linked can go now.
     shared.doorbell.nudge();
+    over_link::follow(shared, link);
     let (link, shared) = (Arc::clone(link), Arc::clone(shared));
     let _ = std::thread::Builder::new().name("peer-refetch".to_string()).spawn(move || {
         refold(&shared, &link);
@@ -515,6 +530,7 @@ fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool) {
 fn ended(shared: &Shared, link: &Arc<Link>, why: &str) {
     link.closed.store(true, Ordering::Release);
     poison::lock(&link.pending, "daemon.peer.pending").clear();
+    link.channels.close_all();
     let still = {
         let mut links = shared.peers.links();
         links.retain(|held| !Arc::ptr_eq(held, link));
@@ -559,6 +575,7 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
             Some(Frame::Cancel(cancel)) => {
                 poison::lock(&link.cancelled, "daemon.peer.cancelled").insert(cancel.id);
             }
+            Some(Frame::Api(frame)) => over_link::received(shared, link, frame),
             Some(Frame::Introduce(_)) | None => {}
         }
     }

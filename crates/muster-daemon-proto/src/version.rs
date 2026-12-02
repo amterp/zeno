@@ -12,7 +12,12 @@ use crate::msg_request::Request as Asked;
 /// Bump `minor` with any change to the schema once a release has shipped the daemon, and `major`
 /// when a message stops meaning what it meant. `proto/muster_daemon.proto`'s header says how the
 /// baseline follows, and the `compatible` test holds the two together.
-pub const PROTOCOL: Version = Version { major: 1, minor: 19 };
+pub const PROTOCOL: Version = Version { major: 1, minor: 20 };
+
+/// The first minor whose daemon serves its API over a link to another machine's daemon
+/// (`PeerFrame.api`), so the daemon at the other end reads its panes and acts on them. An older
+/// one drops such frames unread, so neither side opens a channel to it.
+pub const API_OVER_LINK: u32 = 20;
 
 /// The first minor whose reports can attach live transcript provenance.
 pub const SESSION_TRANSCRIPTS: u32 = 19;

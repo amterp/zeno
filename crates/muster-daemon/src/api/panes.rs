@@ -40,6 +40,7 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         adapter: adapter(record).into(),
         context_change: record.context_change.as_ref().map(context_change),
         name_from_session: record.label_from_session,
+        last_state: api::PaneState::Unspecified.into(),
         canvas: record.canvas.as_ref().map(|canvas| api::Canvas {
             revision: canvas.revision,
             kind: super::pane::canvas::public_kind(canvas.kind()).into(),

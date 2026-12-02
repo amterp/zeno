@@ -11,6 +11,10 @@
 //! that topic's part of the snapshot, and is held unnumbered until the snapshot's answer is
 //! queued; [`Api::go_live`] then numbers what was held from 1, after the answer.
 //!
+//! Another machine's events are published here with that machine's source, under the lock of
+//! [`super::linked::Linked`], and reach neither a connection carried from a peer, which hears
+//! this daemon alone, nor any subscription that has not joined [`Feed::Linked`].
+//!
 //! An event a request caused carries the request's correlation id to the connection that sent
 //! it, and to nobody else. The cause is passed in by whoever publishes, from what it holds under
 //! the same lock as the event: a cause kept here would be read by a publisher under another
@@ -48,6 +52,17 @@ struct Connection {
     subscription: Option<Subscription>,
     /// Told it is over, or fallen behind: nothing more is queued for it.
     ended: bool,
+    reach: Reach,
+}
+
+/// Which machines a connection hears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reach {
+    /// This daemon and every machine linked to it: a program's connection.
+    Linked,
+    /// This daemon alone: a connection another machine's daemon opened over the link, which
+    /// hears that machine itself and must not be sent back what it sent.
+    OwnOnly,
 }
 
 /// What a subscription joins: a topic, or what the messages and attention topics share.
@@ -57,6 +72,9 @@ pub(crate) enum Feed {
     /// What the human has read of each group and what waits for them there: one event to a
     /// subscription that hears either topic, so that the two never disagree.
     Unread,
+    /// The panes of the machines linked to this one, published under their own lock rather than
+    /// the session's, so joined apart from this daemon's own.
+    Linked,
 }
 
 impl From<api::Topic> for Feed {
@@ -84,11 +102,13 @@ struct Holding {
     bytes: usize,
 }
 
-/// An event held unnumbered, with the correlation id it carries to this subscription.
+/// An event held unnumbered, with the correlation id it carries to this subscription and the
+/// source it names.
 #[derive(Debug)]
 struct Held {
     event: api::event::Event,
     correlation: String,
+    source: api::Source,
 }
 
 /// More than the tags, lengths, epoch and number a held event's frame adds to it, together.
@@ -98,7 +118,7 @@ impl Holding {
     /// Holds `event`, charged at no less than the frame it will be once numbered from `source`.
     fn hold(&mut self, event: api::event::Event, correlation: String, source: &api::Source) {
         self.bytes += event.encoded_len() + correlation.len() + source.encoded_len() + ENVELOPE;
-        self.events.push(Held { event, correlation });
+        self.events.push(Held { event, correlation, source: source.clone() });
     }
 }
 
@@ -134,9 +154,9 @@ impl Api {
         poison::lock(&self.connections, "daemon.api")
     }
 
-    pub(crate) fn open(&self, outbox: Outbox) {
+    pub(crate) fn open(&self, outbox: Outbox, reach: Reach) {
         let mut connections = self.connections();
-        let mut connection = Connection { outbox, subscription: None, ended: false };
+        let mut connection = Connection { outbox, subscription: None, ended: false, reach };
         if let Some(reason) = connections.ended {
             end(&mut connection, reason);
         }
@@ -145,6 +165,11 @@ impl Api {
 
     pub(crate) fn close(&self, connection: u64) {
         self.connections().open.retain(|open| open.outbox.id != connection);
+    }
+
+    /// Which machines `connection` hears, or `None` once it has gone.
+    pub(crate) fn reach(&self, connection: u64) -> Option<Reach> {
+        self.connections().find(connection).map(|open| open.reach)
     }
 
     /// Starts a subscription on `connection` in an epoch of its own, replacing any it had. Called
@@ -179,7 +204,6 @@ impl Api {
         correlation: String,
         mut snapshot: api::Snapshot,
     ) {
-        let source = self.source();
         let mut connections = self.connections();
         let Some(open) = connections.find(joining.connection) else { return };
         let Some(subscription) =
@@ -225,7 +249,7 @@ impl Api {
         let mut delivered = open.outbox.push_at(frame(answer), at);
         for held in subscription.held.take().unwrap_or_default().events {
             delivered = delivered
-                && deliver(&open.outbox, subscription, &source, held.event, held.correlation);
+                && deliver(&open.outbox, subscription, &held.source, held.event, held.correlation);
         }
         open.ended |= !delivered;
     }
@@ -256,29 +280,59 @@ impl Api {
         cause: Option<&Cause>,
         event: impl FnOnce() -> api::event::Event,
     ) {
-        self.send(Some(feed.into()), cause, event);
+        self.send(None, Some(feed.into()), cause, event);
+    }
+
+    /// [`Self::publish`] for an event from another machine, `source`, which no connection that
+    /// hears this daemon alone is sent. Called holding the lock of [`super::linked::Linked`].
+    pub(crate) fn publish_from(
+        &self,
+        source: &api::Source,
+        feed: impl Into<Feed>,
+        cause: Option<&Cause>,
+        event: impl FnOnce() -> api::event::Event,
+    ) {
+        self.send(Some(source), Some(feed.into()), cause, event);
     }
 
     /// Tells every subscription this daemon's state now. Called with the session locked.
     pub(crate) fn source_changed(&self, state: api::SourceState) {
-        let status = api::SourceStatus { source: Some(self.source()), state: state.into() };
-        self.send(None, None, || {
+        let status = api::SourceStatus {
+            source: Some(self.source()),
+            state: state.into(),
+            unreachable_since_ms: None,
+        };
+        self.send(None, None, None, || {
             api::event::Event::SourceChanged(api::SourceChanged { status: Some(status) })
         });
     }
 
-    /// Delivers to subscriptions that joined `feed`, or to all of them when it is `None`.
+    /// Tells every subscription that hears linked machines the state of one, `status`, from its
+    /// own source. Called holding the lock of [`super::linked::Linked`].
+    pub(crate) fn linked_source_changed(&self, status: api::SourceStatus) {
+        let source = status.source.clone().unwrap_or_default();
+        self.send(Some(&source), None, None, || {
+            api::event::Event::SourceChanged(api::SourceChanged { status: Some(status) })
+        });
+    }
+
+    /// Delivers to subscriptions that joined `feed`, or to all of them when it is `None`, as an
+    /// event from `from`, or from this daemon when that is `None`.
     fn send(
         &self,
+        from: Option<&api::Source>,
         feed: Option<Feed>,
         cause: Option<&Cause>,
         event: impl FnOnce() -> api::event::Event,
     ) {
         let mut connections = self.connections();
-        let source = self.source();
+        let source = from.cloned().unwrap_or_else(|| self.source());
         let mut make = Some(event);
         let mut built = None;
         for open in connections.open.iter_mut().filter(|open| !open.ended) {
+            if from.is_some() && open.reach == Reach::OwnOnly {
+                continue;
+            }
             let Some(subscription) = open.subscription.as_mut() else { continue };
             if feed.is_some_and(|feed| !subscription.joined.contains(&feed)) {
                 continue;
@@ -488,7 +542,7 @@ mod tests {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let outbox = Outbox::open(&ours).unwrap();
         let id = outbox.id;
-        hub.open(outbox);
+        hub.open(outbox, Reach::Linked);
         theirs.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         (id, theirs)
     }
@@ -642,7 +696,7 @@ mod tests {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let outbox = Outbox::open_with(&ours, budget, Some(super::super::farewell())).unwrap();
         let id = outbox.id;
-        hub.open(outbox);
+        hub.open(outbox, Reach::Linked);
         theirs.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         (id, theirs)
     }

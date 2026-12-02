@@ -130,6 +130,8 @@ pub(crate) struct Shared {
     /// Every API connection and its subscription, which code holding either lock above publishes
     /// to (MIP-10).
     pub(crate) api: Arc<Api>,
+    /// The machines linked to this daemon, as its API shows them.
+    pub(crate) linked: crate::api::Linked,
 }
 
 impl Shared {
@@ -246,6 +248,7 @@ impl Shared {
                 instance,
                 socket,
                 api,
+                linked: crate::api::Linked::default(),
             }
         });
         // Not from inside `new_cyclic`: until it returns, the weak handle cannot be upgraded, and

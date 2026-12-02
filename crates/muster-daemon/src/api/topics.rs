@@ -64,20 +64,6 @@ pub(super) fn join_under_messages(
     shared.api.join(joining, Feed::Unread);
 }
 
-/// The parts that change under no lock.
-pub(super) fn join_unlocked(
-    shared: &Shared,
-    joining: &Joining,
-    topics: &BTreeSet<api::Topic>,
-    snapshot: &mut api::Snapshot,
-) {
-    // This daemon, which does not change while it runs.
-    if topics.contains(&api::Topic::Machines) {
-        snapshot.machines.push(shared.api.machine());
-        shared.api.join(joining, api::Topic::Machines);
-    }
-}
-
 /// The attention topic's event for what the session just emitted, when it is one.
 pub(crate) fn attention_event(payload: &Payload) -> Option<api::event::Event> {
     match payload {

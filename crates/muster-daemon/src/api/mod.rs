@@ -3,9 +3,12 @@
 //! connection's subscription, and `topics.rs` what each topic holds.
 
 mod acting;
+mod carrying;
 mod hub;
 pub(crate) mod identity;
+pub(crate) mod linked;
 mod messages;
+pub(crate) mod over_link;
 mod pane;
 pub(crate) mod panes;
 mod posting;
@@ -13,6 +16,7 @@ mod reading;
 mod topics;
 
 pub(crate) use hub::{Api, Cause};
+pub(crate) use linked::Linked;
 pub(crate) use messages::Published;
 pub(crate) use topics::attention_event;
 
@@ -96,12 +100,22 @@ pub(crate) fn features() -> api::Features {
         requests: REQUESTS.iter().map(ToString::to_string).collect(),
         topics: TOPICS.iter().map(|topic| (*topic).into()).collect(),
         options: OPTIONS.iter().map(ToString::to_string).collect(),
-        fields: vec!["pane.session_transcript".into(), "msg.post.recipient_outcomes".into()],
+        fields: vec![
+            "pane.session_transcript".into(),
+            "msg.post.recipient_outcomes".into(),
+            // 0.8: other machines' panes, and requests carried to them.
+            "machines.linked".into(),
+        ],
     }
 }
 
 /// Serves an API connection whose Hello, `hello`, has been read and not yet answered.
-pub(crate) fn serve(mut stream: UnixStream, hello: &[u8], shared: &Arc<Shared>) {
+pub(crate) fn serve(stream: UnixStream, hello: &[u8], shared: &Arc<Shared>) {
+    serve_as(stream, hello, shared, hub::Reach::Linked);
+}
+
+/// [`serve`] for a connection that hears `reach`.
+fn serve_as(mut stream: UnixStream, hello: &[u8], shared: &Arc<Shared>, reach: hub::Reach) {
     let hello = match api::Hello::decode(hello) {
         Ok(hello) => hello,
         Err(error) => {
@@ -163,7 +177,7 @@ pub(crate) fn serve(mut stream: UnixStream, hello: &[u8], shared: &Arc<Shared>) 
         }
     };
     let id = outbox.id;
-    shared.api.open(outbox.clone());
+    shared.api.open(outbox.clone(), reach);
     log::info("daemon.api.opened", fields! { "connection" => id, "client" => client });
     let caller = Caller { connection: id, client: name, outbox: outbox.clone() };
     loop {
@@ -202,6 +216,11 @@ struct Caller {
 
 fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
     use api::request::Request as Namespace;
+    if request.correlation.len() <= LONGEST_CORRELATION
+        && carrying::carried(shared, caller, &request)
+    {
+        return;
+    }
     let correlation = request.correlation;
     if correlation.len() > LONGEST_CORRELATION {
         let reason = format!(
@@ -297,8 +316,11 @@ fn subscribe(shared: &Shared, connection: u64, correlation: String, asked: &api:
         } else {
             api::SourceState::Current
         };
-        snapshot.sources =
-            vec![api::SourceStatus { source: Some(shared.api.source()), state: state.into() }];
+        snapshot.sources = vec![api::SourceStatus {
+            source: Some(shared.api.source()),
+            state: state.into(),
+            unreachable_since_ms: None,
+        }];
         let joining = shared.api.begin(connection);
         if let Some(joining) = &joining {
             topics::join_under_session(&session, shared, joining, &topics, &mut snapshot);
@@ -306,8 +328,11 @@ fn subscribe(shared: &Shared, connection: u64, correlation: String, asked: &api:
         joining
     };
     let Some(joining) = joining else { return };
-    topics::join_under_messages(shared, &joining, &topics, &mut snapshot);
-    topics::join_unlocked(shared, &joining, &topics, &mut snapshot);
+    let Some(reach) = shared.api.reach(connection) else { return };
+    if reach == hub::Reach::Linked {
+        topics::join_under_messages(shared, &joining, &topics, &mut snapshot);
+    }
+    shared.linked.join(&shared.api, &joining, reach, &topics, &mut snapshot);
     shared.api.go_live(&joining, correlation, snapshot);
 }
 

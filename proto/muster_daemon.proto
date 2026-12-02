@@ -2805,7 +2805,26 @@ message PeerFrame {
     PeerReply reply = 3;
     // Since 1.2.
     Cancel cancel = 4;
+    // Since 1.20.
+    ApiFrame api = 5;
   }
+}
+
+// One frame of a connection of `muster_api.proto` carried over the link, so that each daemon
+// reads the other's panes, and acts on them, through the other's own API (MIP-10, section 6).
+// Either side opens one, with the API's Hello as its first frame, and the other serves it as an
+// API connection of its own that hears only its own machine: its answers come back on the same
+// channel. A daemon before 1.20 would drop these unread, so neither side opens one to it.
+message ApiFrame {
+  // Chosen by the side that opened the channel, apart from every other channel it opened on this
+  // link.
+  uint64 channel = 1;
+  // The side receiving this frame opened the channel.
+  bool yours = 2;
+  // One frame of `muster_api.proto`, without its length.
+  bytes frame = 3;
+  // The sender is done with the channel; `frame` is empty.
+  bool end = 4;
 }
 
 // The call `id` is no longer wanted: a carried wait whose caller hung up. The machine asked ends

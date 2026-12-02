@@ -147,6 +147,24 @@
 // Since 0.6, a canvas carries Pane.canvas in the snapshot and pane events. A successful write
 // publishes the new revision before answering. Read the document itself with pane.read_canvas.
 //
+// ## Other machines
+//
+// Since 0.8, a daemon whose features list the field "machines.linked" answers for every machine
+// linked to it, as a window links a laptop's daemon to a devenv's. Their panes are in TOPIC_PANES
+// beside its own, each naming the daemon that runs it in `Pane.source`; each machine is in
+// TOPIC_MACHINES with its own daemon's features, and its state in `Snapshot.sources` and
+// SourceChanged. While a link is down its machine reads UNREACHABLE, and so does each of its
+// panes, with `Pane.last_state` saying what it was last doing; a pane gone meanwhile closes when
+// the machine has caught up. A daemon answers only for the machines linked to it directly.
+//
+// A request about another machine's pane, or a `pane.new` naming another machine, is carried over
+// the link to the daemon holding it, which carries it out and answers it; the answer comes back
+// as given, after the events it caused there. NOT_SENT means the link was down; UNKNOWN means it
+// went down after the request was sent. An operation id reaches that daemon kept apart from every
+// other client's, so a retry with the same id is answered as the header's "Operation ids" says. A
+// request that machine's daemon does not list in its own features is refused UNSUPPORTED, and
+// nothing is sent.
+//
 // ## Reading a pane
 //
 // `api.read_pane` answers one page of a pane's text, at most 4 MiB, the pages `muster pane read`
@@ -291,7 +309,10 @@ message Features {
   // Every option of a request that came in a later minor than the request, as
   // "<request>.<option>".
   repeated string options = 3;
-  // Since 0.7. Optional response data this daemon can provide, by feature name.
+  // Since 0.7. Optional response data this daemon can provide, by feature name. Since 0.8,
+  // "machines.linked" says the daemon answers for the machines linked to it: their panes are in
+  // its snapshot and its events, and it carries requests about them across (the header's "Other
+  // machines").
   repeated string fields = 4;
 }
 
@@ -696,6 +717,9 @@ message Snapshot {
 message SourceStatus {
   Source source = 1;
   SourceState state = 2;
+  // Since 0.8. While `state` is UNREACHABLE, when the daemon answering lost its link to this
+  // source, in milliseconds since the Unix epoch by the answering daemon's clock.
+  optional uint64 unreachable_since_ms = 3;
 }
 
 enum SourceState {
@@ -711,7 +735,7 @@ enum SourceState {
 }
 
 // One change. Topics' events take arms from 20 on: panes in the 20s, messages in the 30s,
-// attention in the 40s and places in the 50s.
+// attention in the 40s, places in the 50s and machines in the 60s.
 message Event {
   uint64 epoch = 1;
   uint64 number = 2;
@@ -739,7 +763,16 @@ message Event {
     Shown shown = 42;
     // TOPIC_PLACES.
     Places places = 50;
+    // TOPIC_MACHINES, since 0.8.
+    MachineChanged machine_changed = 60;
   }
+}
+
+// A daemon this one answers for, whole: one linked for the first time, or one whose daemon now
+// says something else of itself, such as a newer daemon that replaced it serving more. It names
+// the machine; `Event.source` is the answering daemon's own.
+message MachineChanged {
+  Machine machine = 1;
 }
 
 message SourceChanged {
@@ -817,6 +850,9 @@ message Pane {
   Canvas canvas = 19;
   // Since 0.7. Live transcript provenance for this pane's current session.
   SessionTranscript session_transcript = 20;
+  // Since 0.8. While `state` is UNREACHABLE, the state it was in when its machine was last
+  // heard from; unspecified otherwise.
+  PaneState last_state = 21;
 }
 
 message SessionTranscript {
@@ -868,6 +904,9 @@ enum PaneState {
   PANE_STATE_STUCK = 6;
   // It finished something - stopped working, or ended - that no window has shown anybody.
   PANE_STATE_DONE = 7;
+  // Since 0.8. Its machine's daemon cannot be reached, so what it is doing now is not known:
+  // `last_state` says what it was last heard doing.
+  PANE_STATE_UNREACHABLE = 8;
 }
 
 // What a pane's agent says about itself. Each field is absent or empty until it says it.

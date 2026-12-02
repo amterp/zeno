@@ -1,0 +1,590 @@
+//! The machines linked to this daemon, as its API shows them (MIP-10, section 6): each one's
+//! daemon, its state, and its panes as that daemon last said them over the link.
+//!
+//! A machine is learned from the far daemon's own API, which this daemon reads over the link
+//! (`super::over_link`). Each read of it is a feed, and one feed at a time is taken for a
+//! machine: a second link to it, from a second window, waits until the first ends, and anything
+//! an ended feed still delivers is dropped, so traffic from an older link never reaches a client.
+//!
+//! Everything here is published under this module's own lock, which is taken before the hub's
+//! and never with the session's or the messages lock held.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use muster_api as api;
+use muster_core::diagnostics::poison;
+
+use super::hub::{Api, Cause, Feed, Joining, Reach};
+
+/// Carries a request to a linked machine's daemon, and brings back its answer.
+pub(crate) trait Carrier: Send + Sync + fmt::Debug {
+    /// Sends `request` and waits for its answer. Every event the request caused there has been
+    /// taken into this daemon's view before this returns.
+    fn carry(&self, request: api::Request, cause: Cause) -> Result<api::Answer, Lost>;
+}
+
+/// Why a carried request has no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Lost {
+    /// It never left this daemon, so nothing happened there.
+    NotSent(String),
+    /// It was sent and its answer is lost, so it may have happened.
+    Unknown(String),
+}
+
+/// A feed taken for a machine: which one, and the number that tells it from every other feed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Feeding {
+    pub(crate) machine: String,
+    id: u64,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Linked {
+    view: Mutex<View>,
+    next_feed: AtomicU64,
+}
+
+#[derive(Debug, Default)]
+struct View {
+    /// By the daemon's identity.
+    machines: BTreeMap<String, Known>,
+}
+
+/// A machine linked to this daemon, as last heard.
+#[derive(Debug)]
+struct Known {
+    machine: api::Machine,
+    state: api::SourceState,
+    unreachable_since_ms: Option<u64>,
+    panes: BTreeMap<String, api::Pane>,
+    /// The feed whose news is taken, while one is.
+    feed: Option<(u64, Arc<dyn Carrier>)>,
+}
+
+impl Known {
+    fn status(&self) -> api::SourceStatus {
+        api::SourceStatus {
+            source: self.machine.source.clone(),
+            state: self.state.into(),
+            unreachable_since_ms: self.unreachable_since_ms,
+        }
+    }
+
+    fn source(&self) -> api::Source {
+        self.machine.source.clone().unwrap_or_default()
+    }
+
+    fn set_state(&mut self, hub: &Api, state: api::SourceState, now_ms: u64) {
+        let since = (state == api::SourceState::Unreachable)
+            .then(|| self.unreachable_since_ms.unwrap_or(now_ms));
+        if self.state == state && self.unreachable_since_ms == since {
+            return;
+        }
+        self.state = state;
+        self.unreachable_since_ms = since;
+        hub.linked_source_changed(self.status());
+    }
+
+    /// Takes `now` as what the machine says of one of its panes, telling the hub when that is
+    /// news.
+    fn take(&mut self, hub: &Api, now: api::Pane, cause: Option<&Cause>) {
+        let source = now.source.clone().unwrap_or_else(|| self.source());
+        match self.panes.insert(now.pane.clone(), now.clone()) {
+            None => hub.publish_from(&source, Feed::Linked, cause, || {
+                api::event::Event::PaneAppeared(api::PaneAppeared { pane: Some(Box::new(now)) })
+            }),
+            Some(before) if super::panes::news(&before, &now) => {
+                hub.publish_from(&source, Feed::Linked, cause, || {
+                    api::event::Event::PaneChanged(api::PaneChanged { pane: Some(Box::new(now)) })
+                });
+            }
+            Some(_) => {}
+        }
+    }
+
+    fn drop_pane(&mut self, hub: &Api, pane: &str, cause: Option<&Cause>) {
+        if let Some(gone) = self.panes.remove(pane) {
+            let source = gone.source.unwrap_or_else(|| self.source());
+            let pane = pane.to_string();
+            hub.publish_from(&source, Feed::Linked, cause, || {
+                api::event::Event::PaneClosed(api::PaneClosed { pane })
+            });
+        }
+    }
+}
+
+impl Linked {
+    fn view(&self) -> MutexGuard<'_, View> {
+        poison::lock(&self.view, "daemon.api.linked")
+    }
+
+    /// A link's read of a machine was welcomed by its daemon, `machine`. The feed it starts, or
+    /// `None` while another feed of that machine is taken. `own` is this daemon's identity, which
+    /// is never taken as another machine's.
+    pub(crate) fn claim(
+        &self,
+        hub: &Api,
+        machine: api::Machine,
+        carrier: Arc<dyn Carrier>,
+        now_ms: u64,
+    ) -> Option<Feeding> {
+        let identity = machine.source.as_ref()?.daemon.clone();
+        if identity.is_empty() || identity == hub.source().daemon {
+            return None;
+        }
+        let mut view = self.view();
+        let id = self.next_feed.fetch_add(1, Ordering::Relaxed) + 1;
+        // Unspecified until the claim below says it is catching up, which tells the hub.
+        let held = view.machines.entry(identity.clone()).or_insert_with(|| Known {
+            machine: api::Machine::default(),
+            state: api::SourceState::Unspecified,
+            unreachable_since_ms: None,
+            panes: BTreeMap::new(),
+            feed: None,
+        });
+        if held.feed.is_some() {
+            return None;
+        }
+        held.feed = Some((id, carrier));
+        if held.machine != machine {
+            held.machine = machine.clone();
+            hub.publish(api::Topic::Machines, None, || {
+                api::event::Event::MachineChanged(api::MachineChanged { machine: Some(machine) })
+            });
+        }
+        held.set_state(hub, api::SourceState::CatchingUp, now_ms);
+        Some(Feeding { machine: identity, id })
+    }
+
+    /// The machine fed by `feeding`, while that feed is the one taken.
+    fn fed<'a>(view: &'a mut View, feeding: &Feeding) -> Option<&'a mut Known> {
+        view.machines
+            .get_mut(&feeding.machine)
+            .filter(|held| held.feed.as_ref().is_some_and(|(id, _)| *id == feeding.id))
+    }
+
+    /// The machine's snapshot: `panes`, every one it runs, and its own `state`. Replaces what was
+    /// held of it, telling the hub what changed, `cause` and all.
+    pub(crate) fn caught_up(
+        &self,
+        hub: &Api,
+        feeding: &Feeding,
+        panes: Vec<api::Pane>,
+        state: api::SourceState,
+        now_ms: u64,
+    ) {
+        let mut view = self.view();
+        let Some(held) = Self::fed(&mut view, feeding) else { return };
+        let panes: BTreeMap<String, api::Pane> = panes
+            .into_iter()
+            .filter(|pane| pane.source.as_ref().is_some_and(|s| s.daemon == feeding.machine))
+            .map(|pane| (pane.pane.clone(), pane))
+            .collect();
+        let gone: Vec<String> =
+            held.panes.keys().filter(|pane| !panes.contains_key(*pane)).cloned().collect();
+        for pane in gone {
+            held.drop_pane(hub, &pane, None);
+        }
+        for pane in panes.into_values() {
+            held.take(hub, pane, None);
+        }
+        held.set_state(hub, state, now_ms);
+    }
+
+    /// One of the machine's events, as its daemon sent it, which `cause` here caused. Anything
+    /// from a feed no longer taken, or about another source, is dropped.
+    pub(crate) fn heard(
+        &self,
+        hub: &Api,
+        feeding: &Feeding,
+        event: api::Event,
+        cause: Option<&Cause>,
+        now_ms: u64,
+    ) {
+        let mut view = self.view();
+        let Some(held) = Self::fed(&mut view, feeding) else { return };
+        let from_it = event.source.as_ref().is_some_and(|source| source.daemon == feeding.machine);
+        if !from_it {
+            return;
+        }
+        match event.event {
+            Some(
+                api::event::Event::PaneAppeared(api::PaneAppeared { pane: Some(pane) })
+                | api::event::Event::PaneChanged(api::PaneChanged { pane: Some(pane) }),
+            ) => {
+                if pane.source.as_ref().is_some_and(|source| source.daemon == feeding.machine) {
+                    held.take(hub, *pane, cause);
+                }
+            }
+            Some(api::event::Event::PaneClosed(closed)) => held.drop_pane(hub, &closed.pane, cause),
+            Some(api::event::Event::SourceChanged(api::SourceChanged { status: Some(status) }))
+                if status.source.as_ref().is_some_and(|s| s.daemon == feeding.machine) =>
+            {
+                held.set_state(hub, status.state(), now_ms);
+            }
+            _ => {}
+        }
+    }
+
+    /// The feed has ended: the machine reads as unreachable, and each of its panes with it, with
+    /// what it was last doing, until another feed catches it up.
+    pub(crate) fn lost(&self, hub: &Api, feeding: &Feeding, now_ms: u64) {
+        let mut view = self.view();
+        let Some(held) = Self::fed(&mut view, feeding) else { return };
+        held.feed = None;
+        let panes: Vec<api::Pane> = held.panes.values().cloned().collect();
+        for mut pane in panes {
+            if pane.state() == api::PaneState::Unreachable {
+                continue;
+            }
+            pane.last_state = pane.state;
+            pane.set_state(api::PaneState::Unreachable);
+            held.take(hub, pane, None);
+        }
+        held.set_state(hub, api::SourceState::Unreachable, now_ms);
+    }
+
+    /// The linked machines' part of a subscription's snapshot, for a connection that hears
+    /// `reach`, joining their feeds. One of these locks is held for the whole of it, so no change
+    /// falls between a part and its feed.
+    pub(crate) fn join(
+        &self,
+        hub: &Api,
+        joining: &Joining,
+        reach: Reach,
+        topics: &std::collections::BTreeSet<api::Topic>,
+        snapshot: &mut api::Snapshot,
+    ) {
+        let view = self.view();
+        let linked = reach == Reach::Linked;
+        if topics.contains(&api::Topic::Machines) {
+            snapshot.machines.push(hub.machine());
+            if linked {
+                snapshot.machines.extend(view.machines.values().map(|held| held.machine.clone()));
+            }
+            hub.join(joining, api::Topic::Machines);
+        }
+        if !linked {
+            return;
+        }
+        snapshot.sources.extend(view.machines.values().map(Known::status));
+        if topics.contains(&api::Topic::Panes) {
+            for held in view.machines.values() {
+                snapshot.panes.extend(held.panes.values().cloned());
+            }
+            hub.join(joining, Feed::Linked);
+        }
+    }
+
+    /// Where a request about `pane` is carried: the machine holding it, and how to reach it while
+    /// a feed of it is taken. `None` when no linked machine holds it.
+    pub(crate) fn holding(&self, pane: &str) -> Option<Reaching> {
+        let view = self.view();
+        view.machines.values().find(|held| held.panes.contains_key(pane)).map(Reaching::of)
+    }
+
+    /// How to reach the linked machine whose daemon is `machine`, by its identity. `None` when
+    /// none is linked.
+    pub(crate) fn machine(&self, machine: &str) -> Option<Reaching> {
+        self.view().machines.get(machine).map(Reaching::of)
+    }
+}
+
+/// A linked machine a request is for.
+#[derive(Debug, Clone)]
+pub(crate) struct Reaching {
+    pub(crate) machine: api::Machine,
+    /// Absent while its link is down.
+    pub(crate) carrier: Option<Arc<dyn Carrier>>,
+}
+
+impl Reaching {
+    fn of(held: &Known) -> Reaching {
+        Reaching {
+            machine: held.machine.clone(),
+            carrier: held.feed.as_ref().map(|(_, carrier)| Arc::clone(carrier)),
+        }
+    }
+
+    /// What to call the machine in a reason: its name, and its identity beside it.
+    pub(crate) fn called(&self) -> String {
+        let identity = self.machine.source.as_ref().map_or("", |s| s.daemon.as_str());
+        if self.machine.name.is_empty() {
+            identity.to_string()
+        } else {
+            format!("{} ({identity})", self.machine.name)
+        }
+    }
+
+    /// Whether its daemon serves `request`, by its Welcome's features.
+    pub(crate) fn serves(&self, request: &str) -> bool {
+        self.machine
+            .features
+            .as_ref()
+            .is_some_and(|features| features.requests.iter().any(|served| served == request))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
+    use prost::Message;
+
+    use super::*;
+    use crate::control::Outbox;
+
+    #[derive(Debug)]
+    struct Nowhere;
+
+    impl Carrier for Nowhere {
+        fn carry(&self, _: api::Request, _: Cause) -> Result<api::Answer, Lost> {
+            Err(Lost::NotSent("nowhere".to_string()))
+        }
+    }
+
+    fn hub() -> Arc<Api> {
+        Api::new(api::Machine {
+            source: Some(api::Source { daemon: "dnear".to_string(), instance: 1 }),
+            name: "laptop".to_string(),
+            ..api::Machine::default()
+        })
+    }
+
+    fn far(instance: u64) -> api::Machine {
+        api::Machine {
+            source: Some(far_source(instance)),
+            name: "devenv".to_string(),
+            version: "0.31.0".to_string(),
+            features: Some(api::Features {
+                requests: vec!["pane.send".to_string()],
+                ..api::Features::default()
+            }),
+        }
+    }
+
+    fn far_source(instance: u64) -> api::Source {
+        api::Source { daemon: "dfar".to_string(), instance }
+    }
+
+    fn pane(id: &str, state: api::PaneState) -> api::Pane {
+        let mut pane =
+            api::Pane { pane: id.to_string(), source: Some(far_source(1)), ..api::Pane::default() };
+        pane.set_state(state);
+        pane
+    }
+
+    /// A client subscribed to `topics` on `hub`, whose snapshot has been read.
+    fn subscribed(
+        hub: &Api,
+        linked: &Linked,
+        topics: &[api::Topic],
+    ) -> (UnixStream, api::Snapshot) {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let outbox = Outbox::open(&ours).unwrap();
+        let connection = outbox.id;
+        hub.open(outbox, Reach::Linked);
+        theirs.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let joining = hub.begin(connection).unwrap();
+        let topics: BTreeSet<api::Topic> = topics.iter().copied().collect();
+        let mut snapshot = api::Snapshot::default();
+        linked.join(hub, &joining, Reach::Linked, &topics, &mut snapshot);
+        hub.go_live(&joining, String::new(), snapshot);
+        let snapshot = match next(&mut theirs) {
+            api::daemon_message::Message::Answer(api::Answer {
+                detail: Some(api::answer::Detail::Snapshot(snapshot)),
+                ..
+            }) => snapshot,
+            other => panic!("expected a snapshot, got {other:?}"),
+        };
+        (theirs, snapshot)
+    }
+
+    fn next(client: &mut UnixStream) -> api::daemon_message::Message {
+        let frame = muster_frame::read_frame_or_end(client, 1 << 24).unwrap().unwrap();
+        api::DaemonMessage::decode(frame.as_slice()).unwrap().message.unwrap()
+    }
+
+    fn next_event(client: &mut UnixStream) -> api::event::Event {
+        match next(client) {
+            api::daemon_message::Message::Event(event) => event.event.unwrap(),
+            other => panic!("expected an event, got {other:?}"),
+        }
+    }
+
+    fn appeared(pane: api::Pane) -> api::Event {
+        api::Event {
+            source: pane.source.clone(),
+            event: Some(api::event::Event::PaneAppeared(api::PaneAppeared {
+                pane: Some(Box::new(pane)),
+            })),
+            ..api::Event::default()
+        }
+    }
+
+    #[test]
+    fn a_machine_caught_up_shows_its_panes_and_reads_current() {
+        let (hub, linked) = (hub(), Linked::default());
+        let (mut client, _) = subscribed(&hub, &linked, &[api::Topic::Panes, api::Topic::Machines]);
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        assert!(matches!(next_event(&mut client), api::event::Event::MachineChanged(_)));
+        assert!(matches!(next_event(&mut client), api::event::Event::SourceChanged(_)));
+
+        let working = pane("p1", api::PaneState::Working);
+        linked.caught_up(&hub, &feeding, vec![working], api::SourceState::Current, 6);
+        match next_event(&mut client) {
+            api::event::Event::PaneAppeared(appeared) => {
+                assert_eq!(appeared.pane.unwrap().pane, "p1");
+            }
+            other => panic!("expected the pane, got {other:?}"),
+        }
+        match next_event(&mut client) {
+            api::event::Event::SourceChanged(changed) => {
+                assert_eq!(changed.status.unwrap().state(), api::SourceState::Current);
+            }
+            other => panic!("expected the machine current, got {other:?}"),
+        }
+
+        let (_, snapshot) = subscribed(&hub, &linked, &[api::Topic::Panes, api::Topic::Machines]);
+        assert_eq!(snapshot.machines.len(), 2, "this daemon and the linked one");
+        assert_eq!(snapshot.panes.len(), 1);
+        let far_status = snapshot
+            .sources
+            .iter()
+            .find(|status| status.source.as_ref().is_some_and(|source| source.daemon == "dfar"));
+        assert_eq!(far_status.unwrap().state(), api::SourceState::Current);
+    }
+
+    #[test]
+    fn a_lost_feed_leaves_each_pane_unreachable_with_what_it_was_doing() {
+        let (hub, linked) = (hub(), Linked::default());
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        let panes = vec![pane("p1", api::PaneState::Working), pane("p2", api::PaneState::Blocked)];
+        linked.caught_up(&hub, &feeding, panes, api::SourceState::Current, 6);
+
+        linked.lost(&hub, &feeding, 7_000);
+        let (_, snapshot) = subscribed(&hub, &linked, &[api::Topic::Panes]);
+        let held: Vec<(api::PaneState, api::PaneState)> =
+            snapshot.panes.iter().map(|pane| (pane.state(), pane.last_state())).collect();
+        assert_eq!(
+            held,
+            [
+                (api::PaneState::Unreachable, api::PaneState::Working),
+                (api::PaneState::Unreachable, api::PaneState::Blocked),
+            ]
+        );
+        let status = snapshot
+            .sources
+            .iter()
+            .find(|status| status.source.as_ref().is_some_and(|source| source.daemon == "dfar"));
+        let status = status.unwrap();
+        assert_eq!(
+            (status.state(), status.unreachable_since_ms),
+            (api::SourceState::Unreachable, Some(7_000))
+        );
+        assert!(linked.holding("p1").unwrap().carrier.is_none(), "a request is not sent");
+    }
+
+    #[test]
+    fn an_ended_feed_is_dropped_and_the_next_one_catches_the_machine_up() {
+        let (hub, linked) = (hub(), Linked::default());
+        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        assert!(
+            linked.claim(&hub, far(1), Arc::new(Nowhere), 5).is_none(),
+            "a second link to the same machine waits while the first feeds it"
+        );
+        linked.caught_up(
+            &hub,
+            &first,
+            vec![pane("p1", api::PaneState::Idle)],
+            api::SourceState::Current,
+            6,
+        );
+        linked.lost(&hub, &first, 7);
+
+        let second = linked.claim(&hub, far(2), Arc::new(Nowhere), 8).unwrap();
+        let (mut client, snapshot) = subscribed(&hub, &linked, &[api::Topic::Panes]);
+        assert_eq!(snapshot.panes.len(), 1);
+        linked.heard(&hub, &first, appeared(pane("old", api::PaneState::Working)), None, 9);
+        let mut replaced = pane("p1", api::PaneState::Working);
+        replaced.source = Some(far_source(2));
+        linked.caught_up(&hub, &second, vec![replaced], api::SourceState::Current, 10);
+
+        match next_event(&mut client) {
+            api::event::Event::PaneChanged(changed) => {
+                let pane = changed.pane.unwrap();
+                assert_eq!((pane.pane.as_str(), pane.state()), ("p1", api::PaneState::Working));
+                assert_eq!(pane.source, Some(far_source(2)), "from the daemon's new run");
+            }
+            other => panic!("the old feed's pane reached the client: {other:?}"),
+        }
+        assert!(linked.holding("old").is_none(), "the old feed's news was dropped");
+    }
+
+    #[test]
+    fn a_pane_gone_while_the_link_was_down_closes_when_the_machine_catches_up() {
+        let (hub, linked) = (hub(), Linked::default());
+        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        let panes = vec![pane("p1", api::PaneState::Idle), pane("p2", api::PaneState::Idle)];
+        linked.caught_up(&hub, &first, panes, api::SourceState::Current, 6);
+        linked.lost(&hub, &first, 7);
+        let (mut client, _) = subscribed(&hub, &linked, &[api::Topic::Panes]);
+
+        let second = linked.claim(&hub, far(1), Arc::new(Nowhere), 8).unwrap();
+        let _ = next_event(&mut client);
+        linked.caught_up(
+            &hub,
+            &second,
+            vec![pane("p2", api::PaneState::Idle)],
+            api::SourceState::Current,
+            9,
+        );
+        match next_event(&mut client) {
+            api::event::Event::PaneClosed(closed) => assert_eq!(closed.pane, "p1"),
+            other => panic!("expected p1 closed, got {other:?}"),
+        }
+        match next_event(&mut client) {
+            api::event::Event::PaneChanged(changed) => {
+                let pane = changed.pane.unwrap();
+                assert_eq!((pane.pane.as_str(), pane.state()), ("p2", api::PaneState::Idle));
+            }
+            other => panic!("expected p2 reachable again, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_connection_from_a_peer_hears_this_daemon_alone() {
+        let (hub, linked) = (hub(), Linked::default());
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        linked.caught_up(
+            &hub,
+            &feeding,
+            vec![pane("p1", api::PaneState::Idle)],
+            api::SourceState::Current,
+            6,
+        );
+
+        let (ours, _theirs) = UnixStream::pair().unwrap();
+        let outbox = Outbox::open(&ours).unwrap();
+        let connection = outbox.id;
+        hub.open(outbox, Reach::OwnOnly);
+        let joining = hub.begin(connection).unwrap();
+        let topics = [api::Topic::Panes, api::Topic::Machines].into_iter().collect();
+        let mut snapshot = api::Snapshot::default();
+        linked.join(&hub, &joining, Reach::OwnOnly, &topics, &mut snapshot);
+        assert!(snapshot.panes.is_empty() && snapshot.sources.is_empty(), "{snapshot:?}");
+        assert_eq!(snapshot.machines, [hub.machine()]);
+    }
+
+    #[test]
+    fn this_daemon_is_never_taken_for_a_linked_machine() {
+        let (hub, linked) = (hub(), Linked::default());
+        assert!(linked.claim(&hub, hub.machine(), Arc::new(Nowhere), 5).is_none());
+    }
+}
