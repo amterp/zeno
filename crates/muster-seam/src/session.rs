@@ -59,7 +59,7 @@ use muster_daemon_client::{
 };
 use muster_daemon_proto::install;
 use muster_daemon_proto::launch::LAUNCH_PATIENCE;
-use muster_ssh::{Forward, Reverse, State as TunnelState, Tunnel, remote_environment};
+use muster_ssh::{Forward, Remote, Reverse, WindowForward};
 
 use crate::bridge_link::{PaneLink, Reports};
 use crate::holding::Holding;
@@ -75,6 +75,7 @@ pub(crate) mod attaching;
 pub(crate) mod banners;
 pub(crate) mod conversation;
 pub(crate) mod lifecycle;
+mod machine_links;
 mod other_installs;
 mod partners;
 pub(crate) mod posting;
@@ -301,7 +302,8 @@ pub(crate) fn set_tab_holders(record: &str, arrangement: &str, socket: &str) {
 #[derive(Debug)]
 struct Reached {
     socket_path: String,
-    tunnel: Option<Tunnel>,
+    remote_host: Option<String>,
+    reverse: Option<WindowForward>,
     /// Whether Muster started it, rather than finding it already answering.
     started: bool,
     /// What to ask of a daemon found running that is older than the one this build carries.
@@ -310,7 +312,7 @@ struct Reached {
     far_window: Option<String>,
     /// How to start it again once it has gone, for a daemon Muster manages; `None` for a
     /// socket somebody named, which is theirs.
-    start_again: Option<starting_again::StartAgain>,
+    start_again: bool,
 }
 
 /// An older daemon's panes, to be handed to this build's daemon once the window follows it.
@@ -331,7 +333,7 @@ struct Handover {
 /// asked to run it.
 #[derive(Debug)]
 struct RemoteInstall {
-    remote: muster_ssh::Remote,
+    remote: Remote,
     installed: remote::Installed,
     carried: remote_install::Carried,
 }
@@ -388,13 +390,13 @@ fn handover_for(
 fn remote_handover(
     daemon: &DaemonId,
     welcome: &muster_daemon_proto::Welcome,
-    tunnel: &Tunnel,
+    remote: Remote,
     installed: &remote::Installed,
     carried: &remote_install::Carried,
 ) -> Option<Handover> {
     let mut handover = handover_for(daemon, welcome, installed.binary.clone(), None)?;
     handover.install = Some(Box::new(RemoteInstall {
-        remote: tunnel.remote(),
+        remote,
         installed: installed.clone(),
         carried: carried.clone(),
     }));
@@ -655,11 +657,12 @@ fn reach(daemon: &DaemonId, endpoint: &Endpoint) -> Result<Reached, Unattached> 
         // alone: this is the deliberate way out of the arrangement below.
         Endpoint::Local { socket_path: Some(path) } => Ok(Reached {
             socket_path: path.clone(),
-            tunnel: None,
+            remote_host: None,
+            reverse: None,
             started: false,
             handover: None,
             far_window: None,
-            start_again: None,
+            start_again: false,
         }),
         Endpoint::Local { socket_path: None } => {
             let here = start_here("this window has no session behind it")?;
@@ -676,67 +679,50 @@ fn reach(daemon: &DaemonId, endpoint: &Endpoint) -> Result<Reached, Unattached> 
                 .flatten();
             Ok(Reached {
                 socket_path: here.socket_path,
-                tunnel: None,
+                remote_host: None,
+                reverse: None,
                 started: here.reached == launch::Reached::Started,
                 handover,
                 far_window: None,
-                start_again: Some(starting_again::StartAgain::Here),
+                start_again: true,
             })
         }
-        // Somebody's own daemon on another machine: forwarded as asked for, and left alone.
-        Endpoint::Ssh { host, options, socket_path: Some(path) } => {
-            let back = window_over_there(path);
-            let far_window = back.as_ref().map(|back| back.remote_path.clone());
-            let tunnel = open_tunnel(daemon, host, options, path.clone(), back)?;
-            Ok(Reached {
-                socket_path: tunnel.local_socket_path().to_string(),
-                tunnel: Some(tunnel),
-                started: false,
-                handover: None,
-                far_window,
-                start_again: None,
-            })
-        }
-        // The arrangement the local arm has, one machine further away: whatever is installed
-        // for this version over there is started, detached, through the forward.
-        Endpoint::Ssh { host, options, socket_path: None } => {
-            let far = remote_environment(host, options)?;
-            let installed = remote::Installed::on(&far).ok_or_else(|| {
-                format!(
-                    "{host} answered, and nothing in its environment says where home is, so there \
-                     is nowhere to look for its daemon. That machine's panes are absent from the \
-                     window and nothing else is affected. Name the daemon's socket in the config \
-                     file's `socket` key to say outright."
-                )
-            })?;
-            // Opened before the daemon exists, so everything after this asks "does it answer"
-            // through the forwarded path: ssh reaches the far socket per connection, so one that
-            // is not there yet costs nothing until something dials it.
-            let remote_socket = installed.socket.display().to_string();
-            let back = window_over_there(&remote_socket);
-            let far_window = back.as_ref().map(|back| back.remote_path.clone());
-            let tunnel = open_tunnel(daemon, host, options, remote_socket, back)?;
-            let there = starting_again::There {
+        Endpoint::Ssh { host, options, socket_path } => {
+            let info = machine_links::get(daemon, host, options, socket_path.as_deref())?;
+            let reverse = window_over_there(&info.remote_socket);
+            let far_window = reverse.as_ref().map(|reverse| reverse.remote_path.clone());
+            let forward = Forward {
                 host: host.clone(),
-                remote: tunnel.remote(),
-                installed,
-                carried: carried(),
-                environment: environment::for_far_daemon(&far),
-                local: PathBuf::from(tunnel.local_socket_path()),
+                options: options.clone(),
+                local_socket: info.local_socket.clone(),
+                control_path: info.control_socket,
+                remote_socket: info.remote_socket,
+                reverse,
             };
-            let (reached, welcome) = there.ensure_running()?;
-            let handover = (reached == launch::Reached::Adopted)
-                .then(|| {
-                    remote_handover(daemon, &welcome, &tunnel, &there.installed, &there.carried)
-                })
-                .flatten();
+            let handover = info.remote_home.as_deref().and_then(|home| {
+                let installed = remote::Installed::in_home(Path::new(home));
+                let (_, welcome) = muster_daemon_proto::connection::connect(
+                    Path::new(&info.local_socket),
+                    muster_daemon_proto::ConnectionKind::Control,
+                    "muster SSH handover",
+                )
+                .ok()?;
+                remote_handover(
+                    daemon,
+                    &welcome,
+                    Remote::of(&forward).only_master(),
+                    &installed,
+                    &carried(),
+                )
+            });
             Ok(Reached {
-                socket_path: tunnel.local_socket_path().to_string(),
-                tunnel: Some(tunnel),
-                started: reached == launch::Reached::Started,
+                socket_path: info.local_socket,
+                remote_host: Some(host.clone()),
+                reverse: far_window.is_some().then(|| WindowForward::start(forward)),
+                started: info.started,
                 handover,
                 far_window,
-                start_again: Some(starting_again::StartAgain::There(Box::new(there))),
+                start_again: false,
             })
         }
     }
@@ -791,71 +777,6 @@ fn start_here(impact: &str) -> Result<StartedHere, Unattached> {
     Ok(StartedHere { reached, welcome, socket_path, binary, data })
 }
 
-/// Where a daemon's tunnel puts its ends.
-///
-/// Named for the daemon rather than numbered, unlike a pane's socket, because there are a
-/// handful of these and the name is what makes one recognisable in `lsof` at the moment
-/// somebody is wondering which connection is wedged. The pid keeps two Musters apart.
-/// One master to a daemon on another machine, forwarding that daemon's socket onto a path here.
-fn open_tunnel(
-    daemon: &DaemonId,
-    host: &str,
-    options: &[String],
-    remote_socket: String,
-    reverse: Option<Reverse>,
-) -> Result<Tunnel, String> {
-    // Once per process, and before this one opens: an earlier Muster that exited without ending
-    // its masters left their forwards up, and the reverse one keeps its window's socket
-    // answering on the far machine (kan a_2YAdjRtMB). On a thread of its own, because each
-    // master found costs a bounded ssh and this attach should not wait on them.
-    static LEFT_BEHIND: std::sync::Once = std::sync::Once::new();
-    LEFT_BEHIND.call_once(|| {
-        std::thread::spawn(|| muster_ssh::end_left_behind(&std::env::temp_dir()));
-    });
-    let reported = daemon.clone();
-    Tunnel::open(
-        Forward {
-            host: host.to_string(),
-            options: options.to_vec(),
-            control_path: tunnel_path(daemon, "ctl"),
-            local_socket: tunnel_path(daemon, "sock"),
-            remote_socket,
-            reverse,
-        },
-        // The transport says a host is away and for how long; naming which machine that is in
-        // this window, and putting the sentence where somebody sees it, is this side's.
-        Arc::new(move |state| tunnel_state(&reported, &state)),
-    )
-}
-
-/// Turns what a tunnel says about itself into something the person can see.
-///
-/// A problem rather than a log line, because the run log already carries every drop and every
-/// retry and that is where a sequence belongs. What reaches the window is the one thing worth
-/// interrupting for: this machine has been away long enough that its panes are lying, and it
-/// is not something Muster can fix by trying harder.
-///
-/// A warning rather than an error. Severity here decides interruption and nothing else, and
-/// this is the case the level was written for - Muster is coping, the work on the far machine
-/// is untouched, and it may well clear by itself.
-fn tunnel_state(daemon: &DaemonId, state: &TunnelState) {
-    match state {
-        TunnelState::Unreachable { detail } => {
-            health(daemon, Health::Stale, detail);
-            raise_problem(&reconnect::key(daemon.as_str()), Severity::Warning, detail);
-        }
-        TunnelState::Refused(why) => {
-            health(daemon, Health::Stale, &why.detail);
-            raise_problem(&reconnect::key(daemon.as_str()), Severity::Warning, &why.detail);
-        }
-        TunnelState::Reachable => clear_problem(&reconnect::key(daemon.as_str()), "reachable"),
-    }
-}
-
-fn tunnel_path(daemon: &DaemonId, extension: &str) -> String {
-    muster_ssh::tunnel_path(&std::env::temp_dir(), std::process::id(), daemon.as_str(), extension)
-}
-
 /// Everything one attached pane needs to be typed into.
 #[derive(Debug)]
 pub(crate) struct AttachedPane {
@@ -875,9 +796,8 @@ impl AttachedPane {
 #[derive(Debug)]
 struct Backend {
     mirror: Arc<Mutex<Mirror>>,
-    /// The ssh master this daemon is reached through, for a remote one. Held because dropping
-    /// it takes the connection down. Absent for a daemon on this machine.
-    tunnel: Option<Tunnel>,
+    remote_host: Option<String>,
+    reverse: Option<WindowForward>,
     /// Whether Muster started this daemon rather than attaching to one already answering.
     ///
     /// Kept because ending a daemon is a decision somebody has to make about a process holding
@@ -894,8 +814,8 @@ struct Backend {
     images: Arc<ImageInput>,
     /// Held because dropping it hangs up and stops following.
     follower: Follower,
-    /// How to start it again once it has gone, for a daemon Muster manages.
-    start_again: Option<starting_again::StartAgain>,
+    /// Whether to start this machine's daemon again if it stops answering.
+    start_again: bool,
 }
 
 /// Everything this process holds open, and the windows it holds it for.
@@ -944,10 +864,6 @@ pub(crate) struct Session {
     /// endings with a replacement would spend its last moments starting bridges it is about to
     /// kill - and end its run log on seven lines that read as a fault.
     quitting: bool,
-
-    /// A link held from each daemon on this machine to each reached over ssh, by the pair, so
-    /// groups of messages span the machines while this window runs (`crate::peering`).
-    peering: BTreeMap<(DaemonId, DaemonId), crate::peering::Held>,
 
     /// Which agents have been seen, and so which are `done`.
     ///
@@ -1454,8 +1370,10 @@ pub(crate) fn reset() {
         poison::lock(&APPLIED_DAEMONS, "applied-daemons").clear();
     }
     ATTACH_ENDED.notify_all();
+    machine_links::reset();
     crate::image_paste::forget();
-    *poison::lock(&SESSION, "session") = Session::default();
+    let session = std::mem::take(&mut *poison::lock(&SESSION, "session"));
+    drop(session);
 
     startup::forget();
     *poison::lock(&SET_GRACE, "grace") = None;
@@ -1492,7 +1410,6 @@ impl Session {
         for window in self.windows.values_mut() {
             window.composition.detach_daemon(daemon);
         }
-        self.peering.retain(|(near, far), _| near != daemon && far != daemon);
         // A daemon attached again starts from what it says then, not from this one's absence.
         if self.unreachable_since.remove(daemon).is_some() {
             self.attention.reachable(daemon, true);
@@ -1521,7 +1438,7 @@ impl Session {
                 socket: reached.socket_path.clone().into(),
                 client: format!("muster {}", env!("CARGO_PKG_VERSION")),
                 daemon: id.to_string(),
-                remote: reached.tunnel.is_some(),
+                remote: reached.remote_host.is_some(),
             },
             Arc::clone(&mirror),
             Arc::new(move |notice| announce(&reporting, notice)),
@@ -1531,12 +1448,12 @@ impl Session {
             follower.configure(settings);
         }
         // The human is homed on the machine the app runs on (MIP-4, section 11).
-        if reached.tunnel.is_none() {
+        if reached.remote_host.is_none() {
             follower.report_presence_from(crate::presence::source());
         }
         let connection = follower.connection();
-        let description = match &reached.tunnel {
-            Some(tunnel) => format!("the daemon {id} on {}", tunnel.host()),
+        let description = match &reached.remote_host {
+            Some(host) => format!("the daemon {id} on {host}"),
             None => format!("the daemon {id}"),
         };
         let channel = Arc::new(DaemonBackend::new(
@@ -1544,7 +1461,7 @@ impl Session {
             Arc::clone(&mirror),
             Arc::clone(&self.minter),
             pane_environment(
-                reached.tunnel.is_none().then(command::listening_at).flatten(),
+                reached.remote_host.is_none().then(command::listening_at).flatten(),
                 reached.far_window.clone(),
             ),
             description.clone(),
@@ -1559,7 +1476,8 @@ impl Session {
             id,
             Backend {
                 mirror,
-                tunnel: reached.tunnel,
+                remote_host: reached.remote_host,
+                reverse: reached.reverse,
                 started: reached.started,
                 socket_path: reached.socket_path,
                 channel,
@@ -2493,7 +2411,7 @@ impl Session {
     }
 
     fn remote(&self, daemon: &DaemonId) -> bool {
-        self.backends.get(daemon).is_some_and(|backend| backend.tunnel.is_some())
+        self.backends.get(daemon).is_some_and(|backend| backend.remote_host.is_some())
     }
 
     fn view_pane(
@@ -2970,7 +2888,7 @@ pub(crate) fn image_destination(
         key,
         input: backend.images.clone(),
         socket: backend.socket_path.clone(),
-        remote: backend.tunnel.is_some(),
+        remote: backend.remote_host.is_some(),
         connected: backend.follower.connection().control().is_some()
             && backend.follower.connection().input_ready(),
     }))
@@ -5505,7 +5423,7 @@ pub(crate) fn window(window: WindowId, layout: bool) -> WindowNow {
         }
         daemons.push(Machine {
             daemon: id.clone(),
-            host: backend.tunnel.as_ref().map(|tunnel| tunnel.host().to_string()),
+            host: backend.remote_host.clone(),
             socket_path: backend.socket_path.clone(),
             started: backend.started,
             health: mirror.health(),
@@ -8131,40 +8049,37 @@ pub(crate) fn quitting(close_sessions: bool) {
             save(&mut session, window);
         }
     }
+    machine_links::reset();
+    end_window_forwards();
     if close_sessions {
-        let daemons: Vec<(DaemonId, String)> = {
+        let (remote, local): (Vec<_>, Vec<_>) = {
             let session = poison::lock(&SESSION, "session");
             session
                 .backends
                 .iter()
-                .map(|(id, backend)| (id.clone(), backend.socket_path.clone()))
-                .collect()
+                .map(|(id, backend)| {
+                    (backend.remote_host.is_some(), id.clone(), backend.socket_path.clone())
+                })
+                .partition(|(remote, _, _)| *remote)
         };
-        close_daemons(&daemons);
+        for ends in [remote, local] {
+            let sockets: Vec<_> = ends.into_iter().map(|(_, id, socket)| (id, socket)).collect();
+            close_daemons(&sockets);
+        }
     }
-    // After the daemons, because a devenv's is stopped through its master.
-    end_tunnels();
 }
 
-/// Ends every ssh master this window holds, and returns once they have gone.
-///
-/// The process exits after this without dropping its session, so nothing else would: a master
-/// left running is reparented to launchd with its forwards up, and the reverse one keeps this
-/// window's socket answering on the far machine, where a pane asking for its window reaches one
-/// that has quit (kan a_2YAdjRtMB). All at once, because each is a bounded ssh or two and a quit
-/// waits on the slowest rather than on their sum.
-fn end_tunnels() {
-    let tunnels: Vec<Tunnel> = {
+/// A normal quit gives back this process's window forwards. The daemons keep their links.
+fn end_window_forwards() {
+    let forwards: Vec<_> = {
         let mut session = poison::lock(&SESSION, "session");
-        session.backends.values_mut().filter_map(|backend| backend.tunnel.take()).collect()
+        session.backends.values_mut().filter_map(|backend| backend.reverse.take()).collect()
     };
-    let count = tunnels.len();
     let ending: Vec<_> =
-        tunnels.into_iter().map(|tunnel| std::thread::spawn(move || drop(tunnel))).collect();
+        forwards.into_iter().map(|forward| std::thread::spawn(move || drop(forward))).collect();
     for ended in ending {
         let _ = ended.join();
     }
-    log::info("quit.tunnels.ended", fields! { "count" => count.to_string() });
 }
 
 /// Asks every daemon this window is attached to stop, and says what came of it.
@@ -8236,7 +8151,7 @@ fn announce_presentation(window: &WindowName, presentation: &Presentation) {
 /// heartbeat: Muster coming forward or going behind, or somebody back at it, is soon acted on.
 pub(crate) fn report_presence_now() {
     let session = poison::lock(&SESSION, "session");
-    for backend in session.backends.values().filter(|backend| backend.tunnel.is_none()) {
+    for backend in session.backends.values().filter(|backend| backend.remote_host.is_none()) {
         backend.follower.report_presence_now();
     }
 }

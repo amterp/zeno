@@ -3338,10 +3338,8 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
 
 /// Reads the config file again, and makes the window match it.
 ///
-/// What a relaunch used to be for. Everything a file can say takes effect, including a daemon
-/// added, which is attached. A daemon taken out or changed is the exception: detaching on a file
-/// save would take the tabs of agents still running out of the window, so it stays attached and
-/// is reported as waiting for a relaunch ([`session::attaching::follow_changed`]).
+/// SSH links apply on reload. Removing or changing an attached local daemon waits for a
+/// relaunch ([`session::attaching::follow_changed`]).
 ///
 /// A refusal leaves the running configuration exactly as it was, which is the same
 /// whole-or-nothing rule the file already has, one level up: the alternative is a window running
@@ -3357,8 +3355,7 @@ fn reload_config() -> Response {
         return Response::ok();
     };
 
-    // A daemon added is attached now. One taken out or changed waits for a relaunch, and the
-    // person who just edited that block is told so rather than left wondering.
+    // Only attached local daemons may wait for a relaunch.
     let waiting = session::attaching::follow_changed(&config);
     if waiting.is_empty() {
         session::problems::clear_problem(DAEMONS_PROBLEM, "matches");

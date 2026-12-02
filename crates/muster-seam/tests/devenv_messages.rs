@@ -62,12 +62,8 @@ fn a_laptop_agent_and_a_devenv_agent_share_a_group() {
         .to_string_lossy()
         .into_owned();
     let far_log = installed.socket.with_extension("log").to_string_lossy().into_owned();
-    let forwarded = std::env::temp_dir().join(format!("muster-{}-devenv.sock", std::process::id()));
     let _cleaned = Finally(Box::new(|| {
         let _ = over_ssh(&host, &options, &format!("rm -rf {}", muster_ssh::quoted(&far_home)));
-    }));
-    let _stopped = Finally(Box::new(|| {
-        let _ = stop(&forwarded, Duration::from_secs(10));
     }));
     let laptop = Daemon::start_built();
     let mut near = laptop.connect();
@@ -82,6 +78,12 @@ fn a_laptop_agent_and_a_devenv_agent_share_a_group() {
     let socket = home.join("command.sock");
     let log = home.join("muster.jsonl");
     open_a_window(&home, &socket, &log, &laptop, &host, &options);
+    let link = muster_harness::requests::machine_link(&mut laptop.connect(), "devenv");
+    let forwarded = PathBuf::from(link.local_socket);
+    let _stopped = Finally(Box::new(|| {
+        let _ = stop(&forwarded, Duration::from_secs(10));
+        let _ = stop(laptop.socket_path(), Duration::from_secs(10));
+    }));
     until_linked(&mut near_log, 1, &log);
 
     // A group made on the laptop, joined from the devenv by its name alone.
@@ -119,10 +121,9 @@ fn a_laptop_agent_and_a_devenv_agent_share_a_group() {
     assert_eq!(read(&mut near, "builder"), ["critic@devenv: rebased, then pushed"]);
 
     // The ssh connection drops and comes back on its own; the link comes back with it.
-    let control = std::env::temp_dir().join(format!("muster-{}-devenv.ctl", std::process::id()));
     let ended = Command::new("ssh")
         .args(["-O", "exit", "-S"])
-        .arg(&control)
+        .arg(&link.control_socket)
         .arg(&host)
         .output()
         .expect("ssh runs");
@@ -131,34 +132,29 @@ fn a_laptop_agent_and_a_devenv_agent_share_a_group() {
     let said = devenv("$M msg --as critic post 'after the drop'; echo posted=$?");
     assert!(said.contains("posted=6"), "{said}");
 
-    // With the window closed nothing links the two, and a post across fails at once.
-    devenv("$M msg --as critic join --group desk && $M msg --as scout join --group desk");
-    drop(turn);
-    let turn = muster::testing::fresh_session();
-    let said = devenv(
-        "$M msg --as critic post --group review 'anyone?'; echo refused=$?; \
-         $M msg --as critic post --group desk 'still here'; echo desk=$?",
-    );
-    let laptop_name = there.trim_start_matches("review@");
-    assert!(said.contains("refused=1") && said.contains(laptop_name), "{said}");
-    assert!(said.contains("desk=6"), "a group kept on the devenv still posts: {said}");
-    assert_eq!(read(&mut near, "builder"), ["critic@devenv: after the drop"]);
-    let kept = expect(&mut near, post("builder", None, &["critic"], "while you were away"), Done);
-    assert_eq!(reached(&kept), [("critic@devenv".to_string(), msg_answer::Reach::Unreachable)]);
-
-    // A window links them again, and what the laptop's group took meanwhile arrives.
-    open_a_window(&home, &socket, &log, &laptop, &host, &options);
-    until_linked(&mut near_log, 3, &log);
-    until_within(
-        "the devenv to read what was posted while the window was closed",
-        LAUNCH_PATIENCE,
-        || devenv("$M msg --as critic read").contains("while you were away"),
-        || devenv("$M msg --as critic log --group review"),
-    );
-    let _ = stop(&forwarded, Duration::from_secs(10));
-    // A new session is what closes the old window, and its ssh master with it.
+    assert_ok(&answer(request::Payload::Quitting(muster::proto::Quitting {
+        close_sessions: false,
+    })));
     drop(turn);
     drop(muster::testing::fresh_session());
+    let said =
+        devenv("$M msg --as critic post --group review 'with the app closed'; echo posted=$?");
+    assert!(said.contains("posted=6"), "{said}");
+    assert_eq!(
+        read(&mut near, "builder"),
+        ["critic@devenv: after the drop", "critic@devenv: with the app closed"],
+    );
+    let kept =
+        expect(&mut near, post("builder", None, &["critic"], "while the app was closed"), Done);
+    assert!(reached(&kept).iter().any(|(name, reach)| {
+        name == "critic@devenv" && *reach != msg_answer::Reach::Unreachable
+    }));
+    until_within(
+        "the devenv to read a post while the app is closed",
+        LAUNCH_PATIENCE,
+        || devenv("$M msg --as critic read").contains("while the app was closed"),
+        || devenv("$M msg --as critic log --group review"),
+    );
 }
 
 use proto::Outcome::Done;

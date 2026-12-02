@@ -820,14 +820,14 @@ reaches panes opened afterwards, because that is as far as the renderer takes it
 reach panes opened afterwards too, and for the same shape of reason: the daemon takes both when
 it builds a pane, so a pane you are already typing in keeps what it was made with.
 
-`[[daemon]]` is half an exception. A block added is attached as soon as the file is saved, and
-that machine's panes arrive in the window. A block whose machine never attached - still being
-tried, or given up on - has nothing to keep, so correcting its `host`, `socket` or `ssh_options`
-attaches it from the corrected one at once. A block taken out, or changed in any of those once its
-machine is attached, is not acted on until Muster is relaunched: the agents on that machine keep
-running whatever the file says, and detaching it would take their tabs out of the window, which
-reads as agents gone. So it stays attached, and a warning at the foot of the agent list says it is
-waiting for a relaunch. A file that will not parse changes nothing at all, which means an editor that saves halfway
+New daemon blocks attach as soon as the file is saved. Editing or removing an SSH block takes
+effect on save. Its existing sessions keep running on the far machine. The local daemon keeps
+the new SSH configuration, so closing Muster's app leaves the remaining links up. Save the config
+again after fixing a refused login or host key.
+
+Removing or changing an attached local daemon takes effect when Muster is relaunched. A warning
+at the foot of the agent list names the blocks still waiting. Correcting a local block whose
+daemon has never attached takes effect on save. A file that will not parse changes nothing at all, which means an editor that saves halfway
 through a thought cannot leave you running half a config.
 
 **A refused file says so at the foot of the agent list**, in the words the refusal itself used,

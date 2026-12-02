@@ -56,13 +56,8 @@ fn a_tab_interleaving_the_devenv_comes_back_whole_when_its_daemon_restarts() {
         .expect("under ~/.muster")
         .to_string_lossy()
         .into_owned();
-    // Where the window forwards the devenv's daemon to on this machine.
-    let forwarded = std::env::temp_dir().join(format!("muster-{}-devenv.sock", std::process::id()));
     let _cleaned = Finally(Box::new(|| {
         let _ = over_ssh(&host, &options, &format!("rm -rf {}", muster_ssh::quoted(&far_home)));
-    }));
-    let _stopped = Finally(Box::new(|| {
-        let _ = stop(&forwarded, Duration::from_secs(10));
     }));
     let laptop = Daemon::start_built();
 
@@ -70,6 +65,12 @@ fn a_tab_interleaving_the_devenv_comes_back_whole_when_its_daemon_restarts() {
     let socket = home.join("command.sock");
     let log = home.join("muster.jsonl");
     open_a_window(&home, &socket, &log, &laptop, &host, &options);
+    let link = muster_harness::requests::machine_link(&mut laptop.connect(), "devenv");
+    let forwarded = PathBuf::from(link.local_socket);
+    let _stopped = Finally(Box::new(|| {
+        let _ = stop(&forwarded, Duration::from_secs(10));
+        let _ = stop(laptop.socket_path(), Duration::from_secs(10));
+    }));
 
     let a = made(&request::Payload::CreateTab(CreateTab {
         daemon_id: "local".to_string(),
@@ -96,12 +97,6 @@ fn a_tab_interleaving_the_devenv_comes_back_whole_when_its_daemon_restarts() {
 
     // The devenv's daemon goes, with the window still open, and the window starts it again.
     stop(&forwarded, Duration::from_secs(10)).expect("the devenv's daemon stops when asked");
-    until_within(
-        "the window to start the devenv's daemon again",
-        LAUNCH_PATIENCE * 2,
-        || logged(&log, "daemon.started_again"),
-        || format!("The window's log is {}", log.display()),
-    );
     until_within(
         "the window to draw the tab as it was, with X back between A and B",
         LAUNCH_PATIENCE,
@@ -215,10 +210,6 @@ fn shape_of(tree: &ViewTree) -> String {
         }
         None => String::new(),
     }
-}
-
-fn logged(log: &Path, event: &str) -> bool {
-    std::fs::read_to_string(log).is_ok_and(|text| text.contains(&format!("\"{event}\"")))
 }
 
 fn send(pane: &str, text: &str) {

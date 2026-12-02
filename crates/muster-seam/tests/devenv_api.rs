@@ -65,13 +65,9 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
         .expect("under ~/.muster")
         .to_string_lossy()
         .into_owned();
-    let forwarded = std::env::temp_dir().join(format!("muster-{}-devenv.sock", std::process::id()));
     let _cleaned = Finally(Box::new(|| {
         let _ = over_ssh(&host, &options, "pkill -CONT -f '[m]uster-daemon'");
         let _ = over_ssh(&host, &options, &format!("rm -rf {}", muster_ssh::quoted(&far_home)));
-    }));
-    let _stopped = Finally(Box::new(|| {
-        let _ = stop(&forwarded, Duration::from_secs(10));
     }));
     let laptop = Daemon::start_built();
     let mut near_log = following(&laptop);
@@ -82,6 +78,12 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
     let socket = home.join("command.sock");
     let log = home.join("muster.jsonl");
     open_a_window(&home, &socket, &log, &laptop, &host, &options);
+    let link = muster_harness::requests::machine_link(&mut laptop.connect(), "devenv");
+    let forwarded = PathBuf::from(link.local_socket);
+    let _stopped = Finally(Box::new(|| {
+        let _ = stop(&forwarded, Duration::from_secs(10));
+        let _ = stop(laptop.socket_path(), Duration::from_secs(10));
+    }));
     until_linked(&mut near_log, 1, &log);
 
     // The devenv's daemon, as the laptop's API names it.
@@ -112,7 +114,7 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
     // While the devenv's daemon is stopped and the link is down, an agent there makes a group,
     // which its daemon does once it runs again, before the window links the two again.
     let mut making = None;
-    let events = lose_the_answer(&mut client, lost(), &host, &options, || {
+    let events = lose_the_answer(&mut client, lost(), &host, &options, Path::new(&link.control_socket), || {
         let later = msg_request::Request::GroupNew(msg_request::GroupNew {
             group: "later".to_string(),
             policy: None,
@@ -166,9 +168,24 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
     assert_eq!(named.len(), 1, "made once, whatever became of the first answer: {snapshot:?}");
     assert_eq!(snapshot.panes.iter().filter(|pane| pane.pane == shell).count(), 1);
 
-    let _ = stop(&forwarded, Duration::from_secs(10));
+    assert_ok(&answer(request::Payload::Quitting(muster::proto::Quitting {
+        close_sessions: false,
+    })));
     drop(turn);
     drop(muster::testing::fresh_session());
+    let mut headless = Api::connect(laptop.socket_path());
+    let snapshot = headless.subscribe(&[api::Topic::Machines, api::Topic::Panes]).snapshot();
+    assert!(snapshot.panes.iter().any(|pane| pane.pane == shell));
+    let asked = headless.ask(new_pane(api::NewPane {
+        operation: "headless-devenv-shell".to_string(),
+        machine: devenv_machine,
+        name: "headless-shell".to_string(),
+        ..api::NewPane::default()
+    }));
+    assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
+    until_shown(&mut headless, &made(&asked).pane, "the headless shell's prompt", |text| {
+        text.contains('$')
+    });
 }
 
 /// Two agents on the devenv talk in a group kept there, and the laptop's client follows it.
@@ -237,16 +254,16 @@ fn lose_the_answer(
     request: api::request::Request,
     host: &str,
     options: &[String],
+    control: &Path,
     while_stopped: impl FnOnce(),
 ) -> Vec<api::Event> {
     over_ssh(host, options, "pkill -STOP -f '[m]uster-daemon'");
     let correlation = client.send(request);
     // Long enough for the request to reach the stopped daemon's socket through ssh.
     std::thread::sleep(Duration::from_secs(2));
-    let control = std::env::temp_dir().join(format!("muster-{}-devenv.ctl", std::process::id()));
     let ended = Command::new("ssh")
         .args(["-O", "exit", "-S"])
-        .arg(&control)
+        .arg(control)
         .arg(host)
         .output()
         .expect("ssh runs");

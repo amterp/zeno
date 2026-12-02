@@ -11,9 +11,9 @@
 
 use super::{
     BTreeMap, BTreeSet, Config, Daemon, DaemonId, Endpoint, Event, Health, LOCAL, Mutex, Path,
-    PathBuf, SESSION, Saved, Session, Severity, TabId, Tunnel, WindowId, clear_problem,
-    daemon_binary, event, ffi, fields, following_anything, hand_over_later, health, is_following,
-    log, poison, publish, raise_problem, reach, reconnect, settle_what_every_window_shows, startup,
+    SESSION, Saved, Session, Severity, TabId, WindowId, clear_problem, daemon_binary, event, ffi,
+    fields, following_anything, hand_over_later, health, is_following, log, machine_links, poison,
+    publish, raise_problem, reach, reconnect, settle_what_every_window_shows, startup,
 };
 
 /// Starts following every daemon a config file named, each on a thread of its own, and waits
@@ -34,6 +34,7 @@ use super::{
 /// open because a container was down would be worse than no window at all.
 pub(crate) fn follow_configured(config: &Config) {
     poison::lock(&APPLIED_DAEMONS, "applied-daemons").clone_from(&config.daemons);
+    machine_links::configure(&config.daemons, false);
     follow_in_background(&config.daemons);
 }
 
@@ -44,60 +45,51 @@ pub(crate) fn follow_configured(config: &Config) {
 /// say so.
 pub(super) static APPLIED_DAEMONS: Mutex<Vec<Daemon>> = Mutex::new(Vec::new());
 
-/// Attaches the daemons a saved config adds, and answers the attached ones it takes out or
-/// changes, which are left as they are.
-///
-/// Adding is safe to do live: a machine's panes arrive in the window as its attach finishes,
-/// and nothing that was there moves. Taking one out is not. Its panes keep running on the
-/// daemon whatever the file says, and detaching it would take their tabs out of every window,
-/// which reads as agents gone - so it waits for a relaunch, and the caller says so. A block
-/// whose id stays and whose endpoint changes is both at once, and waits whole.
-///
-/// A block whose daemon never attached - still being tried, or given up on - has no panes to
-/// keep, so a changed endpoint is taken at once: its attach starts again from the new one, and
-/// the one still retrying the old endpoint stops. Fixing a mistyped host is the usual reason.
+/// Applies SSH changes immediately. Changes to a local daemon with panes wait for a relaunch.
 pub(crate) fn follow_changed(config: &Config) -> Vec<Daemon> {
-    // Asked first: the session's lock is taken before the attaches' everywhere else.
-    let following: BTreeSet<DaemonId> = config
-        .daemons
+    let applied = poison::lock(&APPLIED_DAEMONS, "applied-daemons").clone();
+    let following: BTreeSet<DaemonId> = applied
         .iter()
         .filter(|daemon| is_following(&daemon.id))
         .map(|daemon| daemon.id.clone())
         .collect();
-    let added: Vec<Daemon> = {
+    let mut added = Vec::new();
+    let mut removed = Vec::new();
+    let mut applied = {
         let mut attaches = poison::lock(&ATTACHES, "attaches");
         let mut applied = poison::lock(&APPLIED_DAEMONS, "applied-daemons");
-        let mut added: Vec<Daemon> = config
-            .daemons
-            .iter()
-            .filter(|daemon| applied.iter().all(|held| held.id != daemon.id))
-            .filter(|daemon| {
-                !following.contains(&daemon.id) && !attaches.under_way.contains(&daemon.id)
-            })
-            .cloned()
-            .collect();
-        applied.extend(added.iter().cloned());
+        applied.retain(|held| {
+            let configured = config.daemons.iter().find(|daemon| daemon.id == held.id);
+            if configured == Some(held) {
+                return true;
+            }
+            let remote = matches!(held.endpoint, Endpoint::Ssh { .. });
+            let correcting = configured.is_some()
+                && (!following.contains(&held.id) || attaches.under_way.contains(&held.id));
+            if !remote && !correcting {
+                return true;
+            }
+            attaches.under_way.remove(&held.id);
+            attaches.issue(&held.id);
+            removed.push(held.id.clone());
+            false
+        });
         for daemon in &config.daemons {
-            let Some(held) = applied.iter_mut().find(|held| held.id == daemon.id) else { continue };
-            let unattached =
-                attaches.under_way.contains(&daemon.id) || !following.contains(&daemon.id);
-            if held != daemon && unattached {
-                daemon.clone_into(held);
-                // The attach under way, if any, stops counting now, before its backend is let go
-                // below: one still current could make another in between.
-                attaches.under_way.remove(&daemon.id);
-                attaches.issue(&daemon.id);
+            if applied.iter().all(|held| held.id != daemon.id) {
+                applied.push(daemon.clone());
                 added.push(daemon.clone());
             }
         }
-        added
+        applied.clone()
     };
-    // An attach waiting for the old endpoint's state has a backend for it, which the new attach
-    // would otherwise take for its own.
-    for daemon in added.iter().filter(|daemon| following.contains(&daemon.id)) {
-        let removed = poison::lock(&SESSION, "session").let_go_of(&daemon.id);
-        drop(removed);
+    for daemon in &removed {
+        let backend = poison::lock(&SESSION, "session").let_go_of(daemon);
+        drop(backend);
+        clear_problem(&reconnect::key(daemon.as_str()), "removed from configuration");
     }
+    // Preserve configuration order when deciding which local daemon owns the SSH links.
+    applied.sort_by_key(|held| config.daemons.iter().position(|daemon| daemon.id == held.id));
+    machine_links::configure(&applied, true);
     if !added.is_empty() {
         log::info(
             "config.reload.daemons.attaching",
@@ -107,11 +99,11 @@ pub(crate) fn follow_changed(config: &Config) -> Vec<Daemon> {
         );
         follow_in_background(&added);
     }
-    poison::lock(&APPLIED_DAEMONS, "applied-daemons")
-        .iter()
-        .filter(|held| !config.daemons.contains(held))
-        .cloned()
-        .collect()
+    if !removed.is_empty() {
+        settle_what_every_window_shows();
+        publish("config detached daemons");
+    }
+    applied.into_iter().filter(|held| !config.daemons.contains(held)).collect()
 }
 
 /// Attaches each daemon on a thread of its own, retried until it answers, and waits at most
@@ -242,33 +234,6 @@ pub(super) fn attaching_anything() -> bool {
     !poison::lock(&ATTACHES, "attaches").under_way.is_empty()
 }
 
-/// Holds a link from each daemon on this machine to each the window reaches over ssh, as each
-/// attaches: either end of a pair may be the one to arrive last. The far end is the local end
-/// of its forward, which stays the same path when the tunnel reopens, and the daemon here dials
-/// it again itself.
-pub(super) fn link_daemons() {
-    let mut session = poison::lock(&SESSION, "session");
-    let ends: Vec<(DaemonId, bool, String)> = session
-        .backends
-        .iter()
-        .map(|(id, backend)| (id.clone(), backend.tunnel.is_some(), backend.socket_path.clone()))
-        .collect();
-    for (near, remote, here) in &ends {
-        for (far, far_remote, there) in &ends {
-            let pair = (near.clone(), far.clone());
-            if *remote || !*far_remote || session.peering.contains_key(&pair) {
-                continue;
-            }
-            let held = crate::peering::Held::start(
-                PathBuf::from(here),
-                far.as_str().to_string(),
-                PathBuf::from(there),
-            );
-            session.peering.insert(pair, held);
-        }
-    }
-}
-
 /// Attaches one configured daemon, trying again on the reconnect backoff for as long as the
 /// session lasts.
 ///
@@ -294,7 +259,6 @@ pub(super) fn keep_attaching(daemon: &Daemon, ticket: Ticket) {
         match attached {
             Ok(()) => {
                 health(&daemon.id, Health::Connected, "");
-                link_daemons();
                 // Whatever the attempts before said, this one's or an attach it replaced.
                 clear_problem(&key, "attached");
                 attach_ended(&daemon.id, ticket);
@@ -302,6 +266,9 @@ pub(super) fn keep_attaching(daemon: &Daemon, ticket: Ticket) {
                 return;
             }
             Err(Unattached::Abandoned) => return,
+            Err(Unattached::Pending) => {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
             Err(Unattached::Lasting(refusal)) => {
                 log::warn(
                     "daemon.unavailable.lasting",
@@ -491,6 +458,8 @@ pub(super) fn stopped_attaching(daemon: &Daemon, refusal: &str) -> String {
 
 /// Why an attach did not end with the daemon followed.
 pub(super) enum Unattached {
+    /// The local daemon has started an attach and SSH has yet to answer.
+    Pending,
     /// The attempt failed, for the reason given, and another can be made.
     Failed(String),
     /// The attempt failed for a reason waiting cannot change, such as a daemon binary that is
@@ -548,6 +517,7 @@ pub(super) fn attach_daemon(daemon: &Daemon) -> Result<(), String> {
     attach_daemon_in(daemon, ticket).map_err(|unattached| match unattached {
         Unattached::Failed(refusal) | Unattached::Lasting(refusal) => refusal,
         Unattached::Abandoned => "the window was reset while its daemon attached".to_string(),
+        Unattached::Pending => "the local daemon is still opening the SSH link".to_string(),
     })
 }
 
@@ -560,7 +530,7 @@ pub(super) fn attach_daemon_in(daemon: &Daemon, ticket: Ticket) -> Result<(), Un
         fields! {
             "daemon" => daemon.id.to_string(),
             "socket" => reached.socket_path.clone(),
-            "remote" => reached.tunnel.as_ref().map_or("", Tunnel::host).to_string(),
+            "remote" => reached.remote_host.as_deref().unwrap_or_default().to_string(),
             "started" => reached.started,
         },
     );

@@ -73,13 +73,17 @@ impl Installed {
     /// None when the far environment names no home at all.
     pub fn on(environment: &BTreeMap<String, String>) -> Option<Installed> {
         let home = install::muster_home(|name| environment.get(name).cloned())?;
+        Some(Self::in_home(&home))
+    }
+
+    pub fn in_home(home: &Path) -> Installed {
         let directory = home.join("daemon").join(env!("CARGO_PKG_VERSION"));
-        Some(Installed {
+        Installed {
             binary: directory.join("muster-daemon"),
             directory,
-            socket: install::socket_path(&home),
+            socket: install::socket_path(home),
             commands: home.join("bin"),
-        })
+        }
     }
 
     fn stderr(&self) -> PathBuf {

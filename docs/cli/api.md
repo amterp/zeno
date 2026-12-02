@@ -333,7 +333,7 @@ machine is absent, its place unknown here: its own daemon keeps it.
 ## Other machines
 
 Since 0.8, a daemon whose Welcome lists the field `machines.linked` answers for every machine
-linked to it, as a window links the laptop's daemon to a devenv's. Their panes arrive in the same
+linked to it. Their panes arrive in the same
 snapshot and events as its own, each naming the daemon that runs it in `Pane.source`. Each machine is
 in `TOPIC_MACHINES` with its own daemon's features, as that daemon's own programs see them, so a
 client asks there whether a request about one of its panes is served. Its state is in
@@ -359,11 +359,21 @@ daemon kept apart from every other client's, so asking again with the same id af
 makes a pane twice. A request that machine's daemon does not list in its own features is refused
 UNSUPPORTED here, and nothing is sent.
 
-A daemon answers only for the machines linked to it directly: a client on the laptop sees the laptop
-and every devenv, and a client on a devenv sees that devenv and the laptop. The links are the ones a
-window holds, so with Muster's app closed another machine's panes stay as they were last known,
-unreachable. A machine whose Muster is older than 0.31 keeps its link for messages and is not in
-the API until it is updated; the daemon's log says so as `daemon.api.link_too_old`.
+A daemon answers for its direct links. A client on the laptop sees the laptop and every linked
+devenv. A client on a devenv sees that devenv and the laptop. A machine whose Muster is older
+than 0.31 keeps its link for messages and appears in the API after it is updated. The daemon's log
+says so as `daemon.api.link_too_old`.
+
+Since 0.10, the local daemon keeps the app's last SSH configuration and maintains the links
+after the app closes. A Welcome with `machines.ssh_links` advertises link status in
+`Snapshot.machine_links` and `MachineLinkChanged` events under `TOPIC_MACHINES`. Each entry is
+keyed by its configured name and includes the far daemon's source once it has answered. This
+lets a client show a host that has never connected. Authentication and host key failures carry
+SSH's last error line and wait for an explicit config reload. Unreachable connections retry.
+
+On a config reload that removes a machine, `MachineLinkChanged.removed` removes the named link.
+`MachineRemoved` tells every subscription to clear the far daemon's source, machine, and any
+cached panes. A link that is temporarily unreachable keeps those records.
 
 A daemon whose Welcome also lists the field `groups.linked` shows in `TOPIC_MESSAGES` the groups
 kept on the machines linked to it, which nobody here has to join. Each is named as the link names

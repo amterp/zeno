@@ -111,7 +111,10 @@ fn an_older_daemon_on_a_devenv_is_handed_over_with_its_shells() {
     // Dropped after the turn and before the cleanup above: the window lets go of its daemon
     // and its own ssh master first, so it neither follows the daemon being stopped back into
     // life nor leaves a master behind holding this test's output open.
-    let _closed = Finally(Box::new(|| drop(muster::testing::fresh_session())));
+    let _closed = Finally(Box::new(|| {
+        let _ = stop(&muster_daemon_proto::install::socket_path(&home), Duration::from_secs(10));
+        drop(muster::testing::fresh_session());
+    }));
     let _turn = muster::testing::fresh_session();
     open_a_window(&home, &host, &options);
 
@@ -143,6 +146,7 @@ fn open_a_window(home: &Path, host: &str, options: &[String]) {
     for payload in [
         request::Payload::Startup(Startup {
             config_path: config.to_string_lossy().into_owned(),
+            daemon_path: muster_harness::built_daemon().to_string_lossy().into_owned(),
             daemon_data_path: DAEMON_DATA.to_string(),
             remote_daemons_path: built_linux_daemons().to_string_lossy().into_owned(),
             log_path: home.join("muster.jsonl").to_string_lossy().into_owned(),

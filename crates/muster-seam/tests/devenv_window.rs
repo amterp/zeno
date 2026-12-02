@@ -56,8 +56,6 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
         .to_string_lossy()
         .into_owned();
     let daemons = installed.socket.parent().expect("a socket is in a directory").to_owned();
-    let local = std::env::temp_dir().join(format!("muster-{}-devenv.sock", std::process::id()));
-    let control = std::env::temp_dir().join(format!("muster-{}-devenv.ctl", std::process::id()));
     let _cleaned = Finally(Box::new(|| {
         let _ = over_ssh(&host, &options, &format!("rm -rf {}", muster_ssh::quoted(&far_home)));
     }));
@@ -67,8 +65,14 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
     open_a_window(&home, &socket, &log, &host, &options);
 
     let (first, callsign) = a_tab_on_the_devenv(&socket);
+    let near = muster_daemon_proto::install::socket_path(&home);
+    let link = muster_harness::requests::machine_link(
+        &mut muster_harness::Control::connect(&near),
+        "devenv",
+    );
     let _stopped = Finally(Box::new(|| {
-        let _ = stop(&local, Duration::from_secs(10));
+        let _ = stop(Path::new(&link.local_socket), Duration::from_secs(10));
+        let _ = stop(&near, Duration::from_secs(10));
     }));
     until_shows(&socket, &log, "the tab it made", |window| on_devenv(window).contains(&first));
 
@@ -109,7 +113,7 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
         .arg("-O")
         .arg("exit")
         .arg("-S")
-        .arg(&control)
+        .arg(&link.control_socket)
         .arg(&host)
         .output()
         .expect("ssh runs");
@@ -134,7 +138,7 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
         on_devenv(window).len() == before + 1
     });
 
-    quitting_ends_the_master(&control, &host);
+    quitting_keeps_the_master(Path::new(&link.control_socket), &host);
 
     // And its socket is off the devenv, so what is left there does not look like a window that
     // might answer.
@@ -169,13 +173,9 @@ fn a_tab_on_the_devenv(socket: &Path) -> (String, String) {
     })
 }
 
-/// Quits, asking for the session to end too, and expects the window's ssh master to be gone.
-fn quitting_ends_the_master(control: &Path, host: &str) {
-    // Quitting ends the window's master, and its forwards with it: nothing is left running
-    // here for launchd to inherit, still carrying this window's socket to the devenv, where a
-    // pane asking for its window would reach one that has quit (kan a_2YAdjRtMB). Asked to end
-    // the session as well, so the devenv's daemon is stopped through the master first.
-    assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: true })));
+/// Quits the app while leaving the sessions and the daemon's SSH master running.
+fn quitting_keeps_the_master(control: &Path, host: &str) {
+    assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
     let checked = Command::new("ssh")
         .arg("-O")
         .arg("check")
@@ -184,7 +184,10 @@ fn quitting_ends_the_master(control: &Path, host: &str) {
         .arg(host)
         .output()
         .expect("ssh runs");
-    assert!(!checked.status.success(), "the window's ssh master outlived its quit: {checked:?}");
+    assert!(
+        checked.status.success(),
+        "the daemon's ssh master stopped with the window: {checked:?}"
+    );
 }
 
 /// A devenv pane's `muster window` is answered by the window while the window answers there. A
@@ -268,6 +271,7 @@ fn open_a_window(home: &Path, socket: &Path, log: &Path, host: &str, options: &[
     for payload in [
         request::Payload::Startup(Startup {
             config_path: config.to_string_lossy().into_owned(),
+            daemon_path: muster_harness::built_daemon().to_string_lossy().into_owned(),
             daemon_data_path: DAEMON_DATA.to_string(),
             remote_daemons_path: built_linux_daemons().to_string_lossy().into_owned(),
             log_path: log.to_string_lossy().into_owned(),
@@ -300,9 +304,14 @@ fn an_image_upload_crosses_ssh_before_the_panes_held_input() {
             _ => None,
         }
     });
-    let local = std::env::temp_dir().join(format!("muster-{}-devenv.sock", std::process::id()));
+    let near = muster_daemon_proto::install::socket_path(&home);
+    let link = muster_harness::requests::machine_link(
+        &mut muster_harness::Control::connect(&near),
+        "devenv",
+    );
     let _stopped = Finally(Box::new(|| {
-        let _ = stop(&local, Duration::from_secs(10));
+        let _ = stop(Path::new(&link.local_socket), Duration::from_secs(10));
+        let _ = stop(&near, Duration::from_secs(10));
     }));
     until_shows(&socket, &log, "the remote image destination", |window| {
         on_devenv(window).contains(&pane)

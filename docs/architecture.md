@@ -130,8 +130,8 @@ attached starts panes the way a window last asked (MIP-3, section 2).
 
 **The guarantee reaches the far machine too, by putting the daemon there.** For a while a remote daemon was
 whatever somebody had installed, and a window's two halves could run different versions with nothing saying so. On
-attach Muster asks that machine what it is with `uname -sm`, and sends it the daemon this app carries for it over the
-master it already holds open, to `~/.muster/daemon/<version>/`: a static Linux build for x86_64 or aarch64 from
+attach the local daemon asks the far machine what it is with `uname -sm`, and sends it the daemon the app
+carries for it over the SSH master, to `~/.muster/daemon/<version>/`: a static Linux build for x86_64 or aarch64 from
 `Contents/Resources/daemons/`, or for a remote Mac the app's own daemon, which links libghostty-vt statically too. The daemon
 and its data directory travel as one archive, and a SHA-256 of that archive stays beside them, so a machine holding
 any other build - two development builds share a version - gets this one instead. Then the same sequence as here
@@ -159,6 +159,18 @@ The master is opened before the daemon exists, which is what lets everything aft
 the forwarded path rather than through a second mechanism. Measured against the devenv: ssh binds the near end when
 it connects and reaches the far one per connection, so a remote socket that is not there yet costs nothing until
 something dials it.
+
+**The local daemon owns each configured SSH link.** The app sends the complete list to the first local
+daemon in the configuration, or to Muster's default local daemon if the file names none. The daemon
+saves the list before applying it, opens one master per entry, and dials the far daemon through it.
+Every app attached to that local daemon uses the same forwards. Closing an app leaves the links up,
+and a restart or handoff restores the saved list. Removing an SSH entry takes effect on config reload.
+The far daemon and the processes it holds keep running.
+
+A link that fails before the remote daemon answers still has an entry in the API's machine status, by
+its configured name. OpenSSH runs in batch mode. Muster keeps its last error line and distinguishes
+authentication and host key refusals, which wait for a config reload, from reachability failures, which
+retry on the reconnect backoff.
 
 **Reopening it is a connection that answered, not a process that started**, and the difference is the whole of
 what made a plugged-in laptop unusable. Spawning ssh succeeds whenever ssh is on the PATH, so a host that is
@@ -440,7 +452,7 @@ between "bytes" and "control":
   so it is a third door into the one action path rather than a second implementation. `muster docs api` is the
   client author's guide, and its rules are in the schema's header.
 - **One daemon's API answers for every machine linked to it, through each other's API** (MIP-10, section 6). Over
-  a link a window holds, each daemon opens a channel to the other (`PeerFrame.api`, `api/over_link.rs`), says the
+  the local daemon's link, each daemon opens a channel to the other (`PeerFrame.api`, `api/over_link.rs`), says the
   API's Hello, subscribes to the other's panes and groups and sends it pane requests, as any program would. The
   side asked serves the channel as an API connection of its own over a socket pair, which hears only its own
   machine, so nothing is sent back where it came from and no machine is shown a third, and which reads messages
@@ -450,7 +462,7 @@ between "bytes" and "control":
   operation ids it carries out, kept apart per client because the near daemon prefixes each with the client's
   name. The near daemon keeps each linked machine's panes (`api/linked.rs`) and publishes their changes under
   that machine's source; one link at a time feeds a machine, and whatever an ended feed still delivers is dropped,
-  so a second window's link or an older link never doubles an event. A link that drops leaves the machine and its
+  so an older link never doubles an event. A link that drops leaves the machine and its
   panes unreachable with their last state until another catches them up, and a request carried meanwhile is not
   sent, or unknown when the link went after it was sent (`api/carrying.rs`). A daemon before protocol 1.20 drops
   these frames unread, so neither side opens a channel to one.
@@ -1015,8 +1027,8 @@ would try what it is showing: that answer lists every tab the app holds, so of s
 goes to the one holding the pane, and a pane whose `MUSTER_SOCKET` is gone or unset is still reached. A name kept per arrangement was the other way, and
 would have left every pane already running unreachable after the relaunch that brought it in.
 
-**A devenv pane is told a path on the devenv, which the window's ssh master carries back.** A unix socket path means
-nothing on another machine, so the window asks the master it already holds for that daemon to forward its socket to
+**A devenv pane is told a path on the devenv, which the local daemon's SSH master carries back.** A Unix socket
+path means nothing on another machine, so each app asks the master to forward its command socket back to
 `window-<install>-<name>.sock` beside the daemon's own socket over there, and that is what the pane is told. Beside the
 daemon's socket because that directory is Muster's however the daemon was configured; with the install, the daemon
 socket's own name, because a development build and the release can both forward there and a pane asking its quit
@@ -1253,16 +1265,15 @@ working and one of its verbs ran in the last five minutes, a post marks it woken
 rung as any agent in a pane is. An agent seen idle with no wait connected is rung for what its hooks were counted
 on to fetch, after two seconds in which a `Stop` hook starting late can connect and be told instead.
 
-**A group is kept on the daemon it was made on, and other machines hold replicas of it** (MIP-4, section 11). A
-window attached to this machine's daemon and an SSH one holds a `msg.peer` request open on the local daemon for each
-pair, naming the local end of the far daemon's forward, and the daemon links to it for as long as the request lasts.
-The two call each other over that one connection (`messages/peer.rs`), since ssh forwards it one way only. A daemon
+**A group is kept on the daemon it was made on, and other machines hold replicas of it** (MIP-4, section 11).
+The local daemon opens a peer connection through each configured SSH forward. The two daemons call each
+other over that connection (`messages/peer.rs`), including while every window is closed. A daemon
 sends its members' joins, leaves and posts in a group kept elsewhere to the group's home, which numbers the entry,
 checks the guard against the cursor the post brought, and sends the entry on to every other machine with a member.
 Each daemon wakes only its own members. Each machine writes its own members bare and another's as `name@machine`,
 and whatever crosses the link is turned into the receiver's names on arrival. That happens in `muster-msg`, so the
-rules are tested with two services and no daemon (`crates/muster-msg/tests/msg/across.rs`). With no window there is
-no link: a change to a group kept elsewhere is refused at once, naming the machine. Replicas are not kept on disk,
+rules are tested with two services and no daemon (`crates/muster-msg/tests/msg/across.rs`). While a link is down,
+a change to a group kept elsewhere is refused at once, naming the machine. Replicas are not kept on disk,
 so a daemon that starts holds each group a cursor names as an empty replica until a link comes up and refetches it,
 a page of at most 8 MiB of bodies at a time, since a link carries 16 MiB in a frame and a log is never cut short.
 Every name a peer sends is checked before it is turned into this machine's, so a far daemon cannot act as this
@@ -1275,8 +1286,8 @@ the policy, so a replica wakes its members as the home would, and a pause or res
 replica's members too. A policy, its members and its pause are changed only at the home; on a replica those verbs
 are refused, naming the home. The human is homed on the machine the app runs on, and a policy's `@human` means that
 person on any machine, so the human on the laptop is rung in a group kept on the devenv as in one kept on the
-laptop. A daemon that a link dialed learns from it which machine the human is homed on, and from then on has no human
-of its own: a person's shell there is the laptop's human, which may post in and change a group kept there but reads
+laptop. The local daemon declares itself the human's home in its introduction. A person's shell on a
+daemon that accepts this declaration is the laptop's human, which may post in and change a group kept there but reads
 and waits only at home, and an agent's `@human` there means the laptop's. A window takes what waits for the human
 only from the daemon on its own machine, and the guard never holds the human's post on either machine.
 
@@ -1394,8 +1405,8 @@ Health is per-connection *and* per-channel, and it is state, not an error path:
   recovery is a fresh snapshot. The two recover independently.
 - **disconnected**: render the labeled last mirror; reconnect resyncs everything.
 
-A daemon Muster manages - its own on this machine, or the one it installs on an ssh host - that stops answering is
-started again by the window, on the reconnect backoff, without a relaunch. Each attempt asks first: a daemon that
+The window restarts its managed local daemon if it stops answering. The local daemon restarts the
+managed daemons on its SSH hosts, even while the window is closed. Each attempt asks first: a daemon that
 answers is adopted, and one that holds its socket without answering is wedged rather than gone and is never started
 over, which is the case "stale" above describes. A socket named in the config is somebody's own daemon and is only
 ever dialed. The started daemon restores its panes from its saved state, and the restart is reported as any other.

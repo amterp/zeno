@@ -7,22 +7,10 @@
 //! stops answering - and the daemon it starts brings its panes back from its saved state, with
 //! every agent whose harness reported its session resumed in it.
 //!
-//! Only a daemon Muster would start at launch: its own on this machine, and the one it installs
-//! on an ssh host. A socket somebody named in the config is theirs, and is left alone here as it
-//! is at launch.
-//!
-//! What makes it safe to try is that starting is never blind. Each attempt asks whether anything
-//! answers first: a daemon that answers is adopted and the follower takes it from there, one
-//! that holds its socket and does not answer is wedged rather than gone and is never started
-//! over, and two starts at once leave one daemon, since a daemon holds a lock beside its socket
-//! and a second exits.
-//!
-//! On an ssh host the question is asked through the forward, which cannot tell a daemon that
-//! has gone from a connection that has: a tunnel that flapped, or a laptop waking, reads as
-//! nothing answering. So nothing is started there while the connection itself is down.
+//! The window starts its own local daemon again. The daemon itself restarts the remote daemons
+//! it manages, whether or not a window is open.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -32,88 +20,9 @@ use muster_core::fields;
 use muster_core::mirror::Mirror;
 use muster_core::mirror::backend::Health;
 use muster_core::reconnect;
-use muster_daemon_client::{install as remote_install, launch, remote};
-use muster_daemon_proto::Welcome;
+use muster_daemon_client::launch;
 
 use super::{SESSION, Unattached, start_here};
-
-/// How to start a daemon again.
-#[derive(Debug, Clone)]
-pub(crate) enum StartAgain {
-    /// Muster's own daemon on this machine, found where a launch finds it.
-    Here,
-    /// The daemon Muster installs on an ssh host, through the forward it already holds.
-    There(Box<There>),
-}
-
-/// What starting the daemon on an ssh host takes, as attaching it worked it out.
-#[derive(Debug, Clone)]
-pub(crate) struct There {
-    pub host: String,
-    pub remote: muster_ssh::Remote,
-    pub installed: remote::Installed,
-    pub carried: remote_install::Carried,
-    /// The daemon's whole environment over there (`environment::for_far_daemon`).
-    pub environment: BTreeMap<String, String>,
-    /// The forward's end on this machine.
-    pub local: PathBuf,
-}
-
-impl There {
-    pub(crate) fn ensure_running(&self) -> Result<(launch::Reached, Welcome), String> {
-        remote::ensure_running(
-            &self.remote,
-            &self.installed,
-            &self.carried,
-            &self.local,
-            &self.environment,
-        )
-    }
-}
-
-/// Why an attempt started nothing.
-enum NotStarted {
-    /// Whether the daemon has gone cannot be told yet, so nothing was tried.
-    Unknowable(String),
-    /// It was tried, and this is why it failed.
-    Failed(String),
-}
-
-impl StartAgain {
-    /// Where it runs, for a log line.
-    fn host(&self) -> &str {
-        match self {
-            StartAgain::Here => "this machine",
-            StartAgain::There(there) => &there.host,
-        }
-    }
-
-    fn ensure_running(&self) -> Result<launch::Reached, NotStarted> {
-        match self {
-            StartAgain::Here => start_here(
-                "this machine's panes stay unreachable in the window until its daemon answers",
-            )
-            .map(|here| here.reached)
-            .map_err(|unattached| {
-                NotStarted::Failed(match unattached {
-                    Unattached::Failed(why) | Unattached::Lasting(why) => why,
-                    Unattached::Abandoned => "the window was reset".to_string(),
-                })
-            }),
-            // Asked first, because with the master down the forward answers nothing whether or
-            // not the daemon is there, and the start would install over a live daemon's files.
-            StartAgain::There(there) if !there.remote.master_answers() => {
-                Err(NotStarted::Unknowable(format!(
-                    "the ssh connection to {} is down, so a daemon that stopped answering cannot                      be told from a connection that did",
-                    there.host
-                )))
-            }
-            StartAgain::There(there) => {
-                there.ensure_running().map(|(reached, _)| reached).map_err(NotStarted::Failed)
-            }
-        }
-    }
-}
 
 /// The daemons a thread is starting again, so that a daemon that goes stale on every reconnect
 /// it tries is started by one thread at a time - each with the claim of the thread starting it.
@@ -164,19 +73,21 @@ pub(super) fn forget() {
 /// `daemon` has stopped answering: starts it again, on a thread of its own, if Muster manages
 /// it and nothing is starting it already.
 pub(super) fn gone(daemon: &DaemonId) {
-    let (start, mirror) = {
+    let mirror = {
         let session = poison::lock(&SESSION, "session");
         if session.quitting {
             return;
         }
         let Some(backend) = session.backends.get(daemon) else { return };
-        let Some(start) = backend.start_again.clone() else { return };
-        (start, Arc::clone(&backend.mirror))
+        if !backend.start_again {
+            return;
+        }
+        Arc::clone(&backend.mirror)
     };
     let Some(claim) = Claim::on(daemon) else { return };
     let spawned =
         std::thread::Builder::new().name(format!("muster-start-again-{daemon}")).spawn(move || {
-            start_again(&claim.daemon, &start, &mirror);
+            start_again(&claim.daemon, &mirror);
         });
     // A thread that could not be made dropped its claim with the closure that held it.
     if let Err(error) = spawned {
@@ -195,48 +106,31 @@ pub(super) fn gone(daemon: &DaemonId) {
 
 /// Tries to start `daemon` on the reconnect backoff for as long as it is gone and this session
 /// still follows it.
-fn start_again(daemon: &DaemonId, start: &StartAgain, mirror: &Arc<Mutex<Mirror>>) {
+fn start_again(daemon: &DaemonId, mirror: &Arc<Mutex<Mirror>>) {
     let mut attempts = reconnect::Attempts::new();
     while still_gone(daemon, mirror) {
-        match start.ensure_running() {
-            Ok(reached) => {
-                answered(daemon, start.host(), mirror, reached);
+        match start_here("this machine's panes stay unreachable until its daemon answers") {
+            Ok(here) => {
+                answered(daemon, mirror, here.reached);
                 return;
             }
-            Err(NotStarted::Unknowable(why)) => {
-                let retry = attempts.failed();
-                if retry.logged {
-                    log::info(
-                        "daemon.start_again.waiting",
-                        fields! {
-                            "daemon" => daemon.to_string(),
-                            "host" => start.host(),
-                            "detail" => why,
-                            "impact" => "nothing is started there yet; its panes read \
-                                         unreachable until the connection is back, and then \
-                                         either its daemon answers or it is started again",
-                        },
-                    );
-                }
-                std::thread::sleep(std::time::Duration::from_nanos(retry.after));
-            }
-            Err(NotStarted::Failed(why)) => {
+            Err(problem) => {
+                let why = match problem {
+                    Unattached::Failed(detail) | Unattached::Lasting(detail) => detail,
+                    Unattached::Abandoned | Unattached::Pending => return,
+                };
                 let retry = attempts.failed();
                 if retry.logged {
                     log::warn(
                         "daemon.start_again.failed",
                         fields! {
                             "daemon" => daemon.to_string(),
-                            "host" => start.host(),
                             "attempt" => attempts.failures(),
                             "detail" => why,
                             "impact" => "this daemon's panes stay unreachable in the window; \
                                          Muster tries again on the reconnect backoff",
-                            "check" => "the detail says which step failed. For a devenv, \
-                                        whether it is reachable over ssh at all; a daemon \
-                                        that answers nothing while holding its socket is \
-                                        stuck rather than gone, and is never started over - \
-                                        its log is beside its socket",
+                            "check" => "the detail says which step failed; the daemon's log is \
+                                        beside its socket",
                         },
                     );
                 }
@@ -259,24 +153,20 @@ fn still_gone(daemon: &DaemonId, mirror: &Arc<Mutex<Mirror>>) -> bool {
 /// A daemon answers again, started by this attempt or by somebody else - `muster msg` starts
 /// one too. Either way the follower is told to dial it now: it may be part-way through a
 /// reconnect backoff of half a minute, and the panes would read unreachable for all of it.
-fn answered(daemon: &DaemonId, host: &str, mirror: &Arc<Mutex<Mirror>>, reached: launch::Reached) {
+fn answered(daemon: &DaemonId, mirror: &Arc<Mutex<Mirror>>, reached: launch::Reached) {
     let started = reached == launch::Reached::Started;
     if started {
         log::info(
             "daemon.started_again",
             fields! {
                 "daemon" => daemon.to_string(),
-                "host" => host,
                 "impact" => "every process in its panes is new: they come back from its saved \
                              state, and an agent comes back in its session only where its \
                              harness reported one",
             },
         );
     } else {
-        log::info(
-            "daemon.start_again.adopted",
-            fields! { "daemon" => daemon.to_string(), "host" => host },
-        );
+        log::info("daemon.start_again.adopted", fields! { "daemon" => daemon.to_string() });
     }
     let mut session = poison::lock(&SESSION, "session");
     let Some(backend) =
