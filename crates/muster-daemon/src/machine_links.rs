@@ -68,14 +68,18 @@ impl MachineLinks {
 
     pub(crate) fn human_here(&self, shared: &Shared) -> bool {
         let state = poison::lock(&self.state, "machine links");
-        state.saved.is_some() && crate::messages::human_home_is_here(shared)
+        if state.saved.is_none() {
+            return false;
+        }
+        let attended = shared.lock().attended();
+        attended || crate::messages::human_home_is_here(shared)
     }
 
     pub(crate) fn declared_by_peer(&self, shared: &Shared, peer: &muster_msg::Peer) {
         let _configuration = poison::lock(&self.state, "machine links");
         let attended = shared.lock().attended();
         if !attended {
-            crate::messages::declare_human_home(shared, Some(peer));
+            crate::messages::declare_human_home(shared, peer);
         }
     }
 
@@ -99,7 +103,6 @@ impl MachineLinks {
                 .map_err(|error| format!("could not keep the SSH configuration: {error}"))?;
             state.saved = Some(saved);
         }
-        crate::messages::declare_human_home(shared, None);
         self.reconcile(shared, &mut state, asked.retry_refused);
         Ok(())
     }
@@ -393,8 +396,9 @@ impl Worker {
             ..proto::MachineLinkInfo::default()
         };
         if let Some(managed) = &managed {
-            ready.remote_home = proto::install::muster_home(|name| managed.environment.get(name).cloned())
-                .map(|path| path.to_string_lossy().into_owned());
+            ready.remote_home =
+                proto::install::muster_home(|name| managed.environment.get(name).cloned())
+                    .map(|path| path.to_string_lossy().into_owned());
         }
         {
             let mut state = poison::lock(&self.state, "machine link");
@@ -448,7 +452,8 @@ impl Worker {
         ready: &proto::MachineLinkInfo,
     ) {
         let _launching = poison::lock(&self.launching, "launching a linked daemon");
-        if self.stopped() || self.suppress_start.load(Ordering::Acquire) || !remote.master_answers() {
+        if self.stopped() || self.suppress_start.load(Ordering::Acquire) || !remote.master_answers()
+        {
             return;
         }
         let assets = shared.machine_links.assets();

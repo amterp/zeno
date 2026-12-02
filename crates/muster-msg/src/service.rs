@@ -2617,8 +2617,8 @@ impl<S: Store> Messaging<S> {
         self.human_home.is_none()
     }
 
-    /// Keeps the home declared by the app's machine, here or through a peer's introduction.
-    pub fn declare_human_home(&mut self, peer: Option<&Peer>) -> Result<(), Refusal> {
+    /// Keeps the home declared by the app's machine, here or through the peer's introduction.
+    pub fn declare_human_home(&mut self, peer: &Peer) -> Result<(), Refusal> {
         let home = peer
             .map(|peer| HumanHome { machine: peer.name.clone(), calls_us: peer.calls_us.clone() });
         if self.human_home == home {

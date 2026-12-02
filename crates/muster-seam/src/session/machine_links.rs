@@ -81,12 +81,16 @@ pub(super) fn stop(
 ) -> Result<(), String> {
     let (mut stream, _) = connect(coordinator)?;
     // A stop comes after any install or start the daemon already sent to the remote machine.
-    stream.set_read_timeout(Some(proto::launch::LAUNCH_PATIENCE + Duration::from_secs(5)))
+    stream
+        .set_read_timeout(Some(proto::launch::LAUNCH_PATIENCE + Duration::from_secs(5)))
         .map_err(|error| error.to_string())?;
-    let answer = ask(&mut stream, Asked::StopLinkedDaemon(proto::StopLinkedDaemon {
-        name: daemon.to_string(),
-        local_socket: local_socket.to_string(),
-    }))?;
+    let answer = ask(
+        &mut stream,
+        Asked::StopLinkedDaemon(proto::StopLinkedDaemon {
+            name: daemon.to_string(),
+            local_socket: local_socket.to_string(),
+        }),
+    )?;
     match answer.outcome() {
         proto::Outcome::Done => Ok(()),
         _ => Err(answer.reason),

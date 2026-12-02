@@ -901,10 +901,25 @@ fn a_daemon_dialed_from_the_apps_machine_has_no_human_of_its_own() {
     // This machine previously hosted the app. With the app closed, accept the new home.
     expect(
         &mut far_control,
-        session(proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks::default())),
+        session(
+            proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks::default()),
+        ),
         proto::Outcome::Done,
     );
     let _holding = link(&near, &far, &mut near_log, 1);
+    let mut far_app = far.connect();
+    expect(&mut far_app, attending_request(), proto::Outcome::Done);
+    expect(
+        &mut far_app,
+        session(proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks::default())),
+        proto::Outcome::Done,
+    );
+    drop(far_app);
+    until(
+        "the far app to close",
+        || snapshot(&mut far_control).presence.is_some_and(|presence| !presence.attended),
+        "the link is still up",
+    );
     let person = msg_request::Caller::default();
 
     join(&mut far_control, &named("critic"), "critic", "review");

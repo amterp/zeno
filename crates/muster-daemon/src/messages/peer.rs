@@ -374,8 +374,7 @@ fn hold_loop(
             std::thread::sleep(LOOK_UP);
             continue;
         }
-                let human_here =
-            configured_stop.is_none() || shared.machine_links.human_here(shared);
+        let human_here = configured_stop.is_none() || shared.machine_links.human_here(shared);
         match dial(shared.peers.us(), name, socket, human_here) {
             Ok((stream, peer, speaks)) => {
                 said = false;
@@ -440,13 +439,21 @@ fn pause(wait: Duration, hung_up: &dyn Fn() -> bool) {
 }
 
 /// Dials the daemon at `socket` and introduces this one to it.
-fn dial(us: &str, name: &str, socket: &str, human_here: bool) -> Result<(UnixStream, Peer, proto::Version), String> {
+fn dial(
+    us: &str,
+    name: &str,
+    socket: &str,
+    human_here: bool,
+) -> Result<(UnixStream, Peer, proto::Version), String> {
     let client = format!("muster-daemon {} peer", env!("CARGO_PKG_VERSION"));
     let (mut stream, welcome) =
         muster_daemon_client::dial(Path::new(socket), ConnectionKind::Peer, &client)
             .map_err(|error| error.to_string())?;
-    let introduce =
-        proto::Introduce { name: us.to_string(), you: name.to_string(), human_here: Some(human_here) };
+    let introduce = proto::Introduce {
+        name: us.to_string(),
+        you: name.to_string(),
+        human_here: Some(human_here),
+    };
     connection::send(&mut stream, &PeerFrame { frame: Some(Frame::Introduce(introduce)) })
         .map_err(|error| format!("the introduction could not be sent: {error}"))?;
     let theirs = introduction(&mut stream)?;

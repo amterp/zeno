@@ -396,7 +396,11 @@ fn an_image_upload_crosses_ssh_before_the_panes_held_input() {
         )
         .is_ok()
     };
-    assert!(!remote_answers(), "the remote daemon still serves after quitting");
+    let observe_until = std::time::Instant::now() + Duration::from_secs(3);
+    while std::time::Instant::now() < observe_until {
+        assert!(!remote_answers(), "the remote daemon still serves after quitting");
+        std::thread::sleep(Duration::from_millis(100));
+    }
     assert!(Path::new(&link.control_socket).exists(), "the local daemon still holds the link");
 }
 

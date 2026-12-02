@@ -51,12 +51,12 @@ pub(crate) fn human_home_is_here(shared: &Shared) -> bool {
     shared.messages().service.human_home_is_here()
 }
 
-pub(crate) fn declare_human_home(shared: &Shared, peer: Option<&muster_msg::Peer>) {
+pub(crate) fn declare_human_home(shared: &Shared, peer: &muster_msg::Peer) {
     if let Err(error) = shared.messages().service.declare_human_home(peer) {
         log::warn(
             "msg.peer.home_unsaved",
             fields! {
-                "machine" => peer.map_or("this machine", |peer| &peer.name),
+                "machine" => peer.name,
                 "error" => words(&error),
             },
         );
