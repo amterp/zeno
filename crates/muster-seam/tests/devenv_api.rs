@@ -82,7 +82,9 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
         matches!(&event.event, Some(api::event::Event::MachineChanged(_)))
     });
     let Some(api::event::Event::MachineChanged(changed)) = machine.event else { unreachable!() };
-    let devenv_machine = changed.machine.and_then(|machine| machine.source).unwrap().daemon;
+    let changed = changed.machine.unwrap();
+    assert_eq!(changed.name, "devenv", "named as the window's config names it");
+    let devenv_machine = changed.source.unwrap().daemon;
     until_machine(&mut client, &devenv_machine, api::SourceState::Current);
 
     let shell = drive_a_devenv_shell(&mut client, &devenv_machine);

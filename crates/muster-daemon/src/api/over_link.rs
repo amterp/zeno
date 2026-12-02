@@ -60,6 +60,10 @@ const SERVED_BYTES: usize = 2 * LARGEST_MESSAGE as usize;
 /// budget for a client, which the daemon serving the channel holds its side to as well.
 const READ_BYTES: usize = 2 * LARGEST_MESSAGE as usize;
 
+/// What a frame waiting on a channel is charged on top of its bytes, so that a flood of empty
+/// frames is bounded too.
+const FRAME_CHARGE: usize = 64;
+
 /// How many channels the other daemon may have this one serving on a link, counting each until
 /// its last worker has finished. It needs one, and a second for a moment while it reads again.
 const SERVED_AT_MOST: usize = 4;
@@ -93,7 +97,7 @@ impl Inlet {
     /// Hands `frame` over, or says it would pass the channel's budget. Never waits: the link's
     /// reader carries every channel and every message.
     fn pass(&self, frame: Vec<u8>) -> bool {
-        let size = frame.len();
+        let size = charge(&frame);
         if self.queued.fetch_add(size, Ordering::AcqRel) + size > self.budget {
             self.queued.fetch_sub(size, Ordering::AcqRel);
             return false;
@@ -128,8 +132,12 @@ impl Outlet {
     }
 
     fn took(&self, frame: &[u8]) {
-        self.queued.fetch_sub(frame.len(), Ordering::AcqRel);
+        self.queued.fetch_sub(charge(frame), Ordering::AcqRel);
     }
+}
+
+fn charge(frame: &[u8]) -> usize {
+    frame.len() + FRAME_CHARGE
 }
 
 fn channel(budget: usize, socket: Option<UnixStream>) -> (Inlet, Outlet) {
@@ -207,17 +215,16 @@ pub(crate) fn received(shared: &Arc<Shared>, link: &Arc<Link>, frame: proto::Api
             );
         }
         None if frame.yours => {}
+        // Unanswered: the other daemon's read waits out its Welcome and asks again later, and
+        // nothing here waits on a writer the other daemon may have stopped draining.
         None if link.channels.serving.load(Ordering::Acquire) >= SERVED_AT_MOST => {
-            let refusing = Arc::clone(link);
-            let _ = std::thread::Builder::new()
-                .name("link-api-refuse".to_string())
-                .spawn(move || end(&refusing, frame.channel, true));
             log::warn(
                 "daemon.api.link_channels_refused",
                 fields! {
                     "machine" => link.peer.name,
                     "at_most" => SERVED_AT_MOST,
-                    "impact" => "the other daemon's new channel is ended unserved",
+                    "impact" => "the other daemon's new channel is left unanswered, and its read \
+                                 of this machine waits and asks again",
                     "check" => "whether the other daemon opens channels without ending them",
                 },
             );
@@ -279,11 +286,8 @@ fn serve(shared: &Arc<Shared>, link: &Arc<Link>, channel: u64, hello: &[u8]) {
     })();
     drop(slot);
     if let Err(error) = started {
+        // Unanswered, as a refused channel is: the other daemon waits out its Welcome.
         link.channels.end((false, channel));
-        let refusing = Arc::clone(link);
-        let _ = std::thread::Builder::new()
-            .name("link-api-refuse".to_string())
-            .spawn(move || end(&refusing, channel, true));
         log::error(
             "daemon.api.link_not_served",
             fields! {
@@ -430,7 +434,10 @@ fn read_through(
         None => return Err(Stop::Never("it answered Hello with nothing".to_string())),
     };
     understands(&welcome.api.unwrap_or_default()).map_err(Stop::Never)?;
-    let machine = welcome.machine.unwrap_or_default();
+    let mut machine = welcome.machine.unwrap_or_default();
+    // What the person called it in their config, and what its members' names here end in
+    // (`critic@winbox`), rather than the host name it gives itself.
+    machine.name.clone_from(&link.peer.name);
     let identity = machine.source.as_ref().map(|source| source.daemon.clone()).unwrap_or_default();
     if identity.is_empty() || identity == shared.api.source().daemon {
         return Err(Stop::Never(format!(
@@ -620,11 +627,12 @@ mod tests {
 
     #[test]
     fn a_channel_takes_frames_up_to_its_budget_in_bytes_and_frees_what_is_taken() {
-        let (inlet, outlet) = channel(10, None);
+        let (inlet, outlet) = channel(2 * FRAME_CHARGE + 10, None);
         assert!(inlet.pass(vec![0; 6]));
-        assert!(!inlet.pass(vec![0; 6]), "twelve bytes waiting would pass ten");
+        assert!(!inlet.pass(vec![0; 6]), "twelve bytes and two frames waiting would pass it");
         assert!(inlet.pass(vec![0; 4]));
         assert_eq!(outlet.recv().unwrap().len(), 6);
         assert!(inlet.pass(vec![0; 6]), "what was taken is off the budget");
+        assert!(!inlet.pass(Vec::new()), "an empty frame is charged too");
     }
 }

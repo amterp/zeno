@@ -294,7 +294,9 @@ same as Claude Code's own title. Only Claude Code's adapter reports a session's 
 ### Machines
 
 `TOPIC_MACHINES`: each daemon in the snapshot, by its identity, its display name, its version and
-its features: the daemon answering first, then every machine linked to it. Since 0.8, a
+its features: the daemon answering first, then every machine linked to it. The answering daemon's
+name is its host name; a linked machine's is what the link calls it, the name given it in the
+person's config, which is also how members on it are named here (`critic@winbox`). Since 0.8, a
 MachineChanged event when a machine is first linked, or when its daemon says something new of
 itself, such as a newer daemon that replaced it serving more. Whether a machine is reachable is its
 source's state, which every subscription hears.

@@ -102,7 +102,9 @@ fn a_client_of_the_near_daemon_sees_and_drives_the_far_ones_panes() {
                 .is_some_and(|source| source.daemon == far_machine))
     });
     let Some(Event::MachineChanged(changed)) = machine.event else { unreachable!() };
-    let features = changed.machine.unwrap().features.unwrap();
+    let changed = changed.machine.unwrap();
+    assert_eq!(changed.name, "far", "named as the link names it, not by its host name");
+    let features = changed.features.unwrap();
     assert!(features.requests.iter().any(|request| request == "pane.send"), "{features:?}");
     let seen = client.event_matching("the far pane", |event| {
         pane_in(event).is_some_and(|pane| pane.pane == far_pane)

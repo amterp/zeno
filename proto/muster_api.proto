@@ -284,7 +284,9 @@ message Welcome {
 // A daemon, and the machine it runs on.
 message Machine {
   Source source = 1;
-  // What to call the machine, for a person: its host name. Not an identity.
+  // What to call the machine, for a person. Not an identity. For the daemon answering, its host
+  // name. Since 0.8, for a machine linked to it, what the link calls it: the name the person
+  // gave it in their config, which members on it are named with here (`critic@winbox`).
   string name = 2;
   // The daemon's own build, for a person: Muster's version.
   string version = 3;
