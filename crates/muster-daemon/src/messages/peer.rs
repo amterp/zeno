@@ -444,7 +444,7 @@ fn dial(us: &str, name: &str, socket: &str) -> Result<(UnixStream, Peer, proto::
         muster_daemon_client::dial(Path::new(socket), ConnectionKind::Peer, &client)
             .map_err(|error| error.to_string())?;
     let introduce =
-        proto::Introduce { name: us.to_string(), you: name.to_string(), human_here: true };
+        proto::Introduce { name: us.to_string(), you: name.to_string(), human_here: Some(true) };
     connection::send(&mut stream, &PeerFrame { frame: Some(Frame::Introduce(introduce)) })
         .map_err(|error| format!("the introduction could not be sent: {error}"))?;
     let theirs = introduction(&mut stream)?;
@@ -491,11 +491,11 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, speaks: proto:
         }
     };
     let human_here = shared.machine_links.human_here();
-    let human_there = theirs.human_here || speaks.minor < proto::version::MACHINE_LINKS;
+    let human_there = theirs.human_here.unwrap_or(true);
     let us = proto::Introduce {
         name: shared.peers.us().to_string(),
         you: theirs.name.clone(),
-        human_here,
+        human_here: Some(human_here),
     };
     if connection::send(&mut stream, &PeerFrame { frame: Some(Frame::Introduce(us)) }).is_err() {
         return;

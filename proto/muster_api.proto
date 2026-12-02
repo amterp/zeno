@@ -732,7 +732,7 @@ message Snapshot {
   Attention attention = 13;
   // TOPIC_PLACES: where each member has read, for each group with a member on this machine.
   repeated Places places = 14;
-  // TOPIC_MACHINES, since 0.10: the daemon's configured SSH links, including hosts whose
+  // TOPIC_MACHINES, since 0.8: the daemon's configured SSH links, including hosts whose
   // daemon has never answered and therefore has no Source yet.
   repeated MachineLink machine_links = 16;
 }
@@ -788,9 +788,9 @@ message Event {
     Places places = 50;
     // TOPIC_MACHINES, since 0.8.
     MachineChanged machine_changed = 60;
-    // TOPIC_MACHINES, since 0.10.
+    // TOPIC_MACHINES, since 0.8.
     MachineLinkChanged machine_link_changed = 63;
-    // Whatever the topics, since 0.10.
+    // Whatever the topics, since 0.8.
     MachineRemoved machine_removed = 64;
   }
 }

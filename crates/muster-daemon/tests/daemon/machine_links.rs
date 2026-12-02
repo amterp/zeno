@@ -169,7 +169,7 @@ fn introduce(socket: &Path, human_here: bool) -> UnixStream {
     let frame = proto::peer_frame::Frame::Introduce(proto::Introduce {
         name: "visiting".to_string(),
         you: "here".to_string(),
-        human_here,
+        human_here: Some(human_here),
     });
     proto::connection::send(&mut stream, &proto::PeerFrame { frame: Some(frame) }).unwrap();
     let _: Option<proto::PeerFrame> = proto::connection::receive(&mut stream).unwrap();

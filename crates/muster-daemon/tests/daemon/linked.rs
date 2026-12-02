@@ -825,7 +825,7 @@ fn a_peer_acting_as_this_machines_own_is_refused() {
     )
     .expect("the daemon takes a peer");
     let introduce =
-        proto::Introduce { name: "far".to_string(), you: "here".to_string(), human_here: true };
+        proto::Introduce { name: "far".to_string(), you: "here".to_string(), human_here: Some(true) };
     let frame = |frame| proto::PeerFrame { frame: Some(frame) };
     proto::connection::send(&mut peer, &frame(Frame::Introduce(introduce))).unwrap();
     let _: Option<proto::PeerFrame> = proto::connection::receive(&mut peer).unwrap();

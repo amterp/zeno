@@ -364,7 +364,7 @@ devenv. A client on a devenv sees that devenv and the laptop. A machine whose Mu
 than 0.31 keeps its link for messages and appears in the API after it is updated. The daemon's log
 says so as `daemon.api.link_too_old`.
 
-Since 0.10, the local daemon keeps the app's last SSH configuration and maintains the links
+Since 0.8, the local daemon keeps the app's last SSH configuration and maintains the links
 after the app closes. A Welcome with `machines.ssh_links` advertises link status in
 `Snapshot.machine_links` and `MachineLinkChanged` events under `TOPIC_MACHINES`. Each entry is
 keyed by its configured name and includes the far daemon's source once it has answered. This

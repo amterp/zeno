@@ -183,9 +183,9 @@ message SessionRequest {
     SetCompactionRules set_compaction_rules = 21;
     // Since 1.16.
     SetCallsignsElsewhere set_callsigns_elsewhere = 22;
-    // Since 1.22. The app's full SSH configuration. An empty list clears the stored links.
+    // Since 1.20. The app's full SSH configuration. An empty list clears the stored links.
     SetMachineLinks set_machine_links = 25;
-    // Since 1.22. The app reads the local paths and status of one configured link.
+    // Since 1.20. The app reads the local paths and status of one configured link.
     GetMachineLink get_machine_link = 26;
   }
 
@@ -2885,8 +2885,8 @@ message Introduce {
   // What the sender calls the receiver. The dialer's comes from the app; the one dialed says
   // the name it was introduced by.
   string you = 2;
-  // Since 1.22. The sender declares that its machine is the human's home.
-  bool human_here = 3;
+  // Since 1.20. The sender declares that its machine is the human's home.
+  optional bool human_here = 3;
 }
 
 message PeerCall {

@@ -12,10 +12,10 @@ use crate::msg_request::Request as Asked;
 /// Bump `minor` with any change to the schema once a release has shipped the daemon, and `major`
 /// when a message stops meaning what it meant. `proto/muster_daemon.proto`'s header says how the
 /// baseline follows, and the `compatible` test holds the two together.
-pub const PROTOCOL: Version = Version { major: 1, minor: 22 };
+pub const PROTOCOL: Version = Version { major: 1, minor: 20 };
 
 /// The first minor that holds SSH links on its own and declares the human's home to peers.
-pub const MACHINE_LINKS: u32 = 22;
+pub const MACHINE_LINKS: u32 = 20;
 
 /// The first minor whose daemon serves its API over a link to another machine's daemon
 /// (`PeerFrame.api`), so the daemon at the other end reads its panes and acts on them. An older
