@@ -312,7 +312,6 @@ impl Worker {
             return Err("the SSH link was removed before its daemon could be stopped".to_string());
         }
         muster_daemon_client::launch::stop(Path::new(local_socket), Duration::from_secs(5))
-            .map_err(|error| error.to_string())
     }
 
     fn stopped(&self) -> bool {

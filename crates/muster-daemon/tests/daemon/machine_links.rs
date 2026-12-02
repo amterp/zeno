@@ -185,6 +185,24 @@ fn a_dialer_learns_the_home_from_its_peers_reply() {
 }
 
 #[test]
+fn an_attending_app_keeps_its_home_when_the_other_coordinator_is_headless() {
+    let ssh = Ssh::start();
+    set(&mut ssh.near.connect(), vec![ssh.machine("offline")], false);
+    let (_stream, reply) = introduce_as(
+        ssh.near.socket_path(),
+        proto::Introduce {
+            name: "visiting".to_string(),
+            you: "here".to_string(),
+            human_here: Some(true),
+            home_claim_id: Some("~".to_string()),
+            home_attended: true,
+        },
+    );
+    assert!(reply.home_claim_id.as_deref().is_some_and(|id| id < "~"));
+    assert_eq!(reply.human_here, Some(false));
+}
+
+#[test]
 fn two_coordinators_do_not_both_defer_the_human_home_to_their_peer() {
     let ssh = Ssh::start();
     let path = format!("{}:/usr/bin:/bin", ssh.far.root().display());
@@ -263,16 +281,26 @@ fn wait_for_peers(log: &mut Control, count: usize) {
 }
 
 fn introduce(socket: &Path, human_here: bool) -> UnixStream {
+    introduce_as(
+        socket,
+        proto::Introduce {
+            name: "visiting".to_string(),
+            you: "here".to_string(),
+            human_here: Some(human_here),
+            ..proto::Introduce::default()
+        },
+    )
+    .0
+}
+
+fn introduce_as(socket: &Path, hello: proto::Introduce) -> (UnixStream, proto::Introduce) {
     let (mut stream, _) =
         proto::connection::connect(socket, proto::ConnectionKind::Peer, "test peer").unwrap();
-    let frame = proto::peer_frame::Frame::Introduce(proto::Introduce {
-        name: "visiting".to_string(),
-        you: "here".to_string(),
-        human_here: Some(human_here),
-        home_claim_id: None,
-        home_attended: false,
-    });
+    let frame = proto::peer_frame::Frame::Introduce(hello);
     proto::connection::send(&mut stream, &proto::PeerFrame { frame: Some(frame) }).unwrap();
-    let _: Option<proto::PeerFrame> = proto::connection::receive(&mut stream).unwrap();
-    stream
+    let reply: proto::PeerFrame = proto::connection::receive(&mut stream).unwrap().unwrap();
+    let Some(proto::peer_frame::Frame::Introduce(reply)) = reply.frame else {
+        panic!("expected a peer introduction, got {reply:?}");
+    };
+    (stream, reply)
 }
