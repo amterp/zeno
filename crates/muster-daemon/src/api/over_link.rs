@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -51,6 +51,18 @@ const STANDING_BY: Duration = Duration::from_millis(250);
 /// The correlation id of a read's own subscribe, which no carried request takes.
 const SUBSCRIBING: &str = "subscribe";
 
+/// How many frames a channel this daemon serves may have waiting for its connection. A daemon
+/// reading this one sends one request at a time, so only a peer misbehaving comes near it.
+const SERVED_QUEUE: usize = 64;
+
+/// How many frames a channel this daemon reads may have waiting for its reader: the API's own
+/// budget for a client, which the daemon at the other end holds its side to as well.
+const READ_QUEUE: usize = 4096;
+
+/// How many channels the other daemon may have open on one link. It needs one, and a second
+/// for a moment while it reads again.
+const SERVED_AT_MOST: usize = 4;
+
 /// The channels open on one link, both those this daemon opened and those the other did.
 #[derive(Debug, Default)]
 pub(crate) struct Channels {
@@ -60,7 +72,7 @@ pub(crate) struct Channels {
 
 /// What arrives on each open channel goes to its sender, by who opened the channel, this daemon
 /// (`true`) or the other, and its number. Dropping a sender ends its channel's reader.
-type Open = HashMap<(bool, u64), Sender<Vec<u8>>>;
+type Open = HashMap<(bool, u64), SyncSender<Vec<u8>>>;
 
 impl Channels {
     fn open(&self) -> MutexGuard<'_, Open> {
@@ -70,7 +82,7 @@ impl Channels {
     /// A channel of this daemon's, and what the other daemon sends on it.
     fn ours(&self) -> (u64, Receiver<Vec<u8>>) {
         let channel = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        let (sender, received) = mpsc::channel();
+        let (sender, received) = mpsc::sync_channel(READ_QUEUE);
         self.open().insert((true, channel), sender);
         (channel, received)
     }
@@ -88,10 +100,42 @@ pub(crate) fn received(shared: &Arc<Shared>, link: &Arc<Link>, frame: proto::Api
         link.channels.open().remove(&key);
         return;
     }
-    let sender = link.channels.open().get(&key).cloned();
+    let (sender, served) = {
+        let open = link.channels.open();
+        let served = open.keys().filter(|(ours, _)| !ours).count();
+        (open.get(&key).cloned(), served)
+    };
     match sender {
-        Some(sender) => {
-            let _ = sender.send(frame.frame);
+        // Never waits: the link's reader carries every channel and every message.
+        Some(sender) => match sender.try_send(frame.frame) {
+            Ok(()) | Err(TrySendError::Disconnected(_)) => {}
+            Err(TrySendError::Full(_)) => {
+                link.channels.open().remove(&key);
+                end(link, frame.channel, !frame.yours);
+                log::warn(
+                    "daemon.api.link_channel_full",
+                    fields! {
+                        "machine" => link.peer.name,
+                        "channel" => frame.channel,
+                        "impact" => "the channel is ended; a read of panes over it starts again, \
+                                     and a request carried on it is answered unknown",
+                        "check" => "whether this daemon stalled, or the other sent far more than \
+                                    one request at a time",
+                    },
+                );
+            }
+        },
+        None if !frame.yours && served >= SERVED_AT_MOST => {
+            end(link, frame.channel, true);
+            log::warn(
+                "daemon.api.link_channels_refused",
+                fields! {
+                    "machine" => link.peer.name,
+                    "open" => served,
+                    "impact" => "the other daemon's new channel is ended unserved",
+                    "check" => "whether the other daemon opens channels without ending them",
+                },
+            );
         }
         None if !frame.yours => serve(shared, link, frame.channel, &frame.frame),
         // One of ours that has ended: what it still had coming is not wanted.
@@ -116,7 +160,7 @@ fn serve(shared: &Arc<Shared>, link: &Arc<Link>, channel: u64, hello: &[u8]) {
     let started = (|| -> std::io::Result<()> {
         let (ours, theirs) = UnixStream::pair()?;
         let (mut writing, mut reading) = (theirs.try_clone()?, theirs);
-        let (to_connection, inbound) = mpsc::channel::<Vec<u8>>();
+        let (to_connection, inbound) = mpsc::sync_channel::<Vec<u8>>(SERVED_QUEUE);
         link.channels.open().insert((false, channel), to_connection);
         std::thread::Builder::new().name("link-api-in".to_string()).spawn(move || {
             for frame in inbound {

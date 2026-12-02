@@ -75,6 +75,9 @@ pub(crate) enum Feed {
     /// The panes of the machines linked to this one, published under their own lock rather than
     /// the session's, so joined apart from this daemon's own.
     Linked,
+    /// The states of the machines linked to this one, which every subscription hears whatever its
+    /// topics, joined under the same lock as [`Feed::Linked`] once the snapshot holds them.
+    LinkedSources,
 }
 
 impl From<api::Topic> for Feed {
@@ -165,11 +168,6 @@ impl Api {
 
     pub(crate) fn close(&self, connection: u64) {
         self.connections().open.retain(|open| open.outbox.id != connection);
-    }
-
-    /// Which machines `connection` hears, or `None` once it has gone.
-    pub(crate) fn reach(&self, connection: u64) -> Option<Reach> {
-        self.connections().find(connection).map(|open| open.reach)
     }
 
     /// Starts a subscription on `connection` in an epoch of its own, replacing any it had. Called
@@ -311,7 +309,7 @@ impl Api {
     /// own source. Called holding the lock of [`super::linked::Linked`].
     pub(crate) fn linked_source_changed(&self, status: api::SourceStatus) {
         let source = status.source.clone().unwrap_or_default();
-        self.send(Some(&source), None, None, || {
+        self.send(Some(&source), Some(Feed::LinkedSources), None, || {
             api::event::Event::SourceChanged(api::SourceChanged { status: Some(status) })
         });
     }

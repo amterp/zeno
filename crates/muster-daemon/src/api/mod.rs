@@ -66,6 +66,11 @@ const TOPICS: [api::Topic; 5] = [
     api::Topic::Places,
 ];
 
+/// What a connection another machine's daemon opened over the link may ask for: its panes, and
+/// never what the human is doing or saying here, which the link for messages carries under its
+/// own checks.
+const PEER_TOPICS: [api::Topic; 2] = [api::Topic::Panes, api::Topic::Machines];
+
 /// Every option of a request that came in a later minor than the request: what a client of that
 /// minor tests for before relying on it, since a daemon before it refuses or misreads it.
 const OPTIONS: [&str; 3] = [
@@ -109,6 +114,20 @@ pub(crate) fn features() -> api::Features {
     }
 }
 
+/// This daemon, as a connection that hears `reach` is welcomed by it: one another machine's
+/// daemon opened is told only of what it is served.
+fn machine_for(shared: &Shared, reach: hub::Reach) -> api::Machine {
+    let mut machine = shared.api.machine();
+    if reach == hub::Reach::OwnOnly {
+        let features = machine.features.get_or_insert_default();
+        features.requests.retain(|request| !request.starts_with("msg."));
+        features.topics = PEER_TOPICS.iter().map(|topic| (*topic).into()).collect();
+        features.options.retain(|option| !option.starts_with("msg."));
+        features.fields.retain(|field| !field.starts_with("msg."));
+    }
+    machine
+}
+
 /// Serves an API connection whose Hello, `hello`, has been read and not yet answered.
 pub(crate) fn serve(stream: UnixStream, hello: &[u8], shared: &Arc<Shared>) {
     serve_as(stream, hello, shared, hub::Reach::Linked);
@@ -140,7 +159,7 @@ fn serve_as(mut stream: UnixStream, hello: &[u8], shared: &Arc<Shared>, reach: h
     let answer = match judged {
         Ok(()) => api::hello_answer::Answer::Welcome(api::Welcome {
             api: Some(API),
-            machine: Some(shared.api.machine()),
+            machine: Some(machine_for(shared, reach)),
         }),
         Err(reason) => {
             log::warn(
@@ -247,7 +266,7 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
         Some(Namespace::Api(api::ApiRequest {
             request: Some(api::api_request::Request::Subscribe(asked)),
         })) => {
-            subscribe(shared, caller.connection, correlation, &asked);
+            subscribe(shared, caller, correlation, &asked);
         }
         Some(Namespace::Pane(api::PaneRequest { request: Some(asked) })) => {
             use api::pane_request::Request as Pane;
@@ -309,8 +328,9 @@ fn refused(correlation: String, refusal: api::Refusal, reason: impl Into<String>
     }
 }
 
-fn subscribe(shared: &Shared, connection: u64, correlation: String, asked: &api::Subscribe) {
-    let topics = match topics_of(asked) {
+fn subscribe(shared: &Shared, caller: &Caller, correlation: String, asked: &api::Subscribe) {
+    let (connection, reach) = (caller.connection, caller.reach);
+    let topics = match topics_of(asked, reach) {
         Ok(topics) => topics,
         Err(reason) => {
             let answer = refused(correlation, api::Refusal::Unsupported, reason);
@@ -340,7 +360,6 @@ fn subscribe(shared: &Shared, connection: u64, correlation: String, asked: &api:
         joining
     };
     let Some(joining) = joining else { return };
-    let Some(reach) = shared.api.reach(connection) else { return };
     if reach == hub::Reach::Linked {
         topics::join_under_messages(shared, &joining, &topics, &mut snapshot);
     }
@@ -382,13 +401,18 @@ fn read_pane(shared: &Shared, connection: u64, correlation: String, asked: &api:
     shared.api.answer(connection, answer);
 }
 
-/// The topics a subscribe names, once each, or why it is refused.
-fn topics_of(asked: &api::Subscribe) -> Result<BTreeSet<api::Topic>, String> {
+/// The topics a subscribe from a connection that hears `reach` names, once each, or why it is
+/// refused.
+fn topics_of(asked: &api::Subscribe, reach: hub::Reach) -> Result<BTreeSet<api::Topic>, String> {
+    let served: &[api::Topic] = match reach {
+        hub::Reach::Linked => &TOPICS,
+        hub::Reach::OwnOnly => &PEER_TOPICS,
+    };
     asked
         .topics
         .iter()
         .map(|&value| {
-            api::Topic::try_from(value).ok().filter(|topic| TOPICS.contains(topic)).ok_or_else(
+            api::Topic::try_from(value).ok().filter(|topic| served.contains(topic)).ok_or_else(
                 || {
                     format!(
                         "this daemon serves no topic {value}; its Welcome lists the topics it \

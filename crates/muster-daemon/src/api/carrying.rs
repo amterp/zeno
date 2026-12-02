@@ -28,7 +28,7 @@ pub(super) fn carried(shared: &Shared, caller: &Caller, request: &api::Request) 
     let Some((name, subject)) = about(request) else { return false };
     let reaching = match subject {
         About::Pane(pane) => shared.linked.holding(pane),
-        About::Closed(pane) => shared.linked.closed(pane),
+        About::Closed(pane) => shared.linked.owner(pane),
         About::Machine(machine) if machine != shared.api.source().daemon => {
             shared.linked.machine(machine)
         }
@@ -42,7 +42,7 @@ pub(super) fn carried(shared: &Shared, caller: &Caller, request: &api::Request) 
 
 enum About<'a> {
     Pane(&'a str),
-    /// A pane closed on another machine, by its id: callsigns repeat across machines.
+    /// A pane to reopen, by its id: callsigns repeat across machines.
     Closed(&'a str),
     Machine(&'a str),
 }
@@ -106,8 +106,9 @@ fn carry(
             correlation,
             api::Outcome::NotSent,
             format!(
-                "the link to {machine} is down, so this never left this daemon and nothing \
-                 happened there; ask again once its machine reads current"
+                "the link to {machine} is down, or its panes are still being caught up, so this \
+                 never left this daemon and nothing happened there; ask again once its machine \
+                 reads current"
             ),
         );
     };

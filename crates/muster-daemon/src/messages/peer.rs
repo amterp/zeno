@@ -73,6 +73,9 @@ pub(crate) struct Link {
     /// which calls it knows.
     pub(crate) speaks: proto::Version,
     writer: Mutex<UnixStream>,
+    /// The same socket, to shut it down by: a write blocked on a peer that stopped reading holds
+    /// `writer`, and must not keep the link from closing.
+    shutter: UnixStream,
     pending: Mutex<HashMap<u64, Sender<proto::PeerReply>>>,
     next: AtomicU64,
     closed: AtomicBool,
@@ -89,6 +92,7 @@ impl Link {
             peer,
             speaks,
             writer: Mutex::new(stream.try_clone()?),
+            shutter: stream.try_clone()?,
             pending: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             closed: AtomicBool::new(false),
@@ -192,8 +196,7 @@ impl Link {
     }
 
     fn close(&self) {
-        let writer = poison::lock(&self.writer, "daemon.peer.writer");
-        let _ = writer.shutdown(std::net::Shutdown::Both);
+        let _ = self.shutter.shutdown(std::net::Shutdown::Both);
     }
 }
 

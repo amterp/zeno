@@ -64,7 +64,18 @@ struct Known {
     /// The panes that closed most recently, newest last, which `pane.reopen` may bring back.
     closed: VecDeque<String>,
     /// The feed whose news is taken, while one is.
-    feed: Option<(u64, Arc<dyn Carrier>)>,
+    feed: Option<Taken>,
+}
+
+/// A feed taken for a machine.
+#[derive(Debug)]
+struct Taken {
+    id: u64,
+    carrier: Arc<dyn Carrier>,
+    /// Its snapshot has been taken in. Until it has, no request is carried: the far daemon would
+    /// answer one before this daemon had subscribed to the events it caused, and a client here
+    /// would hear the answer first.
+    caught_up: bool,
 }
 
 /// How many closed panes are remembered for each machine. Its own daemon remembers 64 for an
@@ -160,7 +171,7 @@ impl Linked {
         if held.feed.is_some() {
             return None;
         }
-        held.feed = Some((id, carrier));
+        held.feed = Some(Taken { id, carrier, caught_up: false });
         if held.machine != machine {
             held.machine = machine.clone();
             let source = held.source();
@@ -176,7 +187,7 @@ impl Linked {
     fn fed<'a>(view: &'a mut View, feeding: &Feeding) -> Option<&'a mut Known> {
         view.machines
             .get_mut(&feeding.machine)
-            .filter(|held| held.feed.as_ref().is_some_and(|(id, _)| *id == feeding.id))
+            .filter(|held| held.feed.as_ref().is_some_and(|taken| taken.id == feeding.id))
     }
 
     /// The machine's snapshot: `panes`, every one it runs, and its own `state`. Replaces what was
@@ -205,6 +216,9 @@ impl Linked {
             held.take(hub, pane, None);
         }
         held.set_state(hub, state, now_ms);
+        if let Some(taken) = held.feed.as_mut() {
+            taken.caught_up = true;
+        }
     }
 
     /// One of the machine's events, as its daemon sent it, which `cause` here caused. Anything
@@ -284,6 +298,7 @@ impl Linked {
             return;
         }
         snapshot.sources.extend(view.machines.values().map(Known::status));
+        hub.join(joining, Feed::LinkedSources);
         if topics.contains(&api::Topic::Panes) {
             for held in view.machines.values() {
                 snapshot.panes.extend(held.panes.values().cloned());
@@ -299,13 +314,14 @@ impl Linked {
         view.machines.values().find(|held| held.panes.contains_key(pane)).map(Reaching::of)
     }
 
-    /// Where a `pane.reopen` of `pane`, by its id, is carried: the machine it last closed on.
-    /// `None` when no linked machine remembers closing it.
-    pub(crate) fn closed(&self, pane: &str) -> Option<Reaching> {
+    /// Where a `pane.reopen` of `pane`, by its id, is carried: the machine holding it, or the one
+    /// it last closed on. A pane already reopened is still sent there, where a repeat of the
+    /// reopen is answered from its operation id. `None` when no linked machine knows it.
+    pub(crate) fn owner(&self, pane: &str) -> Option<Reaching> {
         let view = self.view();
         view.machines
             .values()
-            .find(|held| !held.panes.contains_key(pane) && held.closed.iter().any(|id| id == pane))
+            .find(|held| held.panes.contains_key(pane) || held.closed.iter().any(|id| id == pane))
             .map(Reaching::of)
     }
 
@@ -320,7 +336,7 @@ impl Linked {
 #[derive(Debug, Clone)]
 pub(crate) struct Reaching {
     pub(crate) machine: api::Machine,
-    /// Absent while its link is down.
+    /// Absent while its link is down, or its panes are still being caught up.
     pub(crate) carrier: Option<Arc<dyn Carrier>>,
 }
 
@@ -328,7 +344,11 @@ impl Reaching {
     fn of(held: &Known) -> Reaching {
         Reaching {
             machine: held.machine.clone(),
-            carrier: held.feed.as_ref().map(|(_, carrier)| Arc::clone(carrier)),
+            carrier: held
+                .feed
+                .as_ref()
+                .filter(|taken| taken.caught_up)
+                .map(|taken| Arc::clone(&taken.carrier)),
         }
     }
 
@@ -623,14 +643,79 @@ mod tests {
             api::SourceState::Current,
             6,
         );
-        assert!(linked.closed("p1").is_none(), "an open pane is not reopened");
+        assert!(linked.owner("p9").is_none(), "a pane no machine knows stays here");
         let closed = api::Event {
             source: Some(far_source(1)),
             event: Some(api::event::Event::PaneClosed(api::PaneClosed { pane: "p1".to_string() })),
             ..api::Event::default()
         };
         linked.heard(&hub, &feeding, closed, None, 7);
-        assert_eq!(linked.closed("p1").unwrap().called(), "devenv (dfar)");
+        assert_eq!(linked.owner("p1").unwrap().called(), "devenv (dfar)");
+    }
+
+    #[test]
+    fn no_request_is_carried_to_a_machine_until_its_snapshot_is_taken_in() {
+        let (hub, linked) = (hub(), Linked::default());
+        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        linked.caught_up(
+            &hub,
+            &first,
+            vec![pane("p1", api::PaneState::Idle)],
+            api::SourceState::Current,
+            6,
+        );
+        assert!(linked.holding("p1").unwrap().carrier.is_some());
+        linked.lost(&hub, &first, 7);
+
+        let second = linked.claim(&hub, far(1), Arc::new(Nowhere), 8).unwrap();
+        assert!(
+            linked.holding("p1").unwrap().carrier.is_none(),
+            "the far daemon would answer before this one heard what the request did there"
+        );
+        assert!(linked.machine("dfar").unwrap().carrier.is_none());
+        linked.caught_up(
+            &hub,
+            &second,
+            vec![pane("p1", api::PaneState::Idle)],
+            api::SourceState::Current,
+            9,
+        );
+        assert!(linked.holding("p1").unwrap().carrier.is_some());
+    }
+
+    /// A machine that catches up while a subscription is gathered is in its snapshot as it is
+    /// then, and the changes that got it there are not sent after it as though they were new.
+    #[test]
+    fn a_snapshot_is_never_followed_by_a_linked_state_older_than_it() {
+        let (hub, linked) = (hub(), Linked::default());
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let outbox = Outbox::open(&ours).unwrap();
+        let connection = outbox.id;
+        hub.open(outbox, Reach::Linked);
+        theirs.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let joining = hub.begin(connection).unwrap();
+
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        linked.caught_up(&hub, &feeding, Vec::new(), api::SourceState::Current, 6);
+        let mut snapshot = api::Snapshot::default();
+        linked.join(&hub, &joining, Reach::Linked, &BTreeSet::new(), &mut snapshot);
+        hub.go_live(&joining, String::new(), snapshot);
+        hub.answer(
+            connection,
+            api::Answer { correlation: "after".to_string(), ..api::Answer::default() },
+        );
+
+        let api::daemon_message::Message::Answer(answered) = next(&mut theirs) else {
+            panic!("the snapshot comes first")
+        };
+        let Some(api::answer::Detail::Snapshot(snapshot)) = answered.detail else {
+            panic!("{answered:?}")
+        };
+        assert_eq!(snapshot.sources[0].state(), api::SourceState::Current);
+        match next(&mut theirs) {
+            api::daemon_message::Message::Answer(answer) => assert_eq!(answer.correlation, "after"),
+            other => panic!("a state the snapshot already held was sent after it: {other:?}"),
+        }
     }
 
     #[test]

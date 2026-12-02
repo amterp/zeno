@@ -161,6 +161,16 @@ fn a_client_of_the_near_daemon_sees_and_drives_the_far_ones_panes() {
     })));
     assert_eq!(reopened.outcome(), api::Outcome::Done, "{:?}", reopened.answer);
     assert_eq!(made(&reopened).pane, there.pane, "the same pane, back on the far daemon");
+    let reopened_again = client.ask(on_pane(Pane::Reopen(api::ReopenPane {
+        operation: "near-reopen".to_string(),
+        pane: there.pane.clone(),
+    })));
+    assert_eq!(
+        reopened_again.outcome(),
+        api::Outcome::AlreadySo,
+        "a repeat goes to the far daemon, which remembers the operation: {:?}",
+        reopened_again.answer
+    );
 
     let helper = client.ask(new_pane(api::NewPane {
         operation: "near-helper".to_string(),
@@ -214,7 +224,13 @@ fn a_channel_from_another_daemon_is_served_panes_and_refused_messages() {
     };
     let hello = muster_api::connection::hello(test_client());
     let welcomed = api::HelloAnswer::decode(on_channel(hello.encode_to_vec()).as_slice()).unwrap();
-    assert!(matches!(welcomed.answer, Some(api::hello_answer::Answer::Welcome(_))), "{welcomed:?}");
+    let Some(api::hello_answer::Answer::Welcome(welcome)) = welcomed.answer else {
+        panic!("{welcomed:?}")
+    };
+    let features = welcome.machine.unwrap().features.unwrap();
+    assert!(features.requests.iter().all(|request| !request.starts_with("msg.")), "{features:?}");
+    let topics = [api::Topic::Panes, api::Topic::Machines].map(i32::from);
+    assert_eq!(features.topics, topics, "what the channel is served, and nothing else");
     let mut ask = |request: api::request::Request| -> api::Answer {
         let request = api::Request { correlation: "c".to_string(), request: Some(request) };
         let answered = on_channel(request.encode_to_vec());
@@ -233,6 +249,12 @@ fn a_channel_from_another_daemon_is_served_panes_and_refused_messages() {
         (posted.outcome(), posted.refusal()),
         (api::Outcome::Refused, api::Refusal::Unsupported),
         "{posted:?}"
+    );
+    let attention = ask(subscribe_to(&[api::Topic::Attention]));
+    assert_eq!(
+        (attention.outcome(), attention.refusal()),
+        (api::Outcome::Refused, api::Refusal::Unsupported),
+        "what the human is doing here is not another daemon's to read: {attention:?}"
     );
     let made =
         ask(new_pane(api::NewPane { operation: "n".to_string(), ..api::NewPane::default() }));
