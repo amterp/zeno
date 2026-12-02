@@ -189,21 +189,7 @@ fn publish(generation: u64) {
                 if empty
                     && replied.as_ref().is_ok_and(|answer| answer.outcome() == proto::Outcome::Done)
                 {
-                    if let Some(record) = record
-                        && let Err(error) = std::fs::remove_file(&record)
-                        && error.kind() != io::ErrorKind::NotFound
-                    {
-                        raise_problem(
-                            PROBLEM,
-                            Severity::Warning,
-                            &format!(
-                                "Muster could not forget the previous SSH coordinator. {error}"
-                            ),
-                        );
-                        return;
-                    }
-                    poison::lock(&CURRENT, "machine link configuration").owner = None;
-                    clear_problem(PROBLEM, "accepted");
+                    forget_owner(record.as_deref());
                     return;
                 }
                 replied
@@ -241,6 +227,22 @@ fn write_owner(record: &Path, socket: &Path) -> io::Result<()> {
     let staged = record.with_extension("new");
     std::fs::write(&staged, socket.as_os_str().as_encoded_bytes())?;
     std::fs::rename(staged, record)
+}
+
+fn forget_owner(record: Option<&Path>) {
+    if let Some(record) = record
+        && let Err(error) = std::fs::remove_file(record)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        raise_problem(
+            PROBLEM,
+            Severity::Warning,
+            &format!("Muster could not forget the previous SSH coordinator. {error}"),
+        );
+        return;
+    }
+    poison::lock(&CURRENT, "machine link configuration").owner = None;
+    clear_problem(PROBLEM, "accepted");
 }
 
 /// Waits on the local daemon a remote-only app started. A configured local backend already
