@@ -1,22 +1,33 @@
 //! The machines linked to this daemon, as its API shows them (MIP-10, section 6): each one's
-//! daemon, its state, and its panes as that daemon last said them over the link.
+//! daemon, its state, its panes, and the groups kept there, as that daemon last said them over
+//! the link.
+//!
+//! A group kept on a linked machine is followed rather than joined: this daemon keeps the far
+//! daemon's account of it and passes on its events, and holds none of its posts, which a client
+//! pages from the far daemon through `msg.history`. So a link that was down for however long
+//! leaves nothing to fetch again here: the machine's catch-up says how far each group has got,
+//! and a client pages what it lacks. A group this daemon holds a replica of, because a member
+//! here joined it, is shown as that replica, by the messages topic, and not again here.
 //!
 //! A machine is learned from the far daemon's own API, which this daemon reads over the link
 //! (`super::over_link`). Each read of it is a feed, and one feed at a time is taken for a
 //! machine: a second link to it, from a second window, waits until the first ends, and anything
 //! an ended feed still delivers is dropped, so traffic from an older link never reaches a client.
 //!
-//! Everything here is published under this module's own lock, which is taken before the hub's
-//! and never with the session's or the messages lock held.
+//! Everything here is published under this module's own lock, which is taken before the hub's,
+//! after the messages lock when both are held, and never while holding the session's lock.
+//! Nothing here takes the messages lock.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use muster_api as api;
 use muster_core::diagnostics::poison;
+use muster_msg::Peer;
 
+use super::followed;
 use super::hub::{Api, Cause, Feed, Joining, Reach};
 
 /// Carries a request to a linked machine's daemon, and brings back its answer.
@@ -52,12 +63,19 @@ pub(crate) struct Linked {
 struct View {
     /// By the daemon's identity.
     machines: BTreeMap<String, Known>,
+    /// The groups this daemon holds replicas of, by the names it gives them, which the messages
+    /// topic shows in place of a followed copy.
+    replicated: BTreeSet<String>,
 }
 
 /// A machine linked to this daemon, as last heard.
 #[derive(Debug)]
 struct Known {
     machine: api::Machine,
+    /// The link it was last read over, which turns its names into this daemon's.
+    peer: Peer,
+    /// The groups kept there, by the far daemon's names for them, as it last said them.
+    groups: BTreeMap<String, api::Group>,
     state: api::SourceState,
     unreachable_since_ms: Option<u64>,
     panes: BTreeMap<String, api::Pane>,
@@ -123,6 +141,94 @@ impl Known {
         }
     }
 
+    /// The far daemon's account of one of its groups, made or changed, telling the hub when that
+    /// is news and the group is not shown as a replica.
+    fn take_group(
+        &mut self,
+        hub: &Api,
+        replicated: &BTreeSet<String>,
+        group: api::Group,
+        cause: Option<&Cause>,
+    ) {
+        let before = self.groups.get(&group.name);
+        let (made, news) = (before.is_none(), before != Some(&group));
+        let shown = followed::group(&self.peer, &self.source().daemon, &group);
+        self.groups.insert(group.name.clone(), group);
+        if replicated.contains(&shown.name) || !news {
+            return;
+        }
+        let event = if made {
+            api::event::Event::GroupMade(api::GroupMade { group: Some(shown) })
+        } else {
+            api::event::Event::GroupChanged(api::GroupChanged { group: Some(shown) })
+        };
+        hub.publish_from(&self.source(), Feed::LinkedGroups, cause, || event);
+    }
+
+    fn drop_group(
+        &mut self,
+        hub: &Api,
+        replicated: &BTreeSet<String>,
+        group: &str,
+        cause: Option<&Cause>,
+    ) {
+        if self.groups.remove(group).is_none() {
+            return;
+        }
+        let name = followed::name(&self.peer, group);
+        if !replicated.contains(&name) {
+            hub.publish_from(&self.source(), Feed::LinkedGroups, cause, || {
+                api::event::Event::GroupDeleted(api::GroupDeleted { group: name })
+            });
+        }
+    }
+
+    /// An entry of one of its groups. The far daemon says nothing else when an entry moves a
+    /// group's latest, so the group's account here moves with it.
+    fn logged(
+        &mut self,
+        hub: &Api,
+        replicated: &BTreeSet<String>,
+        group: &str,
+        entry: api::Entry,
+        cause: Option<&Cause>,
+    ) {
+        let Some(kept) = self.groups.get_mut(group) else { return };
+        kept.latest = kept.latest.max(entry.number);
+        let name = followed::name(&self.peer, group);
+        if replicated.contains(&name) {
+            return;
+        }
+        let entry = followed::entry(&self.peer, entry);
+        hub.publish_from(&self.source(), Feed::LinkedGroups, cause, || {
+            api::event::Event::Logged(api::Logged { group: name, entry: Some(entry) })
+        });
+    }
+
+    /// Every group the machine keeps, from its snapshot: what changed since it was last heard is
+    /// told, and a group made meanwhile arrives with how far it has got, for a client to page.
+    fn caught_up_groups(
+        &mut self,
+        hub: &Api,
+        replicated: &BTreeSet<String>,
+        groups: Vec<api::Group>,
+    ) {
+        let daemon = self.source().daemon;
+        let groups: BTreeMap<String, api::Group> = groups
+            .into_iter()
+            .filter(|group| group.home.as_ref().is_some_and(|home| home.daemon == daemon))
+            .map(|group| (group.name.clone(), group))
+            .collect();
+        let gone: Vec<String> =
+            self.groups.keys().filter(|name| !groups.contains_key(*name)).cloned().collect();
+        for group in gone {
+            self.drop_group(hub, replicated, &group, None);
+        }
+        for group in groups.into_values() {
+            self.take_group(hub, replicated, group, None);
+        }
+    }
+
     fn drop_pane(&mut self, hub: &Api, pane: &str, cause: Option<&Cause>) {
         if let Some(gone) = self.panes.remove(pane) {
             if self.closed.len() == CLOSED_REMEMBERED {
@@ -151,6 +257,7 @@ impl Linked {
         hub: &Api,
         machine: api::Machine,
         carrier: Arc<dyn Carrier>,
+        peer: Peer,
         now_ms: u64,
     ) -> Option<Feeding> {
         let identity = machine.source.as_ref()?.daemon.clone();
@@ -162,6 +269,8 @@ impl Linked {
         // Unspecified until the claim below says it is catching up, which tells the hub.
         let held = view.machines.entry(identity.clone()).or_insert_with(|| Known {
             machine: api::Machine::default(),
+            peer: peer.clone(),
+            groups: BTreeMap::new(),
             state: api::SourceState::Unspecified,
             unreachable_since_ms: None,
             panes: BTreeMap::new(),
@@ -172,6 +281,7 @@ impl Linked {
             return None;
         }
         held.feed = Some(Taken { id, carrier, caught_up: false });
+        held.peer = peer;
         if held.machine != machine {
             held.machine = machine.clone();
             let source = held.source();
@@ -184,24 +294,32 @@ impl Linked {
     }
 
     /// The machine fed by `feeding`, while that feed is the one taken.
-    fn fed<'a>(view: &'a mut View, feeding: &Feeding) -> Option<&'a mut Known> {
-        view.machines
+    fn fed<'a>(
+        machines: &'a mut BTreeMap<String, Known>,
+        feeding: &Feeding,
+    ) -> Option<&'a mut Known> {
+        machines
             .get_mut(&feeding.machine)
             .filter(|held| held.feed.as_ref().is_some_and(|taken| taken.id == feeding.id))
     }
 
-    /// The machine's snapshot: `panes`, every one it runs, and its own `state`. Replaces what was
-    /// held of it, telling the hub what changed, `cause` and all.
+    /// The machine's snapshot: `panes`, every one it runs, the groups it keeps when it said them,
+    /// and its own `state`. Replaces what was held of it, telling the hub what changed.
     pub(crate) fn caught_up(
         &self,
         hub: &Api,
         feeding: &Feeding,
         panes: Vec<api::Pane>,
+        groups: Option<Vec<api::Group>>,
         state: api::SourceState,
         now_ms: u64,
     ) {
         let mut view = self.view();
-        let Some(held) = Self::fed(&mut view, feeding) else { return };
+        let View { machines, replicated } = &mut *view;
+        let Some(held) = Self::fed(machines, feeding) else { return };
+        if let Some(groups) = groups {
+            held.caught_up_groups(hub, replicated, groups);
+        }
         let panes: BTreeMap<String, api::Pane> = panes
             .into_iter()
             .filter(|pane| pane.source.as_ref().is_some_and(|s| s.daemon == feeding.machine))
@@ -232,7 +350,8 @@ impl Linked {
         now_ms: u64,
     ) {
         let mut view = self.view();
-        let Some(held) = Self::fed(&mut view, feeding) else { return };
+        let View { machines, replicated } = &mut *view;
+        let Some(held) = Self::fed(machines, feeding) else { return };
         let from_it = event.source.as_ref().is_some_and(|source| source.daemon == feeding.machine);
         if !from_it {
             return;
@@ -252,6 +371,18 @@ impl Linked {
             {
                 held.set_state(hub, status.state(), now_ms);
             }
+            Some(
+                api::event::Event::GroupMade(api::GroupMade { group: Some(group) })
+                | api::event::Event::GroupChanged(api::GroupChanged { group: Some(group) }),
+            ) if group.home.as_ref().is_some_and(|home| home.daemon == feeding.machine) => {
+                held.take_group(hub, replicated, group, cause);
+            }
+            Some(api::event::Event::GroupDeleted(deleted)) => {
+                held.drop_group(hub, replicated, &deleted.group, cause);
+            }
+            Some(api::event::Event::Logged(api::Logged { group, entry: Some(entry) })) => {
+                held.logged(hub, replicated, &group, entry, cause);
+            }
             _ => {}
         }
     }
@@ -260,7 +391,7 @@ impl Linked {
     /// what it was last doing, until another feed catches it up.
     pub(crate) fn lost(&self, hub: &Api, feeding: &Feeding, now_ms: u64) {
         let mut view = self.view();
-        let Some(held) = Self::fed(&mut view, feeding) else { return };
+        let Some(held) = Self::fed(&mut view.machines, feeding) else { return };
         held.feed = None;
         let panes: Vec<api::Pane> = held.panes.values().cloned().collect();
         for mut pane in panes {
@@ -282,7 +413,7 @@ impl Linked {
         hub: &Api,
         joining: &Joining,
         reach: Reach,
-        topics: &std::collections::BTreeSet<api::Topic>,
+        topics: &BTreeSet<api::Topic>,
         snapshot: &mut api::Snapshot,
     ) {
         let view = self.view();
@@ -305,6 +436,59 @@ impl Linked {
             }
             hub.join(joining, Feed::Linked);
         }
+    }
+
+    /// The followed groups' part of a subscription's snapshot, joining their feed: each group kept
+    /// on a linked machine that this daemon holds no replica of. Called holding the messages lock,
+    /// once the snapshot holds this daemon's own groups, so that a replica made or let go meanwhile
+    /// is in one part or the other, and never both or neither.
+    pub(crate) fn join_groups(&self, hub: &Api, joining: &Joining, snapshot: &mut api::Snapshot) {
+        let view = self.view();
+        for held in view.machines.values() {
+            let daemon = held.source().daemon;
+            let shown =
+                held.groups.values().map(|group| followed::group(&held.peer, &daemon, group));
+            snapshot.groups.extend(shown.filter(|group| !view.replicated.contains(&group.name)));
+        }
+        hub.join(joining, Feed::LinkedGroups);
+    }
+
+    /// The groups this daemon now holds replicas of, `names`, as the messages topic has just shown
+    /// them. A followed group whose replica has gone is shown again, after the messages topic said
+    /// the replica was deleted; one that gained a replica is shown by the messages topic alone from
+    /// now on. Called holding the messages lock.
+    pub(crate) fn replicas(&self, hub: &Api, names: BTreeSet<String>) {
+        let mut view = self.view();
+        if view.replicated == names {
+            return;
+        }
+        let View { machines, replicated } = &mut *view;
+        for held in machines.values() {
+            let (source, daemon) = (held.source(), held.source().daemon);
+            for group in held.groups.values() {
+                let shown = followed::group(&held.peer, &daemon, group);
+                if replicated.contains(&shown.name) && !names.contains(&shown.name) {
+                    hub.publish_from(&source, Feed::LinkedGroups, None, || {
+                        api::event::Event::GroupMade(api::GroupMade { group: Some(shown) })
+                    });
+                }
+            }
+        }
+        *replicated = names;
+    }
+
+    /// Where `msg.history` of `group`, as this daemon names it, is carried: the machine keeping
+    /// it, and its name there. `None` for a group no linked machine keeps, or one held here as a
+    /// replica.
+    pub(crate) fn group(&self, group: &str) -> Option<(Reaching, String)> {
+        let view = self.view();
+        if view.replicated.contains(group) {
+            return None;
+        }
+        view.machines.values().find_map(|held| {
+            let kept = held.groups.keys().find(|name| followed::name(&held.peer, name) == group)?;
+            Some((Reaching::of(held), kept.clone()))
+        })
     }
 
     /// Where a request about `pane` is carried: the machine holding it, and how to reach it while
@@ -338,12 +522,15 @@ pub(crate) struct Reaching {
     pub(crate) machine: api::Machine,
     /// Absent while its link is down, or its panes are still being caught up.
     pub(crate) carrier: Option<Arc<dyn Carrier>>,
+    /// The link it was last read over, which turns its names into this daemon's.
+    pub(crate) peer: Peer,
 }
 
 impl Reaching {
     fn of(held: &Known) -> Reaching {
         Reaching {
             machine: held.machine.clone(),
+            peer: held.peer.clone(),
             carrier: held
                 .feed
                 .as_ref()
@@ -411,6 +598,10 @@ mod tests {
         }
     }
 
+    fn peer() -> Peer {
+        Peer { name: "devenv".to_string(), calls_us: "laptop".to_string() }
+    }
+
     fn far_source(instance: u64) -> api::Source {
         api::Source { daemon: "dfar".to_string(), instance }
     }
@@ -474,12 +665,12 @@ mod tests {
     fn a_machine_caught_up_shows_its_panes_and_reads_current() {
         let (hub, linked) = (hub(), Linked::default());
         let (mut client, _) = subscribed(&hub, &linked, &[api::Topic::Panes, api::Topic::Machines]);
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
         assert!(matches!(next_event(&mut client), api::event::Event::MachineChanged(_)));
         assert!(matches!(next_event(&mut client), api::event::Event::SourceChanged(_)));
 
         let working = pane("p1", api::PaneState::Working);
-        linked.caught_up(&hub, &feeding, vec![working], api::SourceState::Current, 6);
+        linked.caught_up(&hub, &feeding, vec![working], None, api::SourceState::Current, 6);
         match next_event(&mut client) {
             api::event::Event::PaneAppeared(appeared) => {
                 assert_eq!(appeared.pane.unwrap().pane, "p1");
@@ -506,9 +697,9 @@ mod tests {
     #[test]
     fn a_lost_feed_leaves_each_pane_unreachable_with_what_it_was_doing() {
         let (hub, linked) = (hub(), Linked::default());
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
         let panes = vec![pane("p1", api::PaneState::Working), pane("p2", api::PaneState::Blocked)];
-        linked.caught_up(&hub, &feeding, panes, api::SourceState::Current, 6);
+        linked.caught_up(&hub, &feeding, panes, None, api::SourceState::Current, 6);
 
         linked.lost(&hub, &feeding, 7_000);
         let (_, snapshot) = subscribed(&hub, &linked, &[api::Topic::Panes]);
@@ -536,27 +727,28 @@ mod tests {
     #[test]
     fn an_ended_feed_is_dropped_and_the_next_one_catches_the_machine_up() {
         let (hub, linked) = (hub(), Linked::default());
-        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
         assert!(
-            linked.claim(&hub, far(1), Arc::new(Nowhere), 5).is_none(),
+            linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).is_none(),
             "a second link to the same machine waits while the first feeds it"
         );
         linked.caught_up(
             &hub,
             &first,
             vec![pane("p1", api::PaneState::Idle)],
+            None,
             api::SourceState::Current,
             6,
         );
         linked.lost(&hub, &first, 7);
 
-        let second = linked.claim(&hub, far(2), Arc::new(Nowhere), 8).unwrap();
+        let second = linked.claim(&hub, far(2), Arc::new(Nowhere), peer(), 8).unwrap();
         let (mut client, snapshot) = subscribed(&hub, &linked, &[api::Topic::Panes]);
         assert_eq!(snapshot.panes.len(), 1);
         linked.heard(&hub, &first, appeared(pane("old", api::PaneState::Working)), None, 9);
         let mut replaced = pane("p1", api::PaneState::Working);
         replaced.source = Some(far_source(2));
-        linked.caught_up(&hub, &second, vec![replaced], api::SourceState::Current, 10);
+        linked.caught_up(&hub, &second, vec![replaced], None, api::SourceState::Current, 10);
 
         match next_event(&mut client) {
             api::event::Event::PaneChanged(changed) => {
@@ -572,18 +764,19 @@ mod tests {
     #[test]
     fn a_pane_gone_while_the_link_was_down_closes_when_the_machine_catches_up() {
         let (hub, linked) = (hub(), Linked::default());
-        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
         let panes = vec![pane("p1", api::PaneState::Idle), pane("p2", api::PaneState::Idle)];
-        linked.caught_up(&hub, &first, panes, api::SourceState::Current, 6);
+        linked.caught_up(&hub, &first, panes, None, api::SourceState::Current, 6);
         linked.lost(&hub, &first, 7);
         let (mut client, _) = subscribed(&hub, &linked, &[api::Topic::Panes]);
 
-        let second = linked.claim(&hub, far(1), Arc::new(Nowhere), 8).unwrap();
+        let second = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8).unwrap();
         let _ = next_event(&mut client);
         linked.caught_up(
             &hub,
             &second,
             vec![pane("p2", api::PaneState::Idle)],
+            None,
             api::SourceState::Current,
             9,
         );
@@ -603,11 +796,12 @@ mod tests {
     #[test]
     fn a_connection_from_a_peer_hears_this_daemon_alone() {
         let (hub, linked) = (hub(), Linked::default());
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
         linked.caught_up(
             &hub,
             &feeding,
             vec![pane("p1", api::PaneState::Idle)],
+            None,
             api::SourceState::Current,
             6,
         );
@@ -628,7 +822,7 @@ mod tests {
     fn a_closed_pane_is_remembered_on_its_machine_and_the_machine_named_by_its_own_source() {
         let (hub, linked) = (hub(), Linked::default());
         let (mut client, _) = subscribed(&hub, &linked, &[api::Topic::Machines]);
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
         match next(&mut client) {
             api::daemon_message::Message::Event(event) => {
                 assert!(matches!(event.event, Some(api::event::Event::MachineChanged(_))));
@@ -640,6 +834,7 @@ mod tests {
             &hub,
             &feeding,
             vec![pane("p1", api::PaneState::Idle)],
+            None,
             api::SourceState::Current,
             6,
         );
@@ -656,18 +851,19 @@ mod tests {
     #[test]
     fn no_request_is_carried_to_a_machine_until_its_snapshot_is_taken_in() {
         let (hub, linked) = (hub(), Linked::default());
-        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
+        let first = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
         linked.caught_up(
             &hub,
             &first,
             vec![pane("p1", api::PaneState::Idle)],
+            None,
             api::SourceState::Current,
             6,
         );
         assert!(linked.holding("p1").unwrap().carrier.is_some());
         linked.lost(&hub, &first, 7);
 
-        let second = linked.claim(&hub, far(1), Arc::new(Nowhere), 8).unwrap();
+        let second = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8).unwrap();
         assert!(
             linked.holding("p1").unwrap().carrier.is_none(),
             "the far daemon would answer before this one heard what the request did there"
@@ -677,6 +873,7 @@ mod tests {
             &hub,
             &second,
             vec![pane("p1", api::PaneState::Idle)],
+            None,
             api::SourceState::Current,
             9,
         );
@@ -695,8 +892,8 @@ mod tests {
         theirs.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         let joining = hub.begin(connection).unwrap();
 
-        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), 5).unwrap();
-        linked.caught_up(&hub, &feeding, Vec::new(), api::SourceState::Current, 6);
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5).unwrap();
+        linked.caught_up(&hub, &feeding, Vec::new(), None, api::SourceState::Current, 6);
         let mut snapshot = api::Snapshot::default();
         linked.join(&hub, &joining, Reach::Linked, &BTreeSet::new(), &mut snapshot);
         hub.go_live(&joining, String::new(), snapshot);
@@ -721,6 +918,6 @@ mod tests {
     #[test]
     fn this_daemon_is_never_taken_for_a_linked_machine() {
         let (hub, linked) = (hub(), Linked::default());
-        assert!(linked.claim(&hub, hub.machine(), Arc::new(Nowhere), 5).is_none());
+        assert!(linked.claim(&hub, hub.machine(), Arc::new(Nowhere), peer(), 5).is_none());
     }
 }

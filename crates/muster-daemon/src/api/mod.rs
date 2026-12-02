@@ -4,6 +4,7 @@
 
 mod acting;
 mod carrying;
+mod followed;
 mod hub;
 pub(crate) mod identity;
 pub(crate) mod linked;
@@ -16,7 +17,6 @@ mod reading;
 mod topics;
 
 pub(crate) use hub::{Api, Cause};
-pub(crate) use linked::Linked;
 pub(crate) use messages::Published;
 pub(crate) use topics::attention_event;
 
@@ -69,7 +69,8 @@ const TOPICS: [api::Topic; 5] = [
 /// What a connection another machine's daemon opened over the link may ask for: its panes, and
 /// never what the human is doing or saying here, which the link for messages carries under its
 /// own checks.
-const PEER_TOPICS: [api::Topic; 2] = [api::Topic::Panes, api::Topic::Machines];
+const PEER_TOPICS: [api::Topic; 3] =
+    [api::Topic::Panes, api::Topic::Machines, api::Topic::Messages];
 
 /// Every option of a request that came in a later minor than the request: what a client of that
 /// minor tests for before relying on it, since a daemon before it refuses or misreads it.
@@ -112,6 +113,7 @@ pub(crate) fn features() -> api::Features {
             "msg.post.recipient_outcomes".into(),
             // 0.8: other machines' panes, and requests carried to them.
             "machines.linked".into(),
+            "groups.linked".into(),
         ],
     }
 }
@@ -226,14 +228,18 @@ struct Caller {
 
 fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
     use api::request::Request as Namespace;
-    if caller.reach == hub::Reach::OwnOnly && matches!(request.request, Some(Namespace::Msg(_))) {
+    let writes_messages = matches!(
+        &request.request,
+        Some(Namespace::Msg(api::MsgRequest { request })) if !matches!(request, Some(api::msg_request::Request::History(_)))
+    );
+    if caller.reach == hub::Reach::OwnOnly && writes_messages {
         // The link for messages checks every name another machine sends, so that it cannot act
         // as this machine's participants; a channel of the API must not be a way around that.
         let answer = refused(
             request.correlation,
             api::Refusal::Unsupported,
-            "a connection from another machine's daemon is served its panes alone; messages \
-             cross the link as messages",
+            "a connection from another machine's daemon reads messages and never writes them; \
+             a change to a group crosses the link as messages do",
         );
         return shared.api.answer(caller.connection, answer);
     }
@@ -350,10 +356,8 @@ fn subscribe(shared: &Shared, caller: &Caller, correlation: String, asked: &api:
         joining
     };
     let Some(joining) = joining else { return };
-    if reach == hub::Reach::Linked {
-        topics::join_under_messages(shared, &joining, &topics, &mut snapshot);
-    }
-    shared.linked.join(&shared.api, &joining, reach, &topics, &mut snapshot);
+    topics::join_under_messages(shared, &joining, reach, &topics, &mut snapshot);
+    shared.api.linked.join(&shared.api, &joining, reach, &topics, &mut snapshot);
     shared.api.go_live(&joining, correlation, snapshot);
 }
 

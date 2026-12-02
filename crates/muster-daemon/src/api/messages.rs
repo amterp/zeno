@@ -106,6 +106,8 @@ impl Published {
             }
             self.groups.insert(summary.name, Kept { unread, places, ..kept });
         }
+        let replicas = self.groups.values().filter(|kept| is_replica(&kept.group));
+        api.api.linked.replicas(api.api, replicas.map(|kept| kept.group.name.clone()).collect());
     }
 
     /// Every group, as last published.
@@ -201,6 +203,11 @@ impl Telling<'_> {
     fn publish(&self, feed: impl Into<Feed>, event: impl FnOnce() -> api::event::Event) {
         self.api.publish(feed, self.cause, event);
     }
+}
+
+/// Whether this daemon holds `group` as a replica of one kept on another machine.
+fn is_replica(group: &api::Group) -> bool {
+    group.home.as_ref().is_some_and(|home| home.daemon.is_empty())
 }
 
 /// Whether `now` is another group under the name `before` had: one deleted and made again, or a

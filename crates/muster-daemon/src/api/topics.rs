@@ -13,7 +13,7 @@ use muster_api as api;
 use muster_daemon_proto as proto;
 use proto::event::Event as Payload;
 
-use super::hub::{Feed, Joining};
+use super::hub::{Feed, Joining, Reach};
 use crate::session::{Session, Shared};
 
 /// The parts published under the session's lock, which `session` holds.
@@ -37,10 +37,12 @@ pub(super) fn join_under_session(
     }
 }
 
-/// The parts published under the messages lock, in one acquisition of it.
+/// The parts published under the messages lock, in one acquisition of it, for a connection that
+/// hears `reach`. Another machine's daemon hears the groups alone, never where the human has read.
 pub(super) fn join_under_messages(
     shared: &Shared,
     joining: &Joining,
+    reach: Reach,
     topics: &BTreeSet<api::Topic>,
     snapshot: &mut api::Snapshot,
 ) {
@@ -50,12 +52,18 @@ pub(super) fn join_under_messages(
     }
     let mut messages = shared.messages();
     let published = messages.published();
+    if reach == Reach::OwnOnly {
+        snapshot.groups = published.groups();
+        shared.api.join(joining, api::Topic::Messages);
+        return;
+    }
     if hears(api::Topic::Attention) {
         snapshot.attention.get_or_insert_default().unread = published.waiting();
     }
     if hears(api::Topic::Messages) {
         snapshot.groups = published.groups();
         shared.api.join(joining, api::Topic::Messages);
+        shared.api.linked.join_groups(&shared.api, joining, snapshot);
     }
     if hears(api::Topic::Places) {
         snapshot.places = published.places();

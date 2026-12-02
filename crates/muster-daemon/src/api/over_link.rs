@@ -446,7 +446,9 @@ fn read_through(
     }
     let feeding = loop {
         let carrier: Arc<dyn Carrier> = Arc::clone(follower) as Arc<dyn Carrier>;
-        if let Some(feeding) = shared.linked.claim(&shared.api, machine.clone(), carrier, now_ms())
+        let peer = link.peer.clone();
+        if let Some(feeding) =
+            shared.api.linked.claim(&shared.api, machine.clone(), carrier, peer, now_ms())
         {
             break feeding;
         }
@@ -464,7 +466,7 @@ fn read_through(
     let fed = feed(shared, link, follower, inbound, &feeding);
     // Its pending requests are unknown from here, and new ones are not sent.
     follower.stop();
-    shared.linked.lost(&shared.api, &feeding, now_ms());
+    shared.api.linked.lost(&shared.api, &feeding, now_ms());
     fed
 }
 
@@ -477,16 +479,21 @@ fn feed(
     inbound: &Outlet,
     feeding: &Feeding,
 ) -> Result<(), Stop> {
-    let subscribe = api::Request {
-        correlation: SUBSCRIBING.to_string(),
-        request: Some(api::request::Request::Api(api::ApiRequest {
-            request: Some(api::api_request::Request::Subscribe(api::Subscribe {
-                topics: vec![api::Topic::Panes.into()],
+    let subscribe = |topics: &[api::Topic]| {
+        let request = api::Request {
+            correlation: SUBSCRIBING.to_string(),
+            request: Some(api::request::Request::Api(api::ApiRequest {
+                request: Some(api::api_request::Request::Subscribe(api::Subscribe {
+                    topics: topics.iter().map(|topic| (*topic).into()).collect(),
+                })),
             })),
-        })),
+        };
+        send(link, follower.channel, false, request.encode_to_vec())
+            .map_err(|error| Stop::Again(format!("the subscribe could not be sent: {error}")))
     };
-    send(link, follower.channel, false, subscribe.encode_to_vec())
-        .map_err(|error| Stop::Again(format!("the subscribe could not be sent: {error}")))?;
+    // Its groups too, which a daemon whose channels serve panes alone refuses: then its panes.
+    let mut groups = true;
+    subscribe(&[api::Topic::Panes, api::Topic::Messages])?;
     let mut at: Option<(u64, u64)> = None;
     loop {
         let frame = inbound.recv().map_err(|_| Stop::Again("the link ended".to_string()))?;
@@ -494,6 +501,14 @@ fn feed(
             .map_err(|error| Stop::Again(format!("a frame did not decode: {error}")))?
             .message;
         match message {
+            Some(api::daemon_message::Message::Answer(answer))
+                if answer.correlation == SUBSCRIBING
+                    && groups
+                    && answer.refusal() == api::Refusal::Unsupported =>
+            {
+                groups = false;
+                subscribe(&[api::Topic::Panes])?;
+            }
             Some(api::daemon_message::Message::Answer(answer))
                 if answer.correlation == SUBSCRIBING =>
             {
@@ -511,7 +526,9 @@ fn feed(
                     })
                     .map_or(api::SourceState::Current, api::SourceStatus::state);
                 at = Some((snapshot.epoch, snapshot.through));
-                shared.linked.caught_up(&shared.api, feeding, snapshot.panes, own, now_ms());
+                let kept = groups.then_some(snapshot.groups);
+                let linked = &shared.api.linked;
+                linked.caught_up(&shared.api, feeding, snapshot.panes, kept, own, now_ms());
             }
             Some(api::daemon_message::Message::Answer(answer)) => follower.answered(answer),
             Some(api::daemon_message::Message::Event(event)) => {
@@ -524,7 +541,7 @@ fn feed(
                 }
                 at = Some((epoch, event.number));
                 let cause = follower.cause_of(&event.correlation);
-                shared.linked.heard(&shared.api, feeding, event, cause.as_ref(), now_ms());
+                shared.api.linked.heard(&shared.api, feeding, event, cause.as_ref(), now_ms());
             }
             Some(api::daemon_message::Message::Ended(ended)) => {
                 return Err(Stop::Again(format!(

@@ -166,6 +166,14 @@
 // request that machine's daemon does not list in its own features is refused UNSUPPORTED, and
 // nothing is sent.
 //
+// A daemon whose features list the field "groups.linked" shows in TOPIC_MESSAGES the groups kept
+// on the machines linked to it, named as the link names that machine: `pair` kept on `winbox` is
+// `pair@winbox`, and its members' names read as they would if somebody here joined it. It keeps
+// none of their posts: `msg.history` of such a group is carried to the daemon keeping it, so a
+// link down for a day costs one snapshot once it is back, and a group made meanwhile arrives as
+// GroupMade with `latest` saying how far it has got. A group somebody here has joined is shown
+// once, as the copy this daemon holds.
+//
 // ## Reading a pane
 //
 // `api.read_pane` answers one page of a pane's text, at most 4 MiB, the pages `muster pane read`
@@ -315,7 +323,8 @@ message Features {
   // Since 0.7. Optional response data this daemon can provide, by feature name. Since 0.8,
   // "machines.linked" says the daemon answers for the machines linked to it: their panes are in
   // its snapshot and its events, and it carries requests about them across (the header's "Other
-  // machines").
+  // machines"). "groups.linked" says it shows the groups kept on those machines too, and carries
+  // `msg.history` of them across.
   repeated string fields = 4;
 }
 

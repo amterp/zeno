@@ -27,12 +27,13 @@ pub(super) fn carried(shared: &Shared, caller: &Caller, request: &api::Request) 
     }
     let Some((name, subject)) = about(request) else { return false };
     let reaching = match subject {
-        About::Pane(pane) => shared.linked.holding(pane),
-        About::Closed(pane) => shared.linked.owner(pane),
+        About::Pane(pane) => shared.api.linked.holding(pane),
+        About::Closed(pane) => shared.api.linked.owner(pane),
         About::Machine(machine) if machine != shared.api.source().daemon => {
-            shared.linked.machine(machine)
+            shared.api.linked.machine(machine)
         }
         About::Machine(_) => None,
+        About::Group(group) => return history(shared, caller, request, group),
     };
     let Some(reaching) = reaching else { return false };
     let answer = carry(caller.connection, &caller.client, request.clone(), name, &reaching);
@@ -42,6 +43,8 @@ pub(super) fn carried(shared: &Shared, caller: &Caller, request: &api::Request) 
 
 enum About<'a> {
     Pane(&'a str),
+    /// A group, as this daemon names it.
+    Group(&'a str),
     /// A pane to reopen, by its id: callsigns repeat across machines.
     Closed(&'a str),
     Machine(&'a str),
@@ -55,6 +58,9 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
         api::request::Request::Api(api::ApiRequest {
             request: Some(api::api_request::Request::ReadPane(asked)),
         }) => Some(("api.read_pane", About::Pane(&asked.pane))),
+        api::request::Request::Msg(api::MsgRequest {
+            request: Some(api::msg_request::Request::History(asked)),
+        }) => Some(("msg.history", About::Group(&asked.group))),
         api::request::Request::Pane(api::PaneRequest { request: Some(asked) }) => match asked {
             Pane::New(asked) if !asked.machine.is_empty() => {
                 Some(("pane.new", About::Machine(&asked.machine)))
@@ -82,6 +88,29 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
         },
         _ => None,
     }
+}
+
+/// Carries `msg.history` of a group kept on a linked machine and followed here to that machine,
+/// under its name there, and answers with the page under this daemon's name for it. False for a
+/// group no linked machine keeps, or one held here as a replica, which this daemon pages itself.
+fn history(shared: &Shared, caller: &Caller, request: &api::Request, group: &str) -> bool {
+    let Some((reaching, kept)) = shared.api.linked.group(group) else { return false };
+    let mut asked = request.clone();
+    if let Some(api::request::Request::Msg(api::MsgRequest {
+        request: Some(api::msg_request::Request::History(history)),
+    })) = asked.request.as_mut()
+    {
+        history.group = kept;
+    }
+    let mut answer = carry(caller.connection, &caller.client, asked, "msg.history", &reaching);
+    if let Some(api::answer::Detail::Page(page)) = answer.detail.as_mut() {
+        page.group = group.to_string();
+        for entry in &mut page.entries {
+            *entry = super::followed::entry(&reaching.peer, std::mem::take(entry));
+        }
+    }
+    shared.api.answer(caller.connection, answer);
+    true
 }
 
 /// Carries `request`, the request `name` from `client` on `connection`, to `reaching`.
@@ -214,6 +243,7 @@ mod tests {
                 }),
             },
             carrier: carrier.clone().map(|carrier| carrier as Arc<dyn Carrier>),
+            peer: muster_msg::Peer { name: "devenv".to_string(), calls_us: "laptop".to_string() },
         };
         (reaching, carrier)
     }

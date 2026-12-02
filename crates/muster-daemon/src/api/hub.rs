@@ -37,6 +37,9 @@ use crate::control::{Outbox, Position};
 pub(crate) struct Api {
     machine: api::Machine,
     connections: Mutex<Connections>,
+    /// The machines linked to this daemon, under a lock of its own that is taken before this
+    /// one's, and after the messages lock when both are held.
+    pub(crate) linked: super::linked::Linked,
 }
 
 #[derive(Debug, Default)]
@@ -78,6 +81,9 @@ pub(crate) enum Feed {
     /// The states of the machines linked to this one, which every subscription hears whatever its
     /// topics, joined under the same lock as [`Feed::Linked`] once the snapshot holds them.
     LinkedSources,
+    /// The groups kept on the machines linked to this one and followed here, joined while the
+    /// messages lock is held as well, since a replica here takes a followed group's place.
+    LinkedGroups,
 }
 
 impl From<api::Topic> for Feed {
@@ -141,7 +147,11 @@ pub(crate) struct Joining {
 
 impl Api {
     pub(crate) fn new(machine: api::Machine) -> Arc<Api> {
-        Arc::new(Api { machine, connections: Mutex::default() })
+        Arc::new(Api {
+            machine,
+            connections: Mutex::default(),
+            linked: super::linked::Linked::default(),
+        })
     }
 
     /// This daemon.
