@@ -451,6 +451,7 @@ fn pause(wait: Duration, hung_up: &dyn Fn() -> bool) {
     }
 }
 
+#[derive(Clone, Copy)]
 enum Home {
     Unchanged,
     Here,
