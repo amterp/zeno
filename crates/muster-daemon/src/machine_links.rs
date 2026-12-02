@@ -115,7 +115,7 @@ impl MachineLinks {
         }
         let state = poison::lock(&worker.state, "machine link");
         match &state.ready {
-            Some(ready) if state.status == api::MachineLinkState::Connected => Reply {
+            Some(ready) if !worker.is_refused() => Reply {
                 detail: Some(Box::new(proto::answer::Detail::MachineLink(ready.clone()))),
                 ..Reply::done()
             },
@@ -362,7 +362,9 @@ impl Worker {
             if self.stopped() {
                 return Ok(());
             }
-            state.ready = Some(ready);
+            if managed.is_none() {
+                state.ready = Some(ready.clone());
+            }
             state.tunnel = Some((tunnel, claim));
         }
         let start_if_needed = || {
@@ -378,12 +380,13 @@ impl Worker {
                 Path::new(&paths.local),
                 &environment::for_far_daemon(far),
             ) {
-                Ok((Reached::Started, _)) => {
-                    if let Some(ready) = &mut poison::lock(&self.state, "machine link").ready {
-                        ready.started = true;
+                Ok((reached, _)) => {
+                    let mut state = poison::lock(&self.state, "machine link");
+                    let info = state.ready.get_or_insert_with(|| ready.clone());
+                    if reached == Reached::Started {
+                        info.started = true;
                     }
                 }
-                Ok(_) => {}
                 Err(detail) => self.report(shared, api::MachineLinkState::Unreachable, detail),
             }
         };
@@ -397,7 +400,13 @@ impl Worker {
             &|| self.stopped(),
             &self.stop,
             &|result| match result {
-                Ok(()) => self.report(shared, api::MachineLinkState::Connected, String::new()),
+                Ok(()) => {
+                    self.report(shared, api::MachineLinkState::Connected, String::new());
+                    let needs_ready = poison::lock(&self.state, "machine link").ready.is_none();
+                    if needs_ready {
+                        start_if_needed();
+                    }
+                }
                 Err(detail) => {
                     if remote.master_answers() {
                         self.report(shared, api::MachineLinkState::Unreachable, detail.to_string());

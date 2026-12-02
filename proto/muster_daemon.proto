@@ -1647,7 +1647,7 @@ message GetMachineLink {
 }
 
 message MachineLinkInfo {
-  // Filled once the forward reaches an answering daemon.
+  // Filled once the forward opens. Managed peers also wait for their daemon to answer.
   string local_socket = 1;
   string control_socket = 2;
   string remote_socket = 3;
