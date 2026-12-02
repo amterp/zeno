@@ -922,7 +922,7 @@ fn a_daemon_dialed_from_the_apps_machine_has_no_human_of_its_own() {
     until(
         "the far app to close",
         || snapshot(&mut far_control).presence.is_some_and(|presence| !presence.attended),
-        "the link is still up",
+        || "the link is still up".to_string(),
     );
     let person = msg_request::Caller::default();
 

@@ -232,7 +232,7 @@ fn two_coordinators_do_not_both_defer_the_human_home_to_their_peer() {
                 .into_iter()
                 .all(|daemon| !snapshot(&mut daemon.connect()).presence.unwrap().attended)
         },
-        || "a window is still attending",
+        || "a window is still attending".to_string(),
     );
 
     create_human_group(&ssh.near, "from-first");
