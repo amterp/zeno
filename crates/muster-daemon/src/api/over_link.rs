@@ -15,8 +15,8 @@
 
 use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -51,16 +51,17 @@ const STANDING_BY: Duration = Duration::from_millis(250);
 /// The correlation id of a read's own subscribe, which no carried request takes.
 const SUBSCRIBING: &str = "subscribe";
 
-/// How many frames a channel this daemon serves may have waiting for its connection. A daemon
-/// reading this one sends one request at a time, so only a peer misbehaving comes near it.
-const SERVED_QUEUE: usize = 64;
+/// How many bytes a channel this daemon serves may have waiting for its connection. A daemon
+/// reading this one sends one request at a time, the largest a canvas's document, so only a peer
+/// misbehaving comes near it.
+const SERVED_BYTES: usize = 2 * LARGEST_MESSAGE as usize;
 
-/// How many frames a channel this daemon reads may have waiting for its reader: the API's own
-/// budget for a client, which the daemon at the other end holds its side to as well.
-const READ_QUEUE: usize = 4096;
+/// How many bytes a channel this daemon reads may have waiting for its reader: the API's own
+/// budget for a client, which the daemon serving the channel holds its side to as well.
+const READ_BYTES: usize = 2 * LARGEST_MESSAGE as usize;
 
-/// How many channels the other daemon may have open on one link. It needs one, and a second
-/// for a moment while it reads again.
+/// How many channels the other daemon may have this one serving on a link, counting each until
+/// its last worker has finished. It needs one, and a second for a moment while it reads again.
 const SERVED_AT_MOST: usize = 4;
 
 /// The channels open on one link, both those this daemon opened and those the other did.
@@ -68,11 +69,85 @@ const SERVED_AT_MOST: usize = 4;
 pub(crate) struct Channels {
     open: Mutex<Open>,
     next: AtomicU64,
+    /// Channels the other daemon opened whose workers have not all finished, open or not.
+    serving: Arc<AtomicUsize>,
 }
 
-/// What arrives on each open channel goes to its sender, by who opened the channel, this daemon
-/// (`true`) or the other, and its number. Dropping a sender ends its channel's reader.
-type Open = HashMap<(bool, u64), SyncSender<Vec<u8>>>;
+/// Each open channel's inlet, by who opened the channel, this daemon (`true`) or the other, and
+/// its number.
+type Open = HashMap<(bool, u64), Inlet>;
+
+/// Where one channel's frames go, as the link's reader hands them over.
+#[derive(Debug)]
+struct Inlet {
+    sender: Sender<Vec<u8>>,
+    /// Bytes handed over and not yet taken, which the reader never lets pass `budget`.
+    queued: Arc<AtomicUsize>,
+    budget: usize,
+    /// For a channel this daemon serves, its connection's socket, shut down to end the channel
+    /// at once whatever its workers are waiting on.
+    socket: Option<UnixStream>,
+}
+
+impl Inlet {
+    /// Hands `frame` over, or says it would pass the channel's budget. Never waits: the link's
+    /// reader carries every channel and every message.
+    fn pass(&self, frame: Vec<u8>) -> bool {
+        let size = frame.len();
+        if self.queued.fetch_add(size, Ordering::AcqRel) + size > self.budget {
+            self.queued.fetch_sub(size, Ordering::AcqRel);
+            return false;
+        }
+        if self.sender.send(frame).is_err() {
+            self.queued.fetch_sub(size, Ordering::AcqRel);
+        }
+        true
+    }
+
+    fn close(&self) {
+        if let Some(socket) = &self.socket {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }
+    }
+}
+
+/// What a channel's inlet hands over, taken off its budget as it is taken.
+#[derive(Debug)]
+struct Outlet {
+    received: Receiver<Vec<u8>>,
+    queued: Arc<AtomicUsize>,
+}
+
+impl Outlet {
+    fn recv_timeout(&self, within: Duration) -> Result<Vec<u8>, RecvTimeoutError> {
+        self.received.recv_timeout(within).inspect(|frame| self.took(frame))
+    }
+
+    fn recv(&self) -> Result<Vec<u8>, mpsc::RecvError> {
+        self.received.recv().inspect(|frame| self.took(frame))
+    }
+
+    fn took(&self, frame: &[u8]) {
+        self.queued.fetch_sub(frame.len(), Ordering::AcqRel);
+    }
+}
+
+fn channel(budget: usize, socket: Option<UnixStream>) -> (Inlet, Outlet) {
+    let (sender, received) = mpsc::channel();
+    let queued = Arc::new(AtomicUsize::new(0));
+    (Inlet { sender, queued: Arc::clone(&queued), budget, socket }, Outlet { received, queued })
+}
+
+/// Holds one of the channels the other daemon has this one serving, until every worker that
+/// holds a clone of it has finished.
+#[derive(Debug)]
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 impl Channels {
     fn open(&self) -> MutexGuard<'_, Open> {
@@ -80,66 +155,74 @@ impl Channels {
     }
 
     /// A channel of this daemon's, and what the other daemon sends on it.
-    fn ours(&self) -> (u64, Receiver<Vec<u8>>) {
+    fn ours(&self) -> (u64, Outlet) {
         let channel = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        let (sender, received) = mpsc::sync_channel(READ_QUEUE);
-        self.open().insert((true, channel), sender);
-        (channel, received)
+        let (inlet, outlet) = self::channel(READ_BYTES, None);
+        self.open().insert((true, channel), inlet);
+        (channel, outlet)
+    }
+
+    /// Ends one channel at once.
+    fn end(&self, key: (bool, u64)) {
+        if let Some(inlet) = self.open().remove(&key) {
+            inlet.close();
+        }
     }
 
     /// Ends every channel, as a link that has gone must.
     pub(crate) fn close_all(&self) {
-        self.open().clear();
+        for (_, inlet) in self.open().drain() {
+            inlet.close();
+        }
     }
 }
 
-/// A frame of a channel, which the link's reader hands over as it arrives.
+/// A frame of a channel, which the link's reader hands over as it arrives. Nothing here writes
+/// to the link, which a write blocked on the other daemon would hold up.
 pub(crate) fn received(shared: &Arc<Shared>, link: &Arc<Link>, frame: proto::ApiFrame) {
     let key = (frame.yours, frame.channel);
     if frame.end {
-        link.channels.open().remove(&key);
+        link.channels.end(key);
         return;
     }
-    let (sender, served) = {
-        let open = link.channels.open();
-        let served = open.keys().filter(|(ours, _)| !ours).count();
-        (open.get(&key).cloned(), served)
-    };
-    match sender {
-        // Never waits: the link's reader carries every channel and every message.
-        Some(sender) => match sender.try_send(frame.frame) {
-            Ok(()) | Err(TrySendError::Disconnected(_)) => {}
-            Err(TrySendError::Full(_)) => {
-                link.channels.open().remove(&key);
-                end(link, frame.channel, !frame.yours);
-                log::warn(
-                    "daemon.api.link_channel_full",
-                    fields! {
-                        "machine" => link.peer.name,
-                        "channel" => frame.channel,
-                        "impact" => "the channel is ended; a read of panes over it starts again, \
-                                     and a request carried on it is answered unknown",
-                        "check" => "whether this daemon stalled, or the other sent far more than \
-                                    one request at a time",
-                    },
-                );
-            }
-        },
-        None if !frame.yours && served >= SERVED_AT_MOST => {
-            end(link, frame.channel, true);
+    let mut bytes = Some(frame.frame);
+    let passed =
+        link.channels.open().get(&key).map(|inlet| inlet.pass(bytes.take().unwrap_or_default()));
+    match passed {
+        Some(true) => {}
+        Some(false) => {
+            // Ending it is what tells the other daemon: the worker that sends this channel's
+            // frames says so as it finishes, or the reader of ours sees the channel go.
+            link.channels.end(key);
+            log::warn(
+                "daemon.api.link_channel_full",
+                fields! {
+                    "machine" => link.peer.name,
+                    "channel" => frame.channel,
+                    "impact" => "the channel is ended; a read of panes over it starts again, and \
+                                 a request carried on it is answered unknown",
+                    "check" => "whether this daemon stalled, or the other sent far more than one \
+                                request at a time",
+                },
+            );
+        }
+        None if frame.yours => {}
+        None if link.channels.serving.load(Ordering::Acquire) >= SERVED_AT_MOST => {
+            let refusing = Arc::clone(link);
+            let _ = std::thread::Builder::new()
+                .name("link-api-refuse".to_string())
+                .spawn(move || end(&refusing, frame.channel, true));
             log::warn(
                 "daemon.api.link_channels_refused",
                 fields! {
                     "machine" => link.peer.name,
-                    "open" => served,
+                    "at_most" => SERVED_AT_MOST,
                     "impact" => "the other daemon's new channel is ended unserved",
                     "check" => "whether the other daemon opens channels without ending them",
                 },
             );
         }
-        None if !frame.yours => serve(shared, link, frame.channel, &frame.frame),
-        // One of ours that has ended: what it still had coming is not wanted.
-        None => {}
+        None => serve(shared, link, frame.channel, &bytes.unwrap_or_default()),
     }
 }
 
@@ -157,25 +240,31 @@ fn end(link: &Link, channel: u64, yours: bool) {
 /// Serves a channel the other daemon opened with `hello`, as an API connection of this daemon's
 /// that hears this daemon alone.
 fn serve(shared: &Arc<Shared>, link: &Arc<Link>, channel: u64, hello: &[u8]) {
+    link.channels.serving.fetch_add(1, Ordering::AcqRel);
+    let slot = Arc::new(Slot(Arc::clone(&link.channels.serving)));
     let started = (|| -> std::io::Result<()> {
         let (ours, theirs) = UnixStream::pair()?;
-        let (mut writing, mut reading) = (theirs.try_clone()?, theirs);
-        let (to_connection, inbound) = mpsc::sync_channel::<Vec<u8>>(SERVED_QUEUE);
-        link.channels.open().insert((false, channel), to_connection);
+        let (mut writing, mut reading) = (theirs.try_clone()?, theirs.try_clone()?);
+        let (inlet, inbound) = self::channel(SERVED_BYTES, Some(theirs));
+        link.channels.open().insert((false, channel), inlet);
+        let held = Arc::clone(&slot);
         std::thread::Builder::new().name("link-api-in".to_string()).spawn(move || {
-            for frame in inbound {
+            let _held = held;
+            while let Ok(frame) = inbound.recv() {
                 if muster_frame::write_frame(&mut writing, &frame).is_err() {
                     break;
                 }
             }
             let _ = writing.shutdown(std::net::Shutdown::Both);
         })?;
-        let (serving, hello) = (Arc::clone(shared), hello.to_vec());
-        std::thread::Builder::new()
-            .name("link-api".to_string())
-            .spawn(move || super::serve_as(ours, &hello, &serving, Reach::OwnOnly))?;
-        let link = Arc::clone(link);
+        let (serving, hello, held) = (Arc::clone(shared), hello.to_vec(), Arc::clone(&slot));
+        std::thread::Builder::new().name("link-api".to_string()).spawn(move || {
+            let _held = held;
+            super::serve_as(ours, &hello, &serving, Reach::OwnOnly);
+        })?;
+        let (link, held) = (Arc::clone(link), Arc::clone(&slot));
         std::thread::Builder::new().name("link-api-out".to_string()).spawn(move || {
+            let _held = held;
             while let Ok(Some(frame)) =
                 muster_frame::read_frame_or_end(&mut reading, LARGEST_MESSAGE)
             {
@@ -183,15 +272,18 @@ fn serve(shared: &Arc<Shared>, link: &Arc<Link>, channel: u64, hello: &[u8]) {
                     break;
                 }
             }
-            link.channels.open().remove(&(false, channel));
+            link.channels.end((false, channel));
             end(&link, channel, true);
-            let _ = reading.shutdown(std::net::Shutdown::Both);
         })?;
         Ok(())
     })();
+    drop(slot);
     if let Err(error) = started {
-        link.channels.open().remove(&(false, channel));
-        end(link, channel, true);
+        link.channels.end((false, channel));
+        let refusing = Arc::clone(link);
+        let _ = std::thread::Builder::new()
+            .name("link-api-refuse".to_string())
+            .spawn(move || end(&refusing, channel, true));
         log::error(
             "daemon.api.link_not_served",
             fields! {
@@ -299,7 +391,7 @@ fn follow_once(shared: &Arc<Shared>, link: &Arc<Link>) -> Result<(), Stop> {
     });
     let read = read_through(shared, link, &follower, &inbound);
     follower.stop();
-    link.channels.open().remove(&(true, channel));
+    link.channels.end((true, channel));
     end(link, channel, false);
     read
 }
@@ -308,7 +400,7 @@ fn read_through(
     shared: &Arc<Shared>,
     link: &Arc<Link>,
     follower: &Arc<Follower>,
-    inbound: &Receiver<Vec<u8>>,
+    inbound: &Outlet,
 ) -> Result<(), Stop> {
     let hello = api::Hello {
         kind: api::Kind::Api.into(),
@@ -375,7 +467,7 @@ fn feed(
     shared: &Shared,
     link: &Link,
     follower: &Follower,
-    inbound: &Receiver<Vec<u8>>,
+    inbound: &Outlet,
     feeding: &Feeding,
 ) -> Result<(), Stop> {
     let subscribe = api::Request {
@@ -520,4 +612,19 @@ impl Carrier for Follower {
 
 fn now_ms() -> u64 {
     crate::operations::now_ms()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_channel_takes_frames_up_to_its_budget_in_bytes_and_frees_what_is_taken() {
+        let (inlet, outlet) = channel(10, None);
+        assert!(inlet.pass(vec![0; 6]));
+        assert!(!inlet.pass(vec![0; 6]), "twelve bytes waiting would pass ten");
+        assert!(inlet.pass(vec![0; 4]));
+        assert_eq!(outlet.recv().unwrap().len(), 6);
+        assert!(inlet.pass(vec![0; 6]), "what was taken is off the budget");
+    }
 }

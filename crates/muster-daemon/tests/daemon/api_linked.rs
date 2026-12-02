@@ -155,37 +155,7 @@ fn a_client_of_the_near_daemon_sees_and_drives_the_far_ones_panes() {
         "the close reached the near view before the answer: {:?}",
         closed.events
     );
-    let reopened = client.ask(on_pane(Pane::Reopen(api::ReopenPane {
-        operation: "near-reopen".to_string(),
-        pane: there.pane.clone(),
-    })));
-    assert_eq!(reopened.outcome(), api::Outcome::Done, "{:?}", reopened.answer);
-    assert_eq!(made(&reopened).pane, there.pane, "the same pane, back on the far daemon");
-    let reopened_again = client.ask(on_pane(Pane::Reopen(api::ReopenPane {
-        operation: "near-reopen".to_string(),
-        pane: there.pane.clone(),
-    })));
-    assert_eq!(
-        reopened_again.outcome(),
-        api::Outcome::AlreadySo,
-        "a repeat goes to the far daemon, which remembers the operation: {:?}",
-        reopened_again.answer
-    );
-
-    let helper = client.ask(new_pane(api::NewPane {
-        operation: "near-helper".to_string(),
-        helper_of: far_pane.clone(),
-        ..api::NewPane::default()
-    }));
-    assert_eq!(helper.outcome(), api::Outcome::Done, "{:?}", helper.answer);
-    let helper = made(&helper).pane;
-    let far_snapshot = far.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
-    let made_there = far_snapshot.panes.iter().find(|pane| pane.pane == helper);
-    assert_eq!(
-        made_there.map(|pane| pane.maker.as_str()),
-        Some(far_pane.as_str()),
-        "on its maker's machine"
-    );
+    reopen_and_make_a_helper_there(&mut client, &far, &far_pane, &there.pane);
 }
 
 /// Another machine's daemon reads this one's panes over a channel of the link, and a channel is
@@ -231,6 +201,7 @@ fn a_channel_from_another_daemon_is_served_panes_and_refused_messages() {
     assert!(features.requests.iter().all(|request| !request.starts_with("msg.")), "{features:?}");
     let topics = [api::Topic::Panes, api::Topic::Machines].map(i32::from);
     assert_eq!(features.topics, topics, "what the channel is served, and nothing else");
+    let welcomed_as = features;
     let mut ask = |request: api::request::Request| -> api::Answer {
         let request = api::Request { correlation: "c".to_string(), request: Some(request) };
         let answered = on_channel(request.encode_to_vec());
@@ -259,6 +230,58 @@ fn a_channel_from_another_daemon_is_served_panes_and_refused_messages() {
     let made =
         ask(new_pane(api::NewPane { operation: "n".to_string(), ..api::NewPane::default() }));
     assert_eq!(made.outcome(), api::Outcome::Done, "{made:?}");
+    let machines = ask(subscribe_to(&[api::Topic::Machines]));
+    let Some(api::answer::Detail::Snapshot(snapshot)) = machines.detail else {
+        panic!("{machines:?}")
+    };
+    let told: Vec<_> = snapshot.machines.into_iter().map(|machine| machine.features).collect();
+    assert_eq!(told, [Some(welcomed_as)], "the machines topic says what the Welcome said");
+}
+
+/// Through `client` of the near daemon: reopens `closed`, a pane closed on `far`, and asks the
+/// same again with and without naming the machine; then makes a helper of `maker`, a pane there.
+fn reopen_and_make_a_helper_there(client: &mut Api, far: &Daemon, maker: &str, closed: &str) {
+    let far_machine = identity(far);
+    let reopened = client.ask(on_pane(Pane::Reopen(api::ReopenPane {
+        operation: "near-reopen".to_string(),
+        pane: closed.to_string(),
+        ..api::ReopenPane::default()
+    })));
+    assert_eq!(reopened.outcome(), api::Outcome::Done, "{:?}", reopened.answer);
+    assert_eq!(made(&reopened).pane, closed, "the same pane, back on the far daemon");
+    let reopened_again = client.ask(on_pane(Pane::Reopen(api::ReopenPane {
+        operation: "near-reopen".to_string(),
+        pane: closed.to_string(),
+        ..api::ReopenPane::default()
+    })));
+    assert_eq!(
+        reopened_again.outcome(),
+        api::Outcome::AlreadySo,
+        "a repeat goes to the far daemon, which remembers the operation: {:?}",
+        reopened_again.answer
+    );
+    let named = client.ask(on_pane(Pane::Reopen(api::ReopenPane {
+        operation: "near-reopen".to_string(),
+        pane: closed.to_string(),
+        machine: far_machine.clone(),
+    })));
+    assert_eq!(
+        named.outcome(),
+        api::Outcome::AlreadySo,
+        "naming the machine reaches the same operation, from any near daemon: {:?}",
+        named.answer
+    );
+
+    let helper = client.ask(new_pane(api::NewPane {
+        operation: "near-helper".to_string(),
+        helper_of: maker.to_string(),
+        ..api::NewPane::default()
+    }));
+    assert_eq!(helper.outcome(), api::Outcome::Done, "{:?}", helper.answer);
+    let helper = made(&helper).pane;
+    let far_snapshot = far.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
+    let made_there = far_snapshot.panes.iter().find(|pane| pane.pane == helper);
+    assert_eq!(made_there.map(|pane| pane.maker.as_str()), Some(maker), "on its maker's machine");
 }
 
 /// A link that goes down leaves the far panes in the snapshot, unreachable with what they were

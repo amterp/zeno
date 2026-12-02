@@ -192,6 +192,12 @@ remembered, because it was never closed here, its time is up or it was reopened 
 refused NOT_FOUND. The answer can take a few seconds: the pane starts once what ran in it has
 ended. Welcome's features list it from API 0.3.
 
+Since 0.8, `machine` names the daemon the pane ran on, for a pane on a linked machine ("Other
+machines"). Without it the daemon carries a reopen to the linked machine it last saw the pane close
+on, for as long as it remembers, which is the 64 most recent closes there in this run of the
+daemon; naming it reaches that machine's record of the operation however long ago the pane closed.
+Welcome lists the option `pane.reopen.machine`.
+
 ### pane.compact
 
 Compacts the context of the agent in a pane, as `muster pane compact` does, with an optional focus

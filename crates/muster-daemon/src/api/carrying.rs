@@ -63,6 +63,9 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             Pane::New(asked) if !asked.helper_of.is_empty() => {
                 Some(("pane.new", About::Pane(&asked.helper_of)))
             }
+            Pane::Reopen(asked) if !asked.machine.is_empty() => {
+                Some(("pane.reopen", About::Machine(&asked.machine)))
+            }
             Pane::Reopen(asked) => Some(("pane.reopen", About::Closed(&asked.pane))),
             Pane::Send(asked) => Some(("pane.send", About::Pane(&asked.pane))),
             Pane::Close(asked) => Some(("pane.close", About::Pane(&asked.pane))),
@@ -100,6 +103,13 @@ fn carry(
     }
     if let Err(reason) = scope_operation(&mut request, client) {
         return refused(correlation, api::Refusal::Invalid, reason);
+    }
+    if let Some(api::request::Request::Pane(api::PaneRequest {
+        request: Some(api::pane_request::Request::Reopen(asked)),
+    })) = request.request.as_mut()
+    {
+        // The daemon it reaches is the machine; one that predates naming it would refuse it.
+        asked.machine.clear();
     }
     let Some(carrier) = &reaching.carrier else {
         return lost(

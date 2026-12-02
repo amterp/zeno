@@ -549,6 +549,12 @@ message ReopenPane {
   string operation = 1;
   // The pane's id, or its callsign as it closed.
   string pane = 2;
+  // Since 0.8. The daemon the pane ran on, by its identity (`Source.daemon`), for a pane on a
+  // machine linked to the one answering. Empty is the daemon answering, or the linked machine
+  // it last saw the pane close on. Naming it reaches that daemon however long ago the pane
+  // closed, so a repeat of a reopen whose answer was lost is answered from its operation id.
+  // A daemon serves it when its Welcome lists the option "pane.reopen.machine".
+  string machine = 3;
 }
 
 // Compacting the context of the agent in a pane, typed once the agent is idle at an empty

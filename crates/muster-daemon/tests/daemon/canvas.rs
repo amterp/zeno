@@ -376,6 +376,7 @@ fn the_api_reopens_a_canvas_remembered_from_a_previous_run() {
     let reopen = on_pane(api::pane_request::Request::Reopen(api::ReopenPane {
         pane: "paper".into(),
         operation: "reopen-paper".into(),
+        ..Default::default()
     }));
     let opened = api.ask(reopen.clone());
     assert_eq!(opened.outcome(), api::Outcome::Done, "{:?}", opened.answer);

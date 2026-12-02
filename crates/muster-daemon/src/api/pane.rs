@@ -228,9 +228,23 @@ fn reopened(
             "a reopen names the pane by its id or callsign; nothing was reopened",
         );
     }
-    // Apart from a new pane's: the two requests' bytes could otherwise read alike.
-    let asked_for =
-        operations::fingerprint(&[b"pane.reopen\0".as_slice(), &asked.encode_to_vec()].concat());
+    let this = shared.api.source().daemon;
+    if !asked.machine.is_empty() && asked.machine != this {
+        return refuse(
+            api::Refusal::NotFound,
+            &format!(
+                "this daemon is {this} and answers for no machine {}; nothing was reopened",
+                asked.machine
+            ),
+        );
+    }
+    // Without the machine, which says only how the request found this daemon, so that a repeat
+    // that names it and one that does not are one operation. Apart from a new pane's: the two
+    // requests' bytes could otherwise read alike.
+    let unaddressed = api::ReopenPane { machine: String::new(), ..asked.clone() };
+    let asked_for = operations::fingerprint(
+        &[b"pane.reopen\0".as_slice(), &unaddressed.encode_to_vec()].concat(),
+    );
     let mut session = shared.lock();
     begun(&mut session, operation, asked_for, "nothing was reopened", UNCERTAIN_STARTED_PANE)?;
     let reopen = proto::pane_request::Reopen {

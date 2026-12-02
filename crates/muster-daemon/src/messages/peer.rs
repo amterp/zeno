@@ -532,6 +532,9 @@ fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool) {
 
 fn ended(shared: &Shared, link: &Arc<Link>, why: &str) {
     link.closed.store(true, Ordering::Release);
+    // A write blocked on the other daemon would otherwise hold its thread, and the writer's
+    // lock, for as long as the socket stayed open.
+    link.close();
     poison::lock(&link.pending, "daemon.peer.pending").clear();
     link.channels.close_all();
     let still = {

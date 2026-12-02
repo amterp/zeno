@@ -73,13 +73,15 @@ const PEER_TOPICS: [api::Topic; 2] = [api::Topic::Panes, api::Topic::Machines];
 
 /// Every option of a request that came in a later minor than the request: what a client of that
 /// minor tests for before relying on it, since a daemon before it refuses or misreads it.
-const OPTIONS: [&str; 3] = [
+const OPTIONS: [&str; 4] = [
     // 0.3: `msg.post` answering a question with no answer picked, in its own words.
     "msg.post.answer_in_words",
     // 0.3: `msg.post` naming the offered answer its author recommends.
     "msg.post.recommended",
     // 0.5: `msg.post` asking for no reply.
     "msg.post.no_reply",
+    // 0.8: `pane.reopen` naming the linked machine the pane ran on.
+    "pane.reopen.machine",
 ];
 
 /// The longest correlation id a request may carry, which the schema promises. Its answer and its
@@ -363,7 +365,8 @@ fn subscribe(shared: &Shared, caller: &Caller, correlation: String, asked: &api:
     if reach == hub::Reach::Linked {
         topics::join_under_messages(shared, &joining, &topics, &mut snapshot);
     }
-    shared.linked.join(&shared.api, &joining, reach, &topics, &mut snapshot);
+    let own = machine_for(shared, reach);
+    shared.linked.join(&shared.api, &joining, reach, own, &topics, &mut snapshot);
     shared.api.go_live(&joining, correlation, snapshot);
 }
 
