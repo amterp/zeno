@@ -174,8 +174,11 @@ fn a_channel_from_another_daemon_is_served_panes_and_refused_messages() {
         "a test posing as another daemon",
     )
     .unwrap();
-    let introduce =
-        proto::Introduce { name: "near".to_string(), you: "far".to_string(), human_here: Some(true) };
+    let introduce = proto::Introduce {
+        name: "near".to_string(),
+        you: "far".to_string(),
+        human_here: Some(true),
+    };
     proto::connection::send(
         &mut link,
         &proto::PeerFrame { frame: Some(Frame::Introduce(introduce)) },
