@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "wake-a-sleeping",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1796224067250,
+  "creator": "Alexander Terp",
+  "description": "Found by the MIP-10 stage 4 spike (docs/observations/openssh-10.2p1.md, 2026-12-02): the owner's winbox is reached as 'workbox' over Tailscale (port 2222), and ssh over Tailscale does not wake it from sleep, while a TCP connection to its LAN address on port 22 does (tested 2026-11-14). So a link to a sleeping winbox reads unreachable until someone wakes it by hand. The owner wants winbox as usable as the Mac. Stage 4's daemon-held links are the natural place to wake a machine (a declared wake address per machine) before dialing.",
+  "id": "a_3AFSbERhE",
+  "position": "b3c",
+  "provenance": "ai-proposed",
+  "title": "Wake a sleeping linked machine before its link dials it",
+  "type": "enhancement",
+  "updated_at_millis": 1796224067250,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796224067250}
+  ]
+}
