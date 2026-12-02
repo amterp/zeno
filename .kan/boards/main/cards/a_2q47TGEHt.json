@@ -8,13 +8,19 @@
   "blocked_by": [
     "a_2q47Swkdz"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3AE12SJqf",
       "body": "Provenance approved under the owner's-own-ask rule. The owner, 2026-12-02 by Muster message to the phone-client integrator: agents on winbox do not appear in the phone client and he cannot talk to them; he asked us to 'fully think through and implement support for agents and whatnot running on other machines and being able to talk to them and be able to spawn them out of the other machines through the muster demon'. MIP-10 (accepted) already designs this stage.",
       "author": "Alexander Terp",
       "created_at_millis": 1796220624440
+    },
+    {
+      "id": "c_OtaxUD79m",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796228299483,
+      "body": "Built on branch mip10-stage-3a by bonsai (7f059864 through 3b1e7b54), ready for review. Each daemon carries the other's public API over the link it already holds: a PeerFrame.api channel (protocol 1.20), on which the near daemon says Hello, subscribes to the far daemon's panes and sends its pane requests, which the far daemon serves as an API connection of its own that hears only its own machine. API 0.8 adds the field \"machines.linked\", the option \"pane.reopen.machine\", Event.machine_changed, Pane.last_state and PANE_STATE_UNREACHABLE.\n\nA linked machine's Machine.name is what the link calls it (the [[daemon]] id, e.g. winbox), and its features are its own daemon's. A peer before 1.20 keeps its link for messages and stays out of the API, logged as daemon.api.link_too_old.\n\nProofs: six two-daemon tests (crates/muster-daemon/tests/daemon/api_linked.rs), and crates/muster-seam/tests/devenv_api.rs in the --ssh tier: a laptop client sees and drives a devenv pane, a link dropped mid-request answers UNKNOWN, and a retry with the same operation id makes nothing twice. The gate passed on 8bfa7db5, and ./dev --ssh passed on 3b1e7b54 (2629 s). Three review rounds by a helper; every finding fixed.\n\nNot done here: attention for remote panes, API corpus cases for linked machines, reopening a remote pane by callsign, and forgetting a machine that is no longer linked (it stays unreachable until the daemon restarts)."
     }
   ],
   "created_at_millis": 1793241771758,
@@ -29,9 +35,10 @@
   "provenance": "approved",
   "title": "MIP-10 stage 3a: other machines' panes over the link",
   "type": "feature",
-  "updated_at_millis": 1796220625650,
+  "updated_at_millis": 1796228299483,
   "history": [
     {"field":"column","value":"backlog-lo","at":1793241771758},
-    {"field":"column","value":"in-progress","at":1796220625650}
+    {"field":"column","value":"in-progress","at":1796220625650},
+    {"field":"column","value":"review","at":1796228299483}
   ]
 }
