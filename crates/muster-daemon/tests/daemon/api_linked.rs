@@ -660,7 +660,12 @@ fn a_channel_from_another_daemon_reads_only_the_groups_kept_here() {
         "a test posing as another daemon",
     )
     .unwrap();
-    let introduce = proto::Introduce { name: "other".to_string(), you: "middle".to_string() };
+    let introduce = proto::Introduce {
+        name: "other".to_string(),
+        you: "middle".to_string(),
+        human_here: Some(false),
+        ..proto::Introduce::default()
+    };
     let introducing = proto::PeerFrame { frame: Some(Frame::Introduce(introduce)) };
     proto::connection::send(&mut link, &introducing).unwrap();
     let mut on_channel = |frame: Option<Vec<u8>>| -> Vec<u8> {
