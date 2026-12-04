@@ -339,22 +339,30 @@ impl DaemonLog {
     }
 
     /// Appends records handed over by a retiring predecessor through this daemon's single log
-    /// writer, serialized with this daemon's own records.
+    /// writer, serialized with this daemon's own records and replayed to log followers.
     pub(crate) fn take_in_lines(&self, lines: &[String]) {
         let mut inner = self.inner();
-        for line in lines.iter().filter(|line| !line.is_empty()) {
+        if inner.sealed {
+            return;
+        }
+        for raw in lines.iter().filter(|line| !line.is_empty()) {
+            let line = raw.trim_end_matches('\n');
             if inner.withheld_from.is_none() {
                 inner.file.append(format!("{line}\n").as_bytes());
             } else if let Some(file) = &mut inner.handing_over {
                 let _ = file.write_all(format!("{line}\n").as_bytes());
-            } else {
-                let number = inner.next;
-                inner.next += 1;
-                if inner.kept.len() == KEPT {
-                    inner.kept.pop_front();
-                }
-                inner.kept.push_back((number, Arc::<str>::from(line.as_str())));
             }
+            let number = inner.next;
+            inner.next += 1;
+            let line: Arc<str> = line.into();
+            if !inner.followers.is_empty() {
+                let frame = frame(number, &line);
+                inner.followers.retain(|follower| follower.offer(Arc::clone(&frame)));
+            }
+            if inner.kept.len() == KEPT {
+                inner.kept.pop_front();
+            }
+            inner.kept.push_back((number, line));
         }
     }
 
@@ -735,12 +743,19 @@ mod tests {
         let successor = DaemonLog::new(Rotating::open(path.clone(), FILE_BYTES));
         successor.write(&record(SERVING));
         successor.take_in_lines(&trailing);
+        let replayed: Vec<String> =
+            successor.inner().replay(None).into_iter().map(|(_, line)| line.to_string()).collect();
+        assert!(replayed.iter().any(|line| line.contains("daemon.handoff.perform_dropped")));
+        assert!(replayed.iter().any(|line| line.contains("daemon.handoff.done")));
+        successor.write_then(&record(STOPPED), true);
+        successor.take_in_lines(&[r#"{"event":"late.after.seal"}"#.to_string()]);
         let file = std::fs::read_to_string(&path).unwrap();
         let at = |event: &str| file.find(event).unwrap();
         assert!(at("daemon.handoff.committed") < at(SERVING));
         assert!(at(SERVING) < at("daemon.handoff.perform_dropped"));
         assert!(at("daemon.handoff.perform_dropped") < at("daemon.handoff.done"));
         assert!(!file.contains("test.straggler"));
+        assert!(!file.contains("late.after.seal"));
     }
 
     #[test]
