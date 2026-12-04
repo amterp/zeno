@@ -590,14 +590,16 @@ fn execute(parameters: &mut impl Iterator<Item = OsString>) -> Option<ExitCode> 
     let shell_path =
         if Path::new(name).is_absolute() { None } else { Some(std::env::var_os("PATH")?) };
     let (executable, cwd, arguments) = policy.authorize_launch(&record, shell_path)?;
-    let mut child =
-        match Command::new(executable).arg0(name).args(arguments).current_dir(cwd).spawn() {
-            Ok(child) => child,
-            Err(error) => {
-                eprintln!("Muster could not start the resume program ({:?}).", error.kind());
-                return Some(ExitCode::FAILURE);
-            }
-        };
+    let mut launch = Command::new(executable);
+    launch.arg0(name).args(arguments).current_dir(cwd);
+    wait_through_interrupts(&mut launch)?;
+    let mut child = match launch.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            eprintln!("Muster could not start the resume program ({:?}).", error.kind());
+            return Some(ExitCode::FAILURE);
+        }
+    };
     let pid = child.id().cast_signed();
     let _ = link.write_all(&pid.to_be_bytes());
     let _ = link.shutdown(std::net::Shutdown::Both);
@@ -605,6 +607,30 @@ fn execute(parameters: &mut impl Iterator<Item = OsString>) -> Option<ExitCode> 
     let status = child.wait().ok()?;
     let code = status.code().or_else(|| status.signal().map(|signal| 128 + signal));
     Some(code.and_then(|code| u8::try_from(code).ok()).map_or(ExitCode::FAILURE, ExitCode::from))
+}
+
+fn wait_through_interrupts(launch: &mut Command) -> Option<()> {
+    // The helper waits in the same foreground group as the program. If it died on Ctrl-C,
+    // the shell would take back the terminal even when the program handled the interrupt.
+    const SIGNALS: [i32; 2] = [libc::SIGINT, libc::SIGQUIT];
+    // SAFETY: only this short-lived helper changes its signal dispositions. The child's
+    // pre-exec closure restores defaults with async-signal-safe calls and no allocations.
+    unsafe {
+        for signal in SIGNALS {
+            if libc::signal(signal, libc::SIG_IGN) == libc::SIG_ERR {
+                return None;
+            }
+        }
+        launch.pre_exec(|| {
+            for signal in SIGNALS {
+                if libc::signal(signal, libc::SIG_DFL) == libc::SIG_ERR {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+    Some(())
 }
 
 #[cfg(test)]

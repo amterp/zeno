@@ -199,7 +199,9 @@ fn a_trusted_program_comes_back_when_its_pane_is_reopened() {
     trusted(&daemon, &reporter.directory, program.to_str().unwrap());
     fs::write(
         &program,
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" > resumed-arguments\nprintf '%s\\n' \"$PPID\" >> resumed-parents\nread -r release\n",
+        "#!/bin/sh\ntrap 'echo interrupted > program-interrupted' INT\n\
+         printf '%s\\n' \"$@\" > resumed-arguments\nprintf '%s\\n' \"$PPID\" >> resumed-parents\n\
+         while :; do if IFS= read -r line; then printf '%s\\n' \"$line\" > program-input; fi; done\n",
     )
     .unwrap();
     let arguments =
@@ -220,6 +222,20 @@ fn a_trusted_program_comes_back_when_its_pane_is_reopened() {
     assert!(!command.is_empty());
     assert!(!command.contains("withheld-value"));
     assert!(!command.contains("reopened-session"));
+    let mut input = muster_harness::Input::connect(daemon.socket_path());
+    input.send(
+        "p1",
+        proto::input_event::Input::Send(proto::input_event::Send {
+            keys: vec!["ctrl+c".to_string()],
+            ..Default::default()
+        }),
+    );
+    until_file(
+        &reporter.directory.join("program-interrupted"),
+        "the resumed program to receive Ctrl-C",
+    );
+    daemon.type_into("p1", "still-here");
+    assert_eq!(written(&reporter.directory.join("program-input")), "still-here\n");
 
     until(
         "the relaunched process to own the persisted record",
