@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "a-remote-split-that",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3B5stpRSW",
+      "body": "2026-12-03 re-triage: agent-approved - it fixes a defect, a recurrence of done card a-muster-pane-new.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796349008698
+    }
+  ],
+  "created_at_millis": 1796349008222,
+  "creator": "Alexander Terp",
+  "description": "Seen 2026-12-01 on Muster 0.30.0, on a laptop splitting a devenv pane over slow Wi-Fi. The app logged `core.unanswered` after waiting 10 s for `pane.create`; the remote daemon had created the pane in 6.7 ms. A second split of the same pane followed, and both new panes became typeable together. The run log warns that the first split can still take effect.\n\nA recurrence of a-muster-pane-new (done), now on Muster's own daemon rather than herdr. Expected: the first split's outcome stays visible as unknown until the daemon reports the resulting pane, and the window then updates, so nobody splits again. Test by delaying the first create's reply and its pane event past the app's deadline. Not recorded: whether the second split was the user retrying.\n\nFrom tooling feedback a_39ns0vrEJ.",
+  "id": "a_3B5ssvGi0",
+  "position": "Zc",
+  "provenance": "agent-approved",
+  "related": [
+    "a_2XO9Xo1DE"
+  ],
+  "title": "A remote split that timed out in the window still made its pane, and a second split made another",
+  "type": "enhancement",
+  "updated_at_millis": 1796349580661,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796349008222}
+  ]
+}

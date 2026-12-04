@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "accept-osc-7577",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocked_by": [
+    "a_2vh0PpKvY"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796349487589,
+  "creator": "Alexander Terp",
+  "description": "OSC 7577 is Rex 1.0.1's Program Resume Protocol: a program reports its pid, a time and the argv that would resume it, signed with a token the terminal put in its environment (`OSC7577_TOKEN`), so another program in the pane cannot forge it. Rex resumes only what a trust rule allows: a command pattern, a directory, and per flag keep, drop or refuse. Claude Code (through Rex's hook) and Pi send it today.\n\nMuster resumes from a hook's report of the session id, the flags it reads off the process, and the manifest's `resume`, `resume_keeps` and `resume_drops`. The person's only setting is `resume_agents`, on or off.\n\n## Wanted\n\n- Accept a 7577 report as one more source of a pane's resume command, for a program with no Muster adapter.\n- Let a person edit the rules that decide what may be resumed and with which flags, where today they live only in manifests.\n\n## Open\n\nWhich wins when a manifest and a 7577 report disagree. Whether Muster's own adapters should emit 7577, so one resume report serves both terminals.\n\nEndorsed: the owner said on 2026-12-03 that Rex's OSC protocols are likely to become standards worth adopting. Waits on OSC 7501, which is smaller and shares the scanner. From tooling feedback a_3AzqcY3sM.",
+  "id": "a_3B65M7zQk",
+  "position": "b3r",
+  "provenance": "endorsed",
+  "title": "Accept OSC 7577 resume reports, with rules a person can edit",
+  "type": "feature",
+  "updated_at_millis": 1796349487589,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796349487589}
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "experiment-one-idle",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocked_by": [
+    "a_3B65J1t32",
+    "a_3B65JRAhI"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796349486458,
+  "creator": "Alexander Terp",
+  "description": "Before choosing where rules run or embedding a language, write the rule the owner's case needs as a plain program outside the daemon and see what it cannot do.\n\n## The rule\n\nFor a pane whose model matches a pattern: once it has been idle N minutes with more than M context tokens, compact it once.\n\n## Build, as a spike\n\nA small client (any language) that reads `muster events --json`, keeps an ordinary timer per pane, reconciles from the snapshot on reconnect, acts only on panes owned by the daemon it is connected to, and calls `muster pane compact`. Run it against a real idle pane and against a pane a person is typing into.\n\n## Report, on this card\n\n- Which facts or events were missing.\n- Whether it ever compacted the wrong session, compacted twice, or replaced a person's queued follow-up. `pane.compact` takes a pane id, a focus and a follow-up, with no expected session, no pending-action guard and no operation id (`crates/muster-daemon/src/api/acting.rs:37`, `compaction.rs:114`), and one hook report can publish changed facts before it publishes its change of session (`session.rs:3140`).\n- What running it for a pane on an SSH machine with the laptop closed would take: per-machine install, restart, handoff across a daemon replacement, bounded output.\n- A recommendation between a supervised external client and a language embedded in the daemon.\n\nA spike: it spends nothing, ships nothing and adds no interface. Its code may live under `extras/` or stay out of the tree.\n\nThe plan this card belongs to was reviewed on 2026-12-03 by a Codex agent (gpt-6.2-sol, xhigh) against the code and a Gemini agent (gemini-4-neon, high) against other plugin platforms. From tooling feedback a_3AG2usneH.",
+  "id": "a_3B65KGuB9",
+  "parent": "a_3B65IZ4md",
+  "position": "Zl",
+  "provenance": "approved",
+  "title": "Experiment: one idle-compaction rule as an ordinary client of the daemon's API",
+  "type": "chore",
+  "updated_at_millis": 1796349578046,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796349486458}
+  ]
+}

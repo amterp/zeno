@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "capture-a-pane-s",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796349482480,
+  "creator": "Alexander Terp",
+  "description": "Nothing outside the repo can say why a pane reads the state it does, or run a manifest against a saved screen. In the repo there is `tools/detection-capture.py` and the conformance corpus; a person with only the released app has neither.\n\n## Build\n\n- `muster pane detect [--pane X] [--json]`: which process was identified and by what name or hint, the state, the rule that decided it, each named region's text, the prompt as read, and the effective source of the state (a rule, a hook's report, or both with which won).\n- `--manifest \u003cfile\u003e` tries an unsaved manifest against the live pane.\n- `--screen \u003cfile\u003e` evaluates a saved screen, so a case can be replayed in a script with no daemon state.\n- A way to save a pane's screen in the format `--screen` reads, only when a person asks for it.\n\n## Known in the code\n\n- Offline replay can reuse `Manifest::evaluate` and the prompt tests (`crates/muster-detect/src/manifest.rs:120,424`). It must be the production evaluator, not a second implementation.\n- The live explanation needs a new daemon request; none exists in the CLI or in `proto/muster_api.proto`.\n- Detection reads the active screen, the title and the last OSC 9 payload, and the doorbell reads the screen with faint cells blanked. So a capture must hold the drawn grid, the faint-blanked grid, the size, the title and the raw OSC 9. `muster pane read` returns none of title, OSC 9 or faint.\n\n## Decided here, undoable\n\nA capture is a file a person asked for by name. Nothing is captured in the background: a screen can hold secrets, which is why the run log never holds what was typed.\n\n## Done when\n\nA person with only the released app can write a manifest for a TUI Muster has never seen, see which rule fires on each of its screens, and keep a folder of saved screens that a shell script replays against the manifest. From tooling feedback a_3ArCy3FBt.",
+  "id": "a_3B65DtbNG",
+  "parent": "a_3B65D4TzV",
+  "position": "Zg",
+  "provenance": "approved",
+  "title": "Capture a pane's screen on request, and replay or explain detection against it",
+  "type": "feature",
+  "updated_at_millis": 1796349579655,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796349482480}
+  ]
+}

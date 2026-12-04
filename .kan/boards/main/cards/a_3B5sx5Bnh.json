@@ -1,0 +1,34 @@
+{
+  "_v": 4,
+  "alias": "dragging-a-divider",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3B5sxwRUW",
+      "body": "2026-12-03 re-triage: agent-approved - it fixes a defect: local layout changes wait on a stalled remote daemon.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796349011242
+    }
+  ],
+  "created_at_millis": 1796349010784,
+  "creator": "Alexander Terp",
+  "description": "Seen 2026-12-02 on Muster 0.30.0, on a laptop, in a tab holding a local pane and a devenv pane while SSH traffic stalled. Dragging the divider lagged and pane clicks felt delayed. The run log shows seven `tab.set_tree` requests to the remote copy of the tab timing out at 10 s, while the daemon's records for three of them show 0.1 to 0.3 ms of processing. At 15:04:26 and 15:04:36 the remote write timed out, the local write answered in 0.2 ms, and only then did the new divider position appear. Three focus changes were published within 4 ms after the second resize. The log has no click start times, so the click delays are not measured.\n\nExpected: the reachable daemon accepts and publishes the new divider position while the remote write is pending. In `crates/muster-seam/src/session.rs`, `write_trees` waits on each daemon in turn, and `announce` runs `catch_up_tab_trees` before publishing structural events; `SplitRatioSender.swift` already sends off the main thread. A fix would move the remote catch-up off that path and coalesce it by tab, keeping the tree generation checks. Test by pausing traffic through an open SSH forward, checking that dividers and local focus still respond, then that both daemons converge on the final position. Related: the-window-freezes (the same 10 s wait, on other requests) and the-painting-problem (the same stall).\n\nFrom tooling feedback a_3AOVaEZuA.",
+  "id": "a_3B5sx5Bnh",
+  "position": "Zd",
+  "provenance": "agent-approved",
+  "related": [
+    "a_2pO7VjFVp",
+    "a_2qVklzQsX"
+  ],
+  "title": "Dragging a divider in a tab with local and remote panes lags 10 s while the SSH link stalls",
+  "type": "bug",
+  "updated_at_millis": 1796349580412,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796349010784}
+  ]
+}

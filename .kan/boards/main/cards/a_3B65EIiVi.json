@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "a-harness-whose-id",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "next",
+  "created_at_millis": 1796349482730,
+  "creator": "Alexander Terp",
+  "description": "Nothing in the suite shows that a harness Muster has never heard of works. The common fake installer writes a `claude.toml` override (`crates/muster-harness/src/agents.rs:19`), so every capability test runs under a bundled id, and a capability that works only for a bundled id passes.\n\n## Build\n\nA fake harness that exists only as user files in an isolated `MUSTER_HOME`, with an id no bundled manifest has, loaded by the production loader and run against the real daemon. `crates/muster-harness/fake-agent` is the program to reuse. Hold it to each capability:\n\nidentified, state from the screen, state from a report, a readable prompt and a wake, messages fetched by hooks, rename, compact, clear, resume, and adapter standing.\n\nStart with the capabilities that already work from `~/.muster/agent-detection/` alone. A capability that fails today is the evidence for the card that fixes it: mark that check as expected to fail with the card's id, and never weaken it to pass.\n\n## Why first\n\nEach later card under the harness plan claims parity for a user's harness. This is what makes the claim checkable, and it needs no new interface.\n\n## Done when\n\nThe gate runs the fake harness's checks, each either passes or names the card it waits on, and removing the user files makes every check fail. From tooling feedback a_3ArCy3FBt.",
+  "id": "a_3B65EIiVi",
+  "parent": "a_3B65D4TzV",
+  "position": "a1",
+  "provenance": "approved",
+  "title": "A harness whose id no bundled manifest has passes every capability check in the suite",
+  "type": "chore",
+  "updated_at_millis": 1796349482730,
+  "history": [
+    {"field":"column","value":"next","at":1796349482730}
+  ]
+}

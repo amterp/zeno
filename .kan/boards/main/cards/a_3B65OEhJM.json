@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "named-color-themes",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "uncommitted",
+  "created_at_millis": 1796349488898,
+  "creator": "Alexander Terp",
+  "description": "Colors in `config.toml` are hex values a person sets one by one. Ghostty ships hundreds of named themes and a person moving from it has one chosen already.\n\n## Idea\n\nA `theme = \"\u003cname\u003e\"` key that sets the same color settings a person can set by hand today, plus reading a Ghostty theme file.\n\n## Needs the owner\n\nThe UI redesign decided on 2026-11-08 that \"Muster takes on no theme: every new surface derives its colors from settings that already exist\" (Fencil: chrome-colors). That was about Muster's own chrome. A named theme here would only fill in existing settings, so the two may not conflict, but the reading is his.",
+  "id": "a_3B65OEhJM",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b06",
+  "provenance": "ai-proposed",
+  "title": "Named color themes, and importing one from Ghostty",
+  "type": "feature",
+  "updated_at_millis": 1796349488898,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796349488898}
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "_v": 4,
+  "alias": "muster-events-json",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "created_at_millis": 1796349485928,
+  "creator": "Alexander Terp",
+  "description": "The daemon's API already gives a client `api.subscribe`: a snapshot, then whole-pane updates with an epoch and a sequence number per subscription, and the source machine's identity for a linked machine's panes (`proto/muster_api.proto:109,194,573`). Using it takes a generated protobuf client. A shell script or an agent has `muster window --watch`, which prints state changes only.\n\n## Build\n\n`muster events --json`: one JSON object per line, the snapshot first and then each update as the API sends it, until stopped. It is a thin client of `api.subscribe` and adds nothing to the daemon.\n\n- Say in `muster docs` what the feed promises: a slow consumer is told to resubscribe, and pane changes that happened in between are gone. A script that must not miss an edge reconciles from the snapshot.\n- `--json` output for agents is free to change between versions; say whether this verb's lines follow the API's schema version or the CLI's looser rule, and record the choice in Fencil.\n\n## Not here\n\n`muster api list`, `describe` and `call`, which would let a script invoke any API method without a generated client. Prior art: Rex 1.0.1's `rex api`. Worth a card once `muster events` has a consumer that needs to act through the API and finds the CLI's verbs short. Related: mip-10-stage-5.\n\nThe plan this card belongs to was reviewed on 2026-12-03 by a Codex agent (gpt-6.2-sol, xhigh) against the code and a Gemini agent (gemini-4-neon, high) against other plugin platforms. From tooling feedback a_3AzqoAmPO, a_3AG2usneH.",
+  "id": "a_3B65JRAhI",
+  "parent": "a_3B65IZ4md",
+  "position": "a3",
+  "provenance": "approved",
+  "title": "muster events --json streams the API's pane updates to a shell script",
+  "type": "feature",
+  "updated_at_millis": 1796349576897,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796349485928},
+    {"field":"column","value":"next","at":1796349576897}
+  ]
+}

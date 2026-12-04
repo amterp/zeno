@@ -6,6 +6,14 @@
     "backend"
   ],
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3B5tbDIKq",
+      "body": "A second reader that needs the carried text: Claude Code's auto-mode reviewer. 2026-11-27 on the devenv, Claude Code 2.1.332 in auto mode: the owner approved a command through Muster, the pane got only the wake line ('[muster] @human+\u003cpane\u003e: 1 new (#6), 1 to you, from @human ... Read: muster msg read --group @human+\u003cpane\u003e'), and the approval reached the agent as Bash output of `muster msg read`. The reviewer reads user turns and tool calls but not tool output, so it denied the retried command: \"the transcript does not show what you approved in Muster\". Seen twice in one week on two panes; for this case the wake has to carry a @human message's body, or its 'Answer: \u003coption\u003e' line, in the typed text itself. From tooling feedback a_37N7vl6ok.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796349035596
+    }
+  ],
   "created_at_millis": 1795511395043,
   "creator": "Alexander Terp",
   "description": "Follow-up to a_32xuEhuRA, parked in factory run muster-1124-lemon. The feature is built as e1d150d2 on branch factory/muster-1124-lemon2 and not integrated: a wake carries a single one-line message of at most 120 characters, and the message counts as read once the doorbell sees the prompt empty after its own Return.\n\nAn independent review (Codex) called that read rule a P1: an empty prompt does not prove the model received the line. A UserPromptSubmit hook can reject it and a restart can replace the composer, so the read cursor can move past a message nobody saw, and the unread guard then lets a reply through without it. Two P2s besides: the carried body can imitate the wake's own header or a '@human wrote' attribution, and bidi format characters pass the filter; and a carried --answer reply loses the question number an ordinary read shows.\n\nNeeds the owner's answer: what counts as the recipient having seen a carried message. Options the run saw: (a) nothing short of an explicit read, which makes the carried text a preview and saves no round trip; (b) the recipient's own next post to or read of the group; (c) a report from the harness adapter that the prompt was accepted (Claude Code's UserPromptSubmit hook could say so; other harnesses differ). The lead's recommendation is (c) where the adapter can report it and no carrying elsewhere, with the body quoted and escaped and replies to a question left to the ordinary read. The builder's Fencil records wake-carries-message and wake-carried-read are on that branch as agent proposals.",
@@ -17,7 +25,7 @@
   "provenance": "ai-proposed",
   "title": "Decide what acknowledges a message carried in a wake, then finish the carried wake",
   "type": "enhancement",
-  "updated_at_millis": 1795511408121,
+  "updated_at_millis": 1796349035596,
   "history": [
     {"field":"column","value":"backlog-hi","at":1795511395043}
   ]

@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "muster-pane-send-types",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796349006170,
+  "creator": "Alexander Terp",
+  "description": "`muster pane read` and `muster pane wait` take the pane as a positional (`muster pane read zephyr`), but `muster pane send` treats every positional as text and defaults to the pane it runs in. So `muster pane send zephyr \"Read and follow ...\" --enter`, run from a Claude Code pane, typed 'zephyr Read and follow ...' into the sender's own prompt and submitted it, and the agent received it as a message from the user. There was no error or warning.\n\nSeen 2026-11-22 on a laptop, and again 2026-11-29 on winbox: `muster pane send apple --key down --enter`, meant to accept a helper's trust dialog, typed 'apple' into the sender's own pane mid-turn and left the helper's dialog open. The Muster version was not recorded.\n\nExpected: writing `send` the way its sibling verbs are written does not type into the wrong pane. The report suggests either refusing (or warning) when the first word of the text names a pane in the window and --pane is absent, or accepting a leading pane positional with `--` before the text. Both change the CLI's grammar, so the choice is the owner's.\n\nFrom tooling feedback a_34cBxJ98e.",
+  "id": "a_3B5spWEeI",
+  "position": "Ze",
+  "provenance": "ai-proposed",
+  "title": "muster pane send types a pane's name into your own pane when it is given the way pane read takes it",
+  "type": "enhancement",
+  "updated_at_millis": 1796349580162,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796349006170}
+  ]
+}

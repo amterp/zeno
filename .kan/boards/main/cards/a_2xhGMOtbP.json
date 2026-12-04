@@ -15,6 +15,12 @@
       "body": "2026-11-10: recorded in Fencil as message-urgency-default, waiting for the owner's ruling (needs_owner). Do not build until it takes effect.",
       "author": "Alexander Terp",
       "created_at_millis": 1794369864503
+    },
+    {
+      "id": "c_3B5vlXqkx",
+      "body": "Instance, from the owner's note of 2026-11-22 (\"why message not read for 4 minutes\") and its screenshot: a message he sent from the phone client's chat at 18:14:38 to an agent that had been working since 18:10:29, as a coordinator with 17 helpers, still read Unread at 18:18. It was an ordinary post, so it waited for the agent to go idle, which is the default this card would change. He read that as a fault, not as a choice he had made. Still waiting on his ruling in Fencil (message-urgency-default).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796349118876
     }
   ],
   "created_at_millis": 1794369404909,
@@ -27,7 +33,7 @@
   "position": "b1k",
   "title": "Deliver a post as soon as possible by default, with low urgency an opt-in",
   "type": "feature",
-  "updated_at_millis": 1794369864597,
+  "updated_at_millis": 1796349118876,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794369404909}
   ]

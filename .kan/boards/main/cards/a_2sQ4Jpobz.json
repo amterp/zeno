@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_33scicjNE",
@@ -18,22 +18,29 @@
       "body": "2026-11-21 kayak (AGY lead): design steps 1-5 are on local main at 539e9b3a, final gate running: manifest-defined screen regions, the muster-adapters crate and harness catalog (install, refresh, copy inspection for all harnesses), public API 0.7 and daemon protocol 1.19 (pane.session_transcript, msg.post.recipient_outcomes), and Antigravity: manifest and 1.5.14 recordings, plugin and status line under extras/agy, muster harness install/refresh agy, transcript provenance and clear reports from hooks. Not pushed, not installed. Step 6 (mid-turn delivery) is deferred to card a_33xk2h4LR. Not verified: agy on Linux at runtime (Docker was down; left to CI), status line loaded from a saved settings file, sign-in screens. Owner-review items: Fencil harness-catalog, agy-adapter-ownership, agy-background-task-state, agy-context-change-evidence, manifest-defined-regions, harness-inbox-and-hook-formats; compaction is a command without a receipt for agy. The audit of agy-specific lines outside the adapter is in the lead's handover.",
       "author": "Alexander Terp",
       "created_at_millis": 1795297362329
+    },
+    {
+      "id": "c_3B5lXtVCI",
+      "body": "Re-triage 2026-12-03: this card sat in in-progress for 12 days with no live session. The work it describes is on main (539e9b3a and its follow-ups) and shipped in v0.30.0, whose release notes describe Antigravity support. Moved to review for the owner's sign-off. Still open from the 2026-11-21 handover: mid-turn delivery (a_33xk2h4LR), agy on Linux at runtime, compaction and misbehaving hooks (antigravity-probe), and the six Fencil records marked for owner review (harness-catalog among them).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796348726017
     }
   ],
   "created_at_millis": 1793589609486,
   "creator": "Alexander Terp",
   "description": "amterp, notes 2026-10-28: \"consider agy support\". Low priority, he said at triage on 2026-11-01.\n\n`agy` is Google's Antigravity CLI, a terminal coding agent. Muster already reads its state off the screen (`crates/muster-detect/manifests/antigravity.toml`, synced 2026-06-24), but `docs/cli/harnesses.md` lists it among \"every other harness\", which gets nothing beyond that. An adapter would give it what Claude Code, Codex and OpenCode get: its own report of its state, its context and model, rings at an empty prompt, and its session resumed after a restart. Start by finding out what hooks or plugin interface `agy` offers and how it names and resumes a session. Under MIP-5, a harness with an adapter also gets a `./dev` tier of its own.",
   "id": "a_2sQ4Jpobz",
-  "position": "Zz",
+  "position": "Zh",
   "provenance": "approved",
   "related": [
     "a_2XO9XaBwG"
   ],
   "title": "Antigravity CLI (agy): an adapter, as Claude Code, Codex and OpenCode have",
   "type": "feature",
-  "updated_at_millis": 1795297362329,
+  "updated_at_millis": 1796348726265,
   "history": [
     {"field":"column","value":"backlog-lo","at":1793589609486},
-    {"field":"column","value":"in-progress","at":1795283060394}
+    {"field":"column","value":"in-progress","at":1795283060394},
+    {"field":"column","value":"review","at":1796348726265}
   ]
 }

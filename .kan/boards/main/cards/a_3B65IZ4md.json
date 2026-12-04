@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-person-can-write",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796349485384,
+  "creator": "Alexander Terp",
+  "description": "The owner's framing, from a tooling feedback card of 2026-12-02: Muster should offer the primitives, not one built-in rule per case. The case behind it: a Claude Code pane running a model through a gateway sat idle 14 hours at 413k tokens, because Claude Code's own idle compaction only arms when the last request carried a one-hour cache TTL. The right policy differs by model and provider, so no single built-in rule fits.\n\n## Direction, to be confirmed by the owner\n\nMuster keeps its own agent features (compaction, helpers, stall detection, the doorbell) in Rust. They are about 6,000 lines that encode fixes for races between a terminal, a harness and several daemons, and porting them to a script language buys no feature. Instead Muster exposes what those features read (facts), what they react to (events) and what they do (actions), and lets a person turn a built-in policy off for a pane. Whether the primitives are enough is tested by writing real rules against them.\n\n## Order\n\n1. The facts a rule needs that the API lacks: raw context tokens, idle time, last input.\n2. `muster events --json`.\n3. An experiment: one idle-compaction rule as an ordinary API client.\n4. Then, and only then, choose where rules run and in what language.\n\n## Evidence for whoever writes the first rule\n\nFrom about 2,546 follow-up calls on one model through a cloud provider's implicit cache: a full cache hit 98% of the time under 1 minute idle, 87% at 1 to 2 minutes, 72% at 2 to 3, 50% at 5 to 10, 33% at 10 to 30 and 22% past 30. Cold-read cost scales with absolute tokens, which is why a rule needs the token count and not only a percentage.\n\nThe plan this card belongs to was reviewed on 2026-12-03 by a Codex agent (gpt-6.2-sol, xhigh) against the code and a Gemini agent (gemini-4-neon, high) against other plugin platforms. From tooling feedback a_3AG2usneH.",
+  "id": "a_3B65IZ4md",
+  "position": "Zk",
+  "provenance": "human-raised",
+  "title": "A person can write their own pane automations, and replace a built-in policy with one",
+  "type": "feature",
+  "updated_at_millis": 1796349578294,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796349485384}
+  ]
+}

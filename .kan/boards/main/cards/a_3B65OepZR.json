@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "floating-panes-over",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "uncommitted",
+  "created_at_millis": 1796349489159,
+  "creator": "Alexander Terp",
+  "description": "The owner named floating panes on 2026-12-03 among the Rex ideas he wants thought about. No build was asked for.\n\nRex 1.0.1 models a tab as layers: one tiled layer and any number of floating ones, each floating pane with bounds as fractions of the tab, a stacking order and a minimized state. Showing or hiding one does not reflow the splits. Uses: a quick shell, a diff, a look at a helper without rearranging the agents.\n\n## What it would touch\n\nThe daemon's tree for a tab, which today is splits only and is written down on every daemon holding part of the tab. A floating pane needs a place in that record that survives a restart, and a rule for a tab spanning two machines.\n\n## Related\n\nMuster already has panes that exist with no place in any window (hidden panes, helpers in a tab of their own). Floating is a third answer to \"where is this pane shown\", and a design should cover all three as one idea: tiled, floating, nowhere. From tooling feedback a_3AzqcvacL.",
+  "id": "a_3B65OepZR",
+  "position": "b07",
+  "provenance": "human-raised",
+  "title": "Floating panes over a tab's splits",
+  "type": "feature",
+  "updated_at_millis": 1796349489159,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796349489159}
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "notices-that-a",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3B5smztat",
+      "body": "2026-12-03 re-triage: agent-approved - it fixes a defect: wakes about panes their recipient already closed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796349004454
+    }
+  ],
+  "created_at_millis": 1796349004009,
+  "creator": "Alexander Terp",
+  "description": "Seen 2026-11-21 on Muster 0.27.0, laptop. An integrator in a Claude Code pane had six Codex helpers that each went idle after a bad launch. It closed all six, then read every group in one command. Over the next minutes, @muster's 'went idle without posting' notices about those six helpers arrived as six separate wakes ('[muster] \u003cgroup\u003e: 1 new (#5), 1 to you, from @muster'), each costing the integrator a turn, although the integrator had itself closed every pane they were about.\n\nExpected: once a helper's pane is closed, a pending wake for a notice about that helper is dropped, or the notice is not posted.\n\nNot verified: whether each notice was posted before or after its helper closed, and whether 0.30.0 still does this. 302a404e (0.30.0) stopped the 'has not read ... no agent is in its pane any more' stall notices about closed panes, but does not touch the 'went idle without posting' notice in `crates/muster-daemon/src/messages/makers.rs`. The other half of the same report, wakes delivered for messages already read, is a-queued-wake-is.\n\nFrom tooling feedback a_33skprKXj.",
+  "id": "a_3B5smAoRf",
+  "position": "b3g",
+  "provenance": "agent-approved",
+  "related": [
+    "a_2vgaovlBD"
+  ],
+  "title": "Notices that a helper went idle without posting still wake its maker after the maker closed that helper",
+  "type": "bug",
+  "updated_at_millis": 1796349004454,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796349004009}
+  ]
+}

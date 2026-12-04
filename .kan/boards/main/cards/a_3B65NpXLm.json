@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-quick-terminal-one",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "uncommitted",
+  "created_at_millis": 1796349488641,
+  "creator": "Alexander Terp",
+  "description": "Ghostty, iTerm2 and Rex 1.0.1 have a terminal that slides in over the current app on a global hotkey and hides again. Muster has none, so a person who relies on one keeps another terminal running for it.\n\nAn idea from comparing Muster with other terminals under the owner's test of 2026-12-03: a person uses one terminal. Whether this gap matters to him is his to say.\n\nOpen: whether it is a pane like any other (daemon-owned, on a machine of the person's choosing, listed with the agents) or a plain local shell kept out of the agent list.",
+  "id": "a_3B65NpXLm",
+  "position": "b05",
+  "provenance": "ai-proposed",
+  "title": "A quick terminal: one global chord drops a shell over whatever is in front",
+  "type": "feature",
+  "updated_at_millis": 1796349488641,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796349488641}
+  ]
+}

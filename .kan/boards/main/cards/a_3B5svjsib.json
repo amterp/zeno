@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "an-antigravity-pane",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3B5swlEj9",
+      "body": "2026-12-03 re-triage: agent-approved - it fixes a defect in agy state detection.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796349010516
+    }
+  ],
+  "created_at_millis": 1796349009947,
+  "creator": "Alexander Terp",
+  "description": "Seen 2026-11-29 on winbox (WSL), agy 1.5.19, in a helper pane made with `muster pane new --helper --run 'agy ...'`. agy moved a 45-second test run into a background task and ended its turn with '1 task(s)' in its footer. Muster reported the pane `done`: `muster pane wait --until idle,blocked` returned at once, twice, and @muster told the maker the helper \"went idle without posting since it went to work 8 minutes ago\". The agent was still working, and resumed when the task finished. Later the same day an agy pane read done for over 10 minutes while agy sat on a foreground shell command that had hung, with '1 task(s)' in its status bar; the supervisor learned of it only from Muster's 10-minute wait notice.\n\n64635add (2026-11-21, in 0.30.0) added the rule `background_tasks_waiting` to `crates/muster-detect/manifests/antigravity.toml`. It reports state `idle` with an inferred wait while the footer matches `N task(s) · /tasks`. Unknown: which Muster version winbox ran, and so whether these sightings predate that rule; and, if they do not, whether an idle state with a wait still satisfies `pane wait --until idle` and the idle-without-posting check. Expected: a pane whose agy footer lists running tasks is not reported done, nor idle without posting.\n\nFrom tooling feedback a_38HmRSdb3.",
+  "id": "a_3B5svjsib",
+  "position": "ZZ",
+  "provenance": "agent-approved",
+  "related": [
+    "a_2sQ4Jpobz"
+  ],
+  "title": "An Antigravity pane reads done while agy waits on its own background task",
+  "type": "bug",
+  "updated_at_millis": 1796349581411,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796349009947}
+  ]
+}

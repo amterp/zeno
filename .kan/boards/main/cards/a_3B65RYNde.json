@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "move-a-live-agent",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "uncommitted",
+  "created_at_millis": 1796349490958,
+  "creator": "Alexander Terp",
+  "description": "`muster pane move` moves a pane between tabs and windows, and the process stays on its machine. A person who starts a long session on the laptop and finds the next phase belongs on the devenv copies the harness's transcript into the right project directory there by hand and resumes it.\n\n## Idea\n\n`muster pane migrate --daemon \u003ctarget\u003e`: optionally compact first (the changed machine, directory and environment miss the prompt cache anyway), copy the session's transcript to where the harness on the target expects it for the new directory, and resume it in a pane there.\n\nWhere a transcript lives and how its path encodes the directory is per harness, so this belongs in what a harness directory can describe. Related: pane.session_transcript in the API, and the resume entries in each manifest's `[session]`. From tooling feedback a_3AGZLIQGm.",
+  "id": "a_3B65RYNde",
+  "position": "b0B",
+  "provenance": "ai-proposed",
+  "title": "Move a live agent session to another machine's daemon",
+  "type": "feature",
+  "updated_at_millis": 1796349490958,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796349490958}
+  ]
+}

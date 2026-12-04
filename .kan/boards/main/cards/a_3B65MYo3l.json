@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "muster-open-a-link",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796349487858,
+  "creator": "Alexander Terp",
+  "description": "A program on an SSH machine that wants a browser (an OAuth login, a coverage report, a docs link) has none. Today a person copies the URL by hand.\n\n## Wanted\n\n`muster open \u003curl|file\u003e` in a pane asks the window drawing that pane to open it on the Mac, and `BROWSER` in a remote pane's environment points at a `muster-open` that does the same, so tools that honor `BROWSER` work unchanged. It rides the link the daemon already holds; no second SSH tunnel.\n\n## Open\n\n- A file on the remote machine: fetch it, or refuse and say so.\n- Whether opening is asked for or silent. A program in a pane making the Mac open arbitrary URLs is a way to phish the person at the keyboard; a first version could open `http` and `https` only and show what it opened.\n- An OAuth callback to `localhost` on the remote needs the port forwarded too (see the forwarding card).\n\nPrior art: Rex 1.0.1's `rex open` and `BROWSER=rex-open`. ai-proposed: two agents raised it; the owner has said he wants to understand forwarding before deciding. From tooling feedback a_3AzqcjJ8W.",
+  "id": "a_3B65MYo3l",
+  "position": "b3s",
+  "provenance": "ai-proposed",
+  "title": "muster open: a link or file opened from a remote pane opens on the Mac",
+  "type": "feature",
+  "updated_at_millis": 1796349487858,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796349487858}
+  ]
+}

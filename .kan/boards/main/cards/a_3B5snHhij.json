@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "a-post-rung-once-a",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3B5so5wOB",
+      "body": "2026-12-03 re-triage: agent-approved - it fixes a defect, a recurrence of done card wakes-go-missing.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796349005137
+    }
+  ],
+  "created_at_millis": 1796349004700,
+  "creator": "Alexander Terp",
+  "description": "A recurrence of wakes-go-missing (done), which quoted the same answer. Seen twice on 2026-11-21 on a laptop, posting to a Claude Code helper mid-turn: `muster msg post --to \u003chelper\u003e` answered 'rung once idle: \u003chelper\u003e (working)'. Both times the helper finished its turn, reported on its earlier message only, and sat idle. Asked afterwards, it said 'I never received that request: the last brief I have before this is #27', so the ring was not delivered; the agent did not skip a message it had read. A resend while it was idle ('woke: \u003chelper\u003e') worked each time.\n\nA related instance on 2026-11-27, laptop, Claude Code worker: an urgent post did not interrupt the running turn, though an urgent post earlier that morning had. The worker learned of it 30 minutes later, when its own post was refused with 'muster: 1 unread message ... read it, then post again', while Muster's notice to the sender had said 'an urgent post reaches it at work'. That one may instead be the notice typed and not submitted (see the Heads up card filed from the same feedback batch); nobody read the prompt at the time.\n\nExpected: a post answered 'rung once idle' rings when the turn ends. The reporter suspects the deferred ring is lost when the turn itself ends by posting a message. Not verified, and the Muster version (0.27.0 or 0.29.2-dev) was not recorded. `muster msg who` showed no per-member unread count, so the sender could not tell a lost ring from a skipped message.\n\nFrom tooling feedback a_33wrHyS0g.",
+  "id": "a_3B5snHhij",
+  "position": "ZX",
+  "provenance": "agent-approved",
+  "related": [
+    "a_2hIfuUkdQ",
+    "a_3B5suBRUw"
+  ],
+  "title": "A post rung once a working Claude Code agent goes idle never reaches it",
+  "type": "bug",
+  "updated_at_millis": 1796349581917,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796349004700}
+  ]
+}

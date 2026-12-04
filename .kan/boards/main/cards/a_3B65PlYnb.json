@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-daemon-transport",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "uncommitted",
+  "created_at_millis": 1796349489844,
+  "creator": "Alexander Terp",
+  "description": "Muster reaches a remote daemon over one long-lived SSH master the local daemon owns. A master opened on wifi stays on wifi after ethernet is plugged in (a-tunnel-opened-on), and a stalled link holds every pane on that machine.\n\n## Idea\n\nUse SSH to install the daemon and exchange keys, then speak Muster's protocol over a transport that roams (QUIC, or a Tailscale address with the tailnet supplying identity). Rex 1.0.1 embeds Tailscale's `tsnet` and pairs a phone by QR code.\n\n## Bears on\n\nWhether another device can reach a daemon directly, which is also the question behind a phone client. MIP-10 stage 4 moved links into the daemon; this would change what a link is made of.\n\nAn idea, in uncommitted: it is large, and the owner asked on 2026-12-03 to have these transports explained before deciding anything. From tooling feedback a_3AzqdJ9Rz.",
+  "id": "a_3B65PlYnb",
+  "position": "b09",
+  "provenance": "ai-proposed",
+  "title": "A daemon transport that survives a change of network, beyond one long-lived SSH master",
+  "type": "chore",
+  "updated_at_millis": 1796349489844,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796349489844}
+  ]
+}

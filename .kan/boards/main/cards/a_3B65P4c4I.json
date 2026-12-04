@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "pane-bodies-as-a",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "uncommitted",
+  "created_at_millis": 1796349489416,
+  "creator": "Alexander Terp",
+  "description": "The owner named Rex's typed blocks on 2026-12-03 among the ideas he wants thought about. No build was asked for.\n\nRex 1.0.1 gives every pane a type with its own methods, events and actions: terminal, file browser, tunnel, onboarding. Muster has two bodies, a terminal and a canvas, and draws a group's conversation in place of the panes instead of as one of them (a-group-s keeps that door open).\n\n## Idea\n\nTreat the body as a declared type in the daemon's tree, so a conversation, and later a first-run walkthrough or a forward's status, is placed, moved and hidden like any pane.\n\n## Limits already known\n\n- Bodies stay Muster's own. A body supplied by a third party's program was considered and cut on 2026-12-03: Rex's own plugin protocol is unpublished, and it would need a UI contract Muster does not have.\n- A body drawn as a scripted web view is ruled out by Fencil's canvas-scripts-off. From tooling feedback a_3Azqd7d30.",
+  "id": "a_3B65P4c4I",
+  "position": "b08",
+  "provenance": "human-raised",
+  "related": [
+    "a_2naAbjFtA"
+  ],
+  "title": "Pane bodies as a type: terminal, canvas, conversation",
+  "type": "chore",
+  "updated_at_millis": 1796349489590,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796349489416}
+  ]
+}

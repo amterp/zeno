@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "harness-directories",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocked_by": [
+    "a_3B65DTn2d",
+    "a_3B65EIiVi"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796349483317,
+  "creator": "Alexander Terp",
+  "description": "The adapter catalog is compiled in (`BUNDLED` in `crates/muster-adapters/src/catalog.rs`), so for a user's harness `muster harness install` and `refresh` refuse it, a silent adapter reads `none` and never `silent`, and nothing warns when an installed copy differs from its source.\n\n## Build\n\n- A user harness directory, `~/.muster/harnesses/\u003cid\u003e/`, holding `manifest.toml`, an optional `adapter.toml` and the adapter's files. `~/.muster/agent-detection/` keeps working.\n- `adapter.toml` is data: a display name, the install steps as argv arrays with a placeholder for the directory, the steps to print for a person, and a contract version integer. Capabilities are not declared; they stay derived, as MIP-5 decided.\n- The shipped harnesses become directories in the same format in the app's Resources and beside the daemon on an SSH machine, read by the same loader as the lowest layer. Migrate OpenCode first: its adapter is 20 lines and its install is a static plan.\n- `muster harness install \u003cid\u003e` and `--dry-run` run or print the steps for any loaded id. A user harness with an `adapter.toml` that ended a turn unreported reads `silent`, with its name.\n\n## Rules to settle in the build, each recorded in Fencil\n\n- Which directory wins when two define an id, and that `muster harness list` shows the shadowing.\n- Every path `adapter.toml` names resolves, after links are followed, to a file inside its own directory.\n- A directory whose contract version Muster does not have is not loaded, and the list says why. No promise yet about supporting a previous number.\n- Unknown keys are ignored with a warning, so one file can serve two Muster versions.\n- A bad directory never stops the others loading.\n- Loading a manifest stays passive: it runs nothing.\n\n## Known in the code\n\n- API standing asks the compiled catalog whether a silent pane has an adapter (`crates/muster-daemon/src/api/panes.rs:88`). It has to ask the pane's own daemon once directories are on disk.\n- The Claude Code and Codex marketplace files sit above their adapter directories, and the bundle's asset check asks the CLI for lists from the catalog (`dev:805,960`, `crates/muster-adapters/src/catalog.rs:51,70`). Marketplace files and validation move with each adapter, and installation is tested from the shipped layout.\n- Detection data still reaches an older peer through the version-checked `SendManifests` (`crates/muster-daemon-client/src/follow.rs:529,806`).\n- Detection has to work before a window connects, on a staged SSH install and on Linux musl.\n\n## Done when\n\nThe fake harness from the suite's unknown-id card, moved into `~/.muster/harnesses/`, is detected, installable and reads `silent` when its adapter stops reporting. OpenCode loads from its shipped directory, and moving that directory to `~/.muster/harnesses/` changes nothing a person can observe. Every existing corpus expectation still passes with only the loader changed.\n\nThe plan this card belongs to was reviewed on 2026-12-03 by a Codex agent (gpt-6.2-sol, xhigh) against the code and a Gemini agent (gemini-4-neon, high) against other plugin platforms. From tooling feedback a_3ArCy3FBt.",
+  "id": "a_3B65FEz8P",
+  "parent": "a_3B65D4TzV",
+  "position": "Zi",
+  "provenance": "approved",
+  "title": "Harness directories: a user's and Muster's own load through one loader, OpenCode first",
+  "type": "feature",
+  "updated_at_millis": 1796349578987,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796349483317}
+  ]
+}

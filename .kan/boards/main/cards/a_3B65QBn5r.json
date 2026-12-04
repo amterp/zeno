@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "the-muster-skill",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3B66xwLm4",
+      "body": "2026-12-03 re-triage: agent-approved - it fixes a defect reported in tooling feedback; it overturns no decision, adds no public interface, format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796349549402
+    }
+  ],
+  "created_at_millis": 1796349490101,
+  "creator": "Alexander Terp",
+  "description": "An agent on Muster 0.27.0 was told by the installed Muster skill that `muster canvas` exists; that binary had no canvas. `extras/skill/SKILL.md` is 118 lines of its own guidance, installed separately from the app, so it describes whichever version it was copied from.\n\n## Fix\n\nMake the skill a stub that tells the agent to read the guidance out of the binary it is running (`muster docs agents`, or a `muster docs skill` holding what the stub held), so the text an agent follows always matches the installed Muster. `muster docs` already ships inside the binary for this reason.\n\nPrior art: Rex 1.0.1's `rex skill setup` installs about ten lines that run a command in the installed binary.\n\nCheck before building: who installs the skill today (the harness plugins, a person's own config tool) and whether each would pick up a stub.\n\nagent-approved: it fixes a defect reported in tooling feedback, overturns no decision, adds no public interface or dependency, and changes nothing outside this repo. From tooling feedback a_33sTkgwhd, a_3AzqdVEoC.",
+  "id": "a_3B65QBn5r",
+  "position": "b3t",
+  "provenance": "agent-approved",
+  "title": "The Muster skill describes verbs the installed binary may not have",
+  "type": "bug",
+  "updated_at_millis": 1796349549402,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796349490101}
+  ]
+}

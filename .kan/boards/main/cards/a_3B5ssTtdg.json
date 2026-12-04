@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-post-the-sender",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796349007924,
+  "creator": "Alexander Terp",
+  "description": "Seen 2026-11-27 on a laptop, probably Muster 0.29.2-dev, between a Claude Code orchestrator pane and a worker pane. The orchestrator's urgent #9 ended with \"write state.md and post 'efa1 ready' as the earlier message asked\". `muster msg log` for the group shows no such earlier message: #4 (the assignment), the worker's #5 to #7, then the orchestrator's #8 (a freeze notice) and #9. The orchestrator confirmed in #11 that it had meant to send one. Finding out what was wanted cost a round of messages.\n\nCause unknown. The receiver's guess is that the post was refused because the orchestrator still had #5 to #7 unread (\"A post is refused while you have unread messages in that group\"), and the refusal went unnoticed in a batch of posts to several workers. Not verified; the orchestrator's transcript was not checked. If that is the cause, a fix would make the refusal hard to miss when an agent posts to several groups in one command (a non-zero exit plus a line naming the group and its unread count), or print the refused text back so the sender can retry it. That changes CLI output, so the choice is the owner's.\n\nFrom tooling feedback a_37LpqQB3J.",
+  "id": "a_3B5ssTtdg",
+  "position": "b3i",
+  "provenance": "ai-proposed",
+  "title": "A post the sender believed it made never reached the group, and the sender did not notice",
+  "type": "bug",
+  "updated_at_millis": 1796349007924,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796349007924}
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "write-the-direction",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796349491493,
+  "creator": "Alexander Terp",
+  "description": "On 2026-12-03 the owner asked for a clear direction after a study of Rex 1.0.1 and of his own idea that harness support be built from files a user could write. A direction was drafted and reviewed by two agents. It is recorded nowhere in this repo yet, and six questions in it are his.\n\n## His to rule on, with the recommendation given to him\n\n1. Expose facts, events and actions and let a person replace a built-in policy, or rebuild Muster's agent features on those primitives. Recommended: the first.\n2. Whether \"no per-harness code left in the core\" stands. Recommended: yes, with identity, liveness, routing and delivery kept in Rust.\n3. Where rules run and in what language. Recommended: decide after the idle-compaction experiment; standard Lua 5.4 if a language is embedded; `config.toml` stays for settings.\n4. What a script may show. Recommended: a choice or a line of text in the palette, the existing banner, a badge on a pane; no layout language.\n5. Whether named color themes conflict with \"Muster takes on no theme\". Recommended: no.\n6. Whether Muster ever fetches a third party's harness directory. Recommended: no, for now.\n\n## Then\n\nRecord each answer in Fencil at the owner's level, add a short section to `docs/architecture.md` on the two extension mechanisms (a harness directory teaches Muster about a program in a pane; a rule tells Muster what to do across panes), and update MIP-5's status or its Fencil migration to match. Unblock the cards that waited.",
+  "id": "a_3B65SQtjN",
+  "labels": [
+    "blocked"
+  ],
+  "position": "Zn",
+  "provenance": "human-raised",
+  "title": "Write the direction on harness directories, rules and script UI into the docs and Fencil once the owner rules",
+  "type": "docs",
+  "updated_at_millis": 1796349577402,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796349491493}
+  ]
+}

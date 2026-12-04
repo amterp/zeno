@@ -30,6 +30,12 @@
       "body": "2026-11-14, another instance (filed by an agent from the job scheduler's parallel-work round): slot 1 worker berry read hazel's #15 together with another group's message via `muster msg read --group berry+hazel`; a wake for berry+hazel #15 arrived on a later turn, and the read said \"nothing unread\". The worker had ended its turn with `report --waiting` (no --until-message-from) after reading.",
       "author": "Alexander Terp",
       "created_at_millis": 1794689388333
+    },
+    {
+      "id": "c_3B5tadC1j",
+      "body": "Another instance, 2026-11-21, Muster 0.27.0, laptop: an integrator in a Claude Code pane read every group in one command, and @muster notices it had already read then arrived as separate wakes over the next minutes ('[muster] \u003cgroup\u003e: 1 new (#5), 1 to you, from @muster'). For at least one, `muster msg read --group \u003cgroup\u003e` answered 'nothing unread' because the message had been read minutes earlier, and each such wake cost a turn. The same report's other half, wakes about helper panes the integrator had already closed, is filed as notices-that-a. From tooling feedback a_33skprKXj.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796349035232
     }
   ],
   "created_at_millis": 1794072281434,
@@ -43,7 +49,7 @@
   ],
   "title": "A queued wake is delivered for a message read since it was queued",
   "type": "bug",
-  "updated_at_millis": 1794689388333,
+  "updated_at_millis": 1796349035233,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794072281434}
   ]

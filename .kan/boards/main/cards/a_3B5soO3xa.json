@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "one-urgent-group",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3B5spD2Gn",
+      "body": "2026-12-03 re-triage: agent-approved - it fixes a defect: a duplicate wake for one message.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796349005837
+    }
+  ],
+  "created_at_millis": 1796349005394,
+  "creator": "Alexander Terp",
+  "description": "Seen 2026-11-21 on a laptop, in an orchestrator running in a Codex pane mid-turn; the Muster version was not recorded (0.27.0 or 0.29.x). Codex received two identical urgent wake prompts for the same group and message number. The first `muster msg read` printed exactly one message. It happened shortly before a planned replacement of the running Muster, while the connected daemon still answered reads.\n\nExpected: one wake per urgent message. Cause unknown. The reporter's guess is that the same urgent message can be typed into a running Codex turn a second time before its unread cursor advances. Not verified whether the coming replacement played a part. a-codex-agent-got-a (done) saw a second wake for an already-read message on 0.13.0, and a-queued-wake-is covers a wake delivered after its message was read.\n\nFrom tooling feedback a_341RucWto.",
+  "id": "a_3B5soO3xa",
+  "position": "b3h",
+  "provenance": "agent-approved",
+  "related": [
+    "a_2cP6w1lHN",
+    "a_2vgaovlBD"
+  ],
+  "title": "One urgent group message rang a working Codex pane twice",
+  "type": "bug",
+  "updated_at_millis": 1796349005837,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796349005394}
+  ]
+}

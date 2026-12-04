@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "muster-docs-canvas",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3B66yE6G0",
+      "body": "2026-12-03 re-triage: agent-approved - it fixes a defect reported in tooling feedback; it overturns no decision, adds no public interface, format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796349549589
+    }
+  ],
+  "created_at_millis": 1796349491233,
+  "creator": "Alexander Terp",
+  "description": "An agent opened an HTML mockup that draws itself with inline JavaScript in a canvas and got an empty body under its static toolbar. `muster docs limits` says the view \"keeps page scripts off\"; `muster docs canvas` does not, and that is the page someone reads before writing a canvas.\n\n## Fix\n\nSay it in `muster docs canvas`, with what works instead: static HTML, and CSS-only controls such as radio-button tabs.\n\nThe same report asked whether inline scripts could be allowed with remote loads still blocked. That is decided: Fencil's canvas-scripts-off records that page scripts in a `WKWebView` leak network traffic past the content rules on the macOS versions Muster supports. This card is the docs half only.\n\nagent-approved: a docs fix for a defect reported in tooling feedback; overturns no decision, adds no interface, changes nothing outside this repo. From tooling feedback a_3ApFplZXX.",
+  "id": "a_3B65RyZ1I",
+  "position": "b3u",
+  "provenance": "agent-approved",
+  "title": "muster docs canvas does not say that page scripts are off",
+  "type": "docs",
+  "updated_at_millis": 1796349549590,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796349491233}
+  ]
+}

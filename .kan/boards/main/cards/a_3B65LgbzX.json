@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "experiment-which",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796349487315,
+  "creator": "Alexander Terp",
+  "description": "Sizes how much agent state Muster would get by reading OSC 7501 (see should-muster-read). Rex 1.0.1's docs say a program reports its own status with OSC 7501, and that Rex installs a hook for Claude Code that reports for it; the binary holds Claude Code's hook event names. Which harnesses emit 7501 unaided is not documented.\n\n## Do\n\n1. Point `CLAUDE_CONFIG_DIR` at a scratch directory, so the next step edits nothing real.\n2. Run `rex skill setup --agent claude` and read the hook entries it writes: which events, and which state each reports.\n3. Start Claude Code in a Rex terminal for one turn with a permission prompt, and read `rex block call program_status` at each stage.\n4. Repeat the turn for Codex, OpenCode and Pi with no Rex hook installed, to see who emits 7501 unaided.\n\n## Report, on this card\n\nA table of harness, emits unaided or through a hook, and the states seen. Record the raw sequences under `corpus/` if they are to back a claim in `docs/observations/`.\n\nA spike: it spends one short turn per harness and changes nothing in the repo beyond a recording.",
+  "id": "a_3B65LgbzX",
+  "position": "b3q",
+  "provenance": "approved",
+  "title": "Experiment: which agents emit OSC 7501 inside Rex today, and what Rex's Claude Code hook reports",
+  "type": "chore",
+  "updated_at_millis": 1796349487315,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796349487315}
+  ]
+}

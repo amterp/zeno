@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "choose-where-rules",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocked_by": [
+    "a_3B65KGuB9"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796349487036,
+  "creator": "Alexander Terp",
+  "description": "A design card, waiting on the idle-compaction experiment and on the owner. He has said that if Muster embeds a language it is Lua, \"probably\", that Lua scripting as a first-class part of Muster appeals to him, and that he does not want to over-engineer this into something \"unwieldy and unrealistic\".\n\n## Questions, with a recommendation each\n\n1. **An embedded language, or supervised external clients?** An external client keeps its failures outside the daemon and uses the API as it is. Supervising one adds per-machine install, restart, handoff and duplicate protection. Recommendation: decide from the experiment's report.\n2. **Which Lua?** Standard Lua 5.4 through `mlua`, with a restricted library (`table`, `string`, `math`, `utf8`; no `io`, `os` or `package`), a memory cap and an instruction budget. Not Luau: people and agents already write standard Lua for Neovim, WezTerm and Rex 1.0.1, and Luau's type syntax needs its own tooling.\n3. **Where does a rule run?** An agent on an SSH machine keeps working with the laptop closed, so a rule about that pane has to run on that machine's daemon. A rule's text could travel to a linked daemon the way settings do, over the protocol, with no file sync. The alternative is the local daemon only, fed by the API hub that already merges every linked machine's events (`crates/muster-daemon/src/api/hub.rs`), which is simpler and stops when the laptop sleeps.\n4. **Configuration.** `config.toml` stays for settings: it refuses unknown keys and reloads all or nothing (`crates/muster-core/src/config.rs:1-21`). An optional `init.lua` beside it holds code only: actions, key sequences and modes, rules.\n5. **What a rule may show.** Three things and no layout language: ask for a choice or a line of text in the palette; raise Muster's existing banner with Markdown and buttons; put a badge or a line of text on a pane's row and header. Scripted web views stay out (Fencil: canvas-scripts-off).\n6. **Where a runtime attaches.** After the model accepts a change: `Session::emit` already calls the API projection under the session lock (`session.rs:1894`, `effects.rs:278`). Copy or queue observations there, evaluate on a separate worker with timers and bounded execution, and submit typed intents to the same guarded daemon methods the CLI uses. Nothing runs per output chunk.\n\n## Required from the first version, whatever is chosen\n\n- Every status a rule sees names its source (hook, screen, OSC 7501, process). A program can print an OSC 7501 report, and a rule must not type into a pane on its say-so.\n- Every load, error, timeout and action a rule takes is in the run log, naming the rule.\n- A handler that keeps failing is disabled and a problem is raised. A broken rule never hides an agent's state.\n- A rule can be tested offline: synthetic events and a fake clock into the real evaluator, with actions recorded.\n- The reference for rule authors is generated from the Rust definitions of facts, events and actions.\n- A way to turn a built-in policy off for a pane, so a rule can replace it.\n\nEnds as Fencil decisions at the owner's level and the cards that build the answer.\n\nThe plan this card belongs to was reviewed on 2026-12-03 by a Codex agent (gpt-6.2-sol, xhigh) against the code and a Gemini agent (gemini-4-neon, high) against other plugin platforms. From tooling feedback a_3AG2usneH.",
+  "id": "a_3B65LEMLg",
+  "labels": [
+    "blocked"
+  ],
+  "parent": "a_3B65IZ4md",
+  "position": "Zm",
+  "provenance": "human-raised",
+  "title": "Choose where rules run and in what language, and what a rule may show a person",
+  "type": "chore",
+  "updated_at_millis": 1796349577725,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796349487036}
+  ]
+}
