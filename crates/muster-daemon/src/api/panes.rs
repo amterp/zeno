@@ -76,7 +76,7 @@ fn body(record: &proto::Pane) -> api::pane::Body {
             opened_by: canvas.opened_by.clone(),
         }),
         Some(proto::pane::Body::Conversation(conversation)) => {
-            Body::Conversation(api::Conversation {
+            Body::Conversation(api::ConversationTarget {
                 daemon_id: conversation.daemon_id.clone(),
                 group: conversation.group.clone(),
             })

@@ -204,7 +204,7 @@ fn float_placement(placed: muster_core::floating::Placement) -> proto::FloatPlac
     let muster_core::floating::Bounds { x_fraction, y_fraction, width_fraction, height_fraction } =
         placed.bounds;
     proto::FloatPlacement {
-        bounds: Some(proto::FloatBounds {
+        bounds: Some(proto::FloatingBounds {
             x_fraction,
             y_fraction,
             width_fraction,

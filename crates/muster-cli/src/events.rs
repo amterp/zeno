@@ -726,7 +726,7 @@ mod tests {
             display_program_status_id: Some("build/test".to_string()),
             program_status: vec![status],
             context: 3,
-            body: Some(api::pane::Body::Conversation(api::Conversation {
+            body: Some(api::pane::Body::Conversation(api::ConversationTarget {
                 daemon_id: "d1".to_string(),
                 group: "review".to_string(),
             })),

@@ -289,13 +289,16 @@ impl Messages {
         }
     }
 
-    fn conversation_target(&self, group: &str) -> Option<proto::Conversation> {
+    fn conversation_target(&self, group: &str) -> Option<proto::ConversationTarget> {
         if self.service.home_of(group).is_some() {
             let (home, group) = self.api.linked.group(group)?;
             let daemon_id = home.machine.source?.daemon;
-            return Some(proto::Conversation { daemon_id, group });
+            return Some(proto::ConversationTarget { daemon_id, group });
         }
-        Some(proto::Conversation { daemon_id: self.api.source().daemon, group: group.to_string() })
+        Some(proto::ConversationTarget {
+            daemon_id: self.api.source().daemon,
+            group: group.to_string(),
+        })
     }
 
     /// What the request just handled changed for the human, in the order the service decided

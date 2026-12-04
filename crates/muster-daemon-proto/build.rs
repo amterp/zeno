@@ -27,7 +27,7 @@ const PERSISTED: [&str; 14] = [
     ".muster.daemon.CompactionDirectory",
     ".muster.daemon.SshMachine",
     ".muster.daemon.SshAssets",
-    ".muster.daemon.Conversation",
+    ".muster.daemon.ConversationTarget",
 ];
 
 fn main() {

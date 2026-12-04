@@ -316,7 +316,7 @@ fn a_windowless_float_keeps_its_tab_and_leaves_the_split_tree_alone() {
         .find(|pane| pane["callsign"] == float)
         .unwrap();
     assert_eq!(row["tab"], "t1", "{minimized}");
-    assert_eq!(row["placement"], "floating", "{minimized}");
+    assert_eq!(row["layout"], "floating", "{minimized}");
     assert_eq!(row["floating"]["minimized"], true, "{minimized}");
     assert_eq!(row["floating"]["bounds"]["x_fraction"], 0.25, "{minimized}");
     assert_eq!(minimized["tabs"][0]["layout"], original, "{minimized}");
@@ -326,7 +326,7 @@ fn a_windowless_float_keeps_its_tab_and_leaves_the_split_tree_alone() {
     let shown = listing();
     assert!(
         shown["panes"].as_array().unwrap().iter().any(|pane| {
-            pane["callsign"] == float && pane["tab"] == "t1" && pane["placement"] == "floating"
+            pane["callsign"] == float && pane["tab"] == "t1" && pane["layout"] == "floating"
         }),
         "{shown}"
     );
@@ -334,7 +334,7 @@ fn a_windowless_float_keeps_its_tab_and_leaves_the_split_tree_alone() {
     let tiled = listing();
     assert!(
         tiled["panes"].as_array().unwrap().iter().any(|pane| {
-            pane["callsign"] == float && pane["tab"] == "t1" && pane["placement"] == "tiled"
+            pane["callsign"] == float && pane["tab"] == "t1" && pane["layout"] == "tiled"
         }),
         "{tiled}"
     );
@@ -353,7 +353,7 @@ fn window_reports_a_conversation_in_the_daemons_split_tree() {
         pane(Request::CreateConversation(CreateConversation {
             pane: "review-pane".into(),
             placement: Some(beside("p1", proto::Side::Right)),
-            conversation: Some(proto::Conversation {
+            conversation: Some(proto::ConversationTarget {
                 daemon_id: home.clone(),
                 group: "review".into(),
             }),

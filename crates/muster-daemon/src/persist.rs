@@ -289,7 +289,7 @@ pub(crate) struct Pane {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) canvas: Option<Canvas>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) conversation: Option<proto::Conversation>,
+    pub(crate) conversation: Option<proto::ConversationTarget>,
     /// What starts its agent's session again, when its agent reported one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) resume: Option<Resume>,
@@ -609,7 +609,9 @@ fn validate_return(pane: &str, tab: Option<&ClosedTab>) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn validate_conversation(conversation: &proto::Conversation) -> Result<(), String> {
+pub(crate) fn validate_conversation(
+    conversation: &proto::ConversationTarget,
+) -> Result<(), String> {
     if conversation.daemon_id.len() > 255
         || !crate::api::identity::is_identity(&conversation.daemon_id)
     {

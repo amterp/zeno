@@ -250,12 +250,12 @@ pub fn pane(record: proto::Pane) -> Pane {
 
 pub(crate) fn conversation_target(
     target: muster_core::attention::ConversationTarget,
-) -> proto::Conversation {
-    proto::Conversation { daemon_id: target.daemon_id, group: target.group }
+) -> proto::ConversationTarget {
+    proto::ConversationTarget { daemon_id: target.daemon_id, group: target.group }
 }
 
 fn read_conversation(
-    conversation: proto::Conversation,
+    conversation: proto::ConversationTarget,
 ) -> muster_core::attention::ConversationTarget {
     muster_core::attention::ConversationTarget {
         daemon_id: conversation.daemon_id,

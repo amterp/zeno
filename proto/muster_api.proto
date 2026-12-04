@@ -978,13 +978,13 @@ message Pane {
     // Since 0.6. The canvas document's metadata.
     Canvas canvas = 19;
     // Since 0.8. The conversation's target.
-    Conversation conversation = 39;
+    ConversationTarget conversation = 31;
   }
 }
 
 message Terminal {}
 
-message Conversation {
+message ConversationTarget {
   // The identity of the daemon keeping the message log, as in Home.daemon.
   string daemon_id = 1;
   // The group's name on that daemon.

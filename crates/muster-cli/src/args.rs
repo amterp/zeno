@@ -2083,7 +2083,7 @@ fn pane(
                 Doing::Lower { .. } => Change::Front(false),
                 Doing::Bounds {
                     x_fraction, y_fraction, width_fraction, height_fraction, ..
-                } => Change::Bounds(muster_proto::FloatBounds {
+                } => Change::Bounds(muster_proto::FloatingBounds {
                     x_fraction: *x_fraction,
                     y_fraction: *y_fraction,
                     width_fraction: *width_fraction,

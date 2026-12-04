@@ -19,7 +19,7 @@ impl Pane {
         }
     }
 
-    pub fn conversation(&self) -> Option<&Conversation> {
+    pub fn conversation(&self) -> Option<&ConversationTarget> {
         match &self.body {
             Some(pane::Body::Conversation(conversation)) => Some(conversation),
             _ => None,

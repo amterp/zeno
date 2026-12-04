@@ -621,7 +621,7 @@ public enum Core {
     case .front: set.front = true
     case .back: set.front = false
     case .bounds(let rect):
-      var bounds = Muster_FloatBounds()
+      var bounds = Muster_FloatingBounds()
       bounds.xFraction = Float(rect.minX)
       bounds.yFraction = Float(rect.minY)
       bounds.widthFraction = min(Float(rect.width), 1 - bounds.xFraction)

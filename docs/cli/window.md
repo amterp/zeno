@@ -79,7 +79,7 @@ attached; each says `(helper of <maker>)`.
 
     muster window --json | jq -r '.panes[] | select(.state == "blocked") | .pane'
 
-Each pane's `placement` says `tiled`, `floating`, or `hidden`. A floating pane reports its
+Each pane's `layout` says `tiled`, `floating`, or `hidden`. A floating pane reports its
 fractional `bounds`, `stack_index` (zero is at the back), and `minimized` in `floating`. A
 minimized pane keeps its tab and has neither an on-screen rectangle nor the keyboard.
 `muster window --layout` lists the floats separately from the tab's splits.

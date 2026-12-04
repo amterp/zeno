@@ -769,7 +769,7 @@ impl<'a> Conversation<'a> {
             let create = proto::pane_request::CreateConversation {
                 pane: pane.to_string(),
                 placement: Some(in_new_tab(&format!("t-{pane}"))),
-                conversation: Some(proto::Conversation {
+                conversation: Some(proto::ConversationTarget {
                     daemon_id: source.daemon.clone(),
                     group: group.to_string(),
                 }),

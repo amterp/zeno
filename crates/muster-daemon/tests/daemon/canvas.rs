@@ -374,7 +374,7 @@ fn a_conversation_moves_and_survives_handoff_restart_and_reopen() {
     );
     let home = crate::support::daemon();
     let source = home.api().welcome().machine.as_ref().unwrap().source.clone().unwrap();
-    let target = proto::Conversation { daemon_id: source.daemon, group: "review".into() };
+    let target = proto::ConversationTarget { daemon_id: source.daemon, group: "review".into() };
     expect(
         &mut control,
         pane(p::Request::CreateConversation(p::CreateConversation {

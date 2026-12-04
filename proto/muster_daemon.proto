@@ -404,11 +404,11 @@ message PaneRequest {
     // Since 1.20. Answered with PaneCapture.
     Capture capture = 27;
     // Since 1.20.
-    CreateConversation create_conversation = 29;
+    CreateConversation create_conversation = 28;
     // Since 1.20. Refused on a tab spanning machines, which a window arranges with SetTree.
-    SetFloating set_floating = 30;
+    SetFloating set_floating = 29;
     // Since 1.20. Listening TCP ports belonging to a terminal pane.
-    ListenPorts listen_ports = 31;
+    ListenPorts listen_ports = 30;
   }
 
   message ListenPorts {
@@ -433,7 +433,7 @@ message PaneRequest {
   message CreateConversation {
     string pane = 1;
     Placement placement = 2;
-    Conversation conversation = 3;
+    ConversationTarget conversation = 3;
     repeated string callsigns_elsewhere = 4;
   }
 
@@ -1783,7 +1783,7 @@ message MsgAnswer {
     // left to ask.
     repeated uint64 answered = 11;
     // Since 1.20. The group's home, when its identity is known to this daemon.
-    Conversation target = 12;
+    ConversationTarget target = 12;
   }
 }
 
@@ -2259,7 +2259,7 @@ message ClosedPane {
   // reopening "the pane closed last" passes over it for one somebody closed.
   bool closed_with_maker = 11;
   // Since 1.20. The target of a closed conversation pane.
-  Conversation conversation = 12;
+  ConversationTarget conversation = 12;
 }
 
 // A pane's screen as its agent detection reads it (PaneRequest.Capture). Since 1.20.
@@ -2653,13 +2653,13 @@ message Pane {
     // Since 1.17. Metadata for a document. Read the body with ReadCanvas when revision moves.
     Canvas canvas = 33;
     // Since 1.20. The target of a conversation pane.
-    Conversation conversation = 49;
+    ConversationTarget conversation = 43;
   }
 }
 
 message Terminal {}
 
-message Conversation {
+message ConversationTarget {
   // The fixed identity of the daemon holding the message log. The pane may live elsewhere.
   string daemon_id = 1;
   // The group's name at its home daemon.

@@ -3909,7 +3909,7 @@ message ViewChanged {
   string conversation_group = 21;
 }
 
-message FloatBounds {
+message FloatingBounds {
   float x_fraction = 1;
   float y_fraction = 2;
   float width_fraction = 3;
@@ -3924,7 +3924,7 @@ message SetFloatingPane {
   oneof change {
     CenteredFloat float = 4;
     Tile tile = 5;
-    FloatBounds bounds = 6;
+    FloatingBounds bounds = 6;
     bool minimized = 7;
     bool front = 8;
   }
@@ -3934,7 +3934,7 @@ message SetFloatingPane {
 message CenteredFloat {}
 
 message FloatPlacement {
-  FloatBounds bounds = 1;
+  FloatingBounds bounds = 1;
   bool minimized = 2;
   // Zero is the back of the stack.
   uint32 stack_index = 3;

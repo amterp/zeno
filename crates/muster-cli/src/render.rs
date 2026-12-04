@@ -1635,7 +1635,7 @@ fn unplaced_tab_json(
             "label": pane.label,
             "quiet": pane.quiet,
             "maker": maker_json(pane),
-            "placement": if hidden { "hidden" } else { "tiled" },
+            "layout": if hidden { "hidden" } else { "tiled" },
         }), pane, states.get(pane.pane_id.as_str()).copied())).collect::<Vec<Value>>(),
     })
 }
@@ -1652,7 +1652,7 @@ fn with_pane(
 ) -> Value {
     let mut row = with_agent(row, agent);
     if let Some(float) = &pane.floating {
-        row["placement"] = "floating".into();
+        row["layout"] = "floating".into();
         row["floating"] = json!({
             "bounds": float.bounds.as_ref().map(|bounds| json!({
                 "x_fraction": bounds.x_fraction, "y_fraction": bounds.y_fraction,
@@ -1863,7 +1863,7 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
                 // finds an agent's helpers wherever each is held.
                 "maker": maker_json(pane),
                 "on_screen": pane.on_screen,
-                "placement": "tiled",
+                "layout": "tiled",
                 "keyboard": has_keyboard,
                 // Null rather than zeroes for a pane the window is not drawing, so this and
                 // `on_screen` above cannot say different things: a rectangle of no size is a

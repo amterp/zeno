@@ -2455,7 +2455,10 @@ impl Session {
         self.adopt_document(record, hidden_from);
     }
 
-    fn check_conversation_available(&self, target: &proto::Conversation) -> Result<(), Reply> {
+    fn check_conversation_available(
+        &self,
+        target: &proto::ConversationTarget,
+    ) -> Result<(), Reply> {
         if self.panes.iter().any(|pane| pane.record.conversation() == Some(target))
             || self
                 .closed

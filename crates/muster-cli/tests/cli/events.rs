@@ -200,7 +200,7 @@ fn assert_osc7501_and_conversation(
         pane(pane_request::Request::CreateConversation(pane_request::CreateConversation {
             pane: "c1".into(),
             placement: Some(in_new_tab("t3")),
-            conversation: Some(proto::Conversation {
+            conversation: Some(proto::ConversationTarget {
                 daemon_id: home.to_string(),
                 group: "review".into(),
             }),

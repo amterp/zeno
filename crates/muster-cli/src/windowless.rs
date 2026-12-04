@@ -1730,7 +1730,7 @@ fn local_floats(tab: &daemon_proto::Tab) -> Vec<(&str, muster_proto::FloatPlacem
             Some((
                 pane.as_str(),
                 muster_proto::FloatPlacement {
-                    bounds: Some(muster_proto::FloatBounds {
+                    bounds: Some(muster_proto::FloatingBounds {
                         x_fraction: bounds.x_fraction,
                         y_fraction: bounds.y_fraction,
                         width_fraction: bounds.width_fraction,
@@ -1744,7 +1744,9 @@ fn local_floats(tab: &daemon_proto::Tab) -> Vec<(&str, muster_proto::FloatPlacem
         .collect()
 }
 
-fn roster_conversation(target: &daemon_proto::Conversation) -> muster_proto::ConversationTarget {
+fn roster_conversation(
+    target: &daemon_proto::ConversationTarget,
+) -> muster_proto::ConversationTarget {
     muster_proto::ConversationTarget {
         daemon_id: target.daemon_id.clone(),
         group: target.group.clone(),
