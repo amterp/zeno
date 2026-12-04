@@ -7,6 +7,9 @@ pub mod control;
 pub mod convert;
 pub mod follow;
 pub mod handover;
+pub mod harness_sync;
+#[cfg(test)]
+mod here;
 pub mod images;
 pub mod input;
 pub mod install;

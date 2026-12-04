@@ -796,6 +796,7 @@ version = "0.30.0"
 dependencies = [
  "conformance",
  "libc",
+ "muster-adapters",
  "muster-core",
  "muster-daemon-launch",
  "muster-daemon-proto",

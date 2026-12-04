@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 libc.workspace = true
+muster-adapters.workspace = true
 muster-core.workspace = true
 muster-daemon-launch.workspace = true
 muster-daemon-proto.workspace = true

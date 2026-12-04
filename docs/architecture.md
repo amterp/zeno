@@ -1691,7 +1691,12 @@ its crates, the Lua API, the wire formats and the test harness.
   `adapter.toml`, the hook or plugin files the harness itself runs, and optional bounded helpers invoked only on
   explicit install, refresh, or stale-copy checks. Loading is strictly passive data (zero code runs on load or per
   terminal redraw), and Rust implements no specific harness: it holds only the generic screen, attribution, inbox,
-  and helper primitives.
+  and helper primitives. A daemon loads them in layers, lowest first: Muster's own, the app's manifests, directories
+  synced from the app's machine (`~/.muster/synced/harnesses/`), the machine's own `~/.muster/harnesses/`, then
+  override files. With `sync_harnesses` on, the local daemon's SSH link copies the app machine's harness
+  directories to each managed machine as one archive swapped into place whole, at each connect and each
+  `SetMachineLinks`; the far daemon's directory watcher picks the copy up, so the sync needs no request of its own
+  (Fencil: `harness-directory-sync`).
 - **A Lua plugin tells Muster what to do across panes.** Standard Lua 5.4 runs inside each pane's owning daemon
   (sandboxed via `mlua` with memory and instruction budgets), so plugins survive the app quitting or another machine
   disconnecting. Listeners default to local-owned subjects (`scope = "local"`) with opt-in `scope = "all"` on linked

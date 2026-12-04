@@ -59,36 +59,47 @@ impl Installable {
 }
 
 /// The manifests this CLI can read for itself: those compiled in, the harness directories
-/// Muster ships beside it, and a person's harness directories. Not a daemon's: installing an
-/// adapter is about this machine, and needs no daemon.
+/// Muster ships beside it, those synced from the machine an app runs on, and a person's harness
+/// directories. Not a daemon's: installing an adapter is about this machine, and needs no daemon.
 fn loaded(environment: &BTreeMap<String, String>) -> Manifests {
     let shipped = extras(environment, std::env::current_exe().ok())
         .ok()
         .map(|extras| extras.join("harnesses"));
-    let harnesses = personal_harnesses(environment);
+    let home = muster_home(environment).map(PathBuf::from);
+    let synced = home.as_deref().map(muster_daemon_proto::install::synced_harnesses);
+    let harnesses = home.map(|home| home.join("harnesses"));
     let (manifests, _) = Manifests::load(&Sources {
         shipped: shipped.as_deref(),
+        synced: synced.as_deref(),
         harnesses: harnesses.as_deref(),
         ..Sources::default()
     });
     manifests
 }
 
-fn personal_harnesses(environment: &BTreeMap<String, String>) -> Option<PathBuf> {
-    muster_home(environment).map(|home| Path::new(&home).join("harnesses"))
+/// The harness directories a daemon beside this CLI detects with, in [`Sources`]' order.
+pub(crate) struct HarnessDirectories {
+    pub(crate) shipped: Option<PathBuf>,
+    pub(crate) synced: Option<PathBuf>,
+    pub(crate) harnesses: Option<PathBuf>,
 }
 
-/// The harness directories a daemon beside this CLI detects with: those shipped beside it, read
-/// as the daemon reads them rather than through the home's `extras` link [`extras`] prefers, which
-/// can name another version's; and a person's.
+/// Those shipped beside this CLI, read as the daemon reads them rather than through the home's
+/// `extras` link [`extras`] prefers, which can name another version's; those synced from
+/// another machine; and a person's.
 pub(crate) fn detection_harness_directories(
     environment: &BTreeMap<String, String>,
-) -> (Option<PathBuf>, Option<PathBuf>) {
+) -> HarnessDirectories {
     let shipped = std::env::current_exe()
         .and_then(|path| path.canonicalize())
         .ok()
         .map(|executable| extras_beside(&executable).join("harnesses"));
-    (shipped, personal_harnesses(environment))
+    let home = muster_home(environment).map(PathBuf::from);
+    HarnessDirectories {
+        shipped,
+        synced: home.as_deref().map(muster_daemon_proto::install::synced_harnesses),
+        harnesses: home.map(|home| home.join("harnesses")),
+    }
 }
 
 /// Every adapter this machine can install, by the word that installs it.

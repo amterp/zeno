@@ -22,7 +22,15 @@ case "$operation" in
         exit 0 ;;
 esac
 
-if [ "$master" != yes ]; then exit 0; fi
+# A command over the master runs here, in the far machine's home, when a test names one; the
+# far machine is this one.
+if [ "$master" != yes ]; then
+    if [ -n "$MUSTER_TEST_FAR_HOME" ] && [ "$#" -gt 1 ]; then
+        shift
+        HOME="$MUSTER_TEST_FAR_HOME" exec /bin/sh -c "$*"
+    fi
+    exit 0
+fi
 printf '%s\n' "$1" >> "$MUSTER_TEST_SSH_LOG"
 case "$1" in
     auth) printf 'Trying key\nauth: Permission denied (publickey).\n' >&2; exit 255 ;;

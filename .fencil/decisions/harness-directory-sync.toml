@@ -1,0 +1,41 @@
+id = "harness-directory-sync"
+question = "How do a person's harness directories reach the SSH machines a window attaches, and how do they sit beside that machine's own?"
+tags = ["harnesses", "detection", "ssh", "config"]
+paths = ["crates/muster-daemon-client/src/harness_sync.rs", "crates/muster-daemon/src/machine_links.rs", "crates/muster-detect/src/manifests.rs", "crates/muster-core/src/config.rs"]
+
+[[revisions]]
+id = "ggkl79wa"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A root key, `sync_harnesses`, off by default, has the app hand the local daemon the path of `~/.muster/harnesses/` with its SSH machines. The daemon's link to each machine whose daemon Muster installs copies every harness directory there, as one archive swapped whole into `~/.muster/synced/harnesses/` on that machine, at each connect and each time the app sends its SSH configuration (launch and every config save). The far daemon loads that directory as a layer of its own, above the app's manifests and Muster's shipped directories and below the machine's own `~/.muster/harnesses/` and override files, and `muster harness list` names it `synced`. A sync writes nowhere else, so the machine's own harness directories are never overwritten. A directory holding a link that leads outside it, a link to a directory, more than 256 files or more than 4 MiB stays behind with a warning in the run log; one sync sends at most 16 MiB. With the key off, a synced directory a sync made (it carries a `.synced` stamp) is removed."
+why = "The card asks that a person's own copy on the far machine, often kept by its dotfiles, survive and win, so the synced copy needs a directory of its own and a layer below theirs; above Muster's own, so a person's fix to a shipped harness reaches the devenv. A root key rather than a `[[daemon]]` key because the card asks for one key covering each machine and the subject has one answer; a per-machine key is the obvious alternative if a person needs a machine kept out. Copying whole and swapping keeps deletions in step without a diff, and the far daemon's existing directory watcher picks the change up, so no new request is needed. Following links only to files inside the directory keeps a harness directory copied from someone else from sending any file on the laptop to another machine. Turning the key off removes the copy because a key that is off should leave nothing of the person's there; the stamp keeps that from removing a directory no sync made."
+review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "fud7osia"
+base = "ggkl79wa"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A root key, `sync_harnesses`, off by default, has the app hand the local daemon the path of `~/.muster/harnesses/` with its SSH machines. The daemon's link to each machine whose daemon Muster installs copies every harness directory there, as one archive swapped whole into `~/.muster/synced/harnesses/` on that machine, when the link connects or reconnects and each time the app sends its SSH configuration (launch and every config save), always with the setting current when the sync runs. The far daemon loads that directory as a layer of its own, above the app's manifests and Muster's shipped directories and below the machine's own `~/.muster/harnesses/` and override files, and `muster harness list` names it `synced`. A sync writes nowhere else, and never replaces anything at the synced path that no sync made (a sync leaves a `.synced` stamp holding the archive's digest, which the far daemon's watcher also reads), so the machine's own harness directories are never overwritten, even through a link. Files keep their permission bits. A directory holding a link that leads outside it, a link to a directory, more than 256 files and directories or more than 4 MiB stays behind with a warning in the run log; one archive holds at most 16 MiB. With the key off, the synced directory a sync made is removed."
+why = "The card asks that a person's own copy on the far machine, often kept by its dotfiles, survive and win, so the synced copy needs a directory of its own and a layer below theirs; above Muster's own, so a person's fix to a shipped harness reaches the devenv. A root key rather than a `[[daemon]]` key because the card asks for one key covering each machine and the subject has one answer; a per-machine key is the obvious alternative if a person needs a machine kept out. Copying whole and swapping keeps deletions in step without a diff, and the far daemon's existing directory watcher picks the change up, so no new request is needed. Following links only to files inside the directory keeps a harness directory copied from someone else from sending any file on the laptop to another machine. Turning the key off removes the copy because a key that is off should leave nothing of the person's there; the stamp keeps that from removing a directory no sync made."
+change = "After review: a sync refuses to replace anything at the synced path it did not make, keeps permission bits, counts directories toward the entry cap, re-syncs on reconnect with the setting current when it runs, and the far daemon's watcher reads the sync's stamp."
+review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "ycywzf8k"
+base = "fud7osia"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A root key, `sync_harnesses`, off by default, has the app hand the local daemon the path of `~/.muster/harnesses/` with its SSH machines. The daemon's link to each machine whose daemon Muster installs copies every harness directory there, as one archive swapped whole into `~/.muster/synced/harnesses/` on that machine, when the link connects or reconnects and each time the app sends its SSH configuration (launch and every config save), always with the setting current when the sync runs. The far daemon loads that directory as a layer of its own, above the app's manifests and Muster's shipped directories and below the machine's own `~/.muster/harnesses/` and override files, and `muster harness list` names it `synced`. A sync writes nowhere else: it refuses when the synced path or the directory holding it is a link, and never replaces anything at the synced path that no sync made (a sync leaves a `.synced` stamp holding the archive's digest, which the far daemon's watcher also reads), so the machine's own harness directories are never written. Files keep their permission bits and the copy's root is its owner's alone. A directory holding a link that leads outside it, a link to a directory, more than 256 files and directories or more than 4 MiB stays behind with a warning in the run log; one archive holds at most 16 MiB as written. With the key off, the synced directory a sync made is removed."
+why = "The card asks that a person's own copy on the far machine, often kept by its dotfiles, survive and win, so the synced copy needs a directory of its own and a layer below theirs; above Muster's own, so a person's fix to a shipped harness reaches the devenv. A root key rather than a `[[daemon]]` key because the card asks for one key covering each machine and the subject has one answer; a per-machine key is the obvious alternative if a person needs a machine kept out. Copying whole and swapping keeps deletions in step without a diff, and the far daemon's existing directory watcher picks the change up, so no new request is needed. Following links only to files inside the directory keeps a harness directory copied from someone else from sending any file on the laptop to another machine. Turning the key off removes the copy because a key that is off should leave nothing of the person's there; the stamp keeps that from removing a directory no sync made."
+change = "After a second review: a sync also refuses when the synced path or the directory holding it is a link, the copy's root is owner-only, the archive cap counts the archive as written, and a reconnect re-syncs off the peer loop."
+review = "Overnight design decision for morning review"

@@ -46,6 +46,9 @@ pub(crate) fn shipped_harnesses(executable: Option<&Path>) -> Option<PathBuf> {
 pub(crate) struct Directories {
     /// The harness directories Muster ships, `<extras>/harnesses/`.
     pub(crate) shipped: Option<PathBuf>,
+    /// A person's harness directories synced from the machine an app runs on,
+    /// `~/.muster/synced/harnesses/`.
+    pub(crate) synced: Option<PathBuf>,
     /// A person's harness directories, `~/.muster/harnesses/`.
     pub(crate) harnesses: Option<PathBuf>,
     /// A person's manifest overrides, `~/.muster/agent-detection/`.
@@ -57,21 +60,38 @@ impl Directories {
         muster_detect::Sources {
             shipped: self.shipped.as_deref(),
             app,
+            synced: self.synced.as_deref(),
             harnesses: self.harnesses.as_deref(),
             overrides: self.overrides.as_deref(),
         }
     }
 
-    /// What a person's two directories hold, as far as telling a change goes.
+    /// What a person's directories hold, as far as telling a change goes. A synced directory
+    /// is named apart from the machine's own, since both can hold one id, and carries the
+    /// digest its sync stamped it with: a sync dates every file it unpacks 1970, so an edit that
+    /// keeps a file's size changes nothing else this looks at.
     fn fingerprint(&self) -> Fingerprint {
         let mut seen = self.overrides.as_deref().map(overrides_fingerprint).unwrap_or_default();
         seen.extend(self.harnesses.as_deref().map(harnesses_fingerprint).unwrap_or_default());
+        if let Some(synced) = self.synced.as_deref() {
+            let mut stamp = std::ffi::OsString::from("synced stamp ");
+            stamp.push(
+                std::fs::read_to_string(synced.join(muster_daemon_client::harness_sync::STAMP))
+                    .unwrap_or_default(),
+            );
+            seen.push((stamp, 0, None));
+            seen.extend(harnesses_fingerprint(synced).into_iter().map(|(name, size, modified)| {
+                let mut named = std::ffi::OsString::from("synced/");
+                named.push(name);
+                (named, size, modified)
+            }));
+        }
         seen
     }
 
     /// Whether there is anything of a person's to watch.
     fn personal(&self) -> bool {
-        self.overrides.is_some() || self.harnesses.is_some()
+        self.overrides.is_some() || self.harnesses.is_some() || self.synced.is_some()
     }
 }
 
@@ -218,12 +238,14 @@ impl Detecting {
         let overrides = shown(&self.directories.overrides);
         let harness_directories = shown(&self.directories.harnesses);
         let shipped = shown(&self.directories.shipped);
+        let synced = shown(&self.directories.synced);
         let Some((manifests, ignored)) = self.listing() else {
             return proto::Harnesses {
                 loaded: false,
                 overrides,
                 harness_directories,
                 shipped,
+                synced,
                 ..Default::default()
             };
         };
@@ -271,6 +293,7 @@ impl Detecting {
             ignored: ignored.iter().filter(|warning| !warning.loaded).map(problem).collect(),
             harness_directories,
             shipped,
+            synced,
             warnings: ignored.iter().filter(|warning| warning.loaded).map(problem).collect(),
         }
     }
@@ -282,6 +305,9 @@ fn source_of(source: &muster_detect::Source) -> (proto::ManifestSource, String) 
         muster_detect::Source::App(name) => (proto::ManifestSource::App, name.clone()),
         muster_detect::Source::Shipped(path) => {
             (proto::ManifestSource::Shipped, path.display().to_string())
+        }
+        muster_detect::Source::Synced(path) => {
+            (proto::ManifestSource::Synced, path.display().to_string())
         }
         muster_detect::Source::Directory(path) => {
             (proto::ManifestSource::Directory, path.display().to_string())
@@ -406,6 +432,7 @@ pub(crate) fn watch_directories(
                         fields! {
                             "overrides" => directories.overrides.as_deref().unwrap_or(Path::new("")).display(),
                             "harnesses" => directories.harnesses.as_deref().unwrap_or(Path::new("")).display(),
+                            "synced" => directories.synced.as_deref().unwrap_or(Path::new("")).display(),
                         },
                     );
                     changed();
@@ -916,6 +943,42 @@ contains = ["probe-state:working"]
         });
         assert!(detecting.overrides_moved());
         let _ = std::fs::remove_dir_all(&overrides);
+    }
+
+    /// A sync dates every file it unpacks 1970, so a synced manifest edited without changing its
+    /// size is told from the one before by the stamp the sync leaves, not by its date.
+    #[test]
+    fn a_synced_edit_that_keeps_the_size_is_a_change() {
+        let synced =
+            std::env::temp_dir().join(format!("muster-detect-synced-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&synced);
+        let sprite = synced.join("sprite");
+        std::fs::create_dir_all(&sprite).unwrap();
+        let unpack = |manifest: &str, stamp: &str| {
+            let path = sprite.join("manifest.toml");
+            std::fs::write(&path, manifest).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH)
+                .unwrap();
+            std::fs::write(synced.join(muster_daemon_client::harness_sync::STAMP), stamp).unwrap();
+        };
+        unpack(SPRITE, "first");
+        let detecting = Detecting::start(Directories {
+            synced: Some(synced.clone()),
+            ..Directories::default()
+        });
+        let manifests = detecting.manifests_within(Duration::from_secs(30));
+        assert!(manifests.expect("the first load").agent_named("sprite").is_some());
+        assert!(!detecting.overrides_moved(), "nothing has changed since the load");
+
+        let edited = SPRITE.replacen("priority = 10", "priority = 11", 1);
+        assert_eq!(edited.len(), SPRITE.len());
+        unpack(&edited, "second");
+        assert!(detecting.overrides_moved(), "the stamp says a new sync landed");
+        let _ = std::fs::remove_dir_all(&synced);
     }
 
     /// A harness directory whose `adapter.toml` names a file not yet written is not loaded, and

@@ -34,7 +34,7 @@ use super::{
 /// open because a container was down would be worse than no window at all.
 pub(crate) fn follow_configured(config: &Config) {
     poison::lock(&APPLIED_DAEMONS, "applied-daemons").clone_from(&config.daemons);
-    machine_links::configure(&config.daemons, false);
+    machine_links::configure(&config.daemons, config.sync_harnesses, false);
     follow_in_background(&config.daemons);
 }
 
@@ -89,7 +89,7 @@ pub(crate) fn follow_changed(config: &Config) -> Vec<Daemon> {
     }
     // Preserve configuration order when deciding which local daemon owns the SSH links.
     applied.sort_by_key(|held| config.daemons.iter().position(|daemon| daemon.id == held.id));
-    machine_links::configure(&applied, true);
+    machine_links::configure(&applied, config.sync_harnesses, true);
     if !added.is_empty() {
         log::info(
             "config.reload.daemons.attaching",

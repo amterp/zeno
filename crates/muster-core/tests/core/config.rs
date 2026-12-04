@@ -231,6 +231,7 @@ fn config_conformance() {
                 ),
                 ("panes", Some(json!(panes(&parsed.panes))).filter(|set| set != &json!([]))),
                 ("human_name", parsed.human_name.as_ref().map(|name| json!(name))),
+                ("sync_harnesses", parsed.sync_harnesses.then_some(json!(true))),
                 (
                     "notifications",
                     Some(json!(notifications(parsed.notifications)))

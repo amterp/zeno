@@ -304,14 +304,32 @@ One ignored directory leaves the others loading. A key in `adapter.toml` that th
 read is listed and left, so a file can serve a newer Muster too.
 
 Where two places define one id, the manifest in use is, from the highest: a file in
-`~/.muster/agent-detection/`, then a directory in `~/.muster/harnesses/`, then what the app sent
-when it connected, then Muster's own. The adapter is the one from your directory if it has an
+`~/.muster/agent-detection/`, then a directory in `~/.muster/harnesses/`, then one synced from
+another machine into `~/.muster/synced/harnesses/`, then what the app sent when it connected, then
+Muster's own. The adapter is the one from the highest of those directories that has an
 `adapter.toml`, else Muster's. `muster harness list` shows which manifest each one shadows.
+
+## Your harness directories on an SSH machine
+
+With `sync_harnesses = true` in `config.toml`, Muster copies `~/.muster/harnesses/` on the machine
+the app runs on to `~/.muster/synced/harnesses/` on each SSH machine whose daemon it installs, so a
+harness of yours is detected there, `muster harness install <id>` installs it there, and `muster
+harness list` there says each one was synced. It copies when the link connects and whenever you
+save `config.toml`, and the daemon there reads the copy within a couple of seconds. A directory you
+remove is removed there at the next copy, and turning the key off removes the synced copy.
+
+A sync never writes to that machine's own `~/.muster/harnesses/`, which may be kept by its
+dotfiles. It refuses to copy when `~/.muster/synced/harnesses/` or `~/.muster/synced/` there is a
+link, or holds anything a sync did not put there. A directory there under the same id stays in use,
+and the list shows the synced copy as what it shadows. Files keep their permissions, and only you
+can read the synced copy. A directory is left out of the copy, with the reason in
+the app's run log, when it holds a link leading outside it, a link to a directory, more than 256
+files and directories, or more than 4 MiB; one copy sends at most 16 MiB.
 
 ## What a daemon loaded
 
 A daemon detects each harness by its manifest: Muster's own, sent by the app when it connects,
-from a harness directory of yours, or yours in `~/.muster/agent-detection/<id>.toml`
+from a harness directory of yours or one synced from another machine, or yours in `~/.muster/agent-detection/<id>.toml`
 (`docs/configuration.md` has the format). `muster harness list` asks the daemon the pane runs on
 which harnesses it detects, where each one's manifest came from and what it shadows, which have an
 adapter, and which manifests and directories it ignored and why: a parse error, a file named for
@@ -362,8 +380,8 @@ window or daemon, so a folder of screens replays in a script:
     done
 
 Without `--manifest`, a saved screen is read with the built-in manifests, the harness directories
-Muster ships, those in `~/.muster/harnesses/` and the overrides in `~/.muster/agent-detection/`, as
-a daemon on this machine would read it.
+Muster ships, those synced from another machine, those in `~/.muster/harnesses/` and the overrides
+in `~/.muster/agent-detection/`, as a daemon on this machine would read it.
 
 A capture is JSON holding what detection reads: `screen`, the active screen's rows; `typed`, the
 same rows with faint text blanked, which is what a prompt is read from; `title`; `progress`, the

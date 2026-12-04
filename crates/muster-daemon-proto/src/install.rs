@@ -33,6 +33,13 @@ pub fn socket_path(muster_home: &Path) -> PathBuf {
     muster_home.join("daemon").join(format!("{INSTALL}.sock"))
 }
 
+/// Where a machine keeps the harness directories another machine's app syncs to it, under a
+/// Muster home. Apart from `harnesses/`, which is the machine's own and is never written to by a
+/// sync.
+pub fn synced_harnesses(muster_home: &Path) -> PathBuf {
+    muster_home.join("synced").join("harnesses")
+}
+
 /// Where Muster keeps everything of its own on this machine: `MUSTER_HOME`, else `~/.muster`.
 ///
 /// The rule `docs/configuration.md` states and the shell applies (`MusterHome.swift`), asked of

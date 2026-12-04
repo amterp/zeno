@@ -1050,7 +1050,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, name_sessions, compact_at, compact_nudge_at, harness, directory, resume_agents, resume, reopen_closed_minutes, human_name, font, colors, cursor, shell, notifications."
+        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, name_sessions, compact_at, compact_nudge_at, harness, directory, resume_agents, resume, reopen_closed_minutes, human_name, sync_harnesses, font, colors, cursor, shell, notifications."
       }
     },
     {
@@ -1733,6 +1733,34 @@
         "option_as_alt": "never",
         "text": [],
         "human_name": "Alex Terp"
+      }
+    },
+    {
+      "name": "harness directories go to SSH machines only when asked",
+      "why": "`sync_harnesses` copies ~/.muster/harnesses/ to each SSH machine whose daemon Muster installs, which sends a person's files to another machine, so it is off unless the file says `true`. A root key, since the subject has one answer.",
+      "given": {
+        "file": [
+          "sync_harnesses = true"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "sync_harnesses": true
+      }
+    },
+    {
+      "name": "syncing harness directories is true or false",
+      "why": "A quoted word is the likely mistake, and a parser that read any string as on would send files to another machine on `\"no\"`.",
+      "given": {
+        "file": [
+          "sync_harnesses = \"no\""
+        ]
+      },
+      "expect": {
+        "refused": "`sync_harnesses` in the config file is a string, and it has to be true or false. None of the file was applied. `true` copies ~/.muster/harnesses/ to each SSH machine whose daemon Muster installs."
       }
     },
     {

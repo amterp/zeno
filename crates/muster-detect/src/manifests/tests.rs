@@ -474,6 +474,74 @@ fn a_person_s_harness_directory_is_over_muster_s_and_says_what_it_shadows() {
     assert_eq!(listed.adapter, Some(("My Sprocket".to_string(), Some(mine.0.join("sprocket")))));
 }
 
+/// A synced copy sits between Muster's own and the machine's own: it beats the shipped
+/// directory, and the machine's own directory under the same id beats it, adapter included.
+#[test]
+fn a_synced_harness_directory_is_over_muster_s_and_under_the_machine_s_own() {
+    let (shipped, mine) = both_sprockets("synced-between");
+    let synced = Overrides::new(
+        "synced-between-synced",
+        &[
+            ("sprocket/manifest.toml", &harness("sprocket", "5")),
+            ("sprocket/adapter.toml", &adapter("Synced Sprocket")),
+            ("sprocket/README.md", ""),
+            ("widget/manifest.toml", &harness("widget", "1")),
+            ("widget/adapter.toml", &adapter("Widget")),
+            ("widget/README.md", ""),
+        ],
+    );
+    let (manifests, warnings) = Manifests::load(&Sources {
+        shipped: Some(&shipped.0),
+        synced: Some(&synced.0),
+        harnesses: Some(&mine.0),
+        ..Sources::default()
+    });
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let listing = manifests.listing();
+    let listed = |id: &str| listing.iter().find(|listed| listed.agent.id() == id).unwrap();
+
+    let sprocket = listed("sprocket");
+    assert_eq!(sprocket.source, Source::Directory(mine.0.join("sprocket")));
+    assert_eq!(
+        sprocket.shadowed,
+        [Source::Shipped(shipped.0.join("sprocket")), Source::Synced(synced.0.join("sprocket"))]
+    );
+    assert_eq!(sprocket.adapter, Some(("My Sprocket".to_string(), Some(mine.0.join("sprocket")))));
+
+    let widget = listed("widget");
+    assert_eq!(widget.source, Source::Synced(synced.0.join("widget")));
+    assert_eq!(widget.adapter, Some(("Widget".to_string(), Some(synced.0.join("widget")))));
+
+    let (without_mine, _) = Manifests::load(&Sources {
+        shipped: Some(&shipped.0),
+        synced: Some(&synced.0),
+        ..Sources::default()
+    });
+    assert_eq!(
+        without_mine.source(&Agent::new("sprocket")),
+        Some(&Source::Synced(synced.0.join("sprocket")))
+    );
+    assert_eq!(
+        without_mine.adapter_for("sprocket").map(|adapter| adapter.name().to_string()),
+        Some("Synced Sprocket".into())
+    );
+}
+
+/// A synced directory the loader refuses is one warning naming the synced copy, and tells the
+/// reader to fix it on the machine it came from rather than on this one.
+#[test]
+fn a_refused_synced_directory_says_where_to_correct_it() {
+    let synced =
+        Overrides::new("synced-refused", &[("gizmo/manifest.toml", &harness("sprocket", "1"))]);
+    let (_, warnings) = Manifests::load(&Sources { synced: Some(&synced.0), ..Sources::default() });
+    let [warning] = warnings.as_slice() else { panic!("{warnings:?}") };
+    assert_eq!(warning.source, Source::Synced(synced.0.join("gizmo")));
+    assert!(!warning.loaded);
+    let said = warning.to_string();
+    assert!(said.contains("the synced harness directory"), "{said}");
+    assert!(said.contains("on the machine whose app synced it"), "{said}");
+}
+
 #[test]
 fn an_override_file_is_over_a_harness_directory_whose_adapter_stays() {
     let (shipped, mine) = both_sprockets("over-directory");

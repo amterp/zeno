@@ -314,13 +314,11 @@ fn run_command<W: Write>(
             return finish(read, json, out, errors);
         }
         args::Asking::Detect { request, manifest, screen } => {
-            let (shipped, harnesses) = harness::detection_harness_directories(environment);
             let judging = detection::Judging {
                 manifest: manifest.as_deref(),
                 overrides: environment::muster_home(environment)
                     .map(|home| Path::new(&home).join("agent-detection")),
-                shipped,
-                harnesses,
+                directories: harness::detection_harness_directories(environment),
             };
             let explained = match (screen, request) {
                 (Some(screen), _) => detection::explain_saved(&screen, &judging, json),

@@ -304,3 +304,166 @@ fn introduce_as(socket: &Path, hello: proto::Introduce) -> (UnixStream, proto::I
     };
     (stream, reply)
 }
+
+/// What the far daemon detects with, by agent id: where each manifest in use came from and
+/// what it shadows, and what it refused.
+fn far_harnesses(far: &Daemon) -> proto::Harnesses {
+    let asked = expect(
+        &mut far.connect(),
+        session(proto::session_request::Request::ReadHarnesses(
+            proto::session_request::ReadHarnesses {},
+        )),
+        proto::Outcome::Done,
+    );
+    match asked.answer.detail {
+        Some(proto::answer::Detail::Harnesses(harnesses)) => harnesses,
+        other => panic!("ReadHarnesses answered {other:?}"),
+    }
+}
+
+fn in_use<'a>(harnesses: &'a proto::Harnesses, id: &str) -> Option<&'a proto::LoadedManifest> {
+    harnesses.manifests.iter().find(|manifest| manifest.id == id)
+}
+
+fn manifest(id: &str, version: &str) -> String {
+    format!(
+        "id = \"{id}\"\nversion = \"{version}\"\nmin_engine_version = 1\n\n[[rules]]\n\
+         id = \"t\"\nstate = \"working\"\ncontains = [\"{id}\"]\n"
+    )
+}
+
+/// A far daemon whose home is the far machine's, reached by a near daemon's managed link
+/// through a stand-in ssh that runs commands in that home.
+struct ManagedLink {
+    far: Daemon,
+    near: Daemon,
+}
+
+impl ManagedLink {
+    /// The far daemon starts with `files` in its home, by path under `~/.muster/`.
+    fn start(files: &[(&str, &str)]) -> ManagedLink {
+        let far = Daemon::start_with_files(files);
+        let far_home = far.root().join("home");
+        let far_socket = proto::install::socket_path(&far_home.join(".muster"));
+        std::fs::create_dir_all(far_socket.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(far.socket_path(), &far_socket).unwrap();
+        let ssh = far.root().join("ssh");
+        std::fs::write(&ssh, include_str!("../fixtures/ssh-link")).unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let path = format!("{}:/usr/bin:/bin", far.root().display());
+        let log = far.root().join("ssh-calls");
+        let near = Daemon::start_with(
+            built_daemon(),
+            &[
+                ("PATH", &path),
+                ("MUSTER_TEST_SSH_LOG", log.to_str().unwrap()),
+                ("MUSTER_TEST_FAR_HOME", far_home.to_str().unwrap()),
+            ],
+        );
+        ManagedLink { far, near }
+    }
+
+    fn far_home(&self) -> PathBuf {
+        self.far.root().join("home")
+    }
+
+    /// Configures the near daemon's link, with `harnesses` to sync when given.
+    fn configure(&self, harnesses: Option<&Path>) {
+        expect(
+            &mut self.near.connect(),
+            session(proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks {
+                machines: vec![proto::SshMachine {
+                    name: "devenv".to_string(),
+                    host: "devenv".to_string(),
+                    ..proto::SshMachine::default()
+                }],
+                assets: Some(proto::SshAssets {
+                    harnesses: harnesses.map(|path| path.to_string_lossy().into_owned()),
+                    ..proto::SshAssets::default()
+                }),
+                retry_refused: false,
+            })),
+            proto::Outcome::Done,
+        );
+    }
+}
+
+/// A managed SSH link copies this machine's harness directories into the far machine's synced
+/// directory, where its daemon detects them below its own: a directory the far machine already
+/// had under the same id stays there, untouched and in use, with the synced copy listed as what
+/// it shadows. Saving the configuration again syncs again, so an edit and a removal here reach
+/// there; turning the sync off removes the synced directory.
+#[test]
+fn a_managed_link_syncs_harness_directories_below_the_far_machine_s_own() {
+    let own_widget = manifest("widget", "2");
+    let link = ManagedLink::start(&[("harnesses/widget/manifest.toml", &own_widget)]);
+    let (far, far_home) = (&link.far, link.far_home());
+    let laptop = far.root().join("laptop-harnesses");
+    for (path, text) in [
+        ("gadget/manifest.toml", manifest("gadget", "1")),
+        (
+            "gadget/adapter.toml",
+            "contract = 1\nname = \"Gadget\"\n[install]\nthen = [\"Restart it.\"]\n".to_string(),
+        ),
+        ("widget/manifest.toml", manifest("widget", "1")),
+    ] {
+        let path = laptop.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let configure = |harnesses: Option<&Path>| link.configure(harnesses);
+    configure(Some(&laptop));
+
+    let synced = far_home.join(".muster/synced/harnesses");
+    let shown = |path: PathBuf| path.display().to_string();
+    let harnesses =
+        muster_harness::until_some("the far daemon to detect the synced gadget", || {
+            let harnesses = far_harnesses(far);
+            in_use(&harnesses, "gadget")
+                .is_some_and(|gadget| gadget.source() == proto::ManifestSource::Synced)
+                .then_some(harnesses)
+        });
+    let gadget = in_use(&harnesses, "gadget").unwrap();
+    assert_eq!(gadget.origin, shown(synced.join("gadget")));
+    assert_eq!(gadget.adapter, "Gadget");
+    let widget = in_use(&harnesses, "widget").unwrap_or_else(|| panic!("{harnesses:?}"));
+    assert_eq!(widget.source(), proto::ManifestSource::Directory, "{widget:?}");
+    assert_eq!(widget.origin, shown(far_home.join(".muster/harnesses/widget")));
+    assert!(
+        widget.shadowed.iter().any(|shadowed| shadowed.source() == proto::ManifestSource::Synced
+            && shadowed.origin == shown(synced.join("widget"))),
+        "{widget:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(far_home.join(".muster/harnesses/widget/manifest.toml")).unwrap(),
+        own_widget,
+        "the far machine's own directory is untouched"
+    );
+
+    // The same size as before: the far daemon tells a new sync from the last by its stamp.
+    std::fs::write(laptop.join("gadget/manifest.toml"), manifest("gadget", "2")).unwrap();
+    configure(Some(&laptop));
+    until(
+        "the far daemon to detect the edited gadget",
+        || in_use(&far_harnesses(far), "gadget").is_some_and(|gadget| gadget.version == "2"),
+        || format!("{:?}", in_use(&far_harnesses(far), "gadget")),
+    );
+
+    std::fs::remove_dir_all(laptop.join("gadget")).unwrap();
+    configure(Some(&laptop));
+    until(
+        "the removed gadget to leave the far daemon",
+        || in_use(&far_harnesses(far), "gadget").is_none(),
+        || format!("{:?}", far_harnesses(far)),
+    );
+    assert!(synced.join("widget/manifest.toml").is_file());
+
+    configure(None);
+    until("the synced directory to be removed", || !synced.exists(), || shown(synced.clone()));
+    let widget = in_use(&far_harnesses(far), "widget").cloned();
+    assert_eq!(
+        widget.map(|widget| widget.source()),
+        Some(proto::ManifestSource::Directory),
+        "the far machine's own widget stays in use"
+    );
+}

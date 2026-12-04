@@ -1,0 +1,715 @@
+//! A person's harness directories, copied to a machine an SSH link reaches.
+//!
+//! What goes is each directory the loader would read in `~/.muster/harnesses/` here, and it goes
+//! to a directory of its own there (`install::synced_harnesses`), which that machine's daemon
+//! loads below its own `~/.muster/harnesses/`. So a machine whose own harness directories are
+//! kept by its dotfiles keeps them, and keeps them in use. The copy replaces the synced
+//! directory whole, so a directory removed here is removed there at the next sync.
+//!
+//! Only files inside a harness directory go. A link inside one is followed only to a file inside
+//! the same directory, since a harness directory may be copied from someone else and a link out
+//! of it could otherwise send any file this machine holds to another machine.
+
+use std::io;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use muster_daemon_proto::install;
+use muster_ssh::quoted;
+use sha2::{Digest, Sha256};
+
+use crate::remote::{Far, Installed};
+
+/// The most files and directories one harness directory may hold and still be synced. A harness
+/// directory holds a manifest, an adapter and a few hook scripts; one with thousands of files is
+/// most likely a checkout or a build left in it.
+pub const DIRECTORY_ENTRIES: usize = 256;
+
+/// The most bytes one harness directory may hold and still be synced.
+pub const DIRECTORY_BYTES: u64 = 4 * 1024 * 1024;
+
+/// The most bytes one sync's archive holds. Directories past it are left out, in name order.
+pub const SYNC_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The file a sync leaves in the synced directory, holding its archive's digest. Hidden, so the
+/// loader passes over it as it does any name starting with a dot. Every file a sync unpacks is
+/// dated 1970, so this digest is also how the far daemon tells one sync from the next.
+pub const STAMP: &str = ".synced";
+
+/// What a sync sends: every harness directory under one root that can go, as one archive.
+#[derive(Debug)]
+pub struct Packed {
+    pub archive: Vec<u8>,
+    /// The archive's SHA-256, which the far machine keeps beside what it unpacked.
+    pub stamp: String,
+    /// The directories in the archive, by name.
+    pub directories: Vec<String>,
+    /// The directories that cannot go, each with why.
+    pub left_out: Vec<LeftOut>,
+}
+
+/// A harness directory a sync does not send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftOut {
+    pub directory: PathBuf,
+    /// Worded to follow "it is not synced because".
+    pub problem: String,
+}
+
+/// What a sync did on the far machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Synced {
+    /// The far machine already had this archive's directories. `left_out` stayed behind, as
+    /// they did the last time.
+    Unchanged { left_out: Vec<LeftOut> },
+    /// The far machine's synced directory now holds these directories and nothing else.
+    Copied { directories: Vec<String>, left_out: Vec<LeftOut> },
+    /// Syncing is off, and the synced directory a sync left there is gone.
+    Removed,
+    /// Syncing is off, and nothing a sync left was there.
+    Nothing,
+}
+
+/// One file or directory in a harness directory, by its path inside it, with its permission
+/// bits, which go as they are: a file only its owner may read here stays so there. A directory
+/// is always its owner's to write, or the next sync could not remove what it holds.
+enum Entry {
+    Directory { path: PathBuf, mode: u32 },
+    File { path: PathBuf, bytes: Vec<u8>, mode: u32 },
+}
+
+/// The two empty blocks that end a tar archive, which the builder writes when it finishes.
+const TRAILER: usize = 1024;
+
+/// Packs every harness directory under `root` that can go. A root that is not there packs to no
+/// directories, which a sync takes to mean that none should be on the far machine.
+pub fn pack(root: &Path) -> io::Result<Packed> {
+    let found = match muster_adapters::directory::directories(root) {
+        Ok(found) => found,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(error),
+    };
+    let mut builder = tar::Builder::new(Vec::new());
+    let mut directories = Vec::new();
+    let mut left_out = Vec::new();
+    for directory in found {
+        let Some(name) = directory.file_name().map(PathBuf::from) else { continue };
+        let entries = match gather(&directory) {
+            Ok(entries) => entries,
+            Err(problem) => {
+                left_out.push(LeftOut { directory, problem });
+                continue;
+            }
+        };
+        let before = builder.get_ref().len();
+        let within = |path: PathBuf| {
+            if path.as_os_str().is_empty() { name.clone() } else { name.join(path) }
+        };
+        for entry in entries {
+            match entry {
+                Entry::Directory { path, mode } => {
+                    let mut header = header(mode);
+                    header.set_entry_type(tar::EntryType::Directory);
+                    header.set_size(0);
+                    builder.append_data(&mut header, within(path), io::empty())?;
+                }
+                Entry::File { path, bytes, mode } => {
+                    let mut header = header(mode);
+                    header.set_size(bytes.len() as u64);
+                    builder.append_data(&mut header, within(path), bytes.as_slice())?;
+                }
+            }
+        }
+        // Measured as written, headers, padding and long names included, with room for the
+        // trailer that ends the archive.
+        if (builder.get_ref().len() + TRAILER) as u64 > SYNC_BYTES {
+            builder.get_mut().truncate(before);
+            left_out.push(LeftOut {
+                directory,
+                problem: format!(
+                    "the harness directories before it in name order already fill the {} MiB \
+                     one sync sends",
+                    SYNC_BYTES / 1024 / 1024
+                ),
+            });
+            continue;
+        }
+        directories.push(name.to_string_lossy().into_owned());
+    }
+    let archive = builder.into_inner()?;
+    let stamp = format!("{:x}", Sha256::digest(&archive));
+    Ok(Packed { archive, stamp, directories, left_out })
+}
+
+/// Every file and directory inside `directory`, itself first, in name order, or why it cannot
+/// go.
+fn gather(directory: &Path) -> Result<Vec<Entry>, String> {
+    let inside = directory
+        .canonicalize()
+        .map_err(|error| format!("the directory could not be resolved: {error}"))?;
+    let mode = std::fs::metadata(&inside)
+        .map_err(|error| unreadable(Path::new(""), &error))?
+        .permissions()
+        .mode();
+    let mut walk = Walk { inside: &inside, entries: Vec::new(), bytes: 0 };
+    walk.entries.push(Entry::Directory { path: PathBuf::new(), mode: directory_mode(mode) });
+    walk.directory(&inside, Path::new(""))?;
+    Ok(walk.entries)
+}
+
+struct Walk<'a> {
+    /// The harness directory, resolved: nothing a link leads to outside it goes.
+    inside: &'a Path,
+    entries: Vec<Entry>,
+    bytes: u64,
+}
+
+impl Walk<'_> {
+    /// Adds what the directory at `at`, which is `relative` inside the harness directory, holds.
+    fn directory(&mut self, at: &Path, relative: &Path) -> Result<(), String> {
+        let mut listed: Vec<_> = std::fs::read_dir(at)
+            .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+            .map_err(|error| unreadable(relative, &error))?;
+        listed.sort_by_key(std::fs::DirEntry::file_name);
+        for found in listed {
+            let path = relative.join(found.file_name());
+            let kind = found.file_type().map_err(|error| unreadable(&path, &error))?;
+            let file = if kind.is_dir() {
+                let mode = found.metadata().map_err(|error| unreadable(&path, &error))?;
+                let mode = directory_mode(mode.permissions().mode());
+                self.add(Entry::Directory { path: path.clone(), mode })?;
+                self.directory(&found.path(), &path)?;
+                continue;
+            } else if kind.is_symlink() {
+                linked_file(self.inside, &found.path(), &path)?
+            } else if kind.is_file() {
+                found.path()
+            } else {
+                return Err(format!(
+                    "{} is neither a file nor a directory, and only those are synced",
+                    path.display()
+                ));
+            };
+            self.file(&file, path)?;
+        }
+        Ok(())
+    }
+
+    /// Adds the file at `file` as `path`. Its size is checked before it is read, so a build
+    /// left in a harness directory is refused without being read into memory.
+    fn file(&mut self, file: &Path, path: PathBuf) -> Result<(), String> {
+        let metadata = std::fs::metadata(file).map_err(|error| unreadable(&path, &error))?;
+        self.within_bytes(metadata.len())?;
+        let bytes = std::fs::read(file).map_err(|error| unreadable(&path, &error))?;
+        self.within_bytes(bytes.len() as u64)?;
+        self.bytes += bytes.len() as u64;
+        self.add(Entry::File { path, bytes, mode: metadata.permissions().mode() & 0o777 })
+    }
+
+    fn within_bytes(&self, more: u64) -> Result<(), String> {
+        if self.bytes + more > DIRECTORY_BYTES {
+            return Err(format!(
+                "it holds more than {} MiB, the most one harness directory may sync",
+                DIRECTORY_BYTES / 1024 / 1024
+            ));
+        }
+        Ok(())
+    }
+
+    /// Adds `entry`, unless the directory then holds more entries than one may sync; the
+    /// directory itself is not counted.
+    fn add(&mut self, entry: Entry) -> Result<(), String> {
+        self.entries.push(entry);
+        if self.entries.len() - 1 > DIRECTORY_ENTRIES {
+            return Err(format!(
+                "it holds more than {DIRECTORY_ENTRIES} files and directories, the most one \
+                 harness directory may sync"
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn directory_mode(mode: u32) -> u32 {
+    mode & 0o777 | 0o700
+}
+
+fn unreadable(relative: &Path, error: &io::Error) -> String {
+    if relative.as_os_str().is_empty() {
+        format!("the directory could not be read: {error}")
+    } else {
+        format!("{} could not be read: {error}", relative.display())
+    }
+}
+
+/// The file the link at `link` leads to, when that is a file inside `inside`.
+fn linked_file(inside: &Path, link: &Path, relative: &Path) -> Result<PathBuf, String> {
+    let target = link.canonicalize().map_err(|error| {
+        format!("{} is a link to nothing that can be read ({error})", relative.display())
+    })?;
+    if !target.starts_with(inside) {
+        return Err(format!(
+            "{} is a link leading outside the directory, to {}, and a sync sends nothing from \
+             outside a harness directory. Copy the file into the directory in its place",
+            relative.display(),
+            target.display()
+        ));
+    }
+    if !target.is_file() {
+        return Err(format!(
+            "{} is a link to a directory, which a sync does not follow. Make it a directory of \
+             its own",
+            relative.display()
+        ));
+    }
+    Ok(target)
+}
+
+/// A header with nothing of this machine's in it, so the same files pack to the same bytes.
+fn header(mode: u32) -> tar::Header {
+    let mut header = tar::Header::new_ustar();
+    header.set_mode(mode);
+    header.set_mtime(0);
+    header.set_uid(0);
+    header.set_gid(0);
+    header
+}
+
+/// Where the directories a sync sends go on a machine with this install.
+pub fn synced_there(installed: &Installed) -> PathBuf {
+    let home = installed.commands.parent().unwrap_or(Path::new("/"));
+    install::synced_harnesses(home)
+}
+
+/// Makes the far machine's synced harness directory hold what `harnesses` holds here, or, with
+/// none, removes the one a sync left there. Writes nowhere else: the far machine's own
+/// `~/.muster/harnesses/` is never touched.
+pub fn sync(
+    remote: &impl Far,
+    installed: &Installed,
+    harnesses: Option<&Path>,
+) -> Result<Synced, String> {
+    let there = synced_there(installed);
+    let Some(harnesses) = harnesses else {
+        let said = remote.shell(&remove_script(&there))?;
+        return Ok(if said.trim() == "removed" { Synced::Removed } else { Synced::Nothing });
+    };
+    let packed = pack(harnesses).map_err(|error| {
+        format!(
+            "could not read the harness directories in {} ({error}), so none were synced to {}",
+            harnesses.display(),
+            remote.host()
+        )
+    })?;
+    let said =
+        remote.shell_on(&sync_script(&there, &packed.stamp), &packed.archive).map_err(|error| {
+            format!(
+                "could not copy the harness directories to {there} on {host} ({error}), so \
+                 that machine detects with whatever it had. Check that {host} has `tar` and \
+                 room in its home directory.",
+                there = there.display(),
+                host = remote.host(),
+            )
+        })?;
+    match said.trim() {
+        "unchanged" => Ok(Synced::Unchanged { left_out: packed.left_out }),
+        "link-in-the-way" => Err(format!(
+            "{there} on {host}, or the directory holding it, is a link, so nothing was copied \
+             there: it could lead to the machine's own harness directories, which a sync must \
+             never replace. Make it a plain directory on {host}, or remove it, to let the sync \
+             use the path.",
+            there = there.display(),
+            host = remote.host(),
+        )),
+        "not-made-by-a-sync" => Err(format!(
+            "{there} on {host} is there and no sync made it, so nothing was copied there and \
+             it was left as it is. It may be a link to the machine's own harness directories, \
+             which a sync must never replace. Move it aside on {host} to let the sync use the \
+             path.",
+            there = there.display(),
+            host = remote.host(),
+        )),
+        _ => Ok(Synced::Copied { directories: packed.directories, left_out: packed.left_out }),
+    }
+}
+
+/// Unpacks the archive on standard input beside the synced directory, then swaps it in, so the
+/// synced directory is at every moment the whole of one sync, and a directory removed from the
+/// archive is gone with the one it replaces. Unless the directory there already holds this
+/// archive, which it says by its stamp. Never through a link at the path or at the directory
+/// holding it, which could lead to the machine's own harness directories, and never over
+/// anything at the path that no sync made. The copy is its owner's alone, as a harness
+/// directory here may be only by the directory holding it.
+///
+/// The staging names carry the shell's pid, as an install's do, so two syncs at once never write
+/// into one directory. A directory another sync lands between the move aside and the move in
+/// takes this one inside it, and it is removed from there.
+fn sync_script(there: &Path, stamp: &str) -> String {
+    let there = quoted(&there.to_string_lossy());
+    let stamp = quoted(stamp);
+    format!(
+        "r={there}; p=\"${{r%/*}}\"; s=\"$r.placing.$$\"; o=\"$r.old.$$\"; \
+         if [ -L \"$p\" ] || [ -L \"$r\" ]; then cat > /dev/null; echo link-in-the-way; exit 0; fi; \
+         if [ -d \"$r\" ] && [ \"$(cat \"$r/{STAMP}\" 2>/dev/null)\" = {stamp} ]; then \
+         cat > /dev/null; echo unchanged; exit 0; fi; \
+         if {{ [ -e \"$r\" ] || [ -L \"$r\" ]; }} && [ ! -f \"$r/{STAMP}\" ]; then \
+         cat > /dev/null; echo not-made-by-a-sync; exit 0; fi; \
+         mkdir -p \"$p\" && rm -rf \"$s\" && mkdir -m 700 \"$s\" && \
+         {{ tar -xf - -C \"$s\" && printf %s {stamp} > \"$s/{STAMP}\" || \
+         {{ rm -rf \"$s\"; false; }}; }} && \
+         {{ if [ -e \"$r\" ] || [ -L \"$r\" ]; then mv \"$r\" \"$o\"; fi; mv \"$s\" \"$r\"; }} && \
+         rm -rf \"$o\" \"$r/${{s##*/}}\" && echo synced"
+    )
+}
+
+/// Removes the synced directory, but only one a sync made, which its stamp says, and never
+/// through a link.
+fn remove_script(there: &Path) -> String {
+    let there = quoted(&there.to_string_lossy());
+    format!(
+        "r={there}; p=\"${{r%/*}}\"; \
+         if [ ! -L \"$p\" ] && [ ! -L \"$r\" ] && [ -f \"$r/{STAMP}\" ]; then \
+         rm -rf \"$r\" && echo removed; fi"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+    use crate::here::Here;
+
+    fn scratch(name: &str) -> PathBuf {
+        let root = PathBuf::from(format!("/tmp/muster-test/h{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn write(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn installed_in(home: &Path) -> Installed {
+        Installed::in_home(home)
+    }
+
+    fn names(archive: &[u8]) -> Vec<String> {
+        tar::Archive::new(archive)
+            .entries()
+            .unwrap()
+            .map(|entry| entry.unwrap().path().unwrap().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    /// The same directories pack to the same stamp, which is how a machine that has them is
+    /// not sent them again; hidden directories stay behind, as the loader passes over them.
+    #[test]
+    fn the_same_directories_pack_to_the_same_stamp() {
+        let root = scratch("stamp");
+        write(&root.join("mine/widget/manifest.toml"), "id = \"widget\"\n");
+        write(&root.join("mine/widget/hooks/report.sh"), "#!/bin/sh\n");
+        write(&root.join("mine/.hidden/manifest.toml"), "id = \"hidden\"\n");
+        let first = pack(&root.join("mine")).unwrap();
+        let second = pack(&root.join("mine")).unwrap();
+        assert_eq!(first.stamp, second.stamp);
+        assert_eq!(first.directories, ["widget"]);
+        assert_eq!(
+            names(&first.archive),
+            ["widget", "widget/hooks", "widget/hooks/report.sh", "widget/manifest.toml"]
+        );
+        write(&root.join("mine/widget/manifest.toml"), "id = \"widget\"\nversion = \"2\"\n");
+        assert_ne!(pack(&root.join("mine")).unwrap().stamp, first.stamp);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A link to a file inside the directory goes as that file; one leading out of it keeps the
+    /// whole directory here, since following it would send a file the directory never held.
+    #[test]
+    fn a_link_out_of_a_harness_directory_keeps_the_directory_here() {
+        let root = scratch("links");
+        write(&root.join("secret"), "a private key");
+        write(&root.join("mine/inside/manifest.toml"), "id = \"inside\"\n");
+        write(&root.join("mine/inside/real.sh"), "#!/bin/sh\n");
+        symlink("real.sh", root.join("mine/inside/alias.sh")).unwrap();
+        write(&root.join("mine/escaping/manifest.toml"), "id = \"escaping\"\n");
+        symlink(root.join("secret"), root.join("mine/escaping/key")).unwrap();
+        write(&root.join("mine/dangling/manifest.toml"), "id = \"dangling\"\n");
+        symlink(root.join("gone"), root.join("mine/dangling/nothing")).unwrap();
+        write(&root.join("mine/looping/manifest.toml"), "id = \"looping\"\n");
+        symlink(".", root.join("mine/looping/again")).unwrap();
+
+        let packed = pack(&root.join("mine")).unwrap();
+        assert_eq!(packed.directories, ["inside"]);
+        let mut archive = tar::Archive::new(packed.archive.as_slice());
+        let alias = archive
+            .entries()
+            .unwrap()
+            .map(Result::unwrap)
+            .find(|entry| entry.path().unwrap().ends_with("alias.sh"))
+            .expect("the link inside goes, as the file it leads to");
+        assert_eq!(alias.header().entry_type(), tar::EntryType::Regular);
+        assert!(!names(&packed.archive).iter().any(|name| name.contains("secret")));
+
+        let problems: Vec<(String, String)> = packed
+            .left_out
+            .iter()
+            .map(|left| {
+                (left.directory.file_name().unwrap().to_string_lossy().into(), left.problem.clone())
+            })
+            .collect();
+        let problem = |name: &str| &problems.iter().find(|(left, _)| left == name).unwrap().1;
+        assert!(problem("escaping").contains("key is a link leading outside"), "{problems:?}");
+        assert!(problem("dangling").contains("nothing is a link to nothing"), "{problems:?}");
+        assert!(problem("looping").contains("again is a link to a directory"), "{problems:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A directory linked in whole, as dotfiles often do, goes under its own name with what its
+    /// target holds.
+    #[test]
+    fn a_harness_directory_that_is_itself_a_link_goes_under_its_name() {
+        let root = scratch("linked-whole");
+        write(&root.join("dotfiles/widget/manifest.toml"), "id = \"widget\"\n");
+        std::fs::create_dir_all(root.join("mine")).unwrap();
+        symlink(root.join("dotfiles/widget"), root.join("mine/widget")).unwrap();
+        let packed = pack(&root.join("mine")).unwrap();
+        assert_eq!(packed.directories, ["widget"]);
+        assert_eq!(names(&packed.archive), ["widget", "widget/manifest.toml"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_harness_directory_past_the_caps_stays_here() {
+        let root = scratch("caps");
+        for at in 0..=DIRECTORY_ENTRIES {
+            write(&root.join(format!("mine/many/f{at:04}")), "");
+        }
+        let big = vec![b'x'; usize::try_from(DIRECTORY_BYTES).unwrap() + 1];
+        std::fs::create_dir_all(root.join("mine/large")).unwrap();
+        std::fs::write(root.join("mine/large/blob"), big).unwrap();
+        write(&root.join("mine/small/manifest.toml"), "id = \"small\"\n");
+        let packed = pack(&root.join("mine")).unwrap();
+        assert_eq!(packed.directories, ["small"]);
+        let problems: Vec<&str> =
+            packed.left_out.iter().map(|left| left.problem.as_str()).collect();
+        assert!(
+            problems.iter().any(|problem| problem.contains("more than 256 files and directories")),
+            "{problems:?}"
+        );
+        assert!(problems.iter().any(|problem| problem.contains("more than 4 MiB")), "{problems:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The far machine gets what is here, executables still executable, beside its own
+    /// directory under the same id, which is left exactly as it was; a directory removed here
+    /// goes from there at the next sync; and turning the sync off removes what it put there.
+    #[test]
+    fn a_sync_mirrors_the_directories_and_never_touches_the_machine_s_own() {
+        let root = scratch("sync");
+        let home = root.join("far/.muster");
+        let installed = installed_in(&home);
+        write(&home.join("harnesses/widget/manifest.toml"), "id = \"widget\" # the far one's\n");
+        write(&root.join("near/widget/manifest.toml"), "id = \"widget\"\n");
+        write(&root.join("near/gadget/manifest.toml"), "id = \"gadget\"\n");
+        write(&root.join("near/gadget/hook.sh"), "#!/bin/sh\n");
+        std::fs::set_permissions(
+            root.join("near/gadget/hook.sh"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        let near = root.join("near");
+        let synced = home.join("synced/harnesses");
+
+        let first = sync(&Here, &installed, Some(&near)).unwrap();
+        assert_eq!(
+            first,
+            Synced::Copied {
+                directories: vec!["gadget".into(), "widget".into()],
+                left_out: Vec::new()
+            }
+        );
+        assert_eq!(
+            std::fs::read_to_string(synced.join("widget/manifest.toml")).unwrap(),
+            "id = \"widget\"\n"
+        );
+        let mode = std::fs::metadata(synced.join("gadget/hook.sh")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o111, 0o111, "the hook stays executable: {mode:o}");
+        assert_eq!(
+            std::fs::read_to_string(home.join("harnesses/widget/manifest.toml")).unwrap(),
+            "id = \"widget\" # the far one's\n",
+            "the machine's own directory is untouched"
+        );
+
+        assert_eq!(
+            sync(&Here, &installed, Some(&near)).unwrap(),
+            Synced::Unchanged { left_out: Vec::new() }
+        );
+
+        std::fs::remove_dir_all(near.join("gadget")).unwrap();
+        let second = sync(&Here, &installed, Some(&near)).unwrap();
+        assert!(matches!(second, Synced::Copied { .. }), "{second:?}");
+        assert!(!synced.join("gadget").exists(), "a directory removed here is removed there");
+        assert!(synced.join("widget/manifest.toml").is_file());
+        let leftovers: Vec<_> = std::fs::read_dir(home.join("synced"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(leftovers, ["harnesses"], "no staging directory is left behind");
+
+        assert_eq!(sync(&Here, &installed, None).unwrap(), Synced::Removed);
+        assert!(!synced.exists());
+        assert!(home.join("harnesses/widget/manifest.toml").is_file());
+        assert_eq!(sync(&Here, &installed, None).unwrap(), Synced::Nothing);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A directory at the synced path that no sync made is not removed by turning syncing off.
+    #[test]
+    fn turning_the_sync_off_leaves_a_directory_no_sync_made() {
+        let root = scratch("not-ours");
+        let home = root.join("far/.muster");
+        write(&home.join("synced/harnesses/widget/manifest.toml"), "id = \"widget\"\n");
+        assert_eq!(sync(&Here, &installed_in(&home), None).unwrap(), Synced::Nothing);
+        assert!(home.join("synced/harnesses/widget/manifest.toml").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A file only its owner may read here stays so there, and a directory keeps its bits, made
+    /// writable by its owner so that the next sync can replace it.
+    #[test]
+    fn a_sync_keeps_each_file_s_permissions() {
+        let root = scratch("modes");
+        let home = root.join("far/.muster");
+        write(&root.join("near/widget/manifest.toml"), "id = \"widget\"\n");
+        write(&root.join("near/widget/private/token"), "secret");
+        let set = |path: &str, mode: u32| {
+            std::fs::set_permissions(root.join(path), std::fs::Permissions::from_mode(mode))
+                .unwrap();
+        };
+        set("near/widget/private/token", 0o600);
+        set("near/widget/private", 0o500);
+        let installed = installed_in(&home);
+        let synced = home.join("synced/harnesses/widget");
+        sync(&Here, &installed, Some(&root.join("near"))).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&synced.join("private/token")), 0o600);
+        assert_eq!(mode(&synced.join("private")), 0o700);
+        assert_eq!(mode(&home.join("synced/harnesses")), 0o700, "the copy is its owner's alone");
+
+        write(&root.join("near/widget/manifest.toml"), "id = \"widget\" # edited\n");
+        let resynced = sync(&Here, &installed, Some(&root.join("near"))).unwrap();
+        assert!(matches!(resynced, Synced::Copied { .. }), "{resynced:?}");
+        set("near/widget/private", 0o700);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The synced path is replaced only when a sync made what is there. A link put there, even
+    /// through a link further up, can lead to the machine's own harness directories, so a sync
+    /// that finds one copies nothing and leaves everything as it was.
+    #[test]
+    fn a_sync_never_replaces_what_no_sync_made() {
+        let root = scratch("not-made");
+        write(&root.join("near/widget/manifest.toml"), "id = \"widget\"\n");
+        let own = |home: &Path| home.join("harnesses/widget/manifest.toml");
+
+        let linked = root.join("linked/.muster");
+        write(&own(&linked), "id = \"widget\" # its own\n");
+        std::fs::create_dir_all(linked.join("synced")).unwrap();
+        symlink(linked.join("harnesses"), linked.join("synced/harnesses")).unwrap();
+
+        let aliased = root.join("aliased/.muster");
+        write(&own(&aliased), "id = \"widget\" # its own\n");
+        symlink(&aliased, aliased.join("synced")).unwrap();
+
+        let unstamped = root.join("unstamped/.muster");
+        write(&own(&unstamped), "id = \"widget\" # its own\n");
+        write(
+            &unstamped.join("synced/harnesses/widget/manifest.toml"),
+            "id = \"widget\" # put here\n",
+        );
+
+        for (home, said) in
+            [(&linked, "is a link"), (&aliased, "is a link"), (&unstamped, "no sync made it")]
+        {
+            let refused = sync(&Here, &installed_in(home), Some(&root.join("near"))).unwrap_err();
+            assert!(refused.contains(said), "{refused}");
+            assert_eq!(std::fs::read_to_string(own(home)).unwrap(), "id = \"widget\" # its own\n");
+            assert_eq!(sync(&Here, &installed_in(home), None).unwrap(), Synced::Nothing);
+            assert!(own(home).is_file());
+        }
+
+        // With nothing at the machine's own path yet, a parent that is a link still keeps the
+        // first sync from creating it there.
+        let empty = root.join("empty/.muster");
+        std::fs::create_dir_all(&empty).unwrap();
+        symlink(&empty, empty.join("synced")).unwrap();
+        let refused = sync(&Here, &installed_in(&empty), Some(&root.join("near"))).unwrap_err();
+        assert!(refused.contains("is a link"), "{refused}");
+        assert!(!empty.join("harnesses").exists(), "nothing was made at the machine's own path");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// One sync's archive never holds more than its cap, measured as written: the directory that
+    /// would take it over stays behind whole.
+    #[test]
+    fn one_sync_stays_within_its_bytes() {
+        let root = scratch("total");
+        let near = DIRECTORY_BYTES - 64 * 1024;
+        for name in ["a", "b", "c", "d", "e"] {
+            std::fs::create_dir_all(root.join(format!("mine/{name}"))).unwrap();
+            let blob = vec![b'x'; usize::try_from(near).unwrap()];
+            std::fs::write(root.join(format!("mine/{name}/blob")), blob).unwrap();
+        }
+        let packed = pack(&root.join("mine")).unwrap();
+        assert_eq!(packed.directories, ["a", "b", "c", "d"]);
+        assert!(packed.archive.len() as u64 <= SYNC_BYTES, "{}", packed.archive.len());
+        let left: Vec<_> = packed.left_out.iter().map(|left| left.directory.clone()).collect();
+        assert_eq!(left, [root.join("mine/e")]);
+        assert_eq!(names(&packed.archive).len(), 8, "nothing of e is in the archive");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Empty directories count toward a harness directory's entries.
+    #[test]
+    fn directories_count_toward_the_entries() {
+        let root = scratch("entries");
+        for at in 0..=DIRECTORY_ENTRIES {
+            std::fs::create_dir_all(root.join(format!("mine/hollow/d{at:04}"))).unwrap();
+        }
+        let packed = pack(&root.join("mine")).unwrap();
+        assert!(packed.directories.is_empty(), "{:?}", packed.directories);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A directory left out is reported whenever a sync runs, not only when the far machine's
+    /// copy changes.
+    #[test]
+    fn an_unchanged_sync_still_says_what_stayed_behind() {
+        let root = scratch("unchanged-left");
+        let home = root.join("far/.muster");
+        write(&root.join("near/widget/manifest.toml"), "id = \"widget\"\n");
+        write(&root.join("near/escaping/manifest.toml"), "id = \"escaping\"\n");
+        write(&root.join("secret"), "x");
+        symlink(root.join("secret"), root.join("near/escaping/key")).unwrap();
+        let installed = installed_in(&home);
+        sync(&Here, &installed, Some(&root.join("near"))).unwrap();
+        let Synced::Unchanged { left_out } =
+            sync(&Here, &installed, Some(&root.join("near"))).unwrap()
+        else {
+            panic!("the second sync changes nothing");
+        };
+        assert_eq!(left_out.len(), 1, "{left_out:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A path a sync names is quoted for the far shell, whatever is in it.
+    #[test]
+    fn the_scripts_quote_the_far_path() {
+        let there = Path::new("/home/o'neil/.muster/synced/harnesses");
+        assert!(sync_script(there, "abc").contains(&quoted(&there.to_string_lossy())));
+        assert!(remove_script(there).contains(&quoted(&there.to_string_lossy())));
+    }
+}

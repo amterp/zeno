@@ -1,6 +1,6 @@
 //! Every agent Muster can recognise: Muster's own manifests (compiled in, or in the harness
-//! directories it ships), the app's, a person's harness directories, and a person's overrides,
-//! layered in that order.
+//! directories it ships), the app's, harness directories synced from the machine an app runs on,
+//! a person's harness directories, and a person's overrides, layered in that order.
 //!
 //! Ported from herdr v0.8.0 `src/detect/manifest.rs` (the loader) and `src/detect/mod.rs` (the
 //! agent names; Apache-2.0), and changed: herdr's agents are a compiled enum with a name table
@@ -32,6 +32,8 @@ pub enum Source {
     Shipped(PathBuf),
     /// Sent by the app, under the name it gave.
     App(String),
+    /// A person's harness directory synced from the machine an app runs on, by its path here.
+    Synced(PathBuf),
     /// A person's harness directory, by its path.
     Directory(PathBuf),
     Override(PathBuf),
@@ -42,8 +44,9 @@ impl Source {
         match self {
             Source::BuiltIn | Source::Shipped(_) => 0,
             Source::App(_) => 1,
-            Source::Directory(_) => 2,
-            Source::Override(_) => 3,
+            Source::Synced(_) => 2,
+            Source::Directory(_) => 3,
+            Source::Override(_) => 4,
         }
     }
 }
@@ -54,6 +57,7 @@ impl fmt::Display for Source {
             Source::BuiltIn => f.write_str("the built-in manifest"),
             Source::Shipped(path) => write!(f, "Muster's harness directory {}", path.display()),
             Source::App(name) => write!(f, "the app's manifest {name}"),
+            Source::Synced(path) => write!(f, "the synced harness directory {}", path.display()),
             Source::Directory(path) => write!(f, "the harness directory {}", path.display()),
             Source::Override(path) => write!(f, "the override {}", path.display()),
         }
@@ -97,6 +101,12 @@ impl fmt::Display for Warning {
                 "That agent is detected by the manifest it had before, if any, and keeps the \
                  adapter it had. Correct or remove the directory; the harness directories are \
                  read again whenever the manifests are.",
+            ),
+            Source::Synced(_) => f.write_str(
+                "That agent is detected by the manifest it had before, if any, and keeps the \
+                 adapter it had. Correct the directory in ~/.muster/harnesses/ on the machine \
+                 whose app synced it; it is synced again whenever that app connects or saves its \
+                 config file.",
             ),
             Source::Shipped(_) => f.write_str(
                 "Muster's own copy of that harness is damaged or from another version. \
@@ -177,6 +187,8 @@ pub struct Sources<'a> {
     pub shipped: Option<&'a Path>,
     /// Manifests the app sent, each under the name it gave.
     pub app: &'a [(String, String)],
+    /// Harness directories synced from the machine an app runs on (`~/.muster/synced/harnesses/`).
+    pub synced: Option<&'a Path>,
     /// A person's harness directories (`~/.muster/harnesses/`).
     pub harnesses: Option<&'a Path>,
     /// A person's manifest overrides (`~/.muster/agent-detection/`).
@@ -202,7 +214,7 @@ pub struct Manifests {
     /// Each entry's script paths, split into normalized components.
     script_paths: Vec<(Vec<String>, usize)>,
     /// The adapter each agent's harness directory holds, by agent id: a person's directory over
-    /// Muster's.
+    /// a synced one, and a synced one over Muster's.
     adapters: HashMap<String, DirectoryAdapter>,
 }
 
@@ -282,6 +294,10 @@ impl Manifests {
                 Ok(manifest) => place(&mut entries, manifest, source, text),
                 Err(problem) => warnings.push(Warning::ignored(source, problem)),
             }
+        }
+
+        if let Some(root) = sources.synced {
+            load_directories(root, Source::Synced, &mut entries, &mut adapters, &mut warnings);
         }
 
         if let Some(root) = sources.harnesses {

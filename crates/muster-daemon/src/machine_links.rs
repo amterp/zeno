@@ -13,6 +13,7 @@ use std::time::Duration;
 use muster_api as api;
 use muster_core::diagnostics::{log, poison};
 use muster_core::{fields, reconnect};
+use muster_daemon_client::harness_sync::{self, Synced};
 use muster_daemon_client::{environment, install::Carried, launch::Reached, remote};
 use muster_daemon_proto as proto;
 use muster_ssh::{Failure, FailureKind, Forward, Remote, Report, State, Tunnel};
@@ -103,7 +104,21 @@ impl MachineLinks {
             self.save(&mut state, saved)?;
         }
         self.reconcile(shared, &mut state, asked.retry_refused);
+        Self::sync_connected(shared, &state);
         Ok(())
+    }
+
+    /// Syncs the harness directories again to every managed machine already reached, each on a
+    /// thread of its own, so that turning `sync_harnesses` on or off, or saving the config file
+    /// after changing a harness directory, reaches them without a reconnect. A machine not yet
+    /// reached is synced when it is, before its daemon is started or adopted.
+    fn sync_connected(shared: &Arc<Shared>, state: &Configured) {
+        for worker in state.workers.values() {
+            if poison::lock(&worker.state, "machine link").far.is_none() {
+                continue;
+            }
+            worker.resync_later(shared);
+        }
     }
 
     fn save(&self, state: &mut Configured, saved: Saved) -> Result<(), String> {
@@ -238,6 +253,12 @@ impl MachineLinks {
             extras: assets.and_then(|assets| assets.extras.as_deref()).map(PathBuf::from),
         }
     }
+
+    /// This machine's harness directories to copy to each managed machine, when the app said to.
+    fn harnesses(&self) -> Option<PathBuf> {
+        let state = poison::lock(&self.state, "machine links");
+        state.saved.as_ref().and_then(|saved| saved.assets.harnesses.as_deref()).map(PathBuf::from)
+    }
 }
 
 fn validate(machines: &[proto::SshMachine]) -> Result<(), String> {
@@ -262,6 +283,9 @@ struct Worker {
     refused: AtomicBool,
     suppress_start: AtomicBool,
     launching: Mutex<()>,
+    /// Held by a sync of the harness directories, apart from `launching`: reading them can hang
+    /// on a mount that stalls, and that must not keep a far daemon from being started.
+    syncing: Mutex<()>,
     state: Mutex<LinkState>,
 }
 
@@ -270,6 +294,9 @@ struct LinkState {
     status: api::MachineLinkState,
     detail: String,
     ready: Option<proto::MachineLinkInfo>,
+    /// The managed machine this link reached, and where its install is there: what a sync of
+    /// the harness directories writes through. None for a link to a socket somebody named.
+    far: Option<(Remote, remote::Installed)>,
     // The master must end before its claim is released.
     tunnel: Option<(Tunnel, File)>,
 }
@@ -282,6 +309,7 @@ impl Worker {
             refused: AtomicBool::new(false),
             suppress_start: AtomicBool::new(suspended),
             launching: Mutex::new(()),
+            syncing: Mutex::new(()),
             state: Mutex::new(LinkState::default()),
         }
     }
@@ -410,6 +438,10 @@ impl Worker {
         });
         let tunnel = Tunnel::open_until(forward, report, &self.stop)?;
         let remote = tunnel.remote().only_master();
+        if let Some(managed) = &managed {
+            poison::lock(&self.state, "machine link").far =
+                Some((remote.clone(), managed.installed.clone()));
+        }
         let mut ready = proto::MachineLinkInfo {
             local_socket: paths.local.clone(),
             control_socket: paths.control.clone(),
@@ -432,13 +464,12 @@ impl Worker {
             state.tunnel = Some((tunnel, claim));
         }
         let start_if_needed = || {
-            if let Some(managed) = &managed {
-                self.start_if_needed(shared, &remote, managed, &ready);
-            }
+            managed
+                .as_ref()
+                .is_some_and(|managed| self.start_if_needed(shared, &remote, managed, &ready))
         };
-        if managed.is_some() {
-            start_if_needed();
-        }
+        // The first dial follows the start at once, so a sync the start made needs no other.
+        let first_dial_synced = AtomicBool::new(start_if_needed());
         peer::hold_configured(
             shared,
             &machine.name,
@@ -449,11 +480,18 @@ impl Worker {
                 Ok(()) => {
                     self.report(shared, api::MachineLinkState::Connected, String::new());
                     let needs_ready = poison::lock(&self.state, "machine link").ready.is_none();
+                    let synced = first_dial_synced.swap(false, Ordering::Relaxed);
                     if needs_ready {
                         start_if_needed();
+                    } else if !synced && managed.is_some() {
+                        // A daemon that kept running across the outage is not started again, and a
+                        // change to the sync made meanwhile reached nobody.
+                        self.resync_later(shared);
                     }
                 }
                 Err(detail) => {
+                    // Whatever changed before the next dial succeeds has not been synced.
+                    first_dial_synced.store(false, Ordering::Relaxed);
                     if remote.master_answers() {
                         self.report(shared, api::MachineLinkState::Unreachable, detail.to_string());
                         start_if_needed();
@@ -465,18 +503,37 @@ impl Worker {
         Ok(())
     }
 
+    /// Starts or adopts the far daemon, syncing the harness directories first so its first load
+    /// has them. Says whether that sync succeeded. A sync already under way is left to finish,
+    /// rather than waited for, since it may be stuck reading a mount.
     fn start_if_needed(
         &self,
         shared: &Shared,
         remote: &Remote,
         managed: &Managed,
         ready: &proto::MachineLinkInfo,
-    ) {
+    ) -> bool {
         let _launching = poison::lock(&self.launching, "launching a linked daemon");
         if self.stopped() || self.suppress_start.load(Ordering::Acquire) || !remote.master_answers()
         {
-            return;
+            return false;
         }
+        let synced = match self.syncing.try_lock() {
+            Ok(_syncing) => self.sync_harnesses(
+                remote,
+                &managed.installed,
+                shared.machine_links.harnesses().as_deref(),
+            ),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => {
+                let _syncing = poisoned.into_inner();
+                self.sync_harnesses(
+                    remote,
+                    &managed.installed,
+                    shared.machine_links.harnesses().as_deref(),
+                )
+            }
+            Err(std::sync::TryLockError::WouldBlock) => false,
+        };
         let assets = shared.machine_links.assets();
         match remote::ensure_running(
             remote,
@@ -494,6 +551,102 @@ impl Worker {
             }
             Err(detail) => self.report(shared, api::MachineLinkState::Unreachable, detail),
         }
+        synced
+    }
+
+    /// [`Worker::resync`] on a thread of its own, so that a harness directory on a mount that hangs
+    /// holds up nothing but the sync.
+    fn resync_later(self: &Arc<Self>, shared: &Arc<Shared>) {
+        let running = Arc::clone(self);
+        let serving = Arc::clone(shared);
+        let started = std::thread::Builder::new()
+            .name(format!("sync-{}", self.machine.name))
+            .spawn(move || running.resync(&serving));
+        if let Err(error) = started {
+            log::warn(
+                "machine_links.harnesses_unsynced",
+                fields! {
+                    "machine" => self.machine.name.clone(),
+                    "error" => error,
+                    "impact" => "that machine keeps the harness directories it was last sent \
+                                 until its link next connects",
+                    "check" => "whether the daemon is out of threads",
+                },
+            );
+        }
+    }
+
+    /// Syncs the harness directories to the managed machine this link reached, as the
+    /// configuration says when the sync gets its turn: a sync queued behind another runs with the
+    /// newest setting, so a later save is never undone by an earlier one finishing last.
+    fn resync(&self, shared: &Shared) {
+        let _syncing = poison::lock(&self.syncing, "syncing harness directories");
+        let far = poison::lock(&self.state, "machine link").far.clone();
+        if let Some((remote, installed)) = far
+            && !self.stopped()
+        {
+            self.sync_harnesses(&remote, &installed, shared.machine_links.harnesses().as_deref());
+        }
+    }
+
+    /// Makes the machine's synced harness directory hold what `harnesses` holds here, or removes
+    /// it when there is nothing to sync. Its daemon reads the change within seconds, so nothing
+    /// asks it to. A failure costs that machine the harness directories and nothing else, so it
+    /// is logged and the link goes on. Says whether it succeeded.
+    fn sync_harnesses(
+        &self,
+        remote: &Remote,
+        installed: &remote::Installed,
+        harnesses: Option<&Path>,
+    ) -> bool {
+        let machine = self.machine.name.clone();
+        let warn_left_out = |left_out: &[harness_sync::LeftOut]| {
+            for left in left_out {
+                log::warn(
+                    "machine_links.harness_not_synced",
+                    fields! {
+                        "machine" => machine.clone(),
+                        "directory" => left.directory.display(),
+                        "problem" => left.problem.clone(),
+                        "impact" => "that harness is not detected or installable on that \
+                                     machine from this one's directory",
+                        "check" => "the problem named; the directory is sent at the next \
+                                    connect or config save once it is put right",
+                    },
+                );
+            }
+        };
+        let synced = harness_sync::sync(remote, installed, harnesses);
+        let succeeded = synced.is_ok();
+        match synced {
+            Ok(Synced::Copied { directories, left_out }) => {
+                warn_left_out(&left_out);
+                log::info(
+                    "machine_links.harnesses_synced",
+                    fields! {
+                        "machine" => machine,
+                        "directories" => directories.join(","),
+                        "left_out" => left_out.len(),
+                    },
+                );
+            }
+            Ok(Synced::Removed) => {
+                log::info("machine_links.harnesses_removed", fields! { "machine" => machine });
+            }
+            Ok(Synced::Unchanged { left_out }) => warn_left_out(&left_out),
+            Ok(Synced::Nothing) => {}
+            Err(error) => log::warn(
+                "machine_links.harnesses_unsynced",
+                fields! {
+                    "machine" => machine,
+                    "error" => error,
+                    "impact" => "that machine detects with the harness directories it already \
+                                 had; its panes are unaffected",
+                    "check" => "the error, then reconnect or save the config file to sync again",
+                },
+            ),
+        }
+        succeeded
     }
 
     fn pause(&self, wait: Duration) {

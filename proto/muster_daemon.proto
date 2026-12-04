@@ -1834,6 +1834,10 @@ message SshAssets {
   optional string mac_cli = 3;
   optional string data = 4;
   optional string extras = 5;
+  // A person's harness directories, copied to each managed machine's synced harness directory;
+  // absent unless config.toml's `sync_harnesses` is on, and then that machine's synced copy is
+  // removed. Since 1.20.
+  optional string harnesses = 6;
 }
 
 message GetMachineLink {
@@ -1951,6 +1955,9 @@ message Harnesses {
   // Harness directories in use with a problem worth saying: keys in their adapter.toml this
   // daemon does not read. Since 1.20.
   repeated IgnoredManifest warnings = 8;
+  // The directory harness directories synced from another machine are read from, empty for a
+  // daemon with no home. Since 1.20.
+  string synced = 9;
 }
 
 enum ManifestSource {
@@ -1965,6 +1972,8 @@ enum ManifestSource {
   MANIFEST_SOURCE_SHIPPED = 4;
   // A person's harness directory. Since 1.20.
   MANIFEST_SOURCE_DIRECTORY = 5;
+  // A person's harness directory, synced from the machine an app runs on. Since 1.20.
+  MANIFEST_SOURCE_SYNCED = 6;
 }
 
 message LoadedManifest {

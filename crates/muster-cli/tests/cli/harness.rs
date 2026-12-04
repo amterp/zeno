@@ -280,14 +280,10 @@ fn copy_directory(from: &Path, to: &Path) {
     }
 }
 
-/// A harness directory a person wrote installs through the commands its adapter.toml names,
-/// run in its own directory's terms.
-#[test]
-fn a_person_s_harness_directory_installs_through_its_own_commands() {
-    let home = Home::new("own-commands");
-    home.harness("sprocket-setup", 0);
-    let directory = home.0.join("home/.muster/harnesses/sprocket");
-    std::fs::create_dir_all(&directory).unwrap();
+/// Writes a `sprocket` harness directory at `directory` whose adapter, called `name`, hands
+/// `sprocket-setup` its own `plugin.js`; returns that file's path.
+fn sprocket(directory: &Path, name: &str) -> String {
+    std::fs::create_dir_all(directory).unwrap();
     std::fs::write(
         directory.join("manifest.toml"),
         "id = \"sprocket\"\nversion = \"1\"\nmin_engine_version = 1\n\n[[rules]]\nid = \"t\"\n\
@@ -297,11 +293,23 @@ fn a_person_s_harness_directory_installs_through_its_own_commands() {
     std::fs::write(directory.join("plugin.js"), "").unwrap();
     std::fs::write(
         directory.join("adapter.toml"),
-        "contract = 1\nname = \"Sprocket\"\n[install]\n\
-         run = [[\"sprocket-setup\", \"add\", \"{dir}/plugin.js\"]]\nthen = [\"Restart Sprocket.\"]\n",
+        format!(
+            "contract = 1\nname = \"{name}\"\n[install]\n\
+             run = [[\"sprocket-setup\", \"add\", \"{{dir}}/plugin.js\"]]\n\
+             then = [\"Restart Sprocket.\"]\n"
+        ),
     )
     .unwrap();
-    let plugin = directory.join("plugin.js").display().to_string();
+    directory.join("plugin.js").display().to_string()
+}
+
+/// A harness directory a person wrote installs through the commands its adapter.toml names,
+/// run in its own directory's terms.
+#[test]
+fn a_person_s_harness_directory_installs_through_its_own_commands() {
+    let home = Home::new("own-commands");
+    home.harness("sprocket-setup", 0);
+    let plugin = sprocket(&home.0.join("home/.muster/harnesses/sprocket"), "Sprocket");
 
     let dry = home.muster(&["harness", "install", "sprocket", "--dry-run"]);
     assert_eq!(text(&dry.stdout), format!("sprocket-setup add {plugin}\n# Restart Sprocket.\n"));
@@ -311,6 +319,25 @@ fn a_person_s_harness_directory_installs_through_its_own_commands() {
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
     assert_eq!(home.asked("sprocket-setup"), [format!("add {plugin}")]);
     assert!(text(&ran.stdout).ends_with("Restart Sprocket.\n"), "{}", text(&ran.stdout));
+}
+
+/// On the machine a harness directory was synced to, it installs from the synced copy, until
+/// the machine has a directory of its own under the same id, which is installed instead.
+#[test]
+fn a_synced_harness_directory_installs_until_the_machine_has_its_own() {
+    let home = Home::new("synced-install");
+    home.harness("sprocket-setup", 0);
+    let synced = sprocket(&home.0.join("home/.muster/synced/harnesses/sprocket"), "Sprocket");
+
+    let dry = home.muster(&["harness", "install", "sprocket", "--dry-run"]);
+    assert_eq!(text(&dry.stdout), format!("sprocket-setup add {synced}\n# Restart Sprocket.\n"));
+    let ran = home.muster(&["harness", "install", "sprocket"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    assert_eq!(home.asked("sprocket-setup"), [format!("add {synced}")]);
+
+    let own = sprocket(&home.0.join("home/.muster/harnesses/sprocket"), "My Sprocket");
+    let dry = home.muster(&["harness", "install", "sprocket", "--dry-run"]);
+    assert_eq!(text(&dry.stdout), format!("sprocket-setup add {own}\n# Restart Sprocket.\n"));
 }
 
 /// `check` reads a harness directory as the daemon would, and says why it would not load one.
@@ -883,4 +910,76 @@ fn check_refuses_a_file_the_daemon_would_never_read() {
         "{}",
         text(&ran.stderr)
     );
+}
+
+/// `muster harness list` on a machine harness directories were synced to: a synced directory in
+/// use says it was synced, one under an id the machine has a directory of its own for is shown
+/// as shadowed by it, and one the daemon refuses is listed with why.
+#[test]
+fn list_shows_synced_directories_in_use_shadowed_and_refused() {
+    let manifest = |id: &str, version: &str| {
+        format!(
+            "id = \"{id}\"\nversion = \"{version}\"\nmin_engine_version = 1\n\n[[rules]]\n\
+             id = \"t\"\nstate = \"working\"\ncontains = [\"{id}\"]\n"
+        )
+    };
+    let adapter = "contract = 1\nname = \"Gadget\"\n[install]\nthen = [\"Restart it.\"]\n";
+    let daemon = muster_harness::Daemon::start_with_files(&[
+        ("synced/harnesses/gadget/manifest.toml", &manifest("gadget", "1")),
+        ("synced/harnesses/gadget/adapter.toml", adapter),
+        ("synced/harnesses/widget/manifest.toml", &manifest("widget", "1")),
+        ("harnesses/widget/manifest.toml", &manifest("widget", "2")),
+        ("synced/harnesses/broken/manifest.toml", &manifest("widget", "3")),
+    ]);
+    let home = daemon.root().join("home");
+    let muster = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_muster"))
+            .args(arguments)
+            .env_clear()
+            .env("HOME", &home)
+            .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+            .stdin(Stdio::null())
+            .output()
+            .expect("the muster binary runs")
+    };
+    let listed = muster_harness::until_some("the daemon's manifests to load", || {
+        let ran = muster(&["--json", "harness", "list"]);
+        ran.status.success().then(|| serde_json::from_slice::<serde_json::Value>(&ran.stdout))
+    })
+    .expect("the list is JSON");
+    let synced = |id: &str| home.join(".muster/synced/harnesses").join(id).display().to_string();
+    let find = |id: &str| {
+        listed["manifests"]
+            .as_array()
+            .and_then(|all| all.iter().find(|manifest| manifest["id"] == id))
+            .unwrap_or_else(|| panic!("{id} is listed: {listed}"))
+            .clone()
+    };
+    assert_eq!(listed["synced"], home.join(".muster/synced/harnesses").display().to_string());
+
+    let gadget = find("gadget");
+    assert_eq!(gadget["source"], "synced", "{gadget}");
+    assert_eq!(gadget["path"], synced("gadget").as_str());
+    assert_eq!(gadget["adapter"], "Gadget");
+
+    let widget = find("widget");
+    assert_eq!(widget["source"], "directory", "{widget}");
+    assert_eq!(widget["path"], home.join(".muster/harnesses/widget").display().to_string());
+    let shadowed = widget["shadowed"].as_array().expect("a list");
+    assert!(
+        shadowed.iter().any(|shadowed| shadowed["source"] == "synced"
+            && shadowed["path"] == synced("widget").as_str()),
+        "{widget}"
+    );
+
+    let ignored = listed["ignored"].as_array().expect("a list");
+    let [broken] = ignored.as_slice() else { panic!("{listed}") };
+    assert_eq!(broken["source"], "synced");
+    assert_eq!(broken["path"], synced("broken").as_str());
+    let problem = broken["problem"].as_str().expect("a problem");
+    assert!(problem.contains("named for a different agent"), "{problem}");
+
+    let text = text(&muster(&["harness", "list"]).stdout);
+    assert!(text.contains(&format!("synced at {}", synced("gadget"))), "{text}");
+    assert!(text.contains(&format!("shadows synced at {}", synced("widget"))), "{text}");
 }

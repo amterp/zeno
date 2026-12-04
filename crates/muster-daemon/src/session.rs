@@ -374,6 +374,7 @@ impl Places {
         let executable = std::env::current_exe().ok();
         let detection = detect::Directories {
             shipped: detect::shipped_harnesses(executable.as_deref()),
+            synced: muster_home.as_deref().map(muster_daemon_proto::install::synced_harnesses),
             harnesses: muster_home.as_ref().map(|home| home.join("harnesses")),
             overrides: muster_home.map(|home| home.join("agent-detection")),
         };

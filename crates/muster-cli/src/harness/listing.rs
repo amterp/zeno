@@ -65,6 +65,7 @@ fn list_text(harnesses: &daemon_proto::Harnesses) -> String {
     let mut lines = vec![format!("Detection engine {}.", harnesses.engine)];
     for (directory, what) in [
         (&harnesses.shipped, "Muster's own harness directories are read from"),
+        (&harnesses.synced, "Harness directories synced from another machine are read from"),
         (&harnesses.harness_directories, "Your harness directories are read from"),
         (&harnesses.overrides, "Overrides are read from"),
     ] {
@@ -136,6 +137,7 @@ fn source_text(source: ManifestSource, origin: &str) -> String {
         ManifestSource::App => format!("sent by the app as {origin}"),
         ManifestSource::Override | ManifestSource::Directory => origin.to_string(),
         ManifestSource::Shipped => format!("shipped at {origin}"),
+        ManifestSource::Synced => format!("synced at {origin}"),
         ManifestSource::Unspecified => {
             format!("from somewhere this muster does not know ({origin}), so the daemon is newer")
         }
@@ -159,6 +161,7 @@ fn list_json(harnesses: &daemon_proto::Harnesses) -> Value {
         "overrides": harnesses.overrides,
         "harness_directories": given(&harnesses.harness_directories),
         "shipped": given(&harnesses.shipped),
+        "synced": given(&harnesses.synced),
         "manifests": harnesses.manifests.iter().map(|manifest| {
             let mut listed = json!({
                 "id": manifest.id,
@@ -189,6 +192,7 @@ fn source_json(object: &mut Value, source: ManifestSource, origin: &str) {
         ManifestSource::Override => ("override", Some("path")),
         ManifestSource::Shipped => ("shipped", Some("path")),
         ManifestSource::Directory => ("directory", Some("path")),
+        ManifestSource::Synced => ("synced", Some("path")),
         ManifestSource::Unspecified => ("unknown", Some("origin")),
     };
     object["source"] = name.into();
@@ -471,5 +475,71 @@ mod tests {
         assert_eq!(json["manifests"][2]["shadowed"][0]["path"], "/m/extras/harnesses/widget");
         assert_eq!(json["ignored"][0]["path"], "/h/agent-detection/broken.toml");
         assert_eq!(json["ignored"][0]["problem"], "TOML parse error at line 1\nexpected a value");
+    }
+
+    /// A synced directory is named as one wherever it shows: in use, shadowed by the machine's
+    /// own, and refused.
+    #[test]
+    fn a_synced_directory_says_it_was_synced_in_use_shadowed_and_refused() {
+        let synced = |name: &str| format!("/h/synced/harnesses/{name}");
+        let listed = daemon_proto::Harnesses {
+            loaded: true,
+            engine: 21,
+            synced: "/h/synced/harnesses".to_string(),
+            harness_directories: "/h/harnesses".to_string(),
+            manifests: vec![
+                daemon_proto::LoadedManifest {
+                    id: "gadget".to_string(),
+                    source: ManifestSource::Synced.into(),
+                    origin: synced("gadget"),
+                    adapter: "Gadget".to_string(),
+                    adapter_directory: synced("gadget"),
+                    ..Default::default()
+                },
+                daemon_proto::LoadedManifest {
+                    id: "widget".to_string(),
+                    source: ManifestSource::Directory.into(),
+                    origin: "/h/harnesses/widget".to_string(),
+                    shadowed: vec![daemon_proto::ManifestOrigin {
+                        source: ManifestSource::Synced.into(),
+                        origin: synced("widget"),
+                    }],
+                    ..Default::default()
+                },
+            ],
+            ignored: vec![daemon_proto::IgnoredManifest {
+                source: ManifestSource::Synced.into(),
+                origin: synced("broken"),
+                problem: "it has no manifest.toml".to_string(),
+            }],
+            ..Default::default()
+        };
+        let text = anstream::adapter::strip_str(&list_text(&listed)).to_string();
+        assert!(
+            text.contains(
+                "Harness directories synced from another machine are read from \
+                 /h/synced/harnesses.\nYour harness directories are read from /h/harnesses."
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("gadget  synced at /h/synced/harnesses/gadget · adapter Gadget\n"),
+            "{text}"
+        );
+        assert!(text.contains("        shadows synced at /h/synced/harnesses/widget"), "{text}");
+        assert!(
+            text.ends_with(
+                "Ignored\n  synced at /h/synced/harnesses/broken\n    it has no manifest.toml"
+            ),
+            "{text}"
+        );
+
+        let json = list_json(&listed);
+        assert_eq!(json["synced"], "/h/synced/harnesses");
+        assert_eq!(json["manifests"][0]["source"], "synced");
+        assert_eq!(json["manifests"][0]["path"], synced("gadget"));
+        assert_eq!(json["manifests"][1]["shadowed"][0]["source"], "synced");
+        assert_eq!(json["ignored"][0]["source"], "synced");
+        assert_eq!(json["ignored"][0]["path"], synced("broken"));
     }
 }

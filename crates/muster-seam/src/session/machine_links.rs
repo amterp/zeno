@@ -46,10 +46,12 @@ pub(crate) fn remember_in(directory: Option<&Path>) {
     current.owner = owner;
 }
 
-pub(super) fn configure(daemons: &[Daemon], retry_refused: bool) {
-    let default = proto::install::muster_home(|name| std::env::var(name).ok())
-        .as_deref()
-        .map(proto::install::socket_path);
+/// Hands the local daemon the SSH machines `daemons` names and what to install on them, with
+/// this machine's harness directories to copy there when `sync_harnesses` says so.
+pub(super) fn configure(daemons: &[Daemon], sync_harnesses: bool, retry_refused: bool) {
+    let home = proto::install::muster_home(|name| std::env::var(name).ok());
+    let default = home.as_deref().map(proto::install::socket_path);
+    let harnesses = home.filter(|_| sync_harnesses).map(|home| home.join("harnesses"));
     let locals: Vec<_> = daemons
         .iter()
         .filter_map(|daemon| match &daemon.endpoint {
@@ -72,6 +74,7 @@ pub(super) fn configure(daemons: &[Daemon], retry_refused: bool) {
             mac_cli: path(assets.mac_cli),
             data: path(assets.data),
             extras: path(assets.extras),
+            harnesses: path(harnesses),
         }),
         retry_refused,
     };
@@ -363,14 +366,14 @@ mod tests {
             },
         };
         let (first, second) = (local("first"), local("second"));
-        configure(&[first.clone(), second.clone()], false);
+        configure(&[first.clone(), second.clone()], false, false);
         let original = take_coordinator().unwrap();
         let directory =
             std::env::temp_dir().join(format!("muster-coordinator-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         write_owner(&directory.join("ssh-coordinator"), &original).unwrap();
         remember_in(Some(&directory));
-        configure(&[second, first], true);
+        configure(&[second, first], false, true);
         assert_eq!(take_coordinator(), Some(original));
         std::fs::remove_dir_all(directory).unwrap();
     }

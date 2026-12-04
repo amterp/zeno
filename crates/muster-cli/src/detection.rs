@@ -26,16 +26,16 @@ pub(crate) struct Judging<'a> {
     pub(crate) manifest: Option<&'a Path>,
     /// Where a person's overrides live, for a saved screen judged with what is in use.
     pub(crate) overrides: Option<PathBuf>,
-    /// The harness directories Muster ships, and a person's, likewise.
-    pub(crate) shipped: Option<PathBuf>,
-    pub(crate) harnesses: Option<PathBuf>,
+    /// The harness directories, likewise.
+    pub(crate) directories: crate::harness::HarnessDirectories,
 }
 
 impl Judging<'_> {
     fn sources(&self) -> Sources<'_> {
         Sources {
-            shipped: self.shipped.as_deref(),
-            harnesses: self.harnesses.as_deref(),
+            shipped: self.directories.shipped.as_deref(),
+            synced: self.directories.synced.as_deref(),
+            harnesses: self.directories.harnesses.as_deref(),
             overrides: self.overrides.as_deref(),
             ..Sources::default()
         }

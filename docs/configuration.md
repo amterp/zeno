@@ -27,6 +27,7 @@ compact_nudge_at = 60          # tell an agent to compact itself once its contex
 resume_agents = false          # the default true: a restart brings an agent back in its session
 reopen_closed_minutes = 10     # the default 60: how long a closed pane can be reopened; 0 for never
 human_name = "Alex"            # what messages call you beside @human; omit for your login name
+sync_harnesses = true          # copy ~/.muster/harnesses/ to each SSH machine; off by default
 pane_padding = 2               # points between a pane's text and its edges; 0 fits the most rows
 scrollback_bytes = 50000000    # history a pane keeps; omit for the daemon's own answer
 theme = "tokyo-night"          # a shipped theme, a theme name from disk, or a TOML file path
@@ -867,8 +868,11 @@ whose file has gone, so the agent at least comes back, without what the file set
 which in `session.resume.file_gone`.
 
 **Both work on a devenv too**, where the daemon reads that machine's own
-`~/.muster/agent-detection/`. A `[[daemon]]` with a `host` starts the daemon of this Muster's
-version over there, `~/.muster/daemon/<version>/muster-daemon` with its data beside it, or reuses
+`~/.muster/agent-detection/` and `~/.muster/harnesses/`. `sync_harnesses = true` also copies this
+machine's `~/.muster/harnesses/` to every devenv whose daemon Muster installs, into a directory
+there that its daemon reads below the devenv's own harness directories (`muster docs harnesses`).
+It is off by default because it sends your files to another machine. A `[[daemon]]` with a `host`
+starts the daemon of this Muster's version over there, `~/.muster/daemon/<version>/muster-daemon` with its data beside it, or reuses
 one still running from last time, agents and all. One left running by an older Muster is asked to
 hand its panes to the new daemon, which keeps every agent running; the same happens on this
 machine. Older means a lower version number, and 0.10.1 is the first release whose daemon is
@@ -902,7 +906,7 @@ drawn when it is unreachable or holds no panes, carries the same swatch.
 Reload Configuration asks for the same thing when you would rather say so yourself - the
 watcher dispatches that action rather than being a second way in. Colours, fonts, the cursor,
 the keymap, `[text]`, `option_as_alt`, `resize_step`, `scroll_multiplier`, `hide_pointer_while_typing`, `clipboard_write`,
-`[notifications]`, `name_sessions`, `compact_at`, `compact_nudge_at`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
+`[notifications]`, `sync_harnesses`, `name_sessions`, `compact_at`, `compact_nudge_at`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
 reaches panes opened afterwards, because that is as far as the renderer takes it. `[shell]` and `scrollback_bytes`
 reach panes opened afterwards too, and for the same shape of reason: the daemon takes both when
 it builds a pane, so a pane you are already typing in keeps what it was made with.
