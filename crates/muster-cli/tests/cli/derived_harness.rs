@@ -110,6 +110,14 @@ fn the_variant_is_its_own_agent_with_its_base_s_adapter() {
     let checked =
         ok(&cog.muster(&["harness", "check", &cog.harnesses().join(ID).display().to_string()]));
     assert!(checked.contains(&format!("extends {BASE}")), "{checked}");
+    assert!(checked.contains(&format!(", from {BASE}")), "its base's adapter: {checked}");
+    let orphan = cog.home.join("cog.toml");
+    let text = std::fs::read_to_string(cog.harnesses().join(ID).join("manifest.toml")).unwrap();
+    std::fs::write(&orphan, text.replace(&format!("\"{BASE}\""), "\"nowhere\"")).unwrap();
+    let refused = cog.muster(&["harness", "check", &orphan.display().to_string()]);
+    assert_ne!(refused.status.code(), Some(0), "a variant of a harness this machine lacks");
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert!(said.contains("no manifest Muster has loaded is for nowhere"), "{said}");
     cog.daemon.set_agent_state("p1", proto::AgentState::Working);
     cog.daemon.set_agent_state("p1", proto::AgentState::Idle);
     until(

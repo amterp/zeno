@@ -953,3 +953,79 @@ fn a_cycle_refuses_the_manifest_that_closes_it_whichever_is_read_first() {
     assert_eq!(warnings[0].source, Source::Override(overrides.0.join("codex.toml")));
     assert!(warnings[0].problem.contains("extends it in turn"), "{warnings:?}");
 }
+
+#[test]
+fn a_base_s_id_speaks_for_its_variant_even_where_another_manifest_has_it_as_an_alias() {
+    let dir = sprocket_and_cog("variant-alias", &variant("cog", "sprocket", "cog waits"));
+    let widget = harness("widget", "1")
+        .replace("min_engine_version = 1\n", "min_engine_version = 1\naliases = [\"sprocket\"]\n");
+    let overrides = Overrides::new("variant-alias-widget", &[("widget.toml", &widget)]);
+    let (manifests, _) = Manifests::load(&Sources {
+        harnesses: Some(&dir.0),
+        overrides: Some(&overrides.0),
+        ..Sources::default()
+    });
+    assert_eq!(manifests.agent_named("sprocket"), Some(Agent::new("widget")));
+    let cog = Agent::new("cog");
+    assert!(manifests.speaks_for(&cog, "sprocket"));
+    assert!(manifests.speaks_for(&cog, "Sprocket.exe"));
+    assert!(!manifests.speaks_for(&cog, "widget"));
+}
+
+#[test]
+fn a_variant_that_cannot_be_used_lends_its_adapter_to_nobody() {
+    let shipped = Overrides::new(
+        "variant-adapter-shipped",
+        &[
+            ("sprocket/manifest.toml", &harness("sprocket", "1")),
+            ("sprocket/adapter.toml", &adapter("Sprocket")),
+            ("sprocket/README.md", ""),
+        ],
+    );
+    let mine = Overrides::new(
+        "variant-adapter-mine",
+        &[
+            ("sprocket/manifest.toml", &variant("sprocket", "nowhere", "x")),
+            ("sprocket/adapter.toml", &adapter("Mine")),
+            ("sprocket/README.md", ""),
+        ],
+    );
+    let (manifests, warnings) = Manifests::load(&Sources {
+        shipped: Some(&shipped.0),
+        harnesses: Some(&mine.0),
+        ..Sources::default()
+    });
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(
+        manifests.adapter_for("sprocket").map(|adapter| adapter.name().to_string()),
+        Some("Sprocket".into())
+    );
+}
+
+#[test]
+fn an_id_that_differs_only_by_an_executable_suffix_is_another_agent() {
+    let overrides =
+        Overrides::new("suffix-id", &[("claude.exe.toml", &harness("claude.exe", "1"))]);
+    let (manifests, _) = load(&[], Some(&overrides.0));
+    assert_eq!(manifests.source(&Agent::new("claude")), Some(&Source::BuiltIn));
+    assert!(manifests.source(&Agent::new("claude.exe")).is_some());
+}
+
+#[test]
+fn one_variant_file_is_resolved_over_the_base_in_use_whichever_file_is_in_use_for_its_id() {
+    let dir = sprocket_and_cog("variant-written", &variant("cog", "sprocket", "cog waits"));
+    let (manifests, _) = harnesses(&dir.0);
+    let written = Written::parse(&variant("cog", "sprocket", "cog drafts")).unwrap();
+    let (manifest, bases) = manifests.resolve_written(&written).unwrap();
+    assert_eq!(bases, [Agent::new("sprocket")]);
+    let screen = |screen| manifest.evaluate(Input { screen, ..Input::default() }).state;
+    assert_eq!(screen("cog drafts"), State::Blocked);
+    assert_eq!(screen("cog waits"), State::Idle);
+
+    let missing = Written::parse(&variant("cog", "nowhere", "x")).unwrap();
+    let problem = manifests.resolve_written(&missing).unwrap_err();
+    assert!(problem.contains("no manifest Muster has loaded is for nowhere"), "{problem}");
+    let looping = Written::parse(&variant("sprocket", "cog", "x")).unwrap();
+    let problem = manifests.resolve_written(&looping).unwrap_err();
+    assert!(problem.contains("extends it in turn"), "{problem}");
+}

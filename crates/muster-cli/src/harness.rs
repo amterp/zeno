@@ -58,20 +58,23 @@ impl Installable {
     }
 }
 
-/// The manifests this CLI can read for itself: those compiled in, the harness directories
-/// Muster ships beside it, those synced from the machine an app runs on, and a person's harness
-/// directories. Not a daemon's: installing an adapter is about this machine, and needs no daemon.
-fn loaded(environment: &BTreeMap<String, String>) -> Manifests {
+/// The manifests this CLI can read for itself, every layer a daemon here would load but the
+/// app's: those compiled in, the harness directories Muster ships beside it, those synced from the
+/// machine an app runs on, a person's harness directories and override files. Not a daemon's:
+/// installing an adapter or checking a manifest is about this machine, and needs no daemon.
+pub(crate) fn loaded(environment: &BTreeMap<String, String>) -> Manifests {
     let shipped = extras(environment, std::env::current_exe().ok())
         .ok()
         .map(|extras| extras.join("harnesses"));
     let home = muster_home(environment).map(PathBuf::from);
     let synced = home.as_deref().map(muster_daemon_proto::install::synced_harnesses);
-    let harnesses = home.map(|home| home.join("harnesses"));
+    let harnesses = home.as_deref().map(|home| home.join("harnesses"));
+    let overrides = home.map(|home| home.join("agent-detection"));
     let (manifests, _) = Manifests::load(&Sources {
         shipped: shipped.as_deref(),
         synced: synced.as_deref(),
         harnesses: harnesses.as_deref(),
+        overrides: overrides.as_deref(),
         ..Sources::default()
     });
     manifests

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use muster_daemon_proto as daemon_proto;
 use muster_detect::{
     Agent, CAPTURE_FORMAT, Capture, Draft, Explanation, Foreground, Identified, Manifest,
-    Manifests, Pass, Prompt, RecordedProcess, Source, Sources,
+    Manifests, Pass, Prompt, RecordedProcess, Sources,
 };
 use prost::Message;
 use serde_json::{Value, json};
@@ -265,29 +265,15 @@ fn tried(
     capture: &Capture,
     judging: &Judging<'_>,
 ) -> Result<(Option<Judge>, Option<Identified>), Trouble> {
-    let (manifest, text) = muster_detect::read_override(path).map_err(|error| {
-        Trouble::Refused(format!("{} is not a manifest Muster can use: {error}", path.display()))
-    })?;
-    let agent = Agent::new(manifest.id());
-    let draft = Draft { manifest, text: &text, path };
-    let (manifests, warnings) = Manifests::load_with_draft(&judging.sources(), draft);
-    // A manifest that extends another is judged as resolved over its base: the file alone is not
-    // a manifest.
-    let drafted = Source::Override(path.to_path_buf());
-    if let Some(warning) = warnings.iter().find(|warning| warning.source == drafted) {
-        return Err(Trouble::Refused(format!(
-            "{} is not a manifest Muster can use: {}",
-            path.display(),
-            warning.problem
-        )));
-    }
-    let manifest = manifests
-        .text(&agent)
-        .filter(|_| manifests.source(&agent) == Some(&drafted))
-        .and_then(|text| Manifest::parse(text).ok())
-        .ok_or_else(|| {
-            Trouble::Refused(format!("{} could not be read as a manifest", path.display()))
-        })?;
+    let refused = |problem: &str| {
+        Trouble::Refused(format!("{} is not a manifest Muster can use: {problem}", path.display()))
+    };
+    let (written, text) = muster_detect::read_override(path).map_err(|error| refused(&error))?;
+    let draft = Draft { manifest: written.clone(), text: &text, path };
+    let (manifests, _) = Manifests::load_with_draft(&judging.sources(), draft);
+    // Judged as the file would be in use, whichever override of its id is read after it: a
+    // manifest that extends another is laid over the base in use, since alone it is not one.
+    let (manifest, _) = manifests.resolve_written(&written).map_err(|problem| refused(&problem))?;
     let identified = capture.identify(&manifests);
     let source = format!("{} (not yet in use)", path.display());
     Ok((Some(Judge { manifest, source, tried: true }), identified))

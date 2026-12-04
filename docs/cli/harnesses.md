@@ -344,8 +344,8 @@ A variant may extend another variant, up to eight deep. The daemon ignores a var
 whose base it has no manifest for, whose chain of bases leads back to it, or which does not make a
 valid manifest once laid over its base; the manifest below it for that id, if any, stays in use. A
 manifest cannot extend its own id. `muster harness check` resolves a variant against the
-manifests on this machine and says which harness it extends, and `muster pane detect --manifest`
-explains a screen with the variant as resolved.
+manifests on this machine and says which harness it extends and whose adapter it has, and `muster
+pane detect --manifest` explains a screen with the variant as resolved.
 
 ## Your harness directories on an SSH machine
 

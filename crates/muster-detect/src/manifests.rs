@@ -516,12 +516,41 @@ impl Manifests {
 
     /// Whether `named`, the agent a report names, is `agent` or a harness its manifest extends:
     /// a variant runs its base's hooks, which report under the base's name.
+    /// The ids come first: a base's id is its name, even where another manifest has it as an
+    /// alias.
     pub fn speaks_for(&self, agent: &Agent, named: &str) -> bool {
-        if lookup_name(named) == lookup_name(agent.id()) {
+        let wanted = lookup_name(named);
+        let bases = self.bases(agent);
+        if std::iter::once(agent).chain(bases).any(|own| lookup_name(own.id()) == wanted) {
             return true;
         }
-        self.agent_named(named)
-            .is_some_and(|named| named == *agent || self.bases(agent).contains(&named))
+        self.agent_named(named).is_some_and(|named| named == *agent || bases.contains(&named))
+    }
+
+    /// `written`, a manifest read from one file or directory, as it would be in use beside these
+    /// manifests: its own when it extends none, else laid over the manifest in use here for its
+    /// base, with the harnesses it then builds on, nearest first; or why it cannot be.
+    pub fn resolve_written(&self, written: &Written) -> Result<(Manifest, Vec<Agent>), String> {
+        let derived = match written {
+            Written::Plain(manifest) => return Ok(((**manifest).clone(), Vec::new())),
+            Written::Derived(derived) => derived,
+        };
+        let named = derived.base();
+        let wanted = lookup_name(named);
+        let base = self
+            .entries
+            .iter()
+            .find(|entry| entry.agent.id() == named)
+            .or_else(|| self.entries.iter().find(|entry| lookup_name(entry.agent.id()) == wanted))
+            .ok_or_else(|| {
+                format!("it extends {named}, and no manifest Muster has loaded is for {named}")
+            })?;
+        let chain = [derived.id().to_string()];
+        if base.agent.id() == derived.id() {
+            return Err(format!("it extends {named}, which extends it in turn"));
+        }
+        let (manifest, _, bases) = over(derived, Some(base.clone()), None, &chain)?;
+        Ok((manifest, bases))
     }
 
     /// Every agent whose harness has an adapter, with it, by id.
