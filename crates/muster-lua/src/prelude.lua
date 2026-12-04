@@ -255,7 +255,13 @@ muster = setmetatable_({
   post = function(opts)
     opts = copied(opts, "muster.post")
     if type_(opts.to) == "table" and opts.to.id ~= nil then opts.to = opts.to.id end
-    return raw.submit("post", nil, opts)
+    -- A post to one pane is about that pane, as a pane's own intents are.
+    local about = nil
+    if type_(opts.to) == "string" then
+      local named = raw.pane(opts.to)
+      if named ~= nil then about = named.id end
+    end
+    return raw.submit("post", about, opts)
   end,
   tell_person = function(opts)
     opts = copied(opts, "muster.tell_person")

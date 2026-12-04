@@ -8,7 +8,7 @@ use mlua::{Function, HookTriggers, Lua, Table, Value, Variadic, VmState};
 use muster_core::diagnostics::poison;
 
 use super::CaseReport;
-use super::harness::Harness;
+use super::harness::{Finishing, Harness};
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
 use crate::duration;
 use crate::host::{Clock, FakeClock, Json, JsonMap};
@@ -560,8 +560,20 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
     t.set(
         "finish",
         lua.create_function(
-            move |lua, (op, outcome, reason): (String, String, Option<String>)| {
-                with(lua, &this, |harness| harness.finish(&op, &outcome, reason.as_deref()))
+            move |lua, (which, outcome, reason): (Value, String, Option<String>)| {
+                let which = match which {
+                    Value::String(op) => Finishing::Op(op.to_str()?.to_string()),
+                    Value::Integer(id) => match u64::try_from(id) {
+                        Ok(id) => Finishing::Id(id),
+                        Err(_) => return Err(mlua::Error::runtime("t.finish: no such submission")),
+                    },
+                    _ => {
+                        return Err(mlua::Error::runtime(
+                            "t.finish: name the intent by its op, or by the id its call returned",
+                        ));
+                    }
+                };
+                with(lua, &this, |harness| harness.finish(&which, &outcome, reason.as_deref()))
             },
         )?,
     )?;

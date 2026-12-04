@@ -19,8 +19,8 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
            pane:compact{ focus = 'the plan', then_prompt = 'carry on', expect_session = 's1', \
                          expect_context = 4, unless_pending = true } \
            pane:clear{ expect_session = false } \
-           local op = pane:type_when_ready('wake up', { as = 'chore', give_up_after = '2m', op = 'wake' }) \
-           pane:cancel(op) \
+           pane:type_when_ready('wake up', { as = 'chore', give_up_after = '2m', op = 'wake' }) \
+           pane:cancel('wake') \
            pane:close_orphan() \
            pane:tell_maker{ body = 'stuck' } \
            muster.post{ to = pane, body = 'hello', urgent = true } \
@@ -61,6 +61,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
             Intent::CloseOrphan { pane: pane() },
             Intent::TellMaker { helper: pane(), body: "stuck".into() },
             Intent::Post {
+                pane: Some(pane()),
                 to: vec![pane()],
                 group: None,
                 body: "hello".into(),
@@ -70,6 +71,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 guards: any(),
             },
             Intent::Post {
+                pane: None,
                 to: vec!["otter".into(), "heron".into()],
                 group: Some("g1".into()),
                 body: "all".into(),
@@ -116,13 +118,8 @@ fn an_operation_still_in_flight_is_not_submitted_twice() {
     assert_eq!(asked(&bench).len(), 3);
     assert_eq!(
         bench.printed(),
-        [
-            "threshold",
-            "threshold",
-            "threshold",
-            "threshold\tcompact\trefused\tpending\tid-otter\t1",
-            "threshold"
-        ]
+        // Each call returns its submission's id; the repeat while in flight returns the same.
+        ["1", "1", "2", "threshold\tcompact\trefused\tpending\tid-otter\t1", "3"]
     );
 }
 

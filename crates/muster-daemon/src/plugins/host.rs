@@ -44,7 +44,7 @@ impl Host for DaemonHost {
 
     /// Reads the subject pane's session and context under the session lock, lets it go, and
     /// queues.
-    fn submit(&self, plugin: &PluginId, op: OpKey, intent: Intent) -> Result<(), Refused> {
+    fn submit(&self, plugin: &PluginId, op: OpKey, intent: Intent) -> Result<u64, Refused> {
         let subjected = match (intent.pane(), self.shared.upgrade()) {
             (Some(pane), Some(shared)) => shared.lock().intent_subject(pane).unwrap_or_default(),
             _ => Subjected::default(),

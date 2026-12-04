@@ -19,6 +19,15 @@ use crate::plugin::{Captured, Limits, Logged};
 use crate::runtime::{Call, Caller, Health, LoadOutcome, Outcome, Runtime};
 use crate::store::MemoryStore;
 
+/// Which submission `t.finish` ends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Finishing {
+    /// The oldest in flight under this op.
+    Op(String),
+    /// The submission with this id, as the call that submitted it returned.
+    Id(u64),
+}
+
 const OUTCOMES: [&str; 6] = ["done", "refused", "gave_up", "cancelled", "superseded", "lost"];
 
 #[derive(Debug)]
@@ -797,7 +806,13 @@ impl Harness {
         }
     }
 
-    pub fn finish(&mut self, op: &str, outcome: &str, reason: Option<&str>) -> Result<(), String> {
+    /// Ends the submission `which` names: its id, or the oldest in flight under that op.
+    pub fn finish(
+        &mut self,
+        which: &Finishing,
+        outcome: &str,
+        reason: Option<&str>,
+    ) -> Result<(), String> {
         if !OUTCOMES.contains(&outcome) {
             return Err(format!(
                 "t.finish: `{outcome}` is not an outcome. The outcomes are {}",
@@ -806,8 +821,14 @@ impl Harness {
         }
         {
             let mut recorded = self.host.recorded();
-            let Some(id) = recorded.in_flight(op) else {
-                return Err(format!("t.finish: no intent is in flight under the op `{op}`"));
+            let id = match which {
+                Finishing::Op(op) => recorded.in_flight(op).ok_or_else(|| {
+                    format!("t.finish: no intent is in flight under the op `{op}`")
+                })?,
+                Finishing::Id(id) if recorded.is_in_flight(*id) => *id,
+                Finishing::Id(id) => {
+                    return Err(format!("t.finish: no submission {id} is in flight"));
+                }
             };
             recorded.finish(id, outcome, reason);
         }

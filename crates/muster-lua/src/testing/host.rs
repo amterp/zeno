@@ -94,6 +94,23 @@ impl Recorded {
         submission.outcome = Some((outcome.to_string(), reason.map(str::to_string)));
         let submission = submission.clone();
         self.in_flight.retain(|_, in_flight| *in_flight != id);
+        // A compaction or clear with a prompt after it ends twice, as the daemon's does when
+        // it ends before its line is typed: `line`, then `then`, with the one outcome.
+        let steps: &[&str] =
+            if submission.intent.follows() { &["line", "then"] } else { &["line"] };
+        for step in steps {
+            let done = self.completion(&submission, step, outcome, reason);
+            self.completions.push_back(done);
+        }
+    }
+
+    fn completion(
+        &self,
+        submission: &Submission,
+        step: &str,
+        outcome: &str,
+        reason: Option<&str>,
+    ) -> Observation {
         let subject = match submission.intent.pane() {
             Some(pane) => Subject::Pane(pane.to_string()),
             None => Subject::None,
@@ -103,7 +120,7 @@ impl Recorded {
             .with("op", submission.key.op.clone())
             .with("id", submission.id)
             .with("intent", submission.intent.name())
-            .with("step", "line")
+            .with("step", step)
             .with("outcome", outcome)
             .with("context", submission.context);
         if let Some(reason) = reason {
@@ -117,12 +134,16 @@ impl Recorded {
             .pane()
             .and_then(|pane| self.world.pane(pane))
             .is_none_or(|pane| pane.owned);
-        self.completions.push_back(done);
+        done
     }
 
     /// The submission still in flight under `op`, the oldest first.
     pub fn in_flight(&self, op: &str) -> Option<u64> {
         self.in_flight.iter().filter(|((_, key), _)| key.op == op).map(|(_, id)| *id).min()
+    }
+
+    pub fn is_in_flight(&self, id: u64) -> bool {
+        self.in_flight.values().any(|in_flight| *in_flight == id)
     }
 
     /// Forgets what was in flight, as a daemon restart and a handoff do.
@@ -195,14 +216,14 @@ impl Host for RecordingHost {
         self.recorded().busy.get(participant).copied().unwrap_or(Busy::Unknown)
     }
 
-    fn submit(&self, plugin: &PluginId, op: OpKey, intent: Intent) -> Result<(), Refused> {
+    fn submit(&self, plugin: &PluginId, op: OpKey, intent: Intent) -> Result<u64, Refused> {
         let mut recorded = self.recorded();
         if recorded.refuse_all {
             return Err(Refused::because("disabled"));
         }
         let in_flight = (plugin.clone(), op.clone());
-        if recorded.in_flight.contains_key(&in_flight) {
-            return Ok(());
+        if let Some(id) = recorded.in_flight.get(&in_flight) {
+            return Ok(*id);
         }
         let waiting = recorded.in_flight.keys().filter(|(waiting, _)| waiting == plugin).count();
         if waiting >= caps::INTENTS_WAITING_PER_PLUGIN {
@@ -227,7 +248,7 @@ impl Host for RecordingHost {
         if unreachable {
             recorded.end_unreachable(id);
         }
-        Ok(())
+        Ok(id)
     }
 
     fn retry(&self, plugin: &PluginId, id: u64) -> Result<(), Refused> {
@@ -245,7 +266,13 @@ impl Host for RecordingHost {
         };
         match submission.outcome {
             None => {}
-            // What happened is not known, so the intent goes out again under the same id.
+            // Asking again needs the machine that may have carried it out, and a handler that
+            // retries on `lost` would otherwise be answered `lost` at once, again and again.
+            Some((outcome, _)) if outcome == "lost" && recorded.unreachable(&submission.intent) => {
+                return Err(Refused::because("unreachable"));
+            }
+            // What happened is not known, so the intent goes out again under the same id, and
+            // the machine that carries it out answers from what it remembers.
             Some((outcome, _)) if outcome == "lost" => {
                 if let Some(again) =
                     recorded.submissions.iter_mut().find(|submission| submission.id == id)
@@ -253,9 +280,6 @@ impl Host for RecordingHost {
                     again.outcome = None;
                 }
                 recorded.in_flight.insert((plugin.clone(), submission.key), id);
-                if recorded.unreachable(&submission.intent) {
-                    recorded.end_unreachable(id);
-                }
             }
             Some((outcome, reason)) => recorded.finish(id, &outcome, reason.as_deref()),
         }

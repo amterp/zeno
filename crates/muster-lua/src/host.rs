@@ -60,9 +60,10 @@ pub trait Host: Send {
     fn holding(&self) -> Vec<Holding>;
     /// Whether a participant is busy, as far as is known now.
     fn busy(&self, participant: &str) -> Busy;
-    /// Queues an intent and returns at once. Its outcome arrives as an `intent.done` observation.
-    /// Fails only when the plugin's queue of intents is full.
-    fn submit(&self, plugin: &PluginId, op: OpKey, intent: Intent) -> Result<(), Refused>;
+    /// Queues an intent and returns its submission's id at once. Its outcome arrives as an
+    /// `intent.done` observation carrying that id. An operation still in flight is not submitted
+    /// again: its id is returned. Fails only when the plugin's queue of intents is full.
+    fn submit(&self, plugin: &PluginId, op: OpKey, intent: Intent) -> Result<u64, Refused>;
     /// Sends again the submission an `intent.done` with `lost` named by its id.
     fn retry(&self, plugin: &PluginId, id: u64) -> Result<(), Refused>;
     /// Queues a record, an event or a decoration and returns at once. Returns the cap it broke,
@@ -699,6 +700,9 @@ pub enum Intent {
         op: String,
     },
     Post {
+        /// The pane the post is about, when it goes to the one agent in it: its subject, as a
+        /// pane intent's is, so two panes posted to under one `op` are two operations.
+        pane: Option<String>,
         to: Vec<String>,
         group: Option<String>,
         body: String,
@@ -755,9 +759,19 @@ impl Intent {
             | Intent::Cancel { pane, .. }
             | Intent::CloseOrphan { pane }
             | Intent::TellMaker { helper: pane, .. } => Some(pane),
-            Intent::TellPerson { about, .. } => about.as_deref(),
-            Intent::Post { .. } | Intent::WakeAgain { .. } => None,
+            Intent::TellPerson { about: pane, .. } | Intent::Post { pane, .. } => pane.as_deref(),
+            Intent::WakeAgain { .. } => None,
         }
+    }
+
+    /// Whether it completes a second time, with `step = "then"`, for the prompt its line is
+    /// followed by.
+    pub fn follows(&self) -> bool {
+        let then = match self {
+            Intent::Compact { then, .. } | Intent::Clear { then, .. } => then.as_deref(),
+            _ => None,
+        };
+        then.is_some_and(|then| !then.trim().is_empty())
     }
 
     /// The intent as the flat table a plugin's call was given, with `intent` naming it.

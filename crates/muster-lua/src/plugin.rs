@@ -335,6 +335,11 @@ fn done(value: Value) -> MultiValue {
     MultiValue::from_vec(vec![value])
 }
 
+/// A submission's id as Lua holds it: an integer, which `intent.done`'s `id` matches.
+fn submission_id(id: u64) -> mlua::Result<i64> {
+    i64::try_from(id).map_err(|_| wrong(format!("submission id {id} does not fit a Lua integer")))
+}
+
 /// Where in the plugin's source the running call was made, as `init.lua:41`.
 pub(crate) fn caller(lua: &Lua) -> String {
     for level in 1..12 {
@@ -605,14 +610,22 @@ fn intent_from(name: &str, pane: Option<String>, opts: &mut Opts) -> mlua::Resul
             if to.is_empty() && group.is_none() {
                 return Err(wrong(format!("{}: `to` or `group` is required", opts.what)));
             }
+            let guards = opts.guards()?;
+            if pane.is_none() && guards != Guards::default() {
+                return Err(wrong(format!(
+                    "{}: a guard needs `to` to be one pane, whose agent the guard is about",
+                    opts.what
+                )));
+            }
             Intent::Post {
+                pane,
                 to,
                 group,
                 body: opts.required("body")?,
                 urgent: opts.flag("urgent")?,
                 alone: opts.flag("alone")?,
                 options: opts.strings("options")?,
-                guards: opts.guards()?,
+                guards,
             }
         }
         "tell_person" => Intent::TellPerson {
@@ -1110,9 +1123,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             }
             let submitted = this.env.host().submit(this.id(), key, intent);
             match submitted {
-                Ok(()) => {
+                Ok(id) => {
+                    fields.insert("id".to_string(), id.to_string());
                     this.log(LogLevel::Info, "plugin.intent", fields);
-                    Ok(done(Value::String(lua.create_string(&op)?)))
+                    Ok(done(Value::Integer(submission_id(id)?)))
                 }
                 Err(reason) => refused(lua, reason),
             }

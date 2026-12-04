@@ -133,6 +133,13 @@ impl Rates {
 
 const MINUTE: Duration = Duration::from_mins(1);
 
+/// Where this daemon's submission ids start: from the clock, so that ids only rise across a
+/// restart or a successor, and a daemon that remembers another's by its id never takes a new
+/// one for an old one.
+fn first_id() -> u64 {
+    crate::state_since::now_ms().saturating_mul(1000)
+}
+
 #[derive(Debug, Default)]
 struct Table {
     next_id: u64,
@@ -173,7 +180,7 @@ pub(crate) struct Intents {
 impl Intents {
     pub(super) fn new(worker: Sender<ToWorker>) -> Intents {
         Intents {
-            table: Mutex::default(),
+            table: Mutex::new(Table { next_id: first_id(), ..Table::default() }),
             queue: Mutex::default(),
             ready: Condvar::new(),
             worker,
@@ -206,21 +213,21 @@ impl Intents {
         }
     }
 
-    /// Queues an intent, or returns at once when the same operation is still in flight. Refused
-    /// with `queue_full` past 256 waiting; past a rate limit the intent is taken and ends
-    /// `refused` with `rate_limited`.
+    /// Queues an intent and returns its submission's id, or the id of the same operation still
+    /// in flight, which is not submitted again. Refused with `queue_full` past 256 waiting; past
+    /// a rate limit the intent is taken and ends `refused` with `rate_limited`.
     pub(crate) fn submit(
         &self,
         plugin: &PluginId,
         key: OpKey,
         intent: Intent,
         subjected: Subjected,
-    ) -> Result<(), Declined> {
+    ) -> Result<u64, Declined> {
         let now = Instant::now();
         let mut table = poison::lock(&self.table, "daemon.plugins.intents");
         let in_flight = (plugin.clone(), key.clone());
-        if table.in_flight.contains_key(&in_flight) {
-            return Ok(());
+        if let Some(id) = table.in_flight.get(&in_flight) {
+            return Ok(*id);
         }
         if table.waiting(plugin) >= caps::INTENTS_WAITING_PER_PLUGIN {
             return Err(Declined::because("queue_full"));
@@ -237,7 +244,7 @@ impl Intents {
                 intent: intent.name(),
                 pane: intent.pane().map(str::to_string),
                 subjected,
-                follows: follows(&intent),
+                follows: intent.follows(),
                 line_done: None,
                 at: now,
             },
@@ -256,14 +263,14 @@ impl Intents {
                 },
             );
             Self::close(&mut table, &self.worker, id, "refused", Some("rate_limited"));
-            return Ok(());
+            return Ok(id);
         }
         drop(table);
         let mut queue = poison::lock(&self.queue, "daemon.plugins.intents.queue");
         queue.waiting.push_back(Submitted { id, plugin: plugin.clone(), key, intent });
         drop(queue);
         self.ready.notify_one();
-        Ok(())
+        Ok(id)
     }
 
     /// Sends again the outcome of a submission that has ended, or does nothing for one still in
@@ -533,7 +540,7 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
         })
     };
     match intent {
-        Intent::Post { to, group, body, urgent, alone, options, guards } => {
+        Intent::Post { to, group, body, urgent, alone, options, guards, .. } => {
             let post = PluginPost {
                 plugin: plugin.as_str(),
                 to,
@@ -611,15 +618,6 @@ fn types(intent: &Intent) -> bool {
     matches!(intent, Intent::Compact { .. } | Intent::Clear { .. } | Intent::TypeWhenReady { .. })
 }
 
-/// Whether an intent completes a second time, for the prompt its line is followed by.
-fn follows(intent: &Intent) -> bool {
-    let then = match intent {
-        Intent::Compact { then, .. } | Intent::Clear { then, .. } => then.as_deref(),
-        _ => None,
-    };
-    then.is_some_and(|then| !then.trim().is_empty())
-}
-
 fn completion(
     id: u64,
     open: &Open,
@@ -668,9 +666,12 @@ mod tests {
         }
     }
 
+    /// Intents whose ids count from 1, which the tests name them by.
     fn intents() -> (Intents, Receiver<ToWorker>) {
         let (sender, receiver) = mpsc::channel();
-        (Intents::new(sender), receiver)
+        let intents = Intents::new(sender);
+        poison::lock(&intents.table, "test").next_id = 0;
+        (intents, receiver)
     }
 
     fn sent(receiver: &Receiver<ToWorker>) -> Vec<(String, String)> {
