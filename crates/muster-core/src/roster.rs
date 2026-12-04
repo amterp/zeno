@@ -178,7 +178,7 @@ pub struct RosterPane {
     pub color: Option<String>,
     pub key: PaneKey,
     pub canvas: Option<crate::canvas::CanvasInfo>,
-    pub conversation: Option<crate::attention::GroupKey>,
+    pub conversation: Option<crate::attention::ConversationTarget>,
     pub floating: Option<crate::floating::Placement>,
 
     /// Where this pane sits among the window's top-level pane rows, counting from one.

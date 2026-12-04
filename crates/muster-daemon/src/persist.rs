@@ -610,19 +610,13 @@ fn validate_return(pane: &str, tab: Option<&ClosedTab>) -> Result<(), String> {
 }
 
 pub(crate) fn validate_conversation(conversation: &proto::Conversation) -> Result<(), String> {
-    if conversation.daemon_id.trim().is_empty()
-        || conversation.daemon_id.len() > 255
-        || conversation.daemon_id.chars().any(char::is_control)
+    if conversation.daemon_id.len() > 255
+        || !crate::api::identity::is_identity(&conversation.daemon_id)
     {
         return Err("a conversation needs a messaging daemon ID".into());
     }
-    if conversation.group.trim().is_empty()
-        || conversation.group.len() > 512
-        || conversation.group.chars().any(char::is_control)
-    {
-        return Err("a conversation needs a group name".into());
-    }
-    Ok(())
+    muster_msg::check_group(&conversation.group)
+        .map_err(|_| "a conversation needs a group name as kept at its home daemon".into())
 }
 
 fn ratios(node: &Node) -> Result<(), String> {

@@ -112,6 +112,13 @@ impl std::fmt::Display for GroupKey {
     }
 }
 
+/// A message group's name at the daemon that keeps its log, keyed by that daemon's identity.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ConversationTarget {
+    pub daemon_id: String,
+    pub group: String,
+}
+
 /// What waits for the human in one group, as its daemon says it: the unread messages that
 /// would wake the human, the last of them, how many were addressed to them, and who wrote them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -131,6 +138,7 @@ pub struct HumanNotice {
     pub said: String,
     /// The questions waiting that have their answer already, given away from the window.
     pub answered: Vec<u64>,
+    pub target: Option<ConversationTarget>,
 }
 
 impl HumanNotice {

@@ -67,7 +67,7 @@ pub(crate) fn of(socket: &Path) -> String {
 }
 
 /// Whether `text` is a name [`Minter::daemon`] could have drawn.
-fn is_identity(text: &str) -> bool {
+pub(crate) fn is_identity(text: &str) -> bool {
     text.len() > 1
         && text.starts_with('d')
         && text.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())

@@ -132,6 +132,7 @@ fn human(notice: proto::msg_answer::Notice) -> HumanNotice {
         member: notice.member,
         said: notice.said,
         answered: notice.answered,
+        target: notice.target.map(read_conversation),
     }
 }
 
@@ -247,13 +248,17 @@ pub fn pane(record: proto::Pane) -> Pane {
     }
 }
 
-pub(crate) fn conversation_target(group: muster_core::attention::GroupKey) -> proto::Conversation {
-    proto::Conversation { daemon_id: group.daemon.to_string(), group: group.group }
+pub(crate) fn conversation_target(
+    target: muster_core::attention::ConversationTarget,
+) -> proto::Conversation {
+    proto::Conversation { daemon_id: target.daemon_id, group: target.group }
 }
 
-fn read_conversation(conversation: proto::Conversation) -> muster_core::attention::GroupKey {
-    muster_core::attention::GroupKey {
-        daemon: muster_core::composition::DaemonId::new(conversation.daemon_id),
+fn read_conversation(
+    conversation: proto::Conversation,
+) -> muster_core::attention::ConversationTarget {
+    muster_core::attention::ConversationTarget {
+        daemon_id: conversation.daemon_id,
         group: conversation.group,
     }
 }

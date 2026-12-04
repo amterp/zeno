@@ -19,3 +19,22 @@ Placement and message routing can change independently. Storing the target on th
 with the rest of the layout. The message log remains in its existing store, so a conversation can
 split beside a pane on another machine without copying the log or starting a process.'''
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "f4303j4q"
+base = "b4b66wv0"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The daemon that owns the conversation pane saves the fixed identity of the daemon that keeps the
+group's log and the group's name on that daemon. The API publishes the same target. The window
+looks up its current messaging route, which can go through a local replica. A conversation
+transmits no PTY descriptors during handoff.'''
+why = '''
+A pane can split beside a terminal on another machine and still follow the same message log.
+A window's daemon names can change across two clients or two launches. The stored identity and
+home group name let each window find its route without giving a new meaning to the saved pane.'''
+change = "Persist the daemon identity and the group's name on its home daemon."

@@ -342,7 +342,8 @@ it.
 
 At the top level, `conversation` names the focused conversation pane's messaging target, such as
 `{"daemon": "local", "group": "review"}`. It is `null` when the keyboard is on another kind of pane.
-Each conversation pane also has its own `conversation` field and a `kind` of `conversation`.
+Each pane of kind `conversation` has a `conversation` field with the group's home daemon
+identity and the group's name there.
 Conversation panes appear in the tab's layout and count as on screen under the same rules as its
 terminal and canvas panes.
 

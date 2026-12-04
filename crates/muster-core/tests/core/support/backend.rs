@@ -101,6 +101,7 @@ pub(crate) fn read_human_notice(given: &Value) -> HumanNotice {
         member: given.get("member").and_then(Value::as_bool).unwrap_or_default(),
         said: String::new(),
         answered: Vec::new(),
+        target: None,
     }
 }
 
@@ -192,9 +193,11 @@ pub(crate) fn read_pane(given: &Value) -> Pane {
                 opened_by: optional(canvas, "openedBy").map(PaneId::new),
             }
         }),
-        conversation: given.get("conversation").map(|target| muster_core::attention::GroupKey {
-            daemon: muster_core::composition::DaemonId::new(text(target, "daemon")),
-            group: text(target, "group"),
+        conversation: given.get("conversation").map(|target| {
+            muster_core::attention::ConversationTarget {
+                daemon_id: text(target, "daemon"),
+                group: text(target, "group"),
+            }
         }),
         // Set by the mirror from the trees; a case never has to.
         tab: TabId::new(""),

@@ -575,6 +575,17 @@ final class ConversationPaneView: NSView, PaneContent {
     self.group = group
     host = ConversationHost(requests: requests)
     super.init(frame: .zero)
+    if group.daemon.isEmpty {
+      let status = NSTextField(labelWithString: "Conversation unavailable")
+      status.textColor = .secondaryLabelColor
+      status.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(status)
+      NSLayoutConstraint.activate([
+        status.centerXAnchor.constraint(equalTo: centerXAnchor),
+        status.centerYAnchor.constraint(equalTo: centerYAnchor),
+      ])
+      return
+    }
     host.show(group, takeFocus: false) { content in
       content.frame = bounds
       content.autoresizingMask = [.width, .height]

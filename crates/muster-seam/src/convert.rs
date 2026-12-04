@@ -304,7 +304,12 @@ fn roster_tab(tab: &RosterTab, numbering: Option<&Numbering>) -> proto::RosterTa
                 });
                 proto::RosterPane {
                     canvas: pane.canvas.as_ref().map(canvas_info),
-                    conversation: pane.conversation.as_ref().map(conversation_target),
+                    conversation: pane.conversation.as_ref().map(|target| {
+                        proto::ConversationTarget {
+                            daemon_id: target.daemon_id.clone(),
+                            group: target.group.clone(),
+                        }
+                    }),
                     floating: pane.floating.map(float_placement),
                     daemon_id: pane.key.daemon.to_string(),
                     pane_id: pane.key.pane.to_string(),

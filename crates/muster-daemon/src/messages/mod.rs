@@ -284,8 +284,18 @@ impl Messages {
             member: self.service.human_is_in(&notice.group),
             said: said.unwrap_or_default().to_string(),
             answered: self.service.human_answered(&notice.group),
+            target: self.conversation_target(&notice.group),
             ..notice_of(notice)
         }
+    }
+
+    fn conversation_target(&self, group: &str) -> Option<proto::Conversation> {
+        if self.service.home_of(group).is_some() {
+            let (home, group) = self.api.linked.group(group)?;
+            let daemon_id = home.machine.source?.daemon;
+            return Some(proto::Conversation { daemon_id, group });
+        }
+        Some(proto::Conversation { daemon_id: self.api.source().daemon, group: group.to_string() })
     }
 
     /// What the request just handled changed for the human, in the order the service decided
@@ -1107,6 +1117,15 @@ fn tell_human(shared: &Shared, told: Told) {
             session.emit(proto::event::Event::MessagingChanged(proto::MessagingChanged {}));
         }
     }
+}
+
+pub(crate) fn refresh_conversation_targets(shared: &Shared) {
+    let told = {
+        let mut messages = shared.messages();
+        messages.tellings += 1;
+        Told { order: messages.tellings, notices: messages.human(), messaging_changed: false }
+    };
+    tell_human(shared, told);
 }
 
 /// Nothing waits for the human in `group`, which they are still `member` of, or have left.
@@ -3032,6 +3051,7 @@ pub(crate) fn notice_of(notice: &muster_msg::Notice) -> msg_answer::Notice {
         member: false,
         said: String::new(),
         answered: Vec::new(),
+        target: None,
     }
 }
 

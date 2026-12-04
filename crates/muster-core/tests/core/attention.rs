@@ -351,6 +351,7 @@ fn messaged(run: &mut Run, event: &Value, message: &Value) -> Result<(), CaseErr
         member: message.get("member").and_then(Value::as_bool).unwrap_or_default(),
         said: String::new(),
         answered: Vec::new(),
+        target: None,
     };
     let looking = event.get("looking").and_then(Value::as_bool).unwrap_or_default();
     match run.attention.messaged(&group, Some(notice), looking, 0) {

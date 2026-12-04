@@ -138,15 +138,21 @@ public final class PaneSurfaces {
     let key = PaneKey(daemon: daemonID, pane: leaf.paneID)
     if let existing = held[key] {
       let neverDialed = existing.daemonSocket == nil && daemonSocket != nil
-      if existing.chrome.terminal == nil
-        || (existing.linkSocketPath == leaf.linkSocketPath
-          && existing.bridgeRestarts == leaf.bridgeRestarts && !neverDialed)
+      let conversationMoved =
+        (existing.chrome.content as? ConversationPaneView)
+        .map { leaf.conversation != $0.group } ?? false
+      if !conversationMoved
+        && (existing.chrome.terminal == nil
+          || (existing.linkSocketPath == leaf.linkSocketPath
+            && existing.bridgeRestarts == leaf.bridgeRestarts && !neverDialed))
       {
         existing.chrome.content.apply(parked: false)
         return (existing.chrome, false)
       }
       let reason =
-        if existing.linkSocketPath != leaf.linkSocketPath {
+        if conversationMoved {
+          "the route to its conversation changed"
+        } else if existing.linkSocketPath != leaf.linkSocketPath {
           "its link socket changed, so its bridge was reporting to a closed listener"
         } else if neverDialed {
           "its daemon has a socket now, and it was never given a bridge without one"

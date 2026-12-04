@@ -387,7 +387,13 @@ fn built(
         if let Some(group) =
             mirror(daemon).and_then(|mirror| mirror.pane(pane)?.conversation.as_ref())
         {
-            return ViewPane::for_conversation(pane.clone(), group.clone());
+            return ViewPane::for_conversation(
+                pane.clone(),
+                muster_core::attention::GroupKey {
+                    daemon: DaemonId::new(&group.daemon_id),
+                    group: group.group.clone(),
+                },
+            );
         }
         ViewPane {
             id: pane.clone(),

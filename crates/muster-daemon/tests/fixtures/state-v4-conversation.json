@@ -13,7 +13,7 @@
     {
       "pane": "conversation",
       "word": "seabass",
-      "conversation": {"daemon_id": "local", "group": "review@devenv"}
+      "conversation": {"daemon_id": "dhome", "group": "review"}
     }
   ]
 }

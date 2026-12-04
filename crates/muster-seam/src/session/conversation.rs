@@ -10,11 +10,11 @@ use std::fs::File;
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use muster_core::attention::GroupKey;
+use muster_core::attention::{ConversationTarget, GroupKey};
 use muster_core::composition::saved::{self, SavedDraft};
 use muster_core::composition::{DaemonId, PaneKey};
 use muster_core::conversation::{self, Named};
@@ -32,7 +32,7 @@ use muster_daemon_client::convert::messaging;
 use muster_daemon_proto::msg_answer;
 use muster_daemon_proto::msg_request::{self, Request as Asked};
 
-use super::{SESSION, Session, WindowId, answer_as_human, answered_as_human};
+use super::{Mirror, SESSION, Session, WindowId, answer_as_human, answered_as_human};
 use crate::proto::{self, Event, Response, event, response};
 use crate::{convert, ffi};
 
@@ -275,11 +275,11 @@ impl Session {
 
 pub(crate) static OPENING: Mutex<()> = Mutex::new(());
 
-pub(crate) fn open_pane(key: &GroupKey) -> Option<(PaneKey, String)> {
+pub(crate) fn open_pane(target: &ConversationTarget) -> Option<(PaneKey, String)> {
     let session = poison::lock(&SESSION, "session");
     session.backends.iter().find_map(|(daemon, backend)| {
         let mirror = poison::lock(&backend.mirror, "mirror");
-        let pane = mirror.panes().find(|pane| pane.conversation.as_ref() == Some(key))?;
+        let pane = mirror.panes().find(|pane| pane.conversation.as_ref() == Some(target))?;
         Some((PaneKey::new(daemon, &pane.id), pane.callsign.clone().unwrap_or_default()))
     })
 }
@@ -302,7 +302,7 @@ pub(crate) fn show(window: WindowId, daemon: &str, group: &str, placement: &str)
         },
         named => DaemonId::new(named),
     };
-    let key = {
+    let target = {
         let session = poison::lock(&SESSION, "session");
         let Some(backend) = session.backends.get(&daemon) else {
             return Response::failure(format!(
@@ -323,10 +323,16 @@ pub(crate) fn show(window: WindowId, daemon: &str, group: &str, placement: &str)
                 ));
             }
         };
-        GroupKey { daemon, group }
+        let Some(target) = mirror.human_notice(&group).and_then(|notice| notice.target.clone())
+        else {
+            return Response::failure(format!(
+                "{daemon} cannot identify the daemon that keeps {group}'s conversation"
+            ));
+        };
+        target
     };
     let _opening = poison::lock(&OPENING, "conversation-open");
-    if let Some((pane, callsign)) = open_pane(&key) {
+    if let Some((pane, callsign)) = open_pane(&target) {
         if let Err(refusal) = super::focus(window, &pane.daemon, &pane.pane) {
             return crate::handler::relayed(Err(refusal));
         }
@@ -339,7 +345,7 @@ pub(crate) fn show(window: WindowId, daemon: &str, group: &str, placement: &str)
         };
         return opened(holder, pane.pane.to_string(), callsign);
     }
-    let response = crate::handler::open_conversation_pane(window, key, placement);
+    let response = crate::handler::open_conversation_pane(window, target, placement);
     match response.payload {
         Some(response::Payload::Made(made)) => {
             opened(super::window_name(window), made.pane_id, made.callsign)
@@ -411,22 +417,38 @@ pub(super) struct Placement {
     pane: PaneKey,
 }
 
-pub(super) fn placed_in(roster: &Roster) -> Vec<Placement> {
+pub(super) fn route(
+    mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
+    target: &ConversationTarget,
+) -> Option<GroupKey> {
+    mirrors.iter().find_map(|(&daemon, mirror)| {
+        let (group, _) =
+            mirror.human_notices().find(|(_, notice)| notice.target.as_ref() == Some(target))?;
+        Some(GroupKey { daemon: daemon.clone(), group: group.clone() })
+    })
+}
+
+pub(super) fn placed_in(
+    roster: &Roster,
+    mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
+) -> Vec<Placement> {
     roster
         .panes()
         .filter(|pane| pane.on_screen)
         .filter_map(|pane| {
-            Some(Placement { group: pane.conversation.clone()?, pane: pane.key.clone() })
+            let group = route(mirrors, pane.conversation.as_ref()?)?;
+            Some(Placement { group, pane: pane.key.clone() })
         })
         .collect()
 }
 
 fn open_box(session: &mut Session, group: &GroupKey, pane: &PaneKey) {
-    session.boxes.panes.entry(pane.clone()).or_insert_with(|| MessageBox {
-        group: group.clone(),
-        draft: None,
-        sending: None,
-    });
+    session
+        .boxes
+        .panes
+        .entry(pane.clone())
+        .and_modify(|box_| box_.group.clone_from(group))
+        .or_insert_with(|| MessageBox { group: group.clone(), draft: None, sending: None });
 }
 
 /// Derive conversations from the panes the window draws, including restored panes.

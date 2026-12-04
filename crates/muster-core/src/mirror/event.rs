@@ -170,6 +170,7 @@ pub enum Change {
     /// What waits for the human in this group has moved: a message arrived for them, or they
     /// read it.
     HumanNoticed(String),
+    ConversationRouteChanged,
 }
 
 impl Change {
@@ -199,6 +200,7 @@ impl Change {
             Change::Notified { .. } => "notified",
             Change::ProgressChanged(_) => "progress",
             Change::HumanNoticed(_) => "human_notice",
+            Change::ConversationRouteChanged => "conversation_route_changed",
         }
     }
 
@@ -227,6 +229,7 @@ impl Change {
                 | Change::Notified { .. }
                 | Change::ProgressChanged(_)
                 | Change::HumanNoticed(_)
+                | Change::ConversationRouteChanged
                 | Change::MessagingChanged
         )
     }
@@ -252,6 +255,7 @@ impl Change {
                     | Change::CanvasChanged { reset: true, .. }
                     | Change::TabRelabelled(_)
                     | Change::TabRecolored(_)
+                    | Change::ConversationRouteChanged
                     | Change::Restarted(_)
                     | Change::RestartSettled
             )

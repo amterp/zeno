@@ -985,7 +985,9 @@ message Pane {
 message Terminal {}
 
 message Conversation {
+  // The identity of the daemon keeping the message log, as in Home.daemon.
   string daemon_id = 1;
+  // The group's name on that daemon.
   string group = 2;
 }
 

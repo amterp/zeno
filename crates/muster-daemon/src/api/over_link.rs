@@ -552,6 +552,7 @@ fn feed(
                 let kept = groups.then_some(snapshot.groups);
                 let linked = &shared.api.linked;
                 linked.caught_up(&shared.api, feeding, snapshot.panes, kept, own, now_ms());
+                crate::messages::refresh_conversation_targets(shared);
             }
             Some(api::daemon_message::Message::Answer(answer)) => follower.answered(answer),
             Some(api::daemon_message::Message::Event(event)) => {
@@ -564,7 +565,14 @@ fn feed(
                 }
                 at = Some((epoch, event.number));
                 let cause = follower.cause_of(&event.correlation);
+                let group_changed = matches!(
+                    event.event,
+                    Some(api::event::Event::GroupMade(_) | api::event::Event::GroupDeleted(_))
+                );
                 shared.api.linked.heard(&shared.api, feeding, event, cause.as_ref(), now_ms());
+                if group_changed {
+                    crate::messages::refresh_conversation_targets(shared);
+                }
             }
             Some(api::daemon_message::Message::Ended(ended)) => {
                 return Err(Stop::Again(format!(

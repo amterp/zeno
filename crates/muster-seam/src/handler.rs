@@ -3056,7 +3056,7 @@ fn open_canvas(window: WindowId, open: proto::OpenCanvas, from: &str) -> Respons
 
 pub(crate) fn open_conversation_pane(
     window: WindowId,
-    group: muster_core::attention::GroupKey,
+    group: muster_core::attention::ConversationTarget,
     placement: &str,
 ) -> Response {
     let new = NewPane { body: NewPaneBody::Conversation(group), ..NewPane::default() };

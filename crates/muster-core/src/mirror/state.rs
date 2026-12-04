@@ -272,7 +272,16 @@ impl Mirror {
                     self.human.remove(&group)
                 };
                 let after = notice.listed().then_some(notice);
-                if before == after { Vec::new() } else { vec![Change::HumanNoticed(group)] }
+                if before == after {
+                    return Vec::new();
+                }
+                let mut changes = vec![Change::HumanNoticed(group)];
+                if before.as_ref().and_then(|notice| notice.target.as_ref())
+                    != after.as_ref().and_then(|notice| notice.target.as_ref())
+                {
+                    changes.push(Change::ConversationRouteChanged);
+                }
+                changes
             }
             // For a pane no tree names yet, which draws nowhere.
             BackendEvent::Bell { .. }

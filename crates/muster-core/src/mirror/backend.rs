@@ -72,7 +72,7 @@ id_type!(
 pub struct Pane {
     pub id: PaneId,
     pub canvas: Option<crate::canvas::CanvasMetadata>,
-    pub conversation: Option<crate::attention::GroupKey>,
+    pub conversation: Option<crate::attention::ConversationTarget>,
     /// The tab whose tree holds this pane. The daemon's record does not carry it, so the
     /// mirror sets it from the tab trees it holds, and whatever a backend passes is replaced.
     pub tab: TabId,
@@ -616,7 +616,7 @@ pub struct ClosedPane {
     pub until_ms: u64,
     /// Its daemon closed it with its maker, so a reopen that names no pane passes over it.
     pub closed_with_maker: bool,
-    pub conversation: Option<crate::attention::GroupKey>,
+    pub conversation: Option<crate::attention::ConversationTarget>,
 }
 
 /// How much of the backend's truth Muster currently has.

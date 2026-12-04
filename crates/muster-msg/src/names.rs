@@ -86,7 +86,7 @@ pub fn asked_of(asker: &str, to: &[String], name: &str) -> bool {
 }
 
 /// A group name is a participant name, or several joined by `+` (see [`pair_group`]).
-pub(crate) fn check_group(name: &str) -> Result<(), Refusal> {
+pub fn check_group(name: &str) -> Result<(), Refusal> {
     let parts_fit = name.split('+').all(|part| check_participant(part).is_ok());
     if name.len() <= LONGEST_GROUP && parts_fit {
         Ok(())

@@ -387,13 +387,14 @@ fn window_reports_a_conversation_in_the_daemons_split_tree() {
     let here = Here::new(Daemon::start_built());
     let mut control = here.daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
+    let home = here.daemon.api().welcome().machine.as_ref().unwrap().source.clone().unwrap().daemon;
     expect(
         &mut control,
         pane(Request::CreateConversation(CreateConversation {
             pane: "review-pane".into(),
             placement: Some(beside("p1", proto::Side::Right)),
             conversation: Some(proto::Conversation {
-                daemon_id: "local".into(),
+                daemon_id: home.clone(),
                 group: "review".into(),
             }),
             ..Default::default()
@@ -408,7 +409,7 @@ fn window_reports_a_conversation_in_the_daemons_split_tree() {
         .iter()
         .find(|pane| pane["pane"] == "review-pane")
         .expect("the conversation is in the window report");
-    assert_eq!(pane["conversation"], json!({ "daemon": "local", "group": "review" }));
+    assert_eq!(pane["conversation"], json!({ "daemon": home, "group": "review" }));
     assert_eq!(pane["kind"], "conversation");
     assert_eq!(pane["state"], "unknown");
     assert_eq!(pane["frame"]["width"], 0.5);

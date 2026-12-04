@@ -192,7 +192,7 @@ pub struct NewPane {
 pub enum NewPaneBody {
     Terminal { cwd: Option<Directory>, run: Option<String>, maker: Option<Maker> },
     Canvas { document: CanvasDocument, opened_by: Option<PaneId> },
-    Conversation(crate::attention::GroupKey),
+    Conversation(crate::attention::ConversationTarget),
 }
 
 impl Default for NewPaneBody {

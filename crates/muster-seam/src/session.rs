@@ -2447,7 +2447,7 @@ impl Session {
             |daemon| attaching.contains(daemon),
             |daemon| self.daemon_socket(daemon),
             |daemon| self.remote(daemon),
-            |daemon, pane| self.view_pane(window, daemon, pane, mirrors.get(daemon).map(|m| &**m)),
+            |daemon, pane| self.view_pane(window, daemon, pane, mirrors),
         )
     }
 
@@ -2467,9 +2467,7 @@ impl Session {
                     |daemon| attaching.contains(daemon),
                     |daemon| self.daemon_socket(daemon),
                     |daemon| self.remote(daemon),
-                    |daemon, pane| {
-                        self.view_pane(window, daemon, pane, mirrors.get(daemon).map(|m| &**m))
-                    },
+                    |daemon, pane| self.view_pane(window, daemon, pane, &mirrors),
                 )
             })
             .collect()
@@ -2488,13 +2486,16 @@ impl Session {
         window: WindowId,
         daemon: &DaemonId,
         pane: &PaneId,
-        mirror: Option<&Mirror>,
+        mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
     ) -> ViewPane {
         let key = PaneKey::new(daemon, pane);
         let offset = self.font_sizes.offset(&key);
-        if let Some(record) = mirror.and_then(|mirror| mirror.pane(pane)) {
-            if let Some(group) = &record.conversation {
-                return ViewPane::for_conversation(pane.clone(), group.clone());
+        if let Some(record) = mirrors.get(daemon).and_then(|mirror| mirror.pane(pane)) {
+            if let Some(target) = &record.conversation {
+                return ViewPane::for_conversation(
+                    pane.clone(),
+                    conversation_group(mirrors, target),
+                );
             }
             if let Some(canvas) = &record.canvas {
                 return ViewPane::for_canvas(pane.clone(), canvas.info.clone(), offset);
@@ -2660,8 +2661,11 @@ impl Session {
                     |daemon| self.remote(daemon),
                     |daemon, pane| {
                         if let Some(record) = mirrors.get(daemon).and_then(|m| m.pane(pane)) {
-                            if let Some(group) = &record.conversation {
-                                return ViewPane::for_conversation(pane.clone(), group.clone());
+                            if let Some(target) = &record.conversation {
+                                return ViewPane::for_conversation(
+                                    pane.clone(),
+                                    conversation_group(&mirrors, target),
+                                );
                             }
                             if let Some(canvas) = &record.canvas {
                                 return ViewPane::for_canvas(pane.clone(), canvas.info.clone(), 0);
@@ -3597,6 +3601,14 @@ pub(crate) fn bridge_stalled(pane: &PaneKey, deadline: u64) {
 
 /// Whether a mirror in this window holds the pane. [`Session::holds`], for a caller already
 /// borrowing another part of the session.
+fn conversation_group(
+    mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
+    target: &muster_core::attention::ConversationTarget,
+) -> GroupKey {
+    conversation::route(mirrors, target)
+        .unwrap_or_else(|| GroupKey { daemon: DaemonId::new(""), group: target.group.clone() })
+}
+
 fn mirrored(backends: &BTreeMap<DaemonId, Backend>, pane: &PaneKey) -> bool {
     backends
         .get(&pane.daemon)
@@ -6216,9 +6228,9 @@ fn publish(cause: &str) {
         session.rebase_bridge_counts();
         // Only the windows that have opened: one not yet open has no shell window to draw in,
         // and a view sent there would be lost while `sent` recorded it as delivered.
-        let built: Vec<(WindowId, View, Roster, Numbering)> = {
+        let (built, conversation_placements) = {
             let mirrors = session.mirrors();
-            session
+            let built: Vec<(WindowId, View, Roster, Numbering)> = session
                 .windows
                 .ids()
                 .into_iter()
@@ -6229,7 +6241,12 @@ fn publish(cause: &str) {
                     let numbering = session.numbering(window, &roster);
                     (window, view, roster, numbering)
                 })
-                .collect()
+                .collect();
+            let placements = built
+                .iter()
+                .map(|(window, _, roster, _)| (*window, conversation::placed_in(roster, &mirrors)))
+                .collect();
+            (built, placements)
         };
         // Seen means on screen in the window in front, and only one window is in front. Fed
         // once, from that window: fed by each in turn, whichever published last would decide
@@ -6252,10 +6269,6 @@ fn publish(cause: &str) {
         let keyboard = session.keyboard_key(front);
         let told = session.pane_focus.keyboard(keyboard);
         let focus = session.focus_reports(told);
-        let conversation_placements = built
-            .iter()
-            .map(|(window, _, roster, _)| (*window, conversation::placed_in(roster)))
-            .collect();
         // The typeable watch is settled against what any window shows, and for a reason of its
         // own: what it says is that a pane renders and swallows what is typed into it, and a pane
         // no region is drawing renders nothing - so a socket bound for one is owed no bridge until
