@@ -3,8 +3,12 @@
 Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/`. Muster ships
 one, `compaction`, which compacts an agent past `compact_at` and tells it to compact itself past
 `compact_nudge_at` (`muster docs agents`), with the thresholds that apply to each pane as its
-settings. A daemon reads no plugin of yours yet: `~/.muster/plugins/` and `init.lua` come in a
-later release. A plugin can listen, read panes and groups, keep a store and run timers, and ask
+settings. Your own plugins are the `init.lua` beside `config.toml`, which is the plugin named
+`user`, and each directory with a `plugin.toml` in the `plugins/` beside it, which replaces a
+built-in plugin of the same name. Muster sends them, with the `[plugins]` settings, to every daemon
+it attaches whenever it reads `config.toml`, and again when one of them is saved
+(`muster docs configuration`); a daemon keeps what it was sent last and runs it after a restart
+too. A plugin can listen, read panes and groups, keep a store and run timers, and ask
 the daemon to compact or clear a pane, type a line at an idle agent, close an orphaned helper, or
 post as Muster, and it hears how each ended in `intent.done`. Each of those calls returns the
 submission's id, which `intent.done` carries as `id`, or `nil` and the reason it was refused. A
@@ -226,5 +230,6 @@ events were dropped: what `muster.panes()`, `muster.groups()` and `muster.holdin
 current, but a dropped `msg.posted` and its body are gone.
 
 Not built yet: records and decorations reach no client, there are no banners or prompts,
-`muster.busy` answers `"unknown"`, and no settings or pushed code are read. A post naming no group,
+`muster.busy` answers `"unknown"`, a pane has no settings of its own, and an `init.lua` cannot
+`require` a file beside it. A post naming no group,
 or a guarded post, to a pane on another machine ends `refused` with `unreachable`.

@@ -1,6 +1,7 @@
 import Foundation
 
-/// Notices that the config file was saved, and asks for it to be read again.
+/// Notices that the config file, the `init.lua` beside it or a plugin in the `plugins/` beside
+/// it was saved, and asks for them to be read again.
 ///
 /// A trigger rather than a second path: what it does is dispatch the same `reload_config` action
 /// the menu item and a chord dispatch, so there is one place a reload happens and one place to
@@ -19,7 +20,8 @@ import Foundation
 @MainActor
 public final class ConfigWatcher {
   private var directorySource: DispatchSourceFileSystemObject?
-  private var fileSource: DispatchSourceFileSystemObject?
+  private var pluginsSource: DispatchSourceFileSystemObject?
+  private var fileSources: [DispatchSourceFileSystemObject] = []
   private var pending: DispatchWorkItem?
   private let onChange: @MainActor () -> Void
 
@@ -43,7 +45,7 @@ public final class ConfigWatcher {
     let directory = URL(fileURLWithPath: path).deletingLastPathComponent().path
     directorySource = watch(directory, for: [.write, .rename, .delete])
     guard directorySource != nil else { return false }
-    watchFile()
+    watchFiles()
     return true
   }
 
@@ -52,8 +54,10 @@ public final class ConfigWatcher {
     pending = nil
     directorySource?.cancel()
     directorySource = nil
-    fileSource?.cancel()
-    fileSource = nil
+    pluginsSource?.cancel()
+    pluginsSource = nil
+    for source in fileSources { source.cancel() }
+    fileSources = []
   }
 
   /// Isolated, because both handles are main-actor state and cancelling a dispatch source from
@@ -79,11 +83,17 @@ public final class ConfigWatcher {
     return source
   }
 
-  /// Watches the file as it is now. A file not there yet is watched once the directory says it
-  /// has arrived.
-  private func watchFile() {
-    fileSource?.cancel()
-    fileSource = watch(path, for: [.write, .extend, .delete, .rename])
+  /// Watches the files as they are now, and `plugins/`, whose saves its own directory sees. One
+  /// not there yet is watched once the directory says it has arrived. A save inside a plugin's
+  /// own directory changes no entry of `plugins/`, so `muster reload` pushes that.
+  private func watchFiles() {
+    for source in fileSources { source.cancel() }
+    let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
+    let files = [path, directory.appendingPathComponent("init.lua").path]
+    fileSources = files.compactMap { watch($0, for: [.write, .extend, .delete, .rename]) }
+    pluginsSource?.cancel()
+    pluginsSource = watch(
+      directory.appendingPathComponent("plugins").path, for: [.write, .rename, .delete])
   }
 
   /// Waits for the writing to stop before asking anybody to read.
@@ -91,7 +101,7 @@ public final class ConfigWatcher {
     pending?.cancel()
     let work = DispatchWorkItem { [weak self] in
       MainActor.assumeIsolated {
-        self?.watchFile()
+        self?.watchFiles()
         self?.onChange()
       }
     }

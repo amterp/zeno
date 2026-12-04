@@ -132,7 +132,9 @@ optional `init.lua` beside it for Lua plugin code (`docs/architecture.md`, Fenci
 built-in plugins in its data directory's `plugins/`, which `./dev` copies from the repo's `plugins/` (`compaction`
 decides when an agent's context is compacted and when it is told to compact itself), and `muster plugin list`, `status`, `disable`, `enable` and
 `forget` ask it about them. A plugin's intents are carried out by the daemon that owns their pane, on this
-machine or another; no user plugin is loaded yet (`docs/lua-plugins.md`, section 20.1). `muster plugin check` and `muster plugin test` run a plugin with no daemon (`muster docs plugins`).
+machine or another. The app pushes the user's `init.lua`, the `plugins/` beside `config.toml` and the `[plugins]`
+settings to every daemon it attaches, which keeps the last push under `<socket>.plugins/code/` (`docs/lua-plugins.md`,
+section 10.2). `muster plugin check` and `muster plugin test` run a plugin with no daemon (`muster docs plugins`).
 
 ## Driving Muster
 

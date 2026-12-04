@@ -1050,7 +1050,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, name_sessions, compact_at, compact_nudge_at, harness, directory, resume_agents, reopen_closed_minutes, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, packages."
+        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, name_sessions, compact_at, compact_nudge_at, harness, directory, plugins, resume_agents, reopen_closed_minutes, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, packages."
       }
     },
     {
@@ -1645,7 +1645,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [harness.claude] has a key called \"nudge_at\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: compact_at, compact_nudge_at."
+        "refused": "the config file's [harness.claude] has a key called \"nudge_at\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: compact_at, compact_nudge_at, plugins."
       }
     },
     {
@@ -1658,7 +1658,7 @@
         ]
       },
       "expect": {
-        "refused": "`harness` in the config file sets `compact_at` directly, and a harness's settings go in a block under its name - `[harness.claude]`. None of the file was applied. Known keys there: compact_at, compact_nudge_at."
+        "refused": "`harness` in the config file sets `compact_at` directly, and a harness's settings go in a block under its name - `[harness.claude]`. None of the file was applied. Known keys there: compact_at, compact_nudge_at, plugins."
       }
     },
     {
@@ -2060,6 +2060,57 @@
       },
       "expect": {
         "refused": "the config file's [packages.widgets] pins `commit` to \"main\", which is not a whole commit id: 40 or 64 lowercase hex digits. None of the file was applied. Each package is a block, `[packages.<name>]`, with `source` and `commit`; `muster package add` writes one."
+      }
+    },
+    {
+      "name": "a plugin's settings are a table under its name, wherever the file sets them",
+      "why": "`[plugins.<name>]` sets a Lua plugin's settings for every pane, and `plugins.<name>.<key>` inside a harness's table or a directory's block sets them for that harness's or directory's panes, as the compaction keys are placed. The daemon resolves each key for each pane, so the file's placement is handed over as it stands, with a directory's trailing slash dropped as its thresholds' is.",
+      "given": {
+        "file": [
+          "[plugins.compaction]",
+          "enabled = true",
+          "",
+          "[harness.codex]",
+          "plugins.compaction.enabled = false",
+          "",
+          "[[directory]]",
+          "path = \"~/src/muster/\"",
+          "plugins.user.greeting = \"hi\""
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "panes": [
+          "plugin_settings={\"directory\":[{\"path\":\"~/src/muster\",\"plugins\":{\"user\":{\"greeting\":\"hi\"}}}],\"harness\":{\"codex\":{\"compaction\":{\"enabled\":false}}},\"plugins\":{\"compaction\":{\"enabled\":true}}}"
+        ]
+      }
+    },
+    {
+      "name": "a plugin's settings are a table for each plugin",
+      "why": "`plugins` holds one table per plugin, named for it; anything else is a file that meant something it does not say.",
+      "given": {
+        "file": [
+          "plugins = 3"
+        ]
+      },
+      "expect": {
+        "refused": "`plugins` in the config file is a number, and it has to hold a table for each plugin - `[plugins.compaction]`, or `plugins.compaction.enabled = false` inside a block. None of the file was applied."
+      }
+    },
+    {
+      "name": "a plugin is named as a plugin is",
+      "why": "A table under a name no plugin could have is one nothing would ever read, so it is refused where it was written rather than ignored on every daemon.",
+      "given": {
+        "file": [
+          "[plugins.Compaction]",
+          "enabled = false"
+        ]
+      },
+      "expect": {
+        "refused": "`plugins` in the config file names `Compaction`, which is not a plugin's name: a name starts with a lowercase letter and holds at most 32 lowercase letters, digits and underscores. None of the file was applied."
       }
     }
   ]

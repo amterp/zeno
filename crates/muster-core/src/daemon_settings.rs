@@ -10,6 +10,7 @@
 
 use crate::compaction::Rules;
 use crate::config::{ClipboardWrite, Config, Cursor, Rgb, Shell};
+use crate::plugin_code::PluginCode;
 
 /// Ghostty's own default background and foreground (`src/config/Config.zig`), which the
 /// renderer draws when the config names none.
@@ -44,6 +45,11 @@ pub struct DaemonSettings {
     /// What messages call the human, as the file names it; none for the login name, which
     /// only the side that sends this can look up.
     pub human_name: Option<String>,
+    /// Every Lua plugin's settings, as [`crate::config::Panes::plugin_settings`] holds them.
+    pub plugin_settings: String,
+    /// The plugins beside the config file, which the side that reads the file reads too: a
+    /// config alone pushes none.
+    pub plugin_code: PluginCode,
 }
 
 /// The colours programs are told the terminal has, when they ask.
@@ -97,6 +103,8 @@ impl DaemonSettings {
             resume_agents: config.panes.resume_agents,
             reopen_closed_minutes: config.panes.reopen_closed_minutes,
             human_name: config.human_name.clone(),
+            plugin_settings: config.panes.plugin_settings.clone(),
+            plugin_code: PluginCode::default(),
         }
     }
 }

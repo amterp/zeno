@@ -167,6 +167,9 @@ fn panes(panes: &config::Panes) -> Vec<String> {
     for block in &panes.compaction.directories {
         thresholds(format!("directory[{}].", block.path), &block.scope);
     }
+    if !panes.plugin_settings.is_empty() {
+        set.push(format!("plugin_settings={}", panes.plugin_settings));
+    }
     set
 }
 
@@ -454,4 +457,30 @@ fn plugin_actions_share_binding_conflicts_with_core_actions() {
 
     let collision = "[keymap]\n\"action:wake.snooze\" = \"cmd+d\"\nsplit_right = \"cmd+d\"\n";
     assert!(config::parse(collision).unwrap_err().contains("binds both"));
+}
+
+/// A plugin setting is checked against the plugins installed where the file is read: a key the
+/// plugin's `plugin.toml` does not declare, or a plugin that is not there, refuses the file as an
+/// unknown key does, and every plugin takes `enabled`.
+#[test]
+fn a_plugin_setting_nobody_reads_is_refused() {
+    use muster_core::plugin_code::{Installed, declared};
+    let (name, settings) = declared(
+        "name = \"compaction\"\nversion = \"1.0.0\"\napi = 1\n\n[settings]\n\
+         compact_at = { type = \"percent\", optional = true }\n",
+    )
+    .expect("the manifest is read");
+    let installed = Installed::from([(name, Some(settings)), ("user".to_string(), None)]);
+    let check = |file: &str| {
+        let parsed = config::parse(file).expect("the file parses");
+        config::check_plugin_settings(&parsed.panes.plugin_settings, &installed)
+    };
+    assert_eq!(check("[plugins.compaction]\ncompact_at = 80\nenabled = true\n"), Ok(()));
+    assert_eq!(check("[plugins.user]\nanything = \"goes\"\n"), Ok(()), "init.lua's own");
+    let typo = check("[[directory]]\npath = \"/w\"\nplugins.compaction.compactat = 80\n");
+    assert!(typo.as_ref().is_err_and(|why| why.contains("\"compactat\"")), "{typo:?}");
+    let missing = check("[plugins.tidy]\nenabled = false\n");
+    assert!(missing.as_ref().is_err_and(|why| why.contains("not installed")), "{missing:?}");
+    let enabled = check("[harness.claude]\nplugins.compaction.enabled = \"no\"\n");
+    assert!(enabled.as_ref().is_err_and(|why| why.contains("true or false")), "{enabled:?}");
 }

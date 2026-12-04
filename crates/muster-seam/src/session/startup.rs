@@ -51,6 +51,14 @@ pub(crate) fn set_daemon_data(path: &str) {
     *held = if path.is_empty() { None } else { Some(path.to_string()) };
 }
 
+/// The daemon's data directory, which holds the built-in plugins among the rest.
+pub(crate) fn daemon_data() -> Option<PathBuf> {
+    poison::lock(&DAEMON_DATA, "daemon-data").clone().map(PathBuf::from).or_else(|| {
+        let binary = daemon_binary().map(PathBuf::from)?;
+        binary.parent().map(|beside| beside.join("muster-daemon-data"))
+    })
+}
+
 /// Where the shell keeps the Linux daemons it can install on another machine: a directory
 /// holding one per architecture. None is a build that carries none.
 static REMOTE_DAEMONS: Mutex<Option<String>> = Mutex::new(None);
@@ -65,9 +73,7 @@ pub(crate) fn set_remote_daemons(path: &str) {
 /// A remote Mac runs this Mac's own daemon, so it is sent that.
 pub(super) fn carried() -> remote_install::Carried {
     let mac = daemon_binary().map(PathBuf::from);
-    let data = poison::lock(&DAEMON_DATA, "daemon-data").clone().map(PathBuf::from).or_else(|| {
-        mac.as_deref().and_then(Path::parent).map(|beside| beside.join("muster-daemon-data"))
-    });
+    let data = daemon_data();
     // The CLI the app pointed `muster` in the commands directory at when it started, which is
     // the one that belongs to this build.
     let mac_cli = commands_path()

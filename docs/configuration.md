@@ -703,6 +703,30 @@ The daemon is the one that types and posts, so it is handed these rules as a set
 directory says anything about `compact_at`, and nothing otherwise, so it compacts no agent the
 file exempts; it sends no nudges. `muster pane compaction` says so for a pane on such a daemon.
 
+**`[plugins.<name>]` holds a Lua plugin's settings, and the `init.lua` beside this file is a
+plugin of your own** (`muster docs plugins`). Each table takes the keys its plugin's `plugin.toml`
+declares, and every plugin takes `enabled`. `plugins.<name>.<key>` inside a `[harness.<name>]` or
+a `[[directory]]` sets a key for that harness's or that directory's panes, decided for each key on
+its own as the compaction keys are, though no pane sets one of its own yet:
+
+```toml
+[[directory]]
+path = "~/src/muster"
+plugins.compaction.enabled = false   # init.lua compacts these panes its own way
+```
+
+`enabled = false` at the root, in `[plugins.<name>]`, keeps the plugin from loading anywhere;
+inside a block it turns the plugin off for that block's panes. `init.lua` is the plugin named
+`user`, so `[plugins.user]` holds its settings and takes any key. A plugin directory in the
+`plugins/` beside this file, holding a `plugin.toml`, is pushed too, and replaces a built-in plugin
+of the same name. Muster sends all of it to every daemon it attaches when it reads this file, and
+again when this file, `init.lua` or `plugins/` is saved; a daemon keeps the last push, so one that
+restarts with no window attached runs it. A daemon from before Muster 0.31 is sent none. The
+daemon checks each key against the plugin's `plugin.toml`, and a plugin given one it does not
+declare does not load: `muster plugin status <name>` says why. `muster-daemon --no-scripts`, or
+`MUSTER_NO_SCRIPTS=1` in its environment, runs the built-in plugins only, for an `init.lua` that
+broke.
+
 `resume_agents` decides what a pane comes back as after its daemon restarts - an upgrade it could
 not hand over, a crash, a reboot. A pane always comes back, in its tab and its directory; with
 this on, a pane whose agent had reported its session comes back running that session again, as

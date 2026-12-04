@@ -38,6 +38,7 @@ pub mod painting;
 pub mod pane_address;
 pub mod pane_focus;
 pub mod pane_text;
+pub mod plugin_code;
 pub mod posting;
 pub mod presence;
 pub mod problems;

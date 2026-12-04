@@ -455,6 +455,12 @@ pub struct Panes {
     /// How long a pane somebody closed can be reopened, in minutes: its daemon remembers it that
     /// long. An hour unless the file says otherwise; 0 remembers none.
     pub reopen_closed_minutes: u32,
+
+    /// Every Lua plugin's settings, as JSON placed as the file places them: `[plugins.<name>]`
+    /// under `plugins`, `plugins.<name>` in each `[harness.<h>]` under `harness`, and each
+    /// `[[directory]]`'s `path` and `plugins` under `directory`. Its daemon resolves them for
+    /// each pane (`docs/lua-plugins.md`, section 13). Empty when the file sets none.
+    pub plugin_settings: String,
 }
 
 impl Default for Panes {
@@ -467,6 +473,7 @@ impl Default for Panes {
             compaction: Rules::default(),
             resume_agents: true,
             reopen_closed_minutes: 60,
+            plugin_settings: String::new(),
         }
     }
 }
@@ -590,7 +597,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 29] = [
+const ROOT_KEYS: [&str; 30] = [
     "theme",
     "chrome",
     "daemon",
@@ -609,6 +616,7 @@ const ROOT_KEYS: [&str; 29] = [
     "compact_nudge_at",
     "harness",
     "directory",
+    "plugins",
     "resume_agents",
     "reopen_closed_minutes",
     "human_name",
@@ -623,10 +631,10 @@ const ROOT_KEYS: [&str; 29] = [
 ];
 
 /// The keys a `[harness.<name>]` block may carry.
-const HARNESS_KEYS: [&str; 2] = ["compact_at", "compact_nudge_at"];
+const HARNESS_KEYS: [&str; 3] = ["compact_at", "compact_nudge_at", "plugins"];
 
 /// The keys a `[[directory]]` block may carry.
-const DIRECTORY_KEYS: [&str; 3] = ["path", "compact_at", "compact_nudge_at"];
+const DIRECTORY_KEYS: [&str; 4] = ["path", "compact_at", "compact_nudge_at", "plugins"];
 
 /// The keys `[font]` may carry.
 const FONT_KEYS: [&str; 2] = ["family", "size"];
@@ -867,6 +875,7 @@ fn read_panes(root: &toml::Table) -> Result<Panes, String> {
     }
 
     panes.compaction = read_compaction(root)?;
+    panes.plugin_settings = read_plugin_settings(root)?;
 
     if let Some(value) = root.get("clipboard_write") {
         let refused = |what: String| {
@@ -956,6 +965,169 @@ fn read_compaction(root: &toml::Table) -> Result<Rules, String> {
         rules.directories.push(Directory { path, scope: read_thresholds(block, &where_)? });
     }
     Ok(rules)
+}
+
+/// Every plugin's settings wherever the file sets them, as [`Panes::plugin_settings`] holds
+/// them. What a plugin's settings mean is the plugin's to say, so only their shape is checked
+/// here: a table for each plugin, under a plugin's name.
+fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
+    let mut placed = serde_json::Map::new();
+    if let Some(tables) = plugin_tables(root, "the config file")? {
+        placed.insert("plugins".to_string(), tables);
+    }
+    let mut harnesses = serde_json::Map::new();
+    if let Some(Value::Table(blocks)) = root.get("harness") {
+        for (name, block) in blocks {
+            let Value::Table(block) = block else { continue };
+            if let Some(tables) =
+                plugin_tables(block, &format!("the config file's [harness.{name}]"))?
+            {
+                harnesses.insert(name.clone(), tables);
+            }
+        }
+    }
+    if !harnesses.is_empty() {
+        placed.insert("harness".to_string(), serde_json::Value::Object(harnesses));
+    }
+    let mut directories = Vec::new();
+    for (index, block) in directory_blocks(root)?.iter().enumerate() {
+        let where_ = format!("the {} `[[directory]]` block", ordinal(index));
+        let Some(tables) = plugin_tables(block, &where_)? else { continue };
+        // `read_compaction` has checked the path.
+        let path = string(block, "path", &where_)?.unwrap_or_default();
+        let trimmed = path.trim_end_matches('/');
+        let path = if trimmed.is_empty() { "/" } else { trimmed };
+        directories.push(serde_json::json!({ "path": path, "plugins": tables }));
+    }
+    if !directories.is_empty() {
+        placed.insert("directory".to_string(), serde_json::Value::Array(directories));
+    }
+    if placed.is_empty() {
+        return Ok(String::new());
+    }
+    Ok(serde_json::Value::Object(placed).to_string())
+}
+
+/// Refuses a plugin setting nobody will read: a plugin that is not in `installed`, or a key its
+/// `plugin.toml` does not declare. Every plugin takes `enabled`, which has to be true or false.
+/// Checked apart from [`parse`], since only the side that can see the installed plugins can.
+pub fn check_plugin_settings(
+    plugin_settings: &str,
+    installed: &crate::plugin_code::Installed,
+) -> Result<(), String> {
+    if plugin_settings.is_empty() {
+        return Ok(());
+    }
+    let placed: serde_json::Value =
+        serde_json::from_str(plugin_settings).map_err(|error| error.to_string())?;
+    for (name, where_, table) in plugin_tables_in(&placed) {
+        let Some(declared) = installed.get(name) else {
+            let names: Vec<&str> = installed.keys().map(String::as_str).collect();
+            return Err(format!(
+                "{where_} is for a plugin that is not installed, so nothing would read it. None \
+                 of the file was applied. Installed plugins: {}.",
+                names.join(", ")
+            ));
+        };
+        for (key, value) in table {
+            if key == "enabled" {
+                if !value.is_boolean() {
+                    return Err(format!(
+                        "`enabled` in {where_} is {value}, and it has to be true or false. None \
+                         of the file was applied."
+                    ));
+                }
+                continue;
+            }
+            if let Some(declared) = declared
+                && !declared.contains(key)
+            {
+                let mut known: Vec<&str> = declared.iter().map(String::as_str).collect();
+                known.push("enabled");
+                return Err(format!(
+                    "{where_} has a key called {key:?}, which the plugin does not declare. None \
+                     of the file was applied, because a key nobody reads is usually a \
+                     misspelling of one somebody meant. Known keys here: {}.",
+                    known.join(", ")
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Each plugin's table in [`Panes::plugin_settings`], by the plugin's name and with where the
+/// file sets it.
+fn plugin_tables_in(
+    placed: &serde_json::Value,
+) -> Vec<(&str, String, &serde_json::Map<String, serde_json::Value>)> {
+    let mut sources = vec![("the config file".to_string(), &placed["plugins"])];
+    for (harness, plugins) in placed["harness"].as_object().into_iter().flatten() {
+        sources.push((format!("the config file's [harness.{harness}]"), plugins));
+    }
+    for (index, block) in placed["directory"].as_array().into_iter().flatten().enumerate() {
+        sources.push((format!("the {} `[[directory]]` block", ordinal(index)), &block["plugins"]));
+    }
+    let mut tables = Vec::new();
+    for (where_, plugins) in sources {
+        for (name, table) in plugins.as_object().into_iter().flatten() {
+            if let Some(table) = table.as_object() {
+                tables.push((name.as_str(), format!("`plugins.{name}` in {where_}"), table));
+            }
+        }
+    }
+    tables
+}
+
+/// The `plugins` table of `block`, as JSON, or none when it has none.
+fn plugin_tables(block: &toml::Table, where_: &str) -> Result<Option<serde_json::Value>, String> {
+    let Some(value) = block.get("plugins") else { return Ok(None) };
+    let not_tables = || {
+        format!(
+            "`plugins` in {where_} is {}, and it has to hold a table for each plugin - \
+             `[plugins.compaction]`, or `plugins.compaction.enabled = false` inside a block. \
+             None of the file was applied.",
+            described(value)
+        )
+    };
+    let Value::Table(tables) = value else { return Err(not_tables()) };
+    let mut plugins = serde_json::Map::new();
+    for (name, table) in tables {
+        if !is_plugin_name(name) {
+            return Err(format!(
+                "`plugins` in {where_} names `{name}`, which is not a plugin's name: a name \
+                 starts with a lowercase letter and holds at most 32 lowercase letters, digits \
+                 and underscores. None of the file was applied."
+            ));
+        }
+        if !table.is_table() {
+            return Err(not_tables());
+        }
+        plugins.insert(name.clone(), json(table));
+    }
+    Ok(Some(serde_json::Value::Object(plugins)))
+}
+
+fn is_plugin_name(name: &str) -> bool {
+    let mut characters = name.chars();
+    characters.next().is_some_and(|first| first.is_ascii_lowercase())
+        && characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        && name.len() <= 32
+}
+
+/// A TOML value as JSON, with a date or a time as the text the file wrote.
+fn json(value: &Value) -> serde_json::Value {
+    match value {
+        Value::String(text) => serde_json::Value::from(text.clone()),
+        Value::Integer(number) => serde_json::Value::from(*number),
+        Value::Float(number) => serde_json::Value::from(*number),
+        Value::Boolean(flag) => serde_json::Value::from(*flag),
+        Value::Datetime(when) => serde_json::Value::from(when.to_string()),
+        Value::Array(items) => serde_json::Value::Array(items.iter().map(json).collect()),
+        Value::Table(table) => serde_json::Value::Object(
+            table.iter().map(|(key, value)| (key.clone(), json(value))).collect(),
+        ),
+    }
 }
 
 /// The `[[directory]]` blocks, or none when the file has none.

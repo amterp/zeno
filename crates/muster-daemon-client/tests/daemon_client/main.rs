@@ -8,5 +8,6 @@ mod handover;
 mod images;
 mod input;
 mod launch;
+mod plugins;
 mod replacement_input;
 mod stream;

@@ -2212,13 +2212,30 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    (step 9).
 4. **Settings and pushed code.** `[plugins]`, `[lua]`, scoped resolution, `SetPlugins`, the cache,
    `init.lua`, reload, `muster plugin set`, the version checks.
+   **Built** in part, after step 5, on protocol 1.20, which has not shipped. `SetPlugins` is
+   answered with `Plugins`, as `ListPlugins` is, rather than `PluginsLoaded`, and its plugins are
+   `PushedPlugin`s. The plugins worker checks a push, writes its generation and loads it, so being
+   the one thread that does stands in for a mutex of its own. A push that changes no plugin's
+   files reconfigures the runtime rather than reloading it; one that changes any reloads them all,
+   with their stores. `settings_json` holds the settings placed as `config.toml` places them -
+   `plugins`, `harness` and `directory` - and the daemon resolves each key for each pane, longest
+   directory first, then the harness, then the root (`plugins/settings.rs`), with the compaction
+   thresholds of step 5 laid over what it resolves. The app checks each key against the
+   `plugin.toml` of the built-in plugins in its daemon's data and of the local ones, and refuses
+   the file for one nobody declares, as it does an unknown key. It pushes `init.lua`, the
+   `plugins/` beside `config.toml` and the settings when it reads the file, and `ConfigWatcher`
+   watches all three; a daemon older than `version::PLUGINS` is sent nothing, and nothing says so.
+   `--no-scripts` and `MUSTER_NO_SCRIPTS=1` turn off every plugin that is not built in, as
+   `disable --all-user` does. Not built: `[lua]`, packages, `muster plugin set` and a pane's own
+   settings, `manifest.json`'s pusher in `muster plugin status`, and a `require` of a file beside
+   `init.lua`.
 5. **The compaction port** (`a_3B7OSXCYB`). Needs 1 to 4 and the pane facts card.
    **Built** before step 4, as `plugins/compaction/`, which `./dev` copies into the data directory
    as section 10.1 says. It differs from the sections above in these ways. The plugin's settings
    are not `[plugins.compaction]`: the daemon hands it the `compact_at` and `compact_nudge_at` it
    already resolves for each pane, as `compact_at` and `nudge_at`, with `"none"` for off, and reads
-   them again whenever a pane's applied thresholds change (`plugins/settings.rs`). Step 4's
-   settings replace that, and section 13's key move with them. `pane.can` gains `compact_focus`,
+   them again whenever a pane's applied thresholds change (`plugins/settings.rs`). Section 13's
+   key move replaces that. `pane.can` gains `compact_focus`,
    whether the compact line takes what to keep, which the nudge's wording needs. The decision is
    made on the plugins thread after the report is answered rather than inside it, and a change of
    threshold is judged at once rather than at the agent's next report. `nudged` crosses a

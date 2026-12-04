@@ -348,6 +348,45 @@ impl Control {
         })))
     }
 
+    /// Replaces every plugin this app pushes to the daemon - the `init.lua` and the local
+    /// plugins beside the config file - and every plugin's settings (`docs/lua-plugins.md`,
+    /// section 10.2). The daemon checks the files against the SHA-256 sent with each.
+    pub fn set_plugins(
+        &self,
+        code: &muster_core::plugin_code::PluginCode,
+        settings_json: &str,
+    ) -> Pending {
+        use muster_core::plugin_code::Source;
+        use sha2::{Digest, Sha256};
+        let plugins = code
+            .plugins
+            .iter()
+            .map(|plugin| session_request::PushedPlugin {
+                source: match plugin.source {
+                    Source::Local => proto::PluginSourceKind::Local,
+                    Source::User => proto::PluginSourceKind::User,
+                }
+                .into(),
+                name: plugin.name.clone(),
+                package: String::new(),
+                files: plugin
+                    .files
+                    .iter()
+                    .map(|(path, content)| session_request::PluginFile {
+                        path: path.clone(),
+                        content: content.clone(),
+                        sha256: Sha256::digest(content).to_vec(),
+                    })
+                    .collect(),
+            })
+            .collect();
+        self.ask(session(session_request::Request::SetPlugins(session_request::SetPlugins {
+            plugins,
+            settings_json: settings_json.to_string(),
+            pushed_by: format!("Muster {}", env!("CARGO_PKG_VERSION")),
+        })))
+    }
+
     pub fn set_compact_at(&self, percent: Option<f32>) -> Pending {
         self.ask(session(session_request::Request::SetCompactAt(proto::SetCompactAt { percent })))
     }

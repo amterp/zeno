@@ -3515,7 +3515,7 @@ fn apply_config(path: &str) {
     session::set_notifications(config.notifications);
     // Before following, so each daemon is told these the moment it is reached. Set after, a
     // pane opened in that moment would run last launch's shell.
-    session::set_daemon_settings(DaemonSettings::from(&config));
+    session::set_daemon_settings(daemon_settings(&config, path));
     session::startup::set_configured_daemons(&config.daemons);
     session::attaching::follow_configured(&config);
     let commands = session::startup::commands_path();
@@ -3527,6 +3527,43 @@ fn apply_config(path: &str) {
     if config.packages.iter().any(|package| package.auto_update) {
         crate::launch_job::start(&crate::launch_job::PACKAGE_UPDATE, commands.as_deref());
     }
+}
+
+/// What `config` tells each daemon, with the Lua plugins beside the file at `path`, which are
+/// read whenever the file is.
+fn daemon_settings(config: &config::Config, path: &str) -> DaemonSettings {
+    let mut settings = DaemonSettings::from(config);
+    if let Some(directory) = std::path::Path::new(path).parent() {
+        settings.plugin_code = muster_core::plugin_code::PluginCode::read(directory);
+        for unread in &settings.plugin_code.unread {
+            log::warn(
+                "config.plugin_unread",
+                fields! {
+                    "problem" => unread.clone(),
+                    "impact" => "every daemon runs the other plugins as pushed, and not this one: \
+                                 a push replaces everything pushed before it",
+                    "check" => "the file's permissions, then `muster reload`",
+                },
+            );
+        }
+    }
+    settings
+}
+
+/// Refuses a plugin setting nobody will read, when this app can see what is installed: the
+/// built-in plugins in its daemon's data, and the local ones beside the config file at `path`.
+fn checked_plugin_settings(config: &config::Config, path: &str) -> Result<(), String> {
+    let Some(builtin) = session::startup::daemon_data()
+        .map(|data| data.join("plugins"))
+        .filter(|plugins| plugins.is_dir())
+    else {
+        return Ok(());
+    };
+    let local = std::path::Path::new(path).parent().map(|directory| directory.join("plugins"));
+    let mut directories = vec![builtin.as_path()];
+    directories.extend(local.as_deref());
+    let installed = muster_core::plugin_code::installed(&directories);
+    config::check_plugin_settings(&config.panes.plugin_settings, &installed)
 }
 
 /// The one problem key a config file can raise.
@@ -3608,7 +3645,10 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
             return None;
         }
     };
-    match config::parse_with_theme(&text, |theme| crate::theme_file::load(theme, path.as_ref())) {
+    let parsed =
+        config::parse_with_theme(&text, |theme| crate::theme_file::load(theme, path.as_ref()))
+            .and_then(|config| checked_plugin_settings(&config, path).map(|()| config));
+    match parsed {
         Ok(config) => {
             session::problems::clear_problem(CONFIG_PROBLEM, "accepted");
             for given_up in &config.given_up {
@@ -3706,7 +3746,7 @@ fn reload_config() -> Response {
     // daemon outlives every launch and would go on with the settings it was last told. Each
     // followed daemon is told what changed now; a shell or a scrollback depth reaches the panes
     // it opens from now on.
-    session::set_daemon_settings(DaemonSettings::from(&config));
+    session::set_daemon_settings(daemon_settings(&config, &path));
     // Recorded even though it is not acted on, so the next reload compares against this file
     // rather than reporting the same unapplied change forever.
     session::startup::set_configured_daemons(&config.daemons);
