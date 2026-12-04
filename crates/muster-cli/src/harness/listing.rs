@@ -363,18 +363,20 @@ fn check_directory(
         } else {
             format!("would add {id}, which Muster has no harness for")
         };
-        let mut said = format!(
-            "{shown}: {}. Valid for detection engine {engine} and adapter contract {contract}, \
-             this muster's.\nIn {directory} it {effect}.",
-            about.join(", ")
-        );
-        if !harness.unknown_keys.is_empty() {
-            said.push_str(&format!(
+        let unknown = if harness.unknown_keys.is_empty() {
+            String::new()
+        } else {
+            format!(
                 "\nIts adapter.toml has keys this muster does not read, which it would ignore: {}.",
                 harness.unknown_keys.join(", ")
-            ));
-        }
-        writeln!(out, "{said}")
+            )
+        };
+        writeln!(
+            out,
+            "{shown}: {}. Valid for detection engine {engine} and adapter contract {contract}, \
+             this muster's.\nIn {directory} it {effect}.{unknown}",
+            about.join(", ")
+        )
     };
     Ok(())
 }

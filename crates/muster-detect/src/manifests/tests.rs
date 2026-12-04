@@ -466,7 +466,7 @@ fn a_person_s_harness_directory_is_over_muster_s_and_says_what_it_shadows() {
         ..Sources::default()
     });
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert!(detect(&manifests, "sprocket", "sprocket 2").state == State::Working);
+    assert_eq!(detect(&manifests, "sprocket", "sprocket 2").state, State::Working);
     let listed = manifests.listing().into_iter().find(|listed| listed.agent.id() == "sprocket");
     let listed = listed.expect("sprocket is listed");
     assert_eq!(listed.source, Source::Directory(mine.0.join("sprocket")));
