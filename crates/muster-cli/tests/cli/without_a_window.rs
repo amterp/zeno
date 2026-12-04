@@ -144,10 +144,17 @@ fn a_window_says_a_harness_directory_s_copy_differs_only_while_it_can_be_refresh
 fn with_no_window_the_daemon_lists_reads_types_into_and_waits_on_its_panes() {
     let here = panes();
 
-    let listed = ok(&here.muster(&["window"]));
+    let callsign = callsign_of(&here, "p2");
+    let socket_with_callsign = here.daemon.root().join(format!("{callsign}.sock"));
+    std::os::unix::fs::symlink(here.daemon.socket_path(), &socket_with_callsign).unwrap();
+    let listed = ok(&here
+        .command(&["window"])
+        .env("MUSTER_DAEMON_SOCKET", &socket_with_callsign)
+        .output()
+        .expect("the muster binary runs"));
     assert!(
         listed.starts_with("no window answered; the muster-daemon at")
-            && listed.contains(&here.daemon.socket_path().display().to_string()),
+            && listed.contains(&socket_with_callsign.display().to_string()),
         "the listing has to say which daemon answered, so nobody reads it as a window's:\n{listed}"
     );
     assert!(!listed.contains("(off screen)"), "with no window, nothing is off screen:\n{listed}");
@@ -158,7 +165,7 @@ fn with_no_window_the_daemon_lists_reads_types_into_and_waits_on_its_panes() {
     assert!(text.contains("t1"), "{text}");
     for pane in listed["panes"].as_array().expect("a list of panes") {
         let callsign = pane["callsign"].as_str().expect("every pane is drawn a callsign");
-        assert!(text.contains(callsign), "{callsign} is not listed:\n{text}");
+        pane_row(&text, callsign);
     }
     assert_eq!(listed["answered_by"], json!("daemon"), "{listed}");
     let p2 = listed["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == json!("p2"));
@@ -251,9 +258,8 @@ fn the_daemon_says_since_when(here: &Here, p2: &Value, text: &str) {
     let since = since_ms as f64 / 1000.0;
     assert_eq!(p2["since"], json!(since), "`since` is not the daemon's: {p2}");
 
-    let callsign = callsign_of(here, "p2");
-    let row = text.lines().find(|line| line.contains(&callsign));
-    let row = row.unwrap_or_else(|| panic!("{callsign} is not listed:\n{text}"));
+    let callsign = p2["callsign"].as_str().expect("p2 has a callsign");
+    let row = pane_row(text, callsign);
     let held_for = |word: &str| {
         word.len() > 1
             && word.ends_with(['s', 'm', 'h', 'd'])
@@ -263,6 +269,13 @@ fn the_daemon_says_since_when(here: &Here, p2: &Value, text: &str) {
         row.split_whitespace().any(held_for),
         "p2's row says no time in its state, though its daemon knows it:\n{row}"
     );
+}
+
+fn pane_row<'a>(listing: &'a str, callsign: &str) -> &'a str {
+    listing
+        .lines()
+        .find(|line| line.split_whitespace().next() == Some(callsign))
+        .unwrap_or_else(|| panic!("{callsign} is not listed:\n{listing}"))
 }
 
 /// The callsign `pane`'s daemon drew it.
