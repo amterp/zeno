@@ -672,9 +672,9 @@ plain waits a harness's jobs are expected to end. An unrelated wake or compactio
 restart that notice clock; explicitly declaring a replacement wait does. A limited wait can
 expire earlier and use the expiry notice below.
 
-A maker on another machine gets this notice without the busy hold, as it gets the other helper
-notices. The text gives the observation time in UTC: the helper had been waiting then, and may
-have finished before the maker reads it. Check the helper's current state before acting.
+The helper's daemon checks whether a maker on another machine can hear it and holds the notice
+while the maker is busy. A long-wait notice gives the observation time in UTC. The helper may
+have finished by the time its maker reads the notice.
 
 Muster does not report a helper that goes idle after a compaction or a rename Muster typed, or
 after a compaction its harness started by itself while idle, as Claude Code does before its
@@ -697,6 +697,10 @@ it. You are told once, in a message from `@muster`, of the helpers
 still running 10 seconds after their maker closed, and of none that closed with it. A helper's own
 helpers follow it the same way. Each closes as `pane close` closes a pane, so `pane reopen` brings
 it back in its session.
+
+The built-in `helpers` plugin sends these notices and requests orphan closure. If the plugin
+is disabled or fails to run, orphaned helpers stay open and can ask for you like other panes.
+`muster plugin status helpers` says what the plugin is doing.
 
 A helper you take over stays open until you close it. Bringing it forward does that, with `pane
 show --pane`, or `pane show --helpers-of` with the closed maker's id, which the notice names; so
