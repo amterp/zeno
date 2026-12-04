@@ -155,6 +155,19 @@ pub(crate) enum Outcome {
     Refused(&'static str),
 }
 
+impl Outcome {
+    /// The outcome and the reason, as `intent.done` and the log say them.
+    pub(crate) fn said(self) -> (&'static str, Option<&'static str>) {
+        match self {
+            Outcome::Done => ("done", None),
+            Outcome::GaveUp => ("gave_up", None),
+            Outcome::Cancelled => ("cancelled", None),
+            Outcome::Superseded => ("superseded", None),
+            Outcome::Refused(reason) => ("refused", Some(reason)),
+        }
+    }
+}
+
 /// Why an ask was not queued.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NotQueued {

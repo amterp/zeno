@@ -8,6 +8,7 @@
 //! the session is let go ([`crate::session::Handled::Plugin`]).
 
 mod host;
+mod intents;
 mod observe;
 mod store;
 mod worker;
@@ -25,6 +26,7 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_lua::host::{Kind, Observation, PluginId, Wanted};
 
+pub(crate) use intents::{Intents, Step as IntentStep, Subjected};
 pub(crate) use observe::{MessageObserver, PaneObserver};
 pub(crate) use world::{group as plugin_group, pane as plugin_pane};
 
@@ -184,6 +186,7 @@ impl Feed {
 #[derive(Debug)]
 pub(crate) struct Plugins {
     feed: Arc<Feed>,
+    intents: Arc<Intents>,
     sender: Sender<ToWorker>,
     receiver: Mutex<Option<Receiver<ToWorker>>>,
     worker: Mutex<Option<JoinHandle<()>>>,
@@ -200,6 +203,7 @@ impl Plugins {
         let (sender, receiver) = mpsc::channel();
         Plugins {
             feed: Arc::new(Feed::waking(sender.clone())),
+            intents: Arc::new(Intents::new(sender.clone())),
             sender,
             receiver: Mutex::new(Some(receiver)),
             worker: Mutex::new(None),
@@ -210,6 +214,10 @@ impl Plugins {
 
     pub(crate) fn feed(&self) -> Arc<Feed> {
         Arc::clone(&self.feed)
+    }
+
+    pub(crate) fn intents(&self) -> Arc<Intents> {
+        Arc::clone(&self.intents)
     }
 
     /// Starts the worker, which writes `carried` over the store files, loads the built-in
@@ -227,8 +235,10 @@ impl Plugins {
         // Until the plugins have loaded and said what they listen for, everything is kept, so a
         // pane the restore brings back meanwhile is still told as opened.
         self.feed.set_wanted(Wanted::ALL);
+        self.intents.start(shared.clone());
         let starting = worker::Starting {
             shared,
+            intents: Arc::clone(&self.intents),
             feed: Arc::clone(&self.feed),
             state: self.state.clone(),
             builtin: self.builtin.clone(),
@@ -280,6 +290,7 @@ impl Plugins {
         if !self.started() {
             return Ok(Vec::new());
         }
+        self.intents.drop_waiting("handoff");
         let (reply, answer) = mpsc::channel();
         self.sender
             .send(ToWorker::Quiesce { reply })
@@ -300,6 +311,7 @@ impl Plugins {
     /// Ends the worker. `save` says whether it writes every store first: not when another
     /// daemon has been handed the files.
     pub(crate) fn stop(&self, save: bool) {
+        self.intents.stop();
         let Some(worker) = poison::lock(&self.worker, "daemon.plugins.worker").take() else {
             return;
         };

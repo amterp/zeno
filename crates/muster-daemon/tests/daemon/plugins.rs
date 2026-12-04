@@ -306,3 +306,132 @@ fn a_restarted_daemon_tells_each_pane_it_brings_back_and_holds_their_timers_unti
         assert_eq!(saved["global"][format!("opened:{name}")], true, "{name}: {saved}");
     }
 }
+
+const INTENTS_MANIFEST: &str = "name = \"asker\"\nversion = \"1.0.0\"\napi = 1\n";
+
+/// Carries out what a message tells it, `<verb> <pane> [op]`, and writes down every
+/// `intent.done` it hears as `op:step:outcome:reason`.
+const INTENTS_INIT: &str = r#"
+muster.on("msg.posted", function(ev)
+  local words = {}
+  for word in ev.body:gmatch("%S+") do words[#words + 1] = word end
+  local verb, pane, op = words[1], muster.pane(words[2] or ""), words[3]
+  if not pane then return end
+  if verb == "compact" then
+    pane:compact{ op = op, then_prompt = "carry on" }
+  elseif verb == "plain" then
+    pane:compact{ op = op }
+  elseif verb == "guarded" then
+    pane:compact{ op = op, expect_context = 99 }
+  elseif verb == "cancel" then
+    pane:cancel(op)
+  end
+end)
+muster.on("intent.done", function(ev)
+  local done = muster.store:get("done") or {}
+  done[#done + 1] = ev.op .. ":" .. ev.step .. ":" .. ev.outcome .. ":" .. (ev.reason or "")
+  muster.store:set("done", done)
+end)
+"#;
+
+/// A daemon with the fake agent idle in `p1`, and the `asker` plugin listening to group `g`.
+fn with_an_asker() -> (Daemon, Control) {
+    let files: &[(&str, &str)] = &[("plugin.toml", INTENTS_MANIFEST), ("init.lua", INTENTS_INIT)];
+    let daemon = Daemon::start_detecting_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("asker", files)],
+    );
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    for name in ["a", "b"] {
+        let join = proto::msg_request::Request::Join(proto::msg_request::Join {
+            name: Some(name.to_string()),
+            group: Some("g".to_string()),
+            pull: false,
+        });
+        expect(&mut control, said_by(name, join), proto::Outcome::Done);
+    }
+    (daemon, control)
+}
+
+fn said_by(name: &str, request: proto::msg_request::Request) -> proto::request::Service {
+    proto::request::Service::Msg(proto::MsgRequest {
+        caller: Some(proto::msg_request::Caller {
+            as_name: Some(name.to_string()),
+            ..proto::msg_request::Caller::default()
+        }),
+        request: Some(request),
+    })
+}
+
+/// Tells the `asker` plugin what to do, in a message it hears posted.
+fn tell_asker(control: &mut Control, body: &str) {
+    let post = proto::msg_request::Request::Post(proto::msg_request::Post {
+        body: body.to_string(),
+        ..Default::default()
+    });
+    expect(control, said_by("a", post), proto::Outcome::Done);
+}
+
+/// Every `intent.done` the asker has written down, once it has written `count`.
+fn asker_heard(daemon: &Daemon, count: usize) -> Vec<String> {
+    let saved =
+        saved_when(daemon, "asker", &format!("the asker to hear {count} outcomes"), |saved| {
+            saved["global"]["done"].as_array().is_some_and(|done| done.len() >= count)
+        });
+    serde_json::from_value(saved["global"]["done"].clone()).unwrap()
+}
+
+fn heard_lines(daemon: &Daemon) -> Vec<String> {
+    std::fs::read_to_string(daemon.root().join("home/fake-agent-heard"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn a_plugins_compaction_is_typed_and_ends_once_for_its_line_and_once_for_its_prompt() {
+    let (daemon, mut control) = with_an_asker();
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    tell_asker(&mut control, "compact p1 full");
+    until_some("the plugin's compaction to be queued", || {
+        let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1")?;
+        (p1.pending_compaction() == proto::PendingCompaction::Queued).then_some(())
+    });
+
+    daemon.set_agent_state("p1", proto::AgentState::Idle);
+    assert_eq!(asker_heard(&daemon, 1), ["full:line:done:"]);
+    daemon.type_into("p1", "rest");
+    assert_eq!(asker_heard(&daemon, 2), ["full:line:done:", "full:then:done:"]);
+    let heard = heard_lines(&daemon);
+    assert!(heard.iter().any(|line| line == "/compact"), "{heard:?}");
+    assert!(heard.iter().any(|line| line == "carry on"), "{heard:?}");
+}
+
+#[test]
+fn a_plugins_compaction_is_refused_cancelled_and_replaced_by_a_persons() {
+    let (daemon, mut control) = with_an_asker();
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    tell_asker(&mut control, "guarded p1 stale");
+    assert_eq!(asker_heard(&daemon, 1), ["stale:line:refused:context_changed"]);
+
+    tell_asker(&mut control, "plain p1 queued");
+    tell_asker(&mut control, "cancel p1 queued");
+    let heard = asker_heard(&daemon, 3);
+    assert_eq!(heard[1], "queued:line:cancelled:", "{heard:?}");
+    assert!(heard[2].ends_with(":line:done:"), "the cancel itself: {heard:?}");
+
+    tell_asker(&mut control, "plain p1 mine");
+    until_some("the plugin's compaction to be queued", || {
+        let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1")?;
+        (p1.pending_compaction() == proto::PendingCompaction::Queued).then_some(())
+    });
+    let persons = pane_request::Compact { pane: "p1".to_string(), ..Default::default() };
+    expect(&mut control, pane(pane_request::Request::Compact(persons)), proto::Outcome::Done);
+    assert_eq!(asker_heard(&daemon, 4)[3], "mine:line:superseded:");
+
+    tell_asker(&mut control, "plain p1 behind");
+    assert_eq!(asker_heard(&daemon, 5)[4], "behind:line:refused:pending");
+}

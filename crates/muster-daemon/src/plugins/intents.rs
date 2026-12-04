@@ -1,0 +1,674 @@
+//! The intents plugins submit, and the `plugin-intents` thread that carries them out
+//! (`docs/lua-plugins.md`, sections 4.5 and 6.2).
+//!
+//! A handler's call only queues: [`Intents::submit`] checks the plugin's limits, gives the
+//! submission its id and returns. The thread takes the session lock to carry each one out, and
+//! what ends it, then or later, sends the plugin an `intent.done` on the worker's channel.
+//!
+//! Locks are taken in one order: the session's, then the table's, then the queue's. The thread
+//! holds neither of the last two while it carries an intent out, since that takes the session's.
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use muster_core::diagnostics::{log, poison};
+use muster_core::fields;
+use muster_daemon_proto::pane_request;
+use muster_lua::host::{
+    Expect, Guards, Intent, Kind, Observation, OpKey, PluginId, Refused, Subject, caps,
+};
+
+use super::worker::ToWorker;
+use crate::session::{Asking, Shared};
+
+/// How long the outcome of a submission is remembered, for `muster.retry`.
+const REMEMBERED: Duration = Duration::from_mins(10);
+
+/// Each plugin's intents a second, and how many it may submit at once past that rate.
+const PER_SECOND: f64 = 20.0;
+const BURST: f64 = 40.0;
+
+/// How many intents that type may go to one pane from one plugin in a minute.
+const TYPING_PER_MINUTE: usize = 4;
+
+/// Which of an intent's completions this is: its line, or the prompt it was to be followed by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Step {
+    Line,
+    Then,
+}
+
+impl Step {
+    fn as_str(self) -> &'static str {
+        match self {
+            Step::Line => "line",
+            Step::Then => "then",
+        }
+    }
+}
+
+/// The subject pane as it stood when the intent was submitted, which `intent.done` repeats.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Subjected {
+    pub(crate) session: Option<String>,
+    pub(crate) context: u64,
+}
+
+/// An intent waiting for the thread.
+#[derive(Debug)]
+struct Submitted {
+    id: u64,
+    plugin: PluginId,
+    key: OpKey,
+    intent: Intent,
+}
+
+/// A submission not yet ended.
+#[derive(Debug)]
+struct Open {
+    plugin: PluginId,
+    key: OpKey,
+    intent: &'static str,
+    pane: Option<String>,
+    subjected: Subjected,
+    /// Whether it ends with a `then` step after its `line` step.
+    follows: bool,
+    /// Set once its `line` step has been sent.
+    line_ended: bool,
+    at: Instant,
+}
+
+/// What a submission ended as, kept for a retry.
+#[derive(Debug)]
+struct Remembered {
+    plugin: PluginId,
+    done: Observation,
+    at: Instant,
+}
+
+/// How often each plugin has submitted lately.
+#[derive(Debug, Default)]
+struct Rates {
+    /// Each plugin's tokens and when they were last topped up.
+    buckets: HashMap<PluginId, (f64, Instant)>,
+    /// When each plugin last sent an intent that types to each pane.
+    typed: HashMap<(PluginId, String), VecDeque<Instant>>,
+}
+
+impl Rates {
+    /// Takes one submission's room, unless the plugin is past its rate or past what one pane may
+    /// be sent.
+    fn admit(&mut self, plugin: &PluginId, typing_to: Option<&str>, now: Instant) -> bool {
+        let (tokens, topped) = self.buckets.entry(plugin.clone()).or_insert((BURST, now));
+        let refill = now.saturating_duration_since(*topped).as_secs_f64() * PER_SECOND;
+        *tokens = (*tokens + refill).min(BURST);
+        *topped = now;
+        if *tokens < 1.0 {
+            return false;
+        }
+        if let Some(pane) = typing_to {
+            let sent = self.typed.entry((plugin.clone(), pane.to_string())).or_default();
+            while sent.front().is_some_and(|at| now.saturating_duration_since(*at) >= MINUTE) {
+                sent.pop_front();
+            }
+            if sent.len() >= TYPING_PER_MINUTE {
+                return false;
+            }
+            sent.push_back(now);
+        }
+        *tokens -= 1.0;
+        true
+    }
+}
+
+const MINUTE: Duration = Duration::from_mins(1);
+
+#[derive(Debug, Default)]
+struct Table {
+    next_id: u64,
+    open: BTreeMap<u64, Open>,
+    in_flight: HashMap<(PluginId, OpKey), u64>,
+    remembered: HashMap<u64, Remembered>,
+    rates: Rates,
+}
+
+impl Table {
+    fn forget_old(&mut self, now: Instant) {
+        self.remembered
+            .retain(|_, remembered| now.saturating_duration_since(remembered.at) < REMEMBERED);
+    }
+
+    fn waiting(&self, plugin: &PluginId) -> usize {
+        self.open.values().filter(|open| open.plugin == *plugin).count()
+    }
+}
+
+#[derive(Debug, Default)]
+struct Queue {
+    waiting: VecDeque<Submitted>,
+    stopping: bool,
+}
+
+/// The table of intents in flight and the queue the `plugin-intents` thread serves.
+#[derive(Debug)]
+pub(crate) struct Intents {
+    table: Mutex<Table>,
+    queue: Mutex<Queue>,
+    ready: Condvar,
+    worker: Sender<ToWorker>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Intents {
+    pub(super) fn new(worker: Sender<ToWorker>) -> Intents {
+        Intents {
+            table: Mutex::default(),
+            queue: Mutex::default(),
+            ready: Condvar::new(),
+            worker,
+            thread: Mutex::new(None),
+        }
+    }
+
+    /// Starts the thread. A second call does nothing.
+    pub(super) fn start(self: &Arc<Self>, shared: Weak<Shared>) {
+        let mut thread = poison::lock(&self.thread, "daemon.plugins.intents.thread");
+        if thread.is_some() {
+            return;
+        }
+        let intents = Arc::clone(self);
+        let spawned = std::thread::Builder::new()
+            .name("plugin-intents".to_string())
+            .spawn(move || intents.serve(&shared));
+        match spawned {
+            Ok(handle) => *thread = Some(handle),
+            Err(error) => log::error(
+                "plugin.intents.no_thread",
+                fields! {
+                    "error" => error,
+                    "impact" => "no plugin's intent is carried out on this daemon; each one \
+                                 submitted waits until the daemon restarts",
+                    "check" => "whether the daemon is out of threads",
+                },
+            ),
+        }
+    }
+
+    /// Queues an intent, or returns at once when the same operation is still in flight. Refused
+    /// with `queue_full` past 256 waiting; past a rate limit the intent is taken and ends
+    /// `refused` with `rate_limited`.
+    pub(crate) fn submit(
+        &self,
+        plugin: &PluginId,
+        key: OpKey,
+        intent: Intent,
+        subjected: Subjected,
+    ) -> Result<(), Refused> {
+        let now = Instant::now();
+        let mut table = poison::lock(&self.table, "daemon.plugins.intents");
+        let in_flight = (plugin.clone(), key.clone());
+        if table.in_flight.contains_key(&in_flight) {
+            return Ok(());
+        }
+        if table.waiting(plugin) >= caps::INTENTS_WAITING_PER_PLUGIN {
+            return Err(Refused::because("queue_full"));
+        }
+        table.next_id += 1;
+        let id = table.next_id;
+        let typing_to = types(&intent).then(|| intent.pane()).flatten();
+        let admitted = table.rates.admit(plugin, typing_to, now);
+        table.open.insert(
+            id,
+            Open {
+                plugin: plugin.clone(),
+                key: key.clone(),
+                intent: intent.name(),
+                pane: intent.pane().map(str::to_string),
+                subjected,
+                follows: follows(&intent),
+                line_ended: false,
+                at: now,
+            },
+        );
+        table.in_flight.insert(in_flight, id);
+        if !admitted {
+            log::warn(
+                "plugin.rate_limited",
+                fields! {
+                    "plugin" => plugin,
+                    "id" => id,
+                    "intent" => intent.name(),
+                    "impact" => "the intent ends refused with rate_limited, and nothing is done",
+                    "check" => "the plugin's handlers: one that submits on every observation \
+                                rather than on a change is the usual cause",
+                },
+            );
+            Self::close(&mut table, &self.worker, id, "refused", Some("rate_limited"));
+            return Ok(());
+        }
+        drop(table);
+        let mut queue = poison::lock(&self.queue, "daemon.plugins.intents.queue");
+        queue.waiting.push_back(Submitted { id, plugin: plugin.clone(), key, intent });
+        drop(queue);
+        self.ready.notify_one();
+        Ok(())
+    }
+
+    /// Sends again the outcome of a submission that has ended, or does nothing for one still in
+    /// flight. A submission is known for 10 minutes after it ends.
+    pub(crate) fn retry(&self, plugin: &PluginId, id: u64) -> Result<(), Refused> {
+        let mut table = poison::lock(&self.table, "daemon.plugins.intents");
+        table.forget_old(Instant::now());
+        if table.open.get(&id).is_some_and(|open| open.plugin == *plugin) {
+            return Ok(());
+        }
+        match table.remembered.get(&id) {
+            Some(remembered) if remembered.plugin == *plugin => {
+                let _ = self.worker.send(ToWorker::Completed(remembered.done.clone()));
+                Ok(())
+            }
+            _ => Err(Refused::because("unknown_submission")),
+        }
+    }
+
+    /// One step of submission `id` ended. Its last step closes it.
+    pub(crate) fn ended(&self, id: u64, step: Step, outcome: &str, reason: Option<&str>) {
+        let mut table = poison::lock(&self.table, "daemon.plugins.intents");
+        let Some(open) = table.open.get_mut(&id) else { return };
+        let last = step == Step::Then || !open.follows;
+        if !last {
+            open.line_ended = true;
+            let done = completion(id, open, step, outcome, reason);
+            let _ = self.worker.send(ToWorker::Completed(done));
+            return;
+        }
+        Self::finish(&mut table, &self.worker, id, step, outcome, reason);
+    }
+
+    /// Ends every step of submission `id` not yet ended with one outcome.
+    fn close(
+        table: &mut Table,
+        worker: &Sender<ToWorker>,
+        id: u64,
+        outcome: &str,
+        reason: Option<&str>,
+    ) {
+        let Some(open) = table.open.get_mut(&id) else { return };
+        if open.follows && !open.line_ended {
+            open.line_ended = true;
+            let _ =
+                worker.send(ToWorker::Completed(completion(id, open, Step::Line, outcome, reason)));
+        }
+        let step = if open.follows { Step::Then } else { Step::Line };
+        Self::finish(table, worker, id, step, outcome, reason);
+    }
+
+    fn finish(
+        table: &mut Table,
+        worker: &Sender<ToWorker>,
+        id: u64,
+        step: Step,
+        outcome: &str,
+        reason: Option<&str>,
+    ) {
+        let Some(open) = table.open.remove(&id) else { return };
+        table.in_flight.remove(&(open.plugin.clone(), open.key.clone()));
+        let done = completion(id, &open, step, outcome, reason);
+        log::info(
+            "plugin.intent.done",
+            fields! {
+                "plugin" => &open.plugin,
+                "id" => id,
+                "intent" => open.intent,
+                "op" => &open.key.op,
+                "outcome" => outcome,
+                "reason" => reason.unwrap_or_default(),
+                "took_ms" => open.at.elapsed().as_millis(),
+            },
+        );
+        let now = Instant::now();
+        table.forget_old(now);
+        table
+            .remembered
+            .insert(id, Remembered { plugin: open.plugin, done: done.clone(), at: now });
+        let _ = worker.send(ToWorker::Completed(done));
+    }
+
+    /// Drops every intent not yet started, telling nobody: the plugins hear `daemon.started` on
+    /// the daemon that runs next, or `resync` here if it carries on.
+    pub(super) fn drop_waiting(&self, why: &str) {
+        let dropped: Vec<Submitted> =
+            poison::lock(&self.queue, "daemon.plugins.intents.queue").waiting.drain(..).collect();
+        if dropped.is_empty() {
+            return;
+        }
+        let mut table = poison::lock(&self.table, "daemon.plugins.intents");
+        for submitted in dropped {
+            if let Some(open) = table.open.remove(&submitted.id) {
+                table.in_flight.remove(&(open.plugin, open.key));
+            }
+            log::info(
+                "plugin.intent.dropped",
+                fields! {
+                    "plugin" => &submitted.plugin,
+                    "id" => submitted.id,
+                    "intent" => submitted.intent.name(),
+                    "why" => why,
+                },
+            );
+        }
+    }
+
+    /// Drops what waits and ends the thread.
+    pub(super) fn stop(&self) {
+        self.drop_waiting("stopping");
+        poison::lock(&self.queue, "daemon.plugins.intents.queue").stopping = true;
+        self.ready.notify_all();
+        if let Some(thread) = poison::lock(&self.thread, "daemon.plugins.intents.thread").take() {
+            let _ = thread.join();
+        }
+    }
+
+    fn serve(&self, shared: &Weak<Shared>) {
+        loop {
+            let submitted = {
+                let mut queue = poison::lock(&self.queue, "daemon.plugins.intents.queue");
+                loop {
+                    if queue.stopping {
+                        return;
+                    }
+                    if let Some(submitted) = queue.waiting.pop_front() {
+                        break submitted;
+                    }
+                    queue =
+                        self.ready.wait(queue).unwrap_or_else(std::sync::PoisonError::into_inner);
+                }
+            };
+            let Some(shared) = shared.upgrade() else { return };
+            if let Carried::Ended { outcome, reason } = carry(&shared, &submitted) {
+                let mut table = poison::lock(&self.table, "daemon.plugins.intents");
+                Self::close(&mut table, &self.worker, submitted.id, outcome, reason);
+            }
+        }
+    }
+}
+
+/// What carrying an intent out came to at once.
+enum Carried {
+    /// It waits for something that ends it later, such as the typist.
+    Pending,
+    Ended {
+        outcome: &'static str,
+        reason: Option<&'static str>,
+    },
+}
+
+impl Carried {
+    fn refused(reason: &'static str) -> Carried {
+        Carried::Ended { outcome: "refused", reason: Some(reason) }
+    }
+}
+
+fn carry(shared: &Shared, submitted: &Submitted) -> Carried {
+    let Submitted { id, plugin, key, intent } = submitted;
+    let asked = |asking: &Asking<'_>| {
+        let mut session = shared.lock();
+        match session.ask_compaction(asking, Some((plugin.as_str(), *id))) {
+            Ok(()) => Carried::Pending,
+            Err(refused) => Carried::refused(refused.word),
+        }
+    };
+    match intent {
+        Intent::Compact { pane, focus, then, guards } => {
+            let compact = pane_request::Compact {
+                pane: pane.clone(),
+                focus: focus.clone(),
+                then: then.clone(),
+                guards: Some(guarded(guards, &key.op)),
+            };
+            asked(&Asking::Compact(&compact))
+        }
+        Intent::Clear { pane, then, guards } => {
+            let clear = pane_request::Clear {
+                pane: pane.clone(),
+                then: then.clone(),
+                guards: Some(guarded(guards, &key.op)),
+            };
+            asked(&Asking::Clear(&clear))
+        }
+        Intent::Cancel { pane, op } => {
+            let cancel = pane_request::Compact {
+                pane: pane.clone(),
+                guards: Some(pane_request::Guards {
+                    operation: Some(op.clone()),
+                    cancel: true,
+                    ..pane_request::Guards::default()
+                }),
+                ..pane_request::Compact::default()
+            };
+            match asked(&Asking::Compact(&cancel)) {
+                Carried::Pending => Carried::Ended { outcome: "done", reason: None },
+                ended @ Carried::Ended { .. } => ended,
+            }
+        }
+        _ => Carried::refused("unsupported"),
+    }
+}
+
+/// A plugin's guards as the daemon's request carries them, queued under the operation's name.
+fn guarded(guards: &Guards, op: &str) -> pane_request::Guards {
+    pane_request::Guards {
+        expect_session: match &guards.expect_session {
+            Expect::Is(session) => Some(session.clone()),
+            Expect::Any | Expect::NoSession => None,
+        },
+        expect_no_session: guards.expect_session == Expect::NoSession,
+        expect_context: guards.expect_context,
+        unless_pending: guards.unless_pending,
+        operation: Some(op.to_string()),
+        cancel: false,
+    }
+}
+
+/// Whether an intent types into its pane, which the per-pane limit counts.
+fn types(intent: &Intent) -> bool {
+    matches!(intent, Intent::Compact { .. } | Intent::Clear { .. } | Intent::TypeWhenReady { .. })
+}
+
+/// Whether an intent completes a second time, for the prompt its line is followed by.
+fn follows(intent: &Intent) -> bool {
+    let then = match intent {
+        Intent::Compact { then, .. } | Intent::Clear { then, .. } => then.as_deref(),
+        _ => None,
+    };
+    then.is_some_and(|then| !then.trim().is_empty())
+}
+
+fn completion(
+    id: u64,
+    open: &Open,
+    step: Step,
+    outcome: &str,
+    reason: Option<&str>,
+) -> Observation {
+    let subject = open.pane.clone().map_or(Subject::None, Subject::Pane);
+    let mut done = Observation::new(Kind::IntentDone, subject, crate::state_since::now_ms())
+        .only_for(&open.plugin)
+        .with("op", open.key.op.clone())
+        .with("id", id)
+        .with("intent", open.intent)
+        .with("step", step.as_str())
+        .with("outcome", outcome)
+        .with("context", open.subjected.context);
+    if let Some(reason) = reason {
+        done = done.with("reason", reason);
+    }
+    if let Some(session) = &open.subjected.session {
+        done = done.with("session", session.clone());
+    }
+    done
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::{self, Receiver};
+
+    use super::*;
+
+    fn plugin() -> PluginId {
+        PluginId::new("compaction").unwrap()
+    }
+
+    fn key(op: &str) -> OpKey {
+        OpKey { pane: Some("p1".to_string()), op: op.to_string() }
+    }
+
+    fn compact(then: Option<&str>) -> Intent {
+        Intent::Compact {
+            pane: "p1".to_string(),
+            focus: None,
+            then: then.map(str::to_string),
+            guards: Guards::default(),
+        }
+    }
+
+    fn intents() -> (Intents, Receiver<ToWorker>) {
+        let (sender, receiver) = mpsc::channel();
+        (Intents::new(sender), receiver)
+    }
+
+    fn sent(receiver: &Receiver<ToWorker>) -> Vec<(String, String)> {
+        receiver
+            .try_iter()
+            .filter_map(|message| match message {
+                ToWorker::Completed(done) => Some((
+                    done.body["step"].as_str().unwrap_or_default().to_string(),
+                    done.body["outcome"].as_str().unwrap_or_default().to_string(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn submitted(intents: &Intents) -> Vec<u64> {
+        poison::lock(&intents.queue, "test").waiting.iter().map(|submitted| submitted.id).collect()
+    }
+
+    #[test]
+    fn an_operation_in_flight_is_submitted_once() {
+        let (intents, _) = intents();
+        intents.submit(&plugin(), key("threshold"), compact(None), Subjected::default()).unwrap();
+        intents.submit(&plugin(), key("threshold"), compact(None), Subjected::default()).unwrap();
+        assert_eq!(submitted(&intents), vec![1]);
+
+        intents.ended(1, Step::Line, "done", None);
+        intents.submit(&plugin(), key("threshold"), compact(None), Subjected::default()).unwrap();
+        assert_eq!(submitted(&intents), vec![1, 2], "a new call under an ended op runs");
+    }
+
+    #[test]
+    fn a_compaction_with_a_prompt_after_it_completes_twice() {
+        let (intents, done) = intents();
+        intents
+            .submit(&plugin(), key("threshold"), compact(Some("carry on")), Subjected::default())
+            .unwrap();
+        intents.ended(1, Step::Line, "done", None);
+        assert!(
+            poison::lock(&intents.table, "test")
+                .in_flight
+                .contains_key(&(plugin(), key("threshold")))
+        );
+        intents.ended(1, Step::Then, "done", None);
+        assert_eq!(
+            sent(&done),
+            vec![("line".into(), "done".into()), ("then".into(), "done".into())]
+        );
+        assert!(poison::lock(&intents.table, "test").in_flight.is_empty());
+    }
+
+    #[test]
+    fn a_refusal_before_the_line_ends_both_steps() {
+        let (intents, done) = intents();
+        intents
+            .submit(&plugin(), key("threshold"), compact(Some("carry on")), Subjected::default())
+            .unwrap();
+        let mut table = poison::lock(&intents.table, "test");
+        Intents::close(&mut table, &intents.worker, 1, "refused", Some("pending"));
+        drop(table);
+        assert_eq!(
+            sent(&done),
+            vec![("line".into(), "refused".into()), ("then".into(), "refused".into())]
+        );
+    }
+
+    #[test]
+    fn past_256_waiting_the_next_is_refused() {
+        let (intents, _) = intents();
+        let mut table = poison::lock(&intents.table, "test");
+        for id in 0..caps::INTENTS_WAITING_PER_PLUGIN as u64 {
+            table.open.insert(
+                id,
+                Open {
+                    plugin: plugin(),
+                    key: key(&id.to_string()),
+                    intent: "compact",
+                    pane: None,
+                    subjected: Subjected::default(),
+                    follows: false,
+                    line_ended: false,
+                    at: Instant::now(),
+                },
+            );
+        }
+        drop(table);
+        let refused =
+            intents.submit(&plugin(), key("one more"), compact(None), Subjected::default());
+        assert_eq!(refused, Err(Refused::because("queue_full")));
+    }
+
+    #[test]
+    fn a_retry_answers_an_ended_submission_again_and_refuses_an_unknown_one() {
+        let (intents, done) = intents();
+        intents.submit(&plugin(), key("threshold"), compact(None), Subjected::default()).unwrap();
+        assert_eq!(intents.retry(&plugin(), 1), Ok(()), "in flight: nothing to send yet");
+        assert!(sent(&done).is_empty());
+        intents.ended(1, Step::Line, "gave_up", None);
+        sent(&done);
+        intents.retry(&plugin(), 1).unwrap();
+        assert_eq!(sent(&done), vec![("line".into(), "gave_up".into())]);
+        let other = PluginId::new("other").unwrap();
+        assert_eq!(intents.retry(&other, 1), Err(Refused::because("unknown_submission")));
+        assert_eq!(intents.retry(&plugin(), 9), Err(Refused::because("unknown_submission")));
+    }
+
+    #[test]
+    fn a_plugin_past_its_burst_or_a_panes_typing_limit_is_held_back() {
+        let mut rates = Rates::default();
+        let start = Instant::now();
+        let admitted = (0..60).filter(|_| rates.admit(&plugin(), None, start)).count();
+        assert_eq!(admitted, 40, "the burst");
+        assert!(
+            rates.admit(&plugin(), None, start + Duration::from_millis(100)),
+            "20 a second refill"
+        );
+
+        let mut rates = Rates::default();
+        let typed = (0..6).filter(|_| rates.admit(&plugin(), Some("p1"), start)).count();
+        assert_eq!(typed, TYPING_PER_MINUTE);
+        assert!(rates.admit(&plugin(), Some("p2"), start), "another pane has its own");
+        assert!(rates.admit(&plugin(), Some("p1"), start + MINUTE), "a minute later");
+    }
+
+    #[test]
+    fn dropping_what_waits_frees_its_operation() {
+        let (intents, done) = intents();
+        intents.submit(&plugin(), key("threshold"), compact(None), Subjected::default()).unwrap();
+        intents.drop_waiting("handoff");
+        assert!(sent(&done).is_empty(), "nobody is told");
+        intents.submit(&plugin(), key("threshold"), compact(None), Subjected::default()).unwrap();
+        assert_eq!(submitted(&intents), vec![2]);
+    }
+}

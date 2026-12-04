@@ -240,7 +240,29 @@ impl Daemon {
         binary: impl AsRef<Path>,
         plugins: &[(&str, &[(&str, &str)])],
     ) -> Daemon {
-        let mut daemon = Daemon::prepare(binary, &[], &[], &|_| {});
+        Daemon::with_plugins(binary, plugins, &|_| {})
+    }
+
+    /// [`Daemon::start_with_plugins`], detecting the fake agent as [`Daemon::start_detecting`]
+    /// does, so a plugin's intents have an agent to act on.
+    pub fn start_detecting_with_plugins(
+        binary: impl AsRef<Path>,
+        plugins: &[(&str, &[(&str, &str)])],
+    ) -> Daemon {
+        let agent = crate::agents::DEFAULT_AGENT;
+        let mut daemon = Daemon::with_plugins(binary, plugins, &|home| {
+            crate::agents::install(home, agent, Layout::Override);
+        });
+        daemon.fake_agent = agent.to_string();
+        daemon
+    }
+
+    fn with_plugins(
+        binary: impl AsRef<Path>,
+        plugins: &[(&str, &[(&str, &str)])],
+        prepare_home: &dyn Fn(&Path),
+    ) -> Daemon {
+        let mut daemon = Daemon::prepare(binary, &[], &[], prepare_home);
         daemon.data = daemon.root.join("data");
         std::fs::create_dir_all(&daemon.data).expect("the test root is writable");
         for entry in std::fs::read_dir(DAEMON_DATA).unwrap_or_else(|error| {

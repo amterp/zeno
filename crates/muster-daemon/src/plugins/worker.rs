@@ -17,6 +17,7 @@ use muster_lua::runtime::{Health, PluginStatus};
 use muster_lua::{Limits, Runtime};
 
 use super::host::DaemonHost;
+use super::intents::Intents;
 use super::store::FilePluginStore;
 use super::{Asked, Feed, Started};
 use crate::session::{Reply, Shared};
@@ -50,6 +51,8 @@ pub(crate) enum ToWorker {
     Stop {
         save: bool,
     },
+    /// An intent's `intent.done`, for the one plugin that submitted it.
+    Completed(Observation),
 }
 
 impl std::fmt::Debug for ToWorker {
@@ -60,6 +63,7 @@ impl std::fmt::Debug for ToWorker {
             ToWorker::Quiesce { .. } => "Quiesce",
             ToWorker::Resume => "Resume",
             ToWorker::Stop { .. } => "Stop",
+            ToWorker::Completed(_) => "Completed",
         })
     }
 }
@@ -71,6 +75,7 @@ pub(super) struct Starting {
     pub(super) builtin: PathBuf,
     pub(super) how: Started,
     pub(super) carried: Vec<(PluginId, Vec<u8>)>,
+    pub(super) intents: Arc<Intents>,
 }
 
 /// A built-in plugin that is installed and could not be loaded.
@@ -114,10 +119,12 @@ struct Worker {
     /// The runtime's store, for what a handoff carried and could not write.
     store: FilePluginStore,
     sweep_at: Instant,
+    /// Completions that arrived while quiesced, delivered if it resumes.
+    held: Vec<Observation>,
 }
 
 pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
-    let Starting { shared, feed, state, builtin, how, carried } = starting;
+    let Starting { shared, feed, state, builtin, how, carried, intents } = starting;
     let store = FilePluginStore::in_directory(state.clone());
     if !carried.is_empty() {
         let plugins = carried.len();
@@ -136,7 +143,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
             );
         }
     }
-    let host = DaemonHost { shared: shared.clone(), machine: machine_of(&shared) };
+    let host = DaemonHost { shared: shared.clone(), machine: machine_of(&shared), intents };
     let runtime = Runtime::new(
         Box::new(host),
         Arc::new(SystemClock::new()),
@@ -155,6 +162,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         owed_resync: None,
         store,
         sweep_at: Instant::now() + SWEEP,
+        held: Vec::new(),
     };
     worker.load();
     let now_ms = crate::state_since::now_ms();
@@ -401,9 +409,17 @@ impl Worker {
                 if self.phase == Phase::Quiesced {
                     self.phase = Phase::Serving;
                     self.runtime.resume();
+                    for done in std::mem::take(&mut self.held) {
+                        self.runtime.deliver(done);
+                    }
                     self.resync(0);
                 }
             }
+            ToWorker::Completed(done) => match self.phase {
+                Phase::Serving => self.runtime.deliver(done),
+                Phase::Quiesced => self.held.push(done),
+                Phase::Stopping => {}
+            },
             ToWorker::Stop { save } => {
                 if save {
                     self.save_everything();

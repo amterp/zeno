@@ -257,6 +257,7 @@ impl Shared {
                     pane_operations: Operations::from_saved(pane_operations),
                     delegations: crate::delegation::Delegations::default(),
                     plugins: crate::plugins::PaneObserver::new(plugins.feed()),
+                    intents: plugins.intents(),
                 }),
                 stopping,
                 instance,
@@ -581,6 +582,8 @@ pub(crate) struct Session {
     delegations: crate::delegation::Delegations,
     /// What the Lua plugins were last told of each pane.
     plugins: crate::plugins::PaneObserver,
+    /// The plugins' intents in flight, which learn here how the typing they asked for ended.
+    intents: Arc<crate::plugins::Intents>,
 }
 
 /// What a stop asked for does, given where a handoff stands.
@@ -6300,10 +6303,16 @@ impl Session {
         dropped
     }
 
-    /// Hands on how the compactions and clears asked of `pane` under a name ended.
-    #[expect(clippy::unused_self, reason = "the plugins it hands them to are the session's")]
+    /// Hands on how the compactions and clears asked of `pane` under a name ended: to the
+    /// plugin whose submission it was, and to the log.
     fn compactions_ended(&self, pane: &str, ended: Vec<compaction::Ended>) {
         for ended in ended {
+            let step = if ended.then {
+                crate::plugins::IntentStep::Then
+            } else {
+                crate::plugins::IntentStep::Line
+            };
+            let (outcome, reason) = ended.outcome.said();
             log::info(
                 "daemon.compact.ended",
                 fields! {
@@ -6311,10 +6320,23 @@ impl Session {
                     "plugin" => ended.ticket.plugin.unwrap_or_default(),
                     "operation" => ended.ticket.operation.unwrap_or_default(),
                     "step" => if ended.then { "then" } else { "line" },
-                    "outcome" => format!("{:?}", ended.outcome),
+                    "outcome" => outcome,
+                    "reason" => reason.unwrap_or_default(),
                 },
             );
+            if let Some(submission) = ended.ticket.submission {
+                self.intents.ended(submission, step, outcome, reason);
+            }
         }
+    }
+
+    /// The session and context generation of the pane an intent is about, as it stands.
+    pub(crate) fn intent_subject(&self, pane: &str) -> Option<crate::plugins::Subjected> {
+        let record = &self.panes[self.pane_index(pane)?].record;
+        Some(crate::plugins::Subjected {
+            session: record.session_id.clone(),
+            context: record.context,
+        })
     }
 
     /// Whether a pane's name is typed into its agent's session (`SetNameSessions`).
@@ -7748,10 +7770,6 @@ fn unreadable_warning(pane: &str, agent: Option<&str>) {
     );
 }
 
-/// `text` trimmed, or none when it is blank, when it can be typed at an agent's prompt as one
-/// line; refused otherwise, `what` naming it and `longer` saying where a longer one belongs.
-/// A compaction's focus and the prompt to carry on with, each typed as one line, or why one
-/// cannot be.
 /// A compaction or a clear, as a request asked for it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Asking<'a> {
@@ -7821,7 +7839,6 @@ impl From<&pane_request::Guards> for Guarded {
 /// person's request gets.
 #[derive(Debug)]
 pub(crate) struct Refused {
-    #[expect(dead_code, reason = "read once plugins' intents are carried out")]
     pub(crate) word: &'static str,
     pub(crate) reply: Reply,
 }
@@ -7844,6 +7861,8 @@ fn session_named(session: Option<&str>) -> String {
     session.map_or_else(|| "no session".to_string(), |session| format!("session {session}"))
 }
 
+/// A compaction's focus and the prompt to carry on with, each typed as one line, or why one
+/// cannot be.
 pub(crate) fn compact_lines(
     compact: &pane_request::Compact,
 ) -> Result<(Option<&str>, Option<&str>), Reply> {
@@ -7865,6 +7884,8 @@ pub(crate) fn then_line(then: Option<&str>) -> Result<Option<&str>, Reply> {
     )
 }
 
+/// `text` trimmed, or none when it is blank, when it can be typed at an agent's prompt as one
+/// line; refused otherwise, `what` naming it and `longer` saying where a longer one belongs.
 fn typed_line<'a>(
     text: Option<&'a str>,
     what: &str,

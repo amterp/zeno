@@ -1,20 +1,18 @@
 //! What the runtime asks of the daemon (`muster_lua::host::Host`).
-//!
-//! Intents are refused here until the threads that carry them out exist
-//! (`docs/lua-plugins.md`, section 20.1, step 3), with the word `unsupported`, which a plugin
-//! reads as the reason its call returned nil.
 
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 
 use muster_lua::host::{
     Busy, Holding, Host, Intent, Machine, OpKey, PluginId, Publication, Refused, World, caps,
 };
 
+use super::intents::{Intents, Subjected};
 use crate::session::Shared;
 
 pub(super) struct DaemonHost {
     pub(super) shared: Weak<Shared>,
     pub(super) machine: Machine,
+    pub(super) intents: Arc<Intents>,
 }
 
 impl Host for DaemonHost {
@@ -44,12 +42,18 @@ impl Host for DaemonHost {
         Busy::Unknown
     }
 
-    fn submit(&self, _plugin: &PluginId, _op: OpKey, _intent: Intent) -> Result<(), Refused> {
-        Err(Refused::because("unsupported"))
+    /// Reads the subject pane's session and context under the session lock, lets it go, and
+    /// queues.
+    fn submit(&self, plugin: &PluginId, op: OpKey, intent: Intent) -> Result<(), Refused> {
+        let subjected = match (intent.pane(), self.shared.upgrade()) {
+            (Some(pane), Some(shared)) => shared.lock().intent_subject(pane).unwrap_or_default(),
+            _ => Subjected::default(),
+        };
+        self.intents.submit(plugin, op, intent, subjected)
     }
 
-    fn retry(&self, _plugin: &PluginId, _id: u64) -> Result<(), Refused> {
-        Err(Refused::because("unsupported"))
+    fn retry(&self, plugin: &PluginId, id: u64) -> Result<(), Refused> {
+        self.intents.retry(plugin, id)
     }
 
     /// Checks the caps. An event reaches the other plugins inside the runtime; records and

@@ -103,7 +103,7 @@ impl Recorded {
             .with("op", submission.key.op.clone())
             .with("id", submission.id)
             .with("intent", submission.intent.name())
-            .with("step", "done")
+            .with("step", "line")
             .with("outcome", outcome)
             .with("context", submission.context);
         if let Some(reason) = reason {
