@@ -157,7 +157,7 @@ fn events_json_streams_snapshot_pane_lifecycle_facts_and_replaced_end() {
 }
 
 #[test]
-fn events_json_exits_zero_when_reader_closes_stdout() {
+fn events_json_exits_zero_immediately_when_reader_closes_stdout_on_quiet_daemon() {
     let daemon = Daemon::start_built();
     let home = daemon.root().join("pipe-home");
     std::fs::create_dir_all(&home).unwrap();
@@ -172,13 +172,149 @@ fn events_json_exits_zero_when_reader_closes_stdout() {
     reader.read_line(&mut first).expect("snapshot line");
     let snapshot: Value = serde_json::from_str(&first).expect("valid json");
     assert_eq!(snapshot["type"], "snapshot");
-    // Drop stdout reader to simulate `| head -n 1`, then trigger one event so the write hits EPIPE.
+    // Drop stdout reader to simulate `| head -n 1` with NO subsequent daemon activity.
     drop(reader);
-    let mut control = daemon.connect();
-    make(&mut control, create("p1", in_new_tab("t1")));
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("try_wait") {
+            break status;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "muster events hung on a quiet daemon after stdout closed"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(status.code(), Some(0), "broken pipe exits 0");
+}
+
+#[test]
+fn events_json_exits_zero_when_ended_arrives_after_stdout_closes() {
+    let dir = std::env::temp_dir().join(format!("muster-events-pipe-ended-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let socket = dir.join("fake-api.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let (closed_tx, closed_rx) = mpsc::channel();
+
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = connection::receive::<api::Hello>(&mut stream).unwrap().unwrap();
+        let welcome = api::HelloAnswer {
+            answer: Some(api::hello_answer::Answer::Welcome(api::Welcome {
+                api: Some(api::version::API),
+                machine: Some(api::Machine {
+                    source: Some(api::Source { daemon: "d-test".into(), instance: 1 }),
+                    name: "local".into(),
+                    version: "0.0.0".into(),
+                    features: None,
+                }),
+            })),
+        };
+        connection::send(&mut stream, &welcome).unwrap();
+        let req = connection::receive::<api::Request>(&mut stream).unwrap().unwrap();
+        let answer = api::DaemonMessage {
+            message: Some(api::daemon_message::Message::Answer(api::Answer {
+                correlation: req.correlation,
+                outcome: api::Outcome::Done.into(),
+                epoch: 1,
+                through: 0,
+                detail: Some(api::answer::Detail::Snapshot(api::Snapshot {
+                    epoch: 1,
+                    through: 0,
+                    ..api::Snapshot::default()
+                })),
+                ..api::Answer::default()
+            })),
+        };
+        connection::send(&mut stream, &answer).unwrap();
+        let _ = closed_rx.recv_timeout(Duration::from_secs(5));
+        let mut ended = api::Ended { epoch: 1, reached: 0, ..api::Ended::default() };
+        ended.set_reason(api::ended::Reason::Replaced);
+        let _ = connection::send(
+            &mut stream,
+            &api::DaemonMessage { message: Some(api::daemon_message::Message::Ended(ended)) },
+        );
+    });
+
+    let mut child = command(&socket, &dir, &["events", "--json"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("runs");
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut first = String::new();
+    reader.read_line(&mut first).expect("snapshot line");
+    drop(reader);
+    let _ = closed_tx.send(());
 
     let status = child.wait().expect("child exits");
-    assert_eq!(status.code(), Some(0), "broken pipe exits 0");
+    let _ = server.join();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(status.code(), Some(0), "broken pipe before Ended still exits 0");
+}
+
+#[test]
+fn events_json_snapshot_api_tracks_client_schema_across_mixed_minor_daemons() {
+    for daemon_minor in [7_u32, 9_u32] {
+        let dir = std::env::temp_dir()
+            .join(format!("muster-events-mixed-{daemon_minor}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("fake-api.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = connection::receive::<api::Hello>(&mut stream).unwrap().unwrap();
+            let welcome = api::HelloAnswer {
+                answer: Some(api::hello_answer::Answer::Welcome(api::Welcome {
+                    api: Some(api::Version { major: 0, minor: daemon_minor }),
+                    machine: Some(api::Machine {
+                        source: Some(api::Source { daemon: "d-test".into(), instance: 1 }),
+                        name: "local".into(),
+                        version: "0.0.0".into(),
+                        features: None,
+                    }),
+                })),
+            };
+            connection::send(&mut stream, &welcome).unwrap();
+            let req = connection::receive::<api::Request>(&mut stream).unwrap().unwrap();
+            let answer = api::DaemonMessage {
+                message: Some(api::daemon_message::Message::Answer(api::Answer {
+                    correlation: req.correlation,
+                    outcome: api::Outcome::Done.into(),
+                    epoch: 1,
+                    through: 0,
+                    detail: Some(api::answer::Detail::Snapshot(api::Snapshot {
+                        epoch: 1,
+                        through: 0,
+                        ..api::Snapshot::default()
+                    })),
+                    ..api::Answer::default()
+                })),
+            };
+            connection::send(&mut stream, &answer).unwrap();
+            let mut ended = api::Ended { epoch: 1, reached: 0, ..api::Ended::default() };
+            ended.set_reason(api::ended::Reason::Stopping);
+            connection::send(
+                &mut stream,
+                &api::DaemonMessage { message: Some(api::daemon_message::Message::Ended(ended)) },
+            )
+            .unwrap();
+        });
+
+        let output = command(&socket, &dir, &["events", "--json"]).output().expect("runs");
+        server.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(output.status.code(), Some(3));
+        let first = String::from_utf8_lossy(&output.stdout).lines().next().unwrap().to_string();
+        let snapshot: Value = serde_json::from_str(&first).unwrap();
+        assert_eq!(snapshot["api"], api::version::API.to_string(), "{snapshot}");
+        assert_eq!(snapshot["daemon_api"], format!("0.{daemon_minor}"), "{snapshot}");
+    }
 }
 
 #[test]

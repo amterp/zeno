@@ -429,19 +429,24 @@ client can run `muster events --json`. It connects directly to this machine's da
 (`$MUSTER_DAEMON_SOCKET`, else the install default), does not start a daemon if none is listening,
 and prints one JSON object per line (NDJSON), flushed per line, until stopped:
 
-- The first line is the snapshot: `{"type":"snapshot","api":"0.8","epoch":...,"through":...,
-  "sources":[...],"panes":[...]}`.
+- The first line is the snapshot: `{"type":"snapshot","api":"0.8","daemon_api":"0.8","epoch":...,
+  "through":...,"sources":[...],"panes":[...]}`. `api` is the API schema version of the JSON
+  projection this CLI emits; `daemon_api` is the version the daemon reported in `Welcome`.
 - Each subsequent line is one API event: `pane_appeared`, `pane_changed`, `pane_closed`,
   `source_changed`, or `machine_removed`, carrying `epoch`, `number`, `source`, and the event's
   payload. Each `pane` object carries the full `muster.api.Pane` record, including linked machines'
   panes with their `source` identity.
-- When the daemon ends the stream, the last line is `{"type":"ended","reason":...,"epoch":...,
-  "reached":...,"detail":...,"resubscribe":true|false}` and the command exits 3.
+- When the daemon ends the stream cleanly, the last line is `{"type":"ended","reason":...,
+  "epoch":...,"reached":...,"detail":...,"resubscribe":true|false}` and the command exits 3.
 
-A slow consumer that falls behind the daemon's queue budget receives `ended` with
-`"reason": "fell_behind"` and `"resubscribe": true`, and every pane change dropped in between is
-gone. A script that must not miss an edge restarts `muster events --json` and reconciles its state
-from the fresh snapshot. Closing stdout (such as `| head -n 1`) exits 0.
+Delivery of `ended` is best-effort: a consumer that falls behind the daemon's queue budget receives
+`ended` with `"reason": "fell_behind"` and `"resubscribe": true` if it reads within five seconds,
+and is otherwise hung up on without an `ended` line (as also happens if the daemon is killed),
+causing `muster events --json` to exit 3 on EOF. Every change dropped while behind or disconnected
+is gone and cannot be recovered from the daemon. On any non-zero exit - with or without an `ended`
+line - restart `muster events --json` and reconcile against the fresh snapshot's current pane
+records (not the missed intermediate transitions). Closing stdout (such as `| head -n 1`) exits 0
+without waiting for another event.
 
 `muster events --json` follows the daemon API's schema version (reported as `api` on the snapshot
 line), not the looser rule for agent-facing CLI verbs like `muster window --json`: while the API

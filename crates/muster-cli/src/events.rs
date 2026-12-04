@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Write;
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
@@ -28,10 +29,11 @@ pub fn run(
     environment: &BTreeMap<String, String>,
     json_mode: bool,
     out: &mut impl Write,
+    stdout_fd: Option<RawFd>,
 ) -> Result<(), Trouble> {
     let socket = daemon::socket_or_refusal(environment)?;
     let (mut stream, welcome) = connect(&socket)?;
-    let api_version = welcome.api.unwrap_or(api::version::API);
+    let daemon_api = welcome.api.unwrap_or(api::version::API);
 
     let subscribe = api::Request {
         correlation: "1".to_string(),
@@ -49,14 +51,20 @@ pub fn run(
     })?;
 
     let snapshot = read_snapshot(&mut stream, &socket)?;
-    if !emit_line(out, &format_snapshot(&snapshot, api_version, json_mode))? {
+    if !emit_line(out, &format_snapshot(&snapshot, daemon_api, json_mode))? {
         return Ok(());
     }
 
     // Streaming runs indefinitely until the reader stops or the daemon ends the connection.
     let _ = stream.set_read_timeout(None);
+    let watcher = stdout_fd.and_then(|fd| PipeWatcher::new(stream.as_raw_fd(), fd));
 
     loop {
+        if let Some(watcher) = watcher.as_ref()
+            && matches!(watcher.wait(), WaitNext::StdoutClosed)
+        {
+            return Ok(());
+        }
         let message = match connection::receive::<api::DaemonMessage>(&mut stream) {
             Ok(Some(message)) => message,
             Ok(None) => {
@@ -82,10 +90,157 @@ pub fn run(
                 }
             }
             Some(api::daemon_message::Message::Ended(ended)) => {
-                let _ = emit_line(out, &format_ended(&ended, json_mode));
+                if !emit_line(out, &format_ended(&ended, json_mode))? {
+                    return Ok(());
+                }
                 return Err(Trouble::Unreachable(ended_message(&ended)));
             }
             Some(api::daemon_message::Message::Answer(_)) | None => {}
+        }
+    }
+}
+
+enum WaitNext {
+    SocketReady,
+    StdoutClosed,
+}
+
+fn is_pipe_or_socket(fd: RawFd) -> bool {
+    let mut stat = std::mem::MaybeUninit::<libc::stat>::zeroed();
+    // SAFETY: `stat.as_mut_ptr()` points to valid writable storage for `libc::fstat`.
+    if unsafe { libc::fstat(fd, stat.as_mut_ptr()) } != 0 {
+        return false;
+    }
+    // SAFETY: `fstat` succeeded, so `stat` is initialized.
+    let mode = unsafe { stat.assume_init() }.st_mode & libc::S_IFMT;
+    mode == libc::S_IFIFO || mode == libc::S_IFSOCK
+}
+
+/// Watches the daemon socket alongside a piped stdout so a downstream reader closing its end
+/// (such as `| head -n 1`) ends the command promptly even while the daemon is quiet.
+#[cfg(target_os = "macos")]
+struct PipeWatcher {
+    kq: RawFd,
+}
+
+#[cfg(target_os = "macos")]
+impl PipeWatcher {
+    fn new(socket_fd: RawFd, stdout_fd: RawFd) -> Option<Self> {
+        if !is_pipe_or_socket(stdout_fd) {
+            return None;
+        }
+        let socket_ident = usize::try_from(socket_fd).ok()?;
+        let stdout_ident = usize::try_from(stdout_fd).ok()?;
+        // SAFETY: `kqueue` takes no pointers and returns a new file descriptor or -1.
+        let kq = unsafe { libc::kqueue() };
+        if kq < 0 {
+            return None;
+        }
+        let changes = [
+            libc::kevent {
+                ident: socket_ident,
+                filter: libc::EVFILT_READ,
+                flags: libc::EV_ADD,
+                fflags: 0,
+                data: 0,
+                udata: std::ptr::null_mut(),
+            },
+            libc::kevent {
+                ident: stdout_ident,
+                filter: libc::EVFILT_WRITE,
+                flags: libc::EV_ADD | libc::EV_CLEAR,
+                fflags: 0,
+                data: 0,
+                udata: std::ptr::null_mut(),
+            },
+        ];
+        // SAFETY: `kq` is open, `changes` points to two initialized `kevent` structs, and
+        // `eventlist` is null with `nevents == 0`.
+        let registered = unsafe {
+            libc::kevent(kq, changes.as_ptr(), 2, std::ptr::null_mut(), 0, std::ptr::null())
+        };
+        if registered < 0 {
+            // SAFETY: `kq` is an open descriptor owned by this call.
+            unsafe { libc::close(kq) };
+            return None;
+        }
+        Some(Self { kq })
+    }
+
+    fn wait(&self) -> WaitNext {
+        let mut events = [libc::kevent {
+            ident: 0,
+            filter: 0,
+            flags: 0,
+            fflags: 0,
+            data: 0,
+            udata: std::ptr::null_mut(),
+        }; 2];
+        loop {
+            // SAFETY: `self.kq` is open and `events` provides storage for two `kevent` entries.
+            let ready = unsafe {
+                libc::kevent(self.kq, std::ptr::null(), 0, events.as_mut_ptr(), 2, std::ptr::null())
+            };
+            if ready < 0 {
+                if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return WaitNext::SocketReady;
+            }
+            let count = usize::try_from(ready).unwrap_or(0).min(events.len());
+            if events[..count].iter().any(|event| {
+                event.filter == libc::EVFILT_WRITE
+                    && (event.flags & (libc::EV_EOF | libc::EV_ERROR)) != 0
+            }) {
+                return WaitNext::StdoutClosed;
+            }
+            if events[..count].iter().any(|event| event.filter == libc::EVFILT_READ) {
+                return WaitNext::SocketReady;
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for PipeWatcher {
+    fn drop(&mut self) {
+        // SAFETY: `self.kq` is an open descriptor owned exclusively by `PipeWatcher`.
+        unsafe { libc::close(self.kq) };
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+struct PipeWatcher {
+    socket_fd: RawFd,
+    stdout_fd: RawFd,
+}
+
+#[cfg(not(target_os = "macos"))]
+impl PipeWatcher {
+    fn new(socket_fd: RawFd, stdout_fd: RawFd) -> Option<Self> {
+        is_pipe_or_socket(stdout_fd).then_some(Self { socket_fd, stdout_fd })
+    }
+
+    fn wait(&self) -> WaitNext {
+        loop {
+            let mut fds = [
+                libc::pollfd { fd: self.socket_fd, events: libc::POLLIN, revents: 0 },
+                libc::pollfd { fd: self.stdout_fd, events: 0, revents: 0 },
+            ];
+            // SAFETY: `fds` points to two initialized `pollfd` structs.
+            let ready = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
+            if ready < 0 {
+                if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return WaitNext::SocketReady;
+            }
+            if (fds[1].revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL)) != 0 {
+                return WaitNext::StdoutClosed;
+            }
+            if fds[0].revents != 0 {
+                return WaitNext::SocketReady;
+            }
         }
     }
 }
@@ -176,12 +331,13 @@ fn emit_line(out: &mut impl Write, line: &str) -> Result<bool, Trouble> {
     }
 }
 
-fn format_snapshot(snapshot: &api::Snapshot, api_version: api::Version, json_mode: bool) -> String {
+fn format_snapshot(snapshot: &api::Snapshot, daemon_api: api::Version, json_mode: bool) -> String {
     if json_mode {
-        snapshot_json(snapshot, api_version).to_string()
+        snapshot_json(snapshot, daemon_api).to_string()
     } else {
         format!(
-            "snapshot  api={api_version}  epoch={}  through={}  sources={}  panes={}",
+            "snapshot  api={}  daemon_api={daemon_api}  epoch={}  through={}  sources={}  panes={}",
+            api::version::API,
             snapshot.epoch,
             snapshot.through,
             snapshot.sources.len(),
@@ -242,10 +398,11 @@ fn ended_reason(reason: api::ended::Reason) -> &'static str {
     }
 }
 
-pub(crate) fn snapshot_json(snapshot: &api::Snapshot, api_version: api::Version) -> Value {
+pub(crate) fn snapshot_json(snapshot: &api::Snapshot, daemon_api: api::Version) -> Value {
     json!({
         "type": "snapshot",
-        "api": api_version.to_string(),
+        "api": api::version::API.to_string(),
+        "daemon_api": daemon_api.to_string(),
         "epoch": snapshot.epoch,
         "through": snapshot.through,
         "sources": snapshot.sources.iter().map(source_status_json).collect::<Vec<_>>(),
@@ -547,9 +704,10 @@ mod tests {
             panes: vec![sample_pane()],
             ..api::Snapshot::default()
         };
-        let value = snapshot_json(&snapshot, api::Version { major: 0, minor: 8 });
+        let value = snapshot_json(&snapshot, api::Version { major: 0, minor: 7 });
         assert_eq!(value["type"], "snapshot");
-        assert_eq!(value["api"], "0.8");
+        assert_eq!(value["api"], api::version::API.to_string());
+        assert_eq!(value["daemon_api"], "0.7");
         assert_eq!(value["epoch"], 3);
         assert_eq!(value["through"], 12);
         assert_eq!(value["sources"][0]["state"], "current");

@@ -113,7 +113,7 @@ pub fn run(
     out: &mut impl Write,
     errors: &mut impl Write,
 ) -> i32 {
-    run_command(argv, environment, here, input, out, errors, |out, document| {
+    run_command(argv, environment, here, input, out, errors, None, |out, document| {
         canvas::write_original(document, false, out)
     })
 }
@@ -128,7 +128,10 @@ pub fn run_with_stdout(
     out: &mut anstream::AutoStream<std::io::Stdout>,
     errors: &mut impl Write,
 ) -> i32 {
-    run_command(argv, environment, here, input, out, errors, |out, document| {
+    use std::os::fd::AsRawFd as _;
+
+    let stdout_fd = Some(out.as_inner().as_raw_fd());
+    run_command(argv, environment, here, input, out, errors, stdout_fd, |out, document| {
         let stdout = out.as_inner();
         canvas::write_original(document, stdout.is_terminal(), &mut stdout.lock())
     })
@@ -136,6 +139,7 @@ pub fn run_with_stdout(
 
 // One arm per kind of command, which is the dispatch read in one place.
 #[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments)]
 fn run_command<W: Write>(
     argv: &[String],
     environment: &BTreeMap<String, String>,
@@ -143,6 +147,7 @@ fn run_command<W: Write>(
     input: &mut impl Read,
     out: &mut W,
     errors: &mut impl Write,
+    stdout_fd: Option<std::os::fd::RawFd>,
     print_canvas: impl FnOnce(&mut W, &muster_proto::CanvasDocument) -> Result<(), Trouble>,
 ) -> i32 {
     let invocation = match args::parse(argv, environment, here) {
@@ -256,7 +261,7 @@ fn run_command<W: Write>(
             return finish(rendered, json, out, errors);
         }
         args::Asking::Events => {
-            return match events::run(environment, json, out) {
+            return match events::run(environment, json, out, stdout_fd) {
                 Ok(()) => 0,
                 Err(trouble) => report(&trouble, json, errors),
             };
