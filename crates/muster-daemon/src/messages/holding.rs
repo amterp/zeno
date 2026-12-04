@@ -144,12 +144,15 @@ impl Holdings {
     }
 
     /// Ends a replacement `machine` sent under `epoch`: every entry of an older epoch goes. One
-    /// cut short, by a later replacement begun before it ended, replaces nothing.
-    fn ended(&mut self, machine: &str, epoch: u64) -> Vec<Change> {
-        let Some(from) = self.from.get_mut(machine) else { return Vec::new() };
-        if epoch != from.epoch {
+    /// cut short, by a later replacement begun before it ended, replaces nothing. A replacement
+    /// of no entries begins with its end, so its newer epoch is taken here.
+    fn ended(&mut self, machine: &str, epoch: u64, count: u32) -> Vec<Change> {
+        let from = self.from.entry(machine.to_string()).or_default();
+        let began_empty = epoch > from.epoch && count == 0;
+        if epoch != from.epoch && !began_empty {
             return Vec::new();
         }
+        from.epoch = epoch;
         let old: Vec<Key> = from
             .entries
             .iter()
@@ -442,7 +445,7 @@ pub(super) fn received(shared: &Shared, peer: &Peer, frame: Frame) {
             let entry = frame.holding.then_some(entry);
             messages.holdings.entry(machine, frame.epoch, key, entry).into_iter().collect()
         }
-        Frame::MemberHoldingsEnd(end) => messages.holdings.ended(machine, end.epoch),
+        Frame::MemberHoldingsEnd(end) => messages.holdings.ended(machine, end.epoch, end.count),
         _ => return,
     };
     tell_plugins(&messages, changed);
@@ -524,11 +527,11 @@ mod tests {
         let key = |member: &str| ("g".to_string(), member.to_string());
         holdings.entry("far", 10, key("a"), Some(held("a", 1)));
         holdings.entry("far", 10, key("b"), Some(held("b", 1)));
-        assert!(holdings.ended("far", 10).is_empty());
+        assert!(holdings.ended("far", 10, 1).is_empty());
 
         // The link came up again: only `a` still holds.
         assert!(holdings.entry("far", 20, key("a"), Some(held("a", 1))).is_none(), "unchanged");
-        assert_eq!(holdings.ended("far", 20), [("g".to_string(), "b".to_string(), None)]);
+        assert_eq!(holdings.ended("far", 20, 1), [("g".to_string(), "b".to_string(), None)]);
         assert_eq!(members(&holdings), [("a".to_string(), 1, false)]);
 
         // Left over from the replacement before.
@@ -543,16 +546,30 @@ mod tests {
         let mut holdings = Holdings::default();
         let key = |member: &str| ("g".to_string(), member.to_string());
         holdings.entry("far", 10, key("a"), Some(held("a", 1)));
-        holdings.ended("far", 10);
+        holdings.ended("far", 10, 1);
         // A replacement begun and cut short, then another begun.
         holdings.entry("far", 20, key("b"), Some(held("b", 1)));
         holdings.entry("far", 30, key("b"), Some(held("b", 2)));
-        assert!(holdings.ended("far", 20).is_empty(), "superseded");
+        assert!(holdings.ended("far", 20, 1).is_empty(), "superseded");
         assert_eq!(members(&holdings).len(), 2);
 
         let stale = holdings.unlinked("far");
         assert_eq!(stale.len(), 2);
         assert!(members(&holdings).iter().all(|(_, _, stale)| *stale));
         assert!(holdings.unlinked("far").is_empty(), "told once");
+    }
+
+    #[test]
+    fn a_replacement_of_nothing_drops_everything_sent_before() {
+        let mut holdings = Holdings::default();
+        let key = |member: &str| ("g".to_string(), member.to_string());
+        holdings.entry("far", 10, key("a"), Some(held("a", 1)));
+        holdings.ended("far", 10, 1);
+        holdings.unlinked("far");
+
+        // The member read while the link was down, so the next link sends only the end.
+        assert_eq!(holdings.ended("far", 20, 0), [("g".to_string(), "a".to_string(), None)]);
+        assert!(members(&holdings).is_empty());
+        assert!(holdings.ended("far", 15, 0).is_empty(), "older");
     }
 }
