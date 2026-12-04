@@ -11,7 +11,7 @@ sys.dont_write_bytecode = True
 
 from codex_plugin import (
     StepFailed, Steps, Trouble, codex_home, copy_now, differs, is_ours, is_stale,
-    muster_marketplace, plugin_commands, plugin_enabled, say_stopped,
+    muster_marketplace, plugin_commands, plugin_enabled, say_stopped, unlistable,
 )
 
 # Ten seconds a command, as many as fit in the minute Muster gives a refresh helper.
@@ -42,12 +42,12 @@ try:
     copy_differs = differs(copy)
     try:
         root = muster_marketplace(STEPS)
-    except StepFailed:
+    except StepFailed as failed:
         if copy_differs:
-            raise
+            raise unlistable(failed)
         root = None
-    # An earlier Muster's marketplace is work even when the copy matches: updating Muster in
-    # place can leave it unlistable until it is replaced.
+    # An earlier Muster's marketplace is work even when the copy matches: it stops working once
+    # that Muster's files are gone.
     if not copy_differs and not (root is not None and is_stale(root)):
         print("Codex plugin matches this Muster; another launch refreshed it.")
         sys.exit(0)

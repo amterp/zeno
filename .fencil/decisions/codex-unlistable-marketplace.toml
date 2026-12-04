@@ -1,0 +1,15 @@
+id = "codex-unlistable-marketplace"
+question = "What does Codex's adapter do when Codex cannot list its marketplaces, as after an in-place update removed the files its `muster` marketplace pointed at?"
+tags = ["harnesses", "adapters", "codex"]
+paths = ["extras/harnesses/codex/helpers"]
+
+[[revisions]]
+id = "72uu2he8"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Nothing on its own. Codex's helpers replace an earlier Muster's `muster` marketplace only when Codex lists it. When the listing fails, `differs` answers about the copy alone, and a refresh with a copy to update fails with Codex's reason and tells the person to run `muster harness install codex`, whose `codex plugin marketplace add` registers this directory over the broken one (Codex 0.173 accepts that). A person therefore takes one manual step once, after the update that moved Codex's adapter into `extras/harnesses/codex` when their Codex had registered the old `extras/` in place, as a checkout or an app updated in place does."
+why = "Chosen by the agent integrating this work, not by an owner. The listing fails only because the move changed the marketplace root, and the new root stays put across later in-place updates, so an automatic repair is a one-time migration: a compatibility shim, which Muster keeps none of before 1.0. Repairing it automatically also means guessing which registration is Muster's from Codex's error text when Codex cannot say: seven review rounds found a new way each guess replaced a registration that was not Muster's (a Git snapshot, a path under a `CODEX_HOME` inside `~/.muster/daemon/`). `differs` does not fail on a listing failure because the listing also fails for reasons unrelated to Muster (output that is not JSON, a timeout, `codex` missing from Muster's PATH), and a copy that matches is what Codex runs either way."
+review = "Overnight design decision for morning review"

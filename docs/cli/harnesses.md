@@ -240,9 +240,11 @@ alone so it does not ask you to trust the same hooks again. Refresh only runs fo
 plugin whose `muster` marketplace is still registered. It replaces a marketplace an earlier Muster
 install left, and the `<extras>` a Muster registered before Codex's adapter was a harness directory,
 and leaves one added from another source, such as another checkout, alone. A copy whose marketplace
-is one an earlier Muster left counts as differing even when its files match, because updating
-Muster in place can leave that marketplace unreadable to Codex until a refresh replaces it. Adding the plugin again
-turns it on, so a refresh leaves a plugin you turned off as it is, copy included, and says so; turn
+is one an earlier Muster left counts as differing even when its files match, so a refresh
+replaces it before that Muster's files are gone. When Codex cannot list its marketplaces, as after
+updating in place a Muster that registered its own `<extras>`, a refresh with a copy to update
+fails with Codex's reason, and `muster harness install codex` registers this directory over the
+broken one. Adding the plugin again turns it on, so a refresh leaves a plugin you turned off as it is, copy included, and says so; turn
 it on before refreshing, or install again. It never changes `daemon_auto_start`. Codex's helpers
 need Python 3.
 

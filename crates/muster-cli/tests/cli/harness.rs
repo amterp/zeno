@@ -991,92 +991,37 @@ fn a_refresh_leaves_the_copy_alone_when_codex_cannot_say_whether_the_plugin_is_o
     }
 }
 
-/// A `muster` marketplace from a Git repository is somebody's choice: when Codex cannot list it,
-/// the refresh fails with Codex's reason rather than replacing it, whatever config.toml holds.
+/// When Codex cannot list its marketplaces, as after updating in place a Muster that registered
+/// its own `extras`, Muster replaces nothing. A copy that matches is left as it is, since Codex
+/// still runs it; one that differs fails the refresh with Codex's reason and names the install,
+/// which registers this directory over the broken marketplace.
 #[test]
-fn a_refresh_leaves_a_git_marketplace_codex_cannot_list() {
-    let home = Home::new("refresh-git-marketplace");
-    home.copied_plugin();
-    std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
-    home.refresh_codex(&Home::listing(&home.codex_directory()));
-    let codex = home.0.join("bin/codex");
-    let script = std::fs::read_to_string(&codex).unwrap().replacen(
-        "exit 0 ;;",
-        "echo 'Error: failed to load marketplace(s):' >&2; \
-         echo '- `muster` at https://example.com/m.git: snapshot missing' >&2; exit 1 ;;",
-        1,
-    );
-    std::fs::write(&codex, script).unwrap();
-    std::fs::write(
-        home.0.join("home/.codex/config.toml"),
-        format!(
-            "[marketplaces.muster]\nsource_type = \"local\"\nsource = \"{}\"\n",
-            home.extras().display()
-        ),
-    )
-    .unwrap();
-    let ran = home.refresh();
+fn a_registration_codex_cannot_list_is_left_for_an_install_to_replace() {
+    let matching = Home::new("refresh-unlistable-matching");
+    matching.broken_registration(&matching.extras());
+    let ran = matching.refresh();
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    assert_eq!(matching.asked("codex"), ["plugin marketplace list --json"]);
+
+    let differing = Home::new("refresh-unlistable-differing");
+    differing.broken_registration(&differing.extras());
+    std::fs::write(differing.copy().join("hooks/hooks.json"), "{}").unwrap();
+    let ran = differing.refresh();
     assert_eq!(ran.status.code(), Some(1), "{}", text(&ran.stdout));
-    assert!(text(&ran.stderr).contains("snapshot missing"), "{}", text(&ran.stderr));
-    assert_eq!(home.asked("codex"), ["plugin marketplace list --json"]);
-}
+    let said = text(&ran.stderr);
+    assert!(said.contains("does not contain a supported manifest"), "{said}");
+    assert!(said.contains("muster harness install codex"), "{said}");
+    assert_eq!(differing.asked("codex"), ["plugin marketplace list --json"]);
 
-/// Updating Muster in place leaves Codex's `muster` marketplace at the `extras` Muster registered
-/// before Codex's adapter was a harness directory, which no longer holds a marketplace, so Codex
-/// cannot even list its marketplaces, naming that root in its error; so does removing the earlier
-/// version a registration under `~/.muster/daemon/` pointed at. The copy counts as differing until
-/// a refresh replaces the registration.
-#[test]
-fn a_registration_an_in_place_update_broke_is_replaced_by_a_refresh() {
-    let home = Home::new("refresh-broken-registration");
+    let home = Home::new("install-over-unlistable");
     home.broken_registration(&home.extras());
-    assert_eq!(
-        home.codex_differs(None),
-        Some(10),
-        "an unchanged copy behind a broken registration"
-    );
-    let ran = home.refresh();
+    let codex = home.0.join("bin/codex");
+    let script = std::fs::read_to_string(&codex).unwrap().replacen("exit 93", "exit 0", 1);
+    std::fs::write(&codex, script).unwrap();
+    let ran = home.muster(&["harness", "install", "codex"]);
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
-    assert_eq!(
-        home.asked("codex")[1..],
-        [
-            // Muster's `differs`, then the refresh's own listing.
-            "plugin marketplace list --json".to_string(),
-            "plugin marketplace list --json".to_string(),
-            "plugin marketplace remove muster".to_string(),
-            format!("plugin marketplace add {}", home.codex_directory().display()),
-            "plugin list --json".to_string(),
-            "plugin add muster-codex@muster".to_string(),
-            "plugin marketplace list --json".to_string(),
-        ],
-        "the first listing is this test's own differs check"
-    );
-
-    let removed = Home::new("refresh-removed-version");
-    removed.broken_registration(&removed.0.join("home/.muster/daemon/0.30.0/extras"));
-    assert_eq!(removed.codex_differs(None), Some(10), "a removed earlier version");
-    let ran = removed.refresh();
-    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
-    assert!(removed.asked("codex").contains(&"plugin marketplace remove muster".to_string()));
-}
-
-/// A root Codex cannot list that Muster cannot account for, missing and not exactly where Muster
-/// keeps a version's `extras`, is not replaced: the refresh fails with Codex's reason. That covers
-/// Codex's own copy of a Git marketplace even when `CODEX_HOME` sits under `~/.muster/daemon/`.
-#[test]
-fn a_missing_registration_muster_did_not_make_is_left() {
-    for (case, old) in [
-        ("elsewhere", "somewhere/extras"),
-        ("under-daemon", "home/.muster/daemon/codex-home/.tmp/marketplaces/muster"),
-    ] {
-        let home = Home::new(&format!("refresh-missing-{case}"));
-        home.broken_registration(&home.0.join(old));
-        std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
-        let ran = home.refresh();
-        assert_eq!(ran.status.code(), Some(1), "{case}: {}", text(&ran.stdout));
-        let asked = home.asked("codex");
-        assert!(!asked.contains(&"plugin marketplace remove muster".to_string()), "{case}");
-    }
+    assert!(!home.asked("codex").contains(&"plugin marketplace remove muster".to_string()));
+    assert_eq!(home.codex_differs(None), Some(0));
 }
 
 impl Home {

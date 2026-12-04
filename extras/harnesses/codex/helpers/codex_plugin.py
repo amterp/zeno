@@ -196,19 +196,6 @@ def in_muster_versions(root):
     return any(under in root.parents for under in (versions, resolved(versions)))
 
 
-def a_muster_version(root):
-    """Whether `root` is where Muster registered a version's marketplace: exactly
-    `$MUSTER_HOME/daemon/<version>/extras`, or that version's `extras/harnesses/codex`."""
-    home = os.environ.get("MUSTER_HOME")
-    if not home:
-        return False
-    versions = Path(home) / "daemon"
-    for extras in (root, root.parent.parent):
-        if extras.name == "extras" and extras.parent.parent in (versions, resolved(versions)):
-            return extras == root or root == extras / "harnesses/codex"
-    return False
-
-
 def plugin_commands(replace):
     commands = []
     if replace:
@@ -219,43 +206,15 @@ def plugin_commands(replace):
 
 
 def muster_marketplace(steps):
-    """The root Codex has registered for its `muster` marketplace, None when it has none. When
-    Codex cannot list its marketplaces because that root is one an earlier Muster left and no
-    longer holds a marketplace, as after updating Muster in place, the root its error names.
-    Raises StepFailed when the listing fails for any other reason."""
-    status, out, err = steps.run(LISTING)
-    if status == 0:
-        return registered(out)
-    said = err.decode(errors="replace").strip()
-    # Only a root Muster can account for: a directory an earlier Muster left, or a version of
-    # Muster since removed, by its exact path. Any other missing path, such as Codex's own copy of a Git
-    # marketplace, is not this helper's to replace.
-    for root in unlistable_roots(said):
-        if (root.is_dir() and is_stale(root)) or (not root.exists() and a_muster_version(root)):
-            return root
-    raise StepFailed(LISTING, f"exit status: {status}: {said}")
-
-
-def unlistable_roots(said):
-    """Each path Codex's listing error may name as the `muster` marketplace's root, as Codex 0.173
-    words it ("- `muster` at <root>: <reason>"). The reason may hold `: ` too, so every prefix
-    ending before one is a candidate, shortest first."""
-    lead = f"- `{MARKETPLACE}` at "
-    for line in said.splitlines():
-        if not line.startswith(lead):
-            continue
-        rest = line[len(lead):]
-        at = rest.find(": ")
-        while at >= 0:
-            yield Path(rest[:at])
-            at = rest.find(": ", at + 1)
+    """The root Codex has registered for its `muster` marketplace, None when it has none. Raises
+    StepFailed, with Codex's reason, when Codex cannot list its marketplaces."""
+    return registered(steps.require(LISTING))
 
 
 def out_of_date(steps, copy):
     """Whether a refresh has work to do: `copy` differs, or Codex's `muster` marketplace is one an
-    earlier Muster left. Updating Muster in place can leave that marketplace unlistable whatever
-    the copy holds, and only a refresh replaces it. A listing that fails for another reason says
-    nothing about the copy."""
+    earlier Muster left, which a refresh replaces before that Muster's files are gone and Codex
+    can no longer list it. A listing Codex cannot give says nothing about the copy."""
     if differs(copy):
         return True
     try:
@@ -263,6 +222,16 @@ def out_of_date(steps, copy):
     except StepFailed:
         return False
     return root is not None and is_stale(root)
+
+
+def unlistable(failed):
+    """`failed`, a listing Codex could not give, with what the person can do about it."""
+    return Trouble(
+        f"{failed}. Codex cannot list its marketplaces, so Muster leaves its registration alone. "
+        "If Codex's reason names the `muster` marketplace, its root no longer holds Muster's "
+        "files, as after updating in place a Muster that registered them: run `muster harness "
+        "install codex`, which registers this directory over it."
+    )
 
 
 def plugin_enabled(steps):
