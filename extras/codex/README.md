@@ -25,8 +25,9 @@ Codex runs a hook only once it is trusted: a session asks about new hooks before
 "Hooks need review", or review them in `/hooks`. Or copy `hooks/hooks.json` to a trusted
 project's `.codex/hooks.json`, which is the same format.
 
-The Muster app refreshes its local Codex plugin in the background at launch when its content
-changes. Restart Codex and review the changed hooks in `/hooks` afterward. Unchanged hooks are
+With `refresh_adapters_at_launch = true` in `config.toml`, the Muster app refreshes its local Codex
+plugin in the background at launch when its content changes; otherwise run `muster harness refresh
+codex` after updating Muster. Restart Codex and review the changed hooks in `/hooks` afterward. Unchanged hooks are
 left alone. On an SSH machine, run the install again after updating Muster, or use
 `muster harness refresh codex` to refresh only an existing installation.
 

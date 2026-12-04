@@ -42,10 +42,14 @@ example, it may say
 
     Codex's copy of Muster's adapter differs from this Muster's: muster harness install codex
 
-The Muster app refreshes its local Codex plugin in the background at launch when its content
-changes. The note still appears while the copy differs, including after a failed refresh. It is
-shown only when Codex has Muster's plugin installed and a file the plugin ships, other than its
-documentation, is not the one in the copy. The adapters are compared by content, since development
+With `refresh_adapters_at_launch = true` in `config.toml` the Muster app refreshes these copies at
+launch (`docs/configuration.md`). The note still appears while a copy differs, including after a
+failed refresh. For Codex it is shown only when Codex has Muster's plugin installed and a file the
+plugin ships, other than its documentation, is not the one in the copy. For a harness directory
+with a `differs` helper, it repeats what the helper said when `muster harness install` or
+`refresh` last ran it - reading a window never runs a helper - and says the adapter changed since
+its copy was checked when the directory has changed since a check found the copy matching, as
+after an update. The adapters are compared by content, since development
 builds share a version. Antigravity's stale-copy notice points to `muster harness refresh agy`.
 Sessions already running take the new adapter when they restart. Codex asks you to trust its
 hooks again only if they changed.

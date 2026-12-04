@@ -3141,7 +3141,6 @@ fn start(startup: &proto::Startup) -> Response {
     if let Err(refusal) = start_logging(startup) {
         return *refusal;
     }
-    crate::adapter_refresh::start(&startup.commands_path);
     // After logging, because the one line that says where this window is listening is the first
     // thing anybody reads when the CLI cannot find a window - and bound before the config,
     // because applying one can wait on a daemon starting. A caller that dials during that gets a
@@ -3256,6 +3255,9 @@ fn apply_config(path: &str) {
     session::set_daemon_settings(DaemonSettings::from(&config));
     session::startup::set_configured_daemons(&config.daemons);
     session::attaching::follow_configured(&config);
+    if config.refresh_adapters_at_launch {
+        crate::adapter_refresh::start(session::startup::commands_path().as_deref());
+    }
 }
 
 /// The one problem key a config file can raise.

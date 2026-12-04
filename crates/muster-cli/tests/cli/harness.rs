@@ -177,7 +177,7 @@ fn codex_is_installed_again_over_an_earlier_musters_marketplace() {
             "features disable daemon_auto_start".to_string(),
         ]
     );
-    assert!(text(&ran.stdout).contains("refreshes Codex's copy"));
+    assert!(text(&ran.stdout).contains("refresh_adapters_at_launch = true"));
 }
 
 /// One added from anywhere else is somebody's choice: the add is left to fail, saying so.

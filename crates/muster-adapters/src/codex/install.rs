@@ -139,8 +139,10 @@ pub(crate) fn install(context: &InstallContext<'_>, dry_run: bool, run: &mut Run
             "An app-server already running still takes new sessions until `codex app-server \
          daemon stop`, which ends the sessions running in it."
                 .to_string(),
-            "Muster refreshes Codex's copy in the background at launch when its content \
-         changes. Review changed hooks in /hooks after restarting Codex."
+            "Codex keeps its own copy of the plugin: after updating Muster, `muster harness \
+         refresh codex` brings it up to date, as launching Muster does with \
+         refresh_adapters_at_launch = true in config.toml. Review changed hooks in /hooks \
+         after restarting Codex."
                 .to_string(),
             format!("{readme} has the messaging hooks and what its sandbox needs."),
         ],

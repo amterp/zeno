@@ -68,6 +68,10 @@ pub struct Config {
     /// SSH machine whose daemon Muster installs (`sync_harnesses`). Off unless the file says
     /// `true`, since it sends a person's files to another machine.
     pub sync_harnesses: bool,
+    /// Whether the app refreshes the copies harnesses keep of their adapters when it launches
+    /// (`refresh_adapters_at_launch`). Off unless the file says `true`, since a refresh runs
+    /// programs a harness directory ships, unasked.
+    pub refresh_adapters_at_launch: bool,
     /// Default chords the file took for something of its own, which the actions they shipped
     /// on gave up. Empty for almost every file; the caller logs each one.
     pub given_up: Vec<GivenUp>,
@@ -581,7 +585,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 28] = [
+const ROOT_KEYS: [&str; 29] = [
     "theme",
     "chrome",
     "daemon",
@@ -605,6 +609,7 @@ const ROOT_KEYS: [&str; 28] = [
     "reopen_closed_minutes",
     "human_name",
     "sync_harnesses",
+    "refresh_adapters_at_launch",
     "font",
     "colors",
     "cursor",
@@ -721,18 +726,27 @@ pub fn parse_with_theme(
         resume_rules: resume::read_rules(root)?,
         notifications: read_notifications(block(root, "notifications", &NOTIFICATION_KEYS)?)?,
         human_name: read_human_name(root)?,
-        sync_harnesses: read_sync_harnesses(root)?,
+        sync_harnesses: read_switch(
+            root,
+            "sync_harnesses",
+            "copies ~/.muster/harnesses/ to each SSH machine whose daemon Muster installs",
+        )?,
+        refresh_adapters_at_launch: read_switch(
+            root,
+            "refresh_adapters_at_launch",
+            "refreshes, when Muster launches, each harness's copy of its adapter that differs",
+        )?,
     })
 }
 
-/// `sync_harnesses`.
-fn read_sync_harnesses(root: &toml::Table) -> Result<bool, String> {
-    let Some(value) = root.get("sync_harnesses") else { return Ok(false) };
+/// A root key that is true or false, off when the file leaves it out. `does` says what `true`
+/// does, for the refusal of anything else.
+fn read_switch(root: &toml::Table, key: &str, does: &str) -> Result<bool, String> {
+    let Some(value) = root.get(key) else { return Ok(false) };
     value.as_bool().ok_or_else(|| {
         format!(
-            "`sync_harnesses` in the config file is {}, and it has to be true or false. None of \
-             the file was applied. `true` copies ~/.muster/harnesses/ to each SSH machine whose \
-             daemon Muster installs.",
+            "`{key}` in the config file is {}, and it has to be true or false. None of the file \
+             was applied. `true` {does}.",
             described(value)
         )
     })

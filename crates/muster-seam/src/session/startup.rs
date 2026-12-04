@@ -113,7 +113,7 @@ pub(crate) fn set_commands_path(path: &str) {
     muster_daemon_client::follow::ship_harnesses_beside(held.as_ref().map(PathBuf::from));
 }
 
-pub(super) fn commands_path() -> Option<String> {
+pub(crate) fn commands_path() -> Option<String> {
     poison::lock(&COMMANDS, "commands").clone()
 }
 

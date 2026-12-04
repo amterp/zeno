@@ -1,29 +1,31 @@
+//! Refreshing the copies harnesses keep of Muster's adapters when the app launches, on a
+//! machine whose config asks for it (`refresh_adapters_at_launch`): through this build's CLI,
+//! `muster harness refresh --all --login`, on a thread of its own so that launch never waits.
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::thread::{self, JoinHandle};
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
-use muster_core::harnesses::catalog::{self, AutomaticRefresh};
 
-pub(crate) fn start(commands: &str) {
-    let cli = (!commands.is_empty()).then(|| Path::new(commands).join("muster"));
-    for (_, adapter) in catalog::adapters() {
-        let Some(policy) = adapter.refresh.as_ref().and_then(|refresh| refresh.at_startup) else {
-            continue;
-        };
-        let _ = start_with(cli.clone(), policy, move |cli| {
-            Command::new(cli)
-                .args(["harness", "refresh", adapter.dir, "--login"])
-                .stdin(Stdio::null())
-                .output()
-        });
-    }
+const IMPACT: &str = "a harness's copy of its adapter may still be old; muster window says when one \
+                      differs";
+const FIX: &str = "run muster harness refresh --all from a terminal to see which, and why";
+
+/// Starts the refresh with the CLI in `commands`, the directory this build staged it in.
+pub(crate) fn start(commands: Option<&str>) {
+    let cli = commands.map(|commands| Path::new(commands).join("muster"));
+    let _ = start_with(cli, |cli| {
+        Command::new(cli)
+            .args(["harness", "refresh", "--all", "--login"])
+            .stdin(Stdio::null())
+            .output()
+    });
 }
 
 fn start_with(
     cli: Option<PathBuf>,
-    policy: AutomaticRefresh,
     run: impl FnOnce(PathBuf) -> std::io::Result<Output> + Send + 'static,
 ) -> std::io::Result<JoinHandle<()>> {
     let started = thread::Builder::new().name("adapter-refresh".to_string()).spawn(move || {
@@ -31,7 +33,7 @@ fn start_with(
             log::info(
                 "adapter.refresh.skipped",
                 fields! {
-                    "reason" => policy.skipped,
+                    "reason" => "this build staged no CLI; no adapter refresh was attempted",
                 },
             );
             return;
@@ -45,26 +47,27 @@ fn start_with(
                     },
                 );
             }
-            Ok(output) => failed(
-                policy,
-                &format!("{}: {}", output.status, String::from_utf8_lossy(&output.stderr).trim()),
-            ),
-            Err(error) => failed(policy, &error.to_string()),
+            Ok(output) => failed(&format!(
+                "{}: {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            )),
+            Err(error) => failed(&error.to_string()),
         }
     });
     if let Err(error) = &started {
-        failed(policy, &format!("could not start the refresh worker: {error}"));
+        failed(&format!("could not start the refresh worker: {error}"));
     }
     started
 }
 
-fn failed(policy: AutomaticRefresh, reason: &str) {
+fn failed(reason: &str) {
     log::warn(
         "adapter.refresh.failed",
         fields! {
             "reason" => reason,
-            "impact" => policy.impact,
-            "fix" => policy.repair,
+            "impact" => IMPACT,
+            "fix" => FIX,
         },
     );
 }
@@ -80,8 +83,7 @@ mod tests {
     fn starting_does_not_wait_for_the_refresh_process() {
         let (began, running) = mpsc::channel();
         let (release, proceed) = mpsc::channel();
-        let policy = catalog::named("codex").unwrap().refresh.as_ref().unwrap().at_startup.unwrap();
-        let worker = start_with(Some(PathBuf::from("/fake/muster")), policy, move |cli| {
+        let worker = start_with(Some(PathBuf::from("/fake/muster")), move |cli| {
             began.send(cli).unwrap();
             proceed.recv().unwrap();
             Ok(Output {

@@ -1,0 +1,15 @@
+id = "adapter-refresh-at-launch"
+question = "Does the Muster app refresh harnesses' copies of their adapters on its own when it launches?"
+tags = ["harnesses", "adapters", "config"]
+paths = ["crates/muster-seam/src/adapter_refresh.rs", "crates/muster-core/src/config.rs"]
+
+[[revisions]]
+id = "06gc402h"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Only on a machine whose `config.toml` sets the root key `refresh_adapters_at_launch = true`, off by default. Then the app runs `muster harness refresh --all --login` once per launch, after reading its config, for every adapter that can be refreshed - Codex's, which used to refresh at launch by default, included. Off, nothing refreshes unasked; `muster window` says when a copy differs and `muster harness refresh <harness>` refreshes it."
+why = "The card for this work says running a helper automatically is opt-in per machine. A refresh runs programs a harness directory ships and rewrites a harness's own files, which a person should choose. One key for every adapter, rather than Codex keeping its default until it moves into a directory, means the behavior does not flip again when it does. A root key because the answer is about the machine, not about one harness; a per-harness table can come if someone wants one refreshed and not another."
+review = "Overnight design decision for morning review"

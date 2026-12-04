@@ -28,6 +28,7 @@ resume_agents = false          # the default true: a restart brings an agent bac
 reopen_closed_minutes = 10     # the default 60: how long a closed pane can be reopened; 0 for never
 human_name = "Alex"            # what messages call you beside @human; omit for your login name
 sync_harnesses = true          # copy ~/.muster/harnesses/ to each SSH machine; off by default
+refresh_adapters_at_launch = true  # refresh harnesses' copies of adapters at launch; off by default
 pane_padding = 2               # points between a pane's text and its edges; 0 fits the most rows
 scrollback_bytes = 50000000    # history a pane keeps; omit for the daemon's own answer
 theme = "tokyo-night"          # a shipped theme, a theme name from disk, or a TOML file path
@@ -871,6 +872,15 @@ which is Claude Code so far. Without it, a resume leaves out a `--settings` or `
 whose file has gone, so the agent at least comes back, without what the file set up; the log says
 which in `session.resume.file_gone`.
 
+`refresh_adapters_at_launch = true` has the app run `muster harness refresh --all` once each
+time it launches, so that a harness which keeps its own copy of Muster's adapter, as Antigravity
+and Codex do, gets this Muster's after an update. It is off by default because a refresh runs
+programs a harness directory ships and changes the harness's own files without being asked; with
+it off, `muster window` says when a copy differs and `muster harness refresh <harness>` brings it
+up to date (`muster docs harnesses`). It is about this machine, so the key is read on the one the
+app runs on, and nothing refreshes a devenv's copies unasked. The run log says what each launch's
+refresh did under `adapter.refresh.finished` or `adapter.refresh.failed`.
+
 **Both work on a devenv too**, where the daemon reads that machine's own
 `~/.muster/agent-detection/` and `~/.muster/harnesses/`. `sync_harnesses = true` also copies this
 machine's `~/.muster/harnesses/` to every devenv whose daemon Muster installs, into a directory
@@ -913,7 +923,8 @@ the keymap, `[text]`, `option_as_alt`, `resize_step`, `scroll_multiplier`, `hide
 `[notifications]`, `sync_harnesses`, `name_sessions`, `compact_at`, `compact_nudge_at`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
 reaches panes opened afterwards, because that is as far as the renderer takes it. `[shell]` and `scrollback_bytes`
 reach panes opened afterwards too, and for the same shape of reason: the daemon takes both when
-it builds a pane, so a pane you are already typing in keeps what it was made with.
+it builds a pane, so a pane you are already typing in keeps what it was made with. `refresh_adapters_at_launch` is read
+only at launch, so a change to it applies at the next one.
 
 For an SSH daemon, use an \`id\` of up to 64 ASCII letters, digits, dots, underscores or hyphens.
 If you give it a \`socket\`, use an absolute path on the far machine.

@@ -38,15 +38,6 @@ type RefreshRun = fn(&InstallContext<'_>, &mut dyn Write, &mut Run<'_>) -> Resul
 #[derive(Debug)]
 pub struct Refresh {
     pub run: RefreshRun,
-    pub login_repair: &'static str,
-    pub at_startup: Option<AutomaticRefresh>,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct AutomaticRefresh {
-    pub skipped: &'static str,
-    pub impact: &'static str,
-    pub repair: &'static str,
 }
 
 const CLAUDE_CODE: Adapter = Adapter {
@@ -88,15 +79,7 @@ const CODEX: Adapter = Adapter {
         warning: "Codex's copy of Muster's adapter differs from this Muster's: muster harness install codex",
         install_reminder: "Codex keeps its own copy of Muster's adapter: muster harness install codex.",
     }),
-    refresh: Some(Refresh {
-        run: codex::install::refresh,
-        login_repair: "Run `muster harness install codex` from a terminal and review changed hooks in `/hooks`.",
-        at_startup: Some(AutomaticRefresh {
-            skipped: "this build staged no CLI; no Codex refresh was attempted",
-            impact: "Codex's copy of the adapter may still be old; muster window says when it differs",
-            repair: "run muster harness install codex, restart Codex and review changed hooks in /hooks",
-        }),
-    }),
+    refresh: Some(Refresh { run: codex::install::refresh }),
 };
 
 const AGY: Adapter = Adapter {
@@ -110,11 +93,7 @@ const AGY: Adapter = Adapter {
         warning: "Antigravity's copy of Muster's adapter differs from this Muster's: muster harness refresh agy",
         install_reminder: "Antigravity keeps its own copy of Muster's adapter: muster harness refresh agy.",
     }),
-    refresh: Some(Refresh {
-        run: agy::refresh,
-        login_repair: "Run `muster harness refresh agy` from a terminal.",
-        at_startup: None,
-    }),
+    refresh: Some(Refresh { run: agy::refresh }),
 };
 
 macro_rules! bundled {

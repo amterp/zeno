@@ -1050,7 +1050,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, name_sessions, compact_at, compact_nudge_at, harness, directory, resume_agents, resume, reopen_closed_minutes, human_name, sync_harnesses, font, colors, cursor, shell, notifications."
+        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, name_sessions, compact_at, compact_nudge_at, harness, directory, resume_agents, resume, reopen_closed_minutes, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications."
       }
     },
     {
@@ -1761,6 +1761,34 @@
       },
       "expect": {
         "refused": "`sync_harnesses` in the config file is a string, and it has to be true or false. None of the file was applied. `true` copies ~/.muster/harnesses/ to each SSH machine whose daemon Muster installs."
+      }
+    },
+    {
+      "name": "adapters are refreshed at launch only when asked",
+      "why": "A refresh runs programs a harness directory ships and changes the copy a harness keeps of its adapter, so Muster does it unasked only on a machine whose config says so. A root key: the answer is about the machine, not a harness.",
+      "given": {
+        "file": [
+          "refresh_adapters_at_launch = true"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "refresh_adapters_at_launch": true
+      }
+    },
+    {
+      "name": "refreshing adapters at launch is true or false",
+      "why": "A quoted word is the likely mistake, and a parser that read any string as on would run helpers on `\"no\"`.",
+      "given": {
+        "file": [
+          "refresh_adapters_at_launch = \"no\""
+        ]
+      },
+      "expect": {
+        "refused": "`refresh_adapters_at_launch` in the config file is a string, and it has to be true or false. None of the file was applied. `true` refreshes, when Muster launches, each harness's copy of its adapter that differs."
       }
     },
     {

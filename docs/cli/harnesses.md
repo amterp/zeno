@@ -231,8 +231,10 @@ refuses every report and `muster msg` request that comes through it (`muster doc
 `codex features enable daemon_auto_start` turns it back on, at the cost of those. An app-server already running
 still takes new sessions until `codex app-server daemon stop`, which install leaves to you because
 it ends the sessions running there. Codex installs a copy of the plugin, recorded against the
-resolved path of `<extras>`. At launch, the Muster app reads your login-shell environment and
-checks its local copy in the background and refreshes it when its content changes. An unchanged
+resolved path of `<extras>`. With `refresh_adapters_at_launch = true` in `config.toml`, the Muster
+app reads your login-shell environment at launch, checks its local copy in the background and
+refreshes it when its content changes; without it, `muster harness refresh codex` does the same
+when you run it. An unchanged
 copy, including one differing only in Markdown, is left alone so it does not ask you to trust the
 same hooks again. Refresh only runs for an installed plugin whose `muster` marketplace is still
 registered. It replaces a marketplace an earlier Muster install left and leaves one added from
