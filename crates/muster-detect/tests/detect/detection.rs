@@ -83,7 +83,7 @@ fn recorded_antigravity_screens_and_prompts() {
 /// corpus holds.
 #[test]
 fn an_explanation_agrees_with_the_verdict_on_every_recorded_screen() {
-    let manifests = Manifests::built_in();
+    let manifests = crate::shipped();
     let mut explained = 0;
     for file in
         ["agent-detection.json", "agent-detection-recorded.json", "agent-detection-agy.json"]
