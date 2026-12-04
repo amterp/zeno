@@ -30,6 +30,7 @@ const MAX_SAME_SECOND: usize = 32;
 const MAX_HANDOFF_BYTES: usize = 320_000;
 const MAX_LAUNCH_BYTES: u32 = 32_000;
 const PATH_PATIENCE: Duration = Duration::from_secs(2);
+const FIRST_LAUNCH_FD: i32 = 64;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -478,7 +479,7 @@ impl Policy {
         &self,
         record: &Record,
         prechecked_cwd: Option<&Path>,
-    ) -> Option<(PathBuf, UnixStream, Pending)> {
+    ) -> Option<(PathBuf, OwnedFd, Pending)> {
         let cwd = if let Some(cwd) = prechecked_cwd {
             cwd.to_path_buf()
         } else {
@@ -488,11 +489,21 @@ impl Policy {
         let launch = LaunchData { config: self.config.clone()?, record: record.clone() };
         let bytes = serde_json::to_vec(&launch).ok()?;
         let (mut parent, child) = UnixStream::pair().ok()?;
+        // Interactive login Bash uses and closes some low descriptors during startup.
+        // Keep the launch channel above that range without reserving a fixed descriptor.
+        // SAFETY: fcntl duplicates an open descriptor owned by the socket.
+        let inherited =
+            unsafe { libc::fcntl(child.as_raw_fd(), libc::F_DUPFD_CLOEXEC, FIRST_LAUNCH_FD) };
+        if inherited < 0 {
+            return None;
+        }
+        // SAFETY: successful fcntl returned a new, open descriptor owned by this process.
+        let inherited = unsafe { OwnedFd::from_raw_fd(inherited) };
         parent.set_write_timeout(Some(Duration::from_millis(50))).ok()?;
         muster_frame::write_frame(&mut parent, &bytes).ok()?;
         parent.set_nonblocking(true).ok()?;
         let pending = Pending { link: parent, record: record.clone() };
-        Some((cwd, child, pending))
+        Some((cwd, inherited, pending))
     }
 }
 
@@ -587,8 +598,8 @@ fn find_on_path(command: &str, path: &OsStr) -> Option<PathBuf> {
 }
 
 pub(crate) fn exec(mut args: impl Iterator<Item = OsString>) -> ExitCode {
-    execute(&mut args).unwrap_or_else(|| {
-        eprintln!("Muster could not resume the program under the current resume rules.");
+    execute(&mut args).unwrap_or_else(|reason| {
+        eprintln!("Muster could not resume the program. {reason}");
         ExitCode::FAILURE
     })
 }
@@ -607,41 +618,52 @@ pub(crate) fn shell(mut args: impl Iterator<Item = OsString>) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn execute(parameters: &mut impl Iterator<Item = OsString>) -> Option<ExitCode> {
-    let fd: i32 = parameters.next()?.to_str()?.parse().ok()?;
+fn execute(parameters: &mut impl Iterator<Item = OsString>) -> Result<ExitCode, &'static str> {
+    let fd: i32 = parameters
+        .next()
+        .and_then(|arg| arg.to_str()?.parse().ok())
+        .ok_or("The shell did not pass the launch descriptor.")?;
     // SAFETY: this is a new helper process. It owns its inherited open descriptors.
     if fd <= 2 || unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
-        return None;
+        return Err("The launch descriptor is closed.");
     }
     // SAFETY: the successful fcntl established that fd is open in this process.
     let mut link = UnixStream::from(unsafe { OwnedFd::from_raw_fd(fd) });
-    let bytes = muster_frame::read_frame(&mut link, MAX_LAUNCH_BYTES).ok()?;
-    let LaunchData { config, record } = serde_json::from_slice(&bytes).ok()?;
+    let bytes = muster_frame::read_frame(&mut link, MAX_LAUNCH_BYTES)
+        .map_err(|_| "The launch channel did not supply a complete record.")?;
+    let LaunchData { config, record } =
+        serde_json::from_slice(&bytes).map_err(|_| "The launch record is invalid.")?;
     if !config.is_absolute() {
-        return None;
+        return Err("The resume rules path is invalid.");
     }
     let policy = Policy::new(Some(config), PathBuf::new());
-    let name = record.argv.first()?;
-    let shell_path =
-        if Path::new(name).is_absolute() { None } else { Some(std::env::var_os("PATH")?) };
-    let (executable, cwd, arguments) = policy.authorize_launch(&record, shell_path)?;
+    let name = record.argv.first().ok_or("The launch record names no program.")?;
+    let shell_path = if Path::new(name).is_absolute() {
+        None
+    } else {
+        Some(std::env::var_os("PATH").ok_or("The launch shell supplied no PATH.")?)
+    };
+    let (executable, cwd, arguments) = policy
+        .authorize_launch(&record, shell_path)
+        .ok_or("The current resume rules, directory or executable did not pass validation.")?;
     let mut launch = Command::new(executable);
     launch.arg0(name).args(arguments).current_dir(cwd);
-    wait_through_interrupts(&mut launch)?;
+    wait_through_interrupts(&mut launch)
+        .ok_or("The launch helper could not configure job signals.")?;
     let mut child = match launch.spawn() {
         Ok(child) => child,
         Err(error) => {
             eprintln!("Muster could not start the resume program ({:?}).", error.kind());
-            return Some(ExitCode::FAILURE);
+            return Ok(ExitCode::FAILURE);
         }
     };
     let pid = child.id().cast_signed();
     let _ = link.write_all(&pid.to_be_bytes());
     let _ = link.shutdown(std::net::Shutdown::Both);
     drop(link);
-    let status = child.wait().ok()?;
+    let status = child.wait().map_err(|_| "The helper could not wait for the program.")?;
     let code = status.code().or_else(|| status.signal().map(|signal| 128 + signal));
-    Some(code.and_then(|code| u8::try_from(code).ok()).map_or(ExitCode::FAILURE, ExitCode::from))
+    Ok(code.and_then(|code| u8::try_from(code).ok()).map_or(ExitCode::FAILURE, ExitCode::from))
 }
 
 fn wait_through_interrupts(launch: &mut Command) -> Option<()> {
