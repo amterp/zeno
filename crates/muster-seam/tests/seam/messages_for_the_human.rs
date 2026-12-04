@@ -275,14 +275,7 @@ fn a_remote_groups_replica_tracks_membership_at_its_keeper() {
     assert_eq!(join_pair(&mut there, &partner, "partner"), "g");
     let group = join_pair(&mut here, &the_human(), "@human");
     assert_eq!(group, "g@far");
-    expect(
-        &mut here,
-        msg(
-            &the_human(),
-            Asked::Read(msg_request::Read { exact_group: false, group: Some(group.clone()) }),
-        ),
-        daemon_proto::Outcome::Done,
-    );
+    read_group(&mut here, &the_human(), &group);
     until_group_partner(&group, Some(("far", "partner")));
     join_pair(&mut there, &named("third"), "third");
     until_group_partner(&group, None);
@@ -533,14 +526,7 @@ fn pair_changes(remote: bool, cut_link: bool) {
     let sent = posted(control, &partner("partner1"), &human, "initial message", &[]);
     assert!(matches!(sent.answer, Some(Answer::Posted(_))), "post refused: {sent:?}");
     until_groups(&[("g", 1, 1)]);
-    expect(
-        &mut here,
-        msg(
-            &the_human(),
-            Asked::Read(msg_request::Read { exact_group: false, group: Some("g".into()) }),
-        ),
-        daemon_proto::Outcome::Done,
-    );
+    read_group(&mut here, &the_human(), "g");
     until_groups(&[("g", 0, 0)]);
     until_partner(Some((if remote { "far" } else { "local" }, "partner1")));
 
@@ -561,14 +547,7 @@ fn pair_changes(remote: bool, cut_link: bool) {
     quit_partner(partner_daemon);
     let before_move = muster::testing::partner_refresh_progress("far").0;
     let control = if remote { &mut there } else { &mut here };
-    expect(
-        control,
-        msg(
-            &partner("partner2"),
-            Asked::Read(msg_request::Read { exact_group: false, group: Some("g".into()) }),
-        ),
-        daemon_proto::Outcome::Done,
-    );
+    read_group(control, &partner("partner2"), "g");
     if cut_link {
         until(
             "the far invalidation to be followed by a partner refresh while the link is down",
@@ -585,6 +564,12 @@ fn pair_changes(remote: bool, cut_link: bool) {
     close_partner(partner_daemon);
     until_partner(None);
     drop(link);
+}
+
+fn read_group(control: &mut Control, caller: &msg_request::Caller, group: &str) {
+    let read =
+        Asked::Read(msg_request::Read { group: Some(group.to_string()), ..Default::default() });
+    expect(control, msg(caller, read), daemon_proto::Outcome::Done);
 }
 
 fn close_partner(daemon: &Daemon) {
