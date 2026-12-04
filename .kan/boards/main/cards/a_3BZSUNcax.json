@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "dev-claude-code-expects",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796419492023,
+  "creator": "Alexander Terp",
+  "description": "an_urgent_post_reaches_claude_code_mid_turn expects `woke: worker (working)`; `muster msg post` now prints `woke: boulder (worker, working)` (callsign then name). Muster's own output changed, so the live tier fails on every run (seen on Claude Code 2.1.337, 2026-12-04). Update the expectation, and check the other live tiers for the same line.\n\nagent-approved: fixes a defect.",
+  "id": "a_3BZSUNcax",
+  "position": "b2c",
+  "provenance": "agent-approved",
+  "title": "./dev --claude-code expects the old msg post wake line",
+  "type": "bug",
+  "updated_at_millis": 1796419492023,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796419492023}
+  ]
+}

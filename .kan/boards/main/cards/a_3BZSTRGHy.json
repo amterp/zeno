@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "move-compaction-s",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796419491386,
+  "creator": "Alexander Terp",
+  "description": "Finishes the compaction port (a_3B7OSXCYB), section 13 of docs/lua-plugins.md: remove SetCompactionRules and the bridge (plugins/settings.rs::compaction); make `muster pane compaction` a short form of a pane's own plugin setting; revise Fencil compaction-thresholds-scoping (level none) with the morning-review mark; name the config.toml key move in packaging/release-notes/0.31.0.md as a break the owner must act on. Also closes a review P1 declined in the port: the injected thresholds make a same-name local `compaction` plugin fail to load.\n\nagent-approved: finishes something the owner asked for (Lua will do the compaction).",
+  "id": "a_3BZSTRGHy",
+  "position": "b2a",
+  "provenance": "agent-approved",
+  "title": "Move compaction's thresholds to [plugins.compaction]",
+  "type": "chore",
+  "updated_at_millis": 1796419491386,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796419491386}
+  ]
+}

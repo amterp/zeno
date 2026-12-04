@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "dev-codex-a-codex-0",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796419492294,
+  "creator": "Alexander Terp",
+  "description": "a_codex_draft_holds_its_wake_until_the_composer_is_empty failed twice on codex-cli 0.173.0 (2026-12-04): the post printed 'rung once its prompt is empty' where the test expects the daemon to see the half-typed draft and hold the wake. Likely Codex 0.173 draws its composer differently and draft detection no longer reads it. Capture the screen, add it to corpus/, and fix the rule.\n\nagent-approved: fixes a defect (a held wake typed over a person's draft).",
+  "id": "a_3BZSUvvc2",
+  "position": "b2d",
+  "provenance": "agent-approved",
+  "title": "./dev --codex: a Codex 0.173 draft is not seen, so a wake is not held",
+  "type": "bug",
+  "updated_at_millis": 1796419492294,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796419492294}
+  ]
+}
