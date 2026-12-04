@@ -83,7 +83,6 @@ pub(crate) fn open(window: WindowId) -> Result<(), String> {
     follow_implicitly_if_nothing_else(Implicitly::InBackground)?;
     restore_presentation(window);
     restore_font_sizes(window);
-    restore_drafts(window);
     say_this_window_is_open(window);
     reopen_what_was_left(window);
     forget_machines_taken_out_of_the_config(window);
@@ -393,21 +392,6 @@ pub(super) fn restore_font_sizes(window: WindowId) {
         if !session.font_sizes.entries().any(|(sized, _)| sized == pane) {
             session.font_sizes.set(pane, offset);
         }
-    }
-}
-
-/// Puts back what the window's message boxes held, so a draft survives quitting and an upgrade
-/// (mip/0009-group-conversation.md, section 3). Unchecked, like a pane's text size: a draft for a
-/// group the human has since left costs a row in the file and nothing on screen.
-fn restore_drafts(window: WindowId) {
-    let Some(saved) = saved_arrangement(window) else { return };
-    if saved.drafts.is_empty() {
-        return;
-    }
-    log::info("state.drafts.restored", fields! { "drafts" => saved.drafts.len() });
-    let mut session = poison::lock(&SESSION, "session");
-    for (group, draft) in saved.drafts.into_iter().map(super::conversation::restored_draft) {
-        session.windows[window].drafts.entry(group).or_insert(draft);
     }
 }
 

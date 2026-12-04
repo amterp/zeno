@@ -84,11 +84,6 @@ pub struct Saved {
     /// actually answering can say which panes it still holds.
     pub font_sizes: FontSizes,
 
-    /// The message box's draft for each group with one, so leaving a conversation, quitting and
-    /// an upgrade lose nothing the person wrote (MIP-9, section 3). Kept here rather than on the
-    /// daemon, which every window shares: each window's message box is its own.
-    pub drafts: Vec<SavedDraft>,
-
     /// The panes this window took out of a tab with Remove from Tab while their machine was
     /// unreachable, by tab, until that machine answers and they are moved into a tab of their own
     /// (MIP-8, section 7). Kept here because a machine with other panes left in the tab cannot be
@@ -102,7 +97,7 @@ pub struct Saved {
 /// A message box's draft for one group, whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedDraft {
-    pub pane: Option<PaneKey>,
+    pub pane: PaneKey,
     pub daemon: DaemonId,
     pub group: String,
     pub text: String,
@@ -129,7 +124,6 @@ impl Saved {
         Saved {
             presentation,
             font_sizes: font_sizes.clone(),
-            drafts: Vec::new(),
             removed: Vec::new(),
             departed_parts: Vec::new(),
             daemons: composition.daemons().cloned().collect(),
@@ -354,10 +348,6 @@ pub fn to_toml(saved: &Saved) -> String {
     if let Some(showing) = &saved.showing {
         root.insert("showing".to_string(), toml::Value::String(showing.to_string()));
     }
-    let drafts: Vec<toml::Value> = saved.drafts.iter().map(draft_table).collect();
-    if !drafts.is_empty() {
-        root.insert("draft".to_string(), toml::Value::Array(drafts));
-    }
     let removed: Vec<toml::Value> = saved
         .removed
         .iter()
@@ -473,12 +463,24 @@ fn pane_table((pane, offset): (&PaneKey, i32)) -> toml::Value {
     toml::Value::Table(table)
 }
 
+const DRAFT_VERSION: i64 = 5;
+
+pub fn drafts_to_toml(drafts: &[SavedDraft]) -> String {
+    let mut root = toml::Table::new();
+    root.insert("version".to_string(), toml::Value::Integer(DRAFT_VERSION));
+    if !drafts.is_empty() {
+        root.insert(
+            "draft".to_string(),
+            toml::Value::Array(drafts.iter().map(draft_table).collect()),
+        );
+    }
+    toml::to_string_pretty(&toml::Value::Table(root)).expect("a draft table is TOML")
+}
+
 fn draft_table(draft: &SavedDraft) -> toml::Value {
     let mut table = toml::Table::new();
-    if let Some(pane) = &draft.pane {
-        table.insert("pane".to_string(), toml::Value::String(pane.pane.to_string()));
-        table.insert("pane_daemon".to_string(), toml::Value::String(pane.daemon.to_string()));
-    }
+    table.insert("pane".to_string(), toml::Value::String(draft.pane.pane.to_string()));
+    table.insert("pane_daemon".to_string(), toml::Value::String(draft.pane.daemon.to_string()));
     table.insert("daemon".to_string(), toml::Value::String(draft.daemon.to_string()));
     table.insert("group".to_string(), toml::Value::String(draft.group.clone()));
     table.insert("text".to_string(), toml::Value::String(draft.text.clone()));
@@ -571,12 +573,6 @@ pub fn from_toml(text: &str) -> Result<Saved, String> {
         .map(|entries| entries.iter().filter_map(read_pane_font_size).collect())
         .unwrap_or_default();
 
-    let drafts = root
-        .get("draft")
-        .and_then(toml::Value::as_array)
-        .map(|entries| entries.iter().filter_map(read_draft).collect())
-        .unwrap_or_default();
-
     let removed = root
         .get("removed")
         .and_then(toml::Value::as_array)
@@ -608,7 +604,7 @@ pub fn from_toml(text: &str) -> Result<Saved, String> {
         })
         .collect();
 
-    Ok(Saved { daemons, tabs, showing, presentation, font_sizes, drafts, removed, departed_parts })
+    Ok(Saved { daemons, tabs, showing, presentation, font_sizes, removed, departed_parts })
 }
 
 /// What a file a Muster on herdr wrote still says: the window's frame and its list, and the
@@ -661,7 +657,6 @@ fn from_herdr(root: &toml::Table, version: i64) -> Saved {
         showing: None,
         presentation: read_presentation(root.get("window").and_then(toml::Value::as_table)),
         font_sizes: FontSizes::default(),
-        drafts: Vec::new(),
         removed: Vec::new(),
         departed_parts: Vec::new(),
     }
@@ -767,13 +762,28 @@ fn report_window_wide_text_size(window: Option<&toml::Table>) {
     );
 }
 
+pub fn drafts_from_toml(text: &str) -> Result<Vec<SavedDraft>, String> {
+    let root: toml::Table =
+        toml::from_str(text).map_err(|error| format!("the draft file is not TOML: {error}"))?;
+    if root.get("version").and_then(toml::Value::as_integer) != Some(DRAFT_VERSION) {
+        return Err(format!("the draft file has no supported version (expected {DRAFT_VERSION})"));
+    }
+    Ok(root
+        .get("draft")
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(read_draft)
+        .collect())
+}
+
 fn read_draft(value: &toml::Value) -> Option<SavedDraft> {
     let table = value.as_table()?;
     Some(SavedDraft {
-        pane: text(table, "pane_daemon").zip(text(table, "pane")).map(|(daemon, pane)| PaneKey {
-            daemon: DaemonId::new(daemon),
-            pane: PaneId::new(pane),
-        }),
+        pane: PaneKey {
+            daemon: DaemonId::new(text(table, "pane_daemon")?),
+            pane: PaneId::new(text(table, "pane")?),
+        },
         daemon: DaemonId::new(text(table, "daemon")?),
         group: text(table, "group")?,
         text: text(table, "text").unwrap_or_default(),

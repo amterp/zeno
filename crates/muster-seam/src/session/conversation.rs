@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use muster_core::attention::GroupKey;
-use muster_core::composition::saved::{self, Saved, SavedDraft};
+use muster_core::composition::saved::{self, SavedDraft};
 use muster_core::composition::{DaemonId, PaneKey};
 use muster_core::conversation::{self, Named};
 use muster_core::conversation::{
@@ -47,7 +47,7 @@ const SLICE: Duration = Duration::from_millis(250);
 const RETRY: Duration = Duration::from_secs(1);
 
 /// How long a draft waits, unchanged, before it is written down: typing is a burst of edits, and
-/// the arrangement is one file.
+/// the drafts share one file.
 const DRAFT_QUIET: Duration = Duration::from_secs(1);
 
 /// One window's view of the conversation it shows.
@@ -95,17 +95,9 @@ impl Boxes {
         filename.push(".drafts.toml");
         let path = PathBuf::from(filename);
         match std::fs::read_to_string(&path) {
-            Ok(text) => match saved::from_toml(&text) {
-                Ok(kept) => Self {
-                    panes: kept
-                        .drafts
-                        .into_iter()
-                        .filter_map(|kept| {
-                            let pane = kept.pane.clone()?;
-                            let (group, draft) = restored_draft(kept);
-                            Some((pane, MessageBox { group, draft: Some(draft), sending: None }))
-                        })
-                        .collect(),
+            Ok(text) => match saved::drafts_from_toml(&text) {
+                Ok(drafts) => Self {
+                    panes: drafts.into_iter().map(restored_draft).collect(),
                     file: Some((path, text)),
                 },
                 Err(error) => Self::unreadable(&path, &error),
@@ -139,7 +131,7 @@ impl Boxes {
                     .as_ref()
                     .filter(|draft| !draft.text.is_empty() || draft.picked.is_some())?;
                 Some(SavedDraft {
-                    pane: Some(pane.clone()),
+                    pane: pane.clone(),
                     daemon: box_.group.daemon.clone(),
                     group: box_.group.group.clone(),
                     text: draft.text.clone(),
@@ -152,7 +144,7 @@ impl Boxes {
         if drafts.is_empty() && written.is_empty() {
             return true;
         }
-        let text = saved::to_toml(&Saved { drafts, ..Saved::default() });
+        let text = saved::drafts_to_toml(&drafts);
         if &text == written {
             return true;
         }
@@ -181,11 +173,10 @@ fn write_drafts(path: &Path, text: &str) -> io::Result<()> {
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
     std::fs::rename(staged, path)?;
-    // A legacy draft can be removed after this succeeds, even when its file is on another volume.
     File::open(parent)?.sync_all()
 }
 
-pub(super) fn restored_draft(kept: SavedDraft) -> (GroupKey, Draft) {
+fn restored_draft(kept: SavedDraft) -> (PaneKey, MessageBox) {
     let key = GroupKey { daemon: kept.daemon, group: kept.group };
     let draft = Draft {
         text: kept.text,
@@ -194,7 +185,7 @@ pub(super) fn restored_draft(kept: SavedDraft) -> (GroupKey, Draft) {
         addressed: conversation::Addressed::Chosen,
         picked: kept.picked,
     };
-    (key, draft)
+    (kept.pane, MessageBox { group: key, draft: Some(draft), sending: None })
 }
 
 /// What the app holds about a group some window shows.
@@ -430,21 +421,12 @@ pub(super) fn placed_in(roster: &Roster) -> Vec<Placement> {
         .collect()
 }
 
-fn open_box(session: &mut Session, window: WindowId, group: &GroupKey, pane: &PaneKey) {
-    let entry = session.boxes.panes.entry(pane.clone());
-    let std::collections::btree_map::Entry::Vacant(entry) = entry else { return };
-    let draft = session.windows[window].drafts.get(group).cloned();
-    let adopted = draft.is_some();
-    entry.insert(MessageBox { group: group.clone(), draft, sending: None });
-    if !adopted {
-        return;
-    }
-    if session.boxes.save() {
-        session.windows[window].drafts.remove(group);
-        super::save(session, window);
-    } else if let Some(box_) = session.boxes.panes.get_mut(pane) {
-        box_.draft = None;
-    }
+fn open_box(session: &mut Session, group: &GroupKey, pane: &PaneKey) {
+    session.boxes.panes.entry(pane.clone()).or_insert_with(|| MessageBox {
+        group: group.clone(),
+        draft: None,
+        sending: None,
+    });
 }
 
 /// Derive conversations from the panes the window draws, including restored panes.
@@ -475,7 +457,7 @@ pub(super) fn sync(
             windows.push(id);
         }
         for (group, pane) in next {
-            open_box(session, id, &group, &pane);
+            open_box(session, &group, &pane);
             let unread_from = session
                 .attention
                 .human_notice(&group)

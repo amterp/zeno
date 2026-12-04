@@ -19,3 +19,21 @@ A conversation now moves independently of its window. The pane identity distingu
 if two panes for the same group were opened and closed at different times. The file is local to
 the app, so drafts stay off the daemon and survive a move involving a closed window.'''
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "osb1ea86"
+base = "uw2c3elh"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The app saves each draft by pane identity in the state directory beside the tab-holding record.
+A draft and an in-flight send follow the same pane when it moves. Reopening that pane restores its
+draft.'''
+why = '''
+A conversation now moves independently of its window. The pane identity distinguishes drafts even
+if two panes for the same group were opened and closed at different times. The file is local to
+the app, so drafts stay off the daemon and survive a move involving a closed window.'''
+change = "Remove adoption from the window arrangement now that pane-keyed drafts have their own file."

@@ -180,11 +180,10 @@ human's post (MIP-4, section 4), so no post is refused for messages the human ha
 
 **Send** is ⌘↩ on macOS, a binding in the core's keymap like every other.
 
-**A draft is kept per window and group**, whole: the text, the recipients, Urgent and a picked
-answer (section 6). The core writes it beside the window's saved arrangement as it changes,
-debounced, so it survives leaving the conversation, quitting Muster and an upgrade. A post that is
-kept clears it; a refused or unknown one (section 4) leaves it. A message arriving never changes
-a draft's recipients.
+**A draft belongs to its conversation pane.** It keeps the text, the recipients, Urgent and a
+picked answer (section 6). The app saves it beside the tab-holding record so it survives a move
+between windows, a reopen, or an app restart. A kept post clears it. A refused or unknown post
+(section 4) leaves it in the box. An incoming message leaves its recipients as they are.
 
 ### 4. What a send comes to
 
@@ -360,10 +359,8 @@ panes left open which covered panes counted as seen. A view that replaces the pa
 operating system's banner limits the design: macOS's text reply (`UNTextInputNotificationAction`)
 takes a placeholder but no prefilled text, so an offered answer could not fill it.
 
-**A draft per window**, because amterp does not want typing in one window to appear in another.
-It is kept with the window's saved arrangement because a draft is something the person wrote,
-which that arrangement exists to keep ("intent rather than observation",
-`crates/muster-core/src/composition/saved.rs`), and not on the daemon, which every window shares.
+**A draft per conversation pane**, so a draft follows the pane between windows and reopening that
+pane restores its draft. The app keeps the draft beside its tab-holding record.
 
 **The transcript pane goes**, because the conversation does everything it did for the human.
 Keeping it would keep a second way of reading a group in the window, with its own rule for when a

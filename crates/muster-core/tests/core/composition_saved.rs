@@ -10,7 +10,7 @@ use conformance::{CaseError, Conformance, fields};
 use muster_core::composition::presentation::{FontSizes, Frame, Presentation};
 use muster_core::composition::record::{Composition, Daemon, DaemonId, Endpoint, PaneKey};
 use muster_core::composition::saved::{
-    Saved, SavedDraft, SavedRegion, SavedTab, from_toml, to_toml,
+    Saved, SavedDraft, SavedRegion, SavedTab, drafts_from_toml, drafts_to_toml, from_toml, to_toml,
 };
 use muster_core::conversation::Answering;
 use muster_core::mirror::backend::{PaneId, TabId};
@@ -459,7 +459,6 @@ fn saved_from(given: &Value, key: &str) -> Result<Saved, CaseError> {
         // daemons, and nothing here is checked against anything.
         presentation: Presentation::default(),
         font_sizes: FontSizes::default(),
-        drafts: Vec::new(),
         removed: Vec::new(),
         departed_parts: Vec::new(),
     })
@@ -527,7 +526,7 @@ fn a_draft_keeps_its_picked_answer_whole_across_a_write() {
     // Kept as the question's number and the answer's words rather than an index, so reading it
     // back never depends on a message the log may not hold by then.
     let draft = SavedDraft {
-        pane: Some(PaneKey { daemon: DaemonId::new("away"), pane: PaneId::new("reply") }),
+        pane: PaneKey { daemon: DaemonId::new("away"), pane: PaneId::new("reply") },
         daemon: DaemonId::new("local"),
         group: "review".to_string(),
         text: "after lunch".to_string(),
@@ -535,10 +534,6 @@ fn a_draft_keeps_its_picked_answer_whole_across_a_write() {
         urgent: false,
         picked: Some(Answering { question: 4, answer: "Skip it".to_string() }),
     };
-    let saved = Saved {
-        drafts: vec![draft.clone()],
-        ..Saved::of(&Composition::new(), Presentation::default(), &FontSizes::default())
-    };
-    let read = from_toml(&to_toml(&saved)).expect("the arrangement reads back");
-    assert_eq!(read.drafts, [draft]);
+    let read = drafts_from_toml(&drafts_to_toml(std::slice::from_ref(&draft))).unwrap();
+    assert_eq!(read, [draft]);
 }

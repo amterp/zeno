@@ -1075,9 +1075,6 @@ pub(crate) struct Window {
     bridge_baselines: BTreeMap<PaneKey, u32>,
 
     conversations: BTreeMap<GroupKey, conversation::Showing>,
-
-    /// Drafts from before conversations became panes, waiting to be used again in this window.
-    drafts: BTreeMap<GroupKey, muster_core::conversation::Draft>,
 }
 
 /// Where a window is between being taken on and being closed.
@@ -1176,7 +1173,6 @@ impl Default for Window {
             shown_errors: BTreeSet::new(),
             bridge_baselines: BTreeMap::new(),
             conversations: BTreeMap::new(),
-            drafts: BTreeMap::new(),
         }
     }
 }
@@ -6009,23 +6005,6 @@ fn save(session: &mut Session, window: WindowId) {
     let mut arrangement =
         Saved::of(&window.composition, window.presentation.clone(), &session.font_sizes)
             .forgetting_weights(|tab| kept.contains(tab));
-    // Only a draft with words or a pick in it: recipients alone are what the conversation opens
-    // with anyway, and writing an empty draft for every group ever shown would grow the file
-    // forever.
-    arrangement.drafts = window
-        .drafts
-        .iter()
-        .filter(|(_, draft)| !draft.text.is_empty() || draft.picked.is_some())
-        .map(|(group, draft)| saved::SavedDraft {
-            pane: None,
-            daemon: group.daemon.clone(),
-            group: group.group.clone(),
-            text: draft.text.clone(),
-            to: draft.to.clone(),
-            urgent: draft.urgent,
-            picked: draft.picked.clone(),
-        })
-        .collect();
     if let Some(left) = &window.left {
         arrangement = arrangement.keeping(left, &window.awaiting);
     }

@@ -1032,11 +1032,6 @@ fn a_draft_written_just_before_quitting_is_kept() {
 }
 
 #[test]
-fn a_draft_from_an_older_window_is_adopted_by_its_conversation_pane() {
-    check_legacy_draft(false);
-}
-
-#[test]
 fn two_holding_records_in_one_directory_have_independent_drafts() {
     let open = Open::built();
     let root = open.daemon.root();
@@ -1064,44 +1059,6 @@ fn two_holding_records_in_one_directory_have_independent_drafts() {
     start_window_with_holders(&config, &arrangement, &first_record);
     show("window-1");
     until_draft("window-1", "first install");
-}
-
-#[test]
-fn a_failed_draft_migration_keeps_the_old_file_and_leaves_the_composer_empty() {
-    check_legacy_draft(true);
-}
-
-fn check_legacy_draft(blocked: bool) {
-    use muster_core::composition::DaemonId;
-    use muster_core::composition::saved::{SavedDraft, from_toml, to_toml};
-
-    let open = Open::built();
-    let arrangement = open.daemon.root().join("windows/window-1.toml");
-    let drafts = open.daemon.root().join("holding/tabs.toml.drafts.toml");
-    let words = "an older unsent draft";
-    let mut old = from_toml(&std::fs::read_to_string(&arrangement).unwrap()).unwrap();
-    old.drafts.push(SavedDraft {
-        pane: None,
-        daemon: DaemonId::new("local"),
-        group: "g".into(),
-        text: words.into(),
-        to: vec![],
-        urgent: false,
-        picked: None,
-    });
-    std::fs::write(&arrangement, to_toml(&old)).unwrap();
-    if blocked {
-        std::fs::create_dir_all(drafts.with_extension("writing")).unwrap();
-    }
-
-    open.turn.relaunch();
-    muster::ffi::muster_set_event_callback(Some(note));
-    forget_events();
-    start_window(&open.daemon.muster_config(), &arrangement);
-    show("window-1");
-    until_draft("window-1", if blocked { "" } else { words });
-    assert_eq!(std::fs::read_to_string(&arrangement).unwrap().contains(words), blocked);
-    assert_eq!(std::fs::read_to_string(&drafts).is_ok_and(|text| text.contains(words)), !blocked);
 }
 
 #[test]
