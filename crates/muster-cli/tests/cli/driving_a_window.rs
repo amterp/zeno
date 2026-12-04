@@ -706,6 +706,7 @@ fn a_pane_can_be_read_back(pane: &str, environment: &[(&str, String)]) {
 fn msg_open_shows_a_conversation_and_window_says_so() {
     let _turn = muster::testing::fresh_session();
     let daemon = Daemon::start_built();
+    let home = daemon.api().welcome().machine.as_ref().unwrap().source.clone().unwrap().daemon;
     let socket = daemon.root().join("command.sock").to_string_lossy().into_owned();
     accepted(&dispatch(request::Payload::Startup(Startup {
         config_path: daemon.muster_config().to_string_lossy().into_owned(),
@@ -742,7 +743,7 @@ fn msg_open_shows_a_conversation_and_window_says_so() {
     assert_eq!(opened["window"], described["name"]);
     assert_eq!(
         described["conversation"],
-        json!({ "daemon": "local", "group": "review" }),
+        json!({ "daemon": home, "group": "review" }),
         "the window does not say whose conversation it shows: {described}"
     );
     let panes = described["panes"].as_array().expect("the window lists its panes");

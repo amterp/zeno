@@ -2238,6 +2238,44 @@ mod tests {
     }
 
     #[test]
+    fn window_json_uses_the_focused_panes_home_before_and_after_a_route_change() {
+        use muster_proto::{
+            ConversationTarget, RosterChanged, RosterPane, RosterTab, ViewChanged, Window,
+        };
+        let mut window = Window {
+            roster: Some(RosterChanged {
+                tabs: vec![RosterTab {
+                    panes: vec![RosterPane {
+                        pane_id: "p1".into(),
+                        conversation: Some(ConversationTarget {
+                            daemon_id: "dhome".into(),
+                            group: "review".into(),
+                        }),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        for route in ["", "local", "replica"] {
+            window.view = Some(Box::new(ViewChanged {
+                keyboard_pane_id: "p1".into(),
+                conversation_daemon_id: route.into(),
+                conversation_group: "review".into(),
+                ..Default::default()
+            }));
+            let row = window_json(&window, Others::All, &Local::default());
+            assert_eq!(row["conversation"], row["panes"][0]["conversation"], "route {route:?}");
+            assert_eq!(row["conversation"]["daemon"], "dhome");
+        }
+        window.view = None;
+        let row = window_json(&window, Others::All, &Local::default());
+        assert!(row["conversation"].is_null());
+    }
+
+    #[test]
     fn window_json_keeps_the_asking_order_and_identity() {
         use muster_proto::{AskingEntry, Window};
         let window = Window {
