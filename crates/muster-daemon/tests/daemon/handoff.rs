@@ -92,11 +92,14 @@ fn every_pane_survives_a_handoff_with_its_process_screen_and_place() {
         ..helper("p3", "p1", among_helpers("t2", "p1's helpers"))
     };
     make(&mut control, quiet);
-    // Settled first: a shell's directory, as the kernel names it, can still be on its way.
+    // Settled first: a shell's directory, as the kernel names it, can still be on its way, and
+    // detection's first pass has yet to say where each pane's state came from.
     let before = until_some("the pane records to settle", || {
         let first = snapshot(&mut control);
         std::thread::sleep(std::time::Duration::from_millis(300));
-        (snapshot(&mut control).panes == first.panes).then_some(first)
+        let detected =
+            first.panes.iter().all(|pane| pane.state_source() != proto::StateSource::Unspecified);
+        (detected && snapshot(&mut control).panes == first.panes).then_some(first)
     });
     let texts: Vec<String> =
         ["p1", "p2"].iter().map(|name| read_text(&mut control, name, 0, 0).text).collect();
