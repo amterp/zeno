@@ -155,6 +155,7 @@
                         "harness": "claude",
                         "state": "PANE_STATE_DONE",
                         "sinceMs": "$since",
+                        "lastInputMs": "?",
                         "facts": {},
                         "adapter": "*"
                       }
@@ -197,6 +198,7 @@
                         "harness": "claude",
                         "state": "PANE_STATE_DONE",
                         "sinceMs": "$since",
+                        "lastInputMs": "?",
                         "facts": {},
                         "adapter": "*"
                       }

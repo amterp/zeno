@@ -141,6 +141,8 @@
                       "harness": "claude",
                       "state": "PANE_STATE_IDLE",
                       "sinceMs": "*",
+                      "idleSinceMs": "?",
+                      "lastInputMs": "?",
                       "facts": {},
                       "adapter": "*"
                     }
@@ -170,6 +172,7 @@
                       "harness": "claude",
                       "state": "PANE_STATE_BLOCKED",
                       "sinceMs": "*",
+                      "lastInputMs": "?",
                       "facts": {},
                       "adapter": "*"
                     }

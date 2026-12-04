@@ -629,10 +629,8 @@ impl Writer {
                 io.wrote_input(Instant::now(), someones, by);
             }
         };
-        if keyed
-            && answers(&bytes)
-            && let Some(io) = self.io.upgrade()
-        {
+        let may_answer = keyed && answers(&bytes);
+        if may_answer && let Some(io) = self.io.upgrade() {
             io.answering();
         }
         wrote_input();
@@ -657,6 +655,7 @@ impl Writer {
             if counts_accepted
                 && took > 0
                 && let Some(at_ms) = io.record_accepted_input(crate::state_since::now_ms())
+                && !may_answer
                 && self.reports.send(self.serial, Reported::Input(at_ms))
             {
                 io.mark_input_reported(at_ms);
