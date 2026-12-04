@@ -3437,7 +3437,12 @@ impl Session {
         let Some(crate::attribution::Sender::Agent(sender)) = sender else { return false };
         let Some(index) = self.pane_index(&report.pane) else { return false };
         let pane = &self.panes[index];
-        sender.agent == report.agent
+        // The walk names the binary it found, which for a variant run by a wrapper is its base's.
+        let sender_speaks = sender.agent == report.agent
+            || self.detecting.manifests().is_some_and(|manifests| {
+                manifests.speaks_for(&muster_detect::Agent::new(&report.agent), &sender.agent)
+            });
+        sender_speaks
             && pane.record.agent.as_deref() == Some(report.agent.as_str())
             && pane.body.terminal().is_some_and(|terminal| {
                 terminal.io.agent_group() == Some(sender.group)
@@ -4240,12 +4245,16 @@ impl Session {
         let shell = io.shell().and_then(|shell| u32::try_from(shell).ok()).unwrap_or(group);
         let job = muster_detect::System.job(shell, group)?;
         let (found, arguments) = muster_detect::agent_arguments(&job, &manifests)?;
-        if found != muster_detect::Agent::new(agent) {
+        // A wrapper that names a variant in MUSTER_AGENT runs its base's binary, which is what the
+        // job shows; the variant's manifest, with the base's [session] laid under it, resumes it.
+        let agent_in_pane = muster_detect::Agent::new(agent);
+        if !manifests.speaks_for(&agent_in_pane, found.id()) {
             return None;
         }
         let named = muster_detect::agent_process(&job, &manifests)
             .and_then(|(_, process)| muster_detect::System.resume_hint(process.pid));
-        let mut resume = manifests.session_resume(&found, session, &arguments, named.as_deref())?;
+        let mut resume =
+            manifests.session_resume(&agent_in_pane, session, &arguments, named.as_deref())?;
         if let Some(why) = &resume.ignored {
             log::warn(
                 "session.resume.named_unusable",
