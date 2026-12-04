@@ -835,7 +835,7 @@ fn program_status_needs_manifest_opt_in_and_gives_way_to_screen_and_hook() {
     use proto::StateSource::{Hook, Process, Screen};
     use proto::program_status::State::Idle;
 
-    let manifest = PROBE_MANIFEST
+    let manifest = probe_manifest()
         .replace("min_engine_version = 20", "min_engine_version = 22")
         .replace("probe-state:idle", "no idle marker")
         .replace("^PROBE-PROMPT>", "^no idle prompt>");

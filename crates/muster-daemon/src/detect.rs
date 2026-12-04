@@ -442,7 +442,7 @@ impl Detection {
         let emitted = carried.emitted.then(|| Publication {
             agent: carried.emitted_agent.as_deref().map(Agent::new),
             state: state_of(carried.emitted_state()),
-            source: source_of(carried.emitted_source(), carried.emitted_reported),
+            source: state_source_of(carried.emitted_source(), carried.emitted_reported),
             reported: carried.emitted_reported,
             unreadable: carried.emitted_unreadable,
             waiting: None,
@@ -452,7 +452,7 @@ impl Detection {
         let concluded = carried.concluded.then(|| Publication {
             agent: carried.concluded_agent.as_deref().map(Agent::new),
             state: state_of(carried.concluded_state()),
-            source: source_of(carried.concluded_source(), false),
+            source: state_source_of(carried.concluded_source(), false),
             reported: false,
             unreadable: false,
             waiting: None,
@@ -605,7 +605,7 @@ pub(crate) fn state_source(source: StateSource) -> proto::StateSource {
     }
 }
 
-fn source_of(source: proto::StateSource, reported: bool) -> StateSource {
+fn state_source_of(source: proto::StateSource, reported: bool) -> StateSource {
     match source {
         proto::StateSource::Hook => StateSource::Hook,
         proto::StateSource::Screen => StateSource::Screen,
