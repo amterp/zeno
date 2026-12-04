@@ -53,6 +53,68 @@ fn a_conversation_is_a_real_split_and_the_terminal_stays_on_screen() {
 }
 
 #[test]
+fn a_conversation_follows_its_remote_group_after_the_window_changes_its_daemon_name() {
+    let turn = fresh();
+    let near = Daemon::start_built();
+    let far = Daemon::start_built();
+    let mut control = near.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    group_of_three(&mut control);
+    expect(
+        &mut far.connect(),
+        msg(
+            &named("critic"),
+            Asked::Join(msg_request::Join { group: Some("g".into()), ..Default::default() }),
+        ),
+        daemon_proto::Outcome::Done,
+    );
+    let mut api = near.api();
+    api.subscribe(&[muster_api::Topic::Messages]);
+    let mut peer = near.connect();
+    peer.send(msg(
+        &named("app"),
+        Asked::Peer(msg_request::Peer {
+            name: "far".into(),
+            socket: far.socket_path().display().to_string(),
+        }),
+    ));
+    api.event_matching("the far group to arrive over the link", |event| {
+        matches!(&event.event, Some(muster_api::event::Event::GroupMade(made))
+            if made.group.as_ref().is_some_and(|group| group.name == "g@far"))
+    });
+    expect(
+        &mut control,
+        msg(
+            &the_human(),
+            Asked::Join(msg_request::Join { group: Some("g@far".into()), ..Default::default() }),
+        ),
+        daemon_proto::Outcome::Done,
+    );
+    let far_id = far.api().welcome().machine.as_ref().unwrap().source.clone().unwrap().daemon;
+    let arrangement = near.root().join("windows/window-1.toml");
+    start_window(&near.muster_config_naming("reader", &[]), &arrangement);
+    until_listed("g@far");
+    let opened = open_group("window-1", "g@far");
+    until_loaded("window-1");
+    assert_eq!(conversation("window-1").daemon_id, "reader");
+    let subscribed = near.api().subscribe(&[muster_api::Topic::Panes]);
+    let pane = subscribed.snapshot().panes.iter().find(|pane| pane.pane == opened.pane_id).unwrap();
+    let published = pane.conversation().unwrap();
+    assert_eq!((published.daemon_id.as_str(), published.group.as_str()), (far_id.as_str(), "g"));
+
+    turn.relaunch();
+    muster::ffi::muster_set_event_callback(Some(note));
+    forget_events();
+    start_window(&near.muster_config_naming("renamed", &[]), &arrangement);
+    until_listed("g@far");
+    let reopened = open_group("window-1", "g@far");
+    assert_eq!(reopened.pane_id, opened.pane_id);
+    until_loaded("window-1");
+    let shown = conversation("window-1");
+    assert_eq!((shown.daemon_id.as_str(), shown.group.as_str()), ("renamed", "g@far"));
+}
+
+#[test]
 fn showing_a_conversation_reads_the_group_and_follows_it() {
     let mut open = Open::built();
     post(&mut open.control, "a", "b", "between agents");
