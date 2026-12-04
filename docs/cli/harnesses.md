@@ -454,11 +454,18 @@ harness list` there says each one was synced. It copies when the link connects a
 save `config.toml`, and the daemon there reads the copy within a couple of seconds. A directory you
 remove is removed there at the next copy, and turning the key off removes the synced copy.
 
+The copy is replaced in one step. `~/.muster/synced/harnesses` there is a link a sync makes, to a
+directory beside it holding one sync's copy; a sync unpacks the next copy beside that one and then
+renames a new link over the old, so the daemon there reads the whole of one copy or the whole of the
+next, and a copy that fails to arrive leaves the last one in use. Replacing the link needs an `mv`
+that renames a link without following it: `mv -h` on macOS, `mv -T` with GNU or BusyBox.
+
 A sync never writes to that machine's own `~/.muster/harnesses/`, which may be kept by its
-dotfiles. It refuses to copy when `~/.muster/synced/harnesses/` or `~/.muster/synced/` there is a
-link, or holds anything a sync did not put there. A directory there under the same id stays in use,
-and the list shows the synced copy as what it shadows. Files keep their permissions, and only you
-can read the synced copy. A directory is left out of the copy, with the reason in
+dotfiles. It refuses to copy when `~/.muster/synced/` there is a link, or when
+`~/.muster/synced/harnesses` is anything but the link a sync made: a directory, even one an earlier
+sync left, or a link to anywhere else. A directory under the same id in the machine's own
+`~/.muster/harnesses/` stays in use, and the list shows the synced copy as what it shadows. Files
+keep their permissions, and only you can read the synced copy. A directory is left out of the copy, with the reason in
 the app's run log, when it holds a link leading outside it, a link to a directory, more than 256
 files and directories, or more than 4 MiB; one copy sends at most 16 MiB.
 

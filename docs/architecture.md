@@ -1720,7 +1720,8 @@ its crates, the Lua API, the wire formats and the test harness.
   and helper primitives. A daemon loads them in layers, lowest first: Muster's own, the app's manifests, directories
   synced from the app's machine (`~/.muster/synced/harnesses/`), the machine's own `~/.muster/harnesses/`, then
   override files. With `sync_harnesses` on, the local daemon's SSH link copies the app machine's harness
-  directories to each managed machine as one archive swapped into place whole, at each connect and each
+  directories to each managed machine as one archive, unpacked beside the last copy and put in use by renaming a
+  link over the old one, so a reader never meets half a copy or none, at each connect and each
   `SetMachineLinks`; the far daemon's directory watcher picks the copy up, so the sync needs no request of its own
   (Fencil: `harness-directory-sync`).
 - **A Lua plugin tells Muster what to do across panes.** Standard Lua 5.4 runs inside each pane's owning daemon

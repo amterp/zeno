@@ -305,8 +305,8 @@ pub fn sync(
         remote.shell_on(&sync_script(&there, &packed.stamp), &packed.archive).map_err(|error| {
             format!(
                 "could not copy the harness directories to {there} on {host} ({error}), so \
-                 that machine detects with whatever it had. Check that {host} has `tar` and \
-                 room in its home directory.",
+                 that machine detects with whatever it had. Check that {host} has `tar`, an `mv` \
+                 that takes -T (-h on macOS), and room in its home directory.",
                 there = there.display(),
                 host = remote.host(),
             )
@@ -314,18 +314,19 @@ pub fn sync(
     match said.trim() {
         "unchanged" => Ok(Synced::Unchanged { left_out: packed.left_out }),
         "link-in-the-way" => Err(format!(
-            "{there} on {host}, or the directory holding it, is a link, so nothing was copied \
-             there: it could lead to the machine's own harness directories, which a sync must \
-             never replace. Make it a plain directory on {host}, or remove it, to let the sync \
-             use the path.",
+            "{there} on {host}, or the directory holding it, is a link no sync made, so \
+             nothing was copied there: it could lead to the machine's own harness directories, \
+             which a sync must never replace. Remove the link on {host}, or make the directory \
+             holding it a plain one, to let the sync use the path.",
             there = there.display(),
             host = remote.host(),
         )),
         "not-made-by-a-sync" => Err(format!(
             "{there} on {host} is there and no sync made it, so nothing was copied there and \
-             it was left as it is. It may be a link to the machine's own harness directories, \
-             which a sync must never replace. Move it aside on {host} to let the sync use the \
-             path.",
+             it was left as it is. A sync keeps that path as a link it makes itself, and a \
+             directory there, or a link to one without a sync's stamp, may be the machine's own \
+             harness directories, which a sync must never replace. Move it aside on {host} to \
+             let the sync use the path.",
             there = there.display(),
             host = remote.host(),
         )),
@@ -333,43 +334,57 @@ pub fn sync(
     }
 }
 
-/// Unpacks the archive on standard input beside the synced directory, then swaps it in, so the
-/// synced directory is at every moment the whole of one sync, and a directory removed from the
-/// archive is gone with the one it replaces. Unless the directory there already holds this
-/// archive, which it says by its stamp. Never through a link at the path or at the directory
-/// holding it, which could lead to the machine's own harness directories, and never over
-/// anything at the path that no sync made. The copy is its owner's alone, as a harness
-/// directory here may be only by the directory holding it.
+/// Unpacks the archive on standard input into a directory beside the synced path, then points the
+/// path at it by renaming a new link over the old one: one `rename`, so a reader finds the whole of
+/// one sync or the whole of the next and never a missing directory, and a failure anywhere before
+/// it leaves the last copy in use. Nothing happens when the copy there already holds this archive,
+/// which its stamp says.
 ///
-/// The staging names carry the shell's pid, as an install's do, so two syncs at once never write
-/// into one directory. A directory another sync lands between the move aside and the move in
-/// takes this one inside it, and it is removed from there.
+/// The path is replaced only when a sync made it: a link to a bare `harnesses.<pid>.<tag>` beside
+/// it holding a stamp. Anything else there - a directory, a link elsewhere - could be the
+/// machine's own harness directories, and the directory holding the path must not be a link
+/// either. Each sync's directory carries its shell's pid, so two syncs at once never write into one
+/// directory, and one an interrupted sync left is removed by the next once that pid has gone.
+///
+/// `mv` renames a link without following it only when told: `-h` on macOS and the BSDs, `-T` with
+/// GNU and BusyBox. One that takes neither fails before anything changes.
 fn sync_script(there: &Path, stamp: &str) -> String {
     let there = quoted(&there.to_string_lossy());
+    let tag: String = stamp.chars().filter(char::is_ascii_alphanumeric).take(12).collect();
     let stamp = quoted(stamp);
     format!(
-        "r={there}; p=\"${{r%/*}}\"; s=\"$r.placing.$$\"; o=\"$r.old.$$\"; \
-         if [ -L \"$p\" ] || [ -L \"$r\" ]; then cat > /dev/null; echo link-in-the-way; exit 0; fi; \
-         if [ -d \"$r\" ] && [ \"$(cat \"$r/{STAMP}\" 2>/dev/null)\" = {stamp} ]; then \
-         cat > /dev/null; echo unchanged; exit 0; fi; \
-         if {{ [ -e \"$r\" ] || [ -L \"$r\" ]; }} && [ ! -f \"$r/{STAMP}\" ]; then \
-         cat > /dev/null; echo not-made-by-a-sync; exit 0; fi; \
-         mkdir -p \"$p\" && rm -rf \"$s\" && mkdir -m 700 \"$s\" && \
-         {{ tar -xf - -C \"$s\" && printf %s {stamp} > \"$s/{STAMP}\" || \
-         {{ rm -rf \"$s\"; false; }}; }} && \
-         {{ if [ -e \"$r\" ] || [ -L \"$r\" ]; then mv \"$r\" \"$o\"; fi; mv \"$s\" \"$r\"; }} && \
-         rm -rf \"$o\" \"$r/${{s##*/}}\" && echo synced"
+        "r={there}; p=\"${{r%/*}}\"; n=\"${{r##*/}}\"; c=; \
+         answer() {{ cat > /dev/null; echo \"$1\"; exit 0; }}; \
+         if [ -L \"$p\" ]; then answer link-in-the-way; fi; \
+         if [ -L \"$r\" ]; then c=\"$(readlink \"$r\")\"; \
+         case \"$c\" in */*) answer link-in-the-way;; \"$n\".[0-9]*.?*) ;; \
+         *) answer link-in-the-way;; esac; \
+         if [ -L \"$p/$c\" ] || [ ! -f \"$p/$c/{STAMP}\" ]; then answer not-made-by-a-sync; fi; \
+         elif [ -e \"$r\" ]; then answer not-made-by-a-sync; fi; \
+         if [ -n \"$c\" ] && [ \"$(cat \"$p/$c/{STAMP}\" 2>/dev/null)\" = {stamp} ]; then \
+         answer unchanged; fi; \
+         for d in \"$p/$n\".*; do b=\"${{d##*/}}\"; i=\"${{b#\"$n\".}}\"; i=\"${{i%%.*}}\"; \
+         case \"$i\" in ''|*[!0-9]*) continue;; esac; \
+         if [ \"$b\" != \"$c\" ] && ! kill -0 \"$i\" 2>/dev/null; then rm -rf \"$d\"; fi; done; \
+         s=\"$n.$$.{tag}\"; l=\"$p/$n.$$.link\"; \
+         case \"$(uname -s)\" in Darwin|*BSD|DragonFly) f=-h;; *) f=-T;; esac; \
+         mkdir -p \"$p\" && rm -rf \"$p/$s\" \"$l\" && mkdir -m 700 \"$p/$s\" && \
+         tar -xf - -C \"$p/$s\" && printf %s {stamp} > \"$p/$s/{STAMP}\" && \
+         ln -s \"$s\" \"$l\" && mv \"$f\" \"$l\" \"$r\" || {{ rm -rf \"$p/$s\" \"$l\"; exit 1; }}; \
+         if [ -n \"$c\" ]; then rm -rf \"$p/$c\"; fi; echo synced"
     )
 }
 
-/// Removes the synced directory, but only one a sync made, which its stamp says, and never
-/// through a link.
+/// Removes the synced path and the directory it leads to, but only when a sync made them, as
+/// [`sync_script`] tells, and never through a link at the directory holding it.
 fn remove_script(there: &Path) -> String {
     let there = quoted(&there.to_string_lossy());
     format!(
-        "r={there}; p=\"${{r%/*}}\"; \
-         if [ ! -L \"$p\" ] && [ ! -L \"$r\" ] && [ -f \"$r/{STAMP}\" ]; then \
-         rm -rf \"$r\" && echo removed; fi"
+        "r={there}; p=\"${{r%/*}}\"; n=\"${{r##*/}}\"; \
+         if [ ! -L \"$p\" ] && [ -L \"$r\" ]; then c=\"$(readlink \"$r\")\"; \
+         case \"$c\" in */*) exit 0;; \"$n\".[0-9]*.?*) ;; *) exit 0;; esac; \
+         if [ ! -L \"$p/$c\" ] && [ -f \"$p/$c/{STAMP}\" ]; then \
+         rm -f \"$r\" && rm -rf \"$p/$c\" && echo removed; fi; fi"
     )
 }
 
@@ -390,6 +405,39 @@ mod tests {
     fn write(path: &Path, text: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    fn entries(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// How many directories sit beside the synced path, after checking that the path is the
+    /// sync's link to one of them.
+    fn in_use_and_beside(home: &Path) -> usize {
+        let synced = home.join("synced");
+        let target = std::fs::read_link(synced.join("harnesses")).unwrap();
+        assert!(synced.join(&target).join(STAMP).is_file(), "{target:?} holds a stamp");
+        entries(&synced).iter().filter(|name| name.as_str() != "harnesses").count()
+    }
+
+    /// Runs a script as [`Here`] does, with `dir` first on its `PATH`, so a test can put a
+    /// failing `mv` in front of the real one.
+    struct PathFirst(PathBuf);
+
+    impl Far for PathFirst {
+        fn host(&self) -> &str {
+            "here"
+        }
+
+        fn shell_on(&self, script: &str, input: &[u8]) -> Result<String, String> {
+            let path = format!("{}:{}", self.0.display(), std::env::var("PATH").unwrap());
+            Here.shell_on(&format!("PATH={}; {script}", quoted(&path)), input)
+        }
     }
 
     fn installed_in(home: &Path) -> Installed {
@@ -553,14 +601,11 @@ mod tests {
         assert!(matches!(second, Synced::Copied { .. }), "{second:?}");
         assert!(!synced.join("gadget").exists(), "a directory removed here is removed there");
         assert!(synced.join("widget/manifest.toml").is_file());
-        let leftovers: Vec<_> = std::fs::read_dir(home.join("synced"))
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect();
-        assert_eq!(leftovers, ["harnesses"], "no staging directory is left behind");
+        assert_eq!(in_use_and_beside(&home), 1, "the replaced copy and no staging is left");
 
         assert_eq!(sync(&Here, &installed, None).unwrap(), Synced::Removed);
         assert!(!synced.exists());
+        assert!(entries(&home.join("synced")).is_empty(), "the link and its copy are both gone");
         assert!(home.join("harnesses/widget/manifest.toml").is_file());
         assert_eq!(sync(&Here, &installed, None).unwrap(), Synced::Nothing);
         let _ = std::fs::remove_dir_all(&root);
@@ -631,9 +676,25 @@ mod tests {
             "id = \"widget\" # put here\n",
         );
 
-        for (home, said) in
-            [(&linked, "is a link"), (&aliased, "is a link"), (&unstamped, "no sync made it")]
-        {
+        // A plain directory is never the sync's, even holding a stamp.
+        let stamped = root.join("stamped/.muster");
+        write(&own(&stamped), "id = \"widget\" # its own\n");
+        write(&stamped.join("synced/harnesses/widget/manifest.toml"), "id = \"widget\"\n");
+        write(&stamped.join("synced/harnesses").join(STAMP), "abc");
+
+        // A link named as the sync names its directories, to one without a stamp.
+        let named = root.join("named/.muster");
+        write(&own(&named), "id = \"widget\" # its own\n");
+        write(&named.join("synced/harnesses.1.abc/widget/manifest.toml"), "id = \"widget\"\n");
+        symlink("harnesses.1.abc", named.join("synced/harnesses")).unwrap();
+
+        for (home, said) in [
+            (&linked, "is a link"),
+            (&aliased, "is a link"),
+            (&unstamped, "no sync made it"),
+            (&stamped, "no sync made it"),
+            (&named, "no sync made it"),
+        ] {
             let refused = sync(&Here, &installed_in(home), Some(&root.join("near"))).unwrap_err();
             assert!(refused.contains(said), "{refused}");
             assert_eq!(std::fs::read_to_string(own(home)).unwrap(), "id = \"widget\" # its own\n");
@@ -649,6 +710,78 @@ mod tests {
         let refused = sync(&Here, &installed_in(&empty), Some(&root.join("near"))).unwrap_err();
         assert!(refused.contains("is a link"), "{refused}");
         assert!(!empty.join("harnesses").exists(), "nothing was made at the machine's own path");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A replacement that fails, or is killed, at the rename leaves the last copy in use, whole,
+    /// and the next sync replaces it and clears what the interrupted one left.
+    #[test]
+    fn an_interrupted_replacement_keeps_the_last_copy() {
+        let root = scratch("interrupted");
+        let home = root.join("far/.muster");
+        let installed = installed_in(&home);
+        let near = root.join("near");
+        let manifest = home.join("synced/harnesses/widget/manifest.toml");
+        write(&near.join("widget/manifest.toml"), "id = \"widget\" # first\n");
+        sync(&Here, &installed, Some(&near)).unwrap();
+        write(&near.join("widget/manifest.toml"), "id = \"widget\" # second\n");
+
+        let fakes = root.join("fakes");
+        for (name, body) in [("failing", "exit 1"), ("killed", "kill -9 $PPID")] {
+            write(&fakes.join(name).join("mv"), &format!("#!/bin/sh\n{body}\n"));
+            std::fs::set_permissions(
+                fakes.join(name).join("mv"),
+                std::fs::Permissions::from_mode(0o755),
+            )
+            .unwrap();
+            let failed = sync(&PathFirst(fakes.join(name)), &installed, Some(&near)).unwrap_err();
+            assert!(failed.contains("detects with whatever it had"), "{name}: {failed}");
+            assert_eq!(
+                std::fs::read_to_string(&manifest).unwrap(),
+                "id = \"widget\" # first\n",
+                "{name}: the last copy is in use"
+            );
+        }
+        assert_eq!(in_use_and_beside(&home), 3, "the killed sync left its directory and link");
+
+        let synced = sync(&Here, &installed, Some(&near)).unwrap();
+        assert!(matches!(synced, Synced::Copied { .. }), "{synced:?}");
+        assert_eq!(std::fs::read_to_string(&manifest).unwrap(), "id = \"widget\" # second\n");
+        assert_eq!(in_use_and_beside(&home), 1, "what the killed sync left is gone");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An archive that ends early is never put in use.
+    #[test]
+    fn a_broken_archive_keeps_the_last_copy() {
+        let root = scratch("broken");
+        let home = root.join("far/.muster");
+        let installed = installed_in(&home);
+        write(&root.join("near/widget/manifest.toml"), "id = \"widget\" # first\n");
+        sync(&Here, &installed, Some(&root.join("near"))).unwrap();
+        write(&root.join("near/widget/manifest.toml"), "id = \"widget\" # second\n");
+        let packed = pack(&root.join("near")).unwrap();
+        let there = synced_there(&installed);
+        let broken = &packed.archive[..packed.archive.len() / 3];
+        assert!(Here.shell_on(&sync_script(&there, &packed.stamp), broken).is_err());
+        assert_eq!(
+            std::fs::read_to_string(there.join("widget/manifest.toml")).unwrap(),
+            "id = \"widget\" # first\n"
+        );
+        assert_eq!(in_use_and_beside(&home), 1, "the unpacked part is cleared");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A directory another sync is still writing is not cleared as a leftover.
+    #[test]
+    fn a_running_sync_s_directory_is_left_alone() {
+        let root = scratch("running");
+        let home = root.join("far/.muster");
+        let running = home.join(format!("synced/harnesses.{}.abc", std::process::id()));
+        write(&running.join("widget/manifest.toml"), "id = \"widget\"\n");
+        write(&root.join("near/widget/manifest.toml"), "id = \"widget\"\n");
+        sync(&Here, &installed_in(&home), Some(&root.join("near"))).unwrap();
+        assert!(running.join("widget/manifest.toml").is_file());
         let _ = std::fs::remove_dir_all(&root);
     }
 

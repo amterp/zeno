@@ -979,6 +979,37 @@ contains = ["probe-state:working"]
         let _ = std::fs::remove_dir_all(&synced);
     }
 
+    /// A sync keeps its copy behind a link it replaces whole: the layer loads through the link,
+    /// and the replacement reads as a change, since the stamp it leads to is the next sync's.
+    #[test]
+    fn a_synced_layer_loads_through_the_sync_s_link_and_its_replacement_is_a_change() {
+        let root =
+            std::env::temp_dir().join(format!("muster-detect-relinked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let copy = |name: &str, stamp: &str| {
+            let dir = root.join(name);
+            std::fs::create_dir_all(dir.join("sprite")).unwrap();
+            std::fs::write(dir.join("sprite/manifest.toml"), SPRITE).unwrap();
+            std::fs::write(dir.join(muster_daemon_client::harness_sync::STAMP), stamp).unwrap();
+        };
+        let synced = root.join("harnesses");
+        copy("harnesses.1.first", "first");
+        std::os::unix::fs::symlink("harnesses.1.first", &synced).unwrap();
+        let detecting = Detecting::start(Directories {
+            synced: Some(synced.clone()),
+            ..Directories::default()
+        });
+        let manifests = detecting.manifests_within(Duration::from_secs(30));
+        assert!(manifests.expect("the first load").agent_named("sprite").is_some());
+        assert!(!detecting.overrides_moved(), "nothing has changed since the load");
+
+        copy("harnesses.2.second", "second");
+        std::os::unix::fs::symlink("harnesses.2.second", root.join("next")).unwrap();
+        std::fs::rename(root.join("next"), &synced).unwrap();
+        assert!(detecting.overrides_moved(), "the link leads to the next sync's copy");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A harness directory whose `adapter.toml` names a file not yet written is not loaded, and
     /// writing the file is a change: copying a directory in can land the adapter before its files.
     #[test]
