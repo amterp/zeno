@@ -417,7 +417,7 @@ impl Messages {
         }
         // Removed is the human leaving, as far as the windows are concerned.
         if members.removed.iter().any(|name| name == muster_msg::HUMAN) {
-            self.told.push(nothing_waits(&members.group, false));
+            self.told.push(nothing_waits(&members.group));
         }
         changed("members", members, &mut self.telling)
     }
@@ -448,12 +448,12 @@ impl Messages {
                 })
             }
             Asked::Read(read) => {
-                let told = &mut self.told;
                 self.service.read(caller, read.group.as_deref(), panes).map(|read| {
                     if read.name == muster_msg::HUMAN {
-                        told.extend(
-                            read.groups.iter().map(|(group, _)| nothing_waits(group, true)),
-                        );
+                        for (group, _) in &read.groups {
+                            let notice = self.service.human_notice(group);
+                            self.told.push(self.for_human(&notice));
+                        }
                     }
                     let groups = read
                         .groups
@@ -1059,7 +1059,7 @@ fn deleting(shared: &Arc<Shared>, caller: &Caller, group: &str, panes: &Panes) -
         let result = messages.service.group_delete(caller, group, panes);
         if let Ok(deleted) = &result {
             messages.let_go(&deleted.ended);
-            messages.told.push(nothing_waits(&deleted.group, false));
+            messages.told.push(nothing_waits(&deleted.group));
             messages.appended();
         }
         (result, messages.take_told())
@@ -1128,9 +1128,9 @@ pub(crate) fn refresh_conversation_targets(shared: &Shared) {
     tell_human(shared, told);
 }
 
-/// Nothing waits for the human in `group`, which they are still `member` of, or have left.
-fn nothing_waits(group: &str, member: bool) -> msg_answer::Notice {
-    msg_answer::Notice { group: group.to_string(), member, ..msg_answer::Notice::default() }
+/// Nothing waits for the human in a group they left or someone deleted.
+fn nothing_waits(group: &str) -> msg_answer::Notice {
+    msg_answer::Notice { group: group.to_string(), ..msg_answer::Notice::default() }
 }
 
 fn page_of(log: &proto::msg_request::Log) -> Page {
@@ -1700,7 +1700,7 @@ fn leaving(
     if name == muster_msg::HUMAN {
         let told = {
             let mut messages = shared.messages();
-            messages.told.extend(groups.iter().map(|group| nothing_waits(group, false)));
+            messages.told.extend(groups.iter().map(|group| nothing_waits(group)));
             messages.take_told()
         };
         tell_human(shared, told);
