@@ -53,7 +53,7 @@ use crate::detect::{self, Detecting, Loaded};
 use crate::effects::{self, Report, Reported, Reports};
 use crate::facts;
 use crate::messages::{
-    Block, Declared, Doorbell, Messages, Need, Over, Peers, StallTold, agent_to_come,
+    Block, Declared, Dispatched, Doorbell, Messages, Need, Over, Peers, StallTold, agent_to_come,
 };
 use crate::operations::{Operations, Record};
 use crate::pane::{Ended, Pane, PaneBody, PaneIo, Process, TerminalPane, Turns, TypedBy, Watching};
@@ -6285,8 +6285,23 @@ impl Session {
     /// The line numbered `serial` of the compaction in `pane` was typed into its agent and taken.
     /// The typist is about to type the compaction line numbered `serial` into `pane`: false
     /// when it is no longer wanted.
-    pub(crate) fn compaction_dispatching(&mut self, pane: &str, serial: u64) -> bool {
-        self.terminal_mut(pane).is_some_and(|terminal| terminal.compaction.dispatching(serial))
+    /// Types the compaction line numbered `serial` with `type_it` while it is still wanted, and
+    /// marks it typed once the pane has taken it.
+    pub(crate) fn compaction_dispatching(
+        &mut self,
+        pane: &str,
+        serial: u64,
+        type_it: &mut dyn FnMut() -> bool,
+    ) -> Dispatched {
+        let Some(terminal) = self.terminal_mut(pane) else { return Dispatched::NotWanted };
+        if !terminal.compaction.wants(serial) {
+            return Dispatched::NotWanted;
+        }
+        let typed = Dispatched::typed_if(type_it());
+        if typed == Dispatched::Typed {
+            terminal.compaction.dispatched(serial);
+        }
+        typed
     }
 
     pub(crate) fn compaction_taken(&mut self, pane: &str, serial: u64) {
@@ -6445,9 +6460,24 @@ impl Session {
     /// The ready line numbered `serial` was typed into `pane`'s agent and taken.
     /// The typist is about to type the ready line numbered `serial` into `pane`: false when it
     /// has ended or run out of time since the typist looked.
-    pub(crate) fn ready_line_dispatching(&mut self, pane: &str, serial: u64) -> bool {
+    /// Types the ready line numbered `serial` with `type_it` while it is still wanted and in
+    /// time, and marks it typed once the pane has taken it.
+    pub(crate) fn ready_line_dispatching(
+        &mut self,
+        pane: &str,
+        serial: u64,
+        type_it: &mut dyn FnMut() -> bool,
+    ) -> Dispatched {
         let now = std::time::Instant::now();
-        self.terminal_mut(pane).is_some_and(|terminal| terminal.ready.dispatching(serial, now))
+        let Some(terminal) = self.terminal_mut(pane) else { return Dispatched::NotWanted };
+        if !terminal.ready.wants(serial, now) {
+            return Dispatched::NotWanted;
+        }
+        let typed = Dispatched::typed_if(type_it());
+        if typed == Dispatched::Typed {
+            terminal.ready.dispatched(serial);
+        }
+        typed
     }
 
     pub(crate) fn ready_line_taken(&mut self, pane: &str, serial: u64) {

@@ -74,6 +74,7 @@ pub(crate) use plugin_posts::{
 #[cfg(test)]
 pub(crate) use presence::Panes as TestPresence;
 pub(crate) use presence::agent_to_come;
+pub(crate) use typist::Dispatched;
 pub(crate) use waits::{Declared, Over, exists as process_exists};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

@@ -74,17 +74,18 @@ impl Ready {
         })
     }
 
-    /// The typist is about to type the line numbered `serial`: false when it has ended or its
-    /// time is out since the typist last looked, and must not be typed.
-    pub(crate) fn dispatching(&mut self, serial: u64, now: Instant) -> bool {
-        let Some(waiting) = self.waiting.as_mut().filter(|waiting| waiting.serial == serial) else {
-            return false;
-        };
-        if now >= waiting.asked.give_up_at {
-            return false;
+    /// Whether the line numbered `serial` still waits and is in time, and so may be typed.
+    pub(crate) fn wants(&self, serial: u64, now: Instant) -> bool {
+        self.waiting
+            .as_ref()
+            .is_some_and(|waiting| waiting.serial == serial && now < waiting.asked.give_up_at)
+    }
+
+    /// The line numbered `serial` was typed: past taking back, it ends as the typist sees it.
+    pub(crate) fn dispatched(&mut self, serial: u64) {
+        if let Some(waiting) = self.waiting.as_mut().filter(|waiting| waiting.serial == serial) {
+            waiting.dispatched = true;
         }
-        waiting.dispatched = true;
-        true
     }
 
     /// Takes back the line `plugin` queued under `operation`, unless it is typed already; true
@@ -181,6 +182,15 @@ mod tests {
         }
     }
 
+    /// Types line `serial` as the typist does: only while it waits and is in time.
+    fn type_now(ready: &mut Ready, serial: u64, now: Instant) -> bool {
+        let wanted = ready.wants(serial, now);
+        if wanted {
+            ready.dispatched(serial);
+        }
+        wanted
+    }
+
     fn later() -> Instant {
         Instant::now() + Duration::from_mins(10)
     }
@@ -237,15 +247,15 @@ mod tests {
         let now = Instant::now();
         ready.ask(asked(Guards::default(), now));
         let serial = ready.step().unwrap().serial;
-        assert!(!ready.dispatching(serial, now), "its time ran out since the typist looked");
+        assert!(!type_now(&mut ready, serial, now), "its time ran out since the typist looked");
 
         ready.expire(now, false);
         ready.take_ended();
         let guards = Guards { context: Some(3), ..Guards::default() };
         ready.ask(asked(guards, later()));
         let serial = ready.step().unwrap().serial;
-        assert!(!ready.dispatching(serial + 1, now), "another line's serial");
-        assert!(ready.dispatching(serial, now));
+        assert!(!type_now(&mut ready, serial + 1, now), "another line's serial");
+        assert!(type_now(&mut ready, serial, now));
         ready.recheck(None, 4);
         ready.expire(later() + Duration::from_secs(1), false);
         assert!(!ready.cancel("helpers", "nudge"));

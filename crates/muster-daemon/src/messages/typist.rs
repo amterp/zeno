@@ -65,10 +65,16 @@ pub(crate) trait Line {
     /// word: it was seen through some other way.
     fn still_wanted(seen: &Seen) -> bool;
 
-    /// The line is about to be typed: false when it is no longer wanted as the snapshot the
-    /// typist read said, and must not be typed. Marks it typed where its kind keeps that.
-    fn dispatching(_shared: &Shared, _pane: &str, _what: &Self::What) -> bool {
-        true
+    /// Types the line with `type_it` if it is still wanted as the snapshot the typist read said,
+    /// and marks it typed where its kind keeps that. A kind that keeps it checks and types under
+    /// one hold of the session lock, so nothing can end the line between the two.
+    fn dispatch(
+        _shared: &Shared,
+        _pane: &str,
+        _what: &Self::What,
+        type_it: &mut dyn FnMut() -> bool,
+    ) -> Dispatched {
+        Dispatched::typed_if(type_it())
     }
 
     /// The agent took it.
@@ -127,12 +133,16 @@ pub(crate) fn look<L: Line>(
                 continue;
             }
         }
-        if !L::dispatching(shared, pane, &what) {
-            continue;
-        }
-        if !seen.io.queue(input_for::<L>(&what, prompt::as_typed(line))) {
-            L::given_up(shared, pane, &what, "its pane would not take what was typed");
-            continue;
+        let input = input_for::<L>(&what, prompt::as_typed(line));
+        let mut input = Some(input);
+        let mut type_it = || input.take().is_some_and(|input| seen.io.queue(input));
+        match L::dispatch(shared, pane, &what, &mut type_it) {
+            Dispatched::Typed => {}
+            Dispatched::NotWanted => continue,
+            Dispatched::Refused => {
+                L::given_up(shared, pane, &what, "its pane would not take what was typed");
+                continue;
+            }
         }
         log::info(
             L::TYPED,
@@ -142,6 +152,22 @@ pub(crate) fn look<L: Line>(
         let line = line.to_string();
         typing.insert(pane.clone(), Typed { what, line, written: at, at, presses: 0 });
         doorbell::sooner(next, at + doorbell::SETTLE);
+    }
+}
+
+/// What came of typing a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Dispatched {
+    Typed,
+    /// It was no longer wanted, and nothing was typed.
+    NotWanted,
+    /// The pane would not take it.
+    Refused,
+}
+
+impl Dispatched {
+    pub(crate) fn typed_if(typed: bool) -> Self {
+        if typed { Self::Typed } else { Self::Refused }
     }
 }
 

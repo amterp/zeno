@@ -14,7 +14,7 @@ use muster_core::fields;
 
 use super::doorbell::{self, Moving};
 use super::presence::{Panes, Seen};
-use super::typist::{self, Line};
+use super::typist::{self, Dispatched, Line};
 use crate::ready_line::Step;
 use crate::session::Shared;
 
@@ -47,8 +47,13 @@ impl Line for ReadyLine {
         true
     }
 
-    fn dispatching(shared: &Shared, pane: &str, step: &Step) -> bool {
-        shared.lock().ready_line_dispatching(pane, step.serial)
+    fn dispatch(
+        shared: &Shared,
+        pane: &str,
+        step: &Step,
+        type_it: &mut dyn FnMut() -> bool,
+    ) -> Dispatched {
+        shared.lock().ready_line_dispatching(pane, step.serial, type_it)
     }
 
     fn taken(shared: &Shared, pane: &str, step: &Step) {

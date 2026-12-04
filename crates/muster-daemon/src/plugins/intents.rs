@@ -91,6 +91,8 @@ struct Remembered {
     plugin: PluginId,
     /// Each step's `intent.done`, in order.
     done: Vec<Observation>,
+    /// It ended `lost`: whether it was carried out is not known here.
+    lost: bool,
     at: Instant,
 }
 
@@ -273,6 +275,11 @@ impl Intents {
             return Ok(());
         }
         match table.remembered.get(&id) {
+            // Sending `lost` back would have a handler that retries on `lost` loop on it, and
+            // nothing here can learn more until the machine asked remembers submissions.
+            Some(remembered) if remembered.plugin == *plugin && remembered.lost => {
+                Err(Declined::because("unresolved"))
+            }
             Some(remembered) if remembered.plugin == *plugin => {
                 for done in &remembered.done {
                     let _ = self.worker.send(ToWorker::Completed(done.clone()));
@@ -341,7 +348,8 @@ impl Intents {
         let now = Instant::now();
         table.forget_old(now);
         let steps = open.line_done.into_iter().chain([done.clone()]).collect();
-        table.remembered.insert(id, Remembered { plugin: open.plugin, done: steps, at: now });
+        let lost = outcome == "lost";
+        table.remembered.insert(id, Remembered { plugin: open.plugin, done: steps, lost, at: now });
         let _ = worker.send(ToWorker::Completed(done));
     }
 
@@ -767,6 +775,16 @@ mod tests {
         let other = PluginId::new("other").unwrap();
         assert_eq!(intents.retry(&other, 1), Err(Declined::because("unknown_submission")));
         assert_eq!(intents.retry(&plugin(), 9), Err(Declined::because("unknown_submission")));
+    }
+
+    #[test]
+    fn a_retry_of_a_lost_submission_is_refused_rather_than_answered_lost_again() {
+        let (intents, done) = intents();
+        intents.submit(&plugin(), key("nudge"), compact(None), Subjected::default()).unwrap();
+        intents.ended(1, Step::Line, "lost", None);
+        sent(&done);
+        assert_eq!(intents.retry(&plugin(), 1), Err(Declined::because("unresolved")));
+        assert!(sent(&done).is_empty());
     }
 
     #[test]

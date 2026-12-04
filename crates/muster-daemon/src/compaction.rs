@@ -72,6 +72,8 @@ struct FollowUp {
     /// It follows a clear, so the new session the clear began is the one it is for.
     after_clear: bool,
     ticket: Option<Ticket>,
+    /// The typist has typed it.
+    dispatched: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -296,7 +298,11 @@ impl Compaction {
             self.end_wanted(wanted, Outcome::Cancelled, Outcome::Cancelled);
             cancelled = true;
         }
-        if self.follow_up.as_ref().is_some_and(|then| ours(then.ticket.as_ref())) {
+        if self
+            .follow_up
+            .as_ref()
+            .is_some_and(|then| ours(then.ticket.as_ref()) && !then.dispatched)
+        {
             let then = self.follow_up.take().expect("just matched");
             self.end(then.ticket, true, Outcome::Cancelled);
             cancelled = true;
@@ -421,14 +427,20 @@ impl Compaction {
         }
     }
 
-    /// The typist is about to type the line numbered `serial`: false when it is no longer the
-    /// line wanted, and so must not be typed. A compaction or clear typed is past taking back.
-    pub(crate) fn dispatching(&mut self, serial: u64) -> bool {
+    /// Whether the line numbered `serial` is still the one wanted, and so may be typed.
+    pub(crate) fn wants(&self, serial: u64) -> bool {
+        self.wanted.as_ref().is_some_and(|wanted| wanted.serial == serial)
+            || self.follow_up.as_ref().is_some_and(|then| then.serial == serial)
+    }
+
+    /// The line numbered `serial` was typed: past taking back, it ends as the typist sees it.
+    pub(crate) fn dispatched(&mut self, serial: u64) {
         if let Some(wanted) = self.wanted.as_mut().filter(|wanted| wanted.serial == serial) {
             wanted.dispatched = true;
-            return true;
         }
-        self.follow_up.as_ref().is_some_and(|then| then.serial == serial)
+        if let Some(then) = self.follow_up.as_mut().filter(|then| then.serial == serial) {
+            then.dispatched = true;
+        }
     }
 
     /// The line numbered `serial` was typed and the agent took it. A compaction taken leaves the
@@ -443,6 +455,7 @@ impl Compaction {
                 serial: self::serial(),
                 after_clear: wanted.clears,
                 ticket: wanted.ticket,
+                dispatched: false,
             });
         } else if self.follow_up.as_ref().is_some_and(|then| then.serial == serial) {
             let then = self.follow_up.take().expect("just matched");
@@ -512,6 +525,7 @@ impl Compaction {
             serial: serial(),
             after_clear: true,
             ticket,
+            dispatched: false,
         });
     }
 
@@ -555,6 +569,15 @@ fn persons(ticket: Option<&Ticket>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// Types line `serial` as the typist does: only while it is wanted, then marked typed.
+    fn type_now(compaction: &mut Compaction, serial: u64) -> bool {
+        let wanted = compaction.wants(serial);
+        if wanted {
+            compaction.dispatched(serial);
+        }
+        wanted
+    }
+
     use super::*;
 
     /// A clear's harness reports the new session either before or after the clear's line reads
@@ -831,7 +854,7 @@ mod tests {
         asked.guards.context = Some(3);
         compaction.ask(asked).unwrap();
         let typed = serial_of(&compaction);
-        assert!(compaction.dispatching(typed));
+        assert!(type_now(&mut compaction, typed));
         compaction.recheck(None, 4);
         assert_eq!(
             compaction.pending(),
@@ -842,7 +865,13 @@ mod tests {
         compaction.taken(typed);
         assert_eq!(outcomes(&mut compaction), [(1, false, Outcome::Done)]);
         assert_eq!(line(&compaction).as_deref(), Some("carry on"));
-        assert!(!compaction.dispatching(typed), "a line no longer wanted is not typed");
+        assert!(!type_now(&mut compaction, typed), "a line no longer wanted is not typed");
+
+        let then = serial_of(&compaction);
+        assert!(type_now(&mut compaction, then));
+        assert!(!compaction.cancel(Some("compaction"), "threshold"), "a typed prompt stays");
+        compaction.taken(then);
+        assert_eq!(outcomes(&mut compaction), [(1, true, Outcome::Done)]);
     }
 
     #[test]
@@ -865,7 +894,8 @@ mod tests {
         let mut asked = plugins("fresh", 1, clear("/clear", Some("read brief.md")));
         asked.guards.context = Some(3);
         typed.ask(asked).unwrap();
-        assert!(typed.dispatching(serial_of(&typed)));
+        let serial = serial_of(&typed);
+        assert!(type_now(&mut typed, serial));
         typed.session_began();
         assert_eq!(line(&typed).as_deref(), Some("read brief.md"), "the clear it typed began it");
     }

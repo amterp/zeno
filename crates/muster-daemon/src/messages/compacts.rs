@@ -18,7 +18,7 @@ use muster_core::fields;
 
 use super::doorbell::Moving;
 use super::presence::{Panes, Seen};
-use super::typist::{self, Line};
+use super::typist::{self, Dispatched, Line};
 use crate::compaction::Step;
 use crate::session::Shared;
 
@@ -53,8 +53,13 @@ impl Line for Compaction {
         true
     }
 
-    fn dispatching(shared: &Shared, pane: &str, step: &Step) -> bool {
-        shared.lock().compaction_dispatching(pane, step.serial)
+    fn dispatch(
+        shared: &Shared,
+        pane: &str,
+        step: &Step,
+        type_it: &mut dyn FnMut() -> bool,
+    ) -> Dispatched {
+        shared.lock().compaction_dispatching(pane, step.serial, type_it)
     }
 
     fn taken(shared: &Shared, pane: &str, step: &Step) {
