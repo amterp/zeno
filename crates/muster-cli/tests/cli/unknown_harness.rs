@@ -276,14 +276,25 @@ fn a_post_runs_its_wake_command_once_its_session_is_known() {
     assert_eq!(rung, Vec::<String>::new(), "the wake was typed into the pane as well");
 }
 
+/// The fake runs `muster msg read --from-hook` as a harness runs a hook: a child of the agent, in
+/// its process group, in its pane's environment. Nothing on this path reads a manifest, so it
+/// holds for any id; what this shows is that it holds for one Muster does not know.
 #[test]
 fn its_hooks_fetch_what_it_was_sent() {
     let sprocket = Sprocket::running();
     ok(&sprocket.muster_in("p1", &["msg", "join", "--group", "crew"]));
     ok(&sprocket.muster(&["msg", "--as", "lead", "join", "--group", "crew"]));
     sprocket.muster(&["msg", "--as", "lead", "post", "--group", "crew", "read me from a hook"]);
-    let fetched = ok(&sprocket.muster_in("p1", &["msg", "read", "--if-unread", "--from-hook"]));
-    assert!(fetched.contains("read me from a hook"), "{fetched}");
+
+    let before = sprocket.reported().len();
+    let muster = env!("CARGO_BIN_EXE_muster");
+    sprocket.daemon.type_into("p1", &format!("hook-run {muster} msg read --if-unread --from-hook"));
+    let status = until_some("the fake's hook to run", || sprocket.reported().get(before).cloned());
+    let home = sprocket.daemon.root().join("home");
+    let said = std::fs::read_to_string(home.join("fake-agent-hook-said")).unwrap_or_default();
+    assert_eq!(status, "hook-run 0", "{said}");
+    let fetched = std::fs::read_to_string(home.join("fake-agent-hook-out")).unwrap_or_default();
+    assert!(fetched.contains("read me from a hook"), "{fetched}{said}");
     let again = ok(&sprocket.muster_in("p1", &["msg", "read", "--if-unread"]));
     assert_eq!(again, "", "the hook's read marked it read");
 }
@@ -357,10 +368,13 @@ fn a_silent_adapter_is_said_to_be_silent() {
         || sprocket.record().adapter() == proto::Adapter::Silent,
         (),
     );
+    // Read outside the wrapper, so a window that cannot answer or a pane it does not list fails
+    // the test rather than passing for the failure the card names.
+    let p1 = sprocket.p1();
     waits_on(
         "a_3B65FEz8P",
         "adapter standing asks the compiled catalog (muster_core::harnesses::standing), so an \
          unknown id reads none",
-        || assert_eq!(sprocket.p1()["adapter"], "silent", "{}", sprocket.p1()),
+        || assert_eq!(p1["adapter"], "silent", "{p1}"),
     );
 }

@@ -40,7 +40,9 @@
 # then on, as a harness busy saving its session does, so only SIGKILL ends it.
 #
 # `hook <args>` runs `"$MUSTER_DAEMON" report <args>` through a shell it starts, as a harness
-# runs a hook: a child of the agent, in its process group. `nested <args>` starts a copy of this
+# runs a hook: a child of the agent, in its process group. `hook-run <command...>` runs any command
+# the same way, with nothing on its stdin, as a hook runs `muster msg read --from-hook`; what it
+# printed is in $HOME/fake-agent-hook-out and $HOME/fake-agent-hook-said. `nested <args>` starts a copy of this
 # script in a process group of its own, which runs the same report the same way, as an agent's
 # Bash tool starts a `claude -p` whose hooks report. `served <args>` starts a copy as
 # `claude serve`, the subcommand fake-agent/claude.toml names as its server, in a process group
@@ -49,7 +51,7 @@
 # agent's `muster msg`, and `nested-run <command...>` has the nested copy run one, as the
 # messaging hooks of a `claude -p` run `muster msg`. Each appends `hook <status>`,
 # `nested <status>` or `served <status>` to $HOME/fake-agent-reported once its command has
-# answered, and a command the server or the nested copy ran also leaves what it printed on stderr
+# answered (`hook-run <status>` for hook-run), and a command the server or the nested copy ran also leaves what it printed on stderr
 # in $HOME/fake-agent-served-said or $HOME/fake-agent-nested-said; the nested copy's stdout is in
 # $HOME/fake-agent-nested-out.
 #
@@ -208,6 +210,12 @@ while :; do
     esac
     tick=$((tick + 1))
     case "$line" in
+        hook-run\ *)
+            # Unquoted on purpose, as for `hook` below.
+            # shellcheck disable=SC2086
+            sh -c '"$@" </dev/null >"$HOME/fake-agent-hook-out" 2>"$HOME/fake-agent-hook-said"' \
+                hook-run ${line#hook-run }
+            printf 'hook-run %s\n' "$?" >> "$HOME/fake-agent-reported" ;;
         hook\ *)
             # Unquoted on purpose: the words after `hook` are the report's arguments.
             # shellcheck disable=SC2086
