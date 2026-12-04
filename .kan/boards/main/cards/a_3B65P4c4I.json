@@ -5,21 +5,22 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796349489416,
   "creator": "Alexander Terp",
   "description": "Approved by the owner on 2026-12-03.\n\nTreat a pane's body as an explicit declared type in the daemon's tab tree (terminal, canvas, conversation, and later onboarding or port-forward status), so a group conversation can live as a real split, tab, or pane that is placed, moved, resized, and hidden like any other pane instead of taking over the whole tab.\n\n## Guardrails\n\n- Pane bodies remain Muster's own types (no third-party native body plugin protocol).\n- Canvas bodies now run interactive JS under WebKit lockdown mode on macOS 26.4+ (Fencil: canvas-scripts-off@r2, macos-minimum-version).",
   "id": "a_3B65P4c4I",
-  "position": "ZJzzx",
+  "position": "Ysb",
   "provenance": "approved",
   "related": [
     "a_2naAbjFtA"
   ],
   "title": "Typed pane bodies in the daemon tree: terminal, canvas, conversation",
   "type": "chore",
-  "updated_at_millis": 1796358277477,
+  "updated_at_millis": 1796380480732,
   "history": [
     {"field":"column","value":"uncommitted","at":1796349489416},
-    {"field":"column","value":"backlog-hi","at":1796358242802}
+    {"field":"column","value":"backlog-hi","at":1796358242802},
+    {"field":"column","value":"done","at":1796380480732}
   ]
 }
