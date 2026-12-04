@@ -4,14 +4,18 @@
 //! for every harness. A wake is one line, on a connection opened only once the line is ready,
 //! within a second, and written within a second; a session is there while its socket accepts a
 //! connection; and a socket is its path and inode, since a path a process id names is reused.
+//! Every look at a socket's path has a deadline, since the path may be on a mount that stopped
+//! answering.
 
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::Duration;
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, mpsc};
+use std::time::{Duration, Instant};
 
 /// The one transport there is, as `adapter.toml` names it.
 pub const TRANSPORT: &str = "unix-line";
@@ -22,6 +26,11 @@ pub const TEXT_AS_JSON: &str = "{text:json}";
 /// How long a write to an inbox may take. A session's inbox is served by its own event loop on
 /// this machine, so a line that takes longer is one that is not being read.
 const PATIENCE: Duration = Duration::from_secs(1);
+
+/// How long looking up a socket's path may take. A path on a local disk answers in microseconds,
+/// so one that takes this long is on a mount that is not answering, such as NFS or a stalled FUSE
+/// volume, and a lookup there can block for as long as the mount does.
+const LOOKUP_PATIENCE: Duration = Duration::from_secs(1);
 
 /// A harness's inbox, as its adapter declares it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,14 +82,19 @@ pub fn failure_check(harness: &str) -> String {
 }
 
 /// The inode of the socket at `path`; none for anything else, which is looked at and never
-/// opened, as a FIFO would block its opener.
+/// opened, as a FIFO would block its opener. None too for a path whose filesystem does not answer
+/// in time.
 pub fn socket_inode(path: &str) -> Option<u64> {
     use std::os::unix::fs::FileTypeExt;
-    let found = std::fs::metadata(path).ok()?;
-    found.file_type().is_socket().then(|| found.ino())
+    let owned = path.to_string();
+    let looked = looked_up(path, LOOKUP_PATIENCE, move || {
+        let found = std::fs::metadata(&owned).ok()?;
+        found.file_type().is_socket().then(|| found.ino())
+    });
+    looked.ok().flatten()
 }
 
-pub fn inode(socket: &str) -> std::io::Result<u64> {
+fn inode(socket: &str) -> std::io::Result<u64> {
     std::fs::metadata(socket).map(|metadata| metadata.ino())
 }
 
@@ -91,20 +105,90 @@ fn is_same_socket(socket: &str, expected_inode: u64) -> bool {
 
 /// Hands the session one line, returning why it could not.
 pub fn deliver(socket: &str, expected_inode: u64, line: &str) -> Result<(), String> {
-    if !is_same_socket(socket, expected_inode) {
-        return Err(format!("{socket} is gone, or belongs to another session now"));
-    }
-    let mut connection = connect_within(Path::new(socket), PATIENCE)
-        .map_err(|error| format!("{socket}: {error}"))?;
+    let owned = socket.to_string();
+    let reached = looked_up(socket, LOOKUP_PATIENCE + PATIENCE, move || {
+        if !is_same_socket(&owned, expected_inode) {
+            return Err(format!("{owned} is gone, or belongs to another session now"));
+        }
+        connect_within(Path::new(&owned), PATIENCE).map_err(|error| format!("{owned}: {error}"))
+    });
+    let mut connection = reached.map_err(|Stalled| {
+        format!(
+            "{socket}: its filesystem did not answer within {:?}; the path may be on a mount that \
+             has stopped responding",
+            LOOKUP_PATIENCE + PATIENCE
+        )
+    })??;
     connection.set_write_timeout(Some(PATIENCE)).map_err(|error| error.to_string())?;
     let mut line = line.to_string();
     line.push('\n');
     connection.write_all(line.as_bytes()).map_err(|error| format!("{socket}: {error}"))
 }
 
-/// Connecting without sending a line leaves nothing in the session's conversation.
+/// Connecting without sending a line leaves nothing in the session's conversation. A socket whose
+/// filesystem does not answer in time is not there.
 pub fn alive(socket: &str, expected_inode: u64) -> bool {
-    is_same_socket(socket, expected_inode) && connect_within(Path::new(socket), PATIENCE).is_ok()
+    let owned = socket.to_string();
+    looked_up(socket, LOOKUP_PATIENCE + PATIENCE, move || {
+        is_same_socket(&owned, expected_inode)
+            && connect_within(Path::new(&owned), PATIENCE).is_ok()
+    })
+    .unwrap_or(false)
+}
+
+/// A look at a path that did not finish within its deadline.
+#[derive(Debug, PartialEq, Eq)]
+struct Stalled;
+
+/// The paths a look is running at, and a signal each time one finishes.
+static LOOKING: (Mutex<BTreeSet<String>>, Condvar) = (Mutex::new(BTreeSet::new()), Condvar::new());
+
+fn looking() -> MutexGuard<'static, BTreeSet<String>> {
+    LOOKING.0.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What `look` at `path` returns, or [`Stalled`] once `patience` has passed. A system call on a
+/// hung mount cannot be interrupted, so `look` runs on a thread of its own, which is left behind
+/// when it outlasts its caller. Only one look at a path runs at a time: a caller arriving while
+/// another's is running waits for it within its own `patience`, so a path whose mount hangs holds
+/// one thread, however often it is asked about.
+fn looked_up<T: Send + 'static>(
+    path: &str,
+    patience: Duration,
+    look: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Stalled> {
+    let deadline = Instant::now() + patience;
+    let mut paths = looking();
+    while paths.contains(path) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(Stalled);
+        }
+        paths = LOOKING.1.wait_timeout(paths, left).unwrap_or_else(PoisonError::into_inner).0;
+    }
+    paths.insert(path.to_string());
+    drop(paths);
+    let (answer, answered) = mpsc::sync_channel(1);
+    let finished = Finished(path.to_string());
+    let spawned = std::thread::Builder::new().name("inbox-lookup".to_string()).spawn(move || {
+        let _finished = finished;
+        let _ = answer.send(look());
+    });
+    if spawned.is_err() {
+        // The closure, and with it `finished`, was dropped, which let the path go.
+        return Err(Stalled);
+    }
+    answered.recv_timeout(deadline.saturating_duration_since(Instant::now())).map_err(|_| Stalled)
+}
+
+/// Lets its path go once its look returns or unwinds.
+struct Finished(String);
+
+impl Drop for Finished {
+    fn drop(&mut self) {
+        looking().remove(&self.0);
+        LOOKING.1.notify_all();
+    }
 }
 
 /// Connects to a session's inbox, giving up after `patience` rather than waiting on it.
@@ -270,6 +354,33 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
     }
 
+    /// A look that never comes back, as one on a hung mount, is given up on at its deadline. A
+    /// second look at the same path waits for the first rather than starting a thread beside it,
+    /// and gives up too; once the first returns, the path is looked at again.
+    #[test]
+    fn a_look_at_a_path_that_hangs_is_given_up_on_and_never_doubled() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let path = format!("/hung-{}/inbox", std::process::id());
+        let (release, held) = mpsc::channel::<()>();
+        let asked = Instant::now();
+        let first = looked_up(&path, Duration::from_millis(200), move || held.recv().is_ok());
+        assert_eq!(first, Err(Stalled));
+        assert!(asked.elapsed() < Duration::from_secs(2), "waited past its deadline");
+
+        let ran = Arc::new(AtomicBool::new(false));
+        let second_ran = Arc::clone(&ran);
+        let second = looked_up(&path, Duration::from_millis(200), move || {
+            second_ran.store(true, Ordering::SeqCst);
+        });
+        assert_eq!(second, Err(Stalled));
+        assert!(!ran.load(Ordering::SeqCst), "a second look ran beside the hung one");
+
+        release.send(()).unwrap();
+        assert_eq!(looked_up(&path, Duration::from_secs(10), || 3), Ok(3));
+    }
+
     /// A session that stops accepting, with its queue full, is not there - and asking says so
     /// at once rather than waiting until it accepts, which on Linux a plain connect does.
     #[test]
@@ -278,7 +389,7 @@ mod tests {
         let listener = std::os::unix::net::UnixListener::bind(&path).expect("binds");
         // SAFETY: listen on the listener's own descriptor, shrinking its queue to one.
         assert_eq!(unsafe { libc::listen(listener.as_raw_fd(), 1) }, 0);
-        let (done, finished) = std::sync::mpsc::channel();
+        let (done, finished) = mpsc::channel();
         let probing = path.clone();
         std::thread::spawn(move || {
             let mut held = Vec::new();
