@@ -73,8 +73,8 @@ fn checked(path: &Path) -> Result<&str, Trouble> {
         .filter(|_| path.file_name().is_some())
         .ok_or_else(|| {
             Trouble::Refused(format!(
-                "copy needs a UTF-8 file path without control characters: {:?}",
-                path.as_os_str()
+                "copy needs a UTF-8 file path without control characters: {}",
+                path.to_string_lossy().escape_debug()
             ))
         })
 }
@@ -97,9 +97,23 @@ fn download(
             Trouble::Refused(format!("could not replace {}: {error}", destination.display()))
         })
     })();
-    let _ = fs::remove_file(staged);
-    let _ = fs::remove_dir(staged_dir);
-    copied
+    let file_cleanup = match fs::remove_file(staged) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    };
+    let dir_cleanup = fs::remove_dir(&staged_dir);
+    match (copied, file_cleanup.and(dir_cleanup)) {
+        (copied, Ok(())) => copied,
+        (Ok(()), Err(why)) => Err(Trouble::Refused(format!(
+            "copied the file, but could not remove the staging directory {}: {why}",
+            staged_dir.display()
+        ))),
+        (Err(problem), Err(why)) => Err(Trouble::Refused(format!(
+            "{}. Could not clean up the staging directory {}: {why}",
+            problem.detail(),
+            staged_dir.display()
+        ))),
+    }
 }
 
 fn upload(
