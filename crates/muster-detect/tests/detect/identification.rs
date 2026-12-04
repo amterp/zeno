@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use conformance::{CaseError, Conformance, fields};
-use muster_detect::{Job, Manifests, Process, Processes, probe};
+use muster_detect::{Job, Process, Processes, probe};
 use serde_json::{Value, json};
 
 /// A foreground job as a case describes it.
@@ -63,7 +63,7 @@ fn given(value: &Value) -> Result<Given, CaseError> {
 
 #[test]
 fn identification_conformance() {
-    let manifests = Manifests::built_in();
+    let manifests = crate::shipped();
     let corpus = Conformance::load("agent-identification.json");
     let ran = corpus.run(|value| {
         let given = given(value)?;

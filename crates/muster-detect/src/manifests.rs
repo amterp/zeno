@@ -596,6 +596,16 @@ impl Manifests {
     }
 }
 
+/// Every manifest this checkout ships, compiled in or in `extras/harnesses/`: what a daemon built
+/// from it detects with before anything else is read.
+#[cfg(test)]
+pub(crate) fn shipped_in_checkout() -> Manifests {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses");
+    let (manifests, warnings) = Manifests::shipped(&root);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    manifests
+}
+
 /// Replaces the manifest with the same id, or adds a new agent.
 fn place(entries: &mut Vec<Entry>, manifest: Manifest, source: Source, text: &str) {
     let mut entry = Entry {

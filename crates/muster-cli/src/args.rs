@@ -102,9 +102,10 @@ pub enum Asking {
     Message(Box<crate::messaging::Messaging>),
     /// Stream pane updates from this machine's daemon API (`api.subscribe`).
     Events,
-    /// A harness's adapter, installed on this machine through the harness's own command.
+    /// A harness's adapter, by the name given, installed on this machine through the
+    /// harness's own command.
     Install {
-        adapter: &'static muster_adapters::catalog::Adapter,
+        harness: String,
         dry_run: bool,
     },
     RefreshAdapter {
@@ -449,10 +450,9 @@ pub enum PluginTask {
 fn installing(verb: &HarnessVerb, here: Option<&Path>) -> Result<Asking, Failure> {
     match verb {
         HarnessVerb::List => Ok(Asking::ListHarnesses),
-        HarnessVerb::Check { file } => Ok(Asking::CheckManifest(local_path(file, here, "FILE")?)),
+        HarnessVerb::Check { file } => Ok(Asking::CheckManifest(local_path(file, here, "PATH")?)),
         HarnessVerb::Install { harness, dry_run } => {
-            let adapter = crate::harness::adapter(harness).map_err(Failure::Refused)?;
-            Ok(Asking::Install { adapter, dry_run: *dry_run })
+            Ok(Asking::Install { harness: harness.clone(), dry_run: *dry_run })
         }
         HarnessVerb::Refresh { harness, login } => {
             let adapter = crate::harness::adapter(harness).map_err(Failure::Refused)?;
@@ -494,10 +494,12 @@ pub enum HarnessVerb {
     },
     /// Install a harness's adapter, so its agents report their own state, context and session
     ///
-    /// Runs the harness's own plugin commands against the adapters this Muster carries, and
-    /// prints what no command of the harness's can do. Never edits a harness's config files.
+    /// Runs the harness's own plugin commands against the adapter this Muster carries or a
+    /// harness directory in ~/.muster/harnesses/ holds, and prints what no command of the
+    /// harness's can do. Never edits a harness's config files.
     Install {
-        #[arg(value_name = "HARNESS", help = muster_adapters::catalog::install_names())]
+        /// The harness, by its id: any harness `muster harness list` shows with an adapter
+        #[arg(value_name = "HARNESS")]
         harness: String,
         /// Print the commands instead of running them
         #[arg(long)]
@@ -508,12 +510,13 @@ pub enum HarnessVerb {
     ///
     /// Asks the daemon this pane runs on, or this machine's.
     List,
-    /// Check a detection manifest as the daemon would read it from ~/.muster/agent-detection/
+    /// Check a harness directory as the daemon would read it from ~/.muster/harnesses/, or a
+    /// detection manifest as it would from ~/.muster/agent-detection/
     ///
     /// Says why the daemon would ignore it, in the daemon's own words, or which harness it
-    /// detects. Needs no daemon.
+    /// detects and what adapter it has. Needs no daemon.
     Check {
-        #[arg(value_name = "FILE")]
+        #[arg(value_name = "PATH")]
         file: String,
     },
     #[command(hide = true)]

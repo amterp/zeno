@@ -1,0 +1,15 @@
+id = "harness-adapter-unknown-keys"
+question = "What happens to keys in a harness directory's files that this Muster does not read?"
+tags = ["harnesses", "detection", "adapters"]
+paths = ["crates/muster-detect/src/manifests.rs", "crates/muster-adapters/src/directory.rs"]
+
+[[revisions]]
+id = "s1alyk36"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "In `adapter.toml` they are ignored with a warning: the directory loads, and `muster harness list`, `muster harness check` and the daemon's log name the keys. `manifest.toml` keeps the detection manifest's strict parse, and its `min_engine_version` gate is what lets one manifest serve two Muster versions."
+why = "A person who writes one adapter for two machines running different Muster versions should not lose the adapter on the older one because the newer one added an optional key; the contract number covers changes an older Muster must not guess at. The manifest format already has its own versioning in the engine gate, and loosening its parse would let a misspelled rule key pass silently, which is the commoner mistake there."
+review = "Overnight design decision for morning review"

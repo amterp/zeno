@@ -2,11 +2,11 @@
 //! and OpenCode 1.19.5 were recorded doing (`corpus/codex-0.167.0/compact-and-resume.txt`,
 //! `corpus/opencode-1.19.5/compact-and-resume.txt`).
 
-use muster_detect::{Agent, Manifests};
+use muster_detect::Agent;
 
 fn resumed(agent: &str, started_with: &[&str]) -> (String, Option<String>) {
     let arguments: Vec<String> = started_with.iter().map(ToString::to_string).collect();
-    let resume = Manifests::built_in()
+    let resume = crate::shipped()
         .session_resume(&Agent::new(agent), "s-2", &arguments, None)
         .unwrap_or_else(|| panic!("{agent} has no resume"));
     (resume.command.join(" "), resume.uncarried)
@@ -16,7 +16,7 @@ fn resumed(agent: &str, started_with: &[&str]) -> (String, Option<String>) {
 /// needs a second Return, which a compaction typed as one line does not send.
 #[test]
 fn codex_compacts_with_a_bare_slash_command_and_opencode_is_not_compacted() {
-    let manifests = Manifests::built_in();
+    let manifests = crate::shipped();
     let codex = Agent::new("codex");
     assert_eq!(manifests.session_compact(&codex, None), Some(Ok("/compact".to_string())));
     let focused = manifests.session_compact(&codex, Some("keep the word pong"));
@@ -30,7 +30,7 @@ fn codex_compacts_with_a_bare_slash_command_and_opencode_is_not_compacted() {
 /// the new conversation runs in. OpenCode gives no way to clear from its prompt.
 #[test]
 fn claude_and_codex_clear_with_a_bare_slash_command_and_opencode_is_not_cleared() {
-    let manifests = Manifests::built_in();
+    let manifests = crate::shipped();
     assert_eq!(manifests.session_clear(&Agent::new("claude")), Some("/clear"));
     assert_eq!(manifests.session_clear(&Agent::new("codex")), Some("/clear"));
     assert_eq!(manifests.session_clear(&Agent::new("opencode")), None);

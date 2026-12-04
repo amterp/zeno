@@ -8,7 +8,8 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use muster_adapters::catalog::{self, Adapter, Refresh};
-use muster_adapters::install::{InstallContext, PATIENCE, REFRESH_PATIENCE, extras_beside};
+use muster_adapters::install::{InstallContext, PATIENCE, Plan, REFRESH_PATIENCE, extras_beside};
+use muster_detect::{DirectoryAdapter, Manifests, Sources};
 use serde_json::json;
 
 use crate::Trouble;
@@ -17,6 +18,8 @@ use crate::environment::muster_home;
 pub mod listing;
 mod login;
 
+/// A refreshable adapter by its harness's id or its directory's name. Only adapters compiled
+/// into Muster refresh.
 pub fn adapter(name: &str) -> Result<&'static Adapter, String> {
     catalog::named(name).ok_or_else(|| {
         let known: Vec<_> = catalog::adapters().map(|(_, adapter)| adapter.dir).collect();
@@ -25,6 +28,101 @@ pub fn adapter(name: &str) -> Result<&'static Adapter, String> {
              {}; every other harness is read off its screen (`muster docs harnesses`).",
             known.join(", ")
         )
+    })
+}
+
+/// An adapter `muster harness install` can install.
+#[derive(Debug, Clone)]
+pub enum Installable {
+    /// One compiled into Muster, installed from the adapters beside this CLI.
+    Compiled(&'static Adapter),
+    /// One a harness directory holds: Muster's own or a person's.
+    Directory { id: String, found: DirectoryAdapter },
+}
+
+impl Installable {
+    /// The word `muster harness install` names it by.
+    fn named(&self) -> &str {
+        match self {
+            Installable::Compiled(adapter) => adapter.dir,
+            Installable::Directory { id, .. } => id,
+        }
+    }
+
+    /// What a person calls it: "OpenCode".
+    pub fn name(&self) -> &str {
+        match self {
+            Installable::Compiled(adapter) => adapter.name,
+            Installable::Directory { found, .. } => &found.adapter.name,
+        }
+    }
+}
+
+/// The manifests this CLI can read for itself: those compiled in, the harness directories
+/// Muster ships beside it, and a person's harness directories. Not a daemon's: installing an
+/// adapter is about this machine, and needs no daemon.
+fn loaded(environment: &BTreeMap<String, String>) -> Manifests {
+    let shipped = extras(environment, std::env::current_exe().ok())
+        .ok()
+        .map(|extras| extras.join("harnesses"));
+    let harnesses = muster_home(environment).map(|home| Path::new(&home).join("harnesses"));
+    let (manifests, _) = Manifests::load(&Sources {
+        shipped: shipped.as_deref(),
+        harnesses: harnesses.as_deref(),
+        ..Sources::default()
+    });
+    manifests
+}
+
+/// Every adapter this machine can install, by the word that installs it.
+pub fn installable(environment: &BTreeMap<String, String>) -> Vec<Installable> {
+    loaded(environment)
+        .adapters()
+        .into_iter()
+        .map(|(id, adapter)| match adapter {
+            muster_detect::Adapter::Compiled(compiled) => Installable::Compiled(compiled),
+            muster_detect::Adapter::Directory(found) => {
+                Installable::Directory { id: id.to_string(), found: found.clone() }
+            }
+        })
+        .collect()
+}
+
+/// What a person calls each adapter this machine can install: "Claude Code, Codex and OpenCode".
+pub fn display_names(environment: &BTreeMap<String, String>) -> String {
+    let names: Vec<String> =
+        installable(environment).iter().map(|found| found.name().to_string()).collect();
+    match names.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
+
+/// The adapter `name` installs: a harness's id or alias, or a compiled adapter's directory.
+fn installing(name: &str, environment: &BTreeMap<String, String>) -> Result<Installable, Trouble> {
+    let manifests = loaded(environment);
+    let id = manifests.agent_named(name).map(|agent| agent.id().to_string());
+    let found = id
+        .as_deref()
+        .and_then(|id| manifests.adapter_for(id).map(|adapter| (id, adapter)))
+        .map(|(id, adapter)| match adapter {
+            muster_detect::Adapter::Compiled(compiled) => Installable::Compiled(compiled),
+            muster_detect::Adapter::Directory(found) => {
+                Installable::Directory { id: id.to_string(), found: found.clone() }
+            }
+        })
+        .or_else(|| catalog::named(name).map(Installable::Compiled));
+    found.ok_or_else(|| {
+        let known: Vec<String> =
+            installable(environment).iter().map(|found| found.named().to_string()).collect();
+        Trouble::Refused(format!(
+            "Muster has no adapter for {name:?}, so there is nothing to install. It has one for \
+             {}; every other harness is read off its screen (`muster docs harnesses`), and a \
+             harness directory with an adapter.toml in ~/.muster/harnesses/ adds one \
+             (`muster harness list` shows each harness's adapter).",
+            known.join(", ")
+        ))
     })
 }
 
@@ -62,33 +160,43 @@ pub fn extras(
     }
 }
 
-/// Installs the adapter, or with `dry_run` prints what that would run.
+/// Installs the adapter `name` names, or with `dry_run` prints what that would run.
 pub fn install(
-    adapter: &Adapter,
+    name: &str,
     dry_run: bool,
     json: bool,
     environment: &BTreeMap<String, String>,
     out: &mut impl Write,
     errors: &mut impl Write,
 ) -> Result<(), Trouble> {
-    let extras = extras(environment, std::env::current_exe().ok())?;
-    let home = muster_home(environment).map(PathBuf::from);
-    let context = InstallContext { extras: &extras, environment, muster_home: home.as_deref() };
-    let plan =
-        (adapter.install)(&context, dry_run, &mut |words, limit| run(environment, words, limit));
+    let installable = installing(name, environment)?;
+    let display = installable.name().to_string();
+    let (plan, failure, from): (Plan, &str, (&str, PathBuf)) = match &installable {
+        Installable::Compiled(adapter) => {
+            let extras = extras(environment, std::env::current_exe().ok())?;
+            let home = muster_home(environment).map(PathBuf::from);
+            let context =
+                InstallContext { extras: &extras, environment, muster_home: home.as_deref() };
+            let plan = (adapter.install)(&context, dry_run, &mut |words, limit| {
+                run(environment, words, limit)
+            });
+            (plan, adapter.install_failure, ("extras", extras))
+        }
+        Installable::Directory { found, .. } => {
+            let plan = found.adapter.plan(&found.directory);
+            (plan, "", ("directory", found.directory.clone()))
+        }
+    };
     let printed = |out: &mut dyn Write, ran: bool| {
         let _ = if json {
-            writeln!(
-                out,
-                "{}",
-                json!({
-                    "harness": adapter.dir,
-                    "extras": extras.display().to_string(),
-                    "commands": plan.printed(),
-                    "ran": ran,
-                    "then": plan.then,
-                })
-            )
+            let mut answer = json!({
+                "harness": installable.named(),
+                "commands": plan.printed(),
+                "ran": ran,
+                "then": plan.then,
+            });
+            answer[from.0] = from.1.display().to_string().into();
+            writeln!(out, "{answer}")
         } else if !dry_run {
             writeln!(out, "{}", plan.then.join("\n"))
         } else {
@@ -114,23 +222,20 @@ pub fn install(
         let ran = run(environment, command, PATIENCE)
             .map_err(|error| {
                 Trouble::Refused(format!(
-                    "`{}` could not be run ({error}), so {}'s adapter is not installed. Install \
-                     {} or put it on this PATH, then run:\n  {}",
+                    "`{}` could not be run ({error}), so {display}'s adapter is not installed. \
+                     Install {display} or put it on this PATH, then run:\n  {}",
                     command[0],
-                    adapter.name,
-                    adapter.name,
                     left()
                 ))
             })?
             .ok_or_else(|| {
                 Trouble::Refused(format!(
-                    "`{}` had not finished after {}s and was stopped, so {}'s adapter may be \
-                     only partly installed. A harness asking a question on its terminal, or \
-                     waiting on the network, holds a command this long; run what is left \
+                    "`{}` had not finished after {}s and was stopped, so {display}'s adapter \
+                     may be only partly installed. A harness asking a question on its terminal, \
+                     or waiting on the network, holds a command this long; run what is left \
                      yourself, where you can see it:\n  {}",
                     step.line(),
                     PATIENCE.as_secs(),
-                    adapter.name,
                     left()
                 ))
             })?;
@@ -145,11 +250,9 @@ pub fn install(
         let _ = errors.write_all(&ran.stderr);
         if !ran.status.success() {
             return Err(Trouble::Refused(format!(
-                "`{}` failed ({}), so installing {}'s adapter stopped there; what it said is above.{} Then run what is left:\n  {}",
+                "`{}` failed ({}), so installing {display}'s adapter stopped there; what it said is above.{failure} Then run what is left:\n  {}",
                 step.line(),
                 ran.status,
-                adapter.name,
-                adapter.install_failure,
                 left()
             )));
         }

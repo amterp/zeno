@@ -17,7 +17,7 @@ carries, and runs nothing: OpenCode's own `plugin` command installs npm modules,
 
 ```sh
 mkdir -p ~/.config/opencode/plugin
-ln -s /path/to/muster/extras/opencode/plugin/muster.js ~/.config/opencode/plugin/muster.js
+ln -s /path/to/muster/extras/harnesses/opencode/plugin/muster.js ~/.config/opencode/plugin/muster.js
 ```
 
 or into one project's `.opencode/plugin/`. OpenCode loads every file in that folder as it starts.

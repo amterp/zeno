@@ -39,18 +39,25 @@ impl Plan {
 
 /// Where the adapters ship beside an executable of Muster's: a bundle keeps them in its
 /// `Resources`, and every other layout - `./dev`'s staging, an install on an SSH machine - beside
-/// the executable itself.
+/// the executable itself. The daemon runs from a helper application inside the app's
+/// `Contents/Library/`, and its adapters are the app's.
 pub fn extras_beside(executable: &Path) -> PathBuf {
+    let named = |path: Option<&Path>, name: &str| {
+        path.and_then(Path::file_name).is_some_and(|file| file == name)
+    };
     let directory = executable.parent().unwrap_or(Path::new("/"));
-    match directory.parent() {
-        Some(contents)
-            if directory.file_name().is_some_and(|name| name == "MacOS")
-                && contents.file_name().is_some_and(|name| name == "Contents") =>
-        {
-            contents.join("Resources").join("extras")
-        }
-        _ => directory.join("extras"),
+    let contents = directory.parent();
+    if !(named(Some(directory), "MacOS") && named(contents, "Contents")) {
+        return directory.join("extras");
     }
+    let contents = contents.unwrap_or(directory);
+    let library = contents.parent().and_then(Path::parent);
+    let app_contents = library.and_then(Path::parent);
+    let bundle = match (named(library, "Library"), named(app_contents, "Contents")) {
+        (true, true) => app_contents.unwrap_or(contents),
+        _ => contents,
+    };
+    bundle.join("Resources").join("extras")
 }
 
 /// `text` as one word a POSIX shell reads back unchanged, for a command printed to be pasted:

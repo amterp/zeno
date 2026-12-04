@@ -395,7 +395,7 @@ mod tests {
     /// and only its argv[0] says otherwise; macOS reports that argv[0] apart, as a basename.
     #[test]
     fn an_agents_helper_is_not_the_agent() {
-        let manifests = Manifests::built_in();
+        let manifests = crate::manifests::shipped_in_checkout();
         let process = |name: &str, argv0: Option<&str>, argv: &[&str]| Process {
             pid: 7,
             name: name.to_string(),
@@ -425,7 +425,7 @@ mod tests {
     /// into its home, run with the subcommand that marks it (`corpus/codex-0.160.0/app-server.txt`).
     #[test]
     fn an_agents_server_is_not_the_agent_and_says_what_it_is() {
-        let manifests = Manifests::built_in();
+        let manifests = crate::manifests::shipped_in_checkout();
         let server = Process {
             pid: 7,
             name: "codex".to_string(),
@@ -462,7 +462,7 @@ mod tests {
     /// script. Debian's `/bin/sh` is dash under its own name, and so is a `#!/bin/dash` script.
     #[test]
     fn a_script_a_shell_runs_is_named_by_the_script() {
-        let manifests = Manifests::built_in();
+        let manifests = crate::manifests::shipped_in_checkout();
         for shell in ["sh", "bash", "dash", "zsh"] {
             let script = process(1, shell, &[&format!("/bin/{shell}"), "/home/a/bin/claude"]);
             assert_eq!(normalized_process_name(&script, &manifests), "claude", "under {shell}");
@@ -489,7 +489,7 @@ mod tests {
                 (Some(pid) == self.hinted).then(|| "claude".to_string())
             }
         }
-        let manifests = Manifests::built_in();
+        let manifests = crate::manifests::shipped_in_checkout();
         let wrapper = process(10, "rad", &["rad", "/home/a/bin/start-agent"]);
         let renamed = Wrapped {
             members: vec![wrapper.clone(), process(11, "my-claude", &["my-claude"])],
@@ -511,14 +511,14 @@ mod tests {
 
     #[test]
     fn plain_shell_flags_do_not_name_a_script() {
-        let manifests = Manifests::built_in();
+        let manifests = crate::manifests::shipped_in_checkout();
         let argv = ["bash".to_string(), "-lc".to_string()];
         assert_eq!(wrapped_agent_name("bash", Some(&argv), &manifests), None);
     }
 
     #[test]
     fn a_path_token_needs_an_exact_agent_basename() {
-        let manifests = Manifests::built_in();
+        let manifests = crate::manifests::shipped_in_checkout();
         assert_eq!(
             agent_name_from_path_token("/nix/store/example/bin/ghcs", &manifests).as_deref(),
             Some("copilot")
@@ -548,7 +548,7 @@ mod tests {
     /// a runtime runs.
     #[test]
     fn an_agents_arguments_follow_the_word_that_names_it() {
-        let manifests = Manifests::built_in();
+        let manifests = crate::manifests::shipped_in_checkout();
         let alone =
             Job { group: 1, processes: vec![process(1, "claude", &["claude", "--model", "opus"])] };
         assert_eq!(
@@ -590,7 +590,7 @@ mod tests {
     /// word is that path: a bare name is `PATH`'s to find, and a runtime is not the agent.
     #[test]
     fn an_agents_program_is_its_own_path_and_nothing_else() {
-        let manifests = Manifests::built_in();
+        let manifests = crate::manifests::shipped_in_checkout();
         let from = |argv: &[&str]| {
             let job = Job { group: 1, processes: vec![process(1, "claude", argv)] };
             agent_program(&job, &manifests)
@@ -631,7 +631,7 @@ mod tests {
                 ]),
             }],
         };
-        let identified = identify_in_job(&job, &Manifests::built_in());
+        let identified = identify_in_job(&job, &crate::manifests::shipped_in_checkout());
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(identified, Some((Agent::new("cursor"), "cursor".to_string())));
     }

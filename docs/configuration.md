@@ -796,7 +796,9 @@ both; nothing is fetched from the network. A file is one agent's manifest in her
 named for the agent - `claude.toml` replaces the built-in claude, and a new name adds an agent
 Muster never knew. A file named for a different agent than its `id`, or needing a newer
 detection engine than the daemon has, is ignored, and `muster harness list` and the daemon's log
-say why; `muster harness check <file>` says it before you save the file. The daemon reads
+say why; `muster harness check <file>` says it before you save the file. A harness directory in
+`~/.muster/harnesses/<id>/` adds a harness the same way, with an adapter beside its manifest, and a
+file here beats it (`muster docs harnesses`). The daemon reads
 the directory when it starts, looks at it every couple of seconds while it runs, and reads it again
 when the app sends manifests on connecting, so a file saved here applies within a few seconds and
 ends nothing; only panes running an agent whose manifest changed start their detection over, so

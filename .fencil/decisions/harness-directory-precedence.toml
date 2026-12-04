@@ -1,0 +1,15 @@
+id = "harness-directory-precedence"
+question = "When two places define a harness with one id, which manifest and which adapter are in use, and how does a person see it?"
+tags = ["harnesses", "detection", "adapters"]
+paths = ["crates/muster-detect/src/manifests.rs", "crates/muster-adapters/src/directory.rs"]
+
+[[revisions]]
+id = "miw09526"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Manifests layer, lowest first: Muster's own (compiled in, or a harness directory Muster ships under `<extras>/harnesses/`), then the manifests the app sends when it connects, then a person's harness directories in `~/.muster/harnesses/<id>/`, then override files in `~/.muster/agent-detection/<id>.toml`. The highest is in use. The adapter is the one in the highest harness directory that has an `adapter.toml` (a person's over Muster's), else one compiled into Muster. `muster harness list` shows, under each harness, every manifest its own shadows, and which adapter it has and from where."
+why = "Override files stay on top because they are the narrow, existing tool for correcting detection, and the card asks that they keep working. Keeping the adapter apart from the manifest's layer lets an override file or a manifest-only directory tune detection without silently taking a harness's adapter away, which would turn its silence from silent into none. Copying a shipped directory into `~/.muster/harnesses/` then changes nothing a person sees but where the files are."
+review = "Overnight design decision for morning review"

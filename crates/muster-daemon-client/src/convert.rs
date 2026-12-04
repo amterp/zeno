@@ -161,6 +161,7 @@ pub fn pane(record: proto::Pane) -> Pane {
         proto::Adapter::Unsaid => Adapter::Unsaid,
         proto::Adapter::Reporting => Adapter::Reporting,
         proto::Adapter::Silent => Adapter::Silent,
+        proto::Adapter::None => Adapter::None,
     };
     let compaction = match record.pending_compaction() {
         proto::PendingCompaction::None => PendingCompaction::Nothing,

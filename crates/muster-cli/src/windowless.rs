@@ -19,7 +19,6 @@ use std::time::{Duration, Instant};
 use muster_core::canvas::{self, CanvasDocument, CanvasKind};
 use muster_core::composition::{DaemonId, Rect, ViewPane, ViewTree, places_in};
 use muster_core::daemons::{Census, Dial, Holding};
-use muster_core::harnesses;
 use muster_core::mirror::backend::{Adapter, PaneId, SplitAxis};
 use muster_core::names::{Mint, Minter};
 use muster_core::pane_address::{self, Address, Candidate};
@@ -1442,7 +1441,7 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> muster_proto::PaneS
         }),
         progress: None,
         rang: false,
-        adapter: harnesses::standing(pane.agent.as_deref(), adapter_of(pane)).as_str().to_string(),
+        adapter: adapter_of(pane).as_str().to_string(),
         unread_input: pane.unread_input.as_ref().map(|unread| {
             Box::new(muster_proto::UnreadInput {
                 bytes: unread.bytes,
@@ -1477,6 +1476,7 @@ fn adapter_of(pane: &daemon_proto::Pane) -> Adapter {
         daemon_proto::Adapter::Unsaid => Adapter::Unsaid,
         daemon_proto::Adapter::Reporting => Adapter::Reporting,
         daemon_proto::Adapter::Silent => Adapter::Silent,
+        daemon_proto::Adapter::None => Adapter::None,
     }
 }
 

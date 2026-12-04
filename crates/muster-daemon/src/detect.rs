@@ -5,8 +5,8 @@
 //! a time and probes processes with no lock held. What it publishes goes to the publisher, like
 //! every other report, so the reader never waits on the session.
 
-use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::{log, poison};
@@ -19,18 +19,76 @@ use muster_detect::{
 
 use crate::pane::PaneIo;
 
-/// The manifests every pane is detected by: built in, sent by the app, and a person's overrides.
+/// Where the harness directories Muster ships are, when `--extras` said (`set_extras`).
+static EXTRAS: OnceLock<PathBuf> = OnceLock::new();
+
+pub(crate) fn set_extras(extras: PathBuf) {
+    let _ = EXTRAS.set(extras);
+}
+
+/// The `--extras` this daemon was given, which a successor it starts is given too.
+pub(crate) fn extras_given() -> Option<&'static Path> {
+    EXTRAS.get().map(PathBuf::as_path)
+}
+
+/// Where the harness directories Muster ships are for a daemon at `executable`: under the
+/// adapters `--extras` names, else under those its install keeps beside it.
+pub(crate) fn shipped_harnesses(executable: Option<&Path>) -> Option<PathBuf> {
+    let extras = EXTRAS
+        .get()
+        .cloned()
+        .or_else(|| executable.map(muster_adapters::install::extras_beside))?;
+    Some(extras.join("harnesses"))
+}
+
+/// The directories detection reads besides what the app sends.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Directories {
+    /// The harness directories Muster ships, `<extras>/harnesses/`.
+    pub(crate) shipped: Option<PathBuf>,
+    /// A person's harness directories, `~/.muster/harnesses/`.
+    pub(crate) harnesses: Option<PathBuf>,
+    /// A person's manifest overrides, `~/.muster/agent-detection/`.
+    pub(crate) overrides: Option<PathBuf>,
+}
+
+impl Directories {
+    fn sources<'a>(&'a self, app: &'a [(String, String)]) -> muster_detect::Sources<'a> {
+        muster_detect::Sources {
+            shipped: self.shipped.as_deref(),
+            app,
+            harnesses: self.harnesses.as_deref(),
+            overrides: self.overrides.as_deref(),
+        }
+    }
+
+    /// What a person's two directories hold, as far as telling a change goes.
+    fn fingerprint(&self) -> Fingerprint {
+        let mut seen = self.overrides.as_deref().map(overrides_fingerprint).unwrap_or_default();
+        seen.extend(self.harnesses.as_deref().map(harnesses_fingerprint).unwrap_or_default());
+        seen
+    }
+
+    /// Whether there is anything of a person's to watch.
+    fn personal(&self) -> bool {
+        self.overrides.is_some() || self.harnesses.is_some()
+    }
+}
+
+/// The manifests every pane is detected by: Muster's own, sent by the app, and a person's
+/// harness directories and overrides.
 #[derive(Debug)]
 pub(crate) struct Detecting {
     /// None until the first load lands.
     in_use: Mutex<Option<InUse>>,
     /// Told when `in_use` first holds some, for a reader that cannot go on without them.
     loaded: Condvar,
-    /// `~/.muster/agent-detection/`, read again whenever the manifests are.
-    overrides: Option<PathBuf>,
+    /// Read again whenever the manifests are.
+    directories: Directories,
 }
 
-/// The manifests in use, what their load ignored, and the override directory they were read from.
+/// The manifests in use, what their load ignored, and what a person's directories held when they
+/// were read.
 #[derive(Debug)]
 struct InUse {
     manifests: Arc<Manifests>,
@@ -61,13 +119,13 @@ impl Detecting {
     /// Starts loading the manifests on a thread of their own. Compiling every manifest's
     /// patterns takes tens of milliseconds, which a daemon's first answer must not wait for;
     /// until they land, panes simply are not detected yet.
-    pub(crate) fn start(overrides: Option<PathBuf>) -> Arc<Detecting> {
+    pub(crate) fn start(directories: Directories) -> Arc<Detecting> {
         let detecting =
-            Arc::new(Detecting { in_use: Mutex::new(None), loaded: Condvar::new(), overrides });
+            Arc::new(Detecting { in_use: Mutex::new(None), loaded: Condvar::new(), directories });
         let loading = Arc::clone(&detecting);
         let started =
             std::thread::Builder::new().name("detect load".to_string()).spawn(move || {
-                let loaded = load(&[], loading.overrides.as_deref());
+                let loaded = load(&[], &loading.directories);
                 // An app's manifests that arrived first include these, and win.
                 poison::lock(&loading.in_use, "daemon.detect.manifests")
                     .get_or_insert_with(|| loaded.into());
@@ -98,11 +156,6 @@ impl Detecting {
         in_use.as_ref().map(|in_use| (Arc::clone(&in_use.manifests), Arc::clone(&in_use.ignored)))
     }
 
-    /// Where a person's overrides are read from, when this daemon has a home to read them from.
-    pub(crate) fn overrides_directory(&self) -> Option<&std::path::Path> {
-        self.overrides.as_deref()
-    }
-
     /// [`Detecting::manifests`], waiting up to `patience` for the first load. For a reader whose
     /// answer is wrong rather than late without them: a report taken before they land is
     /// attributed to nothing, which a pane with no agent detected yet accepts.
@@ -119,7 +172,7 @@ impl Detecting {
     /// override directory, which can be on a mount that hangs: never done under the session
     /// lock.
     pub(crate) fn load(&self, app: &[(String, String)]) -> Loaded {
-        load(app, self.overrides.as_deref())
+        load(app, &self.directories)
     }
 
     /// Puts manifests from [`Detecting::load`] in use, and returns the agents whose manifest
@@ -146,9 +199,11 @@ impl Detecting {
     /// deleted again between them would be a change neither look saw, leaving the deleted
     /// manifest in use. False until the first load lands, which reads the directory itself.
     fn overrides_moved(&self) -> bool {
-        let Some(overrides) = &self.overrides else { return false };
+        if !self.directories.personal() {
+            return false;
+        }
         // Read with no lock held: the directory can sit on a mount that hangs.
-        let now = fingerprint(overrides);
+        let now = self.directories.fingerprint();
         let in_use = poison::lock(&self.in_use, "daemon.detect.manifests");
         in_use.as_ref().is_some_and(|in_use| in_use.overrides.as_ref() != Some(&now))
     }
@@ -157,10 +212,20 @@ impl Detecting {
 impl Detecting {
     /// What `ReadHarnesses` answers: the manifests in use, by id, and what their load ignored.
     pub(crate) fn harnesses(&self) -> proto::Harnesses {
-        let overrides =
-            self.overrides_directory().map(|dir| dir.display().to_string()).unwrap_or_default();
+        let shown = |dir: &Option<PathBuf>| {
+            dir.as_ref().map(|dir| dir.display().to_string()).unwrap_or_default()
+        };
+        let overrides = shown(&self.directories.overrides);
+        let harness_directories = shown(&self.directories.harnesses);
+        let shipped = shown(&self.directories.shipped);
         let Some((manifests, ignored)) = self.listing() else {
-            return proto::Harnesses { loaded: false, overrides, ..Default::default() };
+            return proto::Harnesses {
+                loaded: false,
+                overrides,
+                harness_directories,
+                shipped,
+                ..Default::default()
+            };
         };
         let manifests = manifests
             .listing()
@@ -204,8 +269,9 @@ impl Detecting {
             overrides,
             manifests,
             ignored: ignored.iter().filter(|warning| !warning.loaded).map(problem).collect(),
+            harness_directories,
+            shipped,
             warnings: ignored.iter().filter(|warning| warning.loaded).map(problem).collect(),
-            ..Default::default()
         }
     }
 }
@@ -264,7 +330,7 @@ fn screen_wait() -> Duration {
 /// size and when it was last written. Empty for a directory that is not there.
 type Fingerprint = Vec<(std::ffi::OsString, u64, Option<std::time::SystemTime>)>;
 
-fn fingerprint(overrides: &std::path::Path) -> Fingerprint {
+fn overrides_fingerprint(overrides: &Path) -> Fingerprint {
     let Ok(entries) = std::fs::read_dir(overrides) else { return Vec::new() };
     let mut seen: Vec<_> = entries
         .flatten()
@@ -282,17 +348,37 @@ fn fingerprint(overrides: &std::path::Path) -> Fingerprint {
     seen
 }
 
-/// Looks at a person's override directory every [`OVERRIDES_LOOK`], and calls `changed` when what
-/// it holds differs from what the manifests in use were read from, which loading them again puts
-/// right. On a thread of its own, never joined: the directory can sit on a mount that hangs, and a
-/// look that hangs costs only this thread. Ends once `stopped` says so. Nothing to look at for a
-/// daemon with no override directory.
-pub(crate) fn watch_overrides(
+/// The files of a person's harness directories the loader reads, by `<directory>/<file>`. What
+/// else a directory holds, an adapter's own files, changes nothing that is loaded.
+fn harnesses_fingerprint(harnesses: &Path) -> Fingerprint {
+    let Ok(found) = muster_adapters::directory::directories(harnesses) else { return Vec::new() };
+    let mut seen = Vec::new();
+    for directory in found {
+        for file in [muster_detect::MANIFEST_FILE, muster_adapters::directory::FILE] {
+            let Ok(metadata) = std::fs::metadata(directory.join(file)) else { continue };
+            let mut name = directory.file_name().unwrap_or_default().to_os_string();
+            name.push("/");
+            name.push(file);
+            seen.push((name, metadata.len(), metadata.modified().ok()));
+        }
+    }
+    seen
+}
+
+/// Looks at a person's override and harness directories every [`OVERRIDES_LOOK`], and calls
+/// `changed` when what they hold differs from what the manifests in use were read from, which
+/// loading them again puts right. On a thread of its own, never joined: a directory can sit on a
+/// mount that hangs, and a look that hangs costs only this thread. Ends once `stopped` says so.
+/// Nothing to look at for a daemon with no home.
+pub(crate) fn watch_directories(
     detecting: Arc<Detecting>,
     stopped: impl Fn() -> bool + Send + 'static,
     changed: impl Fn() + Send + 'static,
 ) {
-    let Some(overrides) = detecting.overrides.clone() else { return };
+    if !detecting.directories.personal() {
+        return;
+    }
+    let directories = detecting.directories.clone();
     let watching =
         std::thread::Builder::new().name("detect overrides".to_string()).spawn(move || {
             let look = overrides_look();
@@ -304,7 +390,10 @@ pub(crate) fn watch_overrides(
                 if detecting.overrides_moved() {
                     log::info(
                         "daemon.detect.overrides_changed",
-                        fields! { "directory" => overrides.display() },
+                        fields! {
+                            "overrides" => directories.overrides.as_deref().unwrap_or(Path::new("")).display(),
+                            "harnesses" => directories.harnesses.as_deref().unwrap_or(Path::new("")).display(),
+                        },
                     );
                     changed();
                 }
@@ -315,24 +404,23 @@ pub(crate) fn watch_overrides(
             "daemon.detect.overrides_unwatched",
             fields! {
                 "error" => error,
-                "impact" => "an override saved while this daemon runs applies only when the app \
-                             next connects",
+                "impact" => "an override or harness directory saved while this daemon runs \
+                             applies only when the app next connects",
                 "check" => "whether the daemon is out of threads",
             },
         );
     }
 }
 
-fn load(app: &[(String, String)], overrides: Option<&std::path::Path>) -> Loaded {
+fn load(app: &[(String, String)], directories: &Directories) -> Loaded {
     let started = Instant::now();
     // The directory is read at the end of a load that compiles every built-in manifest first,
     // which can take long enough under load for a file to be saved meanwhile. So it is looked at
     // on both sides of the load, and a load it changed during reads as unknown, which the next
     // look loads again.
-    let before = overrides.map(fingerprint).unwrap_or_default();
-    let (manifests, warnings) =
-        Manifests::load(&muster_detect::Sources { app, overrides, ..Default::default() });
-    let after = overrides.map(fingerprint).unwrap_or_default();
+    let before = directories.fingerprint();
+    let (manifests, warnings) = Manifests::load(&directories.sources(app));
+    let after = directories.fingerprint();
     let seen = (before == after).then_some(after);
     for warning in &warnings {
         // A warning's text already says what it costs and what to do.
@@ -779,7 +867,10 @@ contains = ["probe-state:working"]
         let _ = std::fs::remove_dir_all(&overrides);
         std::fs::create_dir_all(&overrides).unwrap();
         std::fs::write(overrides.join("sprite.toml"), SPRITE).unwrap();
-        let detecting = Detecting::start(Some(overrides.clone()));
+        let detecting = Detecting::start(Directories {
+            overrides: Some(overrides.clone()),
+            ..Directories::default()
+        });
         let manifests = detecting.manifests_within(Duration::from_secs(30));
         assert!(manifests.expect("the first load").agent_named("sprite").is_some());
         assert!(!detecting.overrides_moved(), "nothing has changed since the load");
@@ -809,7 +900,10 @@ contains = ["probe-state:working"]
         let _ = std::fs::remove_dir_all(&overrides);
         std::fs::create_dir_all(&overrides).unwrap();
         std::fs::write(overrides.join("broken.toml"), "id = ").unwrap();
-        let detecting = Detecting::start(Some(overrides.clone()));
+        let detecting = Detecting::start(Directories {
+            overrides: Some(overrides.clone()),
+            ..Directories::default()
+        });
         detecting.manifests_within(Duration::from_secs(30)).expect("the first load");
         let (_, ignored) = detecting.listing().unwrap();
         assert_eq!(ignored.len(), 1, "the broken file is kept as ignored");

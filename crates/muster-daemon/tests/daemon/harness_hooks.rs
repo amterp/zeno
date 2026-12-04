@@ -590,7 +590,7 @@ fn codexs_messaging_hooks_hand_what_arrived_to_the_model_as_context() {
 /// OpenCode's adapter is a plugin, JavaScript OpenCode loads into itself, so it is run here under
 /// `node` rather than a shell, fed the events OpenCode 1.18.34 was recorded publishing.
 const OPENCODE_PLUGIN: &str =
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/opencode/plugin/muster.js");
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/harnesses/opencode/plugin/muster.js");
 
 /// Loads the plugin as OpenCode does, with a client that knows one model's context window, and
 /// hands it each event in `events`, a JSON line each, waiting for each to be handled.

@@ -26,7 +26,7 @@ fn detect(manifests: &Manifests, given: &Value) -> Result<Value, CaseError> {
 
 #[test]
 fn bundled_manifest_conformance() {
-    let manifests = Manifests::built_in();
+    let manifests = crate::shipped();
     let corpus = Conformance::load("agent-detection.json");
     let ran = corpus.run(|given| detect(&manifests, given));
     assert_eq!(ran, corpus.cases.len());
@@ -35,7 +35,7 @@ fn bundled_manifest_conformance() {
 
 #[test]
 fn recorded_screen_conformance() {
-    let manifests = Manifests::built_in();
+    let manifests = crate::shipped();
     let corpus = Conformance::load("agent-detection-recorded.json");
     // A recorded case knows the state the agent was in, or that its screen is one to wait out,
     // and what it was waiting on, and nothing about which rule saw it.
@@ -53,7 +53,7 @@ fn recorded_screen_conformance() {
 
 #[test]
 fn recorded_antigravity_screens_and_prompts() {
-    let manifests = Manifests::built_in();
+    let manifests = crate::shipped();
     let agent = Agent::new("agy");
     let corpus = Conformance::load("agent-detection-agy.json");
     let ran = corpus.run(|given| {

@@ -1,0 +1,15 @@
+id = "harness-directory-isolation"
+question = "What does one harness directory that cannot be loaded do to the others?"
+tags = ["harnesses", "detection", "adapters"]
+paths = ["crates/muster-detect/src/manifests.rs", "crates/muster-adapters/src/directory.rs"]
+
+[[revisions]]
+id = "1kllyvep"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Nothing. Each directory under a root loads or is ignored on its own, with its reason in `muster harness list` and the daemon's log; a root that cannot be read at all is one warning. An ignored directory leaves the harness with whatever manifest and adapter a lower layer gave it."
+why = "Detection is the point of Muster, and a typo in one person's harness must not stop every other agent being recognised. This is the rule override files already followed."
+review = "Overnight design decision for morning review"

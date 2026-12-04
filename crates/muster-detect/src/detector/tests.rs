@@ -701,7 +701,7 @@ fn a_dialog_drawn_inside_the_grace_is_the_first_state_after_unknown() {
 #[test]
 fn a_codex_that_has_not_drawn_stays_unknown_until_its_screen_is_recognized() {
     let mut run = Run::new();
-    run.manifests = Manifests::built_in();
+    run.manifests = crate::manifests::shipped_in_checkout();
     run.processes.agent = "codex";
     run.tick();
     run.paint("shell startup lines\n$ codex");
@@ -928,7 +928,7 @@ contains = ["busy"]
     assert_eq!(run.tick(), Some(published(Some(sprite), State::Working)));
 
     // The only manifest that knew sprite is gone: nothing names it now.
-    run.manifests = Manifests::built_in();
+    run.manifests = crate::manifests::shipped_in_checkout();
     run.detector.reset();
     run.next = Duration::ZERO;
     assert_eq!(run.tick(), Some(published(None, State::Unknown)));
@@ -1422,7 +1422,7 @@ fn an_idle_report_yields_to_a_screen_that_keeps_moving() {
 fn codex_keeps_an_idle_report_until_its_working_spinner_ends() {
     for resume in [false, true] {
         let mut run = Run::new();
-        run.manifests = Manifests::built_in();
+        run.manifests = crate::manifests::shipped_in_checkout();
         run.processes.agent = "codex";
         run.tick();
         run.pane.group = Some(AGENT_GROUP);
@@ -1459,7 +1459,7 @@ fn codex_keeps_an_idle_report_until_its_working_spinner_ends() {
 #[test]
 fn codexs_idle_report_gives_way_to_its_rate_limit_dialog() {
     let mut run = Run::new();
-    run.manifests = Manifests::built_in();
+    run.manifests = crate::manifests::shipped_in_checkout();
     run.processes.agent = "codex";
     run.pane.group = Some(AGENT_GROUP);
     run.tick();

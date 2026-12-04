@@ -110,6 +110,7 @@ static COMMANDS: Mutex<Option<String>> = Mutex::new(None);
 pub(crate) fn set_commands_path(path: &str) {
     let mut held = poison::lock(&COMMANDS, "commands");
     *held = if path.is_empty() { None } else { Some(path.to_string()) };
+    muster_daemon_client::follow::ship_harnesses_beside(held.as_ref().map(PathBuf::from));
 }
 
 pub(super) fn commands_path() -> Option<String> {

@@ -3,7 +3,6 @@
 mod agy;
 mod claude_code;
 mod codex;
-mod opencode;
 
 pub mod catalog;
 pub mod directory;

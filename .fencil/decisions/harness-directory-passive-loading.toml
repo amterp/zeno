@@ -1,0 +1,15 @@
+id = "harness-directory-passive-loading"
+question = "Does loading a harness directory run anything?"
+tags = ["harnesses", "detection", "adapters"]
+paths = ["crates/muster-detect/src/manifests.rs", "crates/muster-adapters/src/directory.rs"]
+
+[[revisions]]
+id = "jxgzfs0c"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "No. Loading reads `manifest.toml` and `adapter.toml` and checks paths; it runs no command and no code, at load or per terminal redraw. The commands in `install.run` run only when a person runs `muster harness install <id>`, and `--dry-run` prints them without running them."
+why = "The daemon loads directories at start and whenever they change, unattended, and a person may have copied one from someone else. Keeping loading passive is what makes that safe, and it is what harness-catalog@shbig2n9 decided for every harness adapter; this records how the directory format keeps to it."
+review = "Overnight design decision for morning review"

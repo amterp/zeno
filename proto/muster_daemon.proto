@@ -2410,9 +2410,13 @@ enum Adapter {
   // The agent has reported its state, its session or its sub-agents since it came into the pane.
   // What a statusline alone reports - context, model, cost, the session's name - does not count.
   ADAPTER_REPORTING = 1;
-  // The agent ended a turn and had reported nothing: its harness has no adapter installed, or
-  // one that is not running.
+  // The agent ended a turn and had reported nothing, and the daemon knows of an adapter for its
+  // harness: one is not installed, or not running.
   ADAPTER_SILENT = 2;
+  // The agent ended a turn and had reported nothing, and the daemon knows of no adapter for its
+  // harness, whose agents are read off their screens alone. Since 1.20; an older daemon says
+  // ADAPTER_SILENT for these too.
+  ADAPTER_NONE = 3;
 }
 
 // Facts an agent reports about itself (`PaneRequest.Report`), for a view to render beside its

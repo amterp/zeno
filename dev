@@ -963,6 +963,11 @@ fn check_bundle_is_whole(contents):
         assets = quiet $`{cli} harness bundled-assets`.stdout.trim().split("\n")
         for asset in assets:
             required += ["{contents}/Resources/extras/{asset}"]
+    // Every harness directory the checkout ships, which the app's daemon detects with and its
+    // CLI installs from: present, and read by the bundle's own CLI as the daemon would read it.
+    shipped = quiet $`ls extras/harnesses`.stdout.trim().split("\n")
+    for harness in shipped:
+        required += ["{contents}/Resources/extras/harnesses/{harness}/manifest.toml"]
     missing = required.filter(fn(path) not get_path(path).exists)
     if len(missing) > 0:
         print_err(red("The assembled bundle is missing {len(missing)} file(s) it needs to run."))
@@ -974,6 +979,20 @@ fn check_bundle_is_whole(contents):
         print_err("Usual cause: a step in build_bundle stopped copying something, or a path in")
         print_err("it moved without the rule in Sources/MusterMac that resolves it moving too.")
         exit(1)
+    if get_path(cli).exists:
+        for harness in shipped:
+            directory = "{contents}/Resources/extras/harnesses/{harness}"
+            stdout, stderr, code = quiet $`{cli} harness check {directory}` catch:
+                pass
+            if code != 0:
+                print_err(red("The assembled bundle ships a harness directory its daemon would not load."))
+                print_err("  {directory}")
+                print_err(stderr.trim())
+                print_err("Impact: the app's daemon does not detect {harness}, and `muster harness")
+                print_err("install {harness}` has nothing to install.")
+                print_err("Usual cause: a file the directory's adapter.toml names is missing from")
+                print_err("extras/harnesses/{harness}, or the manifest no longer parses.")
+                exit(1)
 
 // The daemon, as a bundle Launch Services can start.
 //

@@ -1,0 +1,15 @@
+id = "harness-directory-paths-inside"
+question = "Which paths may a harness directory's adapter.toml name?"
+tags = ["harnesses", "detection", "adapters"]
+paths = ["crates/muster-detect/src/manifests.rs", "crates/muster-adapters/src/directory.rs"]
+
+[[revisions]]
+id = "jawyawqg"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Only paths inside its own directory. `{dir}` is the one placeholder; every `{dir}/<path>` in `install.run` or `install.then` must exist and resolve, after links are followed, inside the directory's own resolved path, and `{dir}` followed by anything but `/` or the end of a word is refused, since it would name a path beside the directory. A directory that breaks this is not loaded, and `muster harness list` names the path."
+why = "A harness directory is something a person may copy from someone else. Refusing a path that leaves it keeps an install from handing a harness a file Muster never shipped or the person never put there, and checking after links are followed closes the same hole through a symlink. Checking at load, not at install, makes the problem visible in `list` and `check` before anyone runs anything."
+review = "Overnight design decision for morning review"

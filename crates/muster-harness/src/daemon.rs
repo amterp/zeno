@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use muster_daemon_proto::{self as proto, request::Service, session_request};
 
+use crate::agents::Layout;
 use crate::api_client::Api;
 use crate::control::Control;
 use crate::relay::{Holding, Relay};
@@ -32,6 +33,10 @@ const ROOT: &str = "/tmp/muster-test";
 
 /// What every daemon here gives its shells: the terminfo entry and the shell integration, from
 /// the directory `./dev -d` assembles in this checkout.
+/// The adapters this checkout ships, whose `harnesses/` a test daemon detects Muster's own
+/// harness directories from, as an installed daemon does from the ones beside it.
+pub const EXTRAS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras");
+
 pub const DAEMON_DATA: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../deps/ghostty/zig-out/muster-daemon-data");
 
@@ -179,8 +184,18 @@ impl Daemon {
     /// [`Daemon::start_detecting_with`], with the fake agent and its manifest under `agent`
     /// rather than `claude`: a harness known to this daemon only by the files in its home.
     pub fn start_detecting_as(agent: &str, environment: &[(&str, &str)]) -> Daemon {
+        Daemon::start_detecting_laid_out(agent, Layout::Override, environment)
+    }
+
+    /// [`Daemon::start_detecting_as`], with the fake agent's harness laid out as `layout` says:
+    /// a harness directory of a person's, with or without an adapter, rather than an override.
+    pub fn start_detecting_laid_out(
+        agent: &str,
+        layout: Layout,
+        environment: &[(&str, &str)],
+    ) -> Daemon {
         let mut daemon = Daemon::launch(built_daemon(), environment, &[], None, &|home| {
-            crate::agents::install(home, agent);
+            crate::agents::install(home, agent, layout);
         });
         daemon.fake_agent = agent.to_string();
         daemon
@@ -195,11 +210,24 @@ impl Daemon {
     /// The built daemon, with `overrides` in its home's override directory before it starts:
     /// detection manifests by file name, as a person saves them in `~/.muster/agent-detection/`.
     pub fn start_with_overrides(overrides: &[(&str, &str)]) -> Daemon {
+        let files: Vec<(String, &str)> = overrides
+            .iter()
+            .map(|(file, text)| (format!("agent-detection/{file}"), *text))
+            .collect();
+        let files: Vec<(&str, &str)> =
+            files.iter().map(|(path, text)| (path.as_str(), *text)).collect();
+        Daemon::start_with_files(&files)
+    }
+
+    /// A daemon whose home holds `files`, each by its path under `~/.muster/`: overrides in
+    /// `agent-detection/`, harness directories in `harnesses/`.
+    pub fn start_with_files(files: &[(&str, &str)]) -> Daemon {
         Daemon::launch(built_daemon(), &[], &[], None, &|home| {
-            let directory = home.join(".muster/agent-detection");
-            std::fs::create_dir_all(&directory).expect("the harness can make the directory");
-            for (file, text) in overrides {
-                std::fs::write(directory.join(file), text).expect("an override is written");
+            for (path, text) in files {
+                let path = home.join(".muster").join(path);
+                let directory = path.parent().expect("a file is in a directory");
+                std::fs::create_dir_all(directory).expect("the harness can make the directory");
+                std::fs::write(&path, text).expect("the file is written");
             }
         })
     }
@@ -294,6 +322,8 @@ impl Daemon {
             .arg(&self.socket_path)
             .arg("--data")
             .arg(DAEMON_DATA)
+            .arg("--extras")
+            .arg(EXTRAS)
             .args(&self.arguments)
             .env_clear()
             .env("PATH", std::env::var("PATH").unwrap_or_default())

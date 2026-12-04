@@ -1,7 +1,7 @@
 id = "manifest-defined-regions"
 question = "Where does a detection manifest describe how to find its harness's prompt and other screen regions?"
 tags = ["detection", "manifests", "harnesses"]
-paths = ["crates/muster-detect/src/manifest.rs", "crates/muster-detect/src/manifest/region.rs", "crates/muster-detect/src/manifest/region/rows.rs", "crates/muster-detect/src/manifest/region/legacy.toml", "crates/muster-detect/manifests/claude.toml", "crates/muster-detect/manifests/codex.toml", "crates/muster-detect/manifests/opencode.toml"]
+paths = ["crates/muster-detect/src/manifest.rs", "crates/muster-detect/src/manifest/region.rs", "crates/muster-detect/src/manifest/region/rows.rs", "crates/muster-detect/src/manifest/region/legacy.toml", "crates/muster-detect/manifests/claude.toml", "crates/muster-detect/manifests/codex.toml", "extras/harnesses/opencode/manifest.toml"]
 
 [[revisions]]
 id = "ykyqtoc4"

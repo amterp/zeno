@@ -192,8 +192,7 @@ pub struct UnreadInput {
     pub pid: i32,
 }
 
-/// Whether a pane's agent reports itself, as its daemon judged it ([`crate::harnesses`] says
-/// what that means for its harness).
+/// Whether a pane's agent reports itself, as its daemon judged it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Adapter {
     /// Nothing to say yet: no agent, one that has not ended a turn, or a daemon too old to say.
@@ -201,8 +200,24 @@ pub enum Adapter {
     Unsaid,
     /// It has reported since it came into the pane.
     Reporting,
-    /// It ended a turn having reported nothing.
+    /// It ended a turn having reported nothing, and its daemon knows of an adapter for its
+    /// harness, which `muster harness install` installs.
     Silent,
+    /// It ended a turn having reported nothing, and its daemon knows of no adapter for its
+    /// harness, whose agents are read off their screens alone.
+    None,
+}
+
+impl Adapter {
+    /// How `muster window --json` spells it, empty for nothing to say.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Adapter::Unsaid => "",
+            Adapter::Reporting => "reporting",
+            Adapter::Silent => "silent",
+            Adapter::None => "none",
+        }
+    }
 }
 
 /// What a pane's daemon holds to type at its agent's next idle, empty prompt.

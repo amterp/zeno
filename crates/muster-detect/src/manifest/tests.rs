@@ -433,7 +433,11 @@ fn migrated_regions_slice_recorded_screens_like_legacy_regions() {
                 ("screen_without_composer", "whole_recent_without_current_prompt_marker"),
             ],
         ),
-        ("opencode", include_str!("../../manifests/opencode.toml"), &[("composer", "bar_prompt")]),
+        (
+            "opencode",
+            include_str!("../../../../extras/harnesses/opencode/manifest.toml"),
+            &[("composer", "bar_prompt")],
+        ),
     ];
     let corpus = conformance::Conformance::load("agent-prompt.json");
     for (agent, text, names) in manifests {

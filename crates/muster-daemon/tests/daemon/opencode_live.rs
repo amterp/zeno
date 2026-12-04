@@ -1,4 +1,4 @@
-//! OpenCode, in panes of a daemon: a pane with `extras/opencode`'s plugin reads working and then
+//! OpenCode, in panes of a daemon: a pane with `extras/harnesses/opencode`'s plugin reads working and then
 //! idle from OpenCode's own reports, and a pane without it reads the same off its screen; and a
 //! message posted to an idle OpenCode is rung in its pane, and is read and answered. This is what
 //! says whether an OpenCode update has broken any of it.
@@ -20,7 +20,8 @@ use crate::codex_live::{as_integrator, built_muster, type_line, with_muster_on_p
 use crate::support::*;
 use muster_harness::Input;
 
-const PLUGIN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/opencode/plugin/muster.js");
+const PLUGIN: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/harnesses/opencode/plugin/muster.js");
 
 /// The free model every pane runs.
 const MODEL: &str = "opencode/big-pickle";

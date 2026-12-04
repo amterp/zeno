@@ -1,12 +1,11 @@
 //! The table in `docs/cli/harnesses.md` (MIP-5, section 5): which harness has which capability,
 //! for the capabilities Muster can tell from its own files - what a manifest reads and types, and
-//! what the hooks and statusline in `extras/<harness>/` call. The table is generated here and the test fails when the
+//! what the hooks, statusline and plugins of each adapter call. The table is generated here and the test fails when the
 //! page says otherwise; `MUSTER_WRITE_HARNESSES=1` rewrites it.
 
 use std::path::{Path, PathBuf};
 
-use muster_adapters::catalog;
-use muster_detect::{Agent, Manifests};
+use muster_detect::{Adapter, Agent, Manifests};
 
 /// What a harness's adapter supplies, as far as files can say.
 #[allow(clippy::struct_excessive_bools)] // one flag per capability
@@ -118,8 +117,8 @@ fn reports(wiring: &str, flag: &str) -> bool {
 
 /// The table, and the line naming the harnesses the last column stands for.
 fn generated() -> Vec<String> {
-    let manifests = Manifests::built_in();
-    let named: Vec<_> = catalog::adapters().collect();
+    let manifests = crate::shipped();
+    let named = manifests.adapters();
     let extras = conformance::repo_root().join("extras");
     let mut others: Vec<Agent> = manifests
         .agents()
@@ -130,13 +129,17 @@ fn generated() -> Vec<String> {
     let installed: Vec<_> = named
         .iter()
         .map(|(id, adapter)| {
-            supplied(&manifests, &wiring(&extras.join(adapter.dir)), &Agent::new(id))
+            let directory = match adapter {
+                Adapter::Directory(found) => found.directory.clone(),
+                Adapter::Compiled(compiled) => extras.join(compiled.dir),
+            };
+            supplied(&manifests, &wiring(&directory), &Agent::new(id))
         })
         .collect();
     let rest: Vec<(Agent, Supplied)> =
         others.iter().map(|agent| (agent.clone(), supplied(&manifests, "", agent))).collect();
 
-    let header: Vec<&str> = named.iter().map(|(_, adapter)| adapter.name).collect();
+    let header: Vec<&str> = named.iter().map(|(_, adapter)| adapter.name()).collect();
     let mut lines = vec![
         format!("| Capability | {} | Every other harness |", header.join(" | ")),
         format!("|---|{}---|", "---|".repeat(named.len())),

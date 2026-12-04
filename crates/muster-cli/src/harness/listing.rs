@@ -197,14 +197,18 @@ fn source_json(object: &mut Value, source: ManifestSource, origin: &str) {
     }
 }
 
-/// Reads `path` as the daemon would read it from its override directory, and says whether the
-/// daemon would use it. Refused, with the daemon's own reason, when it would not.
+/// Reads `path` as the daemon would read it: a directory as a harness directory, anything else
+/// as a file in its override directory. Says whether the daemon would use it, and refuses, with
+/// the daemon's own reason, when it would not.
 pub fn check(
     path: &Path,
     environment: &BTreeMap<String, String>,
     json: bool,
     out: &mut impl Write,
 ) -> Result<(), Trouble> {
+    if path.is_dir() {
+        return check_directory(path, environment, json, out);
+    }
     let shown = path.display();
     let checked = if muster_detect::is_override_file(path) {
         muster_detect::read_override(path)
@@ -232,8 +236,7 @@ pub fn check(
         }
     };
     let id = manifest.id();
-    let replaces_built_in =
-        muster_adapters::catalog::BUNDLED.iter().any(|harness| harness.id == id);
+    let replaces = musters_own(environment, id);
     let min_engine = muster_detect::Manifest::required_engine(&text);
     let version = manifest.version().map(ToString::to_string);
     let _ = if json {
@@ -247,7 +250,7 @@ pub fn check(
                 "version": version,
                 "min_engine_version": min_engine,
                 "engine": engine,
-                "replaces_built_in": replaces_built_in,
+                "replaces_musters_own": replaces,
             })
         )
     } else {
@@ -262,10 +265,10 @@ pub fn check(
             || "the override directory".to_string(),
             |home| format!("{}/agent-detection/", home.trim_end_matches('/')),
         );
-        let effect = if replaces_built_in {
-            format!("would replace the built-in {id}")
+        let effect = if replaces {
+            format!("would replace Muster's own manifest for {id}")
         } else {
-            format!("would add {id}, which no built-in manifest detects")
+            format!("would add {id}, which Muster has no harness for")
         };
         writeln!(
             out,
@@ -273,6 +276,105 @@ pub fn check(
              {effect}.",
             about.join(", ")
         )
+    };
+    Ok(())
+}
+
+/// Whether `id` is a harness Muster has of its own: compiled in, or in the harness directories
+/// it ships beside this CLI.
+fn musters_own(environment: &BTreeMap<String, String>, id: &str) -> bool {
+    let shipped = super::extras(environment, std::env::current_exe().ok())
+        .ok()
+        .map(|extras| extras.join("harnesses"));
+    let (own, _) = muster_detect::Manifests::load(&muster_detect::Sources {
+        shipped: shipped.as_deref(),
+        ..muster_detect::Sources::default()
+    });
+    own.agents().any(|agent| agent.id() == id)
+}
+
+/// [`check`] for a harness directory, read with the loader's own function.
+fn check_directory(
+    path: &Path,
+    environment: &BTreeMap<String, String>,
+    json: bool,
+    out: &mut impl Write,
+) -> Result<(), Trouble> {
+    let shown = path.display();
+    let engine = muster_detect::ENGINE_VERSION;
+    let contract = muster_adapters::directory::CONTRACT;
+    let harness = match muster_detect::read_harness_directory(path) {
+        Ok(harness) => harness,
+        Err(problem) => {
+            if json {
+                let _ = writeln!(
+                    out,
+                    "{}",
+                    json!({ "path": shown.to_string(), "valid": false, "problem": problem })
+                );
+            }
+            return Err(Trouble::Refused(format!(
+                "checked against detection engine {engine} and adapter contract {contract}, this \
+                 muster's, the daemon would ignore the harness directory {shown}: {}",
+                problem.trim_end()
+            )));
+        }
+    };
+    let id = harness.manifest.id();
+    let replaces = musters_own(environment, id);
+    let version = harness.manifest.version().map(ToString::to_string);
+    let min_engine = muster_detect::Manifest::required_engine(&harness.text);
+    let adapter = harness.adapter.as_ref().map(|adapter| adapter.name.clone());
+    let _ = if json {
+        writeln!(
+            out,
+            "{}",
+            json!({
+                "path": shown.to_string(),
+                "valid": true,
+                "id": id,
+                "version": version,
+                "min_engine_version": min_engine,
+                "engine": engine,
+                "adapter": adapter,
+                "contract": contract,
+                "unknown_keys": harness.unknown_keys,
+                "replaces_musters_own": replaces,
+            })
+        )
+    } else {
+        let mut about = vec![format!("the harness {id}")];
+        if let Some(version) = &version {
+            about.push(format!("version {version}"));
+        }
+        if let Some(min_engine) = min_engine {
+            about.push(format!("needs engine {min_engine}"));
+        }
+        about.push(match &adapter {
+            Some(name) => format!("adapter {name}"),
+            None => "no adapter".to_string(),
+        });
+        let directory = environment::muster_home(environment).map_or_else(
+            || "your harness directories".to_string(),
+            |home| format!("{}/harnesses/", home.trim_end_matches('/')),
+        );
+        let effect = if replaces {
+            format!("would be used over Muster's own {id}")
+        } else {
+            format!("would add {id}, which Muster has no harness for")
+        };
+        let mut said = format!(
+            "{shown}: {}. Valid for detection engine {engine} and adapter contract {contract}, \
+             this muster's.\nIn {directory} it {effect}.",
+            about.join(", ")
+        );
+        if !harness.unknown_keys.is_empty() {
+            said.push_str(&format!(
+                "\nIts adapter.toml has keys this muster does not read, which it would ignore: {}.",
+                harness.unknown_keys.join(", ")
+            ));
+        }
+        writeln!(out, "{said}")
     };
     Ok(())
 }

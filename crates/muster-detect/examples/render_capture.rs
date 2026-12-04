@@ -20,7 +20,9 @@ fn main() {
     .expect("marks.json is not JSON");
     let size = |key: &str| u16::try_from(marks[key].as_u64().expect("a size")).expect("a size");
     let (columns, rows) = (size("columns"), size("rows"));
-    let manifests = Manifests::built_in();
+    let (manifests, _) = Manifests::shipped(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses"),
+    );
     let id = marks["agent"].as_str().unwrap_or("claude");
     let agent = Agent::new(id);
     let named = |name: &str| match marks["version"].as_str() {

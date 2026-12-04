@@ -2121,7 +2121,7 @@ impl Session {
             facts: pane.facts.clone(),
             progress,
             rang: self.attention.has_rung(key),
-            adapter: muster_core::harnesses::standing(pane.agent.as_deref(), pane.adapter),
+            adapter: pane.adapter,
             unread_input: pane.unread_input.clone().map(Box::new),
             session: pane
                 .session
@@ -5281,7 +5281,7 @@ pub(crate) struct PaneAgent {
     pub progress: Option<Progress>,
     /// A bell in the pane has gone unseen.
     pub rang: bool,
-    pub adapter: muster_core::harnesses::Standing,
+    pub adapter: muster_core::mirror::Adapter,
     /// What the pane's program has left unread, while it has stopped reading. Boxed because it
     /// is rare, and this travels by value to every watch.
     pub unread_input: Option<Box<muster_core::mirror::UnreadInput>>,

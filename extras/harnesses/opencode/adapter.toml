@@ -1,0 +1,15 @@
+# How Muster installs OpenCode's adapter (`muster harness install opencode`). `{dir}` is this
+# directory, wherever Muster or a person keeps it.
+contract = 1
+name = "OpenCode"
+
+[install]
+# OpenCode's own `plugin` command installs npm modules, not a file, and Muster does not write into
+# a harness's config folder, so nothing runs.
+run = []
+then = [
+  "OpenCode installs plugins from npm, not from a file, and Muster does not write into its config folder, so this runs nothing. Link the plugin yourself:",
+  "  mkdir -p ~/.config/opencode/plugin",
+  "  ln -sf {dir}/plugin/muster.js ~/.config/opencode/plugin/muster.js",
+  "{dir}/README.md has what it reports.",
+]

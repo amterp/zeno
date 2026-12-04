@@ -71,8 +71,8 @@ use muster_detect::Manifests;
 pub(crate) struct Places {
     /// Where a pane starts when nothing says where.
     pub(crate) home: PathBuf,
-    /// A person's detection manifests, `~/.muster/agent-detection/`.
-    pub(crate) overrides: Option<PathBuf>,
+    /// Where detection reads harness directories and a person's overrides from.
+    pub(crate) detection: detect::Directories,
     pub(crate) config: Option<PathBuf>,
     pub(crate) reachable: spawn::Reachable,
     /// The daemon's own executable, which a `replace` starts unless told otherwise.
@@ -144,7 +144,7 @@ impl Shared {
         saved: Saved,
         socket: Socket,
     ) -> Arc<Shared> {
-        let Places { home, overrides, config, reachable, executable, data, log } = places;
+        let Places { home, detection, config, reachable, executable, data, log } = places;
         let resume_policy = program_resume::Policy::new(config, home.clone());
         let Saved { persister, settings, pane_operations, closed_panes, restoring } = saved;
         let built = Arc::new_cyclic(|shared: &Weak<Shared>| {
@@ -179,7 +179,7 @@ impl Shared {
                 scrollback: scrollback(&settings),
                 scroll_multiplier: settings.scroll_multiplier.unwrap_or(1.0),
             });
-            let detecting = Detecting::start(overrides);
+            let detecting = Detecting::start(detection);
             let api = crate::api::of_daemon(&socket.path, instance);
             let messages = Messages::load(&socket.path, Arc::clone(&api));
             let human = messages.human();
@@ -258,7 +258,7 @@ impl Shared {
         // Not from inside `new_cyclic`: until it returns, the weak handle cannot be upgraded, and
         // the watcher would read that as the daemon having stopped and end for good.
         let (stopping, reloading) = (Arc::downgrade(&built), Arc::downgrade(&built));
-        detect::watch_overrides(
+        detect::watch_directories(
             Arc::clone(&built.detecting),
             move || stopping.upgrade().is_none_or(|shared| shared.lock().stopping),
             move || {
@@ -363,12 +363,16 @@ impl Places {
         let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
         let muster_home =
             muster_daemon_proto::install::muster_home(|name| std::env::var(name).ok());
-        let overrides = muster_home.as_ref().map(|home| home.join("agent-detection"));
-        let config = muster_home.map(|home| home.join("config.toml"));
+        let config = muster_home.as_ref().map(|home| home.join("config.toml"));
         let executable = std::env::current_exe().ok();
+        let detection = detect::Directories {
+            shipped: detect::shipped_harnesses(executable.as_deref()),
+            harnesses: muster_home.as_ref().map(|home| home.join("harnesses")),
+            overrides: muster_home.map(|home| home.join("agent-detection")),
+        };
         let reachable =
             spawn::Reachable { daemon: executable.clone(), socket: socket.to_path_buf() };
-        Places { home, overrides, config, reachable, executable, data, log }
+        Places { home, detection, config, reachable, executable, data, log }
     }
 }
 
@@ -4498,7 +4502,7 @@ impl Session {
                     && record.agent == agent;
                 let waiting = is_waiting(record.facts.as_ref());
                 if turn == Turn::Ended && record.agent == agent {
-                    adapter_silent_unless_heard(record);
+                    adapter_silent_unless_heard(record, manifests.as_deref());
                     turn_ended(&name, agent.as_deref(), waiting);
                 }
                 if !waiting {
@@ -5675,6 +5679,7 @@ impl Session {
         self.manifests_adopted = loading.load;
         let changed = self.detecting.adopt(loaded);
         self.refresh_manifest_capabilities();
+        self.say_whose_silence_has_an_adapter();
         let unchanged = changed.is_empty() && loading.app == self.app_manifests;
         self.app_manifests = loading.app;
         if unchanged {
@@ -5722,6 +5727,26 @@ impl Session {
         let rules = self.placed_rules();
         for index in 0..self.panes.len() {
             self.refresh_compaction_under(&rules, index);
+        }
+    }
+
+    /// Says again of every pane whose agent ended a turn without reporting whether its harness
+    /// has an adapter: a harness directory saved or removed can give it one or take it away.
+    fn say_whose_silence_has_an_adapter(&mut self) {
+        let manifests = self.detecting.manifests();
+        let mut changed = Vec::new();
+        for pane in &mut self.panes {
+            let said = pane.record.adapter();
+            if matches!(said, proto::Adapter::Silent | proto::Adapter::None) {
+                let now = silence(pane.record.agent.as_deref(), manifests.as_deref());
+                if now != said {
+                    pane.record.set_adapter(now);
+                    changed.push(pane.record.clone());
+                }
+            }
+        }
+        for record in changed {
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
     }
 
@@ -7152,10 +7177,21 @@ fn adapter_heard(record: &mut proto::Pane, agent: &str) -> bool {
 }
 
 /// Every adapter reports by the end of a turn, so one that has not by then is not installed, or
-/// not running.
-fn adapter_silent_unless_heard(record: &mut proto::Pane) {
+/// not running - or its harness has none.
+fn adapter_silent_unless_heard(record: &mut proto::Pane, manifests: Option<&Manifests>) {
     if record.adapter() == proto::Adapter::Unsaid {
-        record.set_adapter(proto::Adapter::Silent);
+        record.set_adapter(silence(record.agent.as_deref(), manifests));
+    }
+}
+
+/// What an agent that ended a turn without reporting is: silent when its harness has an adapter
+/// this daemon knows of, which installing would make it report through, and otherwise none.
+fn silence(agent: Option<&str>, manifests: Option<&Manifests>) -> proto::Adapter {
+    match agent.zip(manifests) {
+        Some((agent, manifests)) if manifests.adapter_for(agent).is_some() => {
+            proto::Adapter::Silent
+        }
+        _ => proto::Adapter::None,
     }
 }
 
@@ -7677,7 +7713,7 @@ mod tests {
     fn session(file: &Path) -> (Arc<Shared>, UnixStream) {
         let places = Places {
             home: PathBuf::from("/"),
-            overrides: None,
+            detection: detect::Directories::default(),
             config: None,
             reachable: spawn::Reachable { daemon: None, socket: file.with_extension("sock") },
             executable: None,

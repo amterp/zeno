@@ -35,14 +35,55 @@ pub fn fake_agent_manifest(agent: &str) -> String {
     MANIFEST.replace("@AGENT@", agent)
 }
 
-/// Puts the manifest for `agent`, and the fake agent under that name, into a daemon's home
-/// before it starts.
-pub(crate) fn install(home: &Path, agent: &str) {
+/// How the fake agent's harness is laid out in a daemon's home.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    /// Its manifest alone, as an override in `~/.muster/agent-detection/`.
+    Override,
+    /// A harness directory in `~/.muster/harnesses/`, with an `adapter.toml` whose install runs
+    /// the directory's `install.sh` (which writes `$HOME/fake-agent-installed`) when `adapter`.
+    Directory { adapter: bool },
+}
+
+/// The fake agent's `adapter.toml`: installing runs the directory's own script.
+const ADAPTER: &str = "contract = 1\nname = \"Fake Agent\"\n\n[install]\n\
+                       run = [[\"{dir}/install.sh\"]]\n\
+                       then = [\"The fake agent reports through its own hook command.\"]\n";
+
+/// What installing the fake agent's adapter runs.
+const INSTALL: &str = "#!/bin/sh\necho installed > \"$HOME/fake-agent-installed\"\n";
+
+/// Puts the manifest for `agent`, laid out as `layout` says, and the fake agent under that name,
+/// into a daemon's home before it starts.
+pub(crate) fn install(home: &Path, agent: &str, layout: Layout) {
     let muster = home.join(".muster");
-    let detection = muster.join("agent-detection");
-    std::fs::create_dir_all(&detection).expect("the harness can make its detection directory");
-    std::fs::write(detection.join(format!("{agent}.toml")), fake_agent_manifest(agent))
-        .expect("the manifest is written");
+    match layout {
+        Layout::Override => {
+            let detection = muster.join("agent-detection");
+            std::fs::create_dir_all(&detection)
+                .expect("the harness can make its detection directory");
+            std::fs::write(detection.join(format!("{agent}.toml")), fake_agent_manifest(agent))
+                .expect("the manifest is written");
+        }
+        Layout::Directory { adapter } => {
+            let directory = muster.join("harnesses").join(agent);
+            std::fs::create_dir_all(&directory)
+                .expect("the harness can make its harness directory");
+            std::fs::write(directory.join("manifest.toml"), fake_agent_manifest(agent))
+                .expect("the manifest is written");
+            if adapter {
+                std::fs::write(directory.join("adapter.toml"), ADAPTER)
+                    .expect("the adapter is written");
+                let script = directory.join("install.sh");
+                std::fs::write(&script, INSTALL).expect("the install script is written");
+                std::fs::set_permissions(
+                    &script,
+                    std::os::unix::fs::PermissionsExt::from_mode(0o755),
+                )
+                .expect("the install script can be made runnable");
+            }
+        }
+    }
     std::fs::create_dir_all(muster.join("bin")).expect("the harness can make its bin directory");
     std::os::unix::fs::symlink(FAKE_AGENT, muster.join("bin").join(agent))
         .expect("the fake agent is linked into the daemon's home");

@@ -207,7 +207,9 @@ Sessions already running take an adapter up when they restart.
 
 The adapters are in `Muster.app/Contents/Resources/extras/`. An SSH machine Muster installed a
 daemon on has them too, linked at `~/.muster/extras`, which keeps its path across an update. From
-a source checkout, they are its `extras/`.
+a source checkout, they are its `extras/`. OpenCode's is a harness directory,
+`<extras>/harnesses/opencode/`, laid out as one of your own is (below), and so it installs the way
+yours does.
 
 **Claude Code**: a plugin for its hooks, then a statusline and optional messaging hooks by hand,
 since Claude Code takes a statusline only from its settings.
@@ -252,9 +254,9 @@ setting's cost.
 modules rather than a file, so `muster harness install opencode` runs nothing and prints these:
 
     mkdir -p ~/.config/opencode/plugin
-    ln -sf <extras>/opencode/plugin/muster.js ~/.config/opencode/plugin/
+    ln -sf <extras>/harnesses/opencode/plugin/muster.js ~/.config/opencode/plugin/
 
-`extras/opencode/README.md` has what it reports, and what it does not yet.
+`extras/harnesses/opencode/README.md` has what it reports, and what it does not yet.
 
 **Antigravity** uses its native plugin for hooks and a status-line wrapper for model, effort
 and context. `muster harness install agy` installs the plugin and prints a status-line command
@@ -265,20 +267,63 @@ for status-line setup with an existing command.
 
 For other harnesses, Muster reads the screen for state.
 
+## A harness of your own
+
+A directory in `~/.muster/harnesses/`, named for the harness's id, makes a harness Muster has never
+heard of as much a harness as one it ships, or replaces one it ships:
+
+    ~/.muster/harnesses/sprocket/
+      manifest.toml     how it looks on screen: a detection manifest (docs/configuration.md)
+      adapter.toml      optional: how to install its adapter
+      plugin.js         whatever else the adapter needs
+
+`adapter.toml` is data. Loading it runs nothing; only `muster harness install sprocket` runs its
+commands, each written as the words of one command, with `{dir}` for the directory:
+
+    contract = 1
+    name = "Sprocket"
+
+    [install]
+    run = [["sprocket", "plugin", "add", "{dir}/plugin.js"]]
+    then = ["Restart Sprocket to load the plugin."]
+
+`then` is printed after the commands run, with `{dir}` as one shell word, for what no command of
+the harness's can do. A harness with an adapter reads `silent` in `muster window` when it ends a turn
+without reporting, as Claude Code does without its hooks, and one without reads `none`.
+
+The daemon reads the directory when it starts and looks at it every couple of seconds, as it does
+`~/.muster/agent-detection/`. It ignores a directory, saying why in `muster harness list`, when:
+
+- its `manifest.toml` is missing, does not parse, needs a newer detection engine, or has an id
+  and aliases none of which is the directory's name;
+- its `adapter.toml` is for a contract other than 1;
+- a path written `{dir}/<path>` does not exist, or leads outside the directory once links are
+  followed.
+
+One ignored directory leaves the others loading. A key in `adapter.toml` that this Muster does not
+read is listed and left, so a file can serve a newer Muster too.
+
+Where two places define one id, the manifest in use is, from the highest: a file in
+`~/.muster/agent-detection/`, then a directory in `~/.muster/harnesses/`, then what the app sent
+when it connected, then Muster's own. The adapter is the one from your directory if it has an
+`adapter.toml`, else Muster's. `muster harness list` shows which manifest each one shadows.
+
 ## What a daemon loaded
 
-A daemon detects each harness by its manifest: built in, sent by the app when it connects, or
-yours in `~/.muster/agent-detection/<id>.toml`, which wins over both (`docs/configuration.md` has
-the format and the layering). `muster harness list` asks the daemon the pane runs on which
-harnesses it detects, where each one's manifest came from, and which manifests it ignored and why:
-a parse error, a file named for another agent, or a detection engine newer than the daemon's.
+A daemon detects each harness by its manifest: Muster's own, sent by the app when it connects,
+from a harness directory of yours, or yours in `~/.muster/agent-detection/<id>.toml`
+(`docs/configuration.md` has the format). `muster harness list` asks the daemon the pane runs on
+which harnesses it detects, where each one's manifest came from and what it shadows, which have an
+adapter, and which manifests and directories it ignored and why: a parse error, a file named for
+another agent, or a detection engine newer than the daemon's.
 
     muster harness list
     muster harness list --json
 
-`muster harness check <file>` reads a manifest the way the daemon reads one from its override
-directory and says whether it would use it, giving the daemon's own reason when it would not. It
-asks no daemon, so it checks against this `muster`'s detection engine, which is the daemon's when
-both come from the same Muster. It exits 1 for a file the daemon would ignore.
+`muster harness check <path>` reads a harness directory, or a manifest file, the way the daemon
+reads one and says whether it would use it, giving the daemon's own reason when it would not. It
+asks no daemon, so it checks against this `muster`'s detection engine and adapter contract, which
+are the daemon's when both come from the same Muster. It exits 1 for one the daemon would ignore.
 
+    muster harness check ~/.muster/harnesses/sprocket
     muster harness check ~/.muster/agent-detection/sprocket.toml

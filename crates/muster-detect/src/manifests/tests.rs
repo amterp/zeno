@@ -63,7 +63,7 @@ fn all_built_in_manifests_parse_and_validate() {
 
 #[test]
 fn image_paste_reads_claude_and_codex_composers_without_accepting_dialogs() {
-    let manifests = Manifests::built_in();
+    let manifests = shipped_in_checkout();
     let rule = "─".repeat(80);
     let claude = format!("{rule}\n❯ a draft\n{rule}\n  ⏸ manual mode on\n");
     let codex = "› a draft\n\n  ? for shortcuts\n";
@@ -84,7 +84,7 @@ fn image_paste_reads_claude_and_codex_composers_without_accepting_dialogs() {
 fn every_name_herdr_knew_an_agent_by_still_reaches_it() {
     // herdr's lookup_agent table (src/detect/mod.rs), minus omp and mastracode, which had no
     // screen manifest and so are not agents here.
-    let manifests = Manifests::built_in();
+    let manifests = shipped_in_checkout();
     for (agent, names) in [
         ("pi", &["pi"][..]),
         ("claude", &["claude", "claude-code"]),
@@ -122,7 +122,7 @@ fn every_name_herdr_knew_an_agent_by_still_reaches_it() {
 
 #[test]
 fn script_paths_find_an_agent_inside_its_package() {
-    let manifests = Manifests::built_in();
+    let manifests = shipped_in_checkout();
     let pi = |path: &str| manifests.agent_for_script_path(path).map(|agent| agent.id().to_string());
     assert_eq!(
         pi("/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js").as_deref(),
@@ -232,7 +232,7 @@ fn a_missing_override_directory_is_no_overrides() {
 
 #[test]
 fn no_agent_is_unknown_and_a_vanished_one_is_idle() {
-    let manifests = Manifests::built_in();
+    let manifests = shipped_in_checkout();
     assert_eq!(manifests.detect(None, Input::default()).state, State::Unknown);
     assert_eq!(detect(&manifests, "gone", "anything").state, State::Idle);
 }
@@ -243,7 +243,7 @@ fn loading_the_same_manifests_again_changes_no_agent() {
     let (before, _) = load(&app, None);
     let (after, _) = load(&app, None);
     assert_eq!(after.changed_since(&before), []);
-    assert_eq!(Manifests::built_in().changed_since(&Manifests::built_in()), []);
+    assert_eq!(shipped_in_checkout().changed_since(&shipped_in_checkout()), []);
 }
 
 #[test]
@@ -291,7 +291,7 @@ fn a_claude_permission_prompt_is_blocked_while_something_else_animates() {
          Esc to cancel · Tab to amend\n"
     );
     let input = Input { screen: &screen, title: "◐ Remove no-such-dir", progress: "" };
-    let detection = Manifests::built_in().detect(Some(&Agent::new("claude")), input);
+    let detection = shipped_in_checkout().detect(Some(&Agent::new("claude")), input);
     assert_eq!(detection.state, State::Blocked, "{detection:?}");
 }
 
@@ -306,7 +306,7 @@ fn a_claude_spinner_without_a_timer_is_working_and_a_cut_off_bash_row_is_not() {
     let read = |line: &str| {
         let screen = screen(line);
         let input = Input { screen: &screen, title: "✳ Claude Code", progress: "" };
-        Manifests::built_in().detect(Some(&Agent::new("claude")), input).state
+        shipped_in_checkout().detect(Some(&Agent::new("claude")), input).state
     };
     assert_eq!(read("· Brewing…"), State::Working);
     assert_eq!(read("· $ echo the quick brown fox jumps over the lazy do…"), State::Idle);
@@ -314,7 +314,7 @@ fn a_claude_spinner_without_a_timer_is_working_and_a_cut_off_bash_row_is_not() {
 
 #[test]
 fn a_claude_suggestion_notice_leaves_its_idle_prompt_readable() {
-    let manifests = Manifests::built_in();
+    let manifests = shipped_in_checkout();
     let claude = Agent::new("claude");
     let screen = "✦ Heads up · a finding\n  1: Learn more   2: Knew this already   0: Dismiss\n────────────\n❯ \n────────────\n";
     for title in ["Heads up", "You should know"] {
@@ -520,7 +520,7 @@ fn a_harness_directory_without_an_adapter_leaves_the_one_below_in_place() {
 
 #[test]
 fn a_compiled_adapter_is_an_adapter_too_and_a_harness_without_one_has_none() {
-    let manifests = Manifests::built_in();
+    let manifests = shipped_in_checkout();
     assert!(matches!(manifests.adapter_for("claude"), Some(Adapter::Compiled(_))));
     assert!(manifests.adapter_for("gemini").is_none());
 }

@@ -471,6 +471,11 @@ fn start(replacement: &Replacement, socket: &Path) -> Result<(UnixStream, Child)
     if let Some(data) = &replacement.data {
         command.arg("--data").arg(data);
     }
+    // Given only by whoever started this daemon to read Muster's own harnesses from somewhere
+    // other than its install, as a test does, and meant for its successor as much.
+    if let Some(extras) = crate::detect::extras_given() {
+        command.arg("--extras").arg(extras);
+    }
     command.stdin(Stdio::null());
     let passed = theirs.as_raw_fd();
     let mut sealing = Sealing::prepare();

@@ -222,8 +222,97 @@ fn opencode_runs_nothing_and_says_what_to_link() {
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
     assert!(home.asked("opencode").is_empty());
     let said = text(&ran.stdout);
-    let plugin = home.extras().join("opencode/plugin/muster.js");
+    let plugin = home.extras().join("harnesses/opencode/plugin/muster.js");
     assert!(said.contains(&format!("ln -sf {}", plugin.display())), "{said}");
+}
+
+/// OpenCode's directory, copied out of what Muster ships into a person's harness directories,
+/// installs as it did: the same lines, with only where the directory is changed.
+#[test]
+fn a_shipped_harness_directory_moved_into_the_home_installs_the_same_way() {
+    let home = Home::new("moved");
+    let shipped = home.extras().join("harnesses/opencode");
+    let before = text(&home.muster(&["harness", "install", "opencode", "--dry-run"]).stdout);
+    let mine = home.0.join("home/.muster/harnesses/opencode");
+    copy_directory(&shipped, &mine);
+    let ran = home.muster(&["harness", "install", "opencode", "--dry-run"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    let after = text(&ran.stdout);
+    assert_ne!(before, after, "the person's directory is the one used");
+    assert_eq!(
+        after.replace(&mine.display().to_string(), "<dir>"),
+        before.replace(&shipped.display().to_string(), "<dir>")
+    );
+    let answer = home.muster(&["--json", "harness", "install", "opencode", "--dry-run"]);
+    let answer: serde_json::Value = serde_json::from_slice(&answer.stdout).expect("JSON");
+    assert_eq!(answer["harness"], "opencode");
+    assert_eq!(answer["directory"], mine.display().to_string().as_str());
+}
+
+fn copy_directory(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_directory(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// A harness directory a person wrote installs through the commands its adapter.toml names,
+/// run in its own directory's terms.
+#[test]
+fn a_person_s_harness_directory_installs_through_its_own_commands() {
+    let home = Home::new("own-commands");
+    home.harness("sprocket-setup", 0);
+    let directory = home.0.join("home/.muster/harnesses/sprocket");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(
+        directory.join("manifest.toml"),
+        "id = \"sprocket\"\nversion = \"1\"\nmin_engine_version = 1\n\n[[rules]]\nid = \"t\"\n\
+         state = \"working\"\ncontains = [\"sprocket\"]\n",
+    )
+    .unwrap();
+    std::fs::write(directory.join("plugin.js"), "").unwrap();
+    std::fs::write(
+        directory.join("adapter.toml"),
+        "contract = 1\nname = \"Sprocket\"\n[install]\n\
+         run = [[\"sprocket-setup\", \"add\", \"{dir}/plugin.js\"]]\nthen = [\"Restart Sprocket.\"]\n",
+    )
+    .unwrap();
+    let plugin = directory.join("plugin.js").display().to_string();
+
+    let dry = home.muster(&["harness", "install", "sprocket", "--dry-run"]);
+    assert_eq!(text(&dry.stdout), format!("sprocket-setup add {plugin}\n# Restart Sprocket.\n"));
+    assert!(home.asked("sprocket-setup").is_empty(), "a dry run runs nothing");
+
+    let ran = home.muster(&["harness", "install", "sprocket"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    assert_eq!(home.asked("sprocket-setup"), [format!("add {plugin}")]);
+    assert!(text(&ran.stdout).ends_with("Restart Sprocket.\n"), "{}", text(&ran.stdout));
+}
+
+/// `check` reads a harness directory as the daemon would, and says why it would not load one.
+#[test]
+fn check_reads_a_harness_directory_as_the_daemon_would() {
+    let home = Home::new("check-directory");
+    let shipped = home.extras().join("harnesses/opencode");
+    let ran = home.muster(&["harness", "check", &shipped.display().to_string()]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    let said = text(&ran.stdout);
+    assert!(said.contains("the harness opencode") && said.contains("adapter OpenCode"), "{said}");
+    assert!(said.contains("would be used over Muster's own opencode"), "{said}");
+
+    let later = home.0.join("later");
+    copy_directory(&shipped, &later.join("opencode"));
+    let adapter = later.join("opencode/adapter.toml");
+    let text_now = std::fs::read_to_string(&adapter).unwrap();
+    std::fs::write(&adapter, text_now.replace("contract = 1", "contract = 2")).unwrap();
+    let ran = home.muster(&["harness", "check", &later.join("opencode").display().to_string()]);
+    assert_eq!(ran.status.code(), Some(1));
+    assert!(text(&ran.stderr).contains("written for contract 2"), "{}", text(&ran.stderr));
 }
 
 #[test]
@@ -262,12 +351,13 @@ fn a_codex_json_dry_run_never_queries_the_harness() {
 }
 
 #[test]
-fn the_help_names_every_harness_with_an_adapter() {
+fn a_harness_with_no_adapter_is_refused_naming_every_harness_with_one() {
     let home = Home::new("help");
-    let help = text(&home.muster(&["harness", "install", "--help"]).stdout);
+    let said = text(&home.muster(&["harness", "install", "gemini"]).stderr);
     for (_, harness) in muster_adapters::catalog::adapters() {
-        assert!(help.contains(harness.dir), "the help leaves out {}: {help}", harness.dir);
+        assert!(said.contains(harness.dir), "the refusal leaves out {}: {said}", harness.dir);
     }
+    assert!(said.contains("opencode"), "and the ones in harness directories: {said}");
 }
 
 impl Home {
@@ -707,13 +797,58 @@ fn list_and_check_agree_on_a_broken_manifest_and_list_an_override_equal_to_the_b
     assert_eq!(checked.status.code(), Some(0), "{}", text(&checked.stderr));
     let said = text(&checked.stdout);
     assert!(said.contains("the manifest for claude"), "{said}");
-    assert!(said.contains("would replace the built-in claude"), "{said}");
+    assert!(said.contains("would replace Muster's own manifest for claude"), "{said}");
 
     let listed = text(&muster(&["harness", "list"]).stdout);
     assert!(
         listed.contains(&format!("Ignored\n  {broken_path}\n    TOML parse error")),
         "{listed}"
     );
+}
+
+/// `muster harness list` against a daemon whose home holds a copy of a harness directory Muster
+/// ships: the copy is in use, with its adapter, and the list says which directory it shadows.
+#[test]
+fn list_shows_a_person_s_harness_directory_shadowing_muster_s() {
+    let shipped = Path::new(EXTRAS).join("harnesses/opencode");
+    let read = |file: &str| std::fs::read_to_string(shipped.join(file)).unwrap();
+    let (manifest, adapter, readme, plugin) =
+        (read("manifest.toml"), read("adapter.toml"), read("README.md"), read("plugin/muster.js"));
+    let daemon = muster_harness::Daemon::start_with_files(&[
+        ("harnesses/opencode/manifest.toml", &manifest),
+        ("harnesses/opencode/adapter.toml", &adapter),
+        ("harnesses/opencode/README.md", &readme),
+        ("harnesses/opencode/plugin/muster.js", &plugin),
+    ]);
+    let home = daemon.root().join("home");
+    let listed = muster_harness::until_some("the daemon's manifests to load", || {
+        let ran = Command::new(env!("CARGO_BIN_EXE_muster"))
+            .args(["--json", "harness", "list"])
+            .env_clear()
+            .env("HOME", &home)
+            .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+            .stdin(Stdio::null())
+            .output()
+            .expect("the muster binary runs");
+        ran.status.success().then(|| serde_json::from_slice::<serde_json::Value>(&ran.stdout))
+    })
+    .expect("the list is JSON");
+    let opencode = listed["manifests"]
+        .as_array()
+        .and_then(|all| all.iter().find(|manifest| manifest["id"] == "opencode"))
+        .expect("opencode is listed");
+    let mine = home.join(".muster/harnesses/opencode").display().to_string();
+    assert_eq!(opencode["source"], "directory", "{opencode}");
+    assert_eq!(opencode["path"], mine.as_str());
+    assert_eq!(opencode["adapter"], "OpenCode");
+    assert_eq!(opencode["adapter_directory"], mine.as_str());
+    let shadowed = &opencode["shadowed"][0];
+    assert_eq!(shadowed["source"], "shipped", "{opencode}");
+    assert!(
+        shadowed["path"].as_str().is_some_and(|path| path.ends_with("extras/harnesses/opencode")),
+        "{opencode}"
+    );
+    assert!(listed["ignored"].as_array().is_some_and(Vec::is_empty), "{listed}");
 }
 
 /// A file the daemon would never read, whatever it holds, is refused for that.

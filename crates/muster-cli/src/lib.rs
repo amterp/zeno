@@ -173,8 +173,8 @@ fn run_command<W: Write>(
             return 0;
         }
         args::Asking::Plugin(task) => return plugins::run(&task, json, out, errors),
-        args::Asking::Install { adapter, dry_run } => {
-            return match harness::install(adapter, dry_run, json, environment, out, errors) {
+        args::Asking::Install { harness: name, dry_run } => {
+            return match harness::install(&name, dry_run, json, environment, out, errors) {
                 Ok(()) => 0,
                 Err(trouble) => report(&trouble, json, errors),
             };
@@ -705,7 +705,7 @@ fn context_unsaid(
                     "{pane_id} has not said how full its context is. {} say it once \
                      Muster's adapter is installed (`muster docs harnesses`); until {pane_id} \
                      does, --context cannot end this wait.",
-                    muster_adapters::catalog::display_names()
+                    harness::display_names(environment)
                 )
             }
         })

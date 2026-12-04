@@ -35,7 +35,7 @@ fn prompt(manifests: &Manifests, given: &Value) -> Result<Value, CaseError> {
 
 #[test]
 fn prompt_conformance() {
-    let manifests = Manifests::built_in();
+    let manifests = crate::shipped();
     let corpus = Conformance::load("agent-prompt.json");
     let ran = corpus.run(|given| prompt(&manifests, given));
     assert_eq!(ran, corpus.cases.len());

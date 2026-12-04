@@ -13,14 +13,14 @@ mod stream;
 mod terminal;
 mod until;
 
-pub use agents::fake_agent_manifest;
+pub use agents::{Layout, fake_agent_manifest};
 pub use api_client::{
     Api, ApiAsked, Tried, ack, history, new_pane, on_pane, post, read_pane, subscribe_to,
     test_client,
 };
 pub use control::{Asked, Control};
 pub use daemon::{
-    DAEMON_DATA, Daemon, FIRST_ANSWER_BUDGET, Replacing, built_daemon, built_linux_daemons,
+    DAEMON_DATA, Daemon, EXTRAS, FIRST_ANSWER_BUDGET, Replacing, built_daemon, built_linux_daemons,
 };
 pub use input::Input;
 pub use relay::{AnswerGate, Holding, Pump, Relay};

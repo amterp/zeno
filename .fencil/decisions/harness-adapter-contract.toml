@@ -1,0 +1,15 @@
+id = "harness-adapter-contract"
+question = "What does Muster do with a harness directory whose adapter.toml is for a contract it does not have?"
+tags = ["harnesses", "detection", "adapters"]
+paths = ["crates/muster-detect/src/manifests.rs", "crates/muster-adapters/src/directory.rs"]
+
+[[revisions]]
+id = "egi478el"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "`adapter.toml` carries `contract`, an integer, and this Muster reads contract 1. A file naming any other number, or none, is not loaded: the whole directory is ignored and `muster harness list` says which contract it was written for. There is no promise yet to keep reading an earlier number once a later one exists."
+why = "A contract number says what the rest of the file means. Guessing at a file written for another contract could install the wrong thing, while refusing it costs one line in `list`. Promising support for old numbers before there is a second one would be a promise about a format nobody has designed."
+review = "Overnight design decision for morning review"

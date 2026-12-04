@@ -1,18 +1,17 @@
 //! A harness Muster has never heard of, held to every capability a bundled one has.
 //!
 //! The fake agent runs as `sprocket`, an id no built-in manifest has, known to the daemon only
-//! by the manifest in its home's `~/.muster/agent-detection/`, the way a person's own harness
-//! would be. Each check drives it through the commands that person would run - `muster window`,
-//! `muster pane`, `muster msg`, `muster harness` - against a real daemon, with no window
-//! answering. A check that fails today runs anyway, inside [`waits_on`], naming the card whose
-//! work it waits for.
+//! by its harness directory in its home's `~/.muster/harnesses/`, the way a person's own harness
+//! would be: a manifest, and an adapter whose install runs the directory's own script. Each
+//! check drives it through the commands that person would run - `muster window`, `muster pane`,
+//! `muster msg`, `muster harness` - against a real daemon, with no window answering.
 
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 use muster_daemon_proto as proto;
 use muster_harness::requests::{create, in_new_tab, make, snapshot};
-use muster_harness::{Control, Daemon, until, until_some};
+use muster_harness::{Control, Daemon, Layout, until, until_some};
 use serde_json::Value;
 
 /// The fake harness's id. [`no_built_in_manifest_has_the_id`] keeps it unknown to Muster.
@@ -44,7 +43,12 @@ impl Sprocket {
 
     /// The daemon and an empty `p1`, the fake not yet started in it.
     fn started(environment: &[(&str, &str)]) -> Sprocket {
-        let daemon = Daemon::start_detecting_as(ID, environment);
+        Sprocket::laid_out(Layout::Directory { adapter: true }, environment)
+    }
+
+    /// [`Sprocket::started`], with the harness laid out as `layout` says.
+    fn laid_out(layout: Layout, environment: &[(&str, &str)]) -> Sprocket {
+        let daemon = Daemon::start_detecting_laid_out(ID, layout, environment);
         let mut control = daemon.connect();
         make(&mut control, create("p1", in_new_tab("t1")));
         let home = daemon.root().join("cli-home");
@@ -68,6 +72,11 @@ impl Sprocket {
 
     fn muster(&self, arguments: &[&str]) -> Output {
         self.command(arguments).output().expect("the muster binary runs")
+    }
+
+    /// The harness directory in the daemon's home, which the CLI here reads as its own.
+    fn directory(&self) -> PathBuf {
+        self.daemon.root().join(format!("home/.muster/harnesses/{ID}"))
     }
 
     /// `muster` run as the agent in `pane` runs it, from its hooks.
@@ -160,18 +169,6 @@ fn ok(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).trim_end().to_string()
 }
 
-/// Runs `check`, which fails today until `card` lands, and fails itself once the check passes,
-/// so the evidence keeps running and the card's work is noticed when it arrives. The check is the
-/// real one, never weakened; what it printed on failing is above this test's own message.
-fn waits_on(card: &str, why: &str, check: impl FnOnce()) {
-    let passed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)).is_ok();
-    assert!(
-        !passed,
-        "this check passes now, so what it waited on has landed ({card}: {why}). Call the check \
-         directly instead of through waits_on, and move {card} on."
-    );
-}
-
 /// Without this, the suite would quietly become one more test of a bundled harness.
 #[test]
 fn no_built_in_manifest_has_the_id() {
@@ -179,13 +176,12 @@ fn no_built_in_manifest_has_the_id() {
     assert_eq!(built_in.agent_named(ID), None, "a built-in manifest answers to {ID}");
 }
 
-/// The precondition of every other check: with its manifest gone from the daemon's home, the
-/// fake is no agent at all, and the daemon lists no such harness.
+/// The precondition of every other check: with its harness directory gone from the daemon's
+/// home, the fake is no agent at all, and the daemon lists no such harness.
 #[test]
 fn without_its_user_files_the_fake_is_no_agent() {
     let mut sprocket = Sprocket::started(&[("MUSTER_DAEMON_OVERRIDES_LOOK_MS", "100")]);
-    let manifest = sprocket.daemon.root().join(format!("home/.muster/agent-detection/{ID}.toml"));
-    std::fs::remove_file(&manifest).expect("the harness wrote the manifest");
+    std::fs::remove_dir_all(sprocket.directory()).expect("the harness wrote the directory");
     until_some("the daemon to forget the manifest", || {
         let listed = sprocket.muster(&["--json", "harness", "list"]);
         let listed: Value = serde_json::from_slice(&listed.stdout).ok()?;
@@ -212,9 +208,31 @@ fn it_is_identified_from_the_files_in_its_home() {
         .as_array()
         .and_then(|all| all.iter().find(|manifest| manifest["id"] == ID))
         .unwrap_or_else(|| panic!("{ID} is not listed: {listed}"));
-    assert_eq!(manifest["source"], "override");
-    let path = sprocket.daemon.root().join(format!("home/.muster/agent-detection/{ID}.toml"));
-    assert_eq!(manifest["path"], path.display().to_string().as_str());
+    assert_eq!(manifest["source"], "directory");
+    let directory = sprocket.directory().display().to_string();
+    assert_eq!(manifest["path"], directory.as_str());
+    assert_eq!(manifest["adapter"], "Fake Agent");
+    assert_eq!(manifest["adapter_directory"], directory.as_str());
+}
+
+/// Its adapter installs through the commands its `adapter.toml` names, from its own directory,
+/// as a bundled harness's does through its plugin commands.
+#[test]
+fn its_adapter_installs_through_its_own_steps() {
+    let sprocket = Sprocket::started(&[]);
+    // Run by a person on the daemon's machine, whose Muster home holds the directory.
+    let muster_home = sprocket.daemon.root().join("home/.muster");
+    let install = |arguments: &[&str]| {
+        sprocket.command(arguments).env("MUSTER_HOME", &muster_home).output().unwrap()
+    };
+    let script = sprocket.directory().join("install.sh").display().to_string();
+    let dry = ok(&install(&["harness", "install", ID, "--dry-run"]));
+    assert!(dry.starts_with(&script), "{dry}");
+    let installed = sprocket.home.join("fake-agent-installed");
+    assert!(!installed.exists(), "a dry run runs nothing");
+
+    ok(&install(&["harness", "install", ID]));
+    assert_eq!(std::fs::read_to_string(&installed).unwrap_or_default(), "installed\n");
 }
 
 #[test]
@@ -362,9 +380,8 @@ fn it_comes_back_in_its_session_after_a_daemon_restart() {
     assert_eq!(args.trim_end(), "--model opus --resume s-9");
 }
 
-/// An agent that ended a turn without reporting has an adapter that could report and does not.
-/// The daemon knows that of any harness; what `muster window` makes of it comes from the
-/// compiled adapter catalog, which knows only the bundled ids.
+/// An agent that ended a turn without reporting, whose harness directory holds an adapter, has
+/// an adapter that could report and does not.
 #[test]
 fn a_silent_adapter_is_said_to_be_silent() {
     use proto::AgentState::{Idle, Working};
@@ -376,13 +393,22 @@ fn a_silent_adapter_is_said_to_be_silent() {
         || sprocket.record().adapter() == proto::Adapter::Silent,
         (),
     );
-    // Read outside the wrapper, so a window that cannot answer or a pane it does not list fails
-    // the test rather than passing for the failure the card names.
-    let p1 = sprocket.p1();
-    waits_on(
-        "a_3B65FEz8P",
-        "adapter standing asks the compiled catalog (muster_core::harnesses::standing), so an \
-         unknown id reads none",
-        || assert_eq!(p1["adapter"], "silent", "{p1}"),
+    assert_eq!(sprocket.p1()["adapter"], "silent", "{}", sprocket.p1());
+}
+
+/// The same silence from a harness whose directory holds no adapter is no adapter at all: there
+/// is nothing to install.
+#[test]
+fn without_an_adapter_its_silence_is_no_adapter() {
+    use proto::AgentState::{Idle, Working};
+    let mut sprocket = Sprocket::laid_out(Layout::Directory { adapter: false }, &[]);
+    sprocket.daemon.run_agent("p1");
+    sprocket.daemon.set_agent_state("p1", Working);
+    sprocket.daemon.set_agent_state("p1", Idle);
+    until(
+        "the daemon to say p1's harness has no adapter",
+        || sprocket.record().adapter() == proto::Adapter::None,
+        (),
     );
+    assert_eq!(sprocket.p1()["adapter"], "none", "{}", sprocket.p1());
 }

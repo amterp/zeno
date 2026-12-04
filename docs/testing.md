@@ -57,9 +57,13 @@ Muster's principles, adapted to that evidence:
   `muster_config()`. The daemon's fake agent drives the same detector as a real agent:
   `Daemon::start_detecting()` gives the daemon a home holding a fake agent (`crates/muster-harness/fake-agent/`)
   under the name `claude` and an override manifest that reads its markers - `start_detecting_as` puts both under
-  an id no built-in manifest has, as a person's own harness would be, which
-  `crates/muster-cli/tests/cli/unknown_harness.rs` holds to every capability - `run_agent` starts it in a pane, and
-  `set_agent_state` tells it what to paint - so no test sets a state the detector did not reach. Beside the control
+  an id no built-in manifest has, and `start_detecting_laid_out` lays that harness out as a person's harness
+  directory, with or without an adapter, which `crates/muster-cli/tests/cli/unknown_harness.rs` holds to every
+  capability - `run_agent` starts it in a pane, and
+  `set_agent_state` tells it what to paint - so no test sets a state the detector did not reach. Every daemon the
+  harness starts reads Muster's own harness directories from the checkout's `extras/harnesses/` (`--extras`), and
+  detection's tests load them with `Manifests::shipped`, so a test detects OpenCode as an installed daemon does.
+  Beside the control
   connection it drives the other two the way a bridge and the app will: a `Stream` that attaches and gives or
   withholds credit, and an `Input`.
   What a pane's program received is read from inside it - a program in raw mode copying its input to a file - and

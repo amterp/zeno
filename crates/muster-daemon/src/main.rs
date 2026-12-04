@@ -89,14 +89,16 @@ const API_FLUSH: Duration = Duration::from_secs(1);
 /// thread to finish telling its subscribers: that thread's own flush, and its requester's.
 const HANDED_OFF_FLUSH: Duration = Duration::from_secs(4);
 
-const USAGE: &str = "usage: muster-daemon [--socket PATH] [--data DIR] [--launch TOKEN]\n       muster-daemon report ...\n       \
+const USAGE: &str = "usage: muster-daemon [--socket PATH] [--data DIR] [--extras DIR] [--launch TOKEN]\n       muster-daemon report ...\n       \
     muster-daemon delegate ...\n       \
     muster-daemon replace ...\n\n\
     Serves Muster's panes on this machine. Without --socket, listens where this install's \
     daemon listens: $MUSTER_HOME/daemon/<install>.sock. Its log and its saved tabs are beside \
     the socket, as <name>.log and <name>.state.json; MUSTER_LOG=0 turns the log off. Without \
     --data, gives its shells the muster-daemon-data directory beside its executable, or in \
-    the bundle's Contents/Resources for one in a bundle. MUSTER_DAEMON_ENDS_WITH=<pid> \
+    the bundle's Contents/Resources for one in a bundle. It detects the harnesses Muster ships \
+    from the harnesses/ directory of --extras, else of the extras directory its install keeps \
+    beside it. MUSTER_DAEMON_ENDS_WITH=<pid> \
     stops it once that process exits, as a test harness asks. --launch \
     is repeated to every client in its welcome, so whoever started it can tell it from a \
     daemon somebody else started on the same socket. `report` \
@@ -129,6 +131,10 @@ fn main() -> ExitCode {
             "--data" => match arguments.next() {
                 Some(path) => data = Some(PathBuf::from(path)),
                 None => return usage("--data needs a directory"),
+            },
+            "--extras" => match arguments.next() {
+                Some(path) => detect::set_extras(PathBuf::from(path)),
+                None => return usage("--extras needs a directory"),
             },
             "--launch" => match arguments.next() {
                 Some(token) => {

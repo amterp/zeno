@@ -555,11 +555,11 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         }
         Asking::Message(_) => Some(json!("asking this machine's daemon")),
         Asking::Events => Some(json!("streaming pane events from this machine's daemon API")),
-        Asking::Install { adapter, dry_run: false } => {
-            Some(json!(format!("installing {}'s adapter with its own commands", adapter.name)))
+        Asking::Install { harness, dry_run: false } => {
+            Some(json!(format!("installing {harness}'s adapter with its own commands")))
         }
-        Asking::Install { adapter, dry_run: true } => {
-            Some(json!(format!("printing how to install {}'s adapter", adapter.name)))
+        Asking::Install { harness, dry_run: true } => {
+            Some(json!(format!("printing how to install {harness}'s adapter")))
         }
         Asking::RefreshAdapter { adapter, .. } => {
             Some(json!(format!("refreshing {}'s installed adapter", adapter.name)))

@@ -1,9 +1,10 @@
-//! Built-in harness manifests and the adapters distributed with Muster.
+//! Harness manifests and adapters compiled into Muster. A harness Muster ships as a directory,
+//! under `extras/harnesses/`, is read by the manifest loader instead, as a person's is.
 
 use std::io::Write;
 
 use crate::install::{InstallContext, Plan, Run};
-use crate::{agy, claude_code, codex, opencode};
+use crate::{agy, claude_code, codex};
 
 #[derive(Debug)]
 pub struct Harness {
@@ -97,16 +98,6 @@ const CODEX: Adapter = Adapter {
     }),
 };
 
-const OPENCODE: Adapter = Adapter {
-    dir: "opencode",
-    name: "OpenCode",
-    assets: &["opencode/plugin/muster.js", "opencode/README.md"],
-    install: opencode::install,
-    install_failure: "",
-    copy: None,
-    refresh: None,
-};
-
 const AGY: Adapter = Adapter {
     dir: "agy",
     name: "Antigravity",
@@ -159,7 +150,6 @@ pub static BUNDLED: &[Harness] = &[
     bundled!("kimi", "kimi.toml"),
     bundled!("kiro", "kiro.toml"),
     bundled!("maki", "maki.toml"),
-    bundled!("opencode", "opencode.toml", OPENCODE),
     bundled!("pi", "pi.toml"),
     bundled!("qodercli", "qodercli.toml"),
 ];
@@ -170,23 +160,6 @@ pub fn adapters() -> impl Iterator<Item = (&'static str, &'static Adapter)> {
 
 pub fn named(name: &str) -> Option<&'static Adapter> {
     adapters().find(|(id, adapter)| *id == name || adapter.dir == name).map(|(_, adapter)| adapter)
-}
-
-pub fn display_names() -> String {
-    names(adapters().map(|(_, adapter)| adapter.name), "and")
-}
-
-pub fn install_names() -> String {
-    names(adapters().map(|(_, adapter)| adapter.dir), "or")
-}
-
-fn names(names: impl Iterator<Item = &'static str>, conjunction: &str) -> String {
-    let names: Vec<_> = names.collect();
-    match names.split_last() {
-        Some((last, [])) => (*last).to_string(),
-        Some((last, rest)) => format!("{} {conjunction} {last}", rest.join(", ")),
-        None => String::new(),
-    }
 }
 
 #[cfg(test)]
@@ -216,9 +189,16 @@ mod tests {
         let shipped: BTreeSet<_> = entries(&extras)
             .into_iter()
             .filter(|name| {
-                !name.starts_with('.') && !["skill", "api-client-go"].contains(&name.as_str())
+                !name.starts_with('.')
+                    && !["skill", "api-client-go", "harnesses"].contains(&name.as_str())
             })
             .collect();
+        for directory in entries(&extras.join("harnesses")) {
+            assert!(
+                !ids.contains(directory.as_str()),
+                "{directory} is both compiled in and a shipped harness directory"
+            );
+        }
         let listed: BTreeSet<_> = adapters().map(|(_, adapter)| adapter.dir.to_string()).collect();
         assert_eq!(listed.len(), adapters().count(), "duplicate adapter directory");
         assert_eq!(shipped, listed);

@@ -1,8 +1,6 @@
 //! A pane as the API describes it (`TOPIC_PANES`), from the daemon's record of it.
 
 use muster_api as api;
-use muster_core::harnesses::{self, Standing};
-use muster_core::mirror::backend::Adapter;
 use muster_daemon_proto as proto;
 
 /// `record` as a client reads it, `hidden` being whether its tab is.
@@ -142,18 +140,13 @@ fn state(state: proto::PaneState) -> api::PaneState {
     }
 }
 
-/// As `muster window --json` says it, by the same rule (`harnesses::standing`).
+/// As `muster window --json` says it: as the daemon judged it.
 fn adapter(record: &proto::Pane) -> api::Adapter {
-    let said = match record.adapter() {
-        proto::Adapter::Unsaid => Adapter::Unsaid,
-        proto::Adapter::Reporting => Adapter::Reporting,
-        proto::Adapter::Silent => Adapter::Silent,
-    };
-    match harnesses::standing(record.agent.as_deref(), said) {
-        Standing::Unsaid => api::Adapter::Unsaid,
-        Standing::Reporting => api::Adapter::Reporting,
-        Standing::Silent(_) => api::Adapter::Silent,
-        Standing::None => api::Adapter::None,
+    match record.adapter() {
+        proto::Adapter::Unsaid => api::Adapter::Unsaid,
+        proto::Adapter::Reporting => api::Adapter::Reporting,
+        proto::Adapter::Silent => api::Adapter::Silent,
+        proto::Adapter::None => api::Adapter::None,
     }
 }
 
@@ -211,14 +204,14 @@ mod tests {
     }
 
     #[test]
-    fn an_adapter_reads_as_the_window_says_it() {
-        let silent = |agent: &str| {
-            let mut record = proto::Pane { agent: Some(agent.to_string()), ..record() };
-            record.set_adapter(proto::Adapter::Silent);
+    fn an_adapter_reads_as_the_daemon_judged_it() {
+        let said = |adapter: proto::Adapter| {
+            let mut record = proto::Pane { agent: Some("claude".to_string()), ..record() };
+            record.set_adapter(adapter);
             pane(&record, false, &source()).adapter()
         };
-        assert_eq!(silent("claude"), api::Adapter::Silent, "Muster ships Claude Code's adapter");
-        assert_eq!(silent("aider"), api::Adapter::None, "and none for this harness");
+        assert_eq!(said(proto::Adapter::Silent), api::Adapter::Silent);
+        assert_eq!(said(proto::Adapter::None), api::Adapter::None);
         assert_eq!(pane(&record(), false, &source()).adapter(), api::Adapter::Unsaid);
     }
 

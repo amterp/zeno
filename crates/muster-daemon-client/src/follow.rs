@@ -803,13 +803,30 @@ fn taken(sent: &Pending) -> bool {
     sent.wait(Duration::ZERO).is_ok_and(|answer| answer.outcome() != proto::Outcome::Refused)
 }
 
-/// The detection manifests this app was built with, each under its file's name.
+/// The directory this app keeps its commands in (`ship_harnesses_beside`).
+static COMMANDS: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Says which directory holds the `muster` this app carries. The harness directories the app
+/// ships are beside that CLI, as its adapters are, and their manifests go to every daemon it
+/// follows: a daemon reads its own, and these reach one older than the app. Looked up at each
+/// send, since the app points the link at its own CLI as it starts.
+pub fn ship_harnesses_beside(commands: Option<PathBuf>) {
+    *COMMANDS.lock().unwrap_or_else(PoisonError::into_inner) = commands;
+}
+
+/// The detection manifests this app was built with, each under its agent's id: those compiled
+/// in, and those of the harness directories it ships.
 fn app_manifests() -> Vec<proto::Manifest> {
+    let commands = COMMANDS.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let cli = commands.and_then(|commands| commands.join("muster").canonicalize().ok());
+    let directories = cli
+        .map(|cli| muster_core::harnesses::extras_beside(&cli).join("harnesses"))
+        .map(|directory| muster_detect::Manifests::shipped_sources(&directory))
+        .unwrap_or_default();
     muster_detect::Manifests::built_in_sources()
-        .map(|(file, text)| proto::Manifest {
-            agent: file.trim_end_matches(".toml").to_string(),
-            toml: text.to_string(),
-        })
+        .map(|(file, text)| (file.trim_end_matches(".toml").to_string(), text.to_string()))
+        .chain(directories)
+        .map(|(agent, toml)| proto::Manifest { agent, toml })
         .collect()
 }
 
