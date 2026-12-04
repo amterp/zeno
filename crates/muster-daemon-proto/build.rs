@@ -73,6 +73,11 @@ fn main() {
         ".muster.daemon.Pane",
         "#[expect(clippy::struct_excessive_bools, reason = \"independent facts, one each\")]",
     );
+    // Allowed rather than expected: the attribute also reaches the message nested in it.
+    config.message_attribute(
+        ".muster.daemon.MemberHolding",
+        "#[allow(clippy::struct_excessive_bools, reason = \"independent facts, one each\")]",
+    );
     config.compile_fds(descriptors).expect("the schema generates");
 
     println!("cargo:rerun-if-env-changed=MUSTER_INSTALL");

@@ -118,6 +118,11 @@ impl Link {
         self.closed.load(Ordering::Acquire)
     }
 
+    /// Sends `frames` in order, stopping at the first that cannot be written.
+    pub(crate) fn send_frames(&self, frames: Vec<Frame>) -> std::io::Result<()> {
+        frames.into_iter().try_for_each(|frame| self.send(frame))
+    }
+
     fn send(&self, frame: Frame) -> std::io::Result<()> {
         let mut writer = poison::lock(&self.writer, "daemon.peer.writer");
         connection::send(&mut *writer, &PeerFrame { frame: Some(frame) })
@@ -255,6 +260,18 @@ impl Peers {
     /// will do.
     pub(crate) fn to(&self, machine: &str) -> Option<Arc<Link>> {
         self.links().iter().find(|link| link.peer.name == machine).cloned()
+    }
+
+    /// One link up to each machine whose daemon speaks protocol 1.`minor` or later.
+    pub(crate) fn speaking(&self, minor: u32) -> Vec<Arc<Link>> {
+        let mut speaking: Vec<Arc<Link>> = Vec::new();
+        for link in self.links().iter() {
+            let spoken = link.speaks.minor >= minor && !link.is_closed();
+            if spoken && !speaking.iter().any(|held| held.peer.name == link.peer.name) {
+                speaking.push(Arc::clone(link));
+            }
+        }
+        speaking
     }
 
     /// The machines a link is up to.
@@ -631,10 +648,13 @@ fn ended(shared: &Shared, link: &Arc<Link>, why: &str) {
         let told = {
             let mut messages = shared.messages();
             messages.service.unlinked(&link.peer.name);
+            super::holding::unlinked(&mut messages, &link.peer.name);
             messages.take_told()
         };
         super::tell_human(shared, told);
     }
+    // What members here hold goes again over another link to the machine, if one is up.
+    shared.doorbell.nudge();
     log::info("msg.peer.unlinked", fields! { "machine" => link.peer.name, "why" => why });
 }
 
@@ -667,6 +687,9 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
                 poison::lock(&link.cancelled, "daemon.peer.cancelled").insert(cancel.id);
             }
             Some(Frame::Api(frame)) => over_link::received(shared, link, frame),
+            Some(frame @ (Frame::MemberHolding(_) | Frame::MemberHoldingsEnd(_))) => {
+                super::holding::received(shared, &link.peer, frame);
+            }
             Some(Frame::Introduce(_)) | None => {}
         }
     }

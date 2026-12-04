@@ -1985,3 +1985,73 @@ fn a_question_answered_from_the_far_daemon_is_told_to_the_near_windows() {
     });
     assert_eq!((told.group.as_str(), told.answered), ("plan", vec![posted.seq]));
 }
+
+const HOLDINGS_MANIFEST: &str = "name = \"holdings\"\nversion = \"1.0.0\"\napi = 1\n";
+
+/// Writes down what `muster.holding()` answers, as `member:wake:stale` each, whenever a holding
+/// changes.
+const HOLDINGS_INIT: &str = r#"
+muster.on("msg.holding", function()
+  local now = {}
+  for _, each in ipairs(muster.holding()) do
+    now[#now + 1] = each.member .. ":" .. each.wake .. ":" .. tostring(each.stale)
+  end
+  muster.store:set("now", now)
+  muster.store:set("changes", (muster.store:get("changes") or 0) + 1)
+end)
+"#;
+
+/// What the near daemon's plugin last read of `muster.holding()`, once `check` holds of it.
+fn near_holding(near: &Daemon, what: &str, check: impl Fn(&[String]) -> bool) -> Vec<String> {
+    let saved = crate::plugins::saved_when(near, "holdings", what, |saved| {
+        let now: Vec<String> =
+            serde_json::from_value(saved["global"]["now"].clone()).unwrap_or_default();
+        saved["global"]["changes"].is_number() && check(&now)
+    });
+    serde_json::from_value(saved["global"]["now"].clone()).unwrap_or_default()
+}
+
+/// A plugin on the near machine reads what a member on the far one holds unread in a group kept
+/// near, as the far daemon works it out: named as the near machine names it, stale while the
+/// link is down, sent again whole once it is back, and gone once the member reads.
+#[test]
+fn a_plugin_reads_what_a_member_on_the_linked_machine_holds_in_a_group_kept_here() {
+    let files: &[(&str, &str)] = &[("plugin.toml", HOLDINGS_MANIFEST), ("init.lua", HOLDINGS_INIT)];
+    let near =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("holdings", files)]);
+    let far = Daemon::start_detecting();
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    make(&mut far_control, create("p1", in_new_tab("t1")));
+    far.run_agent("p1");
+    far.set_agent_state("p1", proto::AgentState::Working);
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let holding = link(&near, &far, &mut near_log, 1);
+
+    assert_eq!(join(&mut near_control, &named("integrator"), "integrator", "crew"), "crew");
+    let asked =
+        Asked::Join(msg_request::Join { name: None, group: Some("crew".to_string()), pull: false });
+    expect(&mut far_control, msg(&in_pane("p1"), asked), proto::Outcome::Done);
+    expect(
+        &mut near_control,
+        post(&named("integrator"), Some("crew"), &[], "a brief"),
+        proto::Outcome::Done,
+    );
+    let held = near_holding(&near, "the far member's holding", |now| {
+        now.len() == 1 && now[0].ends_with("@far:pending:false")
+    });
+    let member = held[0].trim_end_matches(":pending:false").to_string();
+
+    cut(holding, &mut near_log, &mut far_log, 1);
+    near_holding(&near, "the far member's holding to go stale", |now| {
+        now == [format!("{member}:pending:true")]
+    });
+
+    let _holding = link(&near, &far, &mut near_log, 2);
+    near_holding(&near, "the far member's holding sent again", |now| {
+        now == [format!("{member}:pending:false")]
+    });
+
+    let asked = Asked::Read(msg_request::Read { group: None, exact_group: false });
+    expect(&mut far_control, msg(&in_pane("p1"), asked), proto::Outcome::Done);
+    near_holding(&near, "the read to end the far member's holding", <[String]>::is_empty);
+}

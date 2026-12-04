@@ -50,7 +50,12 @@ fn with_panes_plugin() -> Daemon {
 }
 
 /// What `plugin` has saved, once `check` holds of it.
-fn saved_when(daemon: &Daemon, plugin: &str, what: &str, check: impl Fn(&Value) -> bool) -> Value {
+pub(crate) fn saved_when(
+    daemon: &Daemon,
+    plugin: &str,
+    what: &str,
+    check: impl Fn(&Value) -> bool,
+) -> Value {
     let file = state_directory(daemon).join(format!("{plugin}.json"));
     until_some(what, || {
         let saved: Value = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
@@ -63,7 +68,7 @@ fn with_fixture() -> Daemon {
     Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)])
 }
 
-fn state_directory(daemon: &Daemon) -> PathBuf {
+pub(crate) fn state_directory(daemon: &Daemon) -> PathBuf {
     daemon.socket_path().with_extension("plugins").join("state")
 }
 

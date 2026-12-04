@@ -2,20 +2,41 @@
 //! of in `msg.holding` (`docs/lua-plugins.md`, sections 9 and 11.2).
 //!
 //! Worked out on the doorbell's thread after its makers look, since whether a member's maker
-//! will hear of it is that thread's to know, and only while a plugin runs: nothing else reads it.
+//! will hear of it is that thread's to know. A member's own daemon is the only one that can work
+//! it out, so it also sends each entry for a group kept on another machine to that machine, as
+//! `MemberHolding` frames on the plugins' thread for it: on a link coming up, every entry under a
+//! new epoch and then `MemberHoldingsEnd`, and after that each change. The group's home keeps
+//! them beside its own members' and marks them stale while no link to their machine is up. All
+//! of it runs only while something reads it: a plugin here, or a linked machine whose daemon
+//! runs plugins.
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Weak};
 
+use muster_daemon_proto as proto;
+use muster_daemon_proto::version;
 use muster_lua::host::{Closed, Holding, Kind, Observation, PromptRead, Subject, WakeState};
-use muster_msg::{Presence, Ringable};
+use muster_msg::{Peer, Presence, Ringable};
+use proto::member_holding::{PaneClosed, PromptRead as WirePrompt, WakeState as WireWake};
+use proto::peer_frame::Frame;
+use proto::{MemberHolding, MemberHoldingsEnd};
 
 use super::Messages;
 use super::doorbell::Held;
 use super::makers::{self, Makers};
+use super::peer::Link;
 use super::presence::Panes;
 use super::prompt::Unseen;
 use crate::session::Shared;
+
+/// A (group, member) whose entry changed, and the entry, or nothing once it holds nothing.
+type Change = (String, String, Option<Holding>);
+
+type Key = (String, String);
+
+fn key_of(holding: &Holding) -> Key {
+    (holding.group.clone(), holding.member.clone())
+}
 
 /// Where a member's wake stands, as the doorbell left it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -59,20 +80,29 @@ impl Waking {
     }
 }
 
-/// What this daemon's members hold, as the plugins were last told.
+/// What members hold, as the plugins here were last told: this daemon's own, and those other
+/// machines sent of groups kept here.
 #[derive(Debug, Default)]
 pub(super) struct Holdings {
-    here: BTreeMap<(String, String), Holding>,
+    here: BTreeMap<Key, Holding>,
+    /// By machine, as this daemon calls it.
+    from: BTreeMap<String, FromMachine>,
+}
+
+/// What one machine sent of its members, in this daemon's names.
+#[derive(Debug, Default)]
+struct FromMachine {
+    /// The newest epoch it began.
+    epoch: u64,
+    /// Each entry, and the epoch it came in.
+    entries: BTreeMap<Key, (u64, Holding)>,
 }
 
 impl Holdings {
-    /// Takes `now` as what is held, and answers each (group, member) whose entry changed, with
-    /// its entry or nothing for one that no longer holds anything.
-    fn replace(&mut self, now: Vec<Holding>) -> Vec<(String, String, Option<Holding>)> {
-        let mut now: BTreeMap<(String, String), Holding> = now
-            .into_iter()
-            .map(|holding| ((holding.group.clone(), holding.member.clone()), holding))
-            .collect();
+    /// Takes `now` as what this daemon's members hold, and answers each entry that changed.
+    fn replace(&mut self, now: Vec<Holding>) -> Vec<Change> {
+        let mut now: BTreeMap<Key, Holding> =
+            now.into_iter().map(|holding| (key_of(&holding), holding)).collect();
         let mut changed = Vec::new();
         for (key, before) in &self.here {
             match now.get(key) {
@@ -89,8 +119,234 @@ impl Holdings {
         changed
     }
 
+    /// Applies one entry `machine` sent. One of an epoch older than the newest it began is
+    /// left over from a replacement since superseded, and ignored.
+    fn entry(
+        &mut self,
+        machine: &str,
+        epoch: u64,
+        key: Key,
+        entry: Option<Holding>,
+    ) -> Option<Change> {
+        let from = self.from.entry(machine.to_string()).or_default();
+        if epoch < from.epoch {
+            return None;
+        }
+        from.epoch = epoch;
+        let change = match entry {
+            Some(entry) => {
+                let before = from.entries.insert(key.clone(), (epoch, entry.clone()));
+                (before.map(|(_, before)| before).as_ref() != Some(&entry)).then_some(Some(entry))
+            }
+            None => from.entries.remove(&key).map(|_| None),
+        };
+        change.map(|entry| (key.0, key.1, entry))
+    }
+
+    /// Ends a replacement `machine` sent under `epoch`: every entry of an older epoch goes. One
+    /// cut short, by a later replacement begun before it ended, replaces nothing.
+    fn ended(&mut self, machine: &str, epoch: u64) -> Vec<Change> {
+        let Some(from) = self.from.get_mut(machine) else { return Vec::new() };
+        if epoch != from.epoch {
+            return Vec::new();
+        }
+        let old: Vec<Key> = from
+            .entries
+            .iter()
+            .filter(|(_, (since, _))| *since < epoch)
+            .map(|(key, _)| key.clone())
+            .collect();
+        old.into_iter()
+            .map(|key| {
+                from.entries.remove(&key);
+                (key.0, key.1, None)
+            })
+            .collect()
+    }
+
+    /// No link to `machine` is up: what it sent is kept, marked stale, until it sends again.
+    fn unlinked(&mut self, machine: &str) -> Vec<Change> {
+        let Some(from) = self.from.get_mut(machine) else { return Vec::new() };
+        from.entries
+            .iter_mut()
+            .filter(|(_, (_, entry))| !entry.stale)
+            .map(|(key, (_, entry))| {
+                entry.stale = true;
+                (key.0.clone(), key.1.clone(), Some(entry.clone()))
+            })
+            .collect()
+    }
+
     pub(super) fn entries(&self) -> Vec<Holding> {
-        self.here.values().cloned().collect()
+        let from =
+            self.from.values().flat_map(|from| from.entries.values().map(|(_, entry)| entry));
+        self.here.values().chain(from).cloned().collect()
+    }
+}
+
+/// What this daemon last sent each machine keeping a group with members here, kept on the
+/// doorbell's thread.
+#[derive(Debug, Default)]
+pub(super) struct Telling {
+    machines: HashMap<String, Told>,
+    /// The last epoch begun with each machine, which the next exceeds.
+    epochs: HashMap<String, u64>,
+}
+
+#[derive(Debug)]
+struct Told {
+    /// The link the entries went over: another is a new link, sent everything again.
+    link: Weak<Link>,
+    epoch: u64,
+    entries: BTreeMap<Key, Holding>,
+}
+
+impl Telling {
+    /// Queues for each linked machine what changed of the entries of groups it keeps: on a link
+    /// it has not sent over, every entry under a new epoch and the end marker.
+    fn tell(
+        &mut self,
+        shared: &Arc<Shared>,
+        links: &[Arc<Link>],
+        mut homed: HashMap<String, BTreeMap<Key, Holding>>,
+    ) {
+        self.machines.retain(|machine, _| links.iter().any(|link| link.peer.name == *machine));
+        for link in links {
+            let machine = &link.peer.name;
+            let entries = homed.remove(machine).unwrap_or_default();
+            let told = self
+                .machines
+                .get(machine)
+                .filter(|told| told.link.upgrade().is_some_and(|held| Arc::ptr_eq(&held, link)));
+            let (epoch, frames) = if let Some(told) = told {
+                (told.epoch, changes(&told.entries, &entries, told.epoch))
+            } else {
+                let last = self.epochs.get(machine).copied().unwrap_or(0);
+                let epoch = crate::state_since::now_ms().max(last + 1);
+                self.epochs.insert(machine.clone(), epoch);
+                let mut frames: Vec<Frame> = entries
+                    .values()
+                    .map(|entry| Frame::MemberHolding(wire(entry, epoch)))
+                    .collect();
+                let count = u32::try_from(frames.len()).unwrap_or(u32::MAX);
+                frames.push(Frame::MemberHoldingsEnd(MemberHoldingsEnd { epoch, count }));
+                (epoch, frames)
+            };
+            self.machines
+                .insert(machine.clone(), Told { link: Arc::downgrade(link), epoch, entries });
+            if frames.is_empty() {
+                continue;
+            }
+            let sending = Arc::clone(link);
+            shared.plugins.carriers().queue(
+                shared,
+                machine,
+                Box::new(move |_| {
+                    if !sending.is_closed() {
+                        let _ = sending.send_frames(frames);
+                    }
+                }),
+            );
+        }
+    }
+}
+
+/// The frames that take `before` to `after` under `epoch`.
+fn changes(
+    before: &BTreeMap<Key, Holding>,
+    after: &BTreeMap<Key, Holding>,
+    epoch: u64,
+) -> Vec<Frame> {
+    let mut frames = Vec::new();
+    for (key, entry) in after {
+        if before.get(key) != Some(entry) {
+            frames.push(Frame::MemberHolding(wire(entry, epoch)));
+        }
+    }
+    for (group, member) in before.keys().filter(|key| !after.contains_key(*key)) {
+        frames.push(Frame::MemberHolding(MemberHolding {
+            group: group.clone(),
+            member: member.clone(),
+            holding: false,
+            epoch,
+            ..MemberHolding::default()
+        }));
+    }
+    frames
+}
+
+fn wire(entry: &Holding, epoch: u64) -> MemberHolding {
+    let mut frame = MemberHolding {
+        group: entry.group.clone(),
+        member: entry.member.clone(),
+        pane: entry.pane.clone().unwrap_or_default(),
+        holding: true,
+        first: entry.first,
+        first_at_ms: entry.first_at_ms,
+        authors: entry.authors.clone(),
+        woken: entry.woken,
+        wake: 0,
+        held_reason: entry.held_reason.clone().unwrap_or_default(),
+        can_ring: entry.can_ring,
+        prompt: 0,
+        maker_will_hear: entry.maker_will_hear,
+        closed: entry
+            .closed
+            .as_ref()
+            .map(|closed| PaneClosed { by: closed.by.clone(), at_ms: closed.at_ms }),
+        epoch,
+    };
+    frame.set_wake(match entry.wake {
+        WakeState::None => WireWake::None,
+        WakeState::Pending => WireWake::Pending,
+        WakeState::Rung => WireWake::Rung,
+        WakeState::Unsent => WireWake::Unsent,
+        WakeState::Held => WireWake::Held,
+    });
+    frame.set_prompt(match entry.prompt {
+        PromptRead::Empty => WirePrompt::Empty,
+        PromptRead::Covered => WirePrompt::Covered,
+        PromptRead::Unreadable => WirePrompt::Unreadable,
+    });
+    frame
+}
+
+/// An entry `peer` sent, in this daemon's names.
+fn read(peer: &Peer, frame: &MemberHolding) -> Holding {
+    Holding {
+        member: peer.inward(&frame.member),
+        pane: Some(frame.pane.clone()).filter(|pane| !pane.is_empty()),
+        group: peer.inward(&frame.group),
+        first: frame.first,
+        first_at_ms: frame.first_at_ms,
+        authors: frame.authors.iter().map(|author| peer.inward(author)).collect(),
+        woken: frame.woken,
+        wake: match frame.wake() {
+            WireWake::None => WakeState::None,
+            WireWake::Pending => WakeState::Pending,
+            WireWake::Rung => WakeState::Rung,
+            WireWake::Unsent => WakeState::Unsent,
+            WireWake::Held => WakeState::Held,
+        },
+        held_reason: Some(frame.held_reason.clone()).filter(|reason| !reason.is_empty()),
+        can_ring: frame.can_ring,
+        prompt: match frame.prompt() {
+            WirePrompt::Empty => PromptRead::Empty,
+            WirePrompt::Covered => PromptRead::Covered,
+            WirePrompt::Unreadable => PromptRead::Unreadable,
+        },
+        maker_will_hear: frame.maker_will_hear,
+        closed: frame.closed.as_ref().map(|closed| Closed {
+            by: closed
+                .by
+                .split(", ")
+                .filter(|by| !by.is_empty())
+                .map(|by| peer.inward(by))
+                .collect::<Vec<_>>()
+                .join(", "),
+            at_ms: closed.at_ms,
+        }),
+        stale: false,
     }
 }
 
@@ -138,20 +394,68 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
         .collect()
 }
 
-/// Works out what each member holds while a plugin runs, and tells the plugins each change.
-pub(super) fn look(shared: &Arc<Shared>, makers: &Makers) {
-    if !shared.plugins.any_running() {
-        let mut messages = shared.messages();
-        messages.holdings = Holdings::default();
+/// Works out what each member here holds, while something reads it: tells the plugins here
+/// each change, and each machine keeping a group with members here what changed there.
+pub(super) fn look(shared: &Arc<Shared>, makers: &Makers, telling: &mut Telling) {
+    let plugins = shared.plugins.any_running();
+    let links = shared.peers.speaking(version::PLUGINS);
+    if !plugins && links.is_empty() {
+        shared.messages().holdings.here.clear();
+        *telling = Telling { epochs: std::mem::take(&mut telling.epochs), ..Telling::default() };
         return;
     }
     let panes = Panes::of(shared);
+    let homed = {
+        let mut messages = shared.messages();
+        if messages.handing_over {
+            return;
+        }
+        let now = here(&messages, &panes, makers);
+        let mut homed: HashMap<String, BTreeMap<Key, Holding>> = HashMap::new();
+        for entry in &now {
+            if let Some(home) = messages.service.home_of(&entry.group) {
+                homed.entry(home).or_default().insert(key_of(entry), entry.clone());
+            }
+        }
+        let changed = if plugins { messages.holdings.replace(now) } else { Vec::new() };
+        tell_plugins(&messages, changed);
+        homed
+    };
+    telling.tell(shared, &links, homed);
+}
+
+/// Whether anything reads what members here hold: a plugin here, or a linked machine whose
+/// daemon runs plugins. Takes the links' lock, so never called with the messages' held.
+pub(super) fn wanted(shared: &Shared) -> bool {
+    shared.plugins.any_running() || !shared.peers.speaking(version::PLUGINS).is_empty()
+}
+
+/// Takes in an entry, or the end of a replacement, that the machine at the other end of `peer`
+/// sent of its members.
+pub(super) fn received(shared: &Shared, peer: &Peer, frame: Frame) {
     let mut messages = shared.messages();
-    if messages.handing_over {
-        return;
-    }
-    let now = here(&messages, &panes, makers);
-    let changed = messages.holdings.replace(now);
+    let machine = peer.name.as_str();
+    let changed = match frame {
+        Frame::MemberHolding(frame) => {
+            let entry = read(peer, &frame);
+            let key = key_of(&entry);
+            let entry = frame.holding.then_some(entry);
+            messages.holdings.entry(machine, frame.epoch, key, entry).into_iter().collect()
+        }
+        Frame::MemberHoldingsEnd(end) => messages.holdings.ended(machine, end.epoch),
+        _ => return,
+    };
+    tell_plugins(&messages, changed);
+}
+
+/// No link to `machine` is up any more: what it sent stays, stale.
+pub(super) fn unlinked(messages: &mut Messages, machine: &str) {
+    let changed = messages.holdings.unlinked(machine);
+    tell_plugins(messages, changed);
+}
+
+/// Tells the plugins here of each changed entry.
+fn tell_plugins(messages: &Messages, changed: Vec<Change>) {
     let Some(observer) = &messages.plugins else { return };
     for (group, member, holding) in changed {
         let owned = messages.service.home_of(&group).is_none();
@@ -207,5 +511,48 @@ mod tests {
         assert_eq!(waking(false, false, false, Some(Held::Draft)).state(), WakeState::None);
         assert_eq!(waking(true, true, false, None).state(), WakeState::Rung);
         assert_eq!(waking(true, true, true, None).state(), WakeState::Unsent);
+    }
+
+    fn members(holdings: &Holdings) -> Vec<(String, u64, bool)> {
+        let entries = holdings.entries();
+        entries.into_iter().map(|entry| (entry.member, entry.first, entry.stale)).collect()
+    }
+
+    #[test]
+    fn a_machines_replacement_drops_what_it_no_longer_sent_once_it_ends() {
+        let mut holdings = Holdings::default();
+        let key = |member: &str| ("g".to_string(), member.to_string());
+        holdings.entry("far", 10, key("a"), Some(held("a", 1)));
+        holdings.entry("far", 10, key("b"), Some(held("b", 1)));
+        assert!(holdings.ended("far", 10).is_empty());
+
+        // The link came up again: only `a` still holds.
+        assert!(holdings.entry("far", 20, key("a"), Some(held("a", 1))).is_none(), "unchanged");
+        assert_eq!(holdings.ended("far", 20), [("g".to_string(), "b".to_string(), None)]);
+        assert_eq!(members(&holdings), [("a".to_string(), 1, false)]);
+
+        // Left over from the replacement before.
+        assert!(holdings.entry("far", 10, key("c"), Some(held("c", 1))).is_none());
+        let removed = holdings.entry("far", 20, key("a"), None);
+        assert_eq!(removed, Some(("g".to_string(), "a".to_string(), None)));
+        assert!(members(&holdings).is_empty());
+    }
+
+    #[test]
+    fn a_replacement_cut_short_replaces_nothing_and_an_unlinked_machines_entries_go_stale() {
+        let mut holdings = Holdings::default();
+        let key = |member: &str| ("g".to_string(), member.to_string());
+        holdings.entry("far", 10, key("a"), Some(held("a", 1)));
+        holdings.ended("far", 10);
+        // A replacement begun and cut short, then another begun.
+        holdings.entry("far", 20, key("b"), Some(held("b", 1)));
+        holdings.entry("far", 30, key("b"), Some(held("b", 2)));
+        assert!(holdings.ended("far", 20).is_empty(), "superseded");
+        assert_eq!(members(&holdings).len(), 2);
+
+        let stale = holdings.unlinked("far");
+        assert_eq!(stale.len(), 2);
+        assert!(members(&holdings).iter().all(|(_, _, stale)| *stale));
+        assert!(holdings.unlinked("far").is_empty(), "told once");
     }
 }

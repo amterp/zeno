@@ -1044,14 +1044,15 @@ fn respond(
                 messages.cause = None;
                 // A ring still in a prompt is taken back once what it was for is read, before the
                 // next Return anybody presses sends it.
-                // And a plugin hears what a member holds once the doorbell looks again.
-                if read && !(messages.left.is_empty() && messages.rung.is_empty())
-                    || shared.plugins.any_running()
-                {
+                if read && !(messages.left.is_empty() && messages.rung.is_empty()) {
                     shared.doorbell.nudge();
                 }
                 (reply, messages.take_told(), std::mem::take(&mut messages.telling))
             };
+            // What a member holds changes with this, and is told once the doorbell looks again.
+            if holding::wanted(shared) {
+                shared.doorbell.nudge();
+            }
             tell_human(shared, told);
             peer::tell(shared, &telling);
             reply

@@ -3576,7 +3576,58 @@ message PeerFrame {
     Cancel cancel = 4;
     // Since 1.20.
     ApiFrame api = 5;
+    // Since 1.20, and sent only to a peer at `PLUGINS` or later.
+    MemberHolding member_holding = 6;
+    MemberHoldingsEnd member_holdings_end = 7;
   }
+}
+
+// What a member here holds unread in a group the receiving machine keeps, as this daemon works
+// it out, for that machine's plugins (`docs/lua-plugins.md`, section 9). Names are the sender's,
+// which the receiver reads as it reads every name on the link. Sent on each change, and on a
+// link coming up as a whole replacement: every entry under one new `epoch`, then
+// `MemberHoldingsEnd`.
+message MemberHolding {
+  string group = 1;
+  string member = 2;
+  string pane = 3;
+  // False: the member holds nothing in the group any more, and the rest is unset.
+  bool holding = 4;
+  uint64 first = 5;
+  uint64 first_at_ms = 6;
+  repeated string authors = 7;
+  bool woken = 8;
+  enum WakeState {
+    WAKE_STATE_NONE = 0;
+    WAKE_STATE_PENDING = 1;
+    WAKE_STATE_RUNG = 2;
+    WAKE_STATE_UNSENT = 3;
+    WAKE_STATE_HELD = 4;
+  }
+  WakeState wake = 9;
+  string held_reason = 10;
+  bool can_ring = 11;
+  enum PromptRead {
+    PROMPT_READ_EMPTY = 0;
+    PROMPT_READ_COVERED = 1;
+    PROMPT_READ_UNREADABLE = 2;
+  }
+  PromptRead prompt = 12;
+  bool maker_will_hear = 13;
+  message PaneClosed {
+    string by = 1;
+    uint64 at_ms = 2;
+  }
+  optional PaneClosed closed = 14;
+  // Raised each time the link comes up, from the sender's clock, so it only rises.
+  uint64 epoch = 15;
+}
+
+// Ends a whole replacement: the receiver drops every entry from the sender not of `epoch`.
+// `count` is how many entries the replacement sent.
+message MemberHoldingsEnd {
+  uint64 epoch = 1;
+  uint32 count = 2;
 }
 
 // One frame of a connection of `muster_api.proto` carried over the link, so that each daemon

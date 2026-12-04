@@ -1255,6 +1255,7 @@ fn run(shared: &Weak<Shared>) {
     let mut stalls = Stalls::new(Instant::now());
     let mut makers = Makers::new();
     let mut waits = Waits::new();
+    let mut telling = super::holding::Telling::default();
     // The first look is at once: a daemon that starts may already hold wakes to ring again.
     let mut sleep = Duration::ZERO;
     loop {
@@ -1275,7 +1276,7 @@ fn run(shared: &Weak<Shared>) {
         // On every wake rather than a clock of its own: every change in an agent wakes it.
         sleep = sleep.min(makers::look(&shared, &mut makers));
         // After the makers look, which says whose maker would hear of a stall.
-        super::holding::look(&shared, &makers);
+        super::holding::look(&shared, &makers, &mut telling);
         // Before the next look, so a wait it ends wakes its agent on the same pass.
         sleep = sleep.min(waits::look(&shared, &mut waits));
         sleep = sleep.min(crate::attention::look(&shared));
