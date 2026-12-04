@@ -405,7 +405,7 @@
                   "epoch": "$epoch",
                   "number": "1",
                   "source": "*",
-                  "paneAppeared": {"pane": {"pane": "$pane", "source": "*", "callsign": "*", "title": "?", "directory": "*", "state": "PANE_STATE_UNKNOWN", "sinceMs": "*", "facts": {}, "context": "?", "adapter": "*", "displayState": "PANE_STATE_UNKNOWN"}}
+                  "paneAppeared": {"pane": {"pane": "$pane", "source": "*", "callsign": "*", "title": "?", "directory": "*", "state": "PANE_STATE_UNKNOWN", "sinceMs": "*", "facts": {}, "context": "?", "adapter": "*", "displayState": "PANE_STATE_UNKNOWN", "terminal": {}}}
                 }
               }
             ]
@@ -423,6 +423,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "$pane",
+                      "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -523,6 +524,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "$pane",
+                      "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -560,6 +562,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "$pane",
+                      "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -607,6 +610,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "$pane",
+                      "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -669,6 +673,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "p1",
+                      "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -704,6 +709,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "p1",
+                      "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -738,6 +744,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "p1",
+                      "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -772,6 +779,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "p1",
+                      "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -807,6 +815,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "p1",
+                      "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
