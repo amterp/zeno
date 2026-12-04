@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use std::path::Path;
 
 use muster::proto::{
-    ClosePane, CreateTab, Event, MoveTab, OpenWindow, ProblemsChanged, Quitting, ReadWindow,
-    Request, Response, SetTabFolded, SplitPane, Startup, event, request, response,
+    CenteredFloat, ClosePane, CreateTab, Event, MoveTab, OpenWindow, ProblemsChanged, Quitting,
+    ReadWindow, Request, Response, SetTabFolded, SplitPane, Startup, event, request, response,
 };
 use muster_core::composition::{DaemonId, saved};
 use muster_core::mirror::{PaneId, TabId};
@@ -266,6 +266,16 @@ fn a_machine_taken_out_of_the_config_leaves_every_tab() {
         side: "right".to_string(),
         ..SplitPane::default()
     })));
+    let Some(response::Payload::Made(float)) = answer(request::Payload::SplitPane(SplitPane {
+        pane_id: "p1laptop01".to_string(),
+        new_pane_daemon_id: "devenv".to_string(),
+        floating: Some(CenteredFloat {}),
+        ..SplitPane::default()
+    }))
+    .payload
+    else {
+        panic!("a second pane on the devenv should float over the tab");
+    };
     until(
         "the tab to hold a pane on the devenv, and the arrangement to name the devenv",
         || {
@@ -275,6 +285,7 @@ fn a_machine_taken_out_of_the_config_leaves_every_tab() {
         || format!("the arrangement names {:?}", saved_daemons(&arrangement)),
     );
     assert!(foreign_leaves(&laptop, "t1laptop01") > 0, "the laptop's copy names the devenv's pane");
+    let original = own_float(&devenv, &float.pane_id).expect("the devenv holds the float");
     assert_ok(&answer(request::Payload::Quitting(Quitting::default())));
 
     turn.relaunch();
@@ -282,7 +293,14 @@ fn a_machine_taken_out_of_the_config_leaves_every_tab() {
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
     until(
         "the laptop's copy to be written without the devenv's pane",
-        || foreign_leaves(&laptop, "t1laptop01") == 0,
+        || {
+            let held = muster_harness::requests::snapshot(&mut laptop.connect());
+            foreign_leaves(&laptop, "t1laptop01") == 0
+                && held
+                    .tabs
+                    .iter()
+                    .all(|tab| tab.floating.as_ref().is_none_or(|floats| floats.panes.is_empty()))
+        },
         || {
             format!(
                 "the laptop's copy keeps {} foreign leaves",
@@ -291,6 +309,28 @@ fn a_machine_taken_out_of_the_config_leaves_every_tab() {
         },
     );
     assert!(foreign_leaves(&devenv, "t1laptop01") > 0, "the devenv's own copy was left alone");
+    assert_ok(&answer(request::Payload::Quitting(Quitting::default())));
+    turn.relaunch();
+    start(&laptop.muster_config_naming("laptop", &[("devenv", &devenv)]), &arrangement);
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    until(
+        "the returning devenv float in its own tab with the same placement",
+        || {
+            own_float(&devenv, &float.pane_id)
+                .is_some_and(|(tab, pane)| tab != original.0 && pane == original.1)
+        },
+        || format!("the devenv holds {:?}", own_float(&devenv, &float.pane_id)),
+    );
+}
+
+fn own_float(daemon: &Daemon, pane: &str) -> Option<(String, daemon_proto::FloatingPane)> {
+    let held = muster_harness::requests::snapshot(&mut daemon.connect());
+    held.tabs.into_iter().find_map(|tab| {
+        let entry = tab.floating?.panes.into_iter().find(|entry| {
+            matches!(&entry.member, Some(daemon_proto::floating_pane::Member::Pane(id)) if id == pane)
+        })?;
+        Some((tab.tab, entry))
+    })
 }
 
 /// A machine renamed in the config, at the endpoint it had, is the same machine: its panes stay in
