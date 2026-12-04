@@ -213,3 +213,13 @@ fn a_plugin_that_listens_for_its_settings_changing_is_told_and_not_reloaded() {
     bench.runtime.configure(&settings);
     assert_eq!(bench.printed(), ["loaded", "loaded"]);
 }
+
+#[test]
+fn the_runtime_asks_for_the_pane_events_it_acts_on_itself() {
+    let bench = Bench::running("muster.on('timer', function() end)");
+    let wanted = bench.runtime.wanted();
+    for kind in [Kind::PaneOpened, Kind::PaneClosed, Kind::PaneForgotten, Kind::Resync] {
+        assert!(wanted.wants(kind), "{kind:?}");
+    }
+    assert!(!wanted.wants(Kind::PaneFacts));
+}

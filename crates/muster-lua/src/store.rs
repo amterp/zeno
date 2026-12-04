@@ -278,6 +278,12 @@ impl Kept {
         self.recount();
     }
 
+    /// Puts back the records as they were before a publication the host then refused.
+    pub fn restore_records(&mut self, records: Vec<StoredRecord>) {
+        self.stored.records = records;
+        self.recount();
+    }
+
     pub fn records(&self) -> &[StoredRecord] {
         &self.stored.records
     }

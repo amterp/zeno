@@ -43,10 +43,41 @@ pub(crate) fn map_to_lua(lua: &Lua, fields: &JsonMap) -> mlua::Result<Table> {
 /// A table with a sequence and nothing else is an array, and any other table is an object
 /// whose keys must be strings. An empty table is an object.
 pub(crate) fn lua_to_json(value: &Value) -> Result<Json, String> {
-    to_json(value, 0)
+    to_json(value, 0, &mut Room { values: MOST_VALUES, text_bytes: MOST_TEXT_BYTES })
 }
 
-fn to_json(value: &Value, depth: usize) -> Result<Json, String> {
+/// How much one conversion may produce. A table can hold one subtable or one string many
+/// times over, so what it turns into is not bounded by the memory Lua was allowed.
+const MOST_VALUES: usize = 100_000;
+const MOST_TEXT_BYTES: usize = 4 * 1024 * 1024;
+
+struct Room {
+    values: usize,
+    text_bytes: usize,
+}
+
+impl Room {
+    fn take(left: &mut usize, wanted: usize) -> Result<(), String> {
+        *left = left.checked_sub(wanted).ok_or_else(|| {
+            format!(
+                "more than {MOST_VALUES} values or {MOST_TEXT_BYTES} bytes of text, counting \
+                 each place a table or string appears"
+            )
+        })?;
+        Ok(())
+    }
+
+    fn value(&mut self) -> Result<(), String> {
+        Room::take(&mut self.values, 1)
+    }
+
+    fn text(&mut self, bytes: usize) -> Result<(), String> {
+        Room::take(&mut self.text_bytes, bytes)
+    }
+}
+
+fn to_json(value: &Value, depth: usize, room: &mut Room) -> Result<Json, String> {
+    room.value()?;
     match value {
         Value::Nil => Ok(Json::Null),
         Value::Boolean(flag) => Ok(Json::Bool(*flag)),
@@ -54,21 +85,24 @@ fn to_json(value: &Value, depth: usize) -> Result<Json, String> {
         Value::Number(float) => serde_json::Number::from_f64(*float)
             .map(Json::Number)
             .ok_or_else(|| format!("{float} is not a number JSON can hold")),
-        Value::String(text) => match text.to_str() {
-            Ok(text) => Ok(Json::String(text.to_string())),
-            Err(_) => Err("a string that is not UTF-8".to_string()),
-        },
+        Value::String(text) => {
+            room.text(text.as_bytes().len())?;
+            match text.to_str() {
+                Ok(text) => Ok(Json::String(text.to_string())),
+                Err(_) => Err("a string that is not UTF-8".to_string()),
+            }
+        }
         Value::Table(table) => {
             if depth >= DEEPEST {
                 return Err(format!("a table nested more than {DEEPEST} deep, or holding itself"));
             }
-            table_to_json(table, depth)
+            table_to_json(table, depth, room)
         }
         other => Err(format!("a {} value", other.type_name())),
     }
 }
 
-fn table_to_json(table: &Table, depth: usize) -> Result<Json, String> {
+fn table_to_json(table: &Table, depth: usize, room: &mut Room) -> Result<Json, String> {
     let length = table.raw_len();
     let mut fields = JsonMap::new();
     let mut entries = 0;
@@ -77,8 +111,9 @@ fn table_to_json(table: &Table, depth: usize) -> Result<Json, String> {
         entries += 1;
         match &key {
             Value::String(key) => {
+                room.text(key.as_bytes().len())?;
                 let key = key.to_str().map_err(|_| "a key that is not UTF-8".to_string())?;
-                fields.insert(key.to_string(), to_json(&value, depth + 1)?);
+                fields.insert(key.to_string(), to_json(&value, depth + 1, room)?);
             }
             Value::Integer(index)
                 if usize::try_from(*index).is_ok_and(|i| (1..=length).contains(&i)) => {}
@@ -93,10 +128,14 @@ fn table_to_json(table: &Table, depth: usize) -> Result<Json, String> {
     if entries != length {
         return Err("a table that is both a list and a set of named fields".to_string());
     }
+    // Checked before the list is allocated, which `length` alone would size.
+    if length > room.values {
+        return room.value().and(Room::take(&mut room.values, length)).map(|()| Json::Null);
+    }
     let mut items = Vec::with_capacity(length);
     for index in 1..=length {
         let item: Value = table.raw_get(index).map_err(|error| error.to_string())?;
-        items.push(to_json(&item, depth + 1)?);
+        items.push(to_json(&item, depth + 1, room)?);
     }
     Ok(Json::Array(items))
 }
@@ -133,6 +172,14 @@ mod tests {
         assert!(
             through_lua("local t = {}; t.me = t; return t").unwrap_err().contains("holding itself")
         );
+    }
+
+    #[test]
+    fn a_table_that_unfolds_past_the_limit_is_refused_before_it_is_built() {
+        let doubled = "local t = { 'x' }; for _ = 1, 24 do t = { t, t } end; return t";
+        assert!(through_lua(doubled).unwrap_err().contains("more than 100000 values"));
+        let repeated = "local s = string.rep('x', 1024 * 1024); return { s, s, s, s, s }";
+        assert!(through_lua(repeated).unwrap_err().contains("bytes of text"));
     }
 
     #[test]

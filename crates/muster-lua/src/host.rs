@@ -111,6 +111,9 @@ impl Clock for SystemClock {
     }
 
     fn utc_offset_s(&self, at_ms: u64) -> i32 {
+        // The libc crate deprecates `time_t` on musl ahead of widening it there, and it is still
+        // the type `localtime_r` takes on every target.
+        #[allow(deprecated)]
         let seconds = libc::time_t::try_from(at_ms / 1000).unwrap_or(0);
         // SAFETY: `tm` is plain data that `localtime_r` fills in, and both pointers are to
         // values that live for the call. A null return leaves `tm` zeroed, which reads as UTC.

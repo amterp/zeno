@@ -3,6 +3,7 @@
 
 mod bench;
 mod delivery;
+mod harness;
 mod hostile;
 mod intents;
 mod loading;

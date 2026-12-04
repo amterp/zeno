@@ -118,10 +118,16 @@ impl Harness {
 
     fn start(&mut self, how: &str) -> Result<(), String> {
         let reports = self.runtime.load(std::slice::from_ref(&self.source), &self.settings);
-        if let Some(LoadOutcome::Failed { error }) =
-            reports.into_iter().map(|report| report.outcome).next()
-        {
-            return Err(format!("the plugin did not load: {error}"));
+        // A case that ran with the plugin not loaded would pass every "it asked for nothing".
+        match reports.into_iter().map(|report| report.outcome).next() {
+            Some(LoadOutcome::Loaded { .. }) => {}
+            Some(LoadOutcome::Failed { error }) => {
+                return Err(format!("the plugin did not load: {error}"));
+            }
+            Some(LoadOutcome::NotLoaded(reason)) => {
+                return Err(format!("the plugin was not loaded: {}", reason.as_str()));
+            }
+            None => return Err("the plugin was not loaded".to_string()),
         }
         let started = Observation::new(Kind::DaemonStarted, Subject::None, self.clock.now_ms())
             .with("how", how);
@@ -134,7 +140,14 @@ impl Harness {
     fn replace_runtime(&mut self, store: MemoryStore, how: &str) -> Result<(), String> {
         self.logged
             .append(&mut muster_core::diagnostics::poison::lock(&self.captured, "plugin.log"));
-        self.host.recorded().forget_in_flight();
+        {
+            // What a plugin drew, and a record it did not ask to keep, go when it is unloaded.
+            // The records it kept come back when the successor loads its store.
+            let mut recorded = self.host.recorded();
+            recorded.forget_in_flight();
+            recorded.decorations.clear();
+            recorded.records.clear();
+        }
         self.store = store;
         (self.runtime, self.captured) = Harness::runtime(&self.host, &self.clock, &self.store);
         self.start(how)
@@ -341,6 +354,9 @@ impl Harness {
         let mut before = (PaneState::Unknown, StateSource::Process);
         let pane = self.change(reference, |pane| {
             before = (pane.state, pane.state_source);
+            if before == (to, source) {
+                return;
+            }
             pane.state = to;
             pane.state_source = source;
             pane.since_ms = now_ms;
@@ -350,7 +366,10 @@ impl Harness {
             pane.block_since_ms = (to == PaneState::Blocked).then_some(now_ms);
             pane.work_since_ms = (to == PaneState::Working).then_some(now_ms);
         })?;
-        self.send_state(&pane, before);
+        // A daemon reports a change, and setting a pane to what it already is changes nothing.
+        if before != (to, source) {
+            self.send_state(&pane, before);
+        }
         self.settle();
         Ok(())
     }
@@ -505,7 +524,6 @@ impl Harness {
                 .with("by", member)
                 .with("through", through);
         read.owned = owned;
-        self.send(read);
 
         let last = self.last_seq.get(&group).copied().unwrap_or(0);
         let held = {
@@ -524,6 +542,7 @@ impl Harness {
                 }
             })
         };
+        self.send(read);
         if let Some(holding) = held {
             self.send_holding(&group, owned, member, holding.as_ref());
         }
@@ -874,9 +893,11 @@ impl Harness {
     pub fn handoff(&mut self) -> Result<(), String> {
         self.runtime.quiesce();
         let successor = MemoryStore::new();
+        // The file first and then what is in memory, which is newer where a save has failed.
         self.store
             .export()
             .and_then(|states| successor.import(states))
+            .and_then(|()| successor.import(self.runtime.export()))
             .map_err(|error| format!("t.handoff: {error}"))?;
         self.replace_runtime(successor, "handoff").map_err(|error| format!("t.handoff: {error}"))
     }

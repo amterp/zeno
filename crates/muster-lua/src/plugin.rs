@@ -229,7 +229,7 @@ pub(crate) struct State {
     pub(crate) save_now: bool,
     /// The durable timers as they were before this handler changed them, to put back if the
     /// save fails.
-    pub(crate) timers_before: Option<Vec<StoredTimer>>,
+    pub(crate) timers_before: Option<(Vec<StoredTimer>, HashMap<String, u64>)>,
     /// Which `schedule` call each durable timer's entry came from.
     pub(crate) generations: HashMap<String, u64>,
     next_generation: u64,
@@ -1197,7 +1197,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             opts.done()?;
             let mut state = this.state();
-            let before = state.kept.timers().to_vec();
+            let before = (state.kept.timers().to_vec(), state.generations.clone());
             let others_bytes = state.others_bytes;
             match state.kept.schedule(timer, others_bytes) {
                 Ok(_) => {
@@ -1218,7 +1218,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "unschedule",
         located(lua, move |_, key: String| {
             let mut state = this.state();
-            let before = state.kept.timers().to_vec();
+            let before = (state.kept.timers().to_vec(), state.generations.clone());
             let removed = state.kept.unschedule(&key).is_some();
             if removed {
                 state.timers_before.get_or_insert(before);
@@ -1281,8 +1281,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 if let Err(reason) = caps::check(&publication) {
                     return refused(lua, reason);
                 }
-                {
+                let before = {
                     let mut state = this.state();
+                    let before = state.kept.records().to_vec();
                     let others_bytes = state.others_bytes;
                     let kept = if persist { value } else { None };
                     if let Err(reason) = state.kept.keep_record(
@@ -1294,10 +1295,18 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     ) {
                         return refused(lua, reason);
                     }
-                }
+                    before
+                };
                 match this.env.host().publish(this.id(), publication) {
                     Ok(()) => Ok(done(Value::Boolean(true))),
-                    Err(reason) => refused(lua, reason),
+                    Err(reason) => {
+                        // A record the host refused is not one to publish again after a restart.
+                        let mut state = this.state();
+                        if state.kept.records() != before {
+                            state.kept.restore_records(before);
+                        }
+                        refused(lua, reason)
+                    }
                 }
             },
         )?,

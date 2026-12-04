@@ -120,3 +120,49 @@ fn a_quiesced_runtimes_state_loads_in_a_successor() {
     after.load(&[plugin("subject", REMEMBERS)]);
     assert_eq!(after.stored("subject")["panes"]["id-otter"]["seen"], json!({ "n": 1 }));
 }
+
+const COUNTS: &str = "muster.on('pane.facts', function() \
+       muster.store:set('n', (muster.store:get('n') or 0) + 1) end) \
+     muster.on('resync', function() print(muster.store:get('n')) end)";
+
+#[test]
+fn a_reload_while_saves_fail_keeps_what_the_plugin_stored() {
+    let mut bench = Bench::running(COUNTS);
+    let subject = PluginId::new("subject").unwrap();
+    let otter = bench.pane("otter");
+    bench.facts(&otter, json!({}));
+    bench.store.fail_saves(true);
+    bench.runtime.reload(&subject);
+    bench.tell(Kind::Resync);
+    assert_eq!(bench.printed(), ["1"]);
+
+    // Replacing the whole set keeps it too, and it reaches the file once the disk is back.
+    bench.load(&[plugin("subject", COUNTS)]);
+    bench.store.fail_saves(false);
+    bench.advance(Duration::from_secs(1));
+    let file: serde_json::Value =
+        serde_json::from_slice(&bench.store.file(&subject).unwrap()).unwrap();
+    assert_eq!(file["global"], json!({ "n": 1 }));
+}
+
+#[test]
+fn a_record_the_host_refused_is_not_kept() {
+    let mut bench = Bench::running(
+        "muster.on('pane.facts', function() \
+           for n = 1, 256 do assert(muster.set_record('fill', 'k' .. n, n)) end \
+           print(muster.set_record('wakes', 'one', 1, { persist = true })) end)",
+    );
+    let otter = bench.pane("otter");
+    bench.facts(&otter, json!({}));
+    assert_eq!(bench.printed(), ["nil\ttoo_many_records"]);
+    assert_eq!(bench.stored("subject")["records"], json!([]));
+}
+
+#[test]
+fn what_init_stored_is_written_within_the_second() {
+    let mut bench = Bench::running("muster.store:set('n', 1)");
+    let subject = PluginId::new("subject").unwrap();
+    assert_eq!(bench.store.file(&subject), None);
+    bench.advance(Duration::from_secs(1));
+    assert!(bench.store.file(&subject).is_some());
+}

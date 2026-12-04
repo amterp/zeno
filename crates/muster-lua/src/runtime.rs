@@ -1,7 +1,7 @@
 //! The runtime: every loaded plugin's state, in layering order, and what runs their handlers
 //! (`docs/lua-plugins.md`, sections 4.2, 4.3, 5.3, 7 and 8).
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -217,6 +217,8 @@ impl Outcome {
 }
 
 struct Firing {
+    /// The `schedule` call whose timer this is about. One that replaced it starts afresh.
+    generation: Option<u64>,
     attempt: u32,
     /// When the handler is tried again after failing, in wall milliseconds.
     retry_at_ms: Option<u64>,
@@ -232,8 +234,8 @@ struct Loaded {
     /// Durable timers whose handler has failed and is being tried again.
     firing: HashMap<String, Firing>,
     /// Durable timers that are due and cannot be delivered yet: their pane is closed, or the
-    /// plugin is turned off for it.
-    waiting: HashSet<String>,
+    /// plugin is turned off for it. Each with the `schedule` call it came from.
+    waiting: HashMap<String, Option<u64>>,
 }
 
 struct Slot {
@@ -276,6 +278,8 @@ pub struct Runtime {
     held: VecDeque<Observation>,
     /// Events plugins emitted, waiting for the handler that is running to return.
     emitted: VecDeque<(PluginId, String, Json)>,
+    /// What a plugin held when it was unloaded and its save failed, for its next load.
+    unsaved: HashMap<PluginId, Stored>,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -331,6 +335,7 @@ impl Runtime {
             quiesced: false,
             held: VecDeque::new(),
             emitted: VecDeque::new(),
+            unsaved: HashMap::new(),
         }
     }
 
@@ -342,7 +347,9 @@ impl Runtime {
     /// Replaces the loaded set with `sources`, in layering order. Each plugin loads or is
     /// reported; one that fails leaves the others loaded.
     pub fn load(&mut self, sources: &[PluginSource], settings: &Settings) -> Vec<LoadReport> {
-        self.flush();
+        for index in 0..self.slots.len() {
+            self.unload(index);
+        }
         self.slots.clear();
         self.shadowed.clear();
         self.settings = settings.clone();
@@ -400,10 +407,9 @@ impl Runtime {
     /// its breakers, in-memory timers and registrations do not.
     pub fn reload(&mut self, plugin: &PluginId) -> Option<LoadReport> {
         let index = self.slots.iter().position(|slot| slot.source.id() == plugin)?;
-        self.save(index);
+        self.unload(index);
         let (source, shadows) =
             (self.slots[index].source.clone(), self.slots[index].report.shadows);
-        self.slots[index].loaded = None;
         self.slots[index] = self.load_one(source, shadows);
         Some(self.slots[index].report.clone())
     }
@@ -443,6 +449,29 @@ impl Runtime {
                 }
             }
         }
+    }
+
+    /// Drops a plugin's state, saving its store first. A store that cannot be saved is kept
+    /// for the plugin's next load, so a reload during a full disk loses nothing.
+    fn unload(&mut self, index: usize) {
+        let Some(mut loaded) = self.slots[index].loaded.take() else { return };
+        if !loaded.shared.state().kept.is_dirty() {
+            return;
+        }
+        if !save_now(&self.env, self.store.as_ref(), &mut loaded) {
+            let state = loaded.shared.state();
+            self.unsaved.insert(loaded.shared.id().clone(), state.kept.stored().clone());
+        }
+    }
+
+    /// Each plugin's state as it is in memory, encoded as its store file is. A handoff sends
+    /// this, so that what a failed save left out of the file reaches the successor.
+    pub fn export(&self) -> Vec<(PluginId, Vec<u8>)> {
+        let unloaded = self.unsaved.iter().map(|(id, stored)| (id.clone(), stored.encode()));
+        let loaded = self.slots.iter().filter_map(|slot| slot.loaded.as_ref()).map(|loaded| {
+            (loaded.shared.id().clone(), loaded.shared.state().kept.stored().encode())
+        });
+        unloaded.chain(loaded).collect()
     }
 
     fn others_bytes(&self, except: usize) -> usize {
@@ -563,7 +592,10 @@ impl Runtime {
         if source.manifest.api > PLUGIN_API {
             return Err(LoadOutcome::NotLoaded(NotLoaded::NeedsApi));
         }
-        let stored = match self.store.load(id) {
+        // Left in place until the load succeeds, so that a failed load does not lose it.
+        let carried = self.unsaved.get(id).cloned();
+        let unsaved = carried.is_some();
+        let stored = match carried.map_or_else(|| self.store.load(id), |stored| Ok(Some(stored))) {
             Ok(Some(stored)) => stored,
             Ok(None) => Stored::empty(id),
             Err(StoreError::Newer { .. }) => {
@@ -584,12 +616,11 @@ impl Runtime {
             }
         };
         let persisted = stored.records.clone();
-        let shared = Arc::new(Shared::new(
-            Arc::clone(&self.env),
-            source.clone(),
-            Kept::new(stored),
-            settled,
-        ));
+        let mut kept = Kept::new(stored);
+        if unsaved {
+            kept.mark_dirty();
+        }
+        let shared = Arc::new(Shared::new(Arc::clone(&self.env), source.clone(), kept, settled));
         let lua = plugin::new_state(&shared).map_err(|error| failed(describe(&error)))?;
         for record in persisted {
             // Published again before any of the plugin's code runs, so a client that joins
@@ -628,10 +659,15 @@ impl Runtime {
             stopped: None,
             dirty_since: None,
             firing: HashMap::new(),
-            waiting: HashSet::new(),
+            waiting: HashMap::new(),
         };
+        self.unsaved.remove(id);
         if std::mem::take(&mut loaded.shared.state().save_now) {
             save_now(&self.env, self.store.as_ref(), &mut loaded);
+        }
+        // What init.lua wrote, or what was carried over unsaved, is saved within the second.
+        if loaded.shared.state().kept.is_dirty() {
+            loaded.dirty_since = Some(self.env.clock.monotonic());
         }
         Ok(loaded)
     }
@@ -1021,41 +1057,48 @@ impl Runtime {
     fn next_due(&self) -> Option<(Duration, Due)> {
         let mono = self.env.clock.monotonic();
         let now_ms = self.env.clock.now_ms();
-        let mut next: Option<(Duration, Due)> = None;
-        let mut consider = |wait: Duration, due: Due| {
-            if next.as_ref().is_none_or(|(soonest, _)| wait < *soonest) {
-                next = Some((wait, due));
+        // How long until each is due, negative once it is overdue, so that after a jump of
+        // the clock the one that was due first runs first.
+        let mut next: Option<(i128, Due)> = None;
+        let mut consider = |wait_ns: i128, due: Due| {
+            if next.as_ref().is_none_or(|(soonest, _)| wait_ns < *soonest) {
+                next = Some((wait_ns, due));
             }
         };
+        let until = |at: Duration| signed(at.as_nanos()) - signed(mono.as_nanos());
         for (slot, loaded) in
             self.slots.iter().enumerate().filter_map(|(at, slot)| Some((at, slot.loaded.as_ref()?)))
         {
             if let Some(since) = loaded.dirty_since {
-                consider((since + SAVE_AFTER).saturating_sub(mono), Due::Save { slot });
+                consider(until(since + SAVE_AFTER), Due::Save { slot });
             }
             if loaded.stopped.is_some() {
                 continue;
             }
             let state = loaded.shared.state();
             for ticker in &state.tickers {
-                consider(ticker.due.saturating_sub(mono), Due::Ticker { slot, id: ticker.id });
+                consider(until(ticker.due), Due::Ticker { slot, id: ticker.id });
             }
             for timer in state.kept.timers() {
-                if loaded.waiting.contains(&timer.key) {
+                let generation = state.generations.get(&timer.key).copied();
+                if loaded.waiting.get(&timer.key) == Some(&generation) {
                     continue;
                 }
                 let at_ms = loaded
                     .firing
                     .get(&timer.key)
+                    .filter(|firing| firing.generation == generation)
                     .and_then(|firing| firing.retry_at_ms)
                     .unwrap_or(timer.at_ms);
                 consider(
-                    Duration::from_millis(at_ms.saturating_sub(now_ms)),
+                    (i128::from(at_ms) - i128::from(now_ms)) * 1_000_000,
                     Due::Durable { slot, key: timer.key.clone() },
                 );
             }
         }
-        next
+        next.map(|(wait_ns, due)| {
+            (Duration::from_nanos(u64::try_from(wait_ns.max(0)).unwrap_or(u64::MAX)), due)
+        })
     }
 
     /// Runs timers that are due, in the order they came due, and saves stores that have
@@ -1095,7 +1138,7 @@ impl Runtime {
                 Some(every) if !disabled => {
                     // A repeat that was missed is skipped, not run in a burst to catch up.
                     ticker.due += every;
-                    if ticker.due < now {
+                    if ticker.due <= now {
                         ticker.due = now + every;
                     }
                 }
@@ -1122,7 +1165,11 @@ impl Runtime {
             };
             (timer.clone(), state.generations.get(key).copied())
         };
-        let attempt = loaded.firing.get(key).map_or(1, |firing| firing.attempt);
+        let attempt = loaded
+            .firing
+            .get(key)
+            .filter(|firing| firing.generation == generation)
+            .map_or(1, |firing| firing.attempt);
 
         let mut observation = Observation::new(Kind::Timer, Subject::None, now_ms)
             .only_for(&id)
@@ -1142,7 +1189,7 @@ impl Runtime {
                 }
                 // A closed pane's timer waits for the reopen.
                 None if world.knows_pane(pane) => {
-                    loaded.waiting.insert(key.to_string());
+                    loaded.waiting.insert(key.to_string(), generation);
                     return;
                 }
                 None => {
@@ -1154,27 +1201,29 @@ impl Runtime {
 
         let delivered = self.deliver_now(&observation);
         let Some(loaded) = &mut self.slots[index].loaded else { return };
-        if delivered.turned_off && delivered.ran == 0 {
-            loaded.waiting.insert(key.to_string());
+        // A handler that scheduled the key again made a new timer, which owes nothing to how
+        // this one went.
+        let replaced = loaded.shared.state().generations.get(key).copied() != generation;
+        if !replaced && delivered.turned_off && delivered.ran == 0 {
+            loaded.waiting.insert(key.to_string(), generation);
             return;
         }
-        if delivered.failed > 0 {
+        if !replaced && delivered.failed > 0 {
             let failures = usize::try_from(attempt).unwrap_or(usize::MAX);
             if let Some(wait) = TIMER_RETRIES.get(failures - 1) {
                 let retry_at_ms = now_ms + u64::try_from(wait.as_millis()).unwrap_or(u64::MAX);
                 loaded.firing.insert(
                     key.to_string(),
-                    Firing { attempt: attempt + 1, retry_at_ms: Some(retry_at_ms) },
+                    Firing { generation, attempt: attempt + 1, retry_at_ms: Some(retry_at_ms) },
                 );
                 return;
             }
         }
-        let dropped = delivered.failed > 0 || delivered.ran == 0;
+        let dropped = !replaced && (delivered.failed > 0 || delivered.ran == 0);
         loaded.firing.remove(key);
         {
-            // A handler that scheduled the same key again keeps its new entry.
             let mut state = loaded.shared.state();
-            if state.generations.get(key).copied() == generation {
+            if !replaced {
                 state.kept.unschedule(key);
                 state.generations.remove(key);
             }
@@ -1272,6 +1321,11 @@ impl Runtime {
     pub fn wanted(&self) -> Wanted {
         let mut wanted = Wanted::NONE;
         for loaded in self.running() {
+            // The runtime acts on these itself, whatever the plugin listens for: they move
+            // and delete a pane's stored entries and let its timers run again.
+            for kind in [Kind::PaneOpened, Kind::PaneClosed, Kind::PaneForgotten, Kind::Resync] {
+                wanted.add(kind);
+            }
             for listener in &loaded.shared.state().listeners {
                 for kind in Kind::NAMED {
                     if listener.pattern.matches(kind.name()) {
@@ -1657,6 +1711,10 @@ fn event_table(slot: &Slot, observation: &Observation) -> mlua::Result<Table> {
 
 /// Saves a plugin's store. On failure a schedule made since the last save is taken back out,
 /// because a schedule that is not on disk has not happened.
+fn signed(nanos: u128) -> i128 {
+    i128::try_from(nanos).unwrap_or(i128::MAX)
+}
+
 fn save_now(env: &Env, store: &dyn PluginStore, loaded: &mut Loaded) -> bool {
     let mut state = loaded.shared.state();
     let before = state.timers_before.take();
@@ -1668,8 +1726,9 @@ fn save_now(env: &Env, store: &dyn PluginStore, loaded: &mut Loaded) -> bool {
             true
         }
         Err(error) => {
-            if let Some(before) = before {
-                state.kept.restore_timers(before);
+            if let Some((timers, generations)) = before {
+                state.kept.restore_timers(timers);
+                state.generations = generations;
             }
             state.kept.mark_dirty();
             // Retried at the next write, which marks the store dirty again.

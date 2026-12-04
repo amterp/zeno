@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use muster_lua::host::Kind;
 use muster_lua::runtime::LoadOutcome;
 use serde_json::json;
 
@@ -58,7 +59,7 @@ fn a_durable_timer_fires_once_with_how_late_it_is() {
          muster.on('timer', function(ev) \
            print(ev.key, ev.data.prompt, ev.late_ms, ev.attempt, #muster.scheduled()) end)",
     );
-    bench.tell(muster_lua::host::Kind::Resync);
+    bench.tell(Kind::Resync);
     assert_eq!(bench.stored("subject")["timers"][0]["key"], "wake");
     bench.clock.advance(12 * SECOND);
     bench.advance(Duration::ZERO);
@@ -138,4 +139,63 @@ fn a_panes_timer_waits_while_the_pane_is_closed_and_goes_when_it_is_unknown() {
     bench.advance(30 * SECOND);
     assert!(bench.printed().is_empty());
     assert_eq!(bench.stored("subject")["timers"], json!([]));
+}
+
+#[test]
+fn a_repeat_missed_by_exactly_one_period_runs_once() {
+    let mut bench = Bench::running("muster.every('1s', function() print('tick') end)");
+    bench.clock.advance(2 * SECOND);
+    bench.advance(Duration::ZERO);
+    assert_eq!(bench.printed(), ["tick"]);
+}
+
+#[test]
+fn timers_overdue_together_run_in_the_order_they_came_due() {
+    let mut bench = Bench::running(
+        "muster.after('3s', function() print('later') end) \
+         muster.after('1s', function() print('earlier') end)",
+    );
+    bench.clock.advance(5 * SECOND);
+    bench.advance(Duration::ZERO);
+    assert_eq!(bench.printed(), ["earlier", "later"]);
+}
+
+const RETRIED: &str = "muster.on('resync', function() \
+       assert(muster.schedule{ key = 'k', after = '10s', pane = muster.store:get('pane') }) end) \
+     muster.on('timer', function(ev) \
+       print(ev.key .. ' attempt ' .. ev.attempt .. ' at ' .. os.time() % 60) \
+       if not muster.store:get('replaced') then error('boom') end end) \
+     muster.on('pane.facts', function() \
+       muster.store:set('replaced', true) \
+       assert(muster.schedule{ key = 'k', after = '20s' }) end)";
+
+#[test]
+fn a_timer_that_replaces_a_failed_one_does_not_inherit_its_retry() {
+    let mut bench = Bench::running(RETRIED);
+    let otter = bench.pane("otter");
+    bench.tell(Kind::Resync);
+    bench.advance(10 * SECOND);
+    bench.facts(&otter, json!({}));
+    bench.advance(19 * SECOND);
+    assert_eq!(bench.printed(), ["k attempt 1 at 10"]);
+    bench.advance(SECOND);
+    assert_eq!(bench.printed(), ["k attempt 1 at 10", "k attempt 1 at 30"]);
+}
+
+#[test]
+fn a_timer_that_replaces_one_waiting_on_a_closed_pane_does_not_wait() {
+    let mut bench = Bench::running(
+        "muster.on('pane.facts', function(ev) \
+           assert(muster.schedule{ key = 'k', after = '10s', pane = ev.pane }) end) \
+         muster.on('resync', function() assert(muster.schedule{ key = 'k', after = '5s' }) end) \
+         muster.on('timer', function(ev) print(ev.key .. ' at ' .. os.time() % 60) end)",
+    );
+    let otter = bench.pane("otter");
+    bench.facts(&otter, json!({}));
+    bench.close(&otter);
+    bench.advance(15 * SECOND);
+    assert_eq!(bench.printed(), [] as [&str; 0]);
+    bench.tell(Kind::Resync);
+    bench.advance(5 * SECOND);
+    assert_eq!(bench.printed(), ["k at 20"]);
 }
