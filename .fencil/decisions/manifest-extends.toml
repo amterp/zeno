@@ -1,0 +1,15 @@
+id = "manifest-extends"
+question = "How does a manifest that extends another harness's become the manifest in use, and how are its hooks' reports attributed?"
+tags = ["harnesses", "detection", "adapters", "reports"]
+paths = ["crates/muster-detect/src/manifests/extends.rs", "crates/muster-detect/src/manifests.rs", "crates/muster-daemon/src/session.rs", "crates/muster-daemon/src/control.rs"]
+
+[[revisions]]
+id = "jvbj1ebf"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A manifest with `extends = \"<id>\"` (detection engine 23) is laid over the manifest in use for that id after every layer has loaded, as TOML tables, and the result is parsed like any manifest. A key the variant sets replaces the base's; `[[rules]]` and `[[rows]]` are matched by id (a variant entry takes the base entry's place, a new id goes after the base's, so the base wins a priority tie); `[regions]` by name; `[session]` key by key; `[server]` whole. `id`, `aliases`, `script_paths`, `version` and `updated_at` are never inherited, and `min_engine_version` is the larger of the two. Chains may be eight deep. A variant whose base is missing, loops back, or does not make a valid manifest is a warning, and the manifest below it for that id stays in use; extending one's own id is refused. The loader keeps the resolved text, so captures and explanations read it as a plain manifest and a change to a base is a change to its variants. A variant without an adapter.toml has its nearest base's adapter. Before any report field is taken, a report naming the pane's agent or a harness its manifest extends is renamed for the pane's agent, and one naming any other agent is refused whole; a report naming no agent, or into a pane with no agent detected, is left to each field's own rule."
+why = "The owner's card (a_3B65I9c46, approved 2026-12-03) asked for extends to inherit rows, regions, rules, helpers, [server] and [session] with the variant's keys replacing the base's, for identity never to be inherited, for a report naming the base id to be accepted for a variant's pane with every report field passing the same attribution check, and for a variant to reload when its base changes. The rest was decided while building it. Matching rules by id is what lets a variant override \"only the screen rules that differ\". Merging tables and keeping resolved text means one compiler and no capture format change. Refusing a mismatched report whole is the one check the card asked for, and it also stops a statusline that outlived its agent from filing facts under the next one."
+review = "Overnight design decision for morning review"

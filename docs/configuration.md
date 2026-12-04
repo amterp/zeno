@@ -805,6 +805,10 @@ when the app sends manifests on connecting, so a file saved here applies within 
 ends nothing; only panes running an agent whose manifest changed start their detection over, so
 neither an edit nor a reconnect makes a working agent flash idle.
 
+Detection engine 23 lets a manifest say `extends = "<id>"` and write only what differs from that
+harness's manifest: a variant, such as a fork of a harness Muster knows. Its identity stays its
+own, and a change to its base reaches it as a change to it does (`muster docs harnesses`).
+
 Detection engine 21 lets a manifest define screen regions with `[[rows]]` and `[regions.<name>]`.
 A rule can name one in `region` or `prompt_region`. For example, if a prompt starts with `>` and
 ends just above a status line, the region can include the composer and leave out the status line.

@@ -38,7 +38,7 @@ Conversations menu on an agent's right-click and in the Window menu, compacting 
 notice, its menus or the CLI, upgrading Muster through Homebrew from its own menu or `muster upgrade`, installing a
 harness's adapter through the harness's own plugin command, with `muster window` saying whose adapter is not reporting,
 a pane's detection explained rule by rule, against a manifest not yet saved too, and its screen captured to a file a
-manifest replays against with no Muster running, and a canvas: a pane that draws a Markdown, HTML or image document an agent wrote, beside its terminal, replaced
+manifest replays against with no Muster running, a harness written as a variant of another that extends its manifest and is reported for by its hooks, and a canvas: a pane that draws a Markdown, HTML or image document an agent wrote, beside its terminal, replaced
 whole with `muster canvas write` and kept through a restart, a reopen and a daemon replacement.
 
 `docs/origin.md` is why this exists, `docs/architecture.md` is the shape, `docs/configuration.md` is every

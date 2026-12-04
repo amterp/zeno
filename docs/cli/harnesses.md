@@ -309,6 +309,44 @@ another machine into `~/.muster/synced/harnesses/`, then what the app sent when 
 Muster's own. The adapter is the one from the highest of those directories that has an
 `adapter.toml`, else Muster's. `muster harness list` shows which manifest each one shadows.
 
+### A variant of a harness Muster knows
+
+A fork or wrapper of a harness Muster knows needs a manifest only for what it does differently.
+`extends` names the harness it is a variant of, by id, and needs detection engine 23:
+
+    id = "myclaude"
+    extends = "claude"
+    min_engine_version = 23
+    aliases = ["my-claude"]
+
+    [[rules]]
+    id = "permission_prompt"
+    state = "blocked"
+    contains = ["Allow this?"]
+
+The daemon lays it over the manifest in use for `claude`, whichever layer that came from:
+
+- A key the variant sets replaces the base's. `[[rules]]` and `[[rows]]` are matched by `id`: a
+  variant's rule takes the place of the base's rule with its id, and one with a new id goes after
+  the base's, so where two rules tie on priority the base's comes first. `[regions]` is matched by
+  name and `[session]` key by key; `[server]` is replaced whole.
+- The variant's identity is its own: its `id`, `aliases`, `script_paths` and `version`. It never
+  answers to the base's names, so it cannot take a pane running the stock harness, and it is
+  found only by names its own manifest gives it.
+- With no `adapter.toml` of its own, it has its base's adapter, since it runs that harness's
+  hooks. Those hooks report under the base's name, and a report naming the base is taken for a
+  pane running the variant. A report naming any other agent than the pane's, or a harness its
+  manifest extends, is refused whole.
+- A change to the base's manifest reaches the variant's panes when the daemon next reads its
+  directories, as a change to its own does.
+
+A variant may extend another variant, up to eight deep. The daemon ignores a variant, saying why,
+whose base it has no manifest for, whose chain of bases leads back to it, or which does not make a
+valid manifest once laid over its base; the manifest below it for that id, if any, stays in use. A
+manifest cannot extend its own id. `muster harness check` resolves a variant against the
+manifests on this machine and says which harness it extends, and `muster pane detect --manifest`
+explains a screen with the variant as resolved.
+
 ## Your harness directories on an SSH machine
 
 With `sync_harnesses = true` in `config.toml`, Muster copies `~/.muster/harnesses/` on the machine
