@@ -426,10 +426,22 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
             })) => Handled::Reply(shared.machine_links.stop_linked_daemon(&asked)),
             Some(Service::Pane(proto::PaneRequest {
                 request: Some(pane_request::Request::Delegate(req)),
-            })) => Handled::Reply(locked().mint_delegation(&req, sender.as_ref())),
+            })) => {
+                let (reply, revoked) = locked().mint_delegation(&req, sender.as_ref());
+                if !revoked.is_empty() {
+                    shared.messages().cancel_delegated_waits(&revoked);
+                }
+                Handled::Reply(reply)
+            }
             Some(Service::Pane(proto::PaneRequest {
                 request: Some(pane_request::Request::RevokeDelegation(req)),
-            })) => Handled::Reply(locked().revoke_delegation(&req, sender.as_ref())),
+            })) => {
+                let (reply, revoked) = locked().revoke_delegation(&req, sender.as_ref());
+                if !revoked.is_empty() {
+                    shared.messages().cancel_delegated_waits(&revoked);
+                }
+                Handled::Reply(reply)
+            }
             // Outside the session's lock: messages have their own (crate::messages).
             Some(Service::Msg(mut message)) => {
                 let handled = if let Some(token) =
@@ -439,9 +451,13 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
                     match auth {
                         Ok(auth) => {
                             if let Some(caller) = message.caller.as_mut() {
-                                caller.pane = Some(auth.pane);
+                                caller.pane = Some(auth.pane.clone());
+                                // Drop any inherited messaging inbox socket so a delegated
+                                // request can only act as the token's pane, never hijack another
+                                // participant's inbox.
+                                caller.inbox = None;
                             }
-                            messages::handle(shared, message, &|| hung_up(&stream))
+                            messages::handle_delegated(shared, message, &auth, &|| hung_up(&stream))
                         }
                         Err(why) => messages::Handled::Reply(messages::refused_as(
                             "",
@@ -597,6 +613,13 @@ pub(crate) fn handle(
     outbox: &Outbox,
     shared: &Shared,
 ) -> Handled {
+    if let Some(auth) = delegated
+        && !session.is_delegation_active(auth)
+    {
+        return Handled::Reply(Reply::refused(
+            "delegated attachment token was revoked or expired before this report applied",
+        ));
+    }
     if delegated.is_none()
         && let Some(refused) = sender.and_then(|sender| session.foreign_report(&service, sender))
     {

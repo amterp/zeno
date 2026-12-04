@@ -3170,6 +3170,17 @@ impl Session {
         self.delegations.authenticate(token, |id| panes.contains(id), pty::process_started)
     }
 
+    /// Re-checks whether a previously authenticated delegated attachment is still active.
+    pub(crate) fn is_delegation_active(&mut self, auth: &crate::delegation::Authenticated) -> bool {
+        let panes: HashSet<String> = self
+            .panes
+            .iter()
+            .filter(|pane| pane.body.terminal().is_some())
+            .map(|pane| pane.record.pane.clone())
+            .collect();
+        self.delegations.is_active(auth, |id| panes.contains(id), pty::process_started)
+    }
+
     /// Positively attributes `sender` to `pane_name`'s live foreground agent, returning the
     /// canonical pane id, agent id, and bound terminal client `(pid, started)`.
     fn verify_foreground_agent(
@@ -3199,13 +3210,16 @@ impl Session {
         };
         let terminal = pane.body.terminal().expect("terminal_index checked terminal");
         let fg_group = terminal.io.foreground_group().and_then(|group| u32::try_from(group).ok());
+        // Require the exact foreground agent pid as well as its process group so a nested
+        // same-harness agent sharing the foreground process group cannot mint or revoke.
         if own_agent != nearest.agent
+            || terminal.io.agent_pid() != Some(nearest.pid)
             || terminal.io.agent_group() != Some(nearest.group)
             || fg_group != Some(nearest.group)
         {
             return Err(Reply::refused(format!(
-                "pane {pane_id} runs {own_agent}, and this request came from {} (pid {}) outside \
-                 the pane's foreground agent process group",
+                "pane {pane_id} runs {own_agent}, and this request came from {} (pid {}) rather \
+                 than the pane's foreground agent process",
                 nearest.agent, nearest.pid
             )));
         }
@@ -3221,19 +3235,21 @@ impl Session {
         Ok((pane_id, own_agent.to_string(), client_pid, client_started))
     }
 
-    /// Mints a delegated attachment token bound to the calling pane's foreground agent process.
+    /// Mints a delegated attachment token bound to the calling pane's foreground agent process,
+    /// returning the reply alongside any grant IDs replaced or pruned so pending waits can be
+    /// cancelled outside the session lock.
     pub(crate) fn mint_delegation(
         &mut self,
         request: &pane_request::Delegate,
         sender: Option<&crate::attribution::Sender>,
-    ) -> Reply {
+    ) -> (Reply, Vec<u64>) {
         if self.replacing != Replacing::No {
-            return Reply::refused(HANDING_OVER);
+            return (Reply::refused(HANDING_OVER), Vec::new());
         }
         let (pane, agent, client_pid, client_started) =
             match self.verify_foreground_agent(&request.pane, sender) {
                 Ok(verified) => verified,
-                Err(refused) => return refused,
+                Err(refused) => return (refused, Vec::new()),
             };
         match self.delegations.mint(
             pane.clone(),
@@ -3243,24 +3259,28 @@ impl Session {
             client_started,
             pty::process_started,
         ) {
-            Ok(token) => Reply {
-                outcome: Outcome::Done,
-                reason: String::new(),
-                detail: Some(Box::new(Detail::Delegated(proto::Delegated { token, pane }))),
-            },
-            Err(why) => Reply::refused(why),
+            Ok((token, revoked)) => (
+                Reply {
+                    outcome: Outcome::Done,
+                    reason: String::new(),
+                    detail: Some(Box::new(Detail::Delegated(proto::Delegated { token, pane }))),
+                },
+                revoked,
+            ),
+            Err(why) => (Reply::refused(why), Vec::new()),
         }
     }
 
     /// Revokes a delegated attachment, either by self-presenting a valid token or through
-    /// positive attribution to the pane's foreground agent.
+    /// positive attribution to the pane's foreground agent. Returns any revoked grant IDs so
+    /// pending waits can be cancelled outside the session lock.
     pub(crate) fn revoke_delegation(
         &mut self,
         request: &pane_request::RevokeDelegation,
         sender: Option<&crate::attribution::Sender>,
-    ) -> Reply {
+    ) -> (Reply, Vec<u64>) {
         if self.replacing != Replacing::No {
-            return Reply::refused(HANDING_OVER);
+            return (Reply::refused(HANDING_OVER), Vec::new());
         }
         if let Some(token) = request.token.as_deref() {
             let panes: HashSet<String> = self
@@ -3269,18 +3289,20 @@ impl Session {
                 .filter(|pane| pane.body.terminal().is_some())
                 .map(|pane| pane.record.pane.clone())
                 .collect();
-            return match self.delegations.revoke_by_token(
+            let (result, revoked) = self.delegations.revoke_by_token(
                 token,
                 |id| panes.contains(id),
                 pty::process_started,
-            ) {
+            );
+            let reply = match result {
                 Ok(_) => Reply::done(),
                 Err(why) => Reply::refused(why),
             };
+            return (reply, revoked);
         }
         let (pane, _, _, _) = match self.verify_foreground_agent(&request.pane, sender) {
             Ok(verified) => verified,
-            Err(refused) => return refused,
+            Err(refused) => return (refused, Vec::new()),
         };
         match self.delegations.revoke_for_pane(
             &pane,
@@ -3288,9 +3310,9 @@ impl Session {
             request.all,
             pty::process_started,
         ) {
-            Ok(0) => Reply::already(),
-            Ok(_) => Reply::done(),
-            Err(why) => Reply::refused(why),
+            Ok((0, revoked)) => (Reply::already(), revoked),
+            Ok((_, revoked)) => (Reply::done(), revoked),
+            Err(why) => (Reply::refused(why), Vec::new()),
         }
     }
 

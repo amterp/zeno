@@ -146,9 +146,9 @@ pub(crate) fn run(arguments: impl Iterator<Item = String>) -> ExitCode {
             }
         };
     // A hook whose input held none of what it reads from it - a session start that carried no id
-    // - has nothing to tell, and the daemon is not dialed for it. A report with no --from at all
-    // is sent as it stands: the daemon counts any report it takes as the adapter reporting.
-    if came_up_empty && says_nothing(&report) {
+    // - has nothing to tell, and the daemon is not dialed for it. An explicitly present empty
+    // token is never silently ignored as a no-op.
+    if came_up_empty && says_nothing(&report) && report.token.as_deref() != Some("") {
         return ExitCode::SUCCESS;
     }
     if let Some(transcript) = compaction_in {
@@ -410,7 +410,9 @@ fn parse(
             Some(proto::SessionTranscript { session_id: session_id.clone(), path, directory });
     }
     report.facts = facts;
-    report.token = token.or_else(|| environment("MUSTER_PANE_TOKEN").filter(|t| !t.is_empty()));
+    // Distinguish unset from present-but-empty: an empty MUSTER_PANE_TOKEN is sent as Some("") so
+    // the protocol check and daemon refuse it rather than silently falling back to MUSTER_PANE.
+    report.token = token.or_else(|| environment("MUSTER_PANE_TOKEN"));
     report.pane = resolve_pane(pane, environment("MUSTER_PANE"), report.token.is_some())?;
     Ok(Parsed::Report(Box::new(report), compaction_in))
 }

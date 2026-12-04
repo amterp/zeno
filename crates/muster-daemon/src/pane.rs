@@ -160,6 +160,7 @@ pub(crate) struct PaneIo {
     /// The process group detection last found the pane's agent in, zero for none: written by the
     /// reader, read by a connection judging who sent a report.
     agent_group: AtomicU32,
+    agent_pid: AtomicU32,
     /// When the writer last wrote input to the program.
     typed: Mutex<Typed>,
     written_input: Mutex<unread::Writes>,
@@ -615,6 +616,15 @@ impl PaneIo {
 
     pub(crate) fn set_agent_group(&self, group: Option<u32>) {
         self.agent_group.store(group.unwrap_or(0), Ordering::Release);
+    }
+
+    /// The process detection last found the pane's foreground agent as.
+    pub(crate) fn agent_pid(&self) -> Option<u32> {
+        Some(self.agent_pid.load(Ordering::Acquire)).filter(|&pid| pid != 0)
+    }
+
+    pub(crate) fn set_agent_pid(&self, pid: Option<u32>) {
+        self.agent_pid.store(pid.unwrap_or(0), Ordering::Release);
     }
 
     /// How long ago an agent was last started in the pane, as far as this daemon knows: when it
@@ -1253,6 +1263,7 @@ impl Pane {
             self_report: Mutex::new(None),
             answered: AtomicBool::new(false),
             agent_group: AtomicU32::new(0),
+            agent_pid: AtomicU32::new(0),
             typed: Mutex::default(),
             written_input: Mutex::new(unread::Writes::new(record.unread_input.is_some())),
             begun: Begun::new(process),
@@ -1941,6 +1952,7 @@ impl PaneIo {
             self_report: Mutex::new(None),
             answered: AtomicBool::new(false),
             agent_group: AtomicU32::new(0),
+            agent_pid: AtomicU32::new(0),
             typed: Mutex::default(),
             written_input: Mutex::default(),
             begun: Begun::new(None),

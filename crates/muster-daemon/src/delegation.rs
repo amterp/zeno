@@ -25,6 +25,7 @@ const MAX_PER_PANE: usize = 64;
 /// A verified delegated attachment returned by [`Delegations::authenticate`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Authenticated {
+    pub(crate) id: u64,
     pub(crate) pane: String,
     pub(crate) agent: String,
 }
@@ -32,6 +33,7 @@ pub(crate) struct Authenticated {
 /// One active delegated attachment bound to a terminal client process.
 #[derive(Clone)]
 struct Grant {
+    id: u64,
     token_hash: [u8; 32],
     pane: String,
     agent: String,
@@ -43,6 +45,7 @@ struct Grant {
 impl fmt::Debug for Grant {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Grant")
+            .field("id", &self.id)
             .field("token_hash", &"<redacted>")
             .field("pane", &self.pane)
             .field("agent", &self.agent)
@@ -57,12 +60,19 @@ impl fmt::Debug for Grant {
 /// live daemon handoff as SHA-256 hashes, never persisted to disk).
 #[derive(Debug, Default)]
 pub(crate) struct Delegations {
+    next_id: u64,
     entries: Vec<Grant>,
 }
 
 impl Delegations {
+    fn alloc_id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+
     /// Mints a new token for `(pane, attachment)` bound to `(client_pid, client_started)`.
-    /// Replaces and immediately revokes any previous token for the same `(pane, attachment)`.
+    /// Replaces and immediately revokes any previous token for the same `(pane, attachment)`,
+    /// returning the new token together with any grant IDs revoked or pruned.
     pub(crate) fn mint(
         &mut self,
         pane: String,
@@ -71,10 +81,16 @@ impl Delegations {
         client_pid: i32,
         client_started: u64,
         process_started: impl Fn(i32) -> Option<u64>,
-    ) -> Result<String, String> {
+    ) -> Result<(String, Vec<u64>), String> {
         validate_attachment(&attachment)?;
-        self.prune_dead(&process_started);
-        self.entries.retain(|entry| !(entry.pane == pane && entry.attachment == attachment));
+        let mut revoked = self.prune_dead(&process_started);
+        self.entries.retain(|entry| {
+            let replaced = entry.pane == pane && entry.attachment == attachment;
+            if replaced {
+                revoked.push(entry.id);
+            }
+            !replaced
+        });
         let for_pane = self.entries.iter().filter(|entry| entry.pane == pane).count();
         if for_pane >= MAX_PER_PANE {
             return Err(format!(
@@ -84,7 +100,9 @@ impl Delegations {
         }
         let token = generate_token()?;
         let token_hash = hash_token(&token);
+        let id = self.alloc_id();
         self.entries.push(Grant {
+            id,
             token_hash,
             pane,
             agent,
@@ -92,7 +110,7 @@ impl Delegations {
             client_pid,
             client_started,
         });
-        Ok(token)
+        Ok((token, revoked))
     }
 
     /// Verifies `token` in constant time and checks that its pane and bound client process are
@@ -118,51 +136,87 @@ impl Delegations {
                     .to_string(),
             );
         }
-        Ok(Authenticated { pane: entry.pane.clone(), agent: entry.agent.clone() })
+        Ok(Authenticated { id: entry.id, pane: entry.pane.clone(), agent: entry.agent.clone() })
+    }
+
+    /// Re-checks that a previously authenticated grant is still active and its bound terminal
+    /// client and pane are still alive.
+    pub(crate) fn is_active(
+        &mut self,
+        auth: &Authenticated,
+        is_live_pane: impl Fn(&str) -> bool,
+        process_started: impl Fn(i32) -> Option<u64>,
+    ) -> bool {
+        let Some(index) =
+            self.entries.iter().position(|entry| entry.id == auth.id && entry.pane == auth.pane)
+        else {
+            return false;
+        };
+        let entry = &self.entries[index];
+        if !is_live_pane(&entry.pane)
+            || process_started(entry.client_pid) != Some(entry.client_started)
+        {
+            self.entries.remove(index);
+            return false;
+        }
+        true
     }
 
     /// Revokes the attachment identified by `token`. Refuses if `token` is invalid, already
-    /// revoked, or bound to a dead client/pane.
+    /// revoked, or bound to a dead client/pane. Also returns any removed grant id so pending
+    /// waits can be cancelled immediately.
     pub(crate) fn revoke_by_token(
         &mut self,
         token: &str,
         is_live_pane: impl Fn(&str) -> bool,
         process_started: impl Fn(i32) -> Option<u64>,
-    ) -> Result<String, String> {
+    ) -> (Result<String, String>, Vec<u64>) {
         let presented_hash = hash_token(token);
         let matched = self.find_index(&presented_hash);
         let Some(index) = matched else {
-            return Err("delegated attachment token is invalid or already revoked".to_string());
+            return (
+                Err("delegated attachment token is invalid or already revoked".to_string()),
+                Vec::new(),
+            );
         };
         let entry = self.entries.remove(index);
+        let revoked = vec![entry.id];
         if !is_live_pane(&entry.pane)
             || process_started(entry.client_pid) != Some(entry.client_started)
         {
-            return Err(
-                "delegated attachment token has expired (its terminal client or pane ended)"
-                    .to_string(),
+            return (
+                Err("delegated attachment token has expired (its terminal client or pane ended)"
+                    .to_string()),
+                revoked,
             );
         }
-        Ok(entry.pane)
+        (Ok(entry.pane), revoked)
     }
 
     /// Revokes either all attachments for `pane` (when `all` is true) or the single
-    /// `(pane, attachment)` entry. Returns how many attachments were removed.
+    /// `(pane, attachment)` entry. Returns `(removed_for_pane, revoked_ids)` where `revoked_ids`
+    /// includes both matched grants and any expired grants pruned during the call.
     pub(crate) fn revoke_for_pane(
         &mut self,
         pane: &str,
         attachment: &str,
         all: bool,
         process_started: impl Fn(i32) -> Option<u64>,
-    ) -> Result<usize, String> {
+    ) -> Result<(usize, Vec<u64>), String> {
         if !all {
             validate_attachment(attachment)?;
         }
-        self.prune_dead(&process_started);
-        let before = self.entries.len();
-        self.entries
-            .retain(|entry| !(entry.pane == pane && (all || entry.attachment == attachment)));
-        Ok(before - self.entries.len())
+        let mut revoked = self.prune_dead(&process_started);
+        let mut removed = 0usize;
+        self.entries.retain(|entry| {
+            let drop_entry = entry.pane == pane && (all || entry.attachment == attachment);
+            if drop_entry {
+                removed += 1;
+                revoked.push(entry.id);
+            }
+            !drop_entry
+        });
+        Ok((removed, revoked))
     }
 
     /// Drops every delegated attachment bound to `pane` (called when a pane closes or ends).
@@ -205,7 +259,9 @@ impl Delegations {
             }
             self.entries
                 .retain(|entry| !(entry.pane == pane && entry.attachment == item.attachment));
+            let id = self.alloc_id();
             self.entries.push(Grant {
+                id,
                 token_hash,
                 pane: pane.to_string(),
                 agent: item.agent,
@@ -227,9 +283,16 @@ impl Delegations {
         found
     }
 
-    fn prune_dead(&mut self, process_started: &impl Fn(i32) -> Option<u64>) {
-        self.entries
-            .retain(|entry| process_started(entry.client_pid) == Some(entry.client_started));
+    fn prune_dead(&mut self, process_started: &impl Fn(i32) -> Option<u64>) -> Vec<u64> {
+        let mut pruned = Vec::new();
+        self.entries.retain(|entry| {
+            let alive = process_started(entry.client_pid) == Some(entry.client_started);
+            if !alive {
+                pruned.push(entry.id);
+            }
+            alive
+        });
+        pruned
     }
 }
 
@@ -281,10 +344,10 @@ mod tests {
     #[test]
     fn mint_produces_prefixed_random_tokens_and_redacts_debug() {
         let mut store = Delegations::default();
-        let t1 = store
+        let (t1, _) = store
             .mint("p1".into(), "claude".into(), String::new(), 100, 999, |_| Some(999))
             .unwrap();
-        let t2 = store
+        let (t2, _) = store
             .mint("p2".into(), "claude".into(), String::new(), 101, 888, |_| Some(888))
             .unwrap();
         assert!(t1.starts_with(TOKEN_PREFIX));
@@ -299,18 +362,26 @@ mod tests {
     fn minting_same_attachment_replaces_and_revokes_the_prior_token() {
         let mut store = Delegations::default();
         let alive = |pid| (pid == 42).then_some(700);
-        let old = store.mint("p1".into(), "claude".into(), String::new(), 42, 700, alive).unwrap();
-        let new = store.mint("p1".into(), "claude".into(), String::new(), 42, 700, alive).unwrap();
+        let (old, revoked0) =
+            store.mint("p1".into(), "claude".into(), String::new(), 42, 700, alive).unwrap();
+        assert!(revoked0.is_empty());
+        let old_auth = store.authenticate(&old, |_| true, alive).unwrap();
+        let (new, revoked1) =
+            store.mint("p1".into(), "claude".into(), String::new(), 42, 700, alive).unwrap();
         assert_ne!(old, new);
+        assert_eq!(revoked1, vec![old_auth.id]);
+        assert!(!store.is_active(&old_auth, |_| true, alive));
         assert!(store.authenticate(&old, |_| true, alive).is_err(), "replaced token must fail");
         let auth = store.authenticate(&new, |_| true, alive).unwrap();
-        assert_eq!(auth, Authenticated { pane: "p1".into(), agent: "claude".into() });
+        assert_eq!(auth.pane, "p1");
+        assert_eq!(auth.agent, "claude");
+        assert!(store.is_active(&auth, |_| true, alive));
     }
 
     #[test]
     fn token_dies_with_client_pid_start_time_mismatch_or_closed_pane() {
         let mut store = Delegations::default();
-        let token = store
+        let (token, _) = store
             .mint("p1".into(), "claude".into(), String::new(), 42, 700, |_| Some(700))
             .unwrap();
 
@@ -319,7 +390,7 @@ mod tests {
         // Dead entry was pruned; even if start time later matches, it stays dead.
         assert!(store.authenticate(&token, |_| true, |_| Some(700)).is_err());
 
-        let token2 = store
+        let (token2, _) = store
             .mint("p1".into(), "claude".into(), String::new(), 42, 700, |_| Some(700))
             .unwrap();
         store.remove_pane("p1");
@@ -334,18 +405,17 @@ mod tests {
             20 => Some(200),
             _ => None,
         };
-        let ta = store.mint("p1".into(), "claude".into(), "a".into(), 10, 100, alive).unwrap();
-        let tb = store.mint("p2".into(), "codex".into(), "b".into(), 20, 200, alive).unwrap();
+        let (ta, _) = store.mint("p1".into(), "claude".into(), "a".into(), 10, 100, alive).unwrap();
+        let (tb, _) = store.mint("p2".into(), "codex".into(), "b".into(), 20, 200, alive).unwrap();
         let exported = store.export_pane("p1");
         assert_eq!(exported.len(), 1);
         assert_ne!(exported[0].token_hash, ta.as_bytes());
 
         let mut successor = Delegations::default();
         successor.adopt_pane("p1", exported, alive);
-        assert_eq!(
-            successor.authenticate(&ta, |p| p == "p1", alive).unwrap(),
-            Authenticated { pane: "p1".into(), agent: "claude".into() }
-        );
+        let auth = successor.authenticate(&ta, |p| p == "p1", alive).unwrap();
+        assert_eq!(auth.pane, "p1");
+        assert_eq!(auth.agent, "claude");
         assert!(successor.authenticate(&tb, |_| true, alive).is_err());
     }
 

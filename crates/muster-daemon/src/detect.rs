@@ -563,6 +563,7 @@ impl Detection {
         let mut observed = Observed { io, progress: &mut self.progress, foreground_group };
         let tick = self.detector.tick(now, &mut observed, &System, &manifests);
         io.set_agent_group(self.detector.agent_group());
+        io.set_agent_pid(self.detector.agent_pid());
         self.due = now + tick.next;
         self.key_ignored |= tick.key_ignored.is_some();
         self.published_after_ignored_key =

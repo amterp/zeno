@@ -131,33 +131,38 @@ fn minting_requires_positive_attribution_to_the_panes_foreground_agent() {
     let out = inconclusive.output().unwrap();
     assert!(!out.status.success(), "inconclusive walk minted: {out:?}");
 
-    // Plain shell pane with no identified agent cannot mint.
+    // Plain shell pane with no identified agent cannot mint, even from inside that pane's shell.
     let bin = env!("CARGO_BIN_EXE_muster-daemon");
-    let mut from_shell = Command::new(bin);
-    from_shell
-        .args(["delegate", "mint", "--pane", "p2"])
-        .env_clear()
-        .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
-        .process_group(0);
-    assert!(!from_shell.output().unwrap().status.success());
+    daemon.type_into("p2", &format!("{bin} delegate mint >/dev/null 2>&1; echo SHELL_MINT=$?"));
+    until_text(&mut control, "p2", "SHELL_MINT=1");
 
     // Nested agent outside p1's process group cannot mint.
     daemon.type_into("p1", &format!("nested-run {bin} delegate mint"));
     let lines = until_reported(&daemon, 1);
     assert_eq!(lines[0], "nested 1", "nested agent minted a token");
 
+    // Nested same-harness agent inside p1's own foreground process group cannot mint either.
+    let agent = daemon.agent_path();
+    daemon.type_into(
+        "p1",
+        &format!("hook-run {} nested-report run {bin} delegate mint", agent.display()),
+    );
+    let lines = until_reported(&daemon, 3);
+    assert_eq!(lines[1], "nested 1", "same-pgrp nested agent minted a token");
+    assert_eq!(lines[2], "hook-run 0");
+
     // Shared server (`claude serve`) cannot mint.
     daemon.type_into("p1", &format!("served-run {bin} delegate mint"));
-    let lines = until_reported(&daemon, 2);
-    assert_eq!(lines[1], "served 1", "shared server minted a token");
+    let lines = until_reported(&daemon, 4);
+    assert_eq!(lines[3], "served 1", "shared server minted a token");
 
     // p1's own agent cannot mint for p2.
     daemon.type_into("p1", &format!("hook-run {bin} delegate mint --pane p2"));
-    let lines = until_reported(&daemon, 3);
-    assert_eq!(lines[2], "hook-run 1", "p1 minted a token for p2");
+    let lines = until_reported(&daemon, 5);
+    assert_eq!(lines[4], "hook-run 1", "p1 minted a token for p2");
 
     // p1's own foreground agent succeeds.
-    let token = mint_from_pane(&daemon, "p1", 4, "");
+    let token = mint_from_pane(&daemon, "p1", 6, "");
     assert!(token.starts_with("mdt_"));
 }
 
@@ -261,6 +266,47 @@ fn delegated_token_authorizes_reports_transcripts_and_overrides_pane() {
     let bad_err = String::from_utf8_lossy(&bad.stderr);
     assert!(!bad_err.contains(fake_secret), "error echoed invalid token: {bad_err}");
     assert_eq!(pane_record(&mut control, "p1").facts.and_then(|f| f.context_used), Some(42.0));
+}
+
+/// Present-but-empty `MUSTER_PANE_TOKEN=""` is refused on both `report` and `delegate revoke`
+/// rather than falling back to `MUSTER_PANE`.
+#[test]
+fn empty_token_is_refused_and_never_falls_back_to_muster_pane() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    let t1 = mint_from_pane(&daemon, "p1", 1, "");
+
+    let empty_report = run_detached_report(
+        &daemon,
+        false,
+        Some("p1"),
+        Some(""),
+        &["--agent", "claude", "--context-used", "98"],
+    );
+    assert!(!empty_report.status.success(), "empty token on report fell back to MUSTER_PANE");
+    assert_eq!(pane_record(&mut control, "p1").facts.and_then(|f| f.context_used), None);
+
+    let empty_revoke = Command::new(env!("CARGO_BIN_EXE_muster-daemon"))
+        .args(["delegate", "revoke"])
+        .env_clear()
+        .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+        .env("MUSTER_PANE", "p1")
+        .env("MUSTER_PANE_TOKEN", "")
+        .output()
+        .unwrap();
+    assert!(!empty_revoke.status.success(), "empty token on revoke fell back to MUSTER_PANE");
+
+    let still_ok = run_detached_report(
+        &daemon,
+        false,
+        None,
+        Some(&t1),
+        &["--agent", "claude", "--context-used", "43"],
+    );
+    assert!(still_ok.status.success(), "{}", String::from_utf8_lossy(&still_ok.stderr));
+    assert_eq!(pane_record(&mut control, "p1").facts.and_then(|f| f.context_used), Some(43.0));
 }
 
 /// Session-switch replacement revokes the old token at once; live daemon handoff preserves active

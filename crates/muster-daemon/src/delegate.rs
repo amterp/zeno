@@ -136,11 +136,8 @@ fn parse_revoke(
         return Err("--token cannot be combined with --pane, --attachment, or --all".to_string());
     }
     let explicit_pane_target = pane.is_some() || attachment.is_some() || all;
-    let token = token.or_else(|| {
-        (!explicit_pane_target)
-            .then(|| environment("MUSTER_PANE_TOKEN").filter(|t| !t.is_empty()))
-            .flatten()
-    });
+    let token = token
+        .or_else(|| (!explicit_pane_target).then(|| environment("MUSTER_PANE_TOKEN")).flatten());
     if let Some(token) = token {
         return Ok(Command::Revoke {
             pane: String::new(),

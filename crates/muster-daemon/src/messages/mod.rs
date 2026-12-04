@@ -115,6 +115,9 @@ pub(crate) struct Messages {
     handing_over: bool,
     /// Waits in progress, by ticket, and how to end each.
     waits: HashMap<u64, Sender<WaitEnded>>,
+    /// Which active wait tickets belong to a delegated attachment grant (`ticket -> grant_id`),
+    /// so revoking or replacing a grant cancels its waits immediately.
+    delegated_waits: HashMap<u64, u64>,
     /// Wakes for agents in panes that could not be rung yet, which the doorbell rings.
     pending: Vec<Wake>,
     /// Rings their agents have not yet taken, which the doorbell presses Return for again.
@@ -181,6 +184,8 @@ enum WaitEnded {
     Superseded,
     /// Its participant left, so nothing will answer it.
     Left,
+    /// Its delegated attachment token was revoked or replaced.
+    Revoked,
 }
 
 impl Messages {
@@ -213,6 +218,7 @@ impl Messages {
             service,
             handing_over: false,
             waits: HashMap::new(),
+            delegated_waits: HashMap::new(),
             told: Vec::new(),
             tellings: 0,
             human_groups,
@@ -343,6 +349,7 @@ impl Messages {
                 self.service.cancel_wait(*ticket);
             }
             self.waits.clear();
+            self.delegated_waits.clear();
         } else {
             // The handover failed. A new daemon that took over and died before this one
             // resumed may have written to the store, so read back what it holds.
@@ -361,6 +368,7 @@ impl Messages {
     /// nothing waits for the human if it was.
     fn members_changed(&mut self, members: Changed) -> (String, Answer) {
         for ticket in &members.ended {
+            self.delegated_waits.remove(ticket);
             if let Some(wait) = self.waits.remove(ticket) {
                 let _ = wait.send(WaitEnded::Left);
             }
@@ -571,7 +579,7 @@ pub(crate) fn handle(
     request: proto::MsgRequest,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
-    handle_caused(shared, request, None, hung_up)
+    handle_inner(shared, request, None, None, hung_up)
 }
 
 /// [`handle`], for the API request `cause`: the events of a post or an acknowledgement done
@@ -581,6 +589,26 @@ pub(crate) fn handle_caused(
     shared: &Arc<Shared>,
     request: proto::MsgRequest,
     cause: Option<&Cause>,
+    hung_up: &dyn Fn() -> bool,
+) -> Handled {
+    handle_inner(shared, request, cause, None, hung_up)
+}
+
+/// [`handle`], authenticated by a delegated attachment token.
+pub(crate) fn handle_delegated(
+    shared: &Arc<Shared>,
+    request: proto::MsgRequest,
+    delegated: &crate::delegation::Authenticated,
+    hung_up: &dyn Fn() -> bool,
+) -> Handled {
+    handle_inner(shared, request, None, Some(delegated), hung_up)
+}
+
+fn handle_inner(
+    shared: &Arc<Shared>,
+    request: proto::MsgRequest,
+    cause: Option<&Cause>,
+    delegated: Option<&crate::delegation::Authenticated>,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
     let caller = caller_of(request.caller.unwrap_or_default());
@@ -610,12 +638,27 @@ pub(crate) fn handle_caused(
         );
         return Handled::Reply(refused_as("", "pane_closed", &reason));
     }
+    // A delegated token acts strictly as its pane's agent. Never let a temporarily undetected
+    // agent fall through to `@human`.
+    if let Some(auth) = delegated
+        && !names_itself
+        && !panes.agent_in(&auth.pane)
+    {
+        return Handled::Reply(refused_as(
+            "",
+            "pane_unavailable",
+            &format!(
+                "pane {} has no active agent right now, so a delegated request cannot act as it",
+                auth.pane
+            ),
+        ));
+    }
     // Before the request too, so that a pair group it makes is named by what panes are called now.
     shared.messages().service.called(&panes);
     let carriable = carry::may_carry(&shared.messages().service, &caller, &asked, &panes);
     let kept = carriable.then(|| asked.clone());
     let reading = matches!(asked, Asked::Read(_));
-    let reply = respond(shared, &caller, asked, hung_up, &panes, cause);
+    let reply = respond(shared, &caller, asked, hung_up, &panes, cause, delegated);
     if reading
         && let Some(Detail::Msg(answer)) = reply.detail.as_deref()
         && let Some(Answer::Entries(entries)) = &answer.answer
@@ -666,7 +709,8 @@ pub(crate) fn from_nested(pane: &str, own: &str, nearest: &crate::attribution::N
         "pane {pane} runs {own}, and this request came from another {} (pid {}), outside the \
          process group the pane's own agent runs in. It inherited the pane's environment, so a \
          read or a wait would take the messages of the pane's agent; it may still post as the \
-         pane. `env -u MUSTER_PANE` in front of the nested command makes it a session of its own",
+         pane. `env -u MUSTER_PANE -u MUSTER_PANE_TOKEN` in front of the nested command makes it \
+         a session of its own",
         nearest.agent, nearest.pid
     );
     refused_as("", "nested_agent", &reason)
@@ -754,7 +798,7 @@ pub(crate) fn carried(
         }
         caller.elsewhere = Some(peer.inward(agent));
     }
-    let reply = respond(shared, &caller, asked, hung_up, &panes, None);
+    let reply = respond(shared, &caller, asked, hung_up, &panes, None, None);
     naming_the_panes(shared, reply, &panes)
 }
 
@@ -766,11 +810,12 @@ fn respond(
     hung_up: &dyn Fn() -> bool,
     panes: &Panes,
     cause: Option<&Cause>,
+    delegated: Option<&crate::delegation::Authenticated>,
 ) -> Reply {
     let reply = match asked {
         Asked::Post(post) => posting(shared, caller, &post, panes, cause),
         Asked::Resume(resume) => resuming(shared, caller, &resume.group, panes),
-        Asked::Wait(wait) => waiting(shared, caller, &wait, hung_up, panes),
+        Asked::Wait(wait) => waiting(shared, caller, &wait, hung_up, panes, delegated),
         Asked::Log(log) if log.follow => following(shared, log, hung_up),
         Asked::Join(join) => joining(shared, caller, &join, panes),
         Asked::Leave(leave) => leaving(shared, caller, &leave, panes),
@@ -1005,6 +1050,7 @@ impl Messages {
     /// Ends each answered wait with what it was told.
     pub(crate) fn end_waits(&mut self, answered: &[AnsweredWait]) {
         for answered in answered {
+            self.delegated_waits.remove(&answered.ticket);
             if let Some(wait) = self.waits.remove(&answered.ticket) {
                 let _ = wait.send(WaitEnded::Ready(vec![notice_of(&answered.notice)]));
             }
@@ -1014,8 +1060,25 @@ impl Messages {
     /// Ends the waits of members a group kept elsewhere let go of, as a leave ends its own.
     pub(crate) fn let_go(&mut self, tickets: &[u64]) {
         for ticket in tickets {
+            self.delegated_waits.remove(ticket);
             if let Some(wait) = self.waits.remove(ticket) {
                 let _ = wait.send(WaitEnded::Left);
+            }
+        }
+    }
+
+    /// Cancels any in-flight `msg wait` registered under a revoked or replaced delegated grant.
+    pub(crate) fn cancel_delegated_waits(&mut self, revoked: &[u64]) {
+        let tickets: Vec<u64> = self
+            .delegated_waits
+            .iter()
+            .filter_map(|(ticket, grant)| revoked.contains(grant).then_some(*ticket))
+            .collect();
+        for ticket in tickets {
+            self.delegated_waits.remove(&ticket);
+            self.service.cancel_wait(ticket);
+            if let Some(wait) = self.waits.remove(&ticket) {
+                let _ = wait.send(WaitEnded::Revoked);
             }
         }
     }
@@ -1439,7 +1502,11 @@ fn leaving(
 }
 
 fn end_wait(shared: &Shared, ticket: Option<u64>) {
-    let wait = ticket.and_then(|ticket| shared.messages().waits.remove(&ticket));
+    let wait = ticket.and_then(|ticket| {
+        let mut messages = shared.messages();
+        messages.delegated_waits.remove(&ticket);
+        messages.waits.remove(&ticket)
+    });
     if let Some(wait) = wait {
         let _ = wait.send(WaitEnded::Left);
     }
@@ -2053,12 +2120,36 @@ fn wait_reader(shared: &Shared, caller: &Caller, panes: &Panes) -> String {
         .unwrap_or_default()
 }
 
+fn delegation_ended(shared: &Shared, delegated: Option<&crate::delegation::Authenticated>) -> bool {
+    delegated.is_some_and(|auth| !shared.lock().is_delegation_active(auth))
+}
+
+fn delegation_expired() -> Reply {
+    refused_as("", "invalid_token", "delegated attachment token was revoked or expired")
+}
+
+fn deliver_wait_notices(
+    shared: &Shared,
+    reader: &str,
+    notices: Vec<msg_answer::Notice>,
+    delegated: Option<&crate::delegation::Authenticated>,
+) -> Reply {
+    if delegation_ended(shared, delegated) {
+        return delegation_expired();
+    }
+    for notice in &notices {
+        waits::heard_notice(shared, reader, &notice.group, notice.first, notice.last);
+    }
+    answered(String::new(), Answer::Notices(msg_answer::Notices { notices }))
+}
+
 fn waiting(
     shared: &Shared,
     caller: &Caller,
     wait: &proto::msg_request::Wait,
     hung_up: &dyn Fn() -> bool,
     panes: &Panes,
+    delegated: Option<&crate::delegation::Authenticated>,
 ) -> Reply {
     let reader = wait_reader(shared, caller, panes);
     let turns_before = turns_before(shared, caller, wait);
@@ -2079,18 +2170,21 @@ fn waiting(
                 let told = messages.take_told();
                 drop(messages);
                 tell_human(shared, told);
-                for notice in &notices {
-                    waits::heard_notice(shared, &reader, &notice.group, notice.first, notice.last);
-                }
                 let notices = notices.iter().map(notice_of).collect();
-                return answered(String::new(), Answer::Notices(msg_answer::Notices { notices }));
+                return deliver_wait_notices(shared, &reader, notices, delegated);
             }
             Ok(muster_msg::Waited::Waiting { ticket, superseded }) => {
-                if let Some(older) = superseded.and_then(|older| messages.waits.remove(&older)) {
-                    let _ = older.send(WaitEnded::Superseded);
+                if let Some(older) = superseded {
+                    messages.delegated_waits.remove(&older);
+                    if let Some(older) = messages.waits.remove(&older) {
+                        let _ = older.send(WaitEnded::Superseded);
+                    }
                 }
                 let (end, ended) = mpsc::channel();
                 messages.waits.insert(ticket, end);
+                if let Some(auth) = delegated {
+                    messages.delegated_waits.insert(ticket, auth.id);
+                }
                 log::debug("msg.waiting", fields! { "ticket" => ticket });
                 let told = messages.take_told();
                 drop(messages);
@@ -2099,14 +2193,14 @@ fn waiting(
             }
         }
     };
+    if delegation_ended(shared, delegated) {
+        return give_up(shared, &reader, ticket, &ended, GaveUp::DelegationEnded);
+    }
     let deadline = wait.timeout_ms.map(|ms| Instant::now() + Duration::from_millis(u64::from(ms)));
     loop {
         match ended.recv_timeout(LOOK_UP) {
             Ok(WaitEnded::Ready(notices)) => {
-                for notice in &notices {
-                    waits::heard_notice(shared, &reader, &notice.group, notice.first, notice.last);
-                }
-                return answered(String::new(), Answer::Notices(msg_answer::Notices { notices }));
+                return deliver_wait_notices(shared, &reader, notices, delegated);
             }
             Ok(WaitEnded::Left) => {
                 return refused_as(
@@ -2122,6 +2216,7 @@ fn waiting(
                     "a newer wait for this participant took over; at most one runs",
                 );
             }
+            Ok(WaitEnded::Revoked) => return delegation_expired(),
             Err(RecvTimeoutError::Disconnected) => {
                 return refused_as(
                     "",
@@ -2130,7 +2225,9 @@ fn waiting(
                 );
             }
             Err(RecvTimeoutError::Timeout) => {
-                let why = if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                let why = if delegation_ended(shared, delegated) {
+                    Some(GaveUp::DelegationEnded)
+                } else if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                     Some(GaveUp::TimedOut)
                 } else if hung_up() {
                     Some(GaveUp::HungUp)
@@ -2152,6 +2249,7 @@ enum GaveUp {
     HungUp,
     PaneClosed,
     NewTurn,
+    DelegationEnded,
 }
 
 /// Ends a wait nothing answered, unless a post answered it between the look that ended it and
@@ -2164,7 +2262,9 @@ fn give_up(
     why: GaveUp,
 ) -> Reply {
     let mut messages = shared.messages();
-    if let Ok(WaitEnded::Ready(notices)) = ended.try_recv() {
+    if !matches!(why, GaveUp::DelegationEnded)
+        && let Ok(WaitEnded::Ready(notices)) = ended.try_recv()
+    {
         drop(messages);
         for notice in &notices {
             waits::heard_notice(shared, reader, &notice.group, notice.first, notice.last);
@@ -2173,11 +2273,13 @@ fn give_up(
     }
     messages.service.cancel_wait(ticket);
     messages.waits.remove(&ticket);
+    messages.delegated_waits.remove(&ticket);
     let named = match why {
         GaveUp::TimedOut => "timed_out",
         GaveUp::HungUp => "hung_up",
         GaveUp::PaneClosed => "pane_closed",
         GaveUp::NewTurn => "new_turn",
+        GaveUp::DelegationEnded => "delegation_ended",
     };
     log::debug("msg.wait.ended", fields! { "ticket" => ticket, "why" => named });
     match why {
@@ -2192,6 +2294,9 @@ fn give_up(
             "the agent started a new turn, which reads what arrives itself; its next Stop hook \
              waits again",
         ),
+        GaveUp::DelegationEnded => {
+            refused_as("", "invalid_token", "delegated attachment token was revoked or expired")
+        }
         GaveUp::TimedOut | GaveUp::HungUp => {
             refused_as("", "timed_out", "nothing arrived before the timeout")
         }

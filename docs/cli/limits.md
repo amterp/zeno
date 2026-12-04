@@ -548,7 +548,8 @@ refusal as nothing to read. What it is taken for gives the pane none of its own 
 another participant, with `--as` or `join --name`, is a session of its own and leaves the pane where
 it was. Once a nested session has joined under a name of its own, everything it runs is that
 name's, its hooks' reads included, so it reads its own messages and none of the pane's.
-`env -u MUSTER_PANE` in front of the nested command makes it a session of its own whatever it runs.
+`env -u MUSTER_PANE -u MUSTER_PANE_TOKEN` in front of the nested command makes it a session of its
+own whatever it runs.
 
 Codex's shared app-server is refused whatever it reports. With its default settings, Codex 0.160
 runs the commands and hooks of every Codex session on the machine in one `codex app-server` process,
@@ -572,8 +573,12 @@ start time) and attachment slot, never logged or persisted to disk, and dies whe
 the pane closes, the attachment is revoked (`muster-daemon delegate revoke`), or the client mints a
 replacement for the same attachment (as on a session switch). A `muster-daemon report` (any field,
 including transcript provenance) or `muster msg` carrying a valid token skips the process-group walk
-and acts as the token's pane, overriding `$MUSTER_PANE` when the two disagree. An invalid, revoked,
-or expired token is refused and never ignored.
+and acts as the token's pane, overriding `$MUSTER_PANE` when the two disagree. An invalid, empty,
+revoked, or expired token is refused and never ignored. Because a token bypasses the process-group
+walk, a harness must scope `MUSTER_PANE_TOKEN` strictly to the attachment it was minted for - never
+into a shared multi-session environment - and nested child agents spawned inside a worker's shell
+should run under `env -u MUSTER_PANE -u MUSTER_PANE_TOKEN` when they should be sessions of their
+own.
 
 ## A reopened maker brings back helpers on its own machine only
 

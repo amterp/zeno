@@ -166,10 +166,12 @@ pub fn send_needs(presses_keys: bool) -> Option<(&'static str, u32)> {
 /// answered as a plain wait rewakes the session at the end of every turn. And it refuses a
 /// request it does not know as though messaging were missing altogether.
 pub fn msg_needs(request: &crate::MsgRequest) -> Option<(&'static str, u32)> {
-    if request.caller.as_ref().is_some_and(|caller| caller.token.is_some()) {
-        return Some(("accept a delegated attachment token", DELEGATED_ATTACHMENTS));
-    }
-    match &request.request {
+    let token = request
+        .caller
+        .as_ref()
+        .is_some_and(|caller| caller.token.is_some())
+        .then_some(("accept a delegated attachment token", DELEGATED_ATTACHMENTS));
+    let verb = match &request.request {
         Some(Asked::Log(log)) if log.newest.is_some() || log.before.is_some() => {
             Some(("send a log a page at a time", PAGED_LOG))
         }
@@ -204,6 +206,11 @@ pub fn msg_needs(request: &crate::MsgRequest) -> Option<(&'static str, u32)> {
         }
         Some(Asked::GroupDelete(_)) => Some(("delete a group", 3)),
         _ => None,
+    };
+    match (token, verb) {
+        (Some(t), Some(v)) => Some(if v.1 > t.1 { v } else { t }),
+        (Some(t), None) => Some(t),
+        (None, v) => v,
     }
 }
 

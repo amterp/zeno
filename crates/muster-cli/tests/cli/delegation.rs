@@ -4,9 +4,10 @@
 use std::os::unix::net::UnixListener;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
-use muster_daemon_proto::{self as proto, connection};
-use muster_harness::requests::{beside, create, in_new_tab, make, snapshot};
+use muster_daemon_proto::{self as proto, connection, session_request};
+use muster_harness::requests::{beside, create, expect, in_new_tab, make, session, snapshot};
 use muster_harness::{Daemon, built_daemon, until_some};
 
 fn daemon_bin() -> std::path::PathBuf {
@@ -156,7 +157,7 @@ fn detached_worker_uses_token_for_msg_post_read_and_wait_across_attachments_and_
     assert!(!stale_post.status.success(), "old token posted after session switch");
     assert!(!String::from_utf8_lossy(&stale_post.stderr).contains(&t1));
 
-    // 5. Invalid token with valid MUSTER_PANE is refused, never ignored.
+    // 5. Invalid or empty token with valid MUSTER_PANE is refused, never ignored.
     let invalid = run_detached_msg(
         &daemon,
         false,
@@ -165,6 +166,15 @@ fn detached_worker_uses_token_for_msg_post_read_and_wait_across_attachments_and_
         &["msg", "post", "--to", &p2_word, "forged"],
     );
     assert!(!invalid.status.success(), "invalid token was ignored");
+
+    let empty = run_detached_msg(
+        &daemon,
+        false,
+        Some("p1"),
+        Some(""),
+        &["msg", "post", "--to", &p2_word, "empty-token"],
+    );
+    assert!(!empty.status.success(), "empty token fell back to MUSTER_PANE");
 
     // 6. Revoking p1's new attachment via foreground agent blocks delivery after detach.
     daemon.type_into("p1", &format!("hook-run {} delegate revoke", daemon_bin().display()));
@@ -180,6 +190,132 @@ fn detached_worker_uses_token_for_msg_post_read_and_wait_across_attachments_and_
 }
 
 #[test]
+fn delegated_token_ignores_leftover_messaging_inbox_socket() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", beside("p1", proto::Side::Right)));
+    daemon.run_agent("p1");
+    daemon.run_agent("p2");
+
+    let p1_word = callsign(&daemon, "p1");
+    let p2_word = callsign(&daemon, "p2");
+    let t1 = mint_from_pane(&daemon, "p1", 1);
+    let t2 = mint_from_pane(&daemon, "p2", 2);
+
+    let other_inbox = daemon.root().join("other-inbox.sock");
+    let _other_listener = UnixListener::bind(&other_inbox).unwrap();
+    let other_join = Command::new(env!("CARGO_BIN_EXE_muster"))
+        .args(["msg", "join", "--name", "other", "--group", "g-other"])
+        .env_clear()
+        .env("HOME", daemon.root().join("home"))
+        .env("PATH", "/usr/bin:/bin")
+        .env("MUSTER_DAEMON", daemon_bin())
+        .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+        .env("CLAUDE_CODE_MESSAGING_SOCKET", &other_inbox)
+        .output()
+        .unwrap();
+    assert!(other_join.status.success(), "{}", String::from_utf8_lossy(&other_join.stderr));
+
+    let delegated_with_inbox = Command::new(env!("CARGO_BIN_EXE_muster"))
+        .args(["msg", "post", "--to", &p2_word, "from-token-not-inbox"])
+        .env_clear()
+        .env("HOME", daemon.root().join("home"))
+        .env("PATH", "/usr/bin:/bin")
+        .env("MUSTER_DAEMON", daemon_bin())
+        .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+        .env("MUSTER_PANE_TOKEN", &t1)
+        .env("CLAUDE_CODE_MESSAGING_SOCKET", &other_inbox)
+        .output()
+        .unwrap();
+    assert!(
+        delegated_with_inbox.status.success(),
+        "{}",
+        String::from_utf8_lossy(&delegated_with_inbox.stderr)
+    );
+
+    let read_after_inbox = run_detached_msg(&daemon, false, None, Some(&t2), &["msg", "read"]);
+    let read_out = String::from_utf8_lossy(&read_after_inbox.stdout);
+    assert!(read_out.contains("from-token-not-inbox"), "{read_out}");
+    assert!(read_out.contains(&p1_word), "expected author {p1_word}, got: {read_out}");
+    assert!(!read_out.contains("other:"), "token hijacked leftover inbox participant: {read_out}");
+}
+
+#[test]
+fn replacing_delegation_cancels_in_flight_msg_wait_without_consuming_next_session_message() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", beside("p1", proto::Side::Right)));
+    daemon.run_agent("p1");
+    daemon.run_agent("p2");
+
+    let p1_word = callsign(&daemon, "p1");
+    let t1 = mint_from_pane(&daemon, "p1", 1);
+    let t2 = mint_from_pane(&daemon, "p2", 2);
+
+    let mut logging = daemon.connect();
+    let follow = session_request::Request::FollowLog(session_request::FollowLog { after: None });
+    expect(&mut logging, session(follow), proto::Outcome::Done);
+
+    // Start a long blocking wait holding t1.
+    let cli = env!("CARGO_BIN_EXE_muster");
+    let home = daemon.root().join("home");
+    let socket = daemon.socket_path().to_path_buf();
+    let bin = daemon_bin();
+    let t1_for_wait = t1.clone();
+    let waiter = std::thread::spawn(move || {
+        let mut cmd = Command::new(cli);
+        cmd.args(["msg", "wait", "--timeout", "15"])
+            .env_clear()
+            .env("HOME", home)
+            .env("PATH", "/usr/bin:/bin")
+            .env("MUSTER_DAEMON", bin)
+            .env("MUSTER_DAEMON_SOCKET", socket)
+            .env("MUSTER_PANE_TOKEN", t1_for_wait)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
+        cmd.output().unwrap()
+    });
+    logging.logged_until("msg.waiting", Duration::from_secs(10));
+
+    // Session switch under the same client pid replaces t1 with t1_next.
+    let switched = Instant::now();
+    let t1_next = mint_from_pane(&daemon, "p1", 3);
+    let wait_out = waiter.join().unwrap();
+    assert!(
+        !wait_out.status.success(),
+        "in-flight wait for replaced token succeeded: {}",
+        String::from_utf8_lossy(&wait_out.stdout)
+    );
+    assert!(
+        switched.elapsed() < Duration::from_secs(5),
+        "in-flight wait took too long to cancel after replacement: {:?}",
+        switched.elapsed()
+    );
+
+    // A message posted after the switch must reach t1_next without having been consumed by t1.
+    let posted = run_detached_msg(
+        &daemon,
+        false,
+        None,
+        Some(&t2),
+        &["msg", "post", "--to", &p1_word, "for-next-session"],
+    );
+    assert!(posted.status.success(), "{}", String::from_utf8_lossy(&posted.stderr));
+
+    let next_wait =
+        run_detached_msg(&daemon, false, None, Some(&t1_next), &["msg", "wait", "--timeout", "2"]);
+    assert!(next_wait.status.success(), "{}", String::from_utf8_lossy(&next_wait.stderr));
+    let next_read = run_detached_msg(&daemon, false, None, Some(&t1_next), &["msg", "read"]);
+    assert!(next_read.status.success(), "{}", String::from_utf8_lossy(&next_read.stderr));
+    let next_out = String::from_utf8_lossy(&next_read.stdout);
+    assert!(next_out.contains("for-next-session"), "{next_out}");
+}
+
+#[test]
 fn newer_muster_msg_with_token_refuses_older_daemon_without_delegation() {
     let dir = std::env::temp_dir().join(format!("muster-cli-old-token-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -188,37 +324,40 @@ fn newer_muster_msg_with_token_refuses_older_daemon_without_delegation() {
     let listener = UnixListener::bind(&socket).unwrap();
 
     let server = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let _hello = connection::receive::<proto::Hello>(&mut stream).unwrap().unwrap();
-        let welcome = proto::HelloAnswer {
-            answer: Some(proto::hello_answer::Answer::Welcome(proto::Welcome {
-                protocol: Some(proto::Version { major: 1, minor: 19 }),
-                ..proto::Welcome::default()
-            })),
-        };
-        connection::send(&mut stream, &welcome).unwrap();
-        assert!(
-            connection::receive::<proto::Request>(&mut stream).unwrap().is_none(),
-            "CLI sent token request to 1.19 daemon"
-        );
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _hello = connection::receive::<proto::Hello>(&mut stream).unwrap().unwrap();
+            let welcome = proto::HelloAnswer {
+                answer: Some(proto::hello_answer::Answer::Welcome(proto::Welcome {
+                    protocol: Some(proto::Version { major: 1, minor: 19 }),
+                    ..proto::Welcome::default()
+                })),
+            };
+            connection::send(&mut stream, &welcome).unwrap();
+            assert!(
+                connection::receive::<proto::Request>(&mut stream).unwrap().is_none(),
+                "CLI sent token request to 1.19 daemon"
+            );
+        }
     });
 
-    let output = Command::new(env!("CARGO_BIN_EXE_muster"))
-        .args(["msg", "read"])
-        .env_clear()
-        .env("HOME", &dir)
-        .env("MUSTER_HOME", &dir)
-        .env("MUSTER_DAEMON_SOCKET", &socket)
-        .env("MUSTER_PANE", "p1")
-        .env("MUSTER_PANE_TOKEN", "mdt_fake")
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    for token in ["mdt_fake", ""] {
+        let output = Command::new(env!("CARGO_BIN_EXE_muster"))
+            .args(["msg", "read"])
+            .env_clear()
+            .env("HOME", &dir)
+            .env("MUSTER_HOME", &dir)
+            .env("MUSTER_DAEMON_SOCKET", &socket)
+            .env("MUSTER_PANE", "p1")
+            .env("MUSTER_PANE_TOKEN", token)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "token {token:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("1.19"), "{stderr}");
+        assert!(stderr.contains("delegated attachment token"), "{stderr}");
+    }
     server.join().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
-
-    assert_eq!(output.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("1.19"), "{stderr}");
-    assert!(stderr.contains("delegated attachment token"), "{stderr}");
 }
