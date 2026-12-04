@@ -348,18 +348,25 @@ fn overrides_fingerprint(overrides: &Path) -> Fingerprint {
     seen
 }
 
-/// The files of a person's harness directories the loader reads, by `<directory>/<file>`. What
-/// else a directory holds, an adapter's own files, changes nothing that is loaded.
+/// What the loader reads in a person's harness directories, by `<directory>/<file>`: its two
+/// files, and each file its `adapter.toml` names, since a directory that names a file not yet
+/// written is not loaded until it is. A named file not there counts as one with no size or time.
 fn harnesses_fingerprint(harnesses: &Path) -> Fingerprint {
     let Ok(found) = muster_adapters::directory::directories(harnesses) else { return Vec::new() };
     let mut seen = Vec::new();
     for directory in found {
-        for file in [muster_detect::MANIFEST_FILE, muster_adapters::directory::FILE] {
-            let Ok(metadata) = std::fs::metadata(directory.join(file)) else { continue };
-            let mut name = directory.file_name().unwrap_or_default().to_os_string();
-            name.push("/");
-            name.push(file);
-            seen.push((name, metadata.len(), metadata.modified().ok()));
+        let files = [muster_detect::MANIFEST_FILE, muster_adapters::directory::FILE]
+            .map(|file| directory.join(file))
+            .into_iter()
+            .chain(muster_adapters::directory::named_files(&directory));
+        for path in files {
+            let metadata = std::fs::metadata(&path).ok();
+            let name = path.strip_prefix(harnesses).unwrap_or(&path).as_os_str().to_os_string();
+            seen.push((
+                name,
+                metadata.as_ref().map_or(0, std::fs::Metadata::len),
+                metadata.and_then(|metadata| metadata.modified().ok()),
+            ));
         }
     }
     seen
@@ -889,6 +896,36 @@ contains = ["probe-state:working"]
         });
         assert!(detecting.overrides_moved());
         let _ = std::fs::remove_dir_all(&overrides);
+    }
+
+    /// A harness directory whose `adapter.toml` names a file not yet written is not loaded, and
+    /// writing the file is a change: copying a directory in can land the adapter before its files.
+    #[test]
+    fn a_file_an_adapter_names_appearing_is_a_change() {
+        let harnesses =
+            std::env::temp_dir().join(format!("muster-detect-named-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&harnesses);
+        let sprite = harnesses.join("sprite");
+        std::fs::create_dir_all(&sprite).unwrap();
+        std::fs::write(sprite.join("manifest.toml"), SPRITE).unwrap();
+        std::fs::write(
+            sprite.join("adapter.toml"),
+            "contract = 1\nname = \"Sprite\"\n[install]\nrun = [[\"{dir}/install.sh\"]]\n",
+        )
+        .unwrap();
+        let detecting = Detecting::start(Directories {
+            harnesses: Some(harnesses.clone()),
+            ..Directories::default()
+        });
+        let manifests = detecting.manifests_within(Duration::from_secs(30));
+        assert!(manifests.expect("the first load").agent_named("sprite").is_none());
+        assert!(!detecting.overrides_moved(), "nothing has changed since the load");
+
+        std::fs::write(sprite.join("install.sh"), "").unwrap();
+        assert!(detecting.overrides_moved());
+        let changed = detecting.adopt(detecting.load(&[]));
+        assert_eq!(changed.iter().map(Agent::id).collect::<Vec<_>>(), ["sprite"]);
+        let _ = std::fs::remove_dir_all(&harnesses);
     }
 
     /// A reload that changes only where a manifest came from, or what was ignored, starts no
