@@ -1088,7 +1088,7 @@ pub const MANIFEST_FILE: &str = "manifest.toml";
 /// when it would not: its manifest, held to the rules an override file is, named for the
 /// directory rather than the file, then its adapter, if it has one.
 pub fn read_harness_directory(dir: &Path) -> Result<HarnessDirectory, String> {
-    let text = match std::fs::read_to_string(dir.join(MANIFEST_FILE)) {
+    let text = match directory::read_regular(&dir.join(MANIFEST_FILE)) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(format!("it has no {MANIFEST_FILE}"));
@@ -1166,7 +1166,7 @@ pub fn is_override_file(path: &Path) -> bool {
 /// reports when it ignores the file. `muster harness check` calls this too, so that what it says
 /// of a file is what the daemon would.
 pub fn read_override(path: &Path) -> Result<(Written, String), String> {
-    let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let text = directory::read_regular(path).map_err(|error| error.to_string())?;
     let manifest = override_manifest(path, &text)?;
     Ok((manifest, text))
 }

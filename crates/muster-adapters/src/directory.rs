@@ -108,11 +108,33 @@ pub struct Read {
     pub unknown_keys: Vec<String>,
 }
 
+/// The text of the file at `path`, refusing anything but a regular file once links are
+/// followed. A named pipe or a device would otherwise hold the loader, which the daemon runs
+/// every couple of seconds, until something wrote to it: the file is opened without waiting for
+/// a writer and checked before it is read.
+pub fn read_regular(path: &Path) -> std::io::Result<String> {
+    use std::io::Read as _;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    let mut file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "it is not a regular file",
+        ));
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    Ok(text)
+}
+
 /// Reads `dir`'s `adapter.toml`: none when it has none, and an error, worded to follow "it is
 /// not loaded because", when the file cannot be used.
 pub fn read(dir: &Path) -> Result<Option<Read>, String> {
     let path = dir.join(FILE);
-    let text = match std::fs::read_to_string(&path) {
+    let text = match read_regular(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("its {FILE} could not be read: {error}")),
@@ -316,7 +338,7 @@ fn executable(_: &std::fs::Metadata) -> bool {
 /// Every path `dir`'s `adapter.toml` names, whether it is there or not: whether the directory
 /// loads depends on these as well as on the file itself. None for a file that cannot be read.
 pub fn named_files(dir: &Path) -> Vec<PathBuf> {
-    let Ok(text) = std::fs::read_to_string(dir.join(FILE)) else { return Vec::new() };
+    let Ok(text) = read_regular(&dir.join(FILE)) else { return Vec::new() };
     let Ok(read) = parse(&text) else { return Vec::new() };
     let paths = read.adapter.named_paths().unwrap_or_default();
     paths.into_iter().map(|relative| dir.join(relative)).collect()

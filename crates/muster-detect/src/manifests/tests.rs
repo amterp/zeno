@@ -593,6 +593,50 @@ fn a_compiled_adapter_is_an_adapter_too_and_a_harness_without_one_has_none() {
     assert!(manifests.adapter_for("gemini").is_none());
 }
 
+/// A named pipe where a manifest or an adapter file should be would hold the loader until
+/// something wrote to it; the loader refuses it, as anything but a regular file, and goes on.
+#[test]
+fn a_file_that_is_not_a_regular_file_is_refused_rather_than_waited_on() {
+    let mine = Overrides::new(
+        "fifo-directories",
+        &[
+            ("good/manifest.toml", &harness("good", "1")),
+            ("piped/notes.txt", ""),
+            ("adapted/manifest.toml", &harness("adapted", "1")),
+        ],
+    );
+    let overrides = Overrides::new("fifo-overrides", &[]);
+    for fifo in [
+        mine.0.join("piped/manifest.toml"),
+        mine.0.join("adapted/adapter.toml"),
+        overrides.0.join("cursor.toml"),
+    ] {
+        let path = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: path is a NUL-terminated string that lives across the call.
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0, "{}", fifo.display());
+    }
+    let (sent, loaded) = std::sync::mpsc::channel();
+    let (harnesses, overridden) = (mine.0.clone(), overrides.0.clone());
+    std::thread::spawn(move || {
+        let _ = sent.send(Manifests::load(&Sources {
+            harnesses: Some(&harnesses),
+            overrides: Some(&overridden),
+            ..Sources::default()
+        }));
+    });
+    let (manifests, warnings) = loaded
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the load finished rather than waiting on a pipe");
+    assert!(manifests.agent_named("good").is_some());
+    assert!(manifests.agent_named("piped").is_none());
+    assert!(manifests.agent_named("adapted").is_none());
+    assert_eq!(manifests.source(&Agent::new("cursor")), Some(&Source::BuiltIn));
+    assert_eq!(warnings.len(), 3, "{warnings:?}");
+    for warning in &warnings {
+        assert!(warning.problem.contains("not a regular file"), "{warning:?}");
+    }
+}
+
 #[test]
 fn a_harness_directory_that_cannot_be_used_leaves_the_others_loading() {
     let escaping = adapter("Escape").replace("{dir}/README.md", "{dir}/../good/manifest.toml");
