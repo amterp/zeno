@@ -522,6 +522,32 @@ mod tests {
     }
 
     #[test]
+    fn a_partial_reconnect_cannot_replace_a_confirmed_holding() {
+        let mut holdings = Holdings::default();
+        let key = || ("g".to_string(), "a".to_string());
+        holdings.entry("far", 10, key(), Some(held("a", 1)));
+        holdings.ended("far", 10, 1);
+        holdings.unlinked("far");
+
+        assert!(holdings.entry("far", 20, key(), Some(held("a", 2))).is_none());
+        assert_eq!(members(&holdings), [("a".to_string(), 1, true)]);
+        assert!(holdings.ended("far", 20, 2).is_empty(), "one entry of two arrived");
+        assert_eq!(members(&holdings), [("a".to_string(), 1, true)]);
+
+        holdings.unlinked("far");
+        holdings.entry("far", 30, key(), Some(held("a", 3)));
+        assert_eq!(
+            holdings.ended("far", 30, 1),
+            [("g".to_string(), "a".to_string(), Some(held("a", 3)))]
+        );
+        assert_eq!(members(&holdings), [("a".to_string(), 3, false)]);
+        assert_eq!(
+            holdings.entry("far", 30, key(), Some(held("a", 4))),
+            Some(("g".to_string(), "a".to_string(), Some(held("a", 4))))
+        );
+    }
+
+    #[test]
     fn a_machines_replacement_drops_what_it_no_longer_sent_once_it_ends() {
         let mut holdings = Holdings::default();
         let key = |member: &str| ("g".to_string(), member.to_string());
