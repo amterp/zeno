@@ -246,6 +246,15 @@ since its daemon began watching it has no turn to read, and the read is refused 
 How far back the window goes is the daemon's limit rather than a promise made here; see
 `muster docs limits`.
 
+To see why a pane reads the state it does, ask detection rather than its output:
+
+    muster pane detect --pane p1w3r0ab2n
+
+That names the agent found in the pane and the manifest that read its screen, shows each rule
+that matched and the one that decided, and says what the pane publishes and where that came from.
+`muster pane capture` saves the screen to a file to judge later. `muster docs harnesses` covers
+both, and writing a manifest with them.
+
 ## Compacting an agent
 
 An agent near the end of its context can be compacted before it runs out, with what its summary

@@ -327,3 +327,46 @@ are the daemon's when both come from the same Muster. It exits 1 for one the dae
 
     muster harness check ~/.muster/harnesses/sprocket
     muster harness check ~/.muster/agent-detection/sprocket.toml
+
+## Writing a manifest for a program Muster does not know
+
+`muster pane detect` says what detection makes of a pane's screen: which agent it found in the
+pane's foreground and by what name, which manifest it read the screen with, the state each rule
+reads, which rule decided, what the prompt holds, and the text of every region a rule reads. For
+a live pane it also says what the pane publishes and where that state came from: the agent's hook
+report, the screen, its process, or OSC 7501.
+
+    muster pane detect --pane otter
+    muster pane detect --pane otter --json
+
+`--manifest <file>` reads the screen with a manifest you have not saved yet, as the override it
+would become, so a file the daemon would ignore is refused with the daemon's reason. The answer
+says whether the manifest's names identify the pane's foreground (`identifies` in `--json`), and
+reads its rules either way, since a new manifest often does not identify its program yet.
+
+    muster pane detect --pane otter --manifest tally.toml
+
+`muster pane capture` saves a pane's screen to a file, and `--screen` judges a saved one with no
+window or daemon, so a folder of screens replays in a script:
+
+    muster pane capture --pane otter screens/counting.json
+    muster pane capture --pane otter screens/ready.json
+    for screen in screens/*.json; do
+      printf '%s ' "$screen"
+      muster pane detect --screen "$screen" --manifest tally.toml --json |
+        jq -r '.state + " " + (.rule // "(no rule)")'
+    done
+
+Without `--manifest`, a saved screen is read with the built-in manifests and the overrides in
+`~/.muster/agent-detection/`, as a daemon on this machine would read it.
+
+A capture is JSON holding what detection reads: `screen`, the active screen's rows; `typed`, the
+same rows with faint text blanked, which is what a prompt is read from; `title`; `progress`, the
+last OSC 9 payload; `agent`, the agent the pane's daemon had found there; and `foreground`, the
+processes in the pane's foreground with the `MUSTER_AGENT` each was started with. Only `screen` is required, so a screen written by hand works
+too. The keys match the cases in Muster's conformance corpus, so a capture can become one.
+
+A screen holds whatever was printed or typed in the pane, and a command line can hold a secret.
+Muster captures only when you run `muster pane capture` or `muster pane detect`, never in the
+background, and writes the file readable by you alone. `-` prints it instead of writing a file.
+Read a capture before you share it.

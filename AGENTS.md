@@ -38,7 +38,8 @@ Esc, a conversation with one agent on that agent's row, every group you are in o
 Conversations menu on an agent's right-click and in the Window menu, compacting an agent's context when asked or once it is full enough, and telling it to compact itself before that, at thresholds set by harness, directory or pane, restarting an agent in its session from its
 notice, its menus or the CLI, upgrading Muster through Homebrew from its own menu or `muster upgrade`, installing a
 harness's adapter through the harness's own plugin command, with `muster window` saying whose adapter is not reporting,
-and a canvas: a pane that draws a Markdown, HTML or image document an agent wrote, beside its terminal, replaced
+a pane's detection explained rule by rule, against a manifest not yet saved too, and its screen captured to a file a
+manifest replays against with no Muster running, and a canvas: a pane that draws a Markdown, HTML or image document an agent wrote, beside its terminal, replaced
 whole with `muster canvas write` and kept through a restart, a reopen and a daemon replacement.
 
 `docs/origin.md` is why this exists, `docs/architecture.md` is the shape, `docs/configuration.md` is every
