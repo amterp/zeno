@@ -1578,17 +1578,14 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
     let (hidden, shown): (Vec<&daemon_proto::Tab>, Vec<&daemon_proto::Tab>) =
         snapshot.tabs.iter().partition(|tab| tab.hidden);
     let roster_tab = |tab: &daemon_proto::Tab| {
-        let mut panes = Vec::new();
-        panes_of(tab.root.as_ref(), &mut panes);
-        let floating = local_floats(tab);
-        panes.extend(floating.iter().map(|(pane, _)| (*pane).to_string()));
+        let floating = if tab.hidden { Vec::new() } else { local_floats(tab) };
         muster_proto::RosterTab {
             daemon_ids: vec![machine.clone()],
             tab_id: tab.tab.clone(),
             label: tab.label.as_ref().and_then(|label| label.text.clone()).unwrap_or_default(),
             given_name: tab.label.as_ref().and_then(|label| label.text.clone()).unwrap_or_default(),
             color: tab.color.as_ref().and_then(|color| color.value.clone()).unwrap_or_default(),
-            panes: panes
+            panes: local_members(tab)
                 .into_iter()
                 .map(|pane| {
                     let record = records.get(pane.as_str());
@@ -1621,10 +1618,10 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
                         conversation: record
                             .and_then(|record| record.conversation.as_ref())
                             .map(roster_conversation),
-                        floating: (!tab.hidden)
-                            .then(|| floating.iter().find(|(id, _)| *id == pane))
-                            .flatten()
-                            .map(|(_, placement)| placement.clone()),
+                        floating: floating
+                            .iter()
+                            .find(|(id, _)| *id == pane)
+                            .map(|(_, float)| *float),
                         pane_id: pane,
                         ..muster_proto::RosterPane::default()
                     }

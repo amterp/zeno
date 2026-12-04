@@ -6380,8 +6380,9 @@ impl Departure {
     /// of its first, at the copy's ratio. One request per pane, so a refusal part way leaves
     /// some panes in each tab, every one still running; it is logged, and nothing is retried.
     fn move_into_a_tab_of_its_own(self) {
-        let into = mint_tab();
         use muster_core::mirror::backend::{CopyLayout, CopyNode};
+
+        let into = mint_tab();
         let mut asked = Vec::new();
         let mut layout = CopyLayout::default();
         if let Some(root) = &self.own {

@@ -638,7 +638,8 @@ pub fn rearrange(
         match parts.iter().find(|part| part.daemon == *daemon) {
             Some(part) if !part.writable => {
                 return Err(format!(
-                    "{daemon} cannot take {pane} into the tab just now: it is unreachable, still                      restoring, stopping, or too old to hold a tab spanning machines"
+                    "{daemon} cannot take {pane} into the tab just now: it is unreachable, still \
+                     restoring, stopping, or too old to hold a tree spanning machines"
                 ));
             }
             Some(_) => {}

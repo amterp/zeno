@@ -91,7 +91,7 @@ fn composition_conformance() {
                         .and_then(|tab| composition.tab(tab))
                         .and_then(|tab| {
                             let (parts, settled) =
-                                spanning::parts_of(tab, mirror, |_| true, |_| false);
+                                spanning::parts_of(tab, mirror, |_| true, |_| true, |_| false);
                             spanning::merge(&parts, &settled)
                         })
                         .and_then(|merged| merged.tree)
