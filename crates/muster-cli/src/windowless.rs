@@ -694,9 +694,7 @@ fn clear_pane(
 /// nothing was queued under the operation.
 fn cancelled(answer: daemon_proto::Answer) -> Response {
     match answer.outcome() {
-        daemon_proto::Outcome::AlreadySo => {
-            Response::noted("(nothing was queued under that operation)".to_string())
-        }
+        daemon_proto::Outcome::AlreadySo => Response::noted(muster_core::intent::NOTHING_TO_CANCEL),
         _ => changed(answer),
     }
 }

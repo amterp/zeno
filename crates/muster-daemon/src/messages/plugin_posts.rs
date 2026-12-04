@@ -215,8 +215,9 @@ pub(crate) fn tell_person(
     let said = match routed {
         Ok(Some(away)) => {
             let ended: Ended = Box::new(move |answered| {
-                // A lost answer may have told the person: the dialog stays marked told.
-                if let Answered::Refused(_) = answered {
+                // A lost answer may or may not have told the person. The dialog is unmarked so
+                // that the plugin can tell them again: told twice rather than never told.
+                if answered != Answered::Posted {
                     untold();
                 }
                 ended(answered);

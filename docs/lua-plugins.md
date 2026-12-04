@@ -2126,7 +2126,10 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    group, and guards on a post that is not to exactly one agent in a pane here are refused rather
    than ignored. A post for a group kept on another machine is refused `unreachable` unless that
    machine speaks 1.20, since an older one would post it without its answers, urgency and
-   plugin, and it ends `lost` when that machine was asked and never answered. Besides section 6.2's reasons, an intent can be refused with `invalid`, for a
+   plugin, and it ends `lost` when that machine was asked and never answered. Until an intent is
+   carried to another machine with its `submission` remembered there, `muster.retry` of a `lost`
+   submission answers `lost` again rather than running it, and a `TellPerson` that ended `lost`
+   leaves its dialog untold, so a new submission may tell the person twice. Besides section 6.2's reasons, an intent can be refused with `invalid`, for a
    line or post the daemon will not send, and `no_group`. `pane.block_since_ms` is the date the
    pane began reading blocked, which a Return or Esc at the dialog keeps. `busy` stays unknown,
    and `TellPerson`'s `key` is only logged until banners (step 9).

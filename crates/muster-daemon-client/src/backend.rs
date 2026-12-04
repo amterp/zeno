@@ -400,6 +400,10 @@ fn in_tree(at: &InTree, floating: Option<proto::FloatingPanes>) -> placement::Wh
     })
 }
 
+fn unchanged_if_already_so(answer: &proto::Answer) -> Outcome {
+    Outcome { unchanged: answer.outcome() == proto::Outcome::AlreadySo, ..Outcome::default() }
+}
+
 fn beside(pane: &PaneId, side: Side) -> placement::Where {
     beside_at(pane, side, None)
 }
@@ -516,15 +520,15 @@ impl BackendChannel for DaemonBackend {
                 }
                 let guards = self.compaction_guards(guards)?;
                 let compact = pane_request::Compact { pane: pane.to_string(), focus, then, guards };
-                self.pane_request(pane_request::Request::Compact(compact))?;
-                done
+                let answer = self.pane_request(pane_request::Request::Compact(compact))?;
+                Ok(unchanged_if_already_so(&answer))
             }
             BackendIntent::ClearPane { pane, then, guards } => {
                 self.speaks_since(muster_daemon_proto::version::CLEARS, "clear an agent")?;
                 let guards = self.compaction_guards(guards)?;
                 let clear = pane_request::Clear { pane: pane.to_string(), then, guards };
-                self.pane_request(pane_request::Request::Clear(clear))?;
-                done
+                let answer = self.pane_request(pane_request::Request::Clear(clear))?;
+                Ok(unchanged_if_already_so(&answer))
             }
             BackendIntent::MarkUnread { pane } => {
                 self.speaks_since(

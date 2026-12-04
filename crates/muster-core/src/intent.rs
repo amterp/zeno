@@ -588,7 +588,13 @@ pub struct Outcome {
     /// What a reopen brought back beyond the pane it made.
     pub reopened: Option<Reopened>,
     pub canvas_revision: Option<u64>,
+    /// The daemon found nothing to change: a cancel that found nothing queued under its
+    /// operation, which the person is told ([`NOTHING_TO_CANCEL`]).
+    pub unchanged: bool,
 }
+
+/// What a compaction's or a clear's cancel says when nothing was queued under its operation.
+pub const NOTHING_TO_CANCEL: &str = "(nothing was queued under that operation)";
 
 /// What a daemon did to reopen a pane, beyond making it.
 #[derive(Debug, Clone, PartialEq, Eq)]

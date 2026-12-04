@@ -163,6 +163,15 @@ fn a_compaction_reaches_the_agent_through_the_window(open: &Open) {
     let refused = String::from_utf8_lossy(&guarded.stderr);
     assert_eq!(guarded.status.code(), Some(1), "{refused}");
     assert!(refused.contains("context_changed"), "{refused}");
+    let nothing = muster(
+        open,
+        &["pane", "compact", "--pane", &open.pane, "--operation", "never", "--cancel"],
+    );
+    assert_eq!(nothing.status.code(), Some(0), "{}", String::from_utf8_lossy(&nothing.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&nothing.stdout).trim(),
+        "(nothing was queued under that operation)"
+    );
     let ran = muster(open, &["pane", "compact", "--pane", &open.pane, "keep", "the", "notes"]);
     assert_eq!(ran.status.code(), Some(0), "{}", String::from_utf8_lossy(&ran.stderr));
     let heard = open.daemon.root().join("home/fake-agent-heard");

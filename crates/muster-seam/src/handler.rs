@@ -26,7 +26,7 @@ use muster_core::intent::Refusal;
 use muster_core::intent::{
     BackendIntent, Branch, Directory, Maker, NewPane, NewPaneBody, Outcome, PanePlacement, Side,
 };
-use muster_core::intent::{CompactionGuards, ExpectedSession};
+use muster_core::intent::{CompactionGuards, ExpectedSession, NOTHING_TO_CANCEL};
 use muster_core::mirror::backend::{PaneId, TabId};
 use muster_core::pane_text::{self, Scope, rows_of};
 use muster_core::problems::Severity;
@@ -742,8 +742,15 @@ fn queued_at_prompt(
     pane: &PaneId,
     intent: &BackendIntent,
 ) -> Response {
+    if cancels(intent) {
+        let asked = session::submit(window, &target.daemon, intent, Keyboard::StaysPut);
+        return match asked {
+            Ok(outcome) if outcome.unchanged => Response::noted(NOTHING_TO_CANCEL),
+            asked => placed(asked.map(made_or_ok), target),
+        };
+    }
     let answer = placed(submit(window, &target.daemon, intent, Keyboard::StaysPut), target);
-    if !matches!(answer.payload, Some(response::Payload::Ok(_))) || cancels(intent) {
+    if !matches!(answer.payload, Some(response::Payload::Ok(_))) {
         return answer;
     }
     let key = PaneKey::new(&target.daemon, pane);
