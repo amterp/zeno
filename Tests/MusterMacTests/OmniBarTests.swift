@@ -1,0 +1,87 @@
+import AppKit
+import Testing
+
+@testable import MusterMac
+
+// The shell's part of the omni bar: which actions it offers, how a hit reads, and where the
+// highlight goes. The ranking itself is the core's, pinned in corpus/conformance/omni_bar.json.
+
+@Suite("the omni bar")
+struct OmniBarTests {
+  @Test("the highlight starts on the first row of every answer and wraps at both ends")
+  func selectionWraps() {
+    var selection = PickerSelection()
+    selection.replace(count: 3)
+    #expect(selection.index == 0)
+    selection.move(by: -1)
+    #expect(selection.index == 2)
+    selection.move(by: 1)
+    #expect(selection.index == 0)
+    selection.move(by: 1)
+    selection.replace(count: 5)
+    #expect(selection.index == 0, "a new answer puts the highlight back on its best row")
+  }
+
+  @Test("an empty answer has nothing highlighted, and moving does nothing")
+  func emptyAnswer() {
+    var selection = PickerSelection()
+    selection.replace(count: 0)
+    selection.move(by: 1)
+    #expect(selection.index == nil)
+    selection.select(4)
+    #expect(selection.index == nil)
+  }
+
+  @MainActor
+  @Test("it offers the actions the menu would enable, titled and spelled as the menu has them")
+  func offersWhatTheMenuEnables() {
+    let bindings = [
+      Core.Binding(action: "split_right", key: "KeyD", modifiers: ["super"]),
+      Core.Binding(action: "compact_pane", key: "", modifiers: []),
+      Core.Binding(action: "rename_pane", key: "KeyN", modifiers: ["shift", "super"]),
+      Core.Binding(action: "not_in_this_shell", key: "", modifiers: []),
+    ]
+    let offered = OmniBar.offered(bindings: bindings) { selector, _ in
+      selector != #selector(MusterWindow.compactAgent(_:))
+    }
+    #expect(offered.map(\.name) == ["split_right", "rename_pane"])
+    #expect(offered[0].offered.chord == "⌘D")
+    #expect(offered[1].offered.title == "Rename Pane", "the ellipsis is the menu's, not a title")
+    #expect(offered[1].offered.chord == "⇧⌘N")
+  }
+
+  @MainActor
+  @Test("a pane reads as its callsign and name, with what it is doing and where, and its state")
+  func paneRow() {
+    let pane = Core.OmniBarPane(
+      daemonID: "local", paneID: "p1", callsign: "otter", title: "reviewer", place: "Tab 2",
+      state: "blocked", subtitle: "", agent: "claude", directory: "/tmp/muster")
+    let row = OmniBar.row(for: .pane(pane), offered: [:])
+    #expect(row.lead == "otter")
+    #expect(row.title == "reviewer")
+    #expect(row.detail == "/tmp/muster · Tab 2")
+    #expect(row.accessory == .state("blocked"))
+
+    var working = pane
+    working.subtitle = "Running the gate"
+    #expect(
+      OmniBar.row(for: .pane(working), offered: [:]).detail == "Running the gate · Tab 2",
+      "what an agent says it is doing says more than where it is")
+  }
+
+  @MainActor
+  @Test("an action reads as its menu title with its chord, or alone when it has none")
+  func actionRow() {
+    let offered = OmniBar.offered(
+      bindings: [
+        Core.Binding(action: "split_right", key: "KeyD", modifiers: ["super"]),
+        Core.Binding(action: "split_left", key: "", modifiers: []),
+      ],
+      isAvailable: { _, _ in true })
+    let table = Dictionary(uniqueKeysWithValues: offered.map { ($0.name, $0.offered) })
+    #expect(OmniBar.row(for: .action("split_right"), offered: table).accessory == .chord("⌘D"))
+    #expect(
+      OmniBar.row(for: .action("split_left"), offered: table).accessory == PickerRow.Accessory.none)
+    #expect(OmniBar.row(for: .action("split_left"), offered: table).title == "Split Left")
+  }
+}

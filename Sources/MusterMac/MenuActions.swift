@@ -209,6 +209,9 @@ public enum MenuActions {
     "reload_config": Described(
       title: "Reload Configuration", selector: #selector(MusterWindow.reloadConfig(_:)),
       group: .view),
+    // The ellipsis because it asks for something before it does anything, as Rename does.
+    "omni_bar": Described(
+      title: "Omni Bar…", selector: #selector(MusterWindow.showOmniBar(_:)), group: .window),
     "show_shortcuts": Described(
       title: "muster Shortcuts", selector: #selector(MusterWindow.showShortcuts(_:)),
       group: .help),

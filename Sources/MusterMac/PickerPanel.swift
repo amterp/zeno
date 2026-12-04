@@ -1,0 +1,350 @@
+import AppKit
+
+/// One row a picker shows.
+///
+/// Generic on purpose: the omni bar fills it with panes and actions, and a plugin's `ui.pick`
+/// will fill it with whatever it lists (Fencil `lua-ui-and-cli-surfaces`).
+struct PickerRow: Equatable {
+  enum Accessory: Equatable {
+    case none
+    /// An agent state, drawn as the agent list draws it.
+    case state(String)
+    /// A chord, spelled as the menu spells it: `⌘⇧K`.
+    case chord(String)
+  }
+
+  /// Drawn first and heavier: a pane's callsign. Empty for a row with none.
+  var lead: String = ""
+  var title: String
+  /// The dimmer second line. Empty for a one-line row.
+  var detail: String = ""
+  var accessory: Accessory = .none
+}
+
+/// Which row is highlighted, in a list that is replaced on every keystroke.
+///
+/// A value of its own so the arithmetic is testable without a window: a new list puts the
+/// highlight back on its first row, and moving past either end wraps, as Spotlight's does.
+struct PickerSelection: Equatable {
+  private(set) var count = 0
+  private(set) var index: Int?
+
+  mutating func replace(count: Int) {
+    self.count = count
+    index = count > 0 ? 0 : nil
+  }
+
+  mutating func move(by step: Int) {
+    guard count > 0 else { return }
+    let from = index ?? (step > 0 ? -1 : count)
+    index = ((from + step) % count + count) % count
+  }
+
+  mutating func select(_ row: Int) {
+    if (0..<count).contains(row) { index = row }
+  }
+}
+
+/// A search field over a list, floating at the top of a window: type to narrow, ↑ and ↓ (or ⌃P
+/// and ⌃N) to move, Return to pick, Escape to leave.
+///
+/// Knows nothing about what it lists. Whoever shows it answers each query with rows and is told
+/// which one was picked, so the same panel serves the omni bar now and plugin prompts later.
+@MainActor
+final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
+  NSTableViewDelegate, NSWindowDelegate
+{
+  /// Rows for what is typed. Called on every keystroke, and once with "" on opening.
+  var onQuery: (String) -> [PickerRow] = { _ in [] }
+  /// The row picked, by its position in the last answer. The panel has closed by then.
+  var onPick: (Int) -> Void = { _ in }
+
+  private(set) var rows: [PickerRow] = []
+  private(set) var selection = PickerSelection()
+  private var panel: KeyPanel?
+  private weak var parent: NSWindow?
+  private let field = NSTextField()
+  private let table = NSTableView()
+  private let scroll = NSScrollView()
+  private var palette: ChromePalette.Surface?
+
+  static let width: CGFloat = 600
+  static let rowHeight: CGFloat = 40
+  static let fieldHeight: CGFloat = 44
+  static let visibleRows = 10
+  /// How far below the top of the window it opens.
+  static let topInset: CGFloat = 72
+
+  var isShown: Bool { panel?.isVisible ?? false }
+
+  /// Opens it over `window`, empty, with the keyboard in its field.
+  func show(over window: NSWindow, placeholder: String) {
+    parent = window
+    let surface = ChromePalette.current(for: window.effectiveAppearance).list
+    palette = surface
+    let panel = self.panel ?? makePanel()
+    field.placeholderString = placeholder
+    field.stringValue = ""
+    field.textColor = surface.text.color
+    panel.backgroundColor = surface.background.color
+    panel.appearance = window.effectiveAppearance
+    refresh(query: "")
+    window.addChildWindow(panel, ordered: .above)
+    panel.makeKeyAndOrderFront(nil)
+    panel.makeFirstResponder(field)
+  }
+
+  /// Closes it, and gives the keyboard back to the window it opened over.
+  func dismiss() {
+    guard let panel, panel.isVisible else { return }
+    parent?.removeChildWindow(panel)
+    panel.orderOut(nil)
+    parent?.makeKey()
+  }
+
+  private func refresh(query: String) {
+    rows = onQuery(query)
+    selection.replace(count: rows.count)
+    table.reloadData()
+    showSelection()
+    resize()
+  }
+
+  private func pick() {
+    guard let index = selection.index else { return }
+    dismiss()
+    onPick(index)
+  }
+
+  private func showSelection() {
+    guard let index = selection.index else {
+      table.deselectAll(nil)
+      return
+    }
+    table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+    table.scrollRowToVisible(index)
+  }
+
+  /// As tall as its rows, up to `visibleRows`, keeping its top edge where it opened.
+  private func resize() {
+    guard let panel, let parent else { return }
+    let shown = CGFloat(min(rows.count, Self.visibleRows))
+    let listHeight = shown * Self.rowHeight + (rows.isEmpty ? 0 : 8)
+    let height = Self.fieldHeight + listHeight
+    let width = min(Self.width, parent.frame.width - 40)
+    let frame = NSRect(
+      x: parent.frame.midX - width / 2,
+      y: parent.frame.maxY - Self.topInset - height,
+      width: width, height: height)
+    panel.setFrame(frame, display: true)
+    field.frame = NSRect(x: 14, y: height - Self.fieldHeight + 10, width: width - 28, height: 24)
+    scroll.frame = NSRect(x: 0, y: 4, width: width, height: listHeight)
+  }
+
+  private func makePanel() -> KeyPanel {
+    let panel = KeyPanel(
+      contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.fieldHeight),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    panel.isFloatingPanel = true
+    panel.hidesOnDeactivate = true
+    panel.hasShadow = true
+    panel.isOpaque = false
+    panel.delegate = self
+    let content = NSView()
+    content.wantsLayer = true
+    content.layer?.cornerRadius = 10
+    content.layer?.masksToBounds = true
+    panel.contentView = content
+
+    field.isBordered = false
+    field.drawsBackground = false
+    field.focusRingType = .none
+    field.font = .systemFont(ofSize: 18)
+    field.delegate = self
+    field.setAccessibilityLabel("Search")
+    content.addSubview(field)
+
+    let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("row"))
+    table.addTableColumn(column)
+    table.headerView = nil
+    table.rowHeight = Self.rowHeight
+    table.intercellSpacing = .zero
+    table.backgroundColor = .clear
+    table.style = .plain
+    table.selectionHighlightStyle = .none
+    table.dataSource = self
+    table.delegate = self
+    table.target = self
+    table.action = #selector(clicked)
+    table.refusesFirstResponder = true
+    scroll.documentView = table
+    scroll.drawsBackground = false
+    scroll.hasVerticalScroller = true
+    scroll.autohidesScrollers = true
+    table.autoresizingMask = [.width]
+    content.addSubview(scroll)
+    self.panel = panel
+    return panel
+  }
+
+  @objc private func clicked() {
+    guard table.clickedRow >= 0 else { return }
+    selection.select(table.clickedRow)
+    pick()
+  }
+
+  // MARK: The field
+
+  func controlTextDidChange(_ notification: Notification) {
+    refresh(query: field.stringValue)
+  }
+
+  /// The field editor's own commands, which is where ⌃N and ⌃P already arrive as moveDown: and
+  /// moveUp: on this platform.
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+    switch command {
+    case #selector(NSResponder.moveDown(_:)):
+      move(by: 1)
+    case #selector(NSResponder.moveUp(_:)):
+      move(by: -1)
+    case #selector(NSResponder.insertNewline(_:)):
+      pick()
+    case #selector(NSResponder.cancelOperation(_:)):
+      dismiss()
+    default:
+      return false
+    }
+    return true
+  }
+
+  private func move(by step: Int) {
+    let before = selection.index
+    selection.move(by: step)
+    var changed = IndexSet()
+    if let before { changed.insert(before) }
+    if let after = selection.index { changed.insert(after) }
+    table.reloadData(forRowIndexes: changed, columnIndexes: IndexSet(integer: 0))
+    showSelection()
+  }
+
+  // MARK: The list
+
+  func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+  func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
+    let view =
+      tableView.makeView(withIdentifier: PickerRowView.identifier, owner: nil) as? PickerRowView
+      ?? PickerRowView()
+    if let palette {
+      view.show(rows[row], highlighted: row == selection.index, surface: palette)
+    }
+    return view
+  }
+
+  // MARK: The window
+
+  /// Clicking anywhere else closes it, as a menu closes.
+  func windowDidResignKey(_ notification: Notification) {
+    dismiss()
+  }
+}
+
+/// A borderless panel that can still take the keyboard, which AppKit refuses one by default.
+private final class KeyPanel: NSPanel {
+  override var canBecomeKey: Bool { true }
+}
+
+/// One row: a state icon or nothing, the lead and title on the first line, the detail under them,
+/// and a chord at the trailing edge.
+@MainActor
+private final class PickerRowView: NSTableCellView {
+  static let identifier = NSUserInterfaceItemIdentifier("picker-row")
+
+  private let icon = StateIcon()
+  private let first = NSTextField(labelWithString: "")
+  private let second = NSTextField(labelWithString: "")
+  private let chord = NSTextField(labelWithString: "")
+  private var highlight: NSColor = .clear
+
+  init() {
+    super.init(frame: .zero)
+    identifier = Self.identifier
+    wantsLayer = true
+    layer?.cornerRadius = 6
+    layer?.addSublayer(icon)
+    for label in [first, second, chord] {
+      label.lineBreakMode = .byTruncatingTail
+      label.maximumNumberOfLines = 1
+      addSubview(label)
+    }
+    second.font = .systemFont(ofSize: 11)
+    chord.font = .systemFont(ofSize: 12)
+    chord.alignment = .right
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("muster builds its views in code")
+  }
+
+  func show(_ row: PickerRow, highlighted: Bool, surface: ChromePalette.Surface) {
+    let text = surface.text.color
+    let lead = NSAttributedString(
+      string: row.lead.isEmpty ? "" : row.lead + "  ",
+      attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: text])
+    let title = NSAttributedString(
+      string: row.title, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: text])
+    let line = NSMutableAttributedString(attributedString: lead)
+    line.append(title)
+    first.attributedStringValue = line
+    second.stringValue = row.detail
+    second.textColor = surface.dimText.color
+    chord.textColor = surface.dimText.color
+    switch row.accessory {
+    case .state(let state):
+      icon.isHidden = false
+      icon.show(state: state, color: (surface.stateText[state] ?? surface.dimText).color)
+      chord.stringValue = ""
+    case .chord(let spelled):
+      icon.isHidden = true
+      chord.stringValue = spelled
+    case .none:
+      icon.isHidden = true
+      chord.stringValue = ""
+    }
+    highlight = highlighted ? surface.accentTint.color : .clear
+    resolveColors()
+    needsLayout = true
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    resolveColors()
+    icon.resolve()
+  }
+
+  private func resolveColors() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      layer?.backgroundColor = highlight.cgColor
+    }
+  }
+
+  override func layout() {
+    super.layout()
+    let inset: CGFloat = 14
+    let iconWidth = StateIcon.size + 10
+    let chordWidth: CGFloat = chord.stringValue.isEmpty ? 0 : 90
+    let textX = inset + (icon.isHidden ? 0 : iconWidth)
+    let textWidth = bounds.width - textX - inset - chordWidth
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    icon.position = CGPoint(x: inset + StateIcon.size / 2, y: bounds.midY)
+    CATransaction.commit()
+    let twoLines = !second.stringValue.isEmpty
+    first.frame = NSRect(
+      x: textX, y: twoLines ? bounds.midY : bounds.midY - 9, width: textWidth, height: 18)
+    second.frame = NSRect(x: textX, y: bounds.midY - 16, width: textWidth, height: 15)
+    second.isHidden = !twoLines
+    chord.frame = NSRect(
+      x: bounds.width - inset - chordWidth, y: bounds.midY - 9, width: chordWidth, height: 18)
+  }
+}

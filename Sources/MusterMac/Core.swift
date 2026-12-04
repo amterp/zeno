@@ -724,6 +724,58 @@ public enum Core {
     }
   }
 
+  /// What the omni bar finds for `query`, best first: panes in every window, then the
+  /// `actions` it was handed, each a name and a menu title.
+  public static func searchOmniBar(query: String, actions: [(name: String, title: String)])
+    -> [OmniBarItem]
+  {
+    var search = Muster_SearchOmniBar()
+    search.query = query
+    search.actions = actions.map {
+      var action = Muster_OmniBarAction()
+      action.name = $0.name
+      action.title = $0.title
+      return action
+    }
+    var request = Muster_Request()
+    request.searchOmniBar = search
+    guard case .omniBarResults(let answer) = send(request) else { return [] }
+    return answer.items.compactMap { item in
+      switch item.item {
+      case .pane(let pane):
+        return .pane(
+          OmniBarPane(
+            daemonID: pane.daemonID, paneID: pane.paneID, callsign: pane.callsign,
+            title: pane.title, place: pane.place, state: pane.state, subtitle: pane.subtitle,
+            agent: pane.agent, directory: pane.directory))
+      case .action(let name):
+        return .action(name)
+      case nil:
+        return nil
+      }
+    }
+  }
+
+  public enum OmniBarItem: Equatable, Sendable {
+    case pane(OmniBarPane)
+    /// An action, by the config file's name for it.
+    case action(String)
+  }
+
+  public struct OmniBarPane: Equatable, Sendable {
+    public var daemonID: String
+    public var paneID: String
+    public var callsign: String
+    /// The name somebody gave it, or its directory and harness.
+    public var title: String
+    /// Where it is: `Tab 2`, `window-2 · Tab 1`, `hidden`.
+    public var place: String
+    public var state: String
+    public var subtitle: String
+    public var agent: String
+    public var directory: String
+  }
+
   /// A closed pane its machine remembers for a reopen.
   public struct ClosedPane: Equatable, Sendable {
     public let id: String
@@ -1969,6 +2021,7 @@ public enum Core {
     case .restartAgent: return "restart_agent"
     case .reopenPane: return "reopen_pane"
     case .readClosedPanes: return "read_closed_panes"
+    case .searchOmniBar: return "search_omni_bar"
     case .readImagePasteTarget: return "read_image_paste_target"
     case .prepareImagePaste: return "prepare_image_paste"
     case .pasteImage: return "paste_image"

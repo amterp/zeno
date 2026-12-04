@@ -144,6 +144,7 @@ public final class MusterWindow: NSObject {
   /// The find bar, once somebody has asked for one. Built on demand and kept afterwards, so
   /// that closing it and opening it again returns to the needle it was last used with.
   private var findBar: FindBar?
+  private lazy var omniBar = OmniBar(owner: self)
 
   /// The banners for messages to the human, drawn over the panes while this is the main window.
   let banners = BannerHost()
@@ -1359,6 +1360,11 @@ extension MusterWindow {
     }
     guard chrome.terminal != nil else { return }
     (findBar ?? makeFindBar()).toggle(over: chrome)
+  }
+
+  /// Opens the omni bar over this window, or closes it if it is open.
+  @objc public func showOmniBar(_ sender: Any?) {
+    omniBar.toggle()
   }
 
   /// Sends the reply in the banner whose field holds the keyboard. The field matches the chord
