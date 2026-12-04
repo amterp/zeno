@@ -46,7 +46,7 @@ pub(super) fn run(
         .env("MUSTER_HARNESS", id)
         .env("MUSTER_HARNESS_DIR", directory);
     if let Some(home) = muster_home(environment) {
-        command.env("MUSTER_HOME", home);
+        command.env("MUSTER_HOME", std::path::absolute(home)?);
     }
     super::run_within(&mut command, limit)
 }

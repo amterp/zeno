@@ -19,6 +19,7 @@ use muster_harness::requests::{
 use muster_harness::{Daemon, PATIENCE, until_some};
 use prost::Message;
 use serde_json::{Value, json};
+use std::os::unix::fs::PermissionsExt;
 
 /// Where a caller finds itself: a daemon, and a window it was told about that has gone.
 struct Here {
@@ -136,6 +137,47 @@ fn a_window_says_when_codexs_copy_of_the_adapter_is_not_the_one_this_muster_carr
         "an older adapter is said, with what to run:\n{differing}"
     );
     assert_eq!(json(&here)["daemons"][0]["adapter_copies"], json!({ "codex": "differs" }));
+}
+
+/// A harness directory's copy is said from its last check, and only while the directory in use
+/// still checks its copy: advice to refresh one that cannot be refreshed would be refused.
+#[test]
+fn a_window_says_a_harness_directory_s_copy_differs_only_while_it_can_be_refreshed() {
+    let here = Here::new(Daemon::start_detecting());
+    let directory = here.home.join("harnesses/sprocket");
+    std::fs::create_dir_all(directory.join("helpers")).unwrap();
+    std::fs::write(
+        directory.join("manifest.toml"),
+        "id = \"sprocket\"\nversion = \"1\"\nmin_engine_version = 1\n\n[[rules]]\nid = \"t\"\n\
+         state = \"working\"\ncontains = [\"sprocket\"]\n",
+    )
+    .unwrap();
+    for helper in ["differs", "refresh"] {
+        let path = directory.join("helpers").join(helper);
+        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let helped = "contract = 1\nname = \"Sprocket\"\n[helpers]\n\
+                  differs = \"{dir}/helpers/differs\"\nrefresh = \"{dir}/helpers/refresh\"\n";
+    std::fs::write(directory.join("adapter.toml"), helped).unwrap();
+    let checks = here.home.join("state/adapter-copies");
+    std::fs::create_dir_all(&checks).unwrap();
+    std::fs::write(
+        checks.join("sprocket.json"),
+        json!({
+            "harness": "sprocket", "name": "Sprocket", "directory": directory, "copy": "differs",
+            "fingerprint": "", "checked_at_ms": 0
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let said = |here: &Here| ok(&here.muster(&["window"]));
+    let note = "Sprocket's copy of Muster's adapter differs from this Muster's: muster harness \
+                refresh sprocket";
+    assert!(said(&here).contains(note), "{}", said(&here));
+
+    std::fs::write(directory.join("adapter.toml"), "contract = 1\nname = \"Sprocket\"\n").unwrap();
+    assert!(!said(&here).contains("Sprocket's"), "{}", said(&here));
 }
 
 #[test]

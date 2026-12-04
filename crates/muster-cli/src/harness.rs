@@ -446,8 +446,16 @@ pub fn stale_copies(environment: &BTreeMap<String, String>) -> Vec<copies::Stale
                     installable(environment)
                         .into_iter()
                         .filter_map(|found| match found {
-                            Installable::Directory { id, found } => Some((id, found.directory)),
-                            Installable::Compiled(_) => None,
+                            // One that no longer checks its copy has nothing a check can say.
+                            Installable::Directory { id, found }
+                                if found
+                                    .adapter
+                                    .helper(&found.directory, Helper::Differs)
+                                    .is_some() =>
+                            {
+                                Some((id, found.directory))
+                            }
+                            _ => None,
                         })
                         .collect::<BTreeMap<_, _>>()
                 })
