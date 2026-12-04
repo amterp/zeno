@@ -758,7 +758,7 @@ fn each_machine_wakes_only_its_own_members() {
     let posted = wire.post(Side::Laptop, &builder, Some("review"), &[], "one").unwrap();
     assert!(woken_names(&posted).is_empty(), "the laptop has nobody to wake: {posted:?}");
     let (devenv, sessions) = wire.split(Side::Devenv);
-    let waited = devenv.wait(&critic, None, false, sessions).unwrap();
+    let waited = devenv.wait(&critic, None, sessions).unwrap();
     assert!(matches!(waited, muster_msg::Waited::Ready(_)), "{waited:?}");
 }
 
@@ -1239,7 +1239,7 @@ fn a_devenv_post_to_the_human_is_reached_on_the_laptop() {
     let posted = wire.post(Side::Devenv, &critic, None, &[HUMAN], "a question for you").unwrap();
     assert_eq!(woke(&posted), [("@human@lap", Reach::Waiting)]);
     let (laptop, sessions) = wire.split(Side::Laptop);
-    let waited = laptop.wait(&human(), None, false, sessions).unwrap();
+    let waited = laptop.wait(&human(), None, sessions).unwrap();
     let muster_msg::Waited::Ready(notices) = waited else { panic!("the human has one unread") };
     assert_eq!(notices[0].group, "review@devenv");
     assert_eq!(notices[0].to_you, 1);
@@ -1914,7 +1914,7 @@ fn a_member_on_another_machine_can_be_removed_and_is_let_go_there() {
     wire.join(Side::Laptop, &builder, Some("builder"), "review");
     wire.join(Side::Devenv, &critic, Some("critic"), "review");
     let (devenv, sessions) = wire.split(Side::Devenv);
-    let waited = devenv.wait(&critic, Some("review@lap"), false, sessions).unwrap();
+    let waited = devenv.wait(&critic, Some("review@lap"), sessions).unwrap();
     let muster_msg::Waited::Waiting { ticket, .. } = waited else { panic!("nothing unread") };
 
     let now = wire.tick();
@@ -2029,7 +2029,7 @@ fn a_member_that_left_and_rejoined_across_a_page_boundary_is_kept() {
     wire.devenv = Messaging::restore(Memory::default(), saved, BTreeMap::default());
     wire.cut();
     let (devenv, sessions) = wire.split(Side::Devenv);
-    let waited = devenv.wait(&critic, Some("review@lap"), false, sessions).unwrap();
+    let waited = devenv.wait(&critic, Some("review@lap"), sessions).unwrap();
     let muster_msg::Waited::Waiting { ticket, .. } = waited else { panic!("nothing unread") };
 
     let (mut after, mut pages, mut more, mut ended) = (0, Vec::new(), true, Vec::new());
@@ -2052,7 +2052,7 @@ fn a_member_that_left_and_rejoined_across_a_page_boundary_is_kept() {
         9
     );
     let (devenv, sessions) = wire.split(Side::Devenv);
-    let again = devenv.wait(&critic, Some("review@lap"), false, sessions).unwrap();
+    let again = devenv.wait(&critic, Some("review@lap"), sessions).unwrap();
     assert!(
         matches!(again, muster_msg::Waited::Waiting { superseded: Some(old), .. } if old == ticket),
         "the first wait was still kept: {again:?}"
@@ -2087,7 +2087,7 @@ fn a_person_on_the_far_machine_is_the_laptops_human() {
     let refused = devenv.join(&human(), Some(HUMAN), Some("review"), sessions, now);
     assert_eq!(refused.unwrap_err(), human_elsewhere());
     assert_eq!(devenv.read(&human(), None, sessions).unwrap_err(), human_elsewhere());
-    assert_eq!(devenv.wait(&human(), None, false, sessions).unwrap_err(), human_elsewhere());
+    assert_eq!(devenv.wait(&human(), None, sessions).unwrap_err(), human_elsewhere());
     assert_eq!(devenv.leave(&human(), None, sessions, now).unwrap_err(), human_elsewhere());
     let refused = devenv.group_new(&human(), "mine", None, sessions, now);
     assert_eq!(refused.unwrap_err(), human_elsewhere());
@@ -2477,7 +2477,7 @@ fn a_group_deleted_at_its_home_is_forgotten_on_the_other_machine() {
     wire.join(Side::Laptop, &builder, Some("builder"), "review");
     wire.join(Side::Devenv, &critic, Some("critic"), "review");
     let (devenv, sessions) = wire.split(Side::Devenv);
-    let waited = devenv.wait(&critic, Some("review@lap"), false, sessions).unwrap();
+    let waited = devenv.wait(&critic, Some("review@lap"), sessions).unwrap();
     let muster_msg::Waited::Waiting { ticket, .. } = waited else { panic!("nothing unread") };
 
     let (laptop, sessions) = wire.split(Side::Laptop);

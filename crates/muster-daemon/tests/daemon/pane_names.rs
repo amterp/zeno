@@ -254,7 +254,6 @@ fn join_as(control: &mut Control, callsigns: &[&str]) {
         let join = Asked::Join(msg_request::Join {
             name: Some((*word).to_string()),
             group: Some("crew".to_string()),
-            pull: false,
         });
         let asked = proto::request::Service::Msg(proto::MsgRequest {
             caller: Some(caller),

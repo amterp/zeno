@@ -56,6 +56,10 @@ pub const DELEGATED_ATTACHMENTS: u32 = 20;
 /// successor over the handoff link (`Handoff.TrailingLogs`).
 pub const TRAILING_LOGS: u32 = 20;
 
+/// The first minor whose daemon reads for a harness hook at a tool call (`Read.at_work`), and
+/// keeps no Stop hook's `wait --due` or `join --pull`.
+pub const READS_AT_WORK: u32 = 20;
+
 /// The first minor whose reports can attach live transcript provenance.
 pub const SESSION_TRANSCRIPTS: u32 = 19;
 
@@ -187,9 +191,9 @@ pub fn send_needs(presses_keys: bool) -> Option<(&'static str, u32)> {
 
 /// What a request asks that a daemon of an older minor does not know, and the first minor that
 /// does. An older one ignores a field it does not know and answers as if it were not set: a
-/// follow answered at once asks again as fast as it can, and a `Stop` hook's `wait --due`
-/// answered as a plain wait rewakes the session at the end of every turn. And it refuses a
-/// request it does not know as though messaging were missing altogether.
+/// follow answered at once asks again as fast as it can, and a hook's read at work answered as a
+/// plain read hands a model at work every message, and makes a participant of every session.
+/// And it refuses a request it does not know as though messaging were missing altogether.
 pub fn msg_needs(request: &crate::MsgRequest) -> Option<(&'static str, u32)> {
     let token = request
         .caller
@@ -201,8 +205,9 @@ pub fn msg_needs(request: &crate::MsgRequest) -> Option<(&'static str, u32)> {
             Some(("send a log a page at a time", PAGED_LOG))
         }
         Some(Asked::Log(log)) if log.follow => Some(("follow a log", 1)),
-        Some(Asked::Wait(wait)) if wait.due => Some(("answer a wait only when a wake is due", 1)),
-        Some(Asked::Join(join)) if join.pull => Some(("take a participant's hooks fetching", 1)),
+        Some(Asked::Read(read)) if read.at_work => {
+            Some(("read at a tool call only what may reach an agent at work", READS_AT_WORK))
+        }
         Some(
             Asked::Groups(_)
             | Asked::GroupNew(_)
@@ -296,10 +301,7 @@ mod tests {
                 token: Some("mdt_tok".to_string()),
                 ..Default::default()
             }),
-            request: Some(Asked::Read(crate::msg_request::Read {
-                exact_group: false,
-                group: None,
-            })),
+            request: Some(Asked::Read(crate::msg_request::Read::default())),
         };
         assert_eq!(msg_needs(&request).map(|(_, minor)| minor), Some(DELEGATED_ATTACHMENTS));
     }

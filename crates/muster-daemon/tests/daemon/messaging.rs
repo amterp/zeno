@@ -76,7 +76,6 @@ fn join(control: &mut Control, caller: &msg_request::Caller, name: &str, group: 
     let asked = Asked::Join(msg_request::Join {
         name: Some(name.to_string()),
         group: Some(group.to_string()),
-        pull: false,
     });
     expect(control, msg(caller, asked), proto::Outcome::Done);
 }
@@ -121,7 +120,7 @@ fn messages(asked: &muster_harness::Asked) -> Vec<String> {
 }
 
 fn read(caller: &msg_request::Caller) -> Service {
-    msg(caller, Asked::Read(msg_request::Read { exact_group: false, group: None }))
+    msg(caller, Asked::Read(msg_request::Read { group: None, ..Default::default() }))
 }
 
 fn log_of(group: &str) -> Service {
@@ -494,8 +493,7 @@ fn waiting_as_the_callsign_of_its_own_pane_keeps_the_agent_in_its_group() {
         .and_then(|record| record.callsign)
         .expect("p1 was drawn a callsign");
     let in_pane = msg_request::Caller { pane: Some("p1".into()), ..Default::default() };
-    let joining =
-        Asked::Join(msg_request::Join { name: None, group: Some("g".into()), pull: false });
+    let joining = Asked::Join(msg_request::Join { name: None, group: Some("g".into()) });
     expect(&mut control, msg(&in_pane, joining), proto::Outcome::Done);
     join(&mut control, &named("a"), "a", "g");
 
@@ -530,8 +528,7 @@ fn a_wait_ends_when_its_pane_closes_and_one_from_no_pane_does_not() {
     make(&mut control, create("p1", in_new_tab("t1")));
     daemon.run_agent("p1");
     let in_pane = msg_request::Caller { pane: Some("p1".into()), ..Default::default() };
-    let joining =
-        Asked::Join(msg_request::Join { name: None, group: Some("g".into()), pull: false });
+    let joining = Asked::Join(msg_request::Join { name: None, group: Some("g".into()) });
     expect(&mut control, msg(&in_pane, joining), proto::Outcome::Done);
     join(&mut control, &named("a"), "a", "g");
 
@@ -557,39 +554,16 @@ fn agent_after_a_turn(daemon: &Daemon, control: &mut Control) -> msg_request::Ca
     daemon.set_agent_state("p1", proto::AgentState::Working);
     daemon.set_agent_state("p1", proto::AgentState::Idle);
     let in_pane = msg_request::Caller { pane: Some("p1".into()), ..Default::default() };
-    let joining =
-        Asked::Join(msg_request::Join { name: None, group: Some("g".into()), pull: false });
+    let joining = Asked::Join(msg_request::Join { name: None, group: Some("g".into()) });
     expect(control, msg(&in_pane, joining), proto::Outcome::Done);
     join(control, &named("a"), "a", "g");
     in_pane
 }
 
-/// The Stop hook's `wait --due` from one turn runs on into the next, where the PostToolUse hook
-/// already hands the agent what arrives: a wait that answered it too told the agent twice. The
-/// agent's next turn starting ends the wait, and the next Stop hook waits again.
+/// A `wait` is one an agent or a script chose to run, perhaps in the background for a later turn,
+/// so its agent starting a new turn does not end it.
 #[test]
-fn a_due_wait_ends_when_its_agents_next_turn_starts_and_does_not_answer_a_post() {
-    let daemon = Daemon::start_detecting();
-    let mut control = daemon.connect();
-    let in_pane = agent_after_a_turn(&daemon, &mut control);
-    let mut logging = following(&daemon);
-    let mut waiting = daemon.connect();
-    let due = msg_request::Wait { due: true, ..Default::default() };
-    waiting.send(msg(&in_pane, Asked::Wait(due)));
-    logging.logged_until("msg.waiting", std::time::Duration::from_secs(20));
-
-    daemon.set_agent_state("p1", proto::AgentState::Working);
-    let ended = until_answer(&mut waiting);
-    assert_eq!(ended.refusal, "new_turn", "{ended:?}");
-
-    expect(&mut control, post(&named("a"), "mid-turn"), proto::Outcome::Done);
-    assert!(waiting.next_message(std::time::Duration::from_secs(1)).is_none());
-}
-
-/// A plain `wait` is one an agent or a script chose to run, perhaps in the background for a later
-/// turn, so only the Stop hook's `--due` wait gives way to a new turn.
-#[test]
-fn a_plain_wait_outlasts_its_agents_next_turn() {
+fn a_wait_outlasts_its_agents_next_turn() {
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     let in_pane = agent_after_a_turn(&daemon, &mut control);
@@ -648,7 +622,6 @@ fn a_session_restarted_in_its_pane_takes_back_its_name() {
         Asked::Join(msg_request::Join {
             name: Some(name.to_string()),
             group: Some("g".to_string()),
-            pull: false,
         })
     };
     let (first, second) = (Inbox::bind(&daemon, "first"), Inbox::bind(&daemon, "second"));
@@ -899,11 +872,8 @@ fn membership_changes_in_a_read_group_each_invalidate_once() {
     join(&mut control, &the_human(), "@human", "g");
     join(&mut control, &named("a"), "a", "g");
     expect(&mut control, read(&the_human()), DONE);
-    let joining = Asked::Join(msg_request::Join {
-        name: Some("third".into()),
-        group: Some("g".into()),
-        pull: false,
-    });
+    let joining =
+        Asked::Join(msg_request::Join { name: Some("third".into()), group: Some("g".into()) });
     let joined = expect(&mut control, msg(&named("third"), joining), DONE);
     let left = expect(
         &mut control,
@@ -956,7 +926,7 @@ fn a_wait_that_moves_a_member_invalidates_before_it_is_answered() {
     let mut waiter = daemon.connect();
     waiter.send(msg(
         &caller("p2"),
-        Asked::Wait(msg_request::Wait { group: Some("g".into()), timeout_ms: None, due: false }),
+        Asked::Wait(msg_request::Wait { group: Some("g".into()), timeout_ms: None }),
     ));
     loop {
         if matches!(window.next_event().event, Some(proto::event::Event::MessagingChanged(_))) {

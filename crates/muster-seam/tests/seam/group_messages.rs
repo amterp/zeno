@@ -14,7 +14,6 @@ pub(crate) fn group_of_three(control: &mut Control) {
         let join = Asked::Join(msg_request::Join {
             name: Some(name.to_string()),
             group: Some("g".to_string()),
-            pull: false,
         });
         expect(control, msg(&caller, join), daemon_proto::Outcome::Done);
     }
@@ -56,7 +55,8 @@ pub(crate) fn posted(
     body: &str,
     answers: &[&str],
 ) -> daemon_proto::MsgAnswer {
-    let read = Asked::Read(msg_request::Read { exact_group: false, group: Some("g".to_string()) });
+    let read =
+        Asked::Read(msg_request::Read { group: Some("g".to_string()), ..Default::default() });
     control.ask(msg(from, read));
     let asked = Asked::Post(msg_request::Post {
         group: Some("g".to_string()),

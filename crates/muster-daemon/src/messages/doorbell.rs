@@ -109,11 +109,6 @@ pub(crate) const ANSWER: Duration = Duration::from_secs(5);
 /// the same message (docs/observations/codex-0.163.0.md).
 const COMMAND_ANSWER: Duration = Duration::from_secs(20);
 
-/// How long an agent whose hooks fetch its messages is left once it is seen idle with nothing
-/// fetching, before it is rung: its `Stop` hook starts as the turn ends, and its wait may connect
-/// just after, which is then told instead.
-const HOOK_GRACE: Duration = Duration::from_secs(2);
-
 /// How many times Return is pressed again for one ring: enough to outlast Claude Code's start,
 /// which reads what is typed only once its prompt is up.
 pub(crate) const PRESSES: u8 = 6;
@@ -1317,7 +1312,7 @@ fn look(
         }
         forget_gone(&mut messages, &panes);
         agents_found(&mut messages, &panes);
-        went_idle(&mut messages, before, &panes, now, &mut next);
+        went_idle(&mut messages, before, &panes);
         for wake in std::mem::take(&mut messages.pending) {
             let Via::Pane(pane) = &wake.via else { continue };
             // Forgotten since: its group was paused, or it read. Resuming wakes it afresh.
@@ -1332,13 +1327,9 @@ fn look(
                     messages.end_waits(&[answered]);
                     continue;
                 }
+                // What its hooks do not read at work is rung once the agent is idle, as new.
+                messages.service.left_to_hooks(&wake.name, &wake.notice.group);
                 Some("its hooks fetch it")
-            } else if let Some(until) =
-                messages.hook_grace.get(&wake.name).copied().filter(|until| *until > now)
-            {
-                sooner(&mut next, until);
-                messages.pending.push(wake);
-                continue;
             } else {
                 None
             };
@@ -1558,15 +1549,12 @@ fn until(next: Option<Instant>, unfound: bool) -> Duration {
 }
 
 /// Wakes once more each agent that went idle since the last look with what it was woken for
-/// still unread, holding back one whose hooks fetch its messages for [`HOOK_GRACE`].
+/// still unread.
 fn went_idle(
     messages: &mut Messages,
     before: &mut HashMap<String, Option<Activity>>,
     panes: &Panes,
-    now: Instant,
-    next: &mut Option<Instant>,
 ) {
-    messages.hook_grace.retain(|_, until| *until > now);
     let watched = messages.service.watched();
     before.retain(|pane, _| watched.iter().any(|(_, watched)| watched == pane));
     for (name, pane) in watched {
@@ -1582,10 +1570,6 @@ fn went_idle(
         let (wakes, unsaved) = messages.service.went_idle(&name, panes, super::now_ms());
         if let Some(error) = unsaved {
             super::kept_nothing(&muster_msg::Refusal::Store { error });
-        }
-        if !wakes.is_empty() && messages.service.fetches_with_hooks(&name) {
-            messages.hook_grace.insert(name.clone(), now + HOOK_GRACE);
-            sooner(next, now + HOOK_GRACE);
         }
         messages.pending.extend(wakes);
     }

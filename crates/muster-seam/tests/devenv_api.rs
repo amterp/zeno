@@ -360,14 +360,13 @@ fn join(agents: &mut Control, name: &str, group: &str) {
     let asked = msg_request::Request::Join(msg_request::Join {
         name: Some(name.to_string()),
         group: Some(group.to_string()),
-        pull: false,
     });
     expect(agents, msg(&named(name), asked), proto::Outcome::Done);
 }
 
 /// Posts as `author`, reading first as an agent does, or the daemon holds the post until it has.
 fn say(agents: &mut Control, author: &str, group: &str, body: &str) {
-    let read = msg_request::Request::Read(msg_request::Read { exact_group: false, group: None });
+    let read = msg_request::Request::Read(msg_request::Read { group: None, ..Default::default() });
     expect(agents, msg(&named(author), read), proto::Outcome::Done);
     let post = msg_request::Request::Post(msg_request::Post {
         group: Some(group.to_string()),

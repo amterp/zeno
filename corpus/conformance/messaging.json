@@ -1609,79 +1609,58 @@
       ] }
     },
     {
-      "name": "a Stop hook's wait is answered once per batch, once more still unread, then not until a read",
-      "why": "A Stop hook's wait starts a turn each time it is answered, so it follows the wake rule: one wake per batch, one more saying still unread, and none after that until the agent reads, or an agent that ended its turn without reading would be woken at the end of every turn (MIP-4, sections 5 and 6).",
-      "given": { "steps": [
-        {"session": "a", "do": "join", "name": "a", "group": "g"},
-        {"session": "b", "do": "join", "name": "b", "group": "g"},
-        {"session": "b", "do": "wait", "group": "g", "due": true},
-        {"session": "a", "do": "post", "body": "one"},
-        {"session": "b", "do": "wait", "group": "g", "due": true},
-        {"session": "b", "do": "wait", "group": "g", "due": true},
-        {"session": "a", "do": "post", "body": "two"},
-        {"session": "b", "do": "read"},
-        {"session": "b", "do": "wait", "group": "g", "due": true},
-        {"session": "a", "do": "post", "body": "three"}
-      ] },
-      "expect": { "said": [
-        "a joined g (created)",
-        "b joined g",
-        "waiting 1",
-        "a posted #4 to g; woke b [g #4-4 x1 to-you:0 from a]",
-        "ready g #4-4 x1 to-you:0 from a again",
-        "waiting 2",
-        "a posted #5 to g; already woken b",
-        "b read g: #4 a: one | #5 a: two",
-        "waiting 3, ended 2",
-        "a posted #6 to g; woke b [g #6-6 x1 to-you:0 from a]"
-      ] }
-    },
-    {
-      "name": "an agent whose hooks fetch its messages is not rung while they run, and is once they stop",
-      "why": "Between tool calls its PostToolUse hook reads, and at the end of a turn its Stop hook waits, so typing into its pane would only repeat them. Hooks that have run in the last five minutes are running; after that the doorbell takes over, in case they stopped (MIP-4, sections 6 and 7).",
+      "name": "an agent whose hooks read at its tool calls is not rung while they do, and is once they stop",
+      "why": "At each tool call its hooks read what was posted to reach it at work, so typing into its pane would only repeat them. Hooks that have read in the last five minutes are reading; after that the doorbell takes over, in case they stopped (MIP-4, sections 6 and 7).",
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "working"},
-        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1", "pull": true},
+        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
+        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
-        {"session": "a", "do": "post", "body": "one"},
-        {"session": "s1", "do": "read", "pane": "p1"},
-        {"session": "a", "do": "post", "body": "two", "at_ms": 400000}
+        {"session": "a", "do": "post", "body": "one", "urgent": true},
+        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
+        {"session": "a", "do": "post", "body": "two", "urgent": true, "at_ms": 400000}
       ] },
       "expect": { "said": [
         "p1 working",
         "b joined g (created)",
+        "b read nothing",
         "a joined g",
         "a posted #4 to g; woke b",
-        "b read g: #3 a joined | #4 a: one",
-        "a posted #5 to g; woke b [g #5-5 x1 to-you:0 from a] rung p1"
+        "b read g: #3 a joined | #4 a (urgent): one",
+        "a posted #5 to g; woke b [g #5-5 x1 to-you:0 urgent:1 from a] rung p1"
       ] }
     },
     {
-      "name": "an agent whose hooks took a wake is rung once its turn ends with no Stop hook waiting",
-      "why": "A turn that ends in an API error, or that a person stops with Esc, runs no Stop hook, so nothing fetches what the agent's hooks were counted on to fetch mid-turn. Going idle with no wait connected, it is rung for it, once, as an agent without hooks is (MIP-4, sections 5 and 6).",
+      "name": "an agent whose hooks were left a post is rung for it as new once it goes idle unread",
+      "why": "Its hooks read at a tool call only what was posted to reach it at work, and a turn can end before another tool call, so what they did not hand over waits for the agent to go idle. Nothing told it of the post before, so it is rung as new, not as still unread (MIP-4, sections 5 and 6).",
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "working"},
-        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1", "pull": true},
+        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
+        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"session": "a", "do": "post", "body": "one"},
+        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
         {"do": "agent", "pane": "p1", "state": "idle"},
         {"do": "idle", "name": "b"}
       ] },
       "expect": { "said": [
         "p1 working",
         "b joined g (created)",
+        "b read nothing",
         "a joined g",
         "a posted #4 to g; woke b",
+        "b read nothing",
         "p1 idle",
-        "rewoke b [g #4-4 x1 to-you:0 from a again] rung p1"
+        "rewoke b [g #4-4 x1 to-you:0 from a] rung p1"
       ] }
     },
     {
-      "name": "an idle agent whose hooks ran lately is rung for a post when no Stop hook is waiting",
-      "why": "Between turns only a Stop hook's wait fetches for an agent, and one whose last turn ended without running it has none; its hooks having run a minute ago says nothing about now (MIP-4, sections 6 and 7).",
+      "name": "an idle agent whose hooks read lately is rung for a post",
+      "why": "Hooks read only at a tool call, which an idle agent makes none of, so its hooks having read a minute ago says nothing about now: the doorbell is what reaches an agent between turns (MIP-4, sections 6 and 7).",
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "working"},
-        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1", "pull": true},
+        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
+        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"do": "agent", "pane": "p1", "state": "idle"},
         {"session": "a", "do": "post", "body": "one"}
@@ -1689,29 +1668,54 @@
       "expect": { "said": [
         "p1 working",
         "b joined g (created)",
+        "b read nothing",
         "a joined g",
         "p1 idle",
         "a posted #4 to g; woke b [g #4-4 x1 to-you:0 from a] rung p1"
       ] }
     },
     {
-      "name": "an agent at work is reached: its inbox is woken at once, and its hooks read at its next tool call",
-      "why": "Council v1 delivered only to an agent blocked in `await`, so one that had started working was unreachable until it looped back. A wake goes to a session's inbox whatever it is doing, and an agent whose hooks fetch its messages reads them at its next tool call, without its pane being rung over its work (MIP-4, sections 5 and 6).",
+      "name": "a read at work reads for nobody it does not find, and makes nobody a participant",
+      "why": "Every session's hooks read at each of its tool calls, and most sessions take part in no group, so such a read must cost a lookup and nothing more. A pane with no agent found in it is a person's shell, and its read is never taken as the human's, whose place it would move (MIP-4, sections 3 and 6).",
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "working"},
-        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1", "pull": true},
+        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
+        {"session": "a", "do": "join", "name": "a", "group": "g"},
+        {"session": "a", "do": "post", "to": ["@human"], "body": "for the person", "urgent": true},
+        {"session": "s9", "do": "read", "pane": "p9", "at_work": true},
+        {"do": "who"},
+        {"do": "read"}
+      ] },
+      "expect": { "said": [
+        "p1 working",
+        "nobody read nothing",
+        "a joined g (created)",
+        "a posted #4 to @human+a; waiting @human [@human+a #4-4 x1 to-you:1 urgent:1 from a] for the windows",
+        "nobody read nothing",
+        "@human human, a alive",
+        "@human read @human+a: #4 a->@human (urgent): for the person"
+      ] }
+    },
+    {
+      "name": "an agent at work is reached: its inbox is woken at once, and its hooks read at its next tool call",
+      "why": "Council v1 delivered only to an agent blocked in `await`, so one that had started working was unreachable until it looped back. A wake goes to a session's inbox whatever it is doing, and an agent whose hooks read at its tool calls reads what was posted to reach it at work at the next one, without its pane being rung over its work (MIP-4, sections 5 and 6).",
+      "given": { "steps": [
+        {"do": "agent", "pane": "p1", "state": "working"},
+        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
+        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
         {"session": "c", "do": "join", "name": "c", "group": "g"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
-        {"session": "a", "do": "post", "body": "the lexer drops a token"},
-        {"session": "s1", "do": "read", "pane": "p1"}
+        {"session": "a", "do": "post", "body": "the lexer drops a token", "urgent": true},
+        {"session": "s1", "do": "read", "pane": "p1", "at_work": true}
       ] },
       "expect": { "said": [
         "p1 working",
         "b joined g (created)",
+        "b read nothing",
         "c joined g",
         "a joined g",
-        "a posted #5 to g; woke b, c [g #5-5 x1 to-you:0 from a]",
-        "b read g: #3 c joined | #4 a joined | #5 a: the lexer drops a token"
+        "a posted #5 to g; woke b, c [g #5-5 x1 to-you:0 urgent:1 from a]",
+        "b read g: #3 c joined | #4 a joined | #5 a (urgent): the lexer drops a token"
       ] }
     },
     {
@@ -1765,11 +1769,12 @@
       ] }
     },
     {
-      "name": "an urgent post to an agent whose hooks fetch its messages is left to them",
-      "why": "Its PostToolUse hook reads at its next tool call, which is as soon as typing into its pane would reach it, so its pane is not rung (MIP-4, section 6).",
+      "name": "an urgent post to an agent whose hooks read at its tool calls is left to them",
+      "why": "Its hooks read at its next tool call, which is as soon as typing into its pane would reach it, so its pane is not rung (MIP-4, section 6).",
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "working"},
-        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1", "pull": true},
+        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
+        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"session": "a", "do": "post", "body": "one"},
         {"session": "a", "do": "post", "body": "now", "urgent": true}
@@ -1777,6 +1782,7 @@
       "expect": { "said": [
         "p1 working",
         "b joined g (created)",
+        "b read nothing",
         "a joined g",
         "a posted #4 to g; woke b",
         "a posted #5 to g; already woken b"

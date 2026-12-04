@@ -44,7 +44,8 @@ fn posted_by(control: &mut Control, poster: &msg_request::Caller, post: msg_requ
 
 /// `a`'s question to the human in `g`, by its number, once `a` has read what it was sent.
 fn a_question(control: &mut Control) -> u64 {
-    let read = Asked::Read(msg_request::Read { exact_group: false, group: Some("g".to_string()) });
+    let read =
+        Asked::Read(msg_request::Read { group: Some("g".to_string()), ..Default::default() });
     expect(control, msg(&named("a"), read), DONE);
     let post = msg_request::Post {
         group: Some("g".to_string()),
@@ -246,7 +247,7 @@ fn a_deferred_post_identifies_the_resolved_recipient_and_does_not_advance_its_pl
     assert!(place < number);
     assert_eq!(program.subscribe(&[api::Topic::Places]).snapshot().places[0].places["a"], place);
 
-    let read = Asked::Read(msg_request::Read { exact_group: false, group: Some("g".into()) });
+    let read = Asked::Read(msg_request::Read { group: Some("g".into()), ..Default::default() });
     expect(&mut control, msg(&worker, read), DONE);
     assert_eq!(program.subscribe(&[api::Topic::Places]).snapshot().places[0].places["a"], number);
 
@@ -463,7 +464,8 @@ fn acknowledging_what_was_shown_leaves_what_arrived_since_unread_at_the_desk() {
     assert_eq!(elsewhere.outcome(), api::Outcome::Refused, "{:?}", elsewhere.answer);
     assert_eq!(at_the_desk(&mut control), (1, since));
 
-    let read = Asked::Read(msg_request::Read { exact_group: false, group: Some("g".to_string()) });
+    let read =
+        Asked::Read(msg_request::Read { group: Some("g".to_string()), ..Default::default() });
     expect(&mut control, msg(&the_human(), read), DONE);
     assert_eq!(at_the_desk(&mut control).0, 0, "a read at the desk still reads to the end");
 }

@@ -103,7 +103,6 @@ use proto::msg_answer::{self, Answer};
 use proto::msg_request::Request as Asked;
 
 use crate::api::{Api, Cause, Published};
-use crate::pane::TypedBy;
 use crate::session::{HANDING_OVER, Reply, Shared};
 use carry::Destination;
 use doorbell::{By, Now};
@@ -149,9 +148,6 @@ pub(crate) struct Messages {
     type_instead: HashSet<(String, String)>,
     /// Panes whose wake command has taken too long once: a second time ends the route.
     stalled: HashSet<String>,
-    /// Agents whose hooks fetch their messages, seen idle with none fetching, and when the
-    /// doorbell may ring them: a `Stop` hook's wait may connect just after its turn ends.
-    hook_grace: HashMap<String, Instant>,
     /// Lines the doorbell's thread typed with their Return and possibly left unsent in a prompt,
     /// by pane: sent while the prompt holds exactly that, unless a ring's messages have been read
     /// since, when it is taken back.
@@ -226,7 +222,6 @@ impl Messages {
             in_hand: HashSet::new(),
             type_instead: HashSet::new(),
             stalled: HashSet::new(),
-            hook_grace: HashMap::new(),
             left: HashMap::new(),
             carried: HashMap::new(),
             held: HashMap::new(),
@@ -472,27 +467,31 @@ impl Messages {
                 })
             }
             Asked::Read(read) => {
-                exact_group(&self.service, read.group.as_deref(), read.exact_group)
-                    .and_then(|()| self.service.read(caller, read.group.as_deref(), panes))
-                    .map(|read| {
-                        if read.name == muster_msg::HUMAN {
-                            for (group, _) in &read.groups {
-                                let notice = self.service.human_notice(group);
-                                self.told.push(self.for_human(&notice));
-                            }
+                let reading = if read.at_work {
+                    self.service.read_at_work(caller, panes)
+                } else {
+                    exact_group(&self.service, read.group.as_deref(), read.exact_group)
+                        .and_then(|()| self.service.read(caller, read.group.as_deref(), panes))
+                };
+                reading.map(|read| {
+                    if read.name == muster_msg::HUMAN {
+                        for (group, _) in &read.groups {
+                            let notice = self.service.human_notice(group);
+                            self.told.push(self.for_human(&notice));
                         }
-                        let groups = read
-                            .groups
-                            .into_iter()
-                            .map(|(group, entries)| msg_answer::GroupEntries {
-                                behind: self.service.behind(&group).map(str::to_string),
-                                group,
-                                entries: entries.iter().map(entry_of).collect(),
-                                earlier: false,
-                            })
-                            .collect();
-                        (read.name, Answer::Entries(msg_answer::Entries { groups }))
-                    })
+                    }
+                    let groups = read
+                        .groups
+                        .into_iter()
+                        .map(|(group, entries)| msg_answer::GroupEntries {
+                            behind: self.service.behind(&group).map(str::to_string),
+                            group,
+                            entries: entries.iter().map(entry_of).collect(),
+                            earlier: false,
+                        })
+                        .collect();
+                    (read.name, Answer::Entries(msg_answer::Entries { groups }))
+                })
             }
             Asked::Log(asked) => log_page(&self.service, &asked).map(|paged| {
                 let behind = self.service.behind(&asked.group).map(str::to_string);
@@ -1540,12 +1539,6 @@ fn joining(
         Ok(joined) => joined,
         Err(reply) => return reply,
     };
-    // Its hooks fetch its messages, wherever the group it joined is kept (MIP-4, section 6).
-    if join.pull
-        && let Err(refusal) = shared.messages().service.pulls(&joined.name)
-    {
-        return refused("", &refusal);
-    }
     log::info(
         "msg.joined",
         fields! {
@@ -2514,13 +2507,12 @@ fn waiting(
     delegated: Option<&crate::delegation::Authenticated>,
 ) -> Reply {
     let reader = wait_reader(shared, caller, panes);
-    let turns_before = turns_before(shared, caller, wait);
     let (ticket, ended) = {
         let mut messages = shared.messages();
         if messages.handing_over {
             return refused_as("", "handing_over", HANDING_OVER);
         }
-        let result = messages.service.wait(caller, wait.group.as_deref(), wait.due, panes);
+        let result = messages.service.wait(caller, wait.group.as_deref(), panes);
         match result {
             Err(refusal) => {
                 let told = messages.take_told();
@@ -2594,7 +2586,7 @@ fn waiting(
                 } else if hung_up() {
                     Some(GaveUp::HungUp)
                 } else {
-                    pane_moved_on(shared, caller, turns_before)
+                    pane_closed(shared, caller)
                 };
                 if let Some(why) = why {
                     return give_up(shared, &reader, ticket, &ended, why);
@@ -2610,7 +2602,6 @@ enum GaveUp {
     TimedOut,
     HungUp,
     PaneClosed,
-    NewTurn,
     DelegationEnded,
 }
 
@@ -2640,7 +2631,6 @@ fn give_up(
         GaveUp::TimedOut => "timed_out",
         GaveUp::HungUp => "hung_up",
         GaveUp::PaneClosed => "pane_closed",
-        GaveUp::NewTurn => "new_turn",
         GaveUp::DelegationEnded => "delegation_ended",
     };
     log::debug("msg.wait.ended", fields! { "ticket" => ticket, "why" => named });
@@ -2649,12 +2639,6 @@ fn give_up(
             "",
             "pane_closed",
             "the pane this wait was for has closed, so nothing will answer it",
-        ),
-        GaveUp::NewTurn => refused_as(
-            "",
-            "new_turn",
-            "the agent started a new turn, which reads what arrives itself; its next Stop hook \
-             waits again",
         ),
         GaveUp::DelegationEnded => {
             refused_as("", "invalid_token", "delegated attachment token was revoked or expired")
@@ -2670,28 +2654,11 @@ fn pane_of_caller(caller: &Caller) -> Option<&str> {
     caller.pane.as_deref().filter(|pane| !pane.is_empty())
 }
 
-/// How many turns the agent in the caller's pane has started, for a `--due` wait, which is how a
-/// Stop hook waits: that wait ends once the agent starts another (`pane_moved_on`). A plain wait
-/// is one somebody chose to run, perhaps for a later turn, and is not tied to the agent's turns.
-fn turns_before(shared: &Shared, caller: &Caller, wait: &proto::msg_request::Wait) -> Option<u64> {
-    let pane = pane_of_caller(caller).filter(|_| wait.due)?;
-    let io = shared.lock().pane_io(pane).ok()?;
-    Some(io.turn_serial())
-}
-
-/// Why a wait nothing answered should end anyway, looking at the pane it was run from. Neither
-/// hangs up on its own: the hook that runs it outlives what made it pointless.
-///
-/// A pane that closed leaves a dead session held open for the hook's whole timeout. And the Stop
-/// hook's wait from one turn runs on into the next, where the PostToolUse hook already hands the
-/// agent what arrives, so a wait that answered it too told the agent twice. A turn the harness
-/// ran itself (a rename, say) is no turn of the agent's, and runs no Stop hook to wait again.
-fn pane_moved_on(shared: &Shared, caller: &Caller, turns_before: Option<u64>) -> Option<GaveUp> {
+/// A wait run from a pane that has since closed, which nothing will answer: it would hold a dead
+/// session open for as long as it waited.
+fn pane_closed(shared: &Shared, caller: &Caller) -> Option<GaveUp> {
     let pane = pane_of_caller(caller)?;
-    let Ok(io) = shared.lock().pane_io(pane) else { return Some(GaveUp::PaneClosed) };
-    let began = turns_before.is_some_and(|before| io.turn_serial() > before)
-        && io.turn_typed_by() != Some(TypedBy::Chore);
-    began.then_some(GaveUp::NewTurn)
+    shared.lock().pane_io(pane).is_err().then_some(GaveUp::PaneClosed)
 }
 
 /// What the prompt of the agent `agent` in a pane holds, read as the doorbell reads it before
@@ -3326,7 +3293,6 @@ mod tests {
         let join = Asked::Join(proto::msg_request::Join {
             name: Some("a".to_string()),
             group: Some("g".to_string()),
-            pull: false,
         });
         let refused = messages.answer(&session("a"), join, &Panes::default());
         assert_eq!(refused.outcome, proto::Outcome::Refused);
@@ -3347,7 +3313,7 @@ mod tests {
         messages.service.join(&a, Some("a"), Some("g"), &Panes::default(), 1).unwrap();
         messages.service.join(&b, Some("b"), Some("g"), &Panes::default(), 2).unwrap();
         let Ok(muster_msg::Waited::Waiting { ticket, .. }) =
-            messages.service.wait(&b, None, false, &Panes::default())
+            messages.service.wait(&b, None, &Panes::default())
         else {
             panic!("b has nothing unread, so it waits");
         };
@@ -3524,16 +3490,12 @@ mod tests {
         };
         let post = || Asked::Post(Post { body: "hi".to_string(), ..Post::default() });
         let join = |name: Option<&str>| {
-            Asked::Join(Join {
-                name: name.map(str::to_string),
-                group: Some("g".into()),
-                pull: false,
-            })
+            Asked::Join(Join { name: name.map(str::to_string), group: Some("g".into()) })
         };
         let pane = (Some("p1".to_string()), None);
         let own = (None, Some("/tmp/nested.sock".to_string()));
 
-        let read = || Asked::Read(asked::Read { group: None, exact_group: false });
+        let read = || Asked::Read(asked::Read { group: None, ..Default::default() });
         let with = || Some(inbox.clone());
         assert_eq!(nested(None, with(), post(), false), pane, "a post as the pane");
         assert_eq!(nested(None, with(), join(None), false), pane, "a join as the pane");

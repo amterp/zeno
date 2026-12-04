@@ -785,7 +785,6 @@ fn a_window_hears_of_the_human_only_from_its_own_machine() {
         let join = Asked::Join(msg_request::Join {
             name: Some(name.to_string()),
             group: Some("g".to_string()),
-            pull: false,
         });
         ask(&mut control, caller, join);
     }

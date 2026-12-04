@@ -79,8 +79,9 @@ pub struct Caller {
     pub elsewhere: Option<String>,
 }
 
-/// How long after a participant's hooks last ran they still count as running: a turn's tool
-/// calls come further apart than this only in a turn stuck on one, which its `Stop` hook ends.
+/// How long after a pane's hooks last read at a tool call they still count as reading: a turn's
+/// tool calls come further apart than this only in a turn stuck on one, and then the doorbell
+/// takes over, in case they stopped.
 const HOOKS_LIVE_MS: u64 = 5 * 60 * 1000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,10 +109,6 @@ pub struct Participant {
     /// reading: never a third (MIP-4, section 5).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub rewoken: BTreeSet<String>,
-    /// Its hooks fetch its messages (MIP-4, section 6): a `PostToolUse` hook reads between tool
-    /// calls, and a `Stop` hook waits with `--due` once a turn ends.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub pull: bool,
     /// Groups it was removed from with messages by others unread, each with what it may still
     /// read there: `read` hands it those, once, and nothing posted after its removal.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -158,7 +155,6 @@ impl Participant {
             cursors: BTreeMap::new(),
             woken: BTreeSet::new(),
             rewoken: BTreeSet::new(),
-            pull: false,
             removed: BTreeMap::new(),
             folds_owed: BTreeMap::new(),
             closed: None,
@@ -689,9 +685,6 @@ impl Group {
 pub(crate) struct Waiter {
     pub(crate) ticket: u64,
     pub(crate) group: Option<String>,
-    /// Answered only with a wake that is due, never a second one for the same batch: a `Stop`
-    /// hook's wait, whose answer starts a turn.
-    pub(crate) due: bool,
 }
 
 /// The message service. Every call that changes something has been kept by the store before it
@@ -703,9 +696,13 @@ pub struct Messaging<S: Store> {
     /// Groups kept here by name, and replicas of groups kept elsewhere as `name@machine`.
     pub(crate) groups: BTreeMap<String, Group>,
     pub(crate) waiters: BTreeMap<String, Waiter>,
-    /// When each participant last ran a verb, in the host's milliseconds. Not kept: a host that
-    /// starts has seen nobody's hooks run.
-    seen_ms: BTreeMap<String, u64>,
+    /// When each pane's hooks last read at a tool call, in the host's milliseconds, whether or
+    /// not its agent takes part yet. Not kept: a host that starts has seen nobody's hooks run.
+    fetching_ms: BTreeMap<String, u64>,
+    /// Per participant, the groups it was marked woken for while its hooks were left to hand
+    /// them over at its next tool call, and nothing told it: going idle unread, it is rung for
+    /// them as new, not as still unread. Not kept, since all it changes is that word.
+    told_nothing: BTreeMap<String, BTreeSet<String>>,
     next_ticket: u64,
     /// What the store last took, so a request that changed nothing costs no sync.
     kept: Saved,
@@ -835,7 +832,8 @@ impl<S: Store> Messaging<S> {
             participants,
             groups,
             waiters: BTreeMap::new(),
-            seen_ms: BTreeMap::new(),
+            fetching_ms: BTreeMap::new(),
+            told_nothing: BTreeMap::new(),
             next_ticket: 1,
             kept: Saved::default(),
             linked: BTreeSet::new(),
@@ -953,7 +951,6 @@ impl<S: Store> Messaging<S> {
             None => self.identify_reporting(caller, presence)?,
             Some(name) => (name.to_string(), self.become_named(caller, name, presence)?),
         };
-        self.seen(&name, caller);
         let mut created = false;
         // What this join appends is left with the fold's until it is answered, so a join refused
         // after appending still has its entries sent on with `take_folded`.
@@ -1596,7 +1593,13 @@ impl<S: Store> Messaging<S> {
     ) -> Result<Read, Refusal> {
         let name = self.identify(caller, presence)?;
         let groups = self.chosen_groups(&name, group)?;
+        self.read_groups(name, groups)
+    }
+
+    /// Reads `groups` for participant `name`, moving its place in each past what it read.
+    fn read_groups(&mut self, name: String, groups: Vec<String>) -> Result<Read, Refusal> {
         let before = self.participants[&name].clone();
+        let told_nothing_before = self.told_nothing.get(&name).cloned();
         let mut read = Read { name: name.clone(), groups: Vec::new() };
         let mut emptied = Vec::new();
         for group in groups {
@@ -1620,11 +1623,18 @@ impl<S: Store> Messaging<S> {
             }
             participant.woken.remove(&group);
             participant.rewoken.remove(&group);
+            if let Some(silent) = self.told_nothing.get_mut(&name) {
+                silent.remove(&group);
+            }
             read.groups.push((group, entries));
         }
         // A cursor that moved without being kept would skip these entries after a restart,
         // and the caller is told the read failed, so it must not have moved here either.
         if let Err(refusal) = self.save() {
+            match told_nothing_before {
+                Some(silent) => self.told_nothing.insert(name.clone(), silent),
+                None => self.told_nothing.remove(&name),
+            };
             self.participants.insert(name, before);
             return Err(refusal);
         }
@@ -1657,87 +1667,91 @@ impl<S: Store> Messaging<S> {
     /// registers a wait that the next such post answers. A newer wait for the same participant
     /// ends the older one, so at most one runs.
     /// Answers at once if the caller has waking messages unread, and otherwise waits for one.
-    ///
-    /// With `due`, which is how a `Stop` hook waits (MIP-4, section 6), it answers only with a
-    /// wake the caller is due under section 5: once per batch, and once more "still unread",
-    /// then nothing until it reads. It counts as a wake, and marks the caller as fetching its
-    /// messages with its hooks.
     pub fn wait(
         &mut self,
         caller: &Caller,
         group: Option<&str>,
-        due: bool,
         presence: &dyn Presence,
     ) -> Result<Waited, Refusal> {
         let name = self.identify(caller, presence)?;
         let groups = self.chosen_groups(&name, group)?;
-        if due && let Some(participant) = self.participants.get_mut(&name) {
-            participant.pull = true;
-        }
-        let mut ready: Vec<Notice> = Vec::new();
-        for group in &groups {
-            let Some(mut notice) = self.notice(&name, group) else { continue };
-            if due {
-                let participant = self.participants.get_mut(&name).expect("identified");
-                if !participant.woken.contains(group) {
-                    participant.woken.insert(group.clone());
-                } else if !participant.rewoken.contains(group) {
-                    participant.rewoken.insert(group.clone());
-                    notice.again = true;
-                } else {
-                    continue;
-                }
-            }
-            ready.push(notice);
-        }
+        let ready: Vec<Notice> =
+            groups.iter().filter_map(|group| self.notice(&name, group)).collect();
         self.save()?;
         if !ready.is_empty() {
             return Ok(Waited::Ready(ready));
         }
         let ticket = self.next_ticket;
         self.next_ticket += 1;
-        let waiter = Waiter { ticket, group: group.map(str::to_string), due };
+        let waiter = Waiter { ticket, group: group.map(str::to_string) };
         let superseded = self.waiters.insert(name, waiter).map(|older| older.ticket);
         Ok(Waited::Waiting { ticket, superseded })
     }
 
-    /// Marks `name` as fetching its messages with its hooks: `join --pull`.
-    pub fn pulls(&mut self, name: &str) -> Result<(), Refusal> {
-        if let Some(participant) = self.participants.get_mut(name) {
-            participant.pull = true;
-        }
-        self.save()
-    }
-
-    /// Whether `name`'s hooks will fetch what it is sent: it fetches with hooks, and a wait of
-    /// its own is connected, or it ran a verb lately and is not idle (MIP-4, section 7). While
-    /// they will, the host rings nothing for it.
-    ///
-    /// Between turns only a `Stop` hook's wait fetches. An agent idle with none connected ended
-    /// its turn without one - an API error, or a person pressing Esc - and is rung as any other.
-    /// An agent whose activity is unknown, with no pane to show it, is taken at its last verb.
+    /// Whether `name`'s hooks will hand it what it is sent: its pane's hooks read at a tool call
+    /// within [`HOOKS_LIVE_MS`], and its agent is not idle (MIP-4, sections 6 and 7). While they
+    /// will, the host rings nothing for it. An agent idle, or one whose hooks have not read
+    /// lately, is rung as any other: the doorbell is what reaches an agent between turns.
     pub fn hooked(&self, name: &str, now_ms: u64, presence: &dyn Presence) -> bool {
-        let Some(participant) = self.participants.get(name).filter(|found| found.pull) else {
-            return false;
-        };
-        if self.waiters.contains_key(name) {
-            return true;
-        }
-        let lately =
-            self.seen_ms.get(name).is_some_and(|seen| now_ms.saturating_sub(*seen) < HOOKS_LIVE_MS);
+        let Some(participant) = self.participants.get(name) else { return false };
+        let lately = participant
+            .pane
+            .as_ref()
+            .and_then(|pane| self.fetching_ms.get(pane))
+            .is_some_and(|fetched| now_ms.saturating_sub(*fetched) < HOOKS_LIVE_MS);
         let idle =
             matches!(presence.activity(participant), Some(Activity::Idle | Activity::Waiting));
         lately && !idle
     }
 
-    /// Whether `name` has said its hooks fetch its messages: `join --pull`, or a `wait --due`.
-    pub fn fetches_with_hooks(&self, name: &str) -> bool {
-        self.participants.get(name).is_some_and(|participant| participant.pull)
+    /// Notes that `name` was marked woken for `group` and its hooks were left to hand it over, with
+    /// nothing telling it: going idle unread, it is rung for it as new ([`Self::went_idle`]).
+    pub fn left_to_hooks(&mut self, name: &str, group: &str) {
+        self.told_nothing.entry(name.to_string()).or_default().insert(group.to_string());
+    }
+
+    /// What a harness hook reads for the agent in the caller's pane at a tool call: each group
+    /// holding an unread message that rings it and was posted to reach it at work, whole. The
+    /// rest waits for the doorbell, once the agent is idle. Notes that the pane's hooks read,
+    /// so nothing is typed into it while it works ([`Self::hooked`]), whether or not its agent
+    /// takes part yet.
+    ///
+    /// Makes nobody a participant, and reads for nobody but an agent found by its pane or its
+    /// inbox: a session in no group, which is most of them, pays a lookup and reads nothing, and
+    /// a pane with no agent found in it is never read for as the human. Such a read names nobody.
+    pub fn read_at_work(
+        &mut self,
+        caller: &Caller,
+        presence: &dyn Presence,
+    ) -> Result<Read, Refusal> {
+        if let Some(pane) = caller.pane.as_ref().filter(|pane| !pane.is_empty()) {
+            self.fetching_ms.insert(pane.clone(), caller.at_ms);
+        }
+        let addressed = self.addressed(caller, presence);
+        let found = addressed
+            .inbox
+            .as_ref()
+            .and_then(|inbox| self.by_inbox(inbox))
+            .or_else(|| addressed.pane.as_deref().and_then(|pane| self.by_pane(pane)));
+        let Some(name) = found.filter(|name| {
+            self.participants.get(name).is_some_and(|participant| !participant.gone)
+        }) else {
+            return Ok(Read { name: String::new(), groups: Vec::new() });
+        };
+        let groups: Vec<String> = self
+            .chosen_groups(&name, None)?
+            .into_iter()
+            .filter(|group| self.notice(&name, group).is_some_and(|notice| notice.urgent > 0))
+            .collect();
+        if groups.is_empty() {
+            return Ok(Read { name, groups: Vec::new() });
+        }
+        self.read_groups(name, groups)
     }
 
     /// Answers `name`'s wait with a wake the host was holding for its pane, when the wait fits
-    /// it: a `Stop` hook that connected after its agent was seen idle is told there, and
-    /// nothing is typed. `None` when no such wait is connected, or nothing is unread any more.
+    /// it: a wait that connected after its agent was seen idle is told there, and nothing is
+    /// typed. `None` when no such wait is connected, or nothing is unread any more.
     pub fn hand_to_wait(&mut self, name: &str, wake: &Notice) -> Option<AnsweredWait> {
         let fits = self
             .waiters
@@ -2684,7 +2698,6 @@ impl<S: Store> Messaging<S> {
         presence: &dyn Presence,
     ) -> Result<String, Refusal> {
         let (name, _) = self.identify_reporting(caller, presence)?;
-        self.seen(&name, caller);
         Ok(name)
     }
 
@@ -2746,13 +2759,6 @@ impl<S: Store> Messaging<S> {
         match self.human_elsewhere(presence) {
             Some(home) if named.as_deref() == Some(HUMAN) => Ok(home.human()),
             _ => self.identify(caller, presence),
-        }
-    }
-
-    /// Notes that `name` ran a verb, which is how its hooks are seen to run.
-    fn seen(&mut self, name: &str, caller: &Caller) {
-        if name != HUMAN {
-            self.seen_ms.insert(name.to_string(), caller.at_ms);
         }
     }
 
@@ -3568,10 +3574,10 @@ impl<S: Store> Messaging<S> {
             return Reach::Waiting;
         };
         let woken_before = participant.woken.contains(group);
-        let waiting = self.waiters.get(name).is_some_and(|waiter| {
-            waiter.group.as_deref().is_none_or(|filter| filter == group)
-                && !(waiter.due && woken_before && !urgent)
-        });
+        let waiting = self
+            .waiters
+            .get(name)
+            .is_some_and(|waiter| waiter.group.as_deref().is_none_or(|filter| filter == group));
         let hooked = self.hooked(name, now_ms, presence);
         if name == HUMAN {
             posted.wakes.push(Wake {
@@ -3621,12 +3627,14 @@ impl<S: Store> Messaging<S> {
             }
             participant.rewoken.remove(group);
         }
-        // Mid-turn, its next PostToolUse hook reads this; at the turn's end its Stop hook is told.
+        // Mid-turn, its next tool call's hook reads what may reach it at work. What it does not
+        // read waits for the agent to go idle, when it is rung as new ([`Self::went_idle`]).
         if hooked {
             if woken_before {
                 return Reach::AlreadyWoken;
             }
             participant.woken.insert(group.to_string());
+            self.left_to_hooks(name, group);
             return Reach::Woken;
         }
         let via = match via {
@@ -4105,7 +4113,9 @@ impl<S: Store> Messaging<S> {
 
     /// `name`'s agent went idle. For each group it was woken for and has still not read, wake
     /// it once more, saying so, and never again until it reads (MIP-4, section 5): the first
-    /// wake may have landed while it was busy with something it then finished.
+    /// wake may have landed while it was busy with something it then finished. A group it was
+    /// marked woken for while its hooks were left to hand it over, and that they did not, is
+    /// rung as new: nothing told the agent of it before.
     ///
     /// Also returns why the state could not be saved, when it could not: the wakes stand, and
     /// what is at risk is a second "still unread" after a restart.
@@ -4115,7 +4125,6 @@ impl<S: Store> Messaging<S> {
         presence: &dyn Presence,
         now_ms: u64,
     ) -> (Vec<Wake>, Option<String>) {
-        // Its Stop hook's wait, connected, asks for the "still unread" wake itself (`wait --due`).
         if self.hooked(name, now_ms, presence) {
             return (Vec::new(), None);
         }
@@ -4128,9 +4137,10 @@ impl<S: Store> Messaging<S> {
             .cloned()
             .collect();
         let mut wakes = Vec::new();
+        let mut silent = self.told_nothing.remove(name).unwrap_or_default();
         for group in groups {
             let Some(mut notice) = self.notice(name, &group) else { continue };
-            notice.again = true;
+            notice.again = !silent.remove(&group);
             if let Some(participant) = self.participants.get_mut(name) {
                 participant.rewoken.insert(group);
             }

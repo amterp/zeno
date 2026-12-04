@@ -1342,9 +1342,10 @@ message MsgRequest {
   message Join {
     optional string name = 1;
     optional string group = 2;
-    // The caller's hooks fetch its messages (MIP-4, section 6), so nothing rings it while they
-    // run.
-    bool pull = 3;
+    // Until 1.20, `pull`: the caller's hooks fetched its messages. A pane's hooks now say so by
+    // reading at work (Read.at_work).
+    reserved 3;
+    reserved "pull";
   }
 
   // Leaves `group`, or with none leaves every group and stops being a participant.
@@ -1421,6 +1422,13 @@ message MsgRequest {
     optional string group = 1;
     // Since 1.20. A conversation reads only its exact group, while the human is in it.
     bool exact_group = 2;
+    // Since 1.20. A harness hook's read at a tool call (MIP-4, section 6): it reads, whole, each
+    // group holding an unread message that rings the caller and was posted to reach it at work,
+    // and leaves the rest for the doorbell once the agent is idle. It notes that the caller's
+    // pane's hooks read, so its agent is not rung while it works and they keep reading, and it
+    // makes nobody a participant: a caller no participant is found for reads nothing, and the
+    // answer names nobody. `group` is not read.
+    bool at_work = 3;
   }
 
   // A group's entries after `since`, moving nothing.
@@ -1520,10 +1528,9 @@ message MsgRequest {
     optional string group = 1;
     // Refused as `timed_out` after this long. None waits for as long as the connection lasts.
     optional uint32 timeout_ms = 2;
-    // Answered only with a wake the caller is due: once per batch, and once more "still
-    // unread", as a ring would be. A Stop hook's wait, whose answer starts a turn; it marks
-    // the caller as fetching with hooks.
-    bool due = 3;
+    // Until 1.20, `due`: a Stop hook's wait, answered only with a wake the caller was due.
+    reserved 3;
+    reserved "due";
   }
 
   // From the app: the daemon of the machine it calls `name` is at `socket` on this machine,

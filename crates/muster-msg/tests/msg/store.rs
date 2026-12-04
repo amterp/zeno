@@ -221,7 +221,7 @@ fn a_request_that_changes_nothing_saves_nothing() {
 
     service.read(&session("b"), None, &Everyone).unwrap();
     service.join(&session("b"), Some("b"), Some("g"), &Everyone, 3).unwrap();
-    let waited = service.wait(&session("b"), None, false, &Everyone).unwrap();
+    let waited = service.wait(&session("b"), None, &Everyone).unwrap();
     assert!(matches!(waited, muster_msg::Waited::Waiting { .. }), "{waited:?}");
     assert_eq!(service.store().saves, saves);
 }
@@ -252,7 +252,7 @@ fn a_delete_whose_save_fails_still_ends_the_waits_kept_to_its_group() {
     service.join(&session("a"), Some("a"), Some("g"), &Everyone, 1).unwrap();
     service.join(&session("b"), Some("b"), Some("g"), &Everyone, 2).unwrap();
     service.read(&session("b"), None, &Everyone).unwrap();
-    let waited = service.wait(&session("b"), Some("g"), false, &Everyone).unwrap();
+    let waited = service.wait(&session("b"), Some("g"), &Everyone).unwrap();
     let muster_msg::Waited::Waiting { ticket, .. } = waited else { panic!("{waited:?}") };
 
     service.store_mut().failing_saves = true;

@@ -737,7 +737,6 @@ fn a_message_for_the_human_raises_musters_own_banner() {
         let join = msg_request::Request::Join(msg_request::Join {
             name: Some(name.to_string()),
             group: Some("review".to_string()),
-            pull: false,
         });
         expect(&mut control, ask(caller(who), join), proto::Outcome::Done);
     }
@@ -792,7 +791,6 @@ fn a_group_conversation_opens_beside_the_terminal_and_returns_focus_when_closed(
         let join = msg_request::Request::Join(msg_request::Join {
             name: Some(name.to_string()),
             group: Some("review".to_string()),
-            pull: false,
         });
         expect(&mut control, ask(caller(who), join), proto::Outcome::Done);
     }

@@ -178,7 +178,6 @@ fn join(control: &mut Control, name: &str, group: &str) -> String {
     let asked = Asked::Join(msg_request::Join {
         name: Some(name.to_string()),
         group: Some(group.to_string()),
-        pull: false,
     });
     match &msg_answer(&expect(control, msg(name, asked), Done)).answer {
         Some(Answer::Joined(joined)) => joined.group.clone().unwrap_or_default(),
@@ -209,7 +208,7 @@ fn reached(asked: &muster_harness::Asked) -> Vec<(String, msg_answer::Reach)> {
 fn read(control: &mut Control, name: &str) -> Vec<String> {
     let asked = expect(
         control,
-        msg(name, Asked::Read(msg_request::Read { exact_group: false, group: None })),
+        msg(name, Asked::Read(msg_request::Read { group: None, ..Default::default() })),
         Done,
     );
     let Some(Answer::Entries(entries)) = &msg_answer(&asked).answer else {

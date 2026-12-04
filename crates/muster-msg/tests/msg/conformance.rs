@@ -664,6 +664,23 @@ fn left_text(left: &muster_msg::Left) -> String {
     }
 }
 
+/// What a read took: each group it read anything in, or that it read nothing. A read at work
+/// that found no participant to read for names nobody.
+fn read_text(read: &muster_msg::Read) -> String {
+    let groups: Vec<String> = read
+        .groups
+        .iter()
+        .filter(|(_, entries)| !entries.is_empty())
+        .map(|(group, entries)| format!("{group}: {}", list(entries)))
+        .collect();
+    let name = if read.name.is_empty() { "nobody" } else { read.name.as_str() };
+    if groups.is_empty() {
+        format!("{name} read nothing")
+    } else {
+        format!("{name} read {}", groups.join("; "))
+    }
+}
+
 fn waited_text(waited: &muster_msg::Waited) -> String {
     match waited {
         muster_msg::Waited::Ready(notices) => {
@@ -688,12 +705,6 @@ fn step(service: &mut Messaging<Memory>, sessions: &Sessions, step: &Value, now:
     let result = match action {
         "join" => service
             .join(&who, text("name"), text("group"), sessions, now)
-            .and_then(|joined| {
-                if step.get("pull").and_then(Value::as_bool) == Some(true) {
-                    service.pulls(&joined.name)?;
-                }
-                Ok(joined)
-            })
             .map(|joined| joined_text(&joined)),
         "leave" => service.leave(&who, text("group"), sessions, now).map(|left| left_text(&left)),
         "post" => {
@@ -719,23 +730,11 @@ fn step(service: &mut Messaging<Memory>, sessions: &Sessions, step: &Value, now:
                 .post_draft(&who, &draft, sessions, now)
                 .map(|posted| delivered(service, sessions, &posted))
         }
-        "read" => service.read(&who, text("group"), sessions).map(|read| {
-            let groups: Vec<String> = read
-                .groups
-                .iter()
-                .filter(|(_, entries)| !entries.is_empty())
-                .map(|(group, entries)| format!("{group}: {}", list(entries)))
-                .collect();
-            if groups.is_empty() {
-                format!("{} read nothing", read.name)
-            } else {
-                format!("{} read {}", read.name, groups.join("; "))
-            }
-        }),
-        "wait" => {
-            let due = step.get("due").and_then(Value::as_bool) == Some(true);
-            service.wait(&who, text("group"), due, sessions).map(|waited| waited_text(&waited))
+        "read" if step.get("at_work").and_then(Value::as_bool) == Some(true) => {
+            service.read_at_work(&who, sessions).map(|read| read_text(&read))
         }
+        "read" => service.read(&who, text("group"), sessions).map(|read| read_text(&read)),
+        "wait" => service.wait(&who, text("group"), sessions).map(|waited| waited_text(&waited)),
         "who" => service.who(text("group"), sessions).map(|members| {
             members
                 .iter()

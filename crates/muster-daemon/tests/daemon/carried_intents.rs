@@ -94,7 +94,6 @@ fn linked() -> Linked {
         let join = Asked::Join(msg_request::Join {
             name: Some(name.to_string()),
             group: Some("g".to_string()),
-            pull: false,
         });
         expect(&mut near_control, msg(&named(name), join), proto::Outcome::Done);
     }
@@ -239,8 +238,7 @@ fn a_plugin_compacts_an_agent_on_the_linked_machine_and_hears_each_step() {
 fn a_plugin_wakes_a_member_on_the_linked_machine_again() {
     let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
     let mut far_control = far.connect();
-    let join =
-        Asked::Join(msg_request::Join { name: None, group: Some("g".to_string()), pull: false });
+    let join = Asked::Join(msg_request::Join { name: None, group: Some("g".to_string()) });
     expect(&mut far_control, msg(&in_pane("f1"), join), proto::Outcome::Done);
     let post = Asked::Post(msg_request::Post {
         body: "a brief".to_string(),

@@ -697,7 +697,8 @@ fn the_first_opening_counts_whom_the_policy_rings_the_human_for() {
         Asked::GroupSet(msg_request::GroupSet { group: "g".to_string(), policy: Some(policy) });
     expect(&mut open.control, msg(&the_human(), set), daemon_proto::Outcome::Done);
     post(&mut open.control, "a", "@human", "addressed to you");
-    let read = Asked::Read(msg_request::Read { exact_group: false, group: Some("g".to_string()) });
+    let read =
+        Asked::Read(msg_request::Read { group: Some("g".to_string()), ..Default::default() });
     open.control.ask(msg(&named("b"), read));
     let unaddressed = Asked::Post(msg_request::Post {
         group: Some("g".to_string()),
@@ -1256,15 +1257,16 @@ fn what_the_daemon_wakes_the_human_for_is_what_the_thread_leaves_unfolded() {
         let join = Asked::Join(msg_request::Join {
             name: Some(name.to_string()),
             group: Some("crew".to_string()),
-            pull: false,
         });
         expect(&mut open.control, msg(&caller, join), daemon_proto::Outcome::Done);
     }
     // Every run of agents' messages between the director's is two or more long, so each folds
     // unless the thread thinks it woke the human.
     for author in ["director", "a", "b", "director", "a", "b", "a", "director"] {
-        let read =
-            Asked::Read(msg_request::Read { exact_group: false, group: Some("crew".to_string()) });
+        let read = Asked::Read(msg_request::Read {
+            group: Some("crew".to_string()),
+            ..Default::default()
+        });
         open.control.ask(msg(&named(author), read));
         let asked = Asked::Post(msg_request::Post {
             group: Some("crew".to_string()),

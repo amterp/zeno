@@ -694,8 +694,8 @@ impl<'a> Conversation<'a> {
                 CaseError::new("the human reads at the desk, so the app has to be attending")
             })?;
             let read = msg_request::Read {
-                exact_group: false,
                 group: text("group").map(ToString::to_string),
+                ..Default::default()
             };
             expect(window, msg(&the_human(), Asked::Read(read)), DONE);
             return Ok(());
@@ -805,11 +805,8 @@ impl<'a> Conversation<'a> {
         let mut control = self.daemon.connect();
         let caller = if agent == "@human" { the_human() } else { named(agent) };
         if let Some(group) = text("joins") {
-            let join = msg_request::Join {
-                name: Some(agent.to_string()),
-                group: Some(group.to_string()),
-                pull: false,
-            };
+            let join =
+                msg_request::Join { name: Some(agent.to_string()), group: Some(group.to_string()) };
             expect(&mut control, msg(&caller, Asked::Join(join)), DONE);
         } else if let Some(body) = text("posts") {
             let answering = step.get("answering").map(|answering| msg_request::Answering {
@@ -826,7 +823,7 @@ impl<'a> Conversation<'a> {
             };
             expect(&mut control, msg(&caller, Asked::Post(post)), DONE);
         } else if let Some(group) = text("reads") {
-            let read = msg_request::Read { exact_group: false, group: Some(group.to_string()) };
+            let read = msg_request::Read { group: Some(group.to_string()), ..Default::default() };
             expect(&mut control, msg(&caller, Asked::Read(read)), DONE);
         } else if let Some(group) = text("deletes") {
             let delete = msg_request::GroupDelete { group: group.to_string() };

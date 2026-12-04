@@ -133,7 +133,6 @@ fn a_built_in_plugin_loads_hears_panes_and_posts_runs_its_timer_and_saves_its_st
         let join = proto::msg_request::Request::Join(proto::msg_request::Join {
             name: Some(name.to_string()),
             group: Some("g".to_string()),
-            pull: false,
         });
         expect(&mut control, msg(caller(name), join), proto::Outcome::Done);
     }
@@ -507,7 +506,6 @@ fn with_an_asker() -> (Daemon, Control) {
         let join = proto::msg_request::Request::Join(proto::msg_request::Join {
             name: Some(name.to_string()),
             group: Some("g".to_string()),
-            pull: false,
         });
         expect(&mut control, said_by(name, join), proto::Outcome::Done);
     }
@@ -728,11 +726,7 @@ fn a_guarded_post_to_a_member_joined_under_its_own_name_is_about_its_pane() {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     daemon.run_agent("p1");
-    let join = proto::msg_request::Join {
-        name: Some("builder".into()),
-        group: Some("g".into()),
-        pull: false,
-    };
+    let join = proto::msg_request::Join { name: Some("builder".into()), group: Some("g".into()) };
     let joined = proto::request::Service::Msg(proto::MsgRequest {
         caller: Some(proto::msg_request::Caller { pane: Some("p1".into()), ..Default::default() }),
         request: Some(proto::msg_request::Request::Join(join)),
@@ -782,10 +776,9 @@ fn a_plugin_hears_what_a_member_holds_unread_until_it_reads() {
             request: Some(request),
         })
     };
-    let join = proto::msg_request::Join { name: None, group: Some("g".into()), pull: false };
+    let join = proto::msg_request::Join { name: None, group: Some("g".into()) };
     expect(&mut control, in_p1(proto::msg_request::Request::Join(join)), proto::Outcome::Done);
-    let join =
-        proto::msg_request::Join { name: Some("a".into()), group: Some("g".into()), pull: false };
+    let join = proto::msg_request::Join { name: Some("a".into()), group: Some("g".into()) };
     expect(
         &mut control,
         said_by("a", proto::msg_request::Request::Join(join)),
@@ -803,7 +796,7 @@ fn a_plugin_hears_what_a_member_holds_unread_until_it_reads() {
     assert_eq!(now.len(), 1, "{now:?}");
     assert!(now[0].ends_with(":pending:p1"), "{now:?}");
 
-    let read = proto::msg_request::Read { group: Some("g".into()), exact_group: false };
+    let read = proto::msg_request::Read { group: Some("g".into()), ..Default::default() };
     expect(&mut control, in_p1(proto::msg_request::Request::Read(read)), proto::Outcome::Done);
     let saved = saved_when(&daemon, "holdings", "the read to end the holding", |saved| {
         list(saved, "heard").last().is_some_and(|last| last.ends_with(":nothing"))

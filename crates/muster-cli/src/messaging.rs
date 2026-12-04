@@ -101,10 +101,6 @@ pub enum Verb {
         /// The group to join
         #[arg(long, value_name = "GROUP")]
         group: Option<String>,
-        /// Your hooks fetch your messages (a PostToolUse read and a Stop `wait --due`), so
-        /// nothing is typed into your pane while they run
-        #[arg(long)]
-        pull: bool,
     },
 
     /// Leave a group, or with no --group stop taking part at all
@@ -206,10 +202,6 @@ pub enum Verb {
         /// Give up after this many seconds, exiting 5
         #[arg(long, value_name = "SECONDS")]
         timeout: Option<u32>,
-        /// Only for a wake you are due - once per batch, and once more "still unread" - as a
-        /// Stop hook waits; marks you as fetching with hooks
-        #[arg(long)]
-        due: bool,
     },
 
     /// Every group, with its members and whether it is paused
@@ -384,8 +376,8 @@ pub fn parse(
     let mut follow = false;
     let mut answer = None;
     let asked = match verb {
-        Verb::Join { name, group, pull } => {
-            Asked::Join(msg_request::Join { name: name.clone(), group: group.clone(), pull: *pull })
+        Verb::Join { name, group } => {
+            Asked::Join(msg_request::Join { name: name.clone(), group: group.clone() })
         }
         Verb::Leave { group } => Asked::Leave(msg_request::Leave { group: group.clone() }),
         Verb::Who { group } => Asked::Who(msg_request::Who { group: group.clone() }),
@@ -415,7 +407,7 @@ pub fn parse(
             })
         }
         Verb::Read { group, .. } => {
-            Asked::Read(msg_request::Read { exact_group: false, group: group.clone() })
+            Asked::Read(msg_request::Read { group: group.clone(), ..Default::default() })
         }
         Verb::Ack { group, through } => acking(group, *through),
         Verb::Log { group, since, last, before, follow: following } => {
@@ -429,10 +421,9 @@ pub fn parse(
                 exact_group: false,
             })
         }
-        Verb::Wait { group, timeout, due } => Asked::Wait(msg_request::Wait {
+        Verb::Wait { group, timeout } => Asked::Wait(msg_request::Wait {
             group: group.clone(),
             timeout_ms: timeout.map(|seconds| seconds.saturating_mul(1000)),
-            due: *due,
         }),
         Verb::Groups => Asked::Groups(msg_request::Groups {}),
         Verb::Group(GroupVerb::New { group, policy }) => {
@@ -1575,16 +1566,19 @@ mod tests {
     }
 
     #[test]
-    fn what_protocol_1_0_does_not_know_is_asked_of_1_1_or_later_only() {
+    fn what_an_older_protocol_does_not_know_is_asked_of_a_newer_daemon_only() {
         let asked = |request| proto::MsgRequest { caller: None, request: Some(request) };
-        let wait = |due| asked(Asked::Wait(msg_request::Wait { due, ..Default::default() }));
-        let join = |pull| asked(Asked::Join(msg_request::Join { pull, ..Default::default() }));
+        let wait = asked(Asked::Wait(msg_request::Wait::default()));
+        let join = asked(Asked::Join(msg_request::Join::default()));
         let pause = asked(Asked::Pause(msg_request::Pause { group: "g".to_string() }));
-        assert_eq!(proto::version::msg_needs(&wait(false)), None);
-        assert_eq!(proto::version::msg_needs(&join(false)), None);
-        assert_eq!(proto::version::msg_needs(&wait(true)).map(|(_, minor)| minor), Some(1));
-        assert_eq!(proto::version::msg_needs(&join(true)).map(|(_, minor)| minor), Some(1));
+        let at_work = asked(Asked::Read(msg_request::Read { at_work: true, ..Default::default() }));
+        assert_eq!(proto::version::msg_needs(&wait), None);
+        assert_eq!(proto::version::msg_needs(&join), None);
         assert_eq!(proto::version::msg_needs(&pause).map(|(_, minor)| minor), Some(1));
+        assert_eq!(
+            proto::version::msg_needs(&at_work).map(|(_, minor)| minor),
+            Some(proto::version::READS_AT_WORK)
+        );
     }
 
     /// A policy file is the whole policy: one leaving out `urgent` lets anyone post urgently

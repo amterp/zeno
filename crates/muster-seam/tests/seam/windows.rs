@@ -348,11 +348,8 @@ fn a_conversations_partner_stays_the_same_when_its_tab_moves() {
     daemon.run_agent(&pane);
     let mut control = daemon.connect();
     for (caller, name) in [(the_human(), "@human"), (in_pane(&pane), "partner")] {
-        let join = Asked::Join(msg_request::Join {
-            name: Some(name.into()),
-            group: Some("g".into()),
-            pull: false,
-        });
+        let join =
+            Asked::Join(msg_request::Join { name: Some(name.into()), group: Some("g".into()) });
         expect(&mut control, msg(&caller, join), daemon_proto::Outcome::Done);
     }
     let group =

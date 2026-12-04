@@ -211,7 +211,6 @@ fn a_held_carried_reply_does_not_hold_up_later_requests_on_the_connection() {
         Asked::Join(msg_request::Join {
             name: Some("observer".to_string()),
             group: Some("local".to_string()),
-            pull: false,
         }),
     ));
     let posted = control.send(post(&named("observer"), Some("local"), &[], "still responsive"));
@@ -346,7 +345,6 @@ pub(crate) fn join(
     let asked = Asked::Join(msg_request::Join {
         name: Some(name.to_string()),
         group: Some(group.to_string()),
-        pull: false,
     });
     let joined = expect(control, msg(caller, asked), proto::Outcome::Done);
     match &msg_answer(&joined).answer {
@@ -387,7 +385,7 @@ pub(crate) fn read(
 ) -> (Vec<String>, Vec<String>) {
     let asked = expect(
         control,
-        msg(caller, Asked::Read(msg_request::Read { exact_group: false, group: None })),
+        msg(caller, Asked::Read(msg_request::Read { group: None, ..Default::default() })),
         proto::Outcome::Done,
     );
     let Some(Answer::Entries(entries)) = &msg_answer(&asked).answer else {
@@ -1242,7 +1240,7 @@ fn the_persons_requests_on_the_dialed_machine_are_carried_to_the_near_one() {
     );
     let read = expect(
         &mut far_control,
-        msg(&person, Asked::Read(msg_request::Read { exact_group: false, group: None })),
+        msg(&person, Asked::Read(msg_request::Read { group: None, ..Default::default() })),
         proto::Outcome::Done,
     );
     assert_eq!(messages_of(&read), ["review@far critic@far: a question"]);
@@ -1263,7 +1261,7 @@ fn the_persons_requests_on_the_dialed_machine_are_carried_to_the_near_one() {
     }
     expect(
         &mut far_control,
-        msg(&person, Asked::Read(msg_request::Read { exact_group: false, group: None })),
+        msg(&person, Asked::Read(msg_request::Read { group: None, ..Default::default() })),
         proto::Outcome::Done,
     );
     let mut hanging_up = far.connect();
@@ -1284,7 +1282,7 @@ fn the_persons_requests_on_the_dialed_machine_are_carried_to_the_near_one() {
     let mut far_log = following(&far);
     cut(holding, &mut near_log, &mut far_log, 1);
     let refused = far_control
-        .ask(msg(&person, Asked::Read(msg_request::Read { exact_group: false, group: None })));
+        .ask(msg(&person, Asked::Read(msg_request::Read { group: None, ..Default::default() })));
     assert_eq!(msg_answer(&refused).refusal, "human_elsewhere", "{}", refused.answer.reason);
     assert!(refused.answer.reason.contains("no link"), "{}", refused.answer.reason);
 }
@@ -1668,8 +1666,7 @@ fn a_stall_on_the_far_machine_is_told_in_a_group_kept_on_the_near_one() {
 
     assert_eq!(join(&mut near_control, &named("integrator"), "integrator", "crew"), "crew");
     let in_p1 = msg_request::Caller { pane: Some("p1".to_string()), ..Default::default() };
-    let asked =
-        Asked::Join(msg_request::Join { name: None, group: Some("crew".to_string()), pull: false });
+    let asked = Asked::Join(msg_request::Join { name: None, group: Some("crew".to_string()) });
     expect(&mut far_control, msg(&in_p1, asked), proto::Outcome::Done);
     let mut far_log = following(&far);
     expect(
@@ -1711,11 +1708,8 @@ fn an_agent_named_while_the_link_is_down_takes_its_panes_place_once_it_is_back()
     assert_eq!(who(&mut near_control, &pair).len(), 2);
     cut(holding, &mut near_log, &mut far_log, 1);
 
-    let named_itself = Asked::Join(msg_request::Join {
-        name: Some("tracer".to_string()),
-        group: None,
-        pull: false,
-    });
+    let named_itself =
+        Asked::Join(msg_request::Join { name: Some("tracer".to_string()), group: None });
     expect(&mut far_control, msg(&in_pane("p1"), named_itself), proto::Outcome::Done);
     far_log.logged_until(r#""event":"msg.fold.owed""#, LINKING);
     let members = who(&mut near_control, &pair);
@@ -1960,7 +1954,7 @@ fn a_question_answered_from_the_far_daemon_is_told_to_the_near_windows() {
     });
     let asked = expect(&mut near_control, msg(&named("a"), question), proto::Outcome::Done);
     let Some(Answer::Posted(posted)) = &msg_answer(&asked).answer else { panic!("{asked:?}") };
-    let read = Asked::Read(msg_request::Read { exact_group: false, group: Some(there.clone()) });
+    let read = Asked::Read(msg_request::Read { group: Some(there.clone()), ..Default::default() });
     expect(&mut far_control, msg(&named("b"), read), proto::Outcome::Done);
     // Addressed to its asker alone, as a reply is, so it rings nobody on the near daemon.
     let near_machine = there.trim_start_matches("plan@").to_string();
@@ -2028,8 +2022,7 @@ fn a_plugin_reads_what_a_member_on_the_linked_machine_holds_in_a_group_kept_here
     let holding = link(&near, &far, &mut near_log, 1);
 
     assert_eq!(join(&mut near_control, &named("integrator"), "integrator", "crew"), "crew");
-    let asked =
-        Asked::Join(msg_request::Join { name: None, group: Some("crew".to_string()), pull: false });
+    let asked = Asked::Join(msg_request::Join { name: None, group: Some("crew".to_string()) });
     expect(&mut far_control, msg(&in_pane("p1"), asked), proto::Outcome::Done);
     expect(
         &mut near_control,
@@ -2051,7 +2044,7 @@ fn a_plugin_reads_what_a_member_on_the_linked_machine_holds_in_a_group_kept_here
         now == [format!("{member}:pending:false")]
     });
 
-    let asked = Asked::Read(msg_request::Read { group: None, exact_group: false });
+    let asked = Asked::Read(msg_request::Read { group: None, ..Default::default() });
     expect(&mut far_control, msg(&in_pane("p1"), asked), proto::Outcome::Done);
     near_holding(&near, "the read to end the far member's holding", <[String]>::is_empty);
 }

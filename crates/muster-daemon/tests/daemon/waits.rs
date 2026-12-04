@@ -484,23 +484,27 @@ fn hooks_reading_the_requested_senders_message_end_the_wait() {
         &mut worker.control,
         message(
             "p1",
-            Request::Join(msg_request::Join {
-                name: None,
-                group: Some("reviews".to_string()),
-                pull: true,
-            }),
+            Request::Join(msg_request::Join { name: None, group: Some("reviews".to_string()) }),
         ),
         proto::Outcome::Done,
     );
     worker.daemon.set_agent_state("p1", proto::AgentState::Working);
+    let at_work =
+        || message("p1", Request::Read(msg_request::Read { at_work: true, ..Default::default() }));
+    expect(&mut worker.control, at_work(), proto::Outcome::Done);
     assert_eq!(worker.declares_from("p2").outcome(), proto::Outcome::Done);
-    expect(&mut worker.control, review_from("p2"), proto::Outcome::Done);
-    assert!(worker.waiting_on().is_some(), "the hooks have not fetched it yet");
-    expect(
-        &mut worker.control,
-        message("p1", Request::Read(msg_request::Read::default())),
-        proto::Outcome::Done,
+    let urgent = message(
+        "p2",
+        Request::Post(msg_request::Post {
+            to: vec!["p1".to_string()],
+            body: "review complete".to_string(),
+            urgent: true,
+            ..Default::default()
+        }),
     );
+    expect(&mut worker.control, urgent, proto::Outcome::Done);
+    assert!(worker.waiting_on().is_some(), "the hooks have not fetched it yet");
+    expect(&mut worker.control, at_work(), proto::Outcome::Done);
     assert!(worker.waiting_on().is_none());
 }
 
@@ -583,7 +587,6 @@ fn a_wait_on_a_name_ends_when_it_answers_from_a_pane_it_took_the_name_in() {
             request: Some(Request::Join(msg_request::Join {
                 name: Some("reader".to_string()),
                 group: None,
-                pull: false,
             })),
         })
     };

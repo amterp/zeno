@@ -362,7 +362,6 @@ fn a_partner_with_a_callsign_also_held_on_another_machine_resolves_to_its_pane()
         let join = Asked::Join(msg_request::Join {
             name: Some((*name).to_string()),
             group: Some("reserved".into()),
-            pull: false,
         });
         expect(&mut there, msg(&caller, join), daemon_proto::Outcome::Done);
     }
@@ -418,11 +417,7 @@ fn an_unrelated_notice_does_not_discard_a_slow_partner_refresh() {
             &mut control,
             msg(
                 &caller,
-                Asked::Join(msg_request::Join {
-                    name: Some(name.into()),
-                    group: Some("h".into()),
-                    pull: false,
-                }),
+                Asked::Join(msg_request::Join { name: Some(name.into()), group: Some("h".into()) }),
             ),
             daemon_proto::Outcome::Done,
         );
@@ -623,11 +618,7 @@ fn remote_human(control: &mut Control, caller: &msg_request::Caller) -> String {
 }
 
 fn join_pair(control: &mut Control, caller: &msg_request::Caller, name: &str) -> String {
-    let join = Asked::Join(msg_request::Join {
-        name: Some(name.into()),
-        group: Some("g".into()),
-        pull: false,
-    });
+    let join = Asked::Join(msg_request::Join { name: Some(name.into()), group: Some("g".into()) });
     let joined = expect(control, msg(caller, join), daemon_proto::Outcome::Done);
     let Some(daemon_proto::answer::Detail::Msg(daemon_proto::MsgAnswer {
         answer: Some(Answer::Joined(joined)),
@@ -682,7 +673,6 @@ fn a_group_left_or_deleted_through_the_window_is_no_longer_listed() {
         let join = Asked::Join(msg_request::Join {
             name: Some(name.to_string()),
             group: Some("h".to_string()),
-            pull: false,
         });
         expect(&mut control, msg(&caller, join), daemon_proto::Outcome::Done);
     }

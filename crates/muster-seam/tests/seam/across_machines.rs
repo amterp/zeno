@@ -1919,7 +1919,6 @@ fn devenv_left_with_the_laptops_callsign_and_one_other(laptop: &Daemon, devenv: 
         let join = daemon_proto::msg_request::Request::Join(daemon_proto::msg_request::Join {
             name: Some((*taken).to_string()),
             group: Some("crew".to_string()),
-            pull: false,
         });
         let caller = daemon_proto::msg_request::Caller {
             as_name: Some((*taken).to_string()),
