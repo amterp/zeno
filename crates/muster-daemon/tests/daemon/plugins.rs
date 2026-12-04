@@ -216,6 +216,109 @@ fn a_handoff_carries_each_plugins_state_and_the_new_daemon_runs_it() {
     assert_eq!(health(&listed(&mut control), "fixture"), proto::PluginHealth::Running);
 }
 
+const TICKER_MANIFEST: &str = "name = \"ticker\"\nversion = \"1.0.0\"\napi = 1\n";
+
+/// Asks for a new operation on the last pane that opened every 100 ms, so some are submitted
+/// while a handoff holds its intents.
+const TICKER_INIT: &str = r#"
+local subject, ticks = nil, 0
+muster.on("pane.opened", function(ev) subject = ev.pane end)
+muster.every("100ms", function()
+  local pane = subject and muster.pane(subject)
+  if not pane then return end
+  ticks = ticks + 1
+  pane:close_orphan{ op = "tick" .. ticks }
+end)
+"#;
+
+/// A daemon running the ticker with `fault` for its handoffs, ticking at a pane.
+fn ticking(fault: &str) -> Daemon {
+    let files: &[(&str, &str)] = &[("plugin.toml", TICKER_MANIFEST), ("init.lua", TICKER_INIT)];
+    let daemon = Daemon::start_with_plugins_and_environment(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("ticker", files)],
+        &[("MUSTER_DAEMON_HANDOFF_FAULT", fault)],
+    );
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    until_some("the ticker's first intent to be carried out", || {
+        logged_by(&daemon, None)
+            .iter()
+            .any(|record| record["event"] == "plugin.intent.done")
+            .then_some(())
+    });
+    daemon
+}
+
+/// The daemon log's records, those of the daemon at `pid` alone if given.
+fn logged_by(daemon: &Daemon, pid: Option<i32>) -> Vec<Value> {
+    std::fs::read_to_string(daemon.root().join("daemon.log"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|record| pid.is_none_or(|pid| record["pid"].as_i64() == Some(i64::from(pid))))
+        .collect()
+}
+
+fn submission(record: &Value) -> u64 {
+    let id = &record["id"];
+    id.as_u64().or_else(|| id.as_str()?.parse().ok()).unwrap_or_else(|| panic!("{record}"))
+}
+
+fn submissions(records: &[Value], event: &str) -> Vec<u64> {
+    records.iter().filter(|record| record["event"] == event).map(submission).collect()
+}
+
+/// The submissions the plugin logged after its daemon froze intents, and before it thawed them
+/// if it did.
+fn submitted_while_frozen(records: &[Value]) -> Vec<u64> {
+    let event = |name: &str| records.iter().position(|record| record["event"] == name);
+    let Some(from) = event("plugin.intents.frozen") else { return Vec::new() };
+    let to = event("plugin.intents.thawed").unwrap_or(records.len());
+    submissions(&records[from..to], "plugin.intent")
+}
+
+/// The old daemon's records after the commit are withheld from the log, so its dropping them
+/// cannot be read there; what can is that none of them was carried out while the handoff held
+/// them.
+#[test]
+fn intents_submitted_while_a_handoff_exports_are_not_carried_out_by_the_old_daemon() {
+    let mut daemon = ticking("pause-plugins-frozen");
+    let replacing = daemon.start_replacing(None);
+    let old = daemon.paused();
+    // Ticks submitted while the handoff holds the intents.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+
+    let records = logged_by(&daemon, Some(old));
+    let frozen = submitted_while_frozen(&records);
+    assert!(!frozen.is_empty(), "nothing was submitted while frozen: {records:?}");
+    let done = submissions(&records, "plugin.intent.done");
+    assert!(frozen.iter().all(|id| !done.contains(id)), "{frozen:?} against {done:?}");
+}
+
+#[test]
+fn intents_submitted_while_a_handoff_exports_are_carried_out_once_it_fails() {
+    let mut daemon = ticking("pause-plugins-frozen,exit-before-ready");
+    let replacing = daemon.start_replacing(None);
+    let old = daemon.paused();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
+
+    let records = until_some("the frozen intents to be carried out", || {
+        let records = logged_by(&daemon, Some(old));
+        let done = submissions(&records, "plugin.intent.done");
+        let frozen = submitted_while_frozen(&records);
+        let thawed = records.iter().any(|record| record["event"] == "plugin.intents.thawed");
+        (thawed && !frozen.is_empty() && frozen.iter().all(|id| done.contains(id)))
+            .then_some(records)
+    });
+    assert!(submissions(&records, "plugin.intent.dropped").is_empty(), "{records:?}");
+}
+
 #[test]
 fn a_daemon_whose_data_holds_no_plugins_says_so_and_runs_none() {
     let daemon = daemon();

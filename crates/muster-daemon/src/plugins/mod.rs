@@ -43,6 +43,9 @@ const ASKING: Duration = Duration::from_secs(30);
 /// How long a handoff waits for the worker to stop and hand over every plugin's state.
 const QUIESCING: Duration = Duration::from_secs(5);
 
+/// How long a handoff waits for the intent being carried out when it freezes them.
+const FREEZING: Duration = Duration::from_secs(5);
+
 /// How long a stopping daemon waits for the worker to save every store.
 const STOPPING: Duration = Duration::from_secs(5);
 
@@ -284,13 +287,26 @@ impl Plugins {
         })
     }
 
+    /// Stops carrying plugins' intents out, for a handoff, and waits for the one being carried
+    /// out. Handlers still run and their intents wait, to be dropped if the handoff succeeds
+    /// and carried out by [`Plugins::resume`] if it does not.
+    pub(crate) fn freeze(&self) -> Result<(), String> {
+        if self.intents.freeze(FREEZING) {
+            return Ok(());
+        }
+        Err(format!(
+            "a plugin's intent being carried out did not finish within {} s",
+            FREEZING.as_secs()
+        ))
+    }
+
     /// Stops every handler and timer, saves every store and answers with every plugin's state
-    /// as held in memory, for a handoff. What arrives meanwhile waits for [`Plugins::resume`].
+    /// as held in memory, for a handoff, once [`Plugins::freeze`] has stopped their intents.
+    /// What arrives meanwhile waits for [`Plugins::resume`].
     pub(crate) fn quiesce(&self) -> Result<Vec<(PluginId, Vec<u8>)>, String> {
         if !self.started() {
             return Ok(Vec::new());
         }
-        self.intents.drop_waiting("handoff");
         let (reply, answer) = mpsc::channel();
         self.sender
             .send(ToWorker::Quiesce { reply })
@@ -303,15 +319,16 @@ impl Plugins {
         })
     }
 
-    /// Runs handlers and timers again after a handoff that failed.
+    /// Runs handlers, timers and intents again after a handoff that failed.
     pub(crate) fn resume(&self) {
+        self.intents.thaw();
         let _ = self.sender.send(ToWorker::Resume);
     }
 
     /// Ends the worker. `save` says whether it writes every store first: not when another
-    /// daemon has been handed the files.
+    /// daemon has been handed the files, and the intents still waiting are dropped for it.
     pub(crate) fn stop(&self, save: bool) {
-        self.intents.stop();
+        self.intents.stop(if save { "stopping" } else { "handoff" });
         let Some(worker) = poison::lock(&self.worker, "daemon.plugins.worker").take() else {
             return;
         };

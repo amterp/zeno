@@ -64,7 +64,7 @@ const FLUSH: Duration = Duration::from_secs(1);
 /// Test-only faults, a comma-separated list read by both daemons, each acting on its own: the
 /// daemon taking over `refuse`, `exit-before-ready`, `exit-after-commit`, `pause-after-accept`,
 /// `pause-before-ready` and `pause-before-serving`, and the daemon handing over
-/// `pause-before-hold`, `pause-after-serving`, `report-before-settle`, which queues a report just before it waits
+/// `pause-before-hold`, `pause-plugins-frozen`, `pause-after-serving`, `report-before-settle`, which queues a report just before it waits
 /// for the reports, as a reader does that reports as it parks, `short-launch`, which gives
 /// the successor one second rather than [`LAUNCH`] to answer `--version`, and `slow-detach`,
 /// which makes a stream's writer wait before writing a bridge's detach, as a loaded machine can.
@@ -346,7 +346,10 @@ fn handed(
     }
 
     // Every plugin stopped, with its state taken from memory, once nothing else changes: a
-    // handler that ran after would change what the new daemon is not sent.
+    // handler that ran after would change what the new daemon is not sent. Their intents stop
+    // first, so none acts on a pane after its record was captured.
+    shared.plugins.freeze()?;
+    Faults::read().pause("plugins-frozen", &shared.socket.path);
     let plugin_states = shared.plugins.quiesce()?;
     let plugin_states = if protocol.minor >= PLUGINS { plugin_states } else { Vec::new() };
 

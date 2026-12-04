@@ -164,6 +164,10 @@ impl Table {
 struct Queue {
     waiting: VecDeque<Submitted>,
     stopping: bool,
+    /// The thread takes nothing more from `waiting`, as for a handoff.
+    frozen: bool,
+    /// The thread is carrying an intent out.
+    carrying: bool,
 }
 
 /// The table of intents in flight and the queue the `plugin-intents` thread serves.
@@ -269,7 +273,8 @@ impl Intents {
         let mut queue = poison::lock(&self.queue, "daemon.plugins.intents.queue");
         queue.waiting.push_back(Submitted { id, plugin: plugin.clone(), key, intent });
         drop(queue);
-        self.ready.notify_one();
+        // All, since a freeze waits on the same condition as the thread.
+        self.ready.notify_all();
         Ok(id)
     }
 
@@ -385,9 +390,43 @@ impl Intents {
         }
     }
 
+    /// Stops carrying intents out, and waits up to `within` for the one being carried out to
+    /// return. Answers whether it did. Submissions are still taken, and wait for
+    /// [`Intents::thaw`] or are dropped.
+    ///
+    /// For a handoff: what a plugin asks while its state is exported must not act on panes
+    /// the export no longer describes. What was carried out before the freeze and waits on
+    /// something later, such as a line the typist holds, is not ended here; the plugin hears
+    /// `daemon.started` on the daemon that runs next.
+    pub(super) fn freeze(&self, within: Duration) -> bool {
+        let mut queue = poison::lock(&self.queue, "daemon.plugins.intents.queue");
+        queue.frozen = true;
+        let (queue, waited) = self
+            .ready
+            .wait_timeout_while(queue, within, |queue| queue.carrying)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        log::info(
+            "plugin.intents.frozen",
+            fields! { "waiting" => queue.waiting.len(), "settled" => !waited.timed_out() },
+        );
+        !waited.timed_out()
+    }
+
+    /// Carries intents out again, those submitted while frozen first.
+    pub(super) fn thaw(&self) {
+        let mut queue = poison::lock(&self.queue, "daemon.plugins.intents.queue");
+        if !queue.frozen {
+            return;
+        }
+        queue.frozen = false;
+        log::info("plugin.intents.thawed", fields! { "waiting" => queue.waiting.len() });
+        drop(queue);
+        self.ready.notify_all();
+    }
+
     /// Drops what waits and ends the thread.
-    pub(super) fn stop(&self) {
-        self.drop_waiting("stopping");
+    pub(super) fn stop(&self, why: &str) {
+        self.drop_waiting(why);
         poison::lock(&self.queue, "daemon.plugins.intents.queue").stopping = true;
         self.ready.notify_all();
         if let Some(thread) = poison::lock(&self.thread, "daemon.plugins.intents.thread").take() {
@@ -404,7 +443,10 @@ impl Intents {
                     if queue.stopping {
                         return;
                     }
-                    if let Some(submitted) = queue.waiting.pop_front() {
+                    if !queue.frozen
+                        && let Some(submitted) = queue.waiting.pop_front()
+                    {
+                        queue.carrying = true;
                         break submitted;
                     }
                     queue =
@@ -416,6 +458,8 @@ impl Intents {
                 let mut table = poison::lock(&self.table, "daemon.plugins.intents");
                 Self::close(&mut table, &self.worker, submitted.id, outcome, reason);
             }
+            poison::lock(&self.queue, "daemon.plugins.intents.queue").carrying = false;
+            self.ready.notify_all();
         }
     }
 }
@@ -814,5 +858,27 @@ mod tests {
         assert!(sent(&done).is_empty(), "nobody is told");
         intents.submit(&plugin(), key("threshold"), compact(None), Subjected::default()).unwrap();
         assert_eq!(submitted(&intents), vec![2]);
+    }
+
+    #[test]
+    fn a_freeze_waits_for_the_intent_being_carried_out_and_keeps_what_is_submitted() {
+        let (intents, _done) = intents();
+        let intents = Arc::new(intents);
+        poison::lock(&intents.queue, "test").carrying = true;
+        assert!(!intents.freeze(Duration::from_millis(20)), "still carrying one out");
+
+        let carrier = Arc::clone(&intents);
+        let finishing = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            poison::lock(&carrier.queue, "test").carrying = false;
+            carrier.ready.notify_all();
+        });
+        assert!(intents.freeze(Duration::from_secs(5)));
+        finishing.join().unwrap();
+
+        intents.submit(&plugin(), key("threshold"), compact(None), Subjected::default()).unwrap();
+        assert_eq!(submitted(&intents), vec![1], "taken while frozen, and waiting");
+        intents.thaw();
+        assert!(!poison::lock(&intents.queue, "test").frozen);
     }
 }
