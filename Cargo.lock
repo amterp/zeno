@@ -646,6 +646,7 @@ dependencies = [
  "muster-daemon-client",
  "muster-daemon-launch",
  "muster-daemon-proto",
+ "muster-detect",
  "muster-harness",
  "muster-proto",
  "muster-seam",

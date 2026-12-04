@@ -25,8 +25,8 @@ use crate::diagram::{self, Lines};
 /// How a refusal is marked, here so that `report` and this file agree on it.
 pub const ERROR: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Red))).bold();
 
-const NAME: Style = Style::new().bold();
-const QUIET: Style = Style::new().dimmed();
+pub(crate) const NAME: Style = Style::new().bold();
+pub(crate) const QUIET: Style = Style::new().dimmed();
 const PLAIN: Style = Style::new();
 
 /// What was typed, so whoever restarted an agent sees the command it came back with, and can

@@ -110,6 +110,10 @@ pub enum Asking {
         refresh: &'static muster_adapters::catalog::Refresh,
         login: bool,
     },
+    /// The detection manifests a daemon has in use and the ones it ignored, asked of the daemon.
+    ListHarnesses,
+    /// A manifest file read as a daemon would read it from its override directory, asking nobody.
+    CheckManifest(PathBuf),
 }
 
 /// Where the text of a `pane send` comes from when it is not on the command line.
@@ -390,7 +394,7 @@ enum What {
         change: FontChange,
     },
 
-    /// Install or refresh the adapter Muster ships for a harness
+    /// Install a harness's adapter, list the harnesses a daemon detects, or check a manifest
     Harness {
         #[command(subcommand)]
         verb: HarnessVerb,
@@ -413,8 +417,10 @@ enum What {
     },
 }
 
-fn installing(verb: &HarnessVerb) -> Result<Asking, Failure> {
+fn installing(verb: &HarnessVerb, here: Option<&Path>) -> Result<Asking, Failure> {
     match verb {
+        HarnessVerb::List => Ok(Asking::ListHarnesses),
+        HarnessVerb::Check { file } => Ok(Asking::CheckManifest(local_path(file, here, "FILE")?)),
         HarnessVerb::Install { harness, dry_run } => {
             let adapter = crate::harness::adapter(harness).map_err(Failure::Refused)?;
             Ok(Asking::Install { adapter, dry_run: *dry_run })
@@ -467,6 +473,19 @@ pub enum HarnessVerb {
         /// Print the commands instead of running them
         #[arg(long)]
         dry_run: bool,
+    },
+    /// List the harnesses the daemon detects, where each one's manifest came from, and the
+    /// manifests it ignored and why
+    ///
+    /// Asks the daemon this pane runs on, or this machine's.
+    List,
+    /// Check a detection manifest as the daemon would read it from ~/.muster/agent-detection/
+    ///
+    /// Says why the daemon would ignore it, in the daemon's own words, or which harness it
+    /// detects. Needs no daemon.
+    Check {
+        #[arg(value_name = "FILE")]
+        file: String,
     },
     #[command(hide = true)]
     BundledAssets,
@@ -1524,7 +1543,7 @@ pub fn parse(
         What::Font { change } => send(request::Payload::AdjustFontSize(AdjustFontSize {
             change: change.wire().to_string(),
         })),
-        What::Harness { verb } => installing(verb)?,
+        What::Harness { verb } => installing(verb, here)?,
         What::Docs { topic, schema } => Asking::Print(documentation(topic.as_deref(), *schema)?),
         What::Completions { shell } => Asking::Print(completions(*shell)),
     };
@@ -1698,7 +1717,12 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         Asking::Print(_)
         | Asking::CloseWindow(_)
         | Asking::Install { .. }
-        | Asking::RefreshAdapter { .. } => "this command is not about a window".to_string(),
+        | Asking::RefreshAdapter { .. }
+        | Asking::CheckManifest(_) => "this command is not about a window".to_string(),
+        Asking::ListHarnesses => {
+            "`muster harness list` asks the daemon this pane runs on, whichever window shows it"
+                .to_string()
+        }
     };
     Err(Failure::Refused(format!(
         "--window {window} names the window a command is about, so nothing was done: {instead}."

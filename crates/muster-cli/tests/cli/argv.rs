@@ -563,6 +563,10 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         Asking::RefreshAdapter { adapter, .. } => {
             Some(json!(format!("refreshing {}'s installed adapter", adapter.name)))
         }
+        Asking::ListHarnesses => Some(json!("asking this machine's daemon for its harnesses")),
+        Asking::CheckManifest(path) => {
+            Some(json!(format!("checking {} as the daemon would read it", path.display())))
+        }
     }
 }
 

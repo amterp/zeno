@@ -255,3 +255,21 @@ whether it is enabled. Restart Antigravity to load changed hooks. See `extras/ag
 for status-line setup with an existing command.
 
 For other harnesses, Muster reads the screen for state.
+
+## What a daemon loaded
+
+A daemon detects each harness by its manifest: built in, sent by the app when it connects, or
+yours in `~/.muster/agent-detection/<id>.toml`, which wins over both (`docs/configuration.md` has
+the format and the layering). `muster harness list` asks the daemon the pane runs on which
+harnesses it detects, where each one's manifest came from, and which manifests it ignored and why:
+a parse error, a file named for another agent, or a detection engine newer than the daemon's.
+
+    muster harness list
+    muster harness list --json
+
+`muster harness check <file>` reads a manifest the way the daemon reads one from its override
+directory and says whether it would use it, giving the daemon's own reason when it would not. It
+asks no daemon, so it checks against this `muster`'s detection engine, which is the daemon's when
+both come from the same Muster. It exits 1 for a file the daemon would ignore.
+
+    muster harness check ~/.muster/agent-detection/sprocket.toml

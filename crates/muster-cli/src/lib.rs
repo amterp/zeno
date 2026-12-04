@@ -199,6 +199,18 @@ fn run_command<W: Write>(
                 Err(trouble) => report(&trouble, json, errors),
             };
         }
+        args::Asking::ListHarnesses => {
+            return match harness::listing::list(environment, json, out) {
+                Ok(()) => 0,
+                Err(trouble) => report(&trouble, json, errors),
+            };
+        }
+        args::Asking::CheckManifest(path) => {
+            return match harness::listing::check(&path, environment, json, out) {
+                Ok(()) => 0,
+                Err(trouble) => report(&trouble, json, errors),
+            };
+        }
         asking @ (args::Asking::MakeWindow(_)
         | args::Asking::ReopenWindow(_)
         | args::Asking::CloseWindow(_)) => {

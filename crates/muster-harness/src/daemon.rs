@@ -148,19 +148,19 @@ impl Daemon {
 
     /// The same, with more in the daemon's environment - which every pane's starts from.
     pub fn start_with(binary: impl AsRef<Path>, environment: &[(&str, &str)]) -> Daemon {
-        Daemon::launch(binary, environment, &[], None, |_| {})
+        Daemon::launch(binary, environment, &[], None, &|_| {})
     }
 
     /// The same, started with `--launch token`, as a launcher that cannot see the daemon's pid
     /// starts it.
     pub fn start_launched(binary: impl AsRef<Path>, token: &str) -> Daemon {
-        Daemon::launch(binary, &[], &["--launch", token], None, |_| {})
+        Daemon::launch(binary, &[], &["--launch", token], None, &|_| {})
     }
 
     /// The same, with the daemon holding `descriptor` open and inheritable, as a launcher that
     /// leaks one leaves it. For a test that nothing the daemon holds reaches a pane unasked.
     pub fn start_holding(binary: impl AsRef<Path>, descriptor: i32) -> Daemon {
-        Daemon::launch(binary, &[], &[], Some(descriptor), |_| {})
+        Daemon::launch(binary, &[], &[], Some(descriptor), &|_| {})
     }
 
     /// The built daemon, able to detect the fake agent a test runs with [`Daemon::run_agent`]
@@ -171,7 +171,19 @@ impl Daemon {
 
     /// [`Daemon::start_detecting`], with more in the daemon's environment.
     pub fn start_detecting_with(environment: &[(&str, &str)]) -> Daemon {
-        Daemon::launch(built_daemon(), environment, &[], None, crate::agents::install)
+        Daemon::launch(built_daemon(), environment, &[], None, &crate::agents::install)
+    }
+
+    /// The built daemon, with `overrides` in its home's override directory before it starts:
+    /// detection manifests by file name, as a person saves them in `~/.muster/agent-detection/`.
+    pub fn start_with_overrides(overrides: &[(&str, &str)]) -> Daemon {
+        Daemon::launch(built_daemon(), &[], &[], None, &|home| {
+            let directory = home.join(".muster/agent-detection");
+            std::fs::create_dir_all(&directory).expect("the harness can make the directory");
+            for (file, text) in overrides {
+                std::fs::write(directory.join(file), text).expect("an override is written");
+            }
+        })
     }
 
     fn launch(
@@ -179,7 +191,7 @@ impl Daemon {
         environment: &[(&str, &str)],
         arguments: &[&str],
         held: Option<i32>,
-        prepare_home: fn(&Path),
+        prepare_home: &dyn Fn(&Path),
     ) -> Daemon {
         let root = PathBuf::from(ROOT).join(format!(
             "d{}-{}",

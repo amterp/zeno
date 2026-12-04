@@ -333,7 +333,7 @@ fn asked_of_one_since(
 }
 
 /// Sends one request on `stream` and waits for its answer.
-fn answered(
+pub(crate) fn answered(
     stream: UnixStream,
     socket: &Path,
     service: daemon_proto::request::Service,

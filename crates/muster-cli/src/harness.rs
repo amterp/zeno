@@ -14,6 +14,7 @@ use serde_json::json;
 use crate::Trouble;
 use crate::environment::muster_home;
 
+pub mod listing;
 mod login;
 
 pub fn adapter(name: &str) -> Result<&'static Adapter, String> {

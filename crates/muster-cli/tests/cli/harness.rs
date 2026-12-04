@@ -636,3 +636,97 @@ fn antigravity_refresh_refuses_malformed_or_outside_plugin_paths() {
         home.assert_agy_settings_unchanged();
     }
 }
+
+/// `muster harness list` and `muster harness check` against a real daemon whose home holds a
+/// manifest with a parse error and one written exactly as the built-in claude's: the two verbs
+/// give the same reason for the broken file, and the other is listed as the override it is.
+#[test]
+fn list_and_check_agree_on_a_broken_manifest_and_list_an_override_equal_to_the_built_in() {
+    let claude = muster_adapters::catalog::BUNDLED
+        .iter()
+        .find(|harness| harness.id == "claude")
+        .expect("claude is bundled")
+        .manifest;
+    let broken = "id = \"broken\"\n[[rules]\n";
+    let daemon = muster_harness::Daemon::start_with_overrides(&[
+        ("broken.toml", broken),
+        ("claude.toml", claude),
+    ]);
+    let home = daemon.root().join("home");
+    let overrides = home.join(".muster/agent-detection");
+    let muster = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_muster"))
+            .args(arguments)
+            .env_clear()
+            .env("HOME", &home)
+            .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+            .current_dir(&overrides)
+            .stdin(Stdio::null())
+            .output()
+            .expect("the muster binary runs")
+    };
+
+    // The daemon loads its manifests just after it starts, and says so until then.
+    let listed = muster_harness::until_some("the daemon's manifests to load", || {
+        let ran = muster(&["--json", "harness", "list"]);
+        ran.status.success().then(|| serde_json::from_slice::<serde_json::Value>(&ran.stdout))
+    })
+    .expect("the list is JSON");
+    let broken_path = overrides.join("broken.toml").display().to_string();
+    let ignored = &listed["ignored"];
+    assert_eq!(ignored.as_array().map(Vec::len), Some(1), "{listed}");
+    assert_eq!(ignored[0]["source"], "override");
+    assert_eq!(ignored[0]["path"], broken_path.as_str());
+    let problem = ignored[0]["problem"].as_str().expect("a problem");
+    assert!(problem.contains("TOML parse error"), "{problem}");
+    let claude_listed = listed["manifests"]
+        .as_array()
+        .and_then(|all| all.iter().find(|manifest| manifest["id"] == "claude"))
+        .expect("claude is listed");
+    assert_eq!(claude_listed["source"], "override", "{claude_listed}");
+    assert_eq!(
+        claude_listed["path"],
+        overrides.join("claude.toml").display().to_string().as_str(),
+        "an override with the built-in's very text is still the override"
+    );
+
+    let checked = muster(&["--json", "harness", "check", "broken.toml"]);
+    assert_eq!(checked.status.code(), Some(1), "{}", text(&checked.stderr));
+    let said: serde_json::Value = serde_json::from_slice(&checked.stdout).expect("JSON");
+    assert_eq!(said["valid"], false);
+    let resolved = overrides.canonicalize().unwrap().join("broken.toml").display().to_string();
+    assert_eq!(said["path"], resolved.as_str(), "a relative path is the directory's file");
+    assert_eq!(said["problem"], problem, "check gives the daemon's own reason");
+
+    let checked = muster(&["harness", "check", "broken.toml"]);
+    let complaint = text(&checked.stderr);
+    assert!(complaint.contains(&format!("the daemon would ignore {resolved}:\n")), "{complaint}");
+    assert!(complaint.contains(problem.lines().next().unwrap()), "{complaint}");
+
+    let checked = muster(&["harness", "check", "claude.toml"]);
+    assert_eq!(checked.status.code(), Some(0), "{}", text(&checked.stderr));
+    let said = text(&checked.stdout);
+    assert!(said.contains("the manifest for claude"), "{said}");
+    assert!(said.contains("would replace the built-in claude"), "{said}");
+
+    let listed = text(&muster(&["harness", "list"]).stdout);
+    assert!(
+        listed.contains(&format!("Ignored\n  {broken_path}\n    TOML parse error")),
+        "{listed}"
+    );
+}
+
+/// A file the daemon would never read, whatever it holds, is refused for that.
+#[test]
+fn check_refuses_a_file_the_daemon_would_never_read() {
+    let home = Home::new("check-extension");
+    let file = home.0.join("claude.txt");
+    std::fs::write(&file, "id = \"claude\"\n").unwrap();
+    let ran = home.muster(&["harness", "check", &file.display().to_string()]);
+    assert_eq!(ran.status.code(), Some(1));
+    assert!(
+        text(&ran.stderr).contains("reads only files ending in .toml"),
+        "{}",
+        text(&ran.stderr)
+    );
+}
