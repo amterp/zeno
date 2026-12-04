@@ -2002,8 +2002,7 @@ pub struct Watching {
     layout: bool,
     /// What was last said about each pane, so a record that changed in some other way is not
     /// said again.
-    sent:
-        BTreeMap<String, (AgentState, Option<String>, Option<daemon_proto::program_status::State>)>,
+    sent: BTreeMap<String, (String, i64, Option<String>)>,
     ready: std::collections::VecDeque<Response>,
     ended: bool,
 }
@@ -2092,6 +2091,20 @@ pub fn follow(
     Ok(watching)
 }
 
+fn watch_key(pane: &daemon_proto::Pane) -> (String, i64, Option<String>) {
+    if pane.agent.is_none()
+        && let Some(program) = pane.display_program_status()
+    {
+        return (
+            program.state().as_str().to_string(),
+            i64::try_from(program.since_ms).unwrap_or(i64::MAX),
+            pane.prompt_covered_by.clone(),
+        );
+    }
+    let since_ms = pane.state_since_ms.map_or(0, |since| i64::try_from(since).unwrap_or(i64::MAX));
+    (state_of(pane).as_str().to_string(), since_ms, pane.prompt_covered_by.clone())
+}
+
 impl Watching {
     /// The first picture: everything, for a watch with nothing to wait for; for a wait, the
     /// panes already there and the end, if any are.
@@ -2099,14 +2112,7 @@ impl Watching {
         let watched: Vec<&daemon_proto::Pane> =
             panes.iter().filter(|pane| self.watches(pane)).collect();
         for pane in &watched {
-            self.sent.insert(
-                pane.pane.clone(),
-                (
-                    state_of(pane),
-                    pane.prompt_covered_by.clone(),
-                    pane.display_program_status().map(daemon_proto::ProgramStatus::state),
-                ),
-            );
+            self.sent.insert(pane.pane.clone(), watch_key(pane));
         }
         if !self.until.is_wait() {
             for pane in watched {
@@ -2180,12 +2186,7 @@ impl Watching {
         if self.ended || !self.watches(pane) {
             return;
         }
-        let state = state_of(pane);
-        let now = (
-            state,
-            pane.prompt_covered_by.clone(),
-            pane.display_program_status().map(daemon_proto::ProgramStatus::state),
-        );
+        let now = watch_key(pane);
         let again = self.sent.get(&pane.pane) == Some(&now);
         self.sent.insert(pane.pane.clone(), now);
         if !self.until.is_wait() {

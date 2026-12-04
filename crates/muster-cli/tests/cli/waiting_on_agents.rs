@@ -468,16 +468,15 @@ fn pane_wait_follows_osc_7501_on_plain_panes_and_keeps_detector_state_for_agents
         assert_eq!(ran.status.code(), Some(5), "working must not satisfy done,error");
     }
 
-    let waiting = Command::new(env!("CARGO_BIN_EXE_muster"))
-        .args(["pane", "wait", "--pane", &open.pane, "--until", "done,error", "--timeout", "15"])
-        .env_clear()
-        .env("MUSTER_SOCKET", &open.socket)
-        .env("MUSTER_DAEMON_SOCKET", open.daemon.socket_path())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("muster pane wait spawns");
+    let waiting = spawned(
+        &open,
+        &["pane", "wait", "--pane", &open.pane, "--until", "done,error", "--timeout", "15"],
+    );
+    until(
+        "the window to hold the OSC 7501 wait open",
+        || muster::testing::watchers() == 1,
+        || format!("{} watches are open", muster::testing::watchers()),
+    );
     let release = muster(&open, &["pane", "send", "--pane", &open.pane, "--enter", "go"]);
     assert!(release.status.success(), "{}", String::from_utf8_lossy(&release.stderr));
     let waited = waiting.wait_with_output().unwrap();
@@ -488,13 +487,15 @@ fn pane_wait_follows_osc_7501_on_plain_panes_and_keeps_detector_state_for_agents
         send_osc7501(&open, &format!("state={expected}:app=cargo"));
         wait_display_state(&open, expected);
         for no_window in [false, true] {
-            let text = run_wait(&open, &["--until", "done,error"], no_window, false);
+            let text =
+                run_wait(&open, &["--until", "done,error", "--timeout", "10"], no_window, false);
             assert!(text.status.success(), "{}", String::from_utf8_lossy(&text.stderr));
             assert_eq!(
                 String::from_utf8_lossy(&text.stdout).trim(),
                 format!("{}  {expected}", open.pane)
             );
-            let raw = run_wait(&open, &["--until", "done,error"], no_window, true);
+            let raw =
+                run_wait(&open, &["--until", "done,error", "--timeout", "10"], no_window, true);
             assert!(raw.status.success(), "{}", String::from_utf8_lossy(&raw.stderr));
             let json: Value = serde_json::from_slice(&raw.stdout).unwrap();
             assert_eq!(json["state"], expected, "{json}");

@@ -105,7 +105,7 @@ pub(crate) struct Watch {
     /// Whether the caller asked to hear [`Seen::Layout`].
     layout: bool,
     /// What was last sent about each pane, so a change heard twice is sent once.
-    sent: BTreeMap<PaneKey, (AgentState, i64, Option<String>, Option<String>)>,
+    sent: BTreeMap<PaneKey, (String, i64, Option<String>)>,
     /// What was last sent about each daemon. One missing is connected, so a watch on a window
     /// whose daemons are all answering says nothing about daemons at all.
     health: BTreeMap<DaemonId, Health>,
@@ -161,15 +161,7 @@ impl Watch {
         let watched: Vec<PaneAgent> =
             now.into_iter().filter(|agent| self.watches(&agent.pane)).collect();
         for agent in &watched {
-            self.sent.insert(
-                agent.pane.clone(),
-                (
-                    agent.state,
-                    agent.since_ms,
-                    agent.prompt_covered_by.clone(),
-                    agent.program_status.displayed_state().map(str::to_string),
-                ),
-            );
+            self.sent.insert(agent.pane.clone(), watch_key(agent));
         }
 
         if self.until.is_wait() {
@@ -243,12 +235,7 @@ impl Watch {
         if !self.watches(&agent.pane) {
             return None;
         }
-        let now = (
-            agent.state,
-            agent.since_ms,
-            agent.prompt_covered_by.clone(),
-            agent.program_status.displayed_state().map(str::to_string),
-        );
+        let now = watch_key(agent);
         let again = self.sent.get(&agent.pane) == Some(&now);
         self.sent.insert(agent.pane.clone(), now);
         if !self.until.is_wait() {
@@ -370,6 +357,20 @@ impl Drop for Watch {
         let id = self.id;
         poison::lock(&WATCHERS, WHAT).retain(|watcher| watcher.id != id);
     }
+}
+
+fn watch_key(agent: &PaneAgent) -> (String, i64, Option<String>) {
+    if !agent.has_agent
+        && agent.state != AgentState::Unreachable
+        && let Some(program) = agent.program_status.displayed()
+    {
+        return (
+            program.state.to_string(),
+            i64::try_from(program.since_ms).unwrap_or(i64::MAX),
+            agent.prompt_covered_by.clone(),
+        );
+    }
+    (agent.state.as_str().to_string(), agent.since_ms, agent.prompt_covered_by.clone())
 }
 
 /// A pane's state, with its label when `labelled`: a watch is read by a person as often as by a
