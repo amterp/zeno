@@ -23,6 +23,11 @@ use crate::session::HANDING_OVER;
 /// The most JSON `--from` reads from stdin. A statusline's or a hook's input is a few kilobytes.
 const STDIN_BYTES: u64 = 1 << 20;
 
+/// The most JSON `--unless` alone reads from stdin, where it fills nothing into the report. A
+/// tool-call hook's input carries the tool's whole input and result, which a large file read or
+/// written takes to megabytes; past this, the hook reports nothing for that call.
+const UNLESS_STDIN_BYTES: u64 = 16 << 20;
+
 /// The flags `--from` may fill: each one that takes one value.
 const FROM_FLAGS: [&str; 17] = [
     "context-used",
@@ -74,7 +79,7 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [
     [--compacting] [--context-cleared | --context-compacted | --session-started \
     [--context-change-id ID]] [--submitted-prompt TEXT --submitted-prompt-id ID] \
     [--accepted-prompt-id ID]] \
-    [--from FLAG=POINTER]... [--from-sum FLAG=POINTER,POINTER,...]...\n\n\
+    [--from FLAG=POINTER]... [--from-sum FLAG=POINTER,POINTER,...]... [--unless POINTER]...\n\n\
     Tells the daemon that owns this pane what the agent in it says about itself. The pane is \
     $MUSTER_PANE unless --pane names another, by its id, callsign or name, and the daemon is the one at \
     $MUSTER_DAEMON_SOCKET. --effort is the reasoning effort the model runs at, as the harness \
@@ -124,20 +129,29 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [
     flag when every pointer is missing or null. A value missing or null leaves the flag out, and \
     a flag given later replaces one given before, so --session-name '' before a --from \
     session-name says no name when the JSON has none, and --from session-id=/session_id reads \
-    the id a hook is handed. Stdin is read only for --from, and never from a terminal. A report \
-    whose every --from found nothing, and that says nothing else, is not sent. The daemon has \
+    the id a hook is handed. Stdin is read only for --from and --unless, and never from a \
+    terminal. A report \
+    whose every --from found nothing, and that says nothing else, is not sent. --unless POINTER \
+    sends nothing at all when the JSON on stdin holds a value other than null at POINTER: \
+    --unless /agent_id leaves out a hook's event that names a sub-agent at the top level, and \
+    never one whose tool input merely holds that text. The daemon has \
     2 seconds to answer, or 10 with --waiting. Exit 1 says nothing was reported and reporting \
     again is safe; exit 4 says the daemon took the report and did not answer, so it may have \
     landed: read `muster window` before reporting again.";
 
 pub(crate) fn run(arguments: impl Iterator<Item = String>) -> ExitCode {
-    let Filled { arguments, came_up_empty } = match filled_from(arguments.collect(), read_stdin) {
-        Ok(filled) => filled,
-        Err(problem) => {
-            eprintln!("muster-daemon report: {problem}\n{USAGE}");
-            return ExitCode::from(2);
-        }
-    };
+    let Filled { arguments, came_up_empty, skipped } =
+        match filled_from(arguments.collect(), read_stdin) {
+            Ok(filled) => filled,
+            Err(problem) => {
+                eprintln!("muster-daemon report: {problem}\n{USAGE}");
+                return ExitCode::from(2);
+            }
+        };
+    // The hook's event is one this hook does not report, such as a sub-agent's tool call.
+    if skipped {
+        return ExitCode::SUCCESS;
+    }
     let report = match parse(arguments.into_iter(), |name| std::env::var(name).ok()) {
         Ok(Parsed::Report(report)) => *report,
         Ok(Parsed::Help) => {
@@ -182,23 +196,36 @@ pub(crate) fn run(arguments: impl Iterator<Item = String>) -> ExitCode {
 }
 
 /// The arguments with each `--from FLAG=POINTER` replaced by `--FLAG VALUE`, the value read out of
-/// the JSON object `stdin` gives - read once, and only when a `--from` asks for it - or by nothing
-/// where the JSON holds no value there. Kept in place, so that order decides between a `--from`
-/// and the same flag given outright.
+/// the JSON object `stdin` gives - read once, and only when a `--from` or `--unless` asks for it -
+/// or by nothing where the JSON holds no value there. Kept in place, so that order decides
+/// between a `--from` and the same flag given outright. An `--unless POINTER` whose pointer holds
+/// a value skips the whole report.
 fn filled_from(
     arguments: Vec<String>,
-    stdin: impl FnOnce() -> Result<String, String>,
+    stdin: impl FnOnce(u64) -> Result<String, String>,
 ) -> Result<Filled, String> {
-    if !arguments.iter().any(|argument| argument == "--from" || argument == "--from-sum") {
-        return Ok(Filled { arguments, came_up_empty: false });
+    let fills = arguments.iter().any(|argument| argument == "--from" || argument == "--from-sum");
+    if !fills && !arguments.iter().any(|argument| argument == "--unless") {
+        return Ok(Filled { arguments, came_up_empty: false, skipped: false });
     }
-    let json: serde_json::Value = serde_json::from_str(&stdin()?).map_err(|error| {
-        format!("--from reads a JSON object on stdin, and it is not one: {error}")
+    let limit = if fills { STDIN_BYTES } else { UNLESS_STDIN_BYTES };
+    let json: serde_json::Value = serde_json::from_str(&stdin(limit)?).map_err(|error| {
+        format!("--from and --unless read a JSON object on stdin, and it is not one: {error}")
     })?;
     let mut filled = Vec::with_capacity(arguments.len());
     let mut found = false;
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
+        if argument == "--unless" {
+            let pointer = arguments.next().ok_or("--unless needs a JSON pointer")?;
+            if !pointer.starts_with('/') {
+                return Err(format!("--unless {pointer} is not a JSON pointer, such as /agent_id"));
+            }
+            if json.pointer(&pointer).is_some_and(|value| !value.is_null()) {
+                return Ok(Filled { arguments: Vec::new(), came_up_empty: false, skipped: true });
+            }
+            continue;
+        }
         if argument == "--from-sum" {
             let given = arguments.next().ok_or("--from-sum needs a value")?;
             let (flag, pointers) = given
@@ -266,14 +293,15 @@ fn filled_from(
         filled.extend([format!("--{flag}"), value]);
         found = true;
     }
-    Ok(Filled { arguments: filled, came_up_empty: !found })
+    Ok(Filled { arguments: filled, came_up_empty: fills && !found, skipped: false })
 }
 
-/// The arguments with every `--from` filled in, and whether there were some and every one of them
-/// found nothing.
+/// The arguments with every `--from` filled in, whether there were some and every one of them
+/// found nothing, and whether an `--unless` found its value, which says to report nothing.
 struct Filled {
     arguments: Vec<String>,
     came_up_empty: bool,
+    skipped: bool,
 }
 
 /// Whether a report holds nothing beyond its pane, agent, and delegation token.
@@ -289,20 +317,22 @@ fn says_nothing(report: &pane_request::Report) -> bool {
 
 /// A harness's JSON, from standard input. Refused at a terminal, where nothing would arrive and the
 /// read would wait on a person.
-fn read_stdin() -> Result<String, String> {
+fn read_stdin(limit: u64) -> Result<String, String> {
     use std::io::IsTerminal as _;
     let stdin = std::io::stdin();
     if stdin.is_terminal() {
-        return Err("--from reads a JSON object on stdin, and none is piped in".to_string());
+        return Err(
+            "--from and --unless read a JSON object on stdin, and none is piped in".to_string()
+        );
     }
     let mut text = String::new();
     stdin
         .lock()
-        .take(STDIN_BYTES + 1)
+        .take(limit + 1)
         .read_to_string(&mut text)
-        .map_err(|error| format!("--from could not read stdin: {error}"))?;
-    if text.len() as u64 > STDIN_BYTES {
-        return Err(format!("--from reads at most {STDIN_BYTES} bytes of JSON on stdin"));
+        .map_err(|error| format!("could not read the JSON on stdin: {error}"))?;
+    if text.len() as u64 > limit {
+        return Err(format!("read at most {limit} bytes of JSON on stdin, and more came"));
     }
     Ok(text)
 }
@@ -747,7 +777,7 @@ mod tests {
 
     fn filled(arguments: &[&str], stdin: &str) -> Result<Vec<String>, String> {
         let arguments = arguments.iter().map(|argument| (*argument).to_string()).collect();
-        filled_from(arguments, || Ok(stdin.to_string())).map(|filled| filled.arguments)
+        filled_from(arguments, |_| Ok(stdin.to_string())).map(|filled| filled.arguments)
     }
 
     #[test]
@@ -857,7 +887,7 @@ mod tests {
         let partial = r#"{"context_window":{"current_usage":{"input_tokens":100,"cache_read_input_tokens":null}}}"#;
         assert_eq!(filled(&arguments, partial).unwrap(), ["--context-tokens", "100"]);
 
-        let empty = filled_from(arguments.map(String::from).to_vec(), || {
+        let empty = filled_from(arguments.map(String::from).to_vec(), |_| {
             Ok(r#"{"context_window":{"current_usage":null}}"#.to_string())
         })
         .unwrap();
@@ -870,8 +900,40 @@ mod tests {
     }
 
     #[test]
+    fn unless_skips_a_report_only_for_a_top_level_value() {
+        let unless = |stdin: &str| {
+            let arguments = ["--unless", "/agent_id", "--agent", "claude", "--state", "working"];
+            filled_from(arguments.map(String::from).to_vec(), |_| Ok(stdin.to_string())).unwrap()
+        };
+        let limit = |arguments: &[&str]| {
+            let mut asked = 0;
+            let arguments = arguments.iter().map(|argument| (*argument).to_string()).collect();
+            let _ = filled_from(arguments, |limit| {
+                asked = limit;
+                Ok("{}".to_string())
+            });
+            asked
+        };
+        assert_eq!(limit(&["--unless", "/agent_id"]), UNLESS_STDIN_BYTES);
+        assert_eq!(limit(&["--unless", "/agent_id", "--from", "model=/m"]), STDIN_BYTES);
+        let sub_agent = unless(r#"{"agent_id":"a1","tool_name":"Bash"}"#);
+        assert!(sub_agent.skipped);
+        let own = unless(
+            r#"{"session_id":"s1","tool_input":{"command":"rg '\"agent_id\":' hooks.json"},
+                "tool_response":{"stdout":"\"agent_id\": \"a1\""}}"#,
+        );
+        assert!(!own.skipped, "the text inside a tool's input is not the hook's own key");
+        assert_eq!(own.arguments, ["--agent", "claude", "--state", "working"]);
+        assert!(!own.came_up_empty, "no --from, so nothing came up empty");
+        assert!(!unless(r#"{"agent_id":null}"#).skipped);
+        let refused = |arguments: &[&str]| filled(arguments, "{}").unwrap_err();
+        assert!(refused(&["--unless"]).contains("needs a JSON pointer"));
+        assert!(refused(&["--unless", "agent_id"]).contains("not a JSON pointer"));
+    }
+
+    #[test]
     fn from_reads_stdin_only_when_asked_and_refuses_what_it_cannot_fill() {
-        let untouched = filled_from(vec!["--clear".to_string()], || panic!("stdin was read"));
+        let untouched = filled_from(vec!["--clear".to_string()], |_| panic!("stdin was read"));
         let untouched = untouched.unwrap();
         assert_eq!(untouched.arguments, ["--clear"]);
         assert!(!untouched.came_up_empty, "no --from, so nothing came up empty");
@@ -946,7 +1008,7 @@ mod tests {
         let without_id = ["--agent", "claude", "--submitted-prompt", "hi"];
         assert!(parsed(&without_id, Some("p1")).unwrap_err().contains("given together"));
         let nothing =
-            filled_from(arguments.iter().map(|argument| (*argument).to_string()).collect(), || {
+            filled_from(arguments.iter().map(|argument| (*argument).to_string()).collect(), |_| {
                 Ok("{}".to_string())
             });
         assert!(nothing.unwrap().came_up_empty, "a hook handed no prompt reports nothing");
@@ -973,7 +1035,7 @@ mod tests {
 
         let empty = |arguments: &[&str]| {
             let arguments = arguments.iter().map(|argument| (*argument).to_string()).collect();
-            filled_from(arguments, || Ok(r#"{"source":"startup"}"#.to_string())).unwrap()
+            filled_from(arguments, |_| Ok(r#"{"source":"startup"}"#.to_string())).unwrap()
         };
         let none = empty(&arguments);
         assert!(none.came_up_empty, "an input with no id fills nothing");

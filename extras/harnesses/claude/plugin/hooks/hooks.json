@@ -90,7 +90,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; case \"$(cat)\" in *'\"agent_id\":'*|*'\"agent_id\" :'*) exit 0 ;; esac; \"$MUSTER_DAEMON\" report --agent claude --state working >/dev/null 2>&1 || true"
+            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --unless /agent_id --agent claude --state working >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -100,7 +100,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; case \"$(cat)\" in *'\"agent_id\":'*|*'\"agent_id\" :'*) exit 0 ;; esac; \"$MUSTER_DAEMON\" report --agent claude --state working >/dev/null 2>&1 || true"
+            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --unless /agent_id --agent claude --state working >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -132,7 +132,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; case \"$(cat)\" in *'\"agent_id\":'*|*'\"agent_id\" :'*) exit 0 ;; esac; \"$MUSTER_DAEMON\" report --agent claude --compacting >/dev/null 2>&1 || true"
+            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --unless /agent_id --agent claude --compacting >/dev/null 2>&1 || true"
           }
         ]
       }

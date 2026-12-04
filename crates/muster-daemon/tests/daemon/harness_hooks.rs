@@ -114,11 +114,11 @@ const CLAUDE_CODE: Harness = Harness {
              [submitted-prompt-id=/prompt_id]",
         ),
         ("PreToolUse", "[report][--agent][claude][--from][accepted-prompt-id=/prompt_id]"),
-        ("PostToolUse", "[report][--agent][claude][--state][working]"),
-        ("PostToolUseFailure", "[report][--agent][claude][--state][working]"),
+        ("PostToolUse", "[report][--unless][/agent_id][--agent][claude][--state][working]"),
+        ("PostToolUseFailure", "[report][--unless][/agent_id][--agent][claude][--state][working]"),
         ("PermissionRequest", "[report][--agent][claude][--state][blocked]"),
         ("Notification", "[report][--agent][claude][--state][blocked]"),
-        ("PreCompact", "[report][--agent][claude][--compacting]"),
+        ("PreCompact", "[report][--unless][/agent_id][--agent][claude][--compacting]"),
         // Its script reports only a compaction the session's transcript records, which an
         // empty input names none of: `claude_code_hooks` and `context_changes` play it.
         ("PostCompact", ""),
@@ -147,7 +147,7 @@ const CODEX: Harness = Harness {
         ("UserPromptSubmit", "[report][--agent][codex][--state][working][--waiting][]"),
         ("PostToolUse", "[report][--agent][codex][--state][working]"),
         ("PermissionRequest", "[report][--agent][codex][--state][blocked]"),
-        ("PostCompact", "[report][--agent][codex][--context-compacted]"),
+        ("PostCompact", "[report][--unless][/agent_id][--agent][codex][--context-compacted]"),
         ("Stop", "[report][--agent][codex][--state][idle]"),
         ("Interrupt", "[report][--agent][codex][--state][idle]"),
     ],
@@ -245,6 +245,61 @@ fn every_hook_reports_what_its_event_means_and_every_turn_end_reports_idle() {
             );
         }
     }
+}
+
+/// The hooks that leave a sub-agent's event out tell it by the hook input's own top-level
+/// `agent_id`, run through the real `report`: a tool call whose input or result merely holds
+/// that text is the session's own, and is reported.
+#[test]
+fn a_hook_leaves_out_a_sub_agents_event_and_never_the_sessions_own() {
+    let scratch = Scratch::new("hooks-unless");
+    let own = r#"{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"rg '\"agent_id\":' ."},"tool_response":{"stdout":"\"agent_id\": \"a1\""}}"#;
+    let sub_agent = r#"{"session_id":"s1","agent_id":"a1","tool_name":"Bash","tool_input":{}}"#;
+    let hooks = [
+        (&CLAUDE_CODE, "PostToolUse"),
+        (&CLAUDE_CODE, "PostToolUseFailure"),
+        (&CLAUDE_CODE, "PreCompact"),
+        (&CODEX, "PostCompact"),
+    ];
+    for (at, (harness, event)) in hooks.into_iter().enumerate() {
+        let command = &commands(harness, event)[0];
+        let socket = scratch.0.join(format!("own-{at}.sock"));
+        let report = legacy_report(&socket);
+        run_hook(command, own, &socket);
+        let report = report.join().unwrap();
+        assert!(
+            !report.agent.is_empty(),
+            "{}: {event} reported nothing of its own",
+            harness.extras
+        );
+
+        let socket = scratch.0.join(format!("sub-{at}.sock"));
+        let listener = UnixListener::bind(&socket).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        run_hook(command, sub_agent, &socket);
+        assert!(
+            listener.accept().is_err(),
+            "{}: {event} reported a sub-agent's event as the session's",
+            harness.extras
+        );
+    }
+}
+
+/// Runs a hook command as its harness does, with `input` on stdin and the real `report` behind
+/// `$MUSTER_DAEMON`, reporting to whatever listens at `socket`.
+fn run_hook(command: &str, input: &str, socket: &Path) {
+    let mut hook = Command::new("/bin/sh")
+        .args(["-c", command])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("MUSTER_DAEMON", env!("CARGO_BIN_EXE_muster-daemon"))
+        .env("MUSTER_DAEMON_SOCKET", socket)
+        .env("MUSTER_PANE", "p1")
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    hook.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    assert!(hook.wait().unwrap().success(), "a hook never fails a session: {command}");
 }
 
 /// What the SessionStart hook with no matcher prints, which the harness adds to the session's
@@ -684,7 +739,10 @@ fn claude_codes_session_start_exposes_the_report_error() {
         );
         assert!(output.stdout.is_empty(), "{shell}: stdout reaches the model");
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(stderr.contains("muster-daemon report: --from reads a JSON object"), "{stderr}");
+        assert!(
+            stderr.contains("muster-daemon report: --from and --unless read a JSON object"),
+            "{stderr}"
+        );
         assert!(stderr.contains("exited 2"), "{stderr}");
     }
 }
