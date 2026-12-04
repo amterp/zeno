@@ -27,17 +27,13 @@ fn a_withheld_answer_never_arrives_while_the_work_and_its_events_do() {
         names(&[relayed.next_event(), relayed.next_event()]),
         ["pane_opened:p1", "tab_opened:t1"]
     );
-    // Events are written before their answer, and the snapshot below is answered after both, so
-    // an answer that was coming would already be here.
+    // Broadcast another pane update before asking on the same connection. The snapshot will
+    // arrive after any create answer, which Control::ask would reject by request id.
     let mut direct = daemon.connect();
-    assert_eq!(snapshot(&mut direct).panes.len(), 1);
-    assert!(
-        relayed.next_message(Duration::from_millis(50)).is_none(),
-        "the withheld answer arrived"
-    );
-
-    // Everything else still passes.
-    snapshot(&mut relayed);
+    expect(&mut direct, pane_color("p1", Some("#12ab34")), proto::Outcome::Done);
+    let held = snapshot(&mut relayed);
+    assert_eq!(held.panes.len(), 1);
+    assert_eq!(held.panes[0].pane, "p1");
 }
 
 #[test]
