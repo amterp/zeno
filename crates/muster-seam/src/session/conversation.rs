@@ -154,6 +154,17 @@ impl Session {
     }
 }
 
+pub(crate) static OPENING: Mutex<()> = Mutex::new(());
+
+pub(crate) fn open_pane(key: &GroupKey) -> Option<(PaneKey, String)> {
+    let session = poison::lock(&SESSION, "session");
+    session.backends.iter().find_map(|(daemon, backend)| {
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        let pane = mirror.panes().find(|pane| pane.conversation.as_ref() == Some(key))?;
+        Some((PaneKey::new(daemon, &pane.id), pane.callsign.clone().unwrap_or_default()))
+    })
+}
+
 pub(crate) fn show(window: WindowId, daemon: &str, group: &str, placement: &str) -> Response {
     if group.is_empty() {
         return Response::failure(
@@ -195,40 +206,32 @@ pub(crate) fn show(window: WindowId, daemon: &str, group: &str, placement: &str)
         };
         GroupKey { daemon, group }
     };
-    static OPENING: Mutex<()> = Mutex::new(());
     let _opening = poison::lock(&OPENING, "conversation-open");
-    let existing = {
-        let session = poison::lock(&SESSION, "session");
-        session.backends.iter().find_map(|(daemon, backend)| {
-            let mirror = poison::lock(&backend.mirror, "mirror");
-            let pane = mirror.panes().find(|pane| pane.conversation.as_ref() == Some(&key))?;
-            Some((PaneKey::new(daemon, &pane.id), pane.callsign.clone().unwrap_or_default()))
-        })
-    };
-    if let Some((pane, callsign)) = existing {
+    if let Some((pane, callsign)) = open_pane(&key) {
         if let Err(refusal) = super::focus(window, &pane.daemon, &pane.pane) {
             return crate::handler::relayed(Err(refusal));
         }
         let holder = {
             let session = poison::lock(&SESSION, "session");
-            session.locate(&pane.pane).and_then(|(_, tab)| session.window_holding(&tab))
+            session
+                .locate(&pane.pane)
+                .and_then(|(_, tab)| session.holding.holders().holder(&tab))
+                .map_or_else(|| session.windows[window].name.to_string(), ToString::to_string)
         };
-        return opened(holder.unwrap_or(window), pane.pane.to_string(), callsign);
+        return opened(holder, pane.pane.to_string(), callsign);
     }
     let response = crate::handler::open_conversation_pane(window, key, placement);
     match response.payload {
-        Some(response::Payload::Made(made)) => opened(window, made.pane_id, made.callsign),
+        Some(response::Payload::Made(made)) => {
+            opened(super::window_name(window), made.pane_id, made.callsign)
+        }
         _ => response,
     }
 }
 
-fn opened(window: WindowId, pane_id: String, callsign: String) -> Response {
+fn opened(window: String, pane_id: String, callsign: String) -> Response {
     Response {
-        payload: Some(response::Payload::Opened(proto::Opened {
-            window: super::window_name(window),
-            pane_id,
-            callsign,
-        })),
+        payload: Some(response::Payload::Opened(proto::Opened { window, pane_id, callsign })),
     }
 }
 
@@ -273,10 +276,14 @@ pub(crate) fn leave(window: WindowId, daemon: &str, pane: &str) -> Response {
 pub(super) struct VisibilityChanges {
     windows: Vec<WindowId>,
     starts: Vec<Following>,
+    changed_drafts: BTreeSet<WindowId>,
 }
 
 impl VisibilityChanges {
     pub(super) fn publish(self) {
+        for window in self.changed_drafts {
+            save_soon(window);
+        }
         announce(&self.windows);
         for following in &self.starts {
             follow(following);
@@ -284,23 +291,65 @@ impl VisibilityChanges {
     }
 }
 
-pub(super) fn visible_in(roster: &Roster) -> BTreeMap<GroupKey, PaneKey> {
+pub(super) struct Placement {
+    group: GroupKey,
+    pane: PaneKey,
+    on_screen: bool,
+}
+
+pub(super) fn placed_in(roster: &Roster) -> Vec<Placement> {
     roster
         .panes()
-        .filter(|pane| pane.on_screen)
-        .filter_map(|pane| Some((pane.conversation.clone()?, pane.key.clone())))
+        .filter_map(|pane| {
+            Some(Placement {
+                group: pane.conversation.clone()?,
+                pane: pane.key.clone(),
+                on_screen: pane.on_screen,
+            })
+        })
         .collect()
+}
+
+fn move_boxes(session: &mut Session, placed: &[(WindowId, Vec<Placement>)]) -> BTreeSet<WindowId> {
+    let Session { backends, conversation_windows, windows, .. } = session;
+    conversation_windows.retain(|pane, _| super::mirrored(backends, pane));
+    let mut changed = BTreeSet::new();
+    for (to, panes) in placed {
+        for placement in panes {
+            let Some(from) = conversation_windows.insert(placement.pane.clone(), *to) else {
+                continue;
+            };
+            if from == *to {
+                continue;
+            }
+            let group = &placement.group;
+            if let Some(draft) = windows[from].drafts.remove(group) {
+                windows[*to].drafts.insert(group.clone(), draft);
+                changed.extend([from, *to]);
+            }
+            if let Some(post) = windows[from].sending.remove(group) {
+                windows[*to].sending.insert(group.clone(), post);
+            }
+        }
+    }
+    changed
 }
 
 /// Derive conversations from the panes the window draws, including restored panes.
 pub(super) fn sync(
     session: &mut Session,
-    visible: BTreeMap<WindowId, BTreeMap<GroupKey, PaneKey>>,
+    placed: Vec<(WindowId, Vec<Placement>)>,
 ) -> VisibilityChanges {
+    let changed_drafts = move_boxes(session, &placed);
     let mut windows = Vec::new();
     let mut all_groups = BTreeSet::new();
     let mut open = BTreeSet::new();
-    for (id, mut next) in visible {
+    for (id, placed) in placed {
+        let mut next: BTreeMap<_, _> = placed
+            .into_iter()
+            .filter(|placement| placement.on_screen)
+            .map(|placement| (placement.group, placement.pane))
+            .collect();
         open.insert(id);
         all_groups.extend(next.keys().cloned());
         let held = &mut session.windows[id].conversations;
@@ -353,7 +402,7 @@ pub(super) fn sync(
         session.conversations.insert(group.clone(), Shared { generation, ..Shared::default() });
         starts.push(Following { group, generation });
     }
-    VisibilityChanges { windows, starts }
+    VisibilityChanges { windows, starts, changed_drafts }
 }
 
 fn follow(following: &Following) {
@@ -1029,13 +1078,14 @@ pub(crate) fn pick(
 /// Posts `window`'s draft for `group` as the human (MIP-9, sections 3 and 4).
 pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
     let key = GroupKey { daemon: DaemonId::new(daemon), group: group.to_string() };
-    let (draft, after) = {
+    let (draft, after, pane) = {
         let mut session = poison::lock(&SESSION, "session");
         let after = session.conversations.get(&key).map_or(0, |shared| shared.group.log.head());
         let held = &mut session.windows[window];
-        if !held.conversations.contains_key(&key) {
+        let Some(shown) = held.conversations.get(&key) else {
             return Response::failure("that conversation pane is no longer in this view");
-        }
+        };
+        let pane = shown.pane.clone();
         let Some(draft) = held.drafts.get(&key).filter(|draft| draft.sends()) else {
             return Response::failure(
                 "the message box is empty and no answer is picked, so nothing was posted",
@@ -1055,7 +1105,7 @@ pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
                 after,
             },
         );
-        (draft, after)
+        (draft, after, pane)
     };
     announce(&[window]);
     let sent = super::posting::post_as_human(
@@ -1076,8 +1126,9 @@ pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
         },
     );
     let response = super::posting::response(&sent);
-    let settled = {
+    let (settled, window) = {
         let mut session = poison::lock(&SESSION, "session");
+        let window = session.conversation_windows.get(&pane).copied().unwrap_or(window);
         let Session { conversations, windows, .. } = &mut *session;
         let unheard = Group::default();
         let group = conversations.get(&key).map_or(&unheard, |shared| &shared.group);
@@ -1091,7 +1142,7 @@ pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
         held.sending.insert(key.clone(), Sending { sent, draft, after });
         // The follow may have brought the post's entry while it was still pending, when there
         // was nothing to settle, and nothing would bring it again.
-        settle(&mut session, &key)
+        (settle(&mut session, &key), window)
     };
     let mut changed = settled;
     if !changed.contains(&window) {

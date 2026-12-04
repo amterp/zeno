@@ -2345,6 +2345,7 @@ impl Session {
                 .conversation
                 .ok_or_else(|| Reply::refused("the request carries no conversation target"))?;
             persist::validate_conversation(&conversation).map_err(Reply::refused)?;
+            self.check_conversation_available(&conversation)?;
             let target = self.target(create.placement, &create.pane, None)?;
             Ok((conversation, target))
         };
@@ -2372,6 +2373,21 @@ impl Session {
     fn open_document(&mut self, record: proto::Pane, hidden_from: Option<persist::ClosedTab>) {
         self.emit(Payload::PaneOpened(proto::PaneOpened { pane: Some(record.clone()) }));
         self.adopt_document(record, hidden_from);
+    }
+
+    fn check_conversation_available(&self, target: &proto::Conversation) -> Result<(), Reply> {
+        if self.panes.iter().any(|pane| pane.record.conversation.as_ref() == Some(target))
+            || self
+                .closed
+                .iter()
+                .any(|closed| closed.reopening && closed.pane.conversation.as_ref() == Some(target))
+        {
+            return Err(Reply::refused(format!(
+                "a pane for {} is already open or being reopened on this daemon",
+                target.group
+            )));
+        }
+        Ok(())
     }
 
     pub(crate) fn adopt_document(
@@ -2514,6 +2530,9 @@ impl Session {
         }
         if with_maker && self.closed[index].pane.grid.is_none() {
             return Err(Reply::refused(format!("pane {pane} has no maker")));
+        }
+        if let Some(target) = &self.closed[index].pane.conversation {
+            self.check_conversation_available(target)?;
         }
         self.free_tab(&reopen.tab)?;
         self.closed[index].reopening = true;

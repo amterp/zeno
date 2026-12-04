@@ -574,6 +574,7 @@ pub struct ClosedPane {
     pub until_ms: u64,
     /// Its daemon closed it with its maker, so a reopen that names no pane passes over it.
     pub closed_with_maker: bool,
+    pub conversation: Option<crate::attention::GroupKey>,
 }
 
 /// How much of the backend's truth Muster currently has.

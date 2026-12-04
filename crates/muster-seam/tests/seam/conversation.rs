@@ -9,10 +9,11 @@ use crate::group_messages::{
     entries, group_of_three, in_pane, log, msg, named, post, posted, the_human, unread,
 };
 use muster::proto::{
-    ConversationChanged, ConversationMembersChanged, Event, FocusPane, LeaveConversation,
-    LoadEarlier, MessageBoxChanged, OpenWindow, PauseGroup, PickConversationAnswer,
-    PostFromConversation, Quitting, Request, Response, SaveDraft, ShowConversation, Startup,
-    ViewChanged, WindowFocus, conversation_row, event, post_outcome, request, response,
+    CloseWindow, ConversationChanged, ConversationMembersChanged, Event, FocusPane,
+    LeaveConversation, LoadEarlier, MessageBoxChanged, MoveTab, OpenWindow, PauseGroup,
+    PickConversationAnswer, PostFromConversation, Quitting, ReopenPane, Request, Response,
+    SaveDraft, ShowConversation, Startup, ViewChanged, WindowFocus, conversation_row, event,
+    post_outcome, request, response,
 };
 use muster_daemon_proto as daemon_proto;
 use muster_daemon_proto::msg_answer::{Answer, entry::What};
@@ -158,6 +159,49 @@ fn asking_from_another_window_focuses_the_existing_pane() {
     let after = open_group("window-2", "g");
     assert_eq!(after, before);
     assert_eq!(snapshot(&mut open.control).panes.len(), 2);
+}
+
+#[test]
+fn opening_a_conversation_reports_its_closed_window() {
+    let mut open = Open::built();
+    open_second_window(&open.daemon);
+    let before = open_group("window-2", "g");
+    assert_ok(&answer_in("window-2", request::Payload::CloseWindow(CloseWindow {})));
+
+    assert_eq!(open_group("window-1", "g"), before);
+    assert!(events().iter().any(|event| matches!(
+        &event.payload,
+        Some(event::Payload::ReopenWindow(asked))
+            if asked.name == before.window && asked.show == before.pane_id
+    )));
+    assert_eq!(snapshot(&mut open.control).panes.len(), 2);
+}
+
+#[test]
+fn a_closed_conversation_cannot_reopen_beside_its_replacement() {
+    let mut open = Open::built();
+    let original = open_group("window-1", "g");
+    assert_ok(&answer(leave()));
+    let replacement = open_group("window-1", "g");
+    assert_ne!(replacement.pane_id, original.pane_id);
+    let reopen = || {
+        answer(request::Payload::ReopenPane(ReopenPane {
+            pane: original.pane_id.clone(),
+            take_focus: true,
+        }))
+    };
+
+    let Some(response::Payload::Failure(refused)) = reopen().payload else {
+        panic!("reopening created a second pane for the same group");
+    };
+    assert!(refused.reason.contains(&replacement.callsign), "{refused:?}");
+    assert_eq!(snapshot(&mut open.control).panes.len(), 2);
+
+    assert_ok(&answer(leave()));
+    let Some(response::Payload::Reopened(reopened)) = reopen().payload else {
+        panic!("the original pane could not reopen after the replacement closed");
+    };
+    assert_eq!(reopened.pane_id, original.pane_id);
 }
 
 #[test]
@@ -852,6 +896,32 @@ fn two_conversation_splits_keep_two_drafts_across_relaunch() {
         },
         || format!("events show {:?}", events()),
     );
+}
+
+#[test]
+fn a_conversation_carries_its_draft_and_pending_post_to_the_other_window() {
+    let (open, _relay) =
+        Open::relayed(|daemon| daemon.withholding_answers_where(is_a_post_by_the_human));
+    open_second_window(&open.daemon);
+    let pane = open_group("window-1", "g");
+    until_loaded("window-1");
+    let reply = "reply in progress";
+    answer(save_draft(reply, reply.chars().count().try_into().unwrap(), &[]));
+    let post = std::thread::spawn(|| answer(post_draft()));
+    until_sent("window-1", post_outcome::State::Pending);
+
+    let tab = view("window-1").tab_id;
+    assert_ok(&answer(request::Payload::MoveTab(MoveTab {
+        tab_id: tab,
+        window: "window-2".into(),
+    })));
+    assert_eq!(open_group("window-2", "g").pane_id, pane.pane_id);
+    until_sent("window-2", post_outcome::State::Pending);
+    assert_eq!(message_box("window-2").draft.unwrap().text, reply);
+
+    post.join().expect("posting thread finished");
+    until_sent("window-2", post_outcome::State::Posted);
+    assert!(message_box("window-2").draft.unwrap().text.is_empty());
 }
 
 #[test]

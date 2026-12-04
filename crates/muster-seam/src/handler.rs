@@ -792,6 +792,17 @@ fn reopen_pane(window: WindowId, reopen: &proto::ReopenPane) -> Response {
             )
         });
     };
+    let _opening = pane.conversation.as_ref().map(|_| {
+        muster_core::diagnostics::poison::lock(&session::conversation::OPENING, "conversation-open")
+    });
+    if let Some(target) = &pane.conversation
+        && let Some((_, callsign)) = session::conversation::open_pane(target)
+    {
+        return Response::failure(format!(
+            "conversation {} is already open in pane {callsign}",
+            target.group
+        ));
+    }
     let keyboard = if reopen.take_focus { Keyboard::Follows } else { Keyboard::StaysPut };
     let intent = BackendIntent::ReopenPane { pane: pane.id.to_string(), tab: session::mint_tab() };
     let outcome = match session::submit(window, &daemon, &intent, keyboard) {

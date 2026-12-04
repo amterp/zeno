@@ -178,6 +178,7 @@ impl ClosedPane {
             until_ms: self.until_ms,
             tab: self.tab.name.clone(),
             closed_with_maker: self.with_maker,
+            conversation: self.pane.conversation.clone(),
         }
     }
 }

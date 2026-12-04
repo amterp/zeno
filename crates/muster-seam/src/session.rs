@@ -907,6 +907,8 @@ pub(crate) struct Session {
     /// One copy of each group's log and members while some window shows its conversation,
     /// shared by every window showing it (`conversation`).
     conversations: BTreeMap<GroupKey, conversation::Shared>,
+    /// Last window holding each conversation pane, also while it is hidden.
+    conversation_windows: BTreeMap<PaneKey, WindowId>,
 
     /// How big each pane's text is, for the panes somebody has sized.
     ///
@@ -6025,7 +6027,7 @@ fn publish(cause: &str) {
     // the two are settled together rather than left to drift. `noticed` is the panes that were
     // waiting to be noticed and have now been - re-announced below, after the shell has been
     // handed the arrangement they appear in.
-    let (published, noticed, focus, visible_conversations) = {
+    let (published, noticed, focus, conversation_placements) = {
         let mut guard = poison::lock(&SESSION, "session");
         let session = &mut *guard;
         // Before the view is built, and over every daemon rather than whichever one prompted
@@ -6083,9 +6085,9 @@ fn publish(cause: &str) {
         let keyboard = session.keyboard_key(front);
         let told = session.pane_focus.keyboard(keyboard);
         let focus = session.focus_reports(told);
-        let visible_conversations = built
+        let conversation_placements = built
             .iter()
-            .map(|(window, _, roster, _)| (*window, conversation::visible_in(roster)))
+            .map(|(window, _, roster, _)| (*window, conversation::placed_in(roster)))
             .collect();
         // The typeable watch is settled against what any window shows, and for a reason of its
         // own: what it says is that a pane renders and swallows what is typed into it, and a pane
@@ -6119,7 +6121,7 @@ fn publish(cause: &str) {
                 }
             })
             .collect();
-        (published, noticed, focus, visible_conversations)
+        (published, noticed, focus, conversation_placements)
     };
 
     if published
@@ -6133,7 +6135,7 @@ fn publish(cause: &str) {
     }
     // A follow thread can publish immediately after sync. The shell needs the new leaves first.
     let conversations =
-        conversation::sync(&mut poison::lock(&SESSION, "session"), visible_conversations);
+        conversation::sync(&mut poison::lock(&SESSION, "session"), conversation_placements);
     drop(publishing);
     conversations.publish();
     // Every change to an arrangement ends in a publish, including one to a tab no window shows,

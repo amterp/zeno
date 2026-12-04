@@ -2095,6 +2095,8 @@ message ClosedPane {
   // (`Pane.maker_closed`), so reopening its maker on this daemon reopens it too, and a client
   // reopening "the pane closed last" passes over it for one somebody closed.
   bool closed_with_maker = 11;
+  // Since 1.20. The target of a closed conversation pane.
+  Conversation conversation = 12;
 }
 
 // A pane's screen as its agent detection reads it (PaneRequest.Capture). Since 1.20.

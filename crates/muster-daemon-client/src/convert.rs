@@ -66,6 +66,7 @@ pub fn closed(record: proto::ClosedPane) -> ClosedPane {
         closed_at_ms: record.closed_at_ms,
         until_ms: record.until_ms,
         closed_with_maker: record.closed_with_maker,
+        conversation: record.conversation.map(read_conversation),
     }
 }
 
@@ -180,10 +181,7 @@ pub fn pane(record: proto::Pane) -> Pane {
     Pane {
         id: PaneId::new(record.pane),
         canvas: record.canvas.map(canvas_metadata),
-        conversation: record.conversation.map(|conversation| muster_core::attention::GroupKey {
-            daemon: muster_core::composition::DaemonId::new(conversation.daemon_id),
-            group: conversation.group,
-        }),
+        conversation: record.conversation.map(read_conversation),
         // Which tab holds it is the tab trees' to say; the mirror sets it.
         tab: TabId::new(""),
         agent_state: match agent_state {
@@ -244,6 +242,13 @@ pub fn pane(record: proto::Pane) -> Pane {
 
 pub(crate) fn conversation_target(group: muster_core::attention::GroupKey) -> proto::Conversation {
     proto::Conversation { daemon_id: group.daemon.to_string(), group: group.group }
+}
+
+fn read_conversation(conversation: proto::Conversation) -> muster_core::attention::GroupKey {
+    muster_core::attention::GroupKey {
+        daemon: muster_core::composition::DaemonId::new(conversation.daemon_id),
+        group: conversation.group,
+    }
 }
 
 fn canvas_metadata(record: proto::Canvas) -> muster_core::canvas::CanvasMetadata {
