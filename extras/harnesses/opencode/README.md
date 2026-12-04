@@ -5,9 +5,12 @@ whether it is working, waiting on you or idle, its model, how full its context i
 cost, and the session's id. The daemon keeps it on the pane's record, so it outlasts the app and
 arrives from a devenv the same as from this machine.
 
-The plugin runs only `"$MUSTER_DAEMON" report`, which every Muster pane can reach:
-`$MUSTER_DAEMON` is the daemon's own executable. Outside a Muster pane it is not set, and the
-plugin does nothing.
+The plugin mints a delegated attachment token (`MUSTER_PANE_TOKEN`) with
+`"$MUSTER_DAEMON" delegate mint`, passes it in the environment to `"$MUSTER_DAEMON" report` and
+OpenCode's `shell.env` hook, and rotates it when switching top-level sessions. If
+`MUSTER_PANE_TOKEN` is already set in the environment (for example, by an `opencode attach`
+wrapper), the plugin uses that token as-is. Outside a Muster pane `$MUSTER_DAEMON` is not set, and
+the plugin does nothing.
 
 ## Installing
 
@@ -62,10 +65,9 @@ model costs nothing.
 - **Messages fetched by hooks.** OpenCode is rung at an empty prompt instead.
 
 An `opencode run` that an agent starts from its shell inherits `$MUSTER_DAEMON`, and with the
-plugin installed it reports into the agent's pane. Muster refuses a report from an agent outside
-the process group the pane's own agent runs in, which a shell tool that leaves the group puts it
-in; one that stays is not told apart. Start it as `env -u MUSTER_DAEMON opencode run ...` and it
-does nothing either way.
+plugin installed it reports into the agent's pane. Start it as
+`env -u MUSTER_DAEMON -u MUSTER_PANE -u MUSTER_PANE_TOKEN opencode run ...` so it does not report
+into or inherit the parent pane's delegated attachment.
 
 ## What was checked
 

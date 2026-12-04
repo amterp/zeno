@@ -164,6 +164,10 @@ hook that ends a turn, so Muster has no compaction receipt.
   14). Codex's names `app-server`, which by default runs every Codex session's commands and hooks
   with the environment of the session that started it, so Muster refuses every report that comes
   through it and says how to turn it off (`muster docs limits`).
+- **Delegated attachment tokens**: a harness split into a thin terminal client inside the pane and
+  a detached worker outside its process group can mint a `MUSTER_PANE_TOKEN` from the foreground
+  agent so the worker's reports and `muster msg` calls act as the pane ("Delegated attachment
+  tokens" below).
 - **What hides its prompt, named**: a rule for a screen to wait out, or one the agent is blocked
   at, may say in `shows` what that screen is, and a message held up behind it says so (detection
   engine 15). Claude Code's names its menus, its transcript viewer and the box its feedback tool
@@ -290,6 +294,54 @@ A package you added with `muster package add` can hold harness directories too, 
 in `~/.muster/harnesses/` with the same id replaces the package's. A package's harness directories
 reach every SSH machine whose daemon Muster installs, into `~/.muster/synced/packages/<name>/` there,
 whether or not `sync_harnesses` is on, by the same one-step copy described below.
+
+### Delegated attachment tokens
+
+A harness that splits into a thin terminal client inside the pane and a detached worker outside its
+process group (such as OpenCode `serve`/`attach`, Codex app-server, or Pi RPC mode) cannot rely on
+Muster's process-group walk. The walk refuses an identified worker in another process group as a
+foreign agent, and cannot bind an unidentified worker to the pane after another client attaches.
+Delegated attachment tokens let the pane's foreground agent vouch for that worker instead (daemon
+protocol 1.20 or newer).
+
+From inside the pane's foreground agent process, mint a token with:
+
+    token=$("$MUSTER_DAEMON" delegate mint)
+    token=$("$MUSTER_DAEMON" delegate mint --attachment sess-1)
+
+`delegate mint` requires positive attribution to the pane's live foreground agent: the daemon checks
+the calling process against the pane's exact foreground agent PID and process group, and refuses
+whenever attribution is missing, inconclusive, nested, or for another pane. It prints only the
+bearer token (`mdt_...`) to stdout and never echoes tokens to stderr. Each pane holds at most 64
+attachments; `--attachment` defaults to empty, takes at most 128 bytes, and rejects control
+characters.
+
+Hand the token to the worker and pass it through the `MUSTER_PANE_TOKEN` environment variable on
+`"$MUSTER_DAEMON" report`, `muster msg` (`post`, `read`, `wait`), and shell commands scoped to that
+attachment. Never pass a token on a command line where `ps` can read it, and never export it into a
+shared multi-session environment. A valid token skips the process-group walk, authorizes every
+report field (including transcript provenance) and messaging verb for that pane, and overrides
+`$MUSTER_PANE` when the two disagree. An invalid, empty (`""`), revoked, or expired token is always
+refused, never ignored.
+
+Minting again for the same `(pane, attachment)` immediately replaces and revokes the earlier token,
+which lets a client cut off an old worker when switching sessions without exiting. To revoke
+without minting, run:
+
+    MUSTER_PANE_TOKEN="$token" "$MUSTER_DAEMON" delegate revoke
+    "$MUSTER_DAEMON" delegate revoke --attachment sess-1
+    "$MUSTER_DAEMON" delegate revoke --all
+
+The first form authenticates with `$MUSTER_PANE_TOKEN` (when no `--pane`, `--attachment`, or
+`--all` flag is given); the other two require positive attribution to the pane's foreground agent.
+The daemon stores only SHA-256 hashes in memory, never writes tokens to disk or logs, carries the
+hashes across live daemon handoffs, and expires a token automatically when its bound terminal
+client process exits or the pane closes. Nested child agents spawned inside a worker's shell should
+run under `env -u MUSTER_PANE -u MUSTER_PANE_TOKEN` when they should be sessions of their own.
+
+OpenCode's plugin (`extras/harnesses/opencode/plugin/muster.js`) uses this flow: it mints a token
+with `"$MUSTER_DAEMON" delegate mint`, passes `MUSTER_PANE_TOKEN` to `report` and its `shell.env`
+hook, and rotates the token on top-level session switches.
 
 ## Your harness directories on an SSH machine
 

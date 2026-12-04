@@ -737,15 +737,37 @@ const OPENCODE_PLUGIN: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/harnesses/opencode/plugin/muster.js");
 
 /// Loads the plugin as OpenCode does, with a client that knows one model's context window, and
-/// hands it each event in `events`, a JSON line each, waiting for each to be handled.
+/// hands it each step in `events`, a JSON line each, waiting for each to be handled. A line with
+/// `"shell_env": true` invokes the plugin's `shell.env` hook and appends the resulting
+/// `MUSTER_PANE_TOKEN` (or `<unset>`) to `process.argv[4]`.
 const OPENCODE_DRIVER: &str = r#"
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 const { Muster } = await import(process.argv[2]);
 const models = { "big-pickle": { limit: { context: 200000 } } };
 const client = { config: { providers: async () => ({ data: { providers: [{ id: "opencode", models }] } }) } };
+const initialEnvToken = Object.prototype.hasOwnProperty.call(process.env, "MUSTER_PANE_TOKEN")
+  ? process.env.MUSTER_PANE_TOKEN
+  : undefined;
 const plugin = await Muster({ client });
+const shellOut = process.argv[4];
 for (const line of readFileSync(process.argv[3], "utf8").split("\n").filter(Boolean)) {
-  await plugin.event?.({ event: JSON.parse(line) });
+  const item = JSON.parse(line);
+  if (item.shell_env) {
+    const output = { env: {} };
+    await plugin["shell.env"]?.({ cwd: "/tmp", sessionID: item.sessionID }, output);
+    const val = Object.prototype.hasOwnProperty.call(output.env, "MUSTER_PANE_TOKEN")
+      ? output.env.MUSTER_PANE_TOKEN
+      : "<unset>";
+    appendFileSync(shellOut, `${item.sessionID ?? "<none>"}=${val}\n`);
+  } else {
+    await plugin.event?.({ event: item });
+  }
+}
+const finalEnvToken = Object.prototype.hasOwnProperty.call(process.env, "MUSTER_PANE_TOKEN")
+  ? process.env.MUSTER_PANE_TOKEN
+  : undefined;
+if (finalEnvToken !== initialEnvToken) {
+  throw new Error(`plugin mutated process.env.MUSTER_PANE_TOKEN: ${initialEnvToken} -> ${finalEnvToken}`);
 }
 "#;
 
@@ -759,18 +781,83 @@ const SUBAGENT: &str = include_str!(concat!(
     "/../../corpus/opencode-1.18.34/plugin-events-subagent.jsonl"
 ));
 
-/// What OpenCode's plugin reports for `events`, a JSON line each, a line of bracketed arguments
-/// per report, with `$MUSTER_DAEMON` set or not. `name` keeps each test's run apart.
-fn opencode_reports(name: &str, events: &str, in_a_pane: bool) -> Vec<String> {
+struct OpencodeRun {
+    reports: Vec<String>,
+    report_tokens: Vec<String>,
+    delegations: Vec<String>,
+    shell_env: Vec<String>,
+}
+
+/// Runs OpenCode's plugin against a fixture daemon script that handles `delegate mint`,
+/// `delegate revoke`, and `report`, recording every report, delegated token, and `shell.env` result.
+fn run_opencode_plugin(
+    name: &str,
+    events: &str,
+    in_a_pane: bool,
+    extra_env: &[(&str, &str)],
+) -> OpencodeRun {
     // A folder per run: the tests run at once, and each counts its own reports.
     let scratch = Scratch::new(&format!("opencode-{name}-{in_a_pane}"));
     let said = scratch.0.join("said");
+    let report_tokens = scratch.0.join("report_tokens");
+    let delegations = scratch.0.join("delegations");
+    let shell_env = scratch.0.join("shell_env");
+    let attempts = scratch.0.join("attempts");
+    let minted = scratch.0.join("minted");
     let daemon = scratch.0.join("daemon");
-    std::fs::write(
-        &daemon,
-        format!("#!/bin/sh\nprintf '[%s]' \"$@\" >> '{0}'\necho >> '{0}'\n", said.display()),
-    )
-    .unwrap();
+    let script = format!(
+        r#"#!/bin/sh
+if [ "$1" = "delegate" ] && [ "$2" = "mint" ]; then
+  n=$(cat '{attempts}' 2>/dev/null || echo 0)
+  n=$((n + 1))
+  echo "$n" > '{attempts}'
+  if [ "$FAKE_MINT_MODE" = "unsupported" ]; then
+    echo "muster-daemon delegate: the daemon speaks protocol 1.19, which cannot manage delegated attachments" >&2
+    exit 1
+  fi
+  if [ -n "$FAKE_MINT_FAIL_UNTIL" ] && [ "$n" -le "$FAKE_MINT_FAIL_UNTIL" ]; then
+    echo "muster-daemon delegate: pane has no identified foreground agent" >&2
+    exit 1
+  fi
+  if [ -n "$FAKE_MINT_FAIL_ON" ] && [ "$n" -eq "$FAKE_MINT_FAIL_ON" ]; then
+    echo "muster-daemon delegate: refused on attempt $n" >&2
+    exit 1
+  fi
+  m=$(cat '{minted}' 2>/dev/null || echo 0)
+  m=$((m + 1))
+  echo "$m" > '{minted}'
+  printf '[delegate][mint]->mdt_fixture_%s\n' "$m" >> '{delegations}'
+  echo "mdt_fixture_$m"
+  exit 0
+fi
+if [ "$1" = "delegate" ] && [ "$2" = "revoke" ]; then
+  if [ "${{MUSTER_PANE_TOKEN+set}}" = "set" ]; then
+    tok="$MUSTER_PANE_TOKEN"
+  else
+    tok="<unset>"
+  fi
+  printf '[delegate][revoke][token=%s]' "$tok" >> '{delegations}'
+  shift 2
+  for a in "$@"; do printf '[%s]' "$a" >> '{delegations}'; done
+  echo >> '{delegations}'
+  exit 0
+fi
+if [ "${{MUSTER_PANE_TOKEN+set}}" = "set" ]; then
+  tok="$MUSTER_PANE_TOKEN"
+else
+  tok="<unset>"
+fi
+printf '%s\n' "$tok" >> '{report_tokens}'
+printf '[%s]' "$@" >> '{said}'
+echo >> '{said}'
+"#,
+        attempts = attempts.display(),
+        minted = minted.display(),
+        delegations = delegations.display(),
+        report_tokens = report_tokens.display(),
+        said = said.display(),
+    );
+    std::fs::write(&daemon, script).unwrap();
     std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o755)).unwrap();
     let driver = scratch.0.join("driver.mjs");
     std::fs::write(&driver, OPENCODE_DRIVER).unwrap();
@@ -781,9 +868,17 @@ fn opencode_reports(name: &str, events: &str, in_a_pane: bool) -> Vec<String> {
     let events_file = scratch.0.join("events.jsonl");
     std::fs::write(&events_file, events).unwrap();
     let mut node = Command::new("node");
-    node.arg(&driver).arg(&plugin).arg(&events_file).env_remove("MUSTER_DAEMON");
+    node.arg(&driver)
+        .arg(&plugin)
+        .arg(&events_file)
+        .arg(&shell_env)
+        .env_remove("MUSTER_DAEMON")
+        .env_remove("MUSTER_PANE_TOKEN");
     if in_a_pane {
         node.env("MUSTER_DAEMON", &daemon);
+    }
+    for (key, value) in extra_env {
+        node.env(key, value);
     }
     let ran = node.output().unwrap_or_else(|error| {
         panic!(
@@ -792,7 +887,21 @@ fn opencode_reports(name: &str, events: &str, in_a_pane: bool) -> Vec<String> {
         )
     });
     assert!(ran.status.success(), "the plugin failed: {}", String::from_utf8_lossy(&ran.stderr));
-    std::fs::read_to_string(&said).unwrap_or_default().lines().map(str::to_string).collect()
+    let lines = |path: &Path| {
+        std::fs::read_to_string(path).unwrap_or_default().lines().map(str::to_string).collect()
+    };
+    OpencodeRun {
+        reports: lines(&said),
+        report_tokens: lines(&report_tokens),
+        delegations: lines(&delegations),
+        shell_env: lines(&shell_env),
+    }
+}
+
+/// What OpenCode's plugin reports for `events`, a JSON line each, a line of bracketed arguments
+/// per report, with `$MUSTER_DAEMON` set or not. `name` keeps each test's run apart.
+fn opencode_reports(name: &str, events: &str, in_a_pane: bool) -> Vec<String> {
+    run_opencode_plugin(name, events, in_a_pane, &[]).reports
 }
 
 /// A turn, a refused permission and a turn ended with Esc, as OpenCode published them: each turn
@@ -899,4 +1008,130 @@ fn opencodes_plugin_follows_a_switch_to_another_session() {
             "[report][--context-used][10.00][--context-tokens][20000][--model][opencode/big-pickle][--cost-usd][0.2500]",
         ]
     );
+}
+
+/// The plugin mints a delegated attachment token on startup, passes it to `report` and `shell.env`
+/// (scoped to the active top-level session and its sub-agent children, never to unrelated
+/// sessions), does not rotate for sub-agent sessions, and rotates on top-level session switches.
+#[test]
+fn opencodes_plugin_mints_rotates_and_scopes_shell_env_token() {
+    let events = [
+        r#"{"shell_env":true}"#,
+        r#"{"type":"session.created","properties":{"sessionID":"ses_a","info":{"id":"ses_a"}}}"#,
+        r#"{"type":"session.created","properties":{"sessionID":"ses_child","info":{"id":"ses_child","parentID":"ses_a"}}}"#,
+        r#"{"shell_env":true,"sessionID":"ses_a"}"#,
+        r#"{"shell_env":true,"sessionID":"ses_child"}"#,
+        r#"{"shell_env":true,"sessionID":"ses_other"}"#,
+        r#"{"type":"session.status","properties":{"sessionID":"ses_b","status":{"type":"busy"}}}"#,
+        r#"{"shell_env":true,"sessionID":"ses_b"}"#,
+        r#"{"shell_env":true,"sessionID":"ses_a"}"#,
+        r#"{"type":"session.created","properties":{"sessionID":"ses_c","info":{"id":"ses_c"}}}"#,
+        r#"{"shell_env":true,"sessionID":"ses_c"}"#,
+    ]
+    .join("\n");
+    let run = run_opencode_plugin("token-lifecycle", &events, true, &[]);
+    assert_eq!(
+        run.delegations,
+        [
+            "[delegate][mint]->mdt_fixture_1",
+            "[delegate][mint]->mdt_fixture_2",
+            "[delegate][mint]->mdt_fixture_3",
+        ]
+    );
+    assert_eq!(
+        run.report_tokens,
+        [
+            // ses_a: --clear, --session-id ses_a
+            "mdt_fixture_1",
+            "mdt_fixture_1",
+            // switch to ses_b: --session-id ses_b, --state working
+            "mdt_fixture_2",
+            "mdt_fixture_2",
+            // switch to ses_c: --clear, --session-id ses_c
+            "mdt_fixture_3",
+            "mdt_fixture_3",
+        ]
+    );
+    assert_eq!(
+        run.shell_env,
+        [
+            "<none>=mdt_fixture_1",
+            "ses_a=mdt_fixture_1",
+            "ses_child=mdt_fixture_1",
+            "ses_other=<unset>",
+            "ses_b=mdt_fixture_2",
+            "ses_a=<unset>",
+            "ses_c=mdt_fixture_3",
+        ]
+    );
+}
+
+/// When an initial `delegate mint` fails transiently (e.g. before daemon detection settles), the
+/// plugin omits `MUSTER_PANE_TOKEN` rather than passing `""`, still delivers reports, and retries
+/// on the next report or `shell.env`. When the daemon reports protocol incompatibility, it stops
+/// retrying.
+#[test]
+fn opencodes_plugin_retries_after_transient_mint_failure_and_stops_when_unsupported() {
+    let events = [
+        r#"{"type":"session.created","properties":{"sessionID":"ses_a","info":{"id":"ses_a"}}}"#,
+        r#"{"type":"session.status","properties":{"sessionID":"ses_a","status":{"type":"busy"}}}"#,
+        r#"{"shell_env":true,"sessionID":"ses_a"}"#,
+    ]
+    .join("\n");
+
+    // Fail startup mint (#1) and first event mint (#2); succeed on second event (#3).
+    let retried =
+        run_opencode_plugin("mint-retry", &events, true, &[("FAKE_MINT_FAIL_UNTIL", "2")]);
+    assert_eq!(retried.delegations, ["[delegate][mint]->mdt_fixture_1"]);
+    assert_eq!(retried.report_tokens, ["<unset>", "<unset>", "mdt_fixture_1"]);
+    assert_eq!(retried.shell_env, ["ses_a=mdt_fixture_1"]);
+
+    // Unsupported older daemon: never mints, never passes empty string.
+    let unsupported =
+        run_opencode_plugin("mint-unsupported", &events, true, &[("FAKE_MINT_MODE", "unsupported")]);
+    assert!(unsupported.delegations.is_empty());
+    assert_eq!(unsupported.report_tokens, ["<unset>", "<unset>", "<unset>"]);
+    assert_eq!(unsupported.shell_env, ["ses_a=<unset>"]);
+}
+
+/// An externally supplied `MUSTER_PANE_TOKEN` (for example from an `opencode attach` wrapper) is
+/// passed as-is to reports and `shell.env`, with no `delegate mint` or `delegate revoke`.
+#[test]
+fn opencodes_plugin_uses_external_token_without_minting_or_revoking() {
+    let events = [
+        r#"{"type":"session.created","properties":{"sessionID":"ses_a","info":{"id":"ses_a"}}}"#,
+        r#"{"type":"session.created","properties":{"sessionID":"ses_b","info":{"id":"ses_b"}}}"#,
+        r#"{"shell_env":true,"sessionID":"ses_b"}"#,
+    ]
+    .join("\n");
+    let run =
+        run_opencode_plugin("external-token", &events, true, &[("MUSTER_PANE_TOKEN", "mdt_ext_1")]);
+    assert!(run.delegations.is_empty());
+    assert_eq!(run.report_tokens, ["mdt_ext_1", "mdt_ext_1", "mdt_ext_1", "mdt_ext_1"]);
+    assert_eq!(run.shell_env, ["ses_b=mdt_ext_1"]);
+}
+
+/// If minting a replacement token fails during a top-level session switch, the plugin revokes the
+/// previous token via `MUSTER_PANE_TOKEN` (never CLI args) and clears it so the new session never
+/// inherits the old session's token.
+#[test]
+fn opencodes_plugin_revokes_previous_token_if_switch_mint_fails() {
+    let events = [
+        r#"{"type":"session.created","properties":{"sessionID":"ses_a","info":{"id":"ses_a"}}}"#,
+        r#"{"type":"session.status","properties":{"sessionID":"ses_b","status":{"type":"busy"}}}"#,
+        r#"{"shell_env":true,"sessionID":"ses_b"}"#,
+    ]
+    .join("\n");
+    // Attempt 1 (startup) succeeds; attempt 2 (switch to ses_b) fails; attempt 3 (shell.env) succeeds.
+    let run = run_opencode_plugin("switch-revoke", &events, true, &[("FAKE_MINT_FAIL_ON", "2")]);
+    assert_eq!(
+        run.delegations,
+        [
+            "[delegate][mint]->mdt_fixture_1",
+            "[delegate][revoke][token=mdt_fixture_1]",
+            "[delegate][mint]->mdt_fixture_2",
+        ]
+    );
+    assert_eq!(run.report_tokens, ["mdt_fixture_1", "mdt_fixture_1", "<unset>", "<unset>"]);
+    assert_eq!(run.shell_env, ["ses_b=mdt_fixture_2"]);
 }

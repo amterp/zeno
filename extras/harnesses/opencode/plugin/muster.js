@@ -1,8 +1,10 @@
 // OpenCode calls every function this module exports as a plugin, so it exports only `Muster`.
 //
 // Tells the Muster daemon that owns this pane what OpenCode is doing: working, waiting on you or
-// idle, its model and how full its context is, and the session's id. It runs only
-// `"$MUSTER_DAEMON" report`, and does nothing outside a Muster pane.
+// idle, its model and how full its context is, and the session's id. It mints a delegated
+// attachment token (`MUSTER_PANE_TOKEN`) via `"$MUSTER_DAEMON" delegate mint`, passes it to
+// `"$MUSTER_DAEMON" report` and shell commands, rotates it on top-level session switches, and does
+// nothing outside a Muster pane.
 //
 // What each event means was measured on OpenCode 1.18.34 (docs/observations/opencode-1.18.34.md,
 // section 5): `session.status` busy as a turn starts, `session.idle` as every turn ends, Esc and a
@@ -166,6 +168,33 @@ async function windows(client) {
   return found;
 }
 
+function envWithoutToken() {
+  const env = { ...process.env };
+  delete env.MUSTER_PANE_TOKEN;
+  return env;
+}
+
+function execDaemon(daemon, args, env) {
+  return new Promise((resolve) =>
+    execFile(daemon, args, { timeout: 5000, env }, (error, stdout, stderr) =>
+      resolve({
+        ok: !error,
+        stdout: typeof stdout === "string" ? stdout.trim() : "",
+        stderr: typeof stderr === "string" ? stderr : "",
+      }),
+    ),
+  );
+}
+
+// Whether a `delegate mint` failure says the daemon does not support delegated attachments at all,
+// so retrying on later events would only waste spawns.
+function delegationUnsupported(stderr) {
+  return (
+    stderr.includes("cannot manage delegated attachments") ||
+    stderr.includes("usage: muster-daemon")
+  );
+}
+
 export const Muster = async ({ client }) => {
   const daemon = process.env.MUSTER_DAEMON;
   if (!daemon) {
@@ -173,21 +202,117 @@ export const Muster = async ({ client }) => {
   }
   const seen = initial();
   let limits = null;
-  let sending = Promise.resolve();
-  const send = (args) =>
-    new Promise((done) => execFile(daemon, ["report", ...args], { timeout: 5000 }, () => done()));
+  // An externally supplied token (for example, from an `opencode attach` launcher) is used as-is
+  // and never rotated or revoked by this plugin.
+  const external = Object.prototype.hasOwnProperty.call(process.env, "MUSTER_PANE_TOKEN");
+  let token = external ? process.env.MUSTER_PANE_TOKEN : null;
+  let unsupported = false;
+
+  const mint = async () => {
+    if (external || unsupported) {
+      return token;
+    }
+    const result = await execDaemon(daemon, ["delegate", "mint"], envWithoutToken());
+    if (result.ok && result.stdout) {
+      return result.stdout;
+    }
+    if (!result.ok && delegationUnsupported(result.stderr)) {
+      unsupported = true;
+    }
+    return null;
+  };
+
+  const revoke = async (oldToken) => {
+    if (!oldToken) {
+      return;
+    }
+    await execDaemon(daemon, ["delegate", "revoke"], {
+      ...envWithoutToken(),
+      MUSTER_PANE_TOKEN: oldToken,
+    });
+  };
+
+  const ensureToken = async () => {
+    if (external || unsupported || token !== null) {
+      return token;
+    }
+    token = await mint();
+    return token;
+  };
+
+  const rotateToken = async () => {
+    if (external || unsupported) {
+      return token;
+    }
+    const previous = token;
+    const minted = await mint();
+    if (minted !== null) {
+      token = minted;
+      return token;
+    }
+    token = null;
+    if (previous !== null) {
+      await revoke(previous);
+    }
+    return null;
+  };
+
+  const send = async (args) => {
+    const env =
+      token !== null
+        ? { ...process.env, MUSTER_PANE_TOKEN: token }
+        : external
+          ? process.env
+          : envWithoutToken();
+    await execDaemon(daemon, ["report", ...args], env);
+  };
+
+  // Serialize token lifecycle and reports so a report or shell hook never races with minting or a
+  // session switch, and a working report never lands after the idle that followed it.
+  let queue = Promise.resolve();
+  queue = queue.then(() => ensureToken());
+  await queue;
+
   return {
     event: async ({ event }) => {
       if (event.type === "message.updated" && limits === null) {
         limits = await windows(client);
       }
       const window = (provider, model) => limits?.get(`${provider}/${model}`);
-      for (const args of reports(event, seen, window)) {
-        // One at a time, in the events' order: a working report must not land after the idle
-        // that followed it.
-        sending = sending.then(() => send(args));
+      const previousSession = seen.session;
+      const outgoing = reports(event, seen, window);
+      const switched =
+        previousSession !== undefined &&
+        seen.session !== undefined &&
+        seen.session !== previousSession;
+      if (switched) {
+        queue = queue.then(() => rotateToken());
+      } else if (outgoing.length > 0) {
+        queue = queue.then(() => ensureToken());
       }
-      await sending;
+      for (const args of outgoing) {
+        queue = queue.then(() => send(args));
+      }
+      await queue;
+    },
+    "shell.env": async (input, output) => {
+      if (!output?.env) {
+        return;
+      }
+      await queue;
+      const session = input?.sessionID;
+      if (
+        session !== undefined &&
+        seen.session !== undefined &&
+        session !== seen.session &&
+        !seen.children.has(session)
+      ) {
+        return;
+      }
+      const current = await (queue = queue.then(() => ensureToken()));
+      if (current) {
+        output.env.MUSTER_PANE_TOKEN = current;
+      }
     },
   };
 };

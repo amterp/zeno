@@ -457,3 +457,145 @@ fn newer_delegate_and_report_refuse_an_older_daemon_without_delegation() {
     server.join().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Offline end-to-end check of OpenCode's shipped plugin (`extras/harnesses/opencode/plugin/muster.js`)
+/// against a real daemon: running under a foreground `opencode` fixture agent, the plugin mints a
+/// real `mdt_...` token, updates pane state via `report`, exports `MUSTER_PANE_TOKEN` through
+/// `shell.env` so a detached worker in another process group can report as the pane, and rotates
+/// the token on a top-level session switch so the earlier token is immediately refused.
+#[test]
+fn opencode_plugin_mints_delegated_token_for_detached_worker_and_rotates_on_switch() {
+    let daemon = Daemon::start_detecting_as("opencode", &[]);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+
+    let scratch = daemon.root().join("opencode-plugin-e2e");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let plugin_src =
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/harnesses/opencode/plugin/muster.js");
+    let plugin = scratch.join("muster.mjs");
+    std::fs::copy(plugin_src, &plugin).unwrap();
+
+    let token_a_file = scratch.join("token-a");
+    let token_b_file = scratch.join("token-b");
+    let gate_file = scratch.join("switch-now");
+    let done_file = scratch.join("plugin-done");
+    let driver = scratch.join("driver.mjs");
+    std::fs::write(
+        &driver,
+        r#"
+import { existsSync, writeFileSync } from "node:fs";
+const { Muster } = await import(process.argv[2]);
+const tokenAFile = process.argv[3];
+const tokenBFile = process.argv[4];
+const gateFile = process.argv[5];
+const doneFile = process.argv[6];
+const models = { "big-pickle": { limit: { context: 200000 } } };
+const client = { config: { providers: async () => ({ data: { providers: [{ id: "opencode", models }] } }) } };
+const plugin = await Muster({ client });
+await plugin.event({ event: { type: "session.created", properties: { sessionID: "ses_one", info: { id: "ses_one" } } } });
+await plugin.event({ event: { type: "session.status", properties: { sessionID: "ses_one", status: { type: "busy" } } } });
+const envA = { env: {} };
+await plugin["shell.env"]({ cwd: process.cwd(), sessionID: "ses_one" }, envA);
+writeFileSync(tokenAFile, `${envA.env.MUSTER_PANE_TOKEN ?? ""}\n`);
+const deadline = Date.now() + 15000;
+while (!existsSync(gateFile) && Date.now() < deadline) {
+  await new Promise((resolve) => setTimeout(resolve, 25));
+}
+await plugin.event({ event: { type: "session.created", properties: { sessionID: "ses_two", info: { id: "ses_two" } } } });
+const envB = { env: {} };
+await plugin["shell.env"]({ cwd: process.cwd(), sessionID: "ses_two" }, envB);
+writeFileSync(tokenBFile, `${envB.env.MUSTER_PANE_TOKEN ?? ""}\n`);
+writeFileSync(doneFile, "ok\n");
+"#,
+    )
+    .unwrap();
+
+    daemon.type_into(
+        "p1",
+        &format!(
+            "hook-run node {} {} {} {} {} {}",
+            driver.display(),
+            plugin.display(),
+            token_a_file.display(),
+            token_b_file.display(),
+            gate_file.display(),
+            done_file.display(),
+        ),
+    );
+
+    let token_a = until_some("OpenCode plugin to mint initial token", || {
+        let raw = std::fs::read_to_string(&token_a_file).ok()?;
+        let tok = raw.strip_suffix('\n')?.trim().to_string();
+        (!tok.is_empty()).then_some(tok)
+    });
+    assert!(token_a.starts_with("mdt_"), "unexpected initial token: {token_a:?}");
+
+    until_some("OpenCode plugin report to apply", || {
+        let pane = pane_record(&mut control, "p1");
+        (pane.agent_state() == proto::AgentState::Working
+            && pane.session_id.as_deref() == Some("ses_one"))
+        .then_some(())
+    });
+
+    // A detached worker in another process group carrying the shell.env token acts as p1.
+    let detached = run_detached_report(
+        &daemon,
+        true,
+        None,
+        Some(&token_a),
+        &["--agent", "opencode", "--model", "opencode/big-pickle"],
+    );
+    assert!(detached.status.success());
+    let lines = until_reported(&daemon, 1);
+    assert_eq!(lines[0], "nested 0", "detached worker with OpenCode shell.env token was refused");
+    until_some("detached worker model report", || {
+        (pane_record(&mut control, "p1").facts.as_ref().and_then(|f| f.model.as_deref())
+            == Some("opencode/big-pickle"))
+        .then_some(())
+    });
+
+    // Trigger a top-level session switch in the plugin; the old token must be revoked at once.
+    std::fs::write(&gate_file, "go\n").unwrap();
+    let token_b = until_some("OpenCode plugin to rotate token on session switch", || {
+        let raw = std::fs::read_to_string(&token_b_file).ok()?;
+        let tok = raw.strip_suffix('\n')?.trim().to_string();
+        (!tok.is_empty()).then_some(tok)
+    });
+    assert!(token_b.starts_with("mdt_"), "unexpected rotated token: {token_b:?}");
+    assert_ne!(token_a, token_b, "session switch must mint a new token");
+    let lines = until_reported(&daemon, 2);
+    assert_eq!(lines[1], "hook-run 0", "plugin driver exited non-zero: {}", hook_said(&daemon));
+
+    let stale = run_detached_report(
+        &daemon,
+        true,
+        None,
+        Some(&token_a),
+        &["--agent", "opencode", "--model", "stale-model"],
+    );
+    assert!(stale.status.success());
+    let lines = until_reported(&daemon, 3);
+    assert_eq!(lines[2], "nested 1", "replaced OpenCode token must be refused");
+    assert_ne!(
+        pane_record(&mut control, "p1").facts.as_ref().and_then(|f| f.model.as_deref()),
+        Some("stale-model")
+    );
+
+    let fresh = run_detached_report(
+        &daemon,
+        true,
+        None,
+        Some(&token_b),
+        &["--agent", "opencode", "--model", "opencode/rotated"],
+    );
+    assert!(fresh.status.success());
+    let lines = until_reported(&daemon, 4);
+    assert_eq!(lines[3], "nested 0", "rotated OpenCode token was refused");
+    until_some("rotated token model report", || {
+        (pane_record(&mut control, "p1").facts.as_ref().and_then(|f| f.model.as_deref())
+            == Some("opencode/rotated"))
+        .then_some(())
+    });
+}
