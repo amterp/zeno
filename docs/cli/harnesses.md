@@ -207,17 +207,19 @@ Sessions already running take an adapter up when they restart.
 
 The adapters are in `Muster.app/Contents/Resources/extras/`. An SSH machine Muster installed a
 daemon on has them too, linked at `~/.muster/extras`, which keeps its path across an update. From
-a source checkout, they are its `extras/`. OpenCode's is a harness directory,
-`<extras>/harnesses/opencode/`, laid out as one of your own is (below), and so it installs the way
-yours does.
+a source checkout, they are its `extras/`. Claude Code's, Antigravity's and OpenCode's are harness
+directories in `<extras>/harnesses/`, laid out as one of your own is (below), and so they install
+the way yours does.
 
 **Claude Code**: a plugin for its hooks, then a statusline and optional messaging hooks by hand,
 since Claude Code takes a statusline only from its settings.
 
-    claude plugin marketplace add <extras>
+    claude plugin marketplace add <extras>/harnesses/claude
     claude plugin install muster@muster
 
-`extras/harnesses/claude/README.md` has the statusline and the messaging hooks.
+`extras/harnesses/claude/README.md` has the statusline and the messaging hooks. A `muster`
+marketplace Claude Code already has from elsewhere, such as an earlier Muster's `<extras>`, makes
+the first command fail; `claude plugin marketplace remove muster` makes room for this one.
 
 **Codex**: a plugin for its hooks, optional messaging hooks, and its shared app-server turned off.
 
@@ -291,7 +293,8 @@ commands, each written as the words of one command, with `{dir}` for the directo
     then = ["Restart Sprocket to load the plugin."]
 
 `then` is printed after the commands run, with `{dir}` as one shell word, for what no command of
-the harness's can do. A harness with an adapter reads `silent` in `muster window` when it ends a turn
+the harness's can do. `on_failure`, also under `[install]`, is one line printed after the reason
+when a command fails: what usually causes it and how to clear it. A harness with an adapter reads `silent` in `muster window` when it ends a turn
 without reporting, as Claude Code does without its hooks, and one without reads `none`.
 
 The daemon reads the directory when it starts and looks at it every couple of seconds, as it does
@@ -302,6 +305,9 @@ The daemon reads the directory when it starts and looks at it every couple of se
 - its `adapter.toml` is for a contract other than 1;
 - a path written `{dir}/<path>` does not exist, or leads outside the directory once links are
   followed.
+
+- a helper (below) is not written `{dir}/<path>`, is not a file, or cannot be executed;
+- it has both `install.run` and `helpers.install`, or `helpers.refresh` without `helpers.differs`.
 
 One ignored directory leaves the others loading. A key in `adapter.toml` that this Muster does not
 read is listed and left, so a file can serve a newer Muster too.
@@ -349,6 +355,47 @@ valid manifest once laid over its base; the manifest below it for that id, if an
 manifest cannot extend its own id. `muster harness check` resolves a variant against the
 manifests on this machine and says which harness it extends and whose adapter it has, and `muster
 pane detect --manifest` explains a screen with the variant as resolved.
+
+### Helpers, for what a list of commands cannot say
+
+A harness that keeps its own copy of the adapter, as Antigravity copies its plugin when it is
+installed, needs Muster to ask whether that copy is still this Muster's, and to replace it when it
+is not. A list of commands cannot answer that, so `adapter.toml` may name executables in the
+directory instead:
+
+    [helpers]
+    install = "{dir}/helpers/install"    # instead of install.run
+    differs = "{dir}/helpers/differs"    # does the harness's copy differ from this directory's?
+    refresh = "{dir}/helpers/refresh"    # replace a copy that differs
+
+Muster runs each with no arguments, except `--dry-run` for `install`, in the directory, with stdin
+closed and the CLI's environment plus `MUSTER_HARNESS` (the id), `MUSTER_HARNESS_DIR` (the
+directory's absolute path) and `MUSTER_HOME`. Their exit statuses mean:
+
+| Helper | 0 | 1 | 3 | 4 | Time limit |
+|---|---|---|---|---|---|
+| `install` | installed | | | | 5 minutes |
+| `differs` | the copy matches | the copy differs | no copy is installed | | 10 seconds |
+| `refresh` | refreshed | | nothing is installed | left alone on purpose | 1 minute |
+
+Any other status, or a signal, is a failure, and the helper's stderr is the reason Muster gives.
+A helper still running at its limit is stopped with everything it started. `install --dry-run`
+changes nothing and runs no command of the harness's: it prints the commands it would run, one a
+line, and a line starting `#` is a note printed with the `then` lines.
+
+`muster harness refresh <id>` runs `differs`, then `refresh` only when the copy differs, then
+`differs` again, and fails if the copy still differs. `muster harness refresh --all` does that for
+every harness that can refresh, and exits non-zero if any failed. `muster harness install` runs
+`differs` after a real install. Each run writes down what `differs` said, in
+`~/.muster/state/adapter-copies/<id>.json`, and that is all `muster window` reads: it says a copy
+differs, or that the directory has changed since a check found the copy matching, without running
+anything. `muster harness list` says when a refresh last changed a copy, since sessions started
+before then still run the old one until they restart.
+
+A helper runs only when a person runs `install` or `refresh` on that machine, or at the app's
+launch when that machine's `config.toml` sets `refresh_adapters_at_launch = true`
+(`docs/configuration.md`). That includes a helper synced from another machine (below): it runs
+with the trust `install.run` already has, and a sync never sets that key.
 
 ## Your harness directories on an SSH machine
 
