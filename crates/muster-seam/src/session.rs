@@ -8312,6 +8312,51 @@ pub(crate) fn capture_pane(daemon: &DaemonId, pane: &PaneId) -> Result<Vec<u8>, 
         .map_err(|refusal| format!("the daemon {daemon} would not capture pane {pane}: {refusal}"))
 }
 
+pub(crate) fn prepare_forward_open(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    requested: Option<u32>,
+    from: &str,
+) -> Result<u16, String> {
+    let remote_socket = {
+        let state = poison::lock(&SESSION, "session");
+        if !from.is_empty()
+            && from != pane.as_str()
+            && state.locate(&PaneId::new(from)).is_some_and(|(origin, _)| state.remote(&origin))
+        {
+            return Err("an SSH pane can open a port only from its own process tree".into());
+        }
+        if state.remote(daemon) {
+            Some(state.daemon_socket(daemon).ok_or("the pane's SSH link is no longer attached")?)
+        } else {
+            None
+        }
+    };
+    let ports = channel(daemon)?.listen_ports(pane).map_err(|why| why.to_string())?;
+    let port = choose_forward_port(&ports, requested)?;
+    match remote_socket {
+        Some(socket) => machine_links::prepare_forward(daemon, socket, port),
+        None => Ok(port),
+    }
+}
+
+fn choose_forward_port(ports: &[u16], requested: Option<u32>) -> Result<u16, String> {
+    if let Some(requested) = requested {
+        return u16::try_from(requested)
+            .ok()
+            .filter(|port| ports.contains(port))
+            .ok_or_else(|| format!("this pane is not listening on port {requested}"));
+    }
+    match ports {
+        [port] => Ok(*port),
+        [] => Err("this pane has no TCP listener on IPv4 loopback".into()),
+        _ => Err(format!(
+            "this pane listens on ports {}. Choose one with --port.",
+            ports.iter().map(u16::to_string).collect::<Vec<_>>().join(", ")
+        )),
+    }
+}
+
 /// What the prompt of a pane's agent holds, as its daemon reads it: nothing when it is empty,
 /// cannot be read, or the daemon cannot be asked, since this only ever holds a send back.
 pub(crate) fn prompt_of(daemon: &DaemonId, pane: &PaneId) -> Option<String> {

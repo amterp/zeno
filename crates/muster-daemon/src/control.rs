@@ -417,6 +417,15 @@ pub(crate) fn serve(
                 request: Some(pane_request::Request::Send(send)),
             })) => Handled::Reply(sent(shared, &send)),
             Some(Service::Pane(proto::PaneRequest {
+                request: Some(pane_request::Request::ListenPorts(asked)),
+            })) => {
+                let io = locked().pane_io(&asked.pane);
+                Handled::Reply(io.map_or_else(
+                    |reply| reply,
+                    |io| crate::pane_ports::read(shared, &asked.pane, &io),
+                ))
+            }
+            Some(Service::Pane(proto::PaneRequest {
                 request:
                     Some(
                         canvas @ (pane_request::Request::CreateCanvas(_)

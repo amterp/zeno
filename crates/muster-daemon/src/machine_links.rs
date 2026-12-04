@@ -243,10 +243,17 @@ impl MachineLinks {
             let Some(worker) = state.workers.get(&spec.machine).cloned() else {
                 return Reply::not_there(format!("no configured SSH link named {}", spec.machine));
             };
-            if let Some(socket) = spec.expected_daemon_socket.take()
-                && !worker.matches_socket(&socket)
-            {
-                return Reply::refused("the SSH link changed while discovering the pane's port");
+            if let Some(socket) = spec.expected_daemon_socket.take() {
+                if !worker.matches_socket(&socket) {
+                    return Reply::refused(
+                        "the SSH link changed while discovering the pane's port",
+                    );
+                }
+                if !spec.reverse
+                    && let Some(existing) = state.forwards.open_port(&spec)
+                {
+                    return forwards::listed(vec![existing]);
+                }
             }
             if let Some(existing) = state.forwards.matching(&spec) {
                 return forwards::listed(vec![existing]);

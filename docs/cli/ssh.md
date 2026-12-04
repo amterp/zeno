@@ -57,3 +57,19 @@ that it could not remove.
 
 File copy uses the existing master and the SSH machine's SFTP subsystem. Run it on the
 coordinating machine.
+
+## Open a pane's port
+
+```sh
+muster forward open
+muster forward open --pane otter --port 3000
+```
+
+The first command finds a TCP listener in the current pane's process tree, including
+background children. If several ports match, specify one with `--port`. The listener
+must accept connections on IPv4 loopback. From inside an SSH pane, run the command for
+that pane.
+
+Muster opens the port in the desktop browser using HTTP. For an SSH pane, it first
+creates or reuses a local forward and opens that local address. The forward appears
+in `muster forward list` and stays until removed.

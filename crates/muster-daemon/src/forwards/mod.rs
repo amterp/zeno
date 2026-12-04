@@ -49,6 +49,19 @@ impl Table {
         self.forwards.values().map(Forward::entry).find(|entry| entry.spec.as_ref() == Some(spec))
     }
 
+    pub(crate) fn open_port(&self, spec: &proto::ForwardSpec) -> Option<proto::ForwardEntry> {
+        self.forwards.values().map(Forward::entry).find(|entry| {
+            entry.active
+                && entry.spec.as_ref().is_some_and(|saved| {
+                    !saved.reverse && saved.machine == spec.machine && saved.target == spec.target
+                })
+                && matches!(
+                    entry.bound.as_ref().and_then(|end| end.address.as_ref()),
+                    Some(proto::forward_endpoint::Address::Port(_))
+                )
+        })
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.forwards.len()
     }

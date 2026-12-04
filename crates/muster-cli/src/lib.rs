@@ -182,6 +182,14 @@ fn run_command<W: Write>(
             let rendered = forward::run(task, environment, json);
             return finish(rendered, json, out, errors);
         }
+        args::Asking::OpenForward(request) => {
+            let rendered = if no_window {
+                Err(Trouble::Refused("opening a pane's port needs a Muster window".into()))
+            } else {
+                forward::open(&request, named.as_deref(), environment, json)
+            };
+            return finish(rendered, json, out, errors);
+        }
         args::Asking::Copy { from, to } => {
             let rendered = copy::run(&from, &to, here, environment).map(|()| {
                 if json { serde_json::json!({ "copied": true }).to_string() } else { String::new() }

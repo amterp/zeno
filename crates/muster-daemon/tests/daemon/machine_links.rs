@@ -220,12 +220,30 @@ fn a_reverse_unix_forward_rebinds_when_its_linked_daemon_is_replaced() {
 
     let replaced = ssh.far.replace(None);
     assert_eq!(replaced.outcome(), proto::Outcome::Done, "{replaced:?}");
-    let mut client = muster_harness::until_some("the reverse Unix listener to return", || {
-        UnixStream::connect(&forwarded).ok()
-    });
-    let mut server = muster_harness::until_some("the forwarded Unix connection", || {
-        listener.accept().ok().map(|(socket, _)| socket)
-    });
+    let mut pending: Option<UnixStream> = None;
+    let (mut client, mut server) = muster_harness::until_some(
+        "a reverse Unix connection to reach the target after handoff",
+        || {
+            if let Some(mut client) = pending.take() {
+                if let Ok((server, _)) = listener.accept() {
+                    return Some((client, server));
+                }
+                let mut byte = [0];
+                if client
+                    .read(&mut byte)
+                    .is_err_and(|why| why.kind() == std::io::ErrorKind::WouldBlock)
+                {
+                    pending = Some(client);
+                    return None;
+                }
+            }
+            pending = UnixStream::connect(&forwarded).ok().inspect(|connected| {
+                connected.set_nonblocking(true).unwrap();
+            });
+            None
+        },
+    );
+    client.set_nonblocking(false).unwrap();
     server.set_nonblocking(false).unwrap();
     client.write_all(b"it still works").unwrap();
     client.shutdown(Shutdown::Write).unwrap();

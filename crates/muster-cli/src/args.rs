@@ -101,6 +101,7 @@ pub enum Asking {
     /// A Lua plugin's files, read from this machine's disk and answered here.
     Plugin(PluginTask),
     Forward(crate::forward::Command),
+    OpenForward(Box<Request>),
     Copy {
         from: String,
         to: String,
@@ -1722,6 +1723,14 @@ pub fn parse(
         }
         What::Daemons => send(request::Payload::ReadDaemons(ReadDaemons {})),
         What::Events => Asking::Events,
+        What::Forward { command: crate::forward::Command::Open { pane, port } } => {
+            Asking::OpenForward(Box::new(Request::new(request::Payload::PrepareForwardOpen(
+                muster_proto::PrepareForwardOpen {
+                    pane_id: pane_ref(pane.as_ref(), environment),
+                    port: port.map(u32::from),
+                },
+            ))))
+        }
         What::Forward { command } => Asking::Forward(command.clone()),
         What::Cp { from, to } => Asking::Copy { from: from.clone(), to: to.clone() },
         What::Upgrade => send(request::Payload::UpgradeMuster(UpgradeMuster {})),
@@ -1937,6 +1946,9 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
                 request: Box::new(request.for_window(window)),
                 output,
             });
+        }
+        Asking::OpenForward(request) => {
+            return Ok(Asking::OpenForward(Box::new(request.for_window(window))));
         }
         Asking::Watch { request, timeout } => {
             return Ok(Asking::Watch { request: Box::new(request.for_window(window)), timeout });

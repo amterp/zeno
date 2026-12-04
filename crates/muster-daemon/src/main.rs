@@ -30,6 +30,7 @@ mod machine_links;
 mod messages;
 mod operations;
 mod pane;
+mod pane_ports;
 mod persist;
 mod plugins;
 mod priority;

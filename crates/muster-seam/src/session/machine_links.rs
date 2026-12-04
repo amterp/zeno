@@ -326,6 +326,51 @@ fn connect(path: &Path) -> Result<(UnixStream, proto::Welcome), String> {
     Ok((stream, welcome))
 }
 
+pub(super) fn prepare_forward(
+    daemon: &DaemonId,
+    daemon_socket: String,
+    target_port: u16,
+) -> Result<u16, String> {
+    use proto::forward_endpoint::Address;
+    let coordinator = {
+        let current = poison::lock(&CURRENT, "machine link configuration");
+        current.plan.as_ref().map(|plan| plan.socket.clone())
+    }
+    .ok_or("there is no SSH coordinator to forward this pane's port")?;
+    let (mut stream, welcome) = connect(&coordinator)?;
+    if let Some(problem) = proto::version::too_old(
+        "the SSH coordinator",
+        welcome.protocol.as_ref(),
+        proto::version::SSH_FORWARDS,
+        "forward a port",
+        "forwarded",
+    ) {
+        return Err(problem);
+    }
+    let port =
+        |port: u16| Some(proto::ForwardEndpoint { address: Some(Address::Port(port.into())) });
+    let action = proto::forward_request::Action::Add(proto::ForwardSpec {
+        machine: daemon.to_string(),
+        reverse: false,
+        listen: port(0),
+        target: port(target_port),
+        expected_daemon_socket: Some(daemon_socket),
+    });
+    let answer = ask(&mut stream, Asked::Forward(proto::ForwardRequest { action: Some(action) }))?;
+    let Some(proto::answer::Detail::Forwards(forwards)) = answer.detail else {
+        return Err(answer.reason);
+    };
+    let entry = forwards.entries.first().ok_or("the coordinator did not return a forward")?;
+    if !entry.active {
+        return Err(format!("the forward is reconnecting: {}", entry.detail));
+    }
+    let Some(Address::Port(port)) = entry.bound.as_ref().and_then(|bound| bound.address.as_ref())
+    else {
+        return Err("the forward has no local port".into());
+    };
+    u16::try_from(*port).map_err(|error| error.to_string())
+}
+
 fn ask(stream: &mut UnixStream, request: Asked) -> Result<proto::Answer, String> {
     let service =
         proto::request::Service::Session(proto::SessionRequest { request: Some(request) });

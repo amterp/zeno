@@ -131,6 +131,7 @@ message Request {
     CapturePane capture_pane = 122;
     SetFloatingPane set_floating_pane = 123;
     OpenUrl open_url = 124;
+    PrepareForwardOpen prepare_forward_open = 125;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -2164,10 +2165,20 @@ message Response {
     CanvasKeyHandled canvas_key_handled = 39;
     OmniBarResults omni_bar_results = 40;
     PaneCapture pane_capture = 41;
+    ForwardOpenedAddress forward_opened_address = 42;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.
   reserved 6, 11;
+}
+
+message PrepareForwardOpen {
+  string pane_id = 1;
+  optional uint32 port = 2;
+}
+
+message ForwardOpenedAddress {
+  uint32 local_port = 1;
 }
 
 // The window an OpenWindow opened, by the name every event for it carries and every request for

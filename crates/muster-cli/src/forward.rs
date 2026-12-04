@@ -10,7 +10,7 @@ use muster_daemon_proto::forward_request::{Action, List};
 use muster_daemon_proto::{ConnectionKind, connection, install, version};
 use serde_json::{Value, json};
 
-use crate::{Trouble, daemon, environment, windowless};
+use crate::{Trouble, daemon, dial, environment, windowless};
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 const WINDOW_TIMEOUT: Duration = Duration::from_millis(150);
@@ -38,6 +38,15 @@ pub enum Command {
     },
     /// Close the forward with this ID
     Remove { id: String },
+    /// Open a TCP port listening in a pane's process tree
+    Open {
+        /// Pane to open a port from, or the pane this is running in
+        #[arg(long, value_parser = crate::args::reference)]
+        pane: Option<String>,
+        /// Port to open when the pane listens on several
+        #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
+        port: Option<u16>,
+    },
 }
 
 pub(crate) fn run(
@@ -55,6 +64,9 @@ pub(crate) fn run(
         }),
         Command::List { machine } => Action::List(List { machine }),
         Command::Remove { id } => Action::Remove(id),
+        Command::Open { .. } => {
+            return Err(Trouble::Refused("opening a pane's port needs a window".into()));
+        }
     };
     let removed = matches!(action, Action::Remove(_));
     let entries = request(action, environment, COMMAND_TIMEOUT)?;
@@ -65,6 +77,59 @@ pub(crate) fn run(
         Value::Array(entries.iter().map(entry_json).collect()).to_string()
     } else {
         lines(&entries)
+    })
+}
+
+pub(crate) fn open(
+    request: &muster_proto::Request,
+    socket: Option<&str>,
+    environment: &BTreeMap<String, String>,
+    json: bool,
+) -> Result<String, Trouble> {
+    use muster_proto::response::Payload;
+
+    let (window_socket, answer) = dial::ask_routed(request, socket, environment, COMMAND_TIMEOUT)?;
+    let Some(Payload::ForwardOpenedAddress(address)) = answer.payload else {
+        crate::answer_here(&answer, json, environment)?;
+        return Err(Trouble::Refused("the window did not return a port to open".into()));
+    };
+    let port = u16::try_from(address.local_port)
+        .ok()
+        .filter(|port| *port != 0)
+        .ok_or_else(|| Trouble::Refused("the window returned an invalid port".into()))?;
+    let url = format!("http://127.0.0.1:{port}/");
+    open_url(&url, window_socket, &request.window, environment)?;
+    Ok(if json { json!({ "url": url }).to_string() } else { url })
+}
+
+fn open_url(
+    url: &str,
+    window_socket: String,
+    window: &str,
+    environment: &BTreeMap<String, String>,
+) -> Result<(), Trouble> {
+    use std::process::{Command, Stdio};
+
+    let own_cli = std::env::current_exe().map_err(|error| Trouble::Refused(error.to_string()))?;
+    let mut opening = Command::new(own_cli);
+    opening
+        .args(["open", url, "--socket", &window_socket])
+        .env_clear()
+        .envs(environment)
+        .stdin(Stdio::null());
+    if !window.is_empty() {
+        opening.args(["--window", window]);
+    }
+    let opened = opening.output().map_err(|error| Trouble::Refused(error.to_string()))?;
+    if opened.status.success() {
+        return Ok(());
+    }
+    let why =
+        String::from_utf8_lossy(&opened.stderr).trim().trim_start_matches("muster: ").to_owned();
+    Err(match opened.status.code() {
+        Some(3) => Trouble::Unreachable(why),
+        Some(4) => Trouble::Unanswered(why),
+        _ => Trouble::Refused(why),
     })
 }
 

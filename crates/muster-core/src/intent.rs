@@ -705,6 +705,8 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
     /// it holds never enters the core, and whoever asked for it decodes it.
     fn capture(&self, pane: &PaneId) -> Result<Vec<u8>, Refusal>;
 
+    fn listen_ports(&self, pane: &PaneId) -> Result<Vec<u16>, Refusal>;
+
     /// How big every pane's terminal is, by pane. A read, for the reason [`Self::read`] is.
     ///
     /// Only the daemon can answer for a pane nobody is drawing: it holds each terminal at the

@@ -291,6 +291,9 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::ReadWindow(read) => read_window(window, read.layout),
         request::Payload::ReadPane(read) => read_pane(window, &read),
         request::Payload::CapturePane(capture) => capture_pane(window, &capture),
+        request::Payload::PrepareForwardOpen(open) => {
+            prepare_forward_open(window, &open, from_pane)
+        }
         request::Payload::SendToPane(send) => send_to_pane(window, &send),
         request::Payload::ReadDaemons(_) => read_daemons(),
         request::Payload::WatchPanes(_) => watch_without_a_socket(),
@@ -592,6 +595,25 @@ fn capture_pane(window: WindowId, capture: &proto::CapturePane) -> Response {
             payload: Some(response::Payload::PaneCapture(proto::PaneCapture { capture })),
         },
         Err(refusal) => Response::failure(refusal),
+    }
+}
+
+fn prepare_forward_open(
+    window: WindowId,
+    open: &proto::PrepareForwardOpen,
+    from_pane: &str,
+) -> Response {
+    let (daemon, pane) = match terminal_pane(window, "", &open.pane_id, "find a port for") {
+        Ok(found) => found,
+        Err(refused) => return Response::failure(refused),
+    };
+    match session::prepare_forward_open(&daemon, &pane, open.port, from_pane) {
+        Ok(port) => Response {
+            payload: Some(response::Payload::ForwardOpenedAddress(proto::ForwardOpenedAddress {
+                local_port: u32::from(port),
+            })),
+        },
+        Err(refused) => Response::failure(refused),
     }
 }
 

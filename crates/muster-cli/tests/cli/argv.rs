@@ -556,6 +556,7 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         Asking::Print(_) => Some(json!("printing something this binary holds")),
         Asking::Plugin(_) => Some(json!("reading a plugin's files on this machine")),
         Asking::Forward(_) => Some(json!("asking the SSH coordinator for a forward")),
+        Asking::OpenForward(_) => Some(json!("opening a pane's port in the browser")),
         Asking::Copy { .. } => Some(json!("copying a file over the SSH coordinator's master")),
         Asking::Survey { closed: false } => {
             Some(json!("listing every open window under this home"))
@@ -604,6 +605,21 @@ fn answers_here(asking: &Asking) -> Option<Value> {
             Some(json!(format!("checking {} as the daemon would read it", path.display())))
         }
     }
+}
+
+#[test]
+fn forwarding_open_names_the_pane_and_the_requested_port() {
+    let argv = ["muster", "forward", "open", "--port", "3100"].map(str::to_string);
+    let environment = BTreeMap::from([("MUSTER_PANE".to_string(), "p0123".to_string())]);
+    let invocation = args::parse(&argv, &environment, None).unwrap();
+    let Asking::OpenForward(request) = invocation.asking else {
+        panic!("expected a request to open the pane's port");
+    };
+    let Some(request::Payload::PrepareForwardOpen(opening)) = request.payload else {
+        panic!("expected a request to prepare a forward");
+    };
+    assert_eq!(opening.pane_id, "p0123");
+    assert_eq!(opening.port, Some(3100));
 }
 
 /// A word after a pane verb that takes its pane only by `--pane` is refused saying so, rather

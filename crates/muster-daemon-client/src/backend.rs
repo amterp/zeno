@@ -762,6 +762,26 @@ impl BackendChannel for DaemonBackend {
         Ok(prost::Message::encode_to_vec(&capture))
     }
 
+    fn listen_ports(&self, pane: &PaneId) -> Result<Vec<u16>, Refusal> {
+        self.speaks_since(proto::version::SSH_FORWARDS, "find listening ports")?;
+        let answered =
+            self.pane_request(pane_request::Request::ListenPorts(pane_request::ListenPorts {
+                pane: pane.to_string(),
+            }))?;
+        let Some(answer::Detail::PanePorts(ports)) = answered.detail else {
+            return Err(Refusal::Declined("the daemon did not return the pane's ports".into()));
+        };
+        ports
+            .ports
+            .into_iter()
+            .map(|port| {
+                u16::try_from(port).ok().filter(|port| *port != 0).ok_or_else(|| {
+                    Refusal::Declined(format!("the daemon returned invalid port {port}"))
+                })
+            })
+            .collect()
+    }
+
     fn grids(&self) -> Result<BTreeMap<PaneId, Grid>, Refusal> {
         let answer = self.ask(Service::Session(proto::SessionRequest {
             request: Some(session_request::Request::ReadGrids(session_request::ReadGrids {})),

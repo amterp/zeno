@@ -407,6 +407,12 @@ message PaneRequest {
     CreateConversation create_conversation = 29;
     // Since 1.20. Refused on a tab spanning machines, which a window arranges with SetTree.
     SetFloating set_floating = 30;
+    // Since 1.20. Listening TCP ports belonging to a terminal pane.
+    ListenPorts listen_ports = 31;
+  }
+
+  message ListenPorts {
+    string pane = 1;
   }
 
   message SetFloating {
@@ -1806,6 +1812,7 @@ message Answer {
     // Since 1.20.
     Forwards forwards = 32;
     ForwardLease forward_lease = 33;
+    PanePorts pane_ports = 34;
   }
 }
 
@@ -1981,6 +1988,10 @@ message ForwardLeaseRequest {
 message ForwardLease {
   ForwardEndpoint bound = 1;
   string transport_socket = 2;
+}
+
+message PanePorts {
+  repeated uint32 ports = 1;
 }
 
 // What a canvas holds: one self-contained document. Since 1.17.

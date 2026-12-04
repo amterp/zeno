@@ -65,15 +65,26 @@ pub fn ask_within(
     environment: &BTreeMap<String, String>,
     patience: Duration,
 ) -> Result<Response, Trouble> {
+    ask_routed(request, socket, environment, patience).map(|(_, answer)| answer)
+}
+
+pub(crate) fn ask_routed(
+    request: &Request,
+    socket: Option<&str>,
+    environment: &BTreeMap<String, String>,
+    patience: Duration,
+) -> Result<(String, Response), Trouble> {
     let request = from_here(request, environment);
     fits(&request)?;
     let probe = probe(environment);
     let live = reach(socket, environment, &request, &probe, patience)?;
     if *request == probe {
-        return live.answer.and_then(|response| as_asked(&live.path, &request, response));
+        let response = live.answer.and_then(|response| as_asked(&live.path, &request, response))?;
+        return Ok((live.path, response));
     }
     let stream = live.connect()?;
-    exchange(&live.path, stream, &request, patience)
+    let response = exchange(&live.path, stream, &request, patience)?;
+    Ok((live.path, response))
 }
 
 /// A watch that has been sent, and the answers still to come on its connection.

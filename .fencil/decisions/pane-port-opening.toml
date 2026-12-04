@@ -1,0 +1,24 @@
+id = "pane-port-opening"
+question = "How does Muster choose and open a port belonging to a pane?"
+tags = ["ssh", "cli", "panes"]
+paths = ["crates/muster-daemon/src/pane_ports.rs", "crates/muster-cli/src/forward.rs"]
+
+[[revisions]]
+id = "cqbhtyev"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The pane's owning daemon reports IPv4 TCP listeners in its shell's process tree, including
+background children. Muster opens a sole match or asks for an explicit port when several
+match. An attached desktop creates or reuses a local forward for an SSH pane, then uses
+Muster's browser opener to open the local HTTP address.
+'''
+why = '''
+A machine can host many unrelated services. Looking only at the selected pane's process tree
+keeps the command scoped to the work the caller named. Asking for an explicit port avoids
+picking an unrelated service when a pane runs several.
+'''
+review = "Overnight design decision for morning review"
