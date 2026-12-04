@@ -1,0 +1,45 @@
+{
+  "version": 5,
+  "daemon": "0.31.0",
+  "settings": {},
+  "tabs": [
+    {
+      "tab": "t1",
+      "label": { "text": "work", "generation": 2 },
+      "root": { "pane": "p1" },
+      "floating": [
+        {
+          "pane": "p2",
+          "bounds": { "x_fraction": 0.125, "y_fraction": 0.25, "width_fraction": 0.75, "height_fraction": 0.5 },
+          "minimized": true,
+          "tiled": { "leaves": ["p1"], "side": "right", "ratio": 0.4 }
+        }
+      ],
+      "local_float_revision": 4,
+      "float_edits": { "p2": 4 }
+    }
+  ],
+  "panes": [
+    { "pane": "p1", "word": "otter", "cwd": "/tmp", "grid": { "cols": 80, "rows": 24 } },
+    { "pane": "p2", "word": "heron", "cwd": "/tmp", "grid": { "cols": 40, "rows": 16 } }
+  ],
+  "closed_panes": [
+    {
+      "pane": { "pane": "p3", "word": "vole", "cwd": "/tmp", "grid": { "cols": 40, "rows": 18 } },
+      "closed_at_ms": 1793600000000,
+      "until_ms": 1793600600000,
+      "tab": {
+        "tab": "t1",
+        "label": { "text": "work", "generation": 2 },
+        "floating": {
+          "placement": {
+            "bounds": { "x_fraction": 0.25, "y_fraction": 0.25, "width_fraction": 0.5, "height_fraction": 0.5 },
+            "tiled": { "leaves": ["p1"], "side": "down", "ratio": 0.6 }
+          },
+          "index": 1
+        },
+        "float_edit": 3
+      }
+    }
+  ]
+}

@@ -20,7 +20,7 @@ use muster::proto::{
     AdjustFontSize, ArrangePane, ClosePane, CreateTab, EqualizePanes, Event, FocusPane, OpenWindow,
     PaneText, ReadPane, ReadWindow, RemoveFromTab, RenamePane, RenameTab, Request, ResizePane,
     Response, RosterChanged, SendToPane, SetFloatingPane, SetPaneColor, SetSplitRatio, SetTabColor,
-    SplitPane, Startup, ZoomPane, event, request, response, set_floating_pane, view_tree,
+    SplitPane, Startup, ZoomPane, event, request, response, set_floating_pane,
 };
 use muster_daemon_proto as daemon_proto;
 use muster_harness::requests::{
@@ -2491,6 +2491,8 @@ fn a_machine_restarted_under_a_tab_spanning_machines_needs_nothing_written_back(
 
 #[test]
 fn a_float_only_part_keeps_its_place_while_the_other_machine_changes_the_tab() {
+    use muster::proto::view_tree;
+
     let _turn = muster::testing::fresh_session();
     let mut machines =
         a_tab_spanning_two_machines(&["A"], ("[A|~X@devenv 0.50]", 1), ("[~A@laptop|X 0.50]", 1));
@@ -2498,7 +2500,7 @@ fn a_float_only_part_keeps_its_place_while_the_other_machine_changes_the_tab() {
     assert_ok(&answer(request::Payload::SetFloatingPane(SetFloatingPane {
         pane_id: SPAN_X.to_string(),
         tab_id: SPANNING_TAB.to_string(),
-        change: Some(set_floating_pane::Change::Float(Default::default())),
+        change: Some(set_floating_pane::Change::Float(muster::proto::CenteredFloat {})),
         ..SetFloatingPane::default()
     })));
     let floats =
@@ -2526,7 +2528,7 @@ fn a_float_only_part_keeps_its_place_while_the_other_machine_changes_the_tab() {
     );
     assert_ok(&answer(request::Payload::SplitPane(SplitPane {
         pane_id: SPAN_A.to_string(),
-        floating: true,
+        floating: Some(muster::proto::CenteredFloat {}),
         ..SplitPane::default()
     })));
     machines.devenv.restart();
@@ -2541,7 +2543,7 @@ fn a_float_only_part_keeps_its_place_while_the_other_machine_changes_the_tab() {
         },
         || format!("the view draws {:?}", floats()),
     );
-    assert_eq!(drawn(SPANNING_TAB).as_deref(), Some("A@laptop"));
+    assert_eq!(drawn(SPANNING_TAB), Some(format!("{SPAN_A}@laptop")));
     until(
         "the remote copy to catch up",
         || {
@@ -2552,6 +2554,63 @@ fn a_float_only_part_keeps_its_place_while_the_other_machine_changes_the_tab() {
         },
         || format!("the devenv holds {:?}", snapshot(&machines.devenv).tabs),
     );
+}
+
+#[test]
+fn catch_up_keeps_an_acknowledged_local_float_after_a_partial_spanning_write() {
+    use daemon_proto::{pane_request as pane, tab_request as tab};
+    use muster_harness::requests::{in_tree, pane as request_pane, tab as request_tab, tree};
+
+    let _turn = muster::testing::fresh_session();
+    let machines = two_machines_after(Devenv::HoldingNothing, |laptop, devenv| {
+        let into = in_tree(LAPTOP_TAB, &format!("[~{LAPTOP_PANE}@laptop|{DEVENV_PANE} 0.5]"), 1, 0);
+        make(&mut devenv.connect(), create(DEVENV_PANE, into));
+
+        let mut owner = laptop.connect();
+        let bounds = daemon_proto::floating::bounds_record(muster_core::floating::Bounds::CENTERED);
+        expect(
+            &mut owner,
+            request_pane(pane::Request::SetFloating(pane::SetFloating {
+                pane: LAPTOP_PANE.to_string(),
+                tab: Some(LAPTOP_TAB.to_string()),
+                change: Some(pane::set_floating::Change::Float(bounds)),
+            })),
+            daemon_proto::Outcome::Done,
+        );
+        let stale = tab::SetTree {
+            tab: LAPTOP_TAB.to_string(),
+            root: Some(tree(&format!("[{LAPTOP_PANE}|~{DEVENV_PANE}@devenv 0.5]"))),
+            generation: 1,
+            floating: Some(daemon_proto::FloatingPanes::default()),
+            ..Default::default()
+        };
+        expect(
+            &mut owner,
+            request_tab(tab::Request::SetTree(stale)),
+            daemon_proto::Outcome::Refused,
+        );
+    });
+    let holds_float = |daemon: &Daemon| {
+        snapshot(daemon).tabs.into_iter().any(|tab| {
+            tab.tab == LAPTOP_TAB
+                && tab.layout_generation >= 2
+                && tab.floating.is_some_and(|float| {
+                    float.local_edits.contains_key(LAPTOP_PANE) && float.panes.len() == 1
+                })
+        })
+    };
+    until(
+        "both copies to hold the acknowledged float",
+        || holds_float(&machines.laptop) && holds_float(&machines.devenv),
+        || {
+            format!(
+                "laptop {:?}, devenv {:?}",
+                snapshot(&machines.laptop).tabs,
+                snapshot(&machines.devenv).tabs
+            )
+        },
+    );
+    assert_eq!(drawn(LAPTOP_TAB), Some(format!("{DEVENV_PANE}@devenv")));
 }
 
 /// A daemon told to stop closes every pane it holds, saying first that it is stopping, and its

@@ -482,6 +482,60 @@ extension SurfaceGUITests {
 }
 
 extension SurfaceGUITests {
+  @MainActor
+  @Test("overlapping live terminals keep their input targets and update through the overlay")
+  func aLiveTerminalFloatsOverAnother() async throws {
+    let renderer = try sharedRenderer()
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled],
+      backing: .buffered, defer: false)
+    let container = try #require(window.contentView)
+    var started: [PaneKey: Surface] = [:]
+    let surfaces = PaneSurfaces(parkedIn: container) { _, view, leaf in
+      if let surface = try? renderer.makeSurface(
+        in: view, command: "/bin/sh -c 'printf \"%s-ready\\n\" pane; sleep 10'")
+      {
+        started[leaf.key] = surface
+        view.attach(surface, typeable: true)
+      }
+    }
+    let tab = TabView(frame: container.bounds, surfaces: surfaces)
+    container.addSubview(tab)
+    window.orderFront(nil)
+    defer { window.orderOut(nil) }
+    let tile = PaneKey(daemon: "local", pane: "tile")
+    let float = PaneKey(daemon: "local", pane: "float")
+    let tree = PaneTree.pane(.init(paneID: tile.pane, linkSocketPath: nil))
+    let floating = FloatingPane(
+      key: float, leaf: .pane(.init(paneID: float.pane, linkSocketPath: nil)),
+      bounds: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5), minimized: false)
+    tab.apply(WindowContents(tab: "t1", tree: tree, keyboard: float, floating: [floating]))
+    let under = try #require(tab.chrome(for: tile)?.terminal)
+    let over = try #require(tab.chrome(for: float)?.terminal)
+    let surface = try #require(started[float])
+    #expect(window.firstResponder === over)
+    let exposed = under.convert(CGPoint(x: 20, y: 40), to: container)
+    let overlap = over.convert(CGPoint(x: 20, y: 40), to: container)
+    #expect(tab.hitTest(exposed) === under)
+    #expect(tab.hitTest(overlap) === over)
+    var reports: [SearchReport] = []
+    surface.onSearch = { reports.append($0) }
+    try await answered("the floating terminal's command output") {
+      surface.search(nil)
+      surface.search("pane-ready")
+      return await polled(within: .milliseconds(250)) { reports.contains(.total(1)) }
+    }
+    let tiled = WindowContents(tab: "t1", tree: tree, keyboard: tile)
+    surfaces.park(everythingBut: [tile])
+    tab.apply(tiled)
+    #expect(window.firstResponder === under)
+    tab.apply(WindowContents(tab: "t1", tree: tree, keyboard: float, floating: [floating]))
+    #expect(tab.chrome(for: float)?.terminal === over)
+    #expect(started[float] === surface)
+  }
+}
+
+extension SurfaceGUITests {
   /// Whether a right-click opens the pane's menu is libghostty's answer, not the view's: the view
   /// asks AppKit for the menu only when the surface says it left the press alone. A surface told
   /// a right-click action that consumes every press opened no menu anywhere, and the tests that

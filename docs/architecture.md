@@ -951,7 +951,8 @@ back-to-front list of floating panes. Bounds are fractions of the tab content ar
 persists the two collections together and counts members of both, including minimized floats.
 Local float requests edit a pane under the session lock. Complete writes to a spanning tab carry
 both collections, the usual layout generation, and the local floating revision the window read.
-If a local edit intervened, the daemon rejects the stale write and the window recomputes it.
+If a local edit intervened, the daemon rejects the stale write. Copies also carry the edits they
+include, so a merge preserves the local change if another daemon accepted that spanning write.
 
 The core draws missing foreign floats in place while their machine reconnects. The macOS shell
 reuses the same pane view in the split tree and above it, and parks it while minimized. Dragging

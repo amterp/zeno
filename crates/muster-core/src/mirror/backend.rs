@@ -384,11 +384,12 @@ impl Tab {
 pub struct CopyLayout {
     pub root: Option<CopyNode>,
     pub floating: Vec<crate::floating::FloatingPane<Option<String>>>,
+    pub float_edits: BTreeMap<PaneId, u64>,
 }
 
 impl CopyLayout {
     pub fn tiled(root: CopyNode) -> Self {
-        Self { root: Some(root), floating: Vec::new() }
+        Self { root: Some(root), ..Self::default() }
     }
 
     pub fn has_foreign(&self) -> bool {

@@ -1297,7 +1297,7 @@ message SplitPane {
   string maker = 12;
 
   // Open over the current tab or open a float-only tab when there is no anchor.
-  bool floating = 13;
+  CenteredFloat floating = 13;
 }
 
 enum CanvasKind {
@@ -3861,15 +3861,16 @@ message SetFloatingPane {
   // A gesture names the tab it began in, so a move cancels it.
   string tab_id = 3;
   oneof change {
-    Float float = 4;
+    CenteredFloat float = 4;
     Tile tile = 5;
     FloatBounds bounds = 6;
     bool minimized = 7;
     bool front = 8;
   }
-  message Float {}
   message Tile {}
 }
+
+message CenteredFloat {}
 
 message FloatPlacement {
   FloatBounds bounds = 1;

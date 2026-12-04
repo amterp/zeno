@@ -1136,12 +1136,21 @@ fn start_launched((argv, environment): &Launched, cwd: &Path, grid: Grid) -> Res
     }
 }
 
-fn put_back(layout: &mut Layout, pane: &str, place: Option<&persist::ClosedTab>) {
+fn put_back(layout: &mut Layout, pane: &str, place: Option<&persist::ClosedTab>) -> u64 {
     if let Some(floating) = place.and_then(|place| place.floating.as_ref()) {
         layout.restore_float(pane, floating);
     } else {
         layout.tile(pane, place.and_then(|place| place.neighbours.as_ref()));
     }
+    restore_float_edit(layout, pane, place)
+}
+
+fn restore_float_edit(layout: &mut Layout, pane: &str, place: Option<&persist::ClosedTab>) -> u64 {
+    let revision = place.and_then(|place| place.float_edit);
+    if let Some(revision) = revision {
+        layout.float_edits.insert(pane.to_string(), revision);
+    }
+    revision.unwrap_or_default()
 }
 
 /// Where `pane` is in `tab`, as a close or a hide remembers it, to put it back there.
@@ -1154,6 +1163,7 @@ fn place_in(tab: &Tab, pane: &str) -> persist::ClosedTab {
         helpers_of: tab.helpers_of.clone(),
         neighbours: tab.layout.neighbours(pane),
         floating: tab.layout.float_location(pane),
+        float_edit: tab.layout.float_edits.get(pane).copied(),
     }
 }
 
@@ -2127,7 +2137,7 @@ impl Session {
         let attention = crate::api::attention_event(&payload);
         if let Payload::TabOpened(proto::TabOpened { tab: Some(tab) })
         | Payload::TabChanged(proto::TabChanged { tab: Some(tab) }) = &payload
-            && tab.floating.is_some()
+            && tab.floating.as_ref().is_some_and(|floats| !floats.panes.is_empty())
         {
             self.subscribers.retain(|subscriber| {
                 if subscriber.protocol_minor >= FLOATING_PANES {
@@ -2986,7 +2996,7 @@ impl Session {
             return (self.put_back_into(index, pane, place), false);
         }
         let mut layout = Layout::default();
-        put_back(&mut layout, pane, Some(closed));
+        let local_float_revision = put_back(&mut layout, pane, Some(closed));
         let tab = Tab {
             name: fresh.clone(),
             label: closed.label.clone(),
@@ -2996,7 +3006,7 @@ impl Session {
             hidden: closed.hidden,
             helpers_of: closed.helpers_of.clone(),
             layout_generation: 0,
-            local_float_revision: 0,
+            local_float_revision,
         };
         let record = tab.record();
         self.tabs.push(tab);
@@ -3013,7 +3023,8 @@ impl Session {
         place: Option<&persist::ClosedTab>,
     ) -> String {
         let tab = &mut self.tabs[index];
-        put_back(&mut tab.layout, pane, place);
+        tab.local_float_revision =
+            tab.local_float_revision.max(put_back(&mut tab.layout, pane, place));
         let (name, record) = (tab.name.clone(), tab.record());
         self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
         name
@@ -3249,6 +3260,15 @@ impl Session {
                 return Err(Reply::refused(format!(
                     "the floating panes in tab {tab} changed after this layout was read"
                 )));
+            }
+            if complete
+                && held.layout.float_edits.iter().any(|(pane, revision)| {
+                    held.layout.holds(pane) && layout.float_edits.get(pane) != Some(revision)
+                })
+            {
+                return Err(Reply::refused(
+                    "the layout does not include the latest local floating edits",
+                ));
             }
             if based_on < held.layout_generation {
                 return Err(Reply::refused(format!(
@@ -5318,6 +5338,7 @@ impl Session {
             }
         }
         tab.local_float_revision += 1;
+        tab.layout.float_edits.insert(set.pane.clone(), tab.local_float_revision);
         let record = tab.record();
         self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
         Reply::done()
@@ -5353,10 +5374,16 @@ impl Session {
             && self.tab_of(anchor) == Some(source)
         {
             use pane_request::set_floating::Change;
+            let bounds = proto::floating::bounds_record(*bounds);
+            let change = if self.tabs[source].layout.float_index(&moved.pane).is_some() {
+                Change::Bounds(bounds)
+            } else {
+                Change::Float(bounds)
+            };
             return self.set_floating(&pane_request::SetFloating {
                 pane: moved.pane,
                 tab: None,
-                change: Some(Change::Float(proto::floating::bounds_record(*bounds))),
+                change: Some(change),
             });
         }
         let source_name = self.tabs[source].name.clone();
@@ -5369,12 +5396,18 @@ impl Session {
         }
         let staying = matches!(&target, Target::Beside { pane, .. }
             if self.tab_of(pane) == Some(source));
+        let from_float = staying && self.tabs[source].layout.float_index(&moved.pane).is_some();
         let hiding = matches!(&target, Target::NewTab { hidden: true, .. });
         let hidden_from = (hiding && !self.tabs[source].hidden)
             .then(|| place_in(&self.tabs[source], &moved.pane));
         let source_event = self.lift(&moved.pane);
         if !staying {
             self.emit(source_event);
+        }
+        if from_float {
+            let tab = &mut self.tabs[source];
+            tab.local_float_revision += 1;
+            tab.layout.float_edits.insert(moved.pane.clone(), tab.local_float_revision);
         }
         self.place(&moved.pane, target);
         if let Some(index) = self.pane_index(&moved.pane) {
@@ -5514,10 +5547,15 @@ impl Session {
         if let Some(floating) = &mut from.floating {
             floating.placement.minimized = false;
             if back.is_none() {
-                let layout = &mut self.tabs[index].layout;
-                layout.remove(&pane);
-                layout.restore_float(&pane, floating);
+                let tab = &mut self.tabs[index];
+                tab.layout.remove(&pane);
+                tab.layout.restore_float(&pane, floating);
             }
+        }
+        if back.is_none() {
+            let tab = &mut self.tabs[index];
+            let revision = restore_float_edit(&mut tab.layout, &pane, Some(&from));
+            tab.local_float_revision = tab.local_float_revision.max(revision);
         }
         let back = back?;
         let lifted = self.lift(&pane);

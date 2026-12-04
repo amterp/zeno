@@ -24,3 +24,27 @@ acknowledged local edit. The receiving window displays an unreachable pane in th
 when its surface is unavailable.
 '''
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "7nq5en1g"
+base = "zq55jksi"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A spanning part keeps the split tree and floating list together. The newest copy decides where
+panes go. Owners supply missing panes and any targeted floating edit newer than the one the
+copy records for that pane. Pane IDs identify the owners before the window uses machine
+names. A local request advances a local revision, which a complete write checks before it
+replaces the layout. The complete copy carries revisions for the panes it describes.
+'''
+why = '''
+A daemon can accept the first half of a spanning edit while another daemon accepts a local
+floating change. The revision check rejects the stale second half. Carrying the included edits
+through subsequent merges lets catch-up preserve both the new spanning member and the local
+change. An unreachable float keeps its bounds and stack position until its owner returns.
+'''
+change = "Keep acknowledged local edits when two machines accept different layouts."
+review = "Overnight design decision for morning review"

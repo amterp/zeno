@@ -2665,14 +2665,6 @@ fn announce_appearance() {
 
 /// Splits a pane, putting the new one on the named side of it.
 fn split_pane(window: WindowId, split: &proto::SplitPane) -> Response {
-    let Some(side) = Side::parse(&split.side) else {
-        return Response::failure(format!(
-            "the core does not know a side called {:?}, so nothing was split. They are left, \
-             right, up and down; the shell builds this from a fixed set, so this is a bug \
-             there.",
-            split.side
-        ));
-    };
     if split.hidden && split.take_focus {
         return Response::failure(muster_core::making::HIDDEN_AND_FOCUSED);
     }
@@ -2688,12 +2680,20 @@ fn split_pane(window: WindowId, split: &proto::SplitPane) -> Response {
         Ok(target) => target,
         Err(refusal) => return *refusal,
     };
-    if split.floating {
+    if split.floating.is_some() {
         if split.hidden {
             return Response::failure("a new pane cannot be both floating and hidden");
         }
         return make_float(window, &target, &split.new_pane_daemon_id, keyboard, new);
     }
+    let Some(side) = Side::parse(&split.side) else {
+        return Response::failure(format!(
+            "the core does not know a side called {:?}, so nothing was split. They are left, \
+             right, up and down; the shell builds this from a fixed set, so this is a bug \
+             there.",
+            split.side
+        ));
+    };
     make_beside(
         window,
         &target,

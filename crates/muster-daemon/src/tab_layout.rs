@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use muster_core::floating::Bounds;
 use muster_daemon_proto as proto;
 use proto::floating_pane::Member;
@@ -12,6 +14,8 @@ pub(crate) struct Layout {
     pub(crate) root: Option<Node>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) floating: Vec<FloatingPane>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) float_edits: BTreeMap<String, u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,14 +50,15 @@ impl Layout {
         if root.is_none() && floating.is_none() {
             return Err("the request carries no layout".to_string());
         }
+        let floating = floating.unwrap_or_default();
         Ok(Self {
             root: root.map(node_from_record).transpose()?,
             floating: floating
-                .unwrap_or_default()
                 .panes
                 .into_iter()
                 .map(FloatingPane::from_record)
                 .collect::<Result<_, _>>()?,
+            float_edits: floating.local_edits.into_iter().collect(),
         })
     }
 
@@ -62,8 +67,9 @@ impl Layout {
     }
 
     pub(crate) fn floating_record(&self) -> Option<proto::FloatingPanes> {
-        (!self.floating.is_empty()).then(|| proto::FloatingPanes {
+        (!self.floating.is_empty() || !self.float_edits.is_empty()).then(|| proto::FloatingPanes {
             panes: self.floating.iter().map(FloatingPane::record).collect(),
+            local_edits: self.float_edits.clone().into_iter().collect(),
         })
     }
 
@@ -150,6 +156,7 @@ impl Layout {
     }
 
     pub(crate) fn remove(&mut self, pane: &str) {
+        self.float_edits.remove(pane);
         if let Some(index) = self.float_index(pane) {
             self.floating.remove(index);
         } else if let Some(root) = self.root.take() {
@@ -158,6 +165,14 @@ impl Layout {
     }
 
     pub(crate) fn validate_floating(&self) -> Result<(), String> {
+        let members = self.members();
+        if self
+            .float_edits
+            .iter()
+            .any(|(pane, revision)| *revision == 0 || !members.contains(&pane.as_str()))
+        {
+            return Err("a floating revision names no pane in this tab".to_string());
+        }
         for entry in &self.floating {
             valid_name("pane", &entry.pane)?;
             if let Some(daemon) = &entry.daemon

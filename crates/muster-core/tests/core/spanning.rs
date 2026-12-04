@@ -119,6 +119,7 @@ fn a_float_only_part_rejoins_the_tab_and_catches_up() {
         copy: muster_core::mirror::backend::CopyLayout {
             root: Some(muster_core::mirror::backend::CopyNode::Own(tiled.clone())),
             floating: vec![on_laptop.clone()],
+            ..Default::default()
         },
         zoomed: Some(tiled),
         generation: 3,
@@ -126,6 +127,7 @@ fn a_float_only_part_rejoins_the_tab_and_catches_up() {
         holds: BTreeSet::from([PaneId::new("a")]),
         weight: 1.0,
         writable: true,
+        supports_floats: true,
     };
     let mut old = on_laptop.with_daemon(None);
     old.minimized = false;
@@ -137,6 +139,7 @@ fn a_float_only_part_rejoins_the_tab_and_catches_up() {
                 daemon: first.to_string(),
             }),
             floating: vec![old],
+            ..Default::default()
         },
         zoomed: None,
         generation: 2,
@@ -144,6 +147,7 @@ fn a_float_only_part_rejoins_the_tab_and_catches_up() {
         holds: BTreeSet::from([floating]),
         weight: 1.0,
         writable: true,
+        supports_floats: true,
     };
     assert!(!spanning::departed(&devenv, std::slice::from_ref(&laptop)));
     let down = BTreeMap::from([(first.clone(), true), (second.clone(), false)]);
@@ -158,6 +162,52 @@ fn a_float_only_part_rejoins_the_tab_and_catches_up() {
     assert_eq!(catch_up.daemon, second);
     assert_eq!(catch_up.generation, 3);
     assert_eq!(catch_up.layout.floating, [on_laptop.with_daemon(None)]);
+}
+
+#[test]
+fn a_tiny_first_share_keeps_a_valid_return_ratio_when_floated() {
+    let laptop = part(&json!({"daemon": "laptop", "generation": 1,
+        "copy": "[a|~b@devenv 0.00000001]", "holds": ["a"]}));
+    let devenv = part(&json!({"daemon": "devenv", "generation": 1,
+        "copy": "[~a@laptop|b 0.00000001]", "holds": ["b"]}));
+    let pane = PaneId::new("a");
+    let change = Change::Floating {
+        pane: pane.clone(),
+        change: muster_core::floating::Change::Float(muster_core::floating::Bounds::CENTERED),
+    };
+    let parts = [laptop, devenv];
+    let floated = spanning::rearrange(&parts, &BTreeMap::new(), &change).unwrap();
+    let ratio = floated.floating[0].tiled.as_ref().unwrap().ratio;
+    assert!(ratio > 0.0 && ratio < 1.0);
+    let parts = parts
+        .into_iter()
+        .zip(floated.writes)
+        .map(|(part, write)| Part { copy: write.layout, generation: write.generation, ..part })
+        .collect::<Vec<_>>();
+    let change = Change::Floating { pane, change: muster_core::floating::Change::Tile };
+    let tiled = spanning::rearrange(&parts, &BTreeMap::new(), &change).unwrap();
+    assert!(
+        matches!(tiled.tree, Some(SpanNode::Split { ratio, .. }) if ratio > 0.0 && ratio < 1.0)
+    );
+}
+
+#[test]
+fn a_tiled_copy_on_an_older_daemon_needs_no_floating_edit_record() {
+    let pane = PaneId::new("a");
+    let mut laptop = part(&json!({"daemon": "laptop", "generation": 2,
+        "copy": "[a|~b@devenv 0.5]", "holds": ["a"]}));
+    laptop.copy.float_edits.insert(pane, 2);
+    let mut devenv = part(&json!({"daemon": "devenv", "generation": 2,
+        "copy": "[~a@laptop|b 0.5]", "holds": ["b"]}));
+    devenv.supports_floats = false;
+    let parts = [laptop, devenv];
+    let settled = BTreeMap::new();
+    assert!(spanning::merge(&parts, &settled).unwrap().writes.is_empty());
+    let edited =
+        spanning::rearrange(&parts, &settled, &Change::Ratio { path: Vec::new(), ratio: 0.25 })
+            .unwrap();
+    assert_eq!(edited.writes[0].layout.float_edits.len(), 1);
+    assert!(edited.writes[1].layout.float_edits.is_empty());
 }
 
 /// A tree as a window draws it, spelled as [`SpanNode`] is, with a pane no part runs - drawn
@@ -196,6 +246,7 @@ fn part(given: &Value) -> Part {
         #[expect(clippy::cast_possible_truncation, reason = "a weight is a small share")]
         weight: given.get("weight").and_then(Value::as_f64).unwrap_or(1.0) as f32,
         writable: given.get("writable").and_then(Value::as_bool).unwrap_or(true),
+        supports_floats: true,
     }
 }
 

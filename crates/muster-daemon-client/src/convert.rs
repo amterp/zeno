@@ -273,18 +273,15 @@ pub fn tab(record: proto::Tab) -> Option<Tab> {
     let label = record.label.unwrap_or_default();
     let color = record.color.unwrap_or_default();
     let root = record.root.map(copy).map_or(Some(None), |root| root.map(Some))?;
-    let floating = record
-        .floating
-        .unwrap_or_default()
-        .panes
-        .into_iter()
-        .map(floating_pane)
-        .collect::<Option<Vec<_>>>()?;
+    let stored = record.floating.unwrap_or_default();
+    let floating = stored.panes.into_iter().map(floating_pane).collect::<Option<Vec<_>>>()?;
     let own = root.as_ref().and_then(CopyNode::own);
     if own.is_none() && floating.iter().all(|float| float.daemon.is_some()) {
         return None;
     }
-    let copy = muster_core::mirror::backend::CopyLayout { root, floating };
+    let float_edits =
+        stored.local_edits.into_iter().map(|(pane, rev)| (PaneId::new(pane), rev)).collect();
+    let copy = muster_core::mirror::backend::CopyLayout { root, floating, float_edits };
     let copy_zoomed = record.zoomed.map(PaneId::new);
     Some(Tab {
         id: TabId::new(record.tab),
@@ -348,12 +345,11 @@ fn floating_side(side: proto::Side) -> Option<Side> {
     }
 }
 
-pub fn floating_record(
-    panes: &[muster_core::floating::FloatingPane<Option<String>>],
-) -> proto::FloatingPanes {
+pub fn floating_record(layout: &muster_core::mirror::backend::CopyLayout) -> proto::FloatingPanes {
     use proto::floating_pane::Member;
 
-    let panes = panes
+    let panes = layout
+        .floating
         .iter()
         .map(|float| {
             let member = float.daemon.as_ref().map_or_else(
@@ -384,7 +380,9 @@ pub fn floating_record(
             }
         })
         .collect();
-    proto::FloatingPanes { panes }
+    let local_edits =
+        layout.float_edits.iter().map(|(pane, rev)| (pane.to_string(), *rev)).collect();
+    proto::FloatingPanes { panes, local_edits }
 }
 
 /// A tree a window worked out, as the daemon's protocol spells it.

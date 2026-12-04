@@ -560,7 +560,7 @@ fn spanning_tree<'a>(
     keyboard: Option<&PaneKey>,
     pane: &impl Fn(&DaemonId, &PaneId) -> ViewPane,
 ) -> (Option<ViewTree>, Option<PaneKey>, Vec<ViewFloat>) {
-    let (parts, settled) = spanning::parts_of(held, mirror, |_| false, attaching);
+    let (parts, settled) = spanning::parts_of(held, mirror, |_| false, |_| false, attaching);
     let Some(merged) = spanning::merge(&parts, &settled) else { return (None, None, Vec::new()) };
     let ran = |pane: &PaneId| spanning::held(&parts, pane);
     let drawn = merged.tree.as_ref().and_then(|tree| {

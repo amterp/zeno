@@ -867,11 +867,7 @@ fn show_pane(socket: &Path, pane: &str) -> Result<Response, Trouble> {
 }
 
 fn tab_holding<'a>(held: &'a daemon_proto::Snapshot, pane: &str) -> Option<&'a daemon_proto::Tab> {
-    held.tabs.iter().find(|tab| {
-        let mut panes = Vec::new();
-        panes_of(tab.root.as_ref(), &mut panes);
-        panes.iter().any(|held| held == pane)
-    })
+    held.tabs.iter().find(|tab| local_members(tab).iter().any(|held| held == pane))
 }
 
 /// The name a maker's helpers' tab comes forward with: the maker's as it is called now, unless
@@ -908,8 +904,7 @@ fn helpers_hidden(socket: &Path, maker: &str, hidden: bool) -> Result<Response, 
     let mut any = false;
     let mut tabs = Vec::new();
     for tab in &held.tabs {
-        let mut panes = Vec::new();
-        panes_of(tab.root.as_ref(), &mut panes);
+        let panes = local_members(tab);
         if !panes.iter().any(|pane| helper(pane)) {
             continue;
         }
@@ -1132,14 +1127,14 @@ fn make_pane(
         Err(making::Unmade::NotHeld(pane)) => return Ok(not_held(socket, &pane, "made")),
         Err(making::Unmade::Lookup(trouble)) => return Err(trouble),
     };
-    if split.floating {
+    if split.floating.is_some() {
         create.placement = Some(daemon_proto::Placement {
             r#where: Some(daemon_proto::floating::floating_placement(&tab, beside.as_deref())),
         });
     }
     let create = pane_service(daemon_proto::pane_request::Request::Create(create));
     let answer = match (split.hidden, split.quiet) {
-        _ if split.floating => asked_of_one_since(
+        _ if split.floating.is_some() => asked_of_one_since(
             socket,
             create,
             daemon_proto::version::FLOATING_PANES,
@@ -1913,6 +1908,18 @@ fn panes_of(node: Option<&daemon_proto::Node>, into: &mut Vec<String>) {
         }
         Some(daemon_proto::node::Node::Foreign(_)) | None => {}
     }
+}
+
+fn local_members(tab: &daemon_proto::Tab) -> Vec<String> {
+    let mut panes = Vec::new();
+    panes_of(tab.root.as_ref(), &mut panes);
+    panes.extend(tab.floating.iter().flat_map(|floats| &floats.panes).filter_map(|float| {
+        match &float.member {
+            Some(daemon_proto::floating_pane::Member::Pane(pane)) => Some(pane.clone()),
+            _ => None,
+        }
+    }));
+    panes
 }
 
 /// What to call a pane in a row: the name somebody gave it, or its word and its directory, as a

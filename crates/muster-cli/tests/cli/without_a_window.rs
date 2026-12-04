@@ -361,6 +361,15 @@ fn a_windowless_float_keeps_its_tab_and_leaves_the_split_tree_alone() {
     assert_eq!(row["floating"]["bounds"]["x_fraction"], 0.25, "{minimized}");
     assert_eq!(minimized["tabs"][0]["layout"], original, "{minimized}");
     ok(&here.muster(&["pane", "restore", "--pane", &float]));
+    ok(&here.muster(&["pane", "hide", "--pane", &float]));
+    ok(&here.muster(&["pane", "show", "--pane", &float]));
+    let shown = listing();
+    assert!(
+        shown["panes"].as_array().unwrap().iter().any(|pane| {
+            pane["callsign"] == float && pane["tab"] == "t1" && pane["placement"] == "floating"
+        }),
+        "{shown}"
+    );
     ok(&here.muster(&["pane", "tile", "--pane", &float]));
     let tiled = listing();
     assert!(

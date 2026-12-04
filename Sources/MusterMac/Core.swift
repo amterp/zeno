@@ -597,7 +597,7 @@ public enum Core {
     split.paneID = pane?.pane ?? ""
     split.daemonID = pane?.daemon ?? ""
     split.side = "right"
-    split.floating = true
+    split.floating = .init()
     split.takeFocus = true
     var request = Muster_Request()
     request.splitPane = split

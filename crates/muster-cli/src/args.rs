@@ -1976,7 +1976,7 @@ fn pane(
                 take_focus: *focus,
                 quiet,
                 hidden,
-                floating: *floating,
+                floating: floating.then_some(muster_proto::CenteredFloat {}),
                 maker: maker.unwrap_or_default(),
                 ..SplitPane::default()
             }))
@@ -1988,9 +1988,9 @@ fn pane(
         | Doing::Raise { pane }
         | Doing::Lower { pane }
         | Doing::Bounds { pane, .. } => {
-            use muster_proto::set_floating_pane::{Change, Float, Tile};
+            use muster_proto::set_floating_pane::{Change, Tile};
             let change = match doing {
-                Doing::Float { .. } => Change::Float(Float {}),
+                Doing::Float { .. } => Change::Float(muster_proto::CenteredFloat {}),
                 Doing::Tile { .. } => Change::Tile(Tile {}),
                 Doing::Minimize { .. } => Change::Minimized(true),
                 Doing::Restore { .. } => Change::Minimized(false),

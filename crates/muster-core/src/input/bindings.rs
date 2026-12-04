@@ -456,12 +456,6 @@ impl Action {
             Action::ToggleFloatingPane => {
                 Some(Chord::new(Key::Enter, Modifiers(optioned.0 | Modifiers::SHIFT.0)))
             }
-            Action::FloatPane
-            | Action::TilePane
-            | Action::MinimizeFloatingPane
-            | Action::RestoreFloatingPane
-            | Action::RaiseFloatingPane
-            | Action::LowerFloatingPane => None,
             // Unbound, each for its own reason. The two splits are Ghostty parity - it ships
             // `new_split:left` and `new_split:up` with no chord, so Muster invents none
             // either. Pulling a pane into a tab of its own, compacting an agent and restarting
@@ -474,6 +468,12 @@ impl Action {
             // anybody who disagrees with any of them.
             Action::SplitLeft
             | Action::SplitUp
+            | Action::FloatPane
+            | Action::TilePane
+            | Action::MinimizeFloatingPane
+            | Action::RestoreFloatingPane
+            | Action::RaiseFloatingPane
+            | Action::LowerFloatingPane
             | Action::MovePaneToNewTab
             | Action::CompactPane
             | Action::ClearPane

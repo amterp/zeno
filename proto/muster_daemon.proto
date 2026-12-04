@@ -2724,6 +2724,8 @@ message Tab {
 message FloatingPanes {
   // Back to front. Minimized panes keep their place in the list.
   repeated FloatingPane panes = 1;
+  // The most recent targeted edit each pane's owning part included in this copy.
+  map<string, uint64> local_edits = 2;
 }
 
 message FloatingPane {

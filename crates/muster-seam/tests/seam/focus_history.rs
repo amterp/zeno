@@ -10,8 +10,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use muster::proto::{
-    ClosePane, CreateTab, Event, FocusHistory, MoveTab, OpenWindow, Request, Response,
-    RosterChanged, SplitPane, Startup, ViewChanged, Went, event, request, response,
+    CenteredFloat, ClosePane, CreateTab, Event, FocusHistory, FocusPane, MoveTab, OpenWindow,
+    Request, Response, RosterChanged, SetFloatingPane, SplitPane, Startup, ViewChanged, Went,
+    event, request, response, set_floating_pane,
 };
 use muster_core::composition::holding::to_toml;
 use muster_core::composition::{DaemonId, HeldWindow, Holders, WindowName};
@@ -85,6 +86,34 @@ fn a_pane_that_closed_is_stepped_over() {
     assert_eq!(keyboard().as_deref(), Some(last.as_str()));
 
     assert_eq!(walk(false).pane_id, first, "back went somewhere other than the pane before");
+}
+
+#[test]
+fn focus_history_skips_a_minimized_float_and_explicit_focus_restores_it() {
+    let _turn = muster::testing::fresh_session();
+    let _daemon = a_window();
+    let first = keyboard().expect("the window has a keyboard pane");
+    let middle = split();
+    let last = split();
+    let change = |change| {
+        assert_ok(&answer(request::Payload::SetFloatingPane(SetFloatingPane {
+            pane_id: middle.clone(),
+            change: Some(change),
+            ..SetFloatingPane::default()
+        })));
+    };
+    change(set_floating_pane::Change::Float(CenteredFloat {}));
+    change(set_floating_pane::Change::Minimized(true));
+    assert_eq!(keyboard().as_deref(), Some(last.as_str()));
+    assert_eq!(walk(false).pane_id, first);
+
+    assert_ok(&answer(request::Payload::FocusPane(FocusPane {
+        pane_id: middle.clone(),
+        ..FocusPane::default()
+    })));
+    assert_eq!(keyboard().as_deref(), Some(middle.as_str()));
+    change(set_floating_pane::Change::Minimized(true));
+    assert_eq!(keyboard().as_deref(), Some(first.as_str()));
 }
 
 /// A pane whose tab a closed window holds now is stepped over, rather than gone to by asking for

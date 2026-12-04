@@ -172,14 +172,17 @@ impl DaemonBackend {
         self.minter.lock().unwrap_or_else(PoisonError::into_inner).pane()
     }
 
-    fn create(&self, at: PanePlacement, new: NewPane) -> Result<Outcome, Refusal> {
-        let NewPane { name, quiet, body } = new;
-        let (pane, placement, created_tab) = match at {
+    fn creation_target(
+        &self,
+        at: PanePlacement,
+        body: &NewPaneBody,
+    ) -> Result<(PaneId, placement::Where, Option<TabId>), Refusal> {
+        Ok(match at {
             PanePlacement::Beside { pane, side, ratio } => {
                 (self.mint_pane(), beside_at(&pane, side, ratio), None)
             }
             PanePlacement::NewTab { tab, hidden } => {
-                let placement = match &body {
+                let placement = match body {
                     NewPaneBody::Terminal { maker: Some(maker), .. } if hidden => {
                         placement::Where::Helpers(placement::Helpers {
                             tab: tab.to_string(),
@@ -209,10 +212,15 @@ impl DaemonBackend {
                     proto::version::SPANNING,
                     "make a pane beside another machine's",
                 )?;
-                self.can_write_layout(&at.layout)?;
-                (pane, in_tree(&at), None)
+                let floating = self.floating_record(&at.layout)?;
+                (pane, in_tree(&at, floating), None)
             }
-        };
+        })
+    }
+
+    fn create(&self, at: PanePlacement, new: NewPane) -> Result<Outcome, Refusal> {
+        let NewPane { name, quiet, body } = new;
+        let (pane, placement, created_tab) = self.creation_target(at, &body)?;
         if matches!(&placement, placement::Where::NewTab(new_tab) if new_tab.hidden) {
             self.hides_and_quiets("make a hidden pane")?;
         }
@@ -294,8 +302,11 @@ impl DaemonBackend {
     }
 
     /// Where a moved pane goes, and the tab the move makes, if it makes one.
-    fn destination(&self, to: MoveDestination) -> (placement::Where, Option<TabId>) {
-        match to {
+    fn destination(
+        &self,
+        to: MoveDestination,
+    ) -> Result<(placement::Where, Option<TabId>), Refusal> {
+        Ok(match to {
             MoveDestination::Beside { pane, side, .. } => (beside(&pane, side), None),
             MoveDestination::NewTab { tab, name, hidden } => {
                 let label = proto::Label { generation: u64::from(name.is_some()), text: name };
@@ -308,18 +319,19 @@ impl DaemonBackend {
                 (placement, Some(tab))
             }
             MoveDestination::Tab { tab } => (self.placement_in(&tab), None),
-            MoveDestination::InTree(at) => (in_tree(&at), None),
-        }
+            MoveDestination::InTree(at) => (in_tree(&at, self.floating_record(&at.layout)?), None),
+        })
     }
 
-    fn can_write_layout(
+    fn floating_record(
         &self,
         layout: &muster_core::mirror::backend::CopyLayout,
-    ) -> Result<(), Refusal> {
-        if !layout.floating.is_empty() || layout.root.is_none() {
-            self.speaks_since(proto::version::FLOATING_PANES, "hold floating panes")?;
+    ) -> Result<Option<proto::FloatingPanes>, Refusal> {
+        match self.speaks_since(proto::version::FLOATING_PANES, "hold floating panes") {
+            Ok(()) => Ok(Some(convert::floating_record(layout))),
+            Err(why) if !layout.floating.is_empty() || layout.root.is_none() => Err(why),
+            Err(_) => Ok(None),
         }
-        Ok(())
     }
 
     fn is_quiet(&self, pane: &PaneId) -> bool {
@@ -348,9 +360,9 @@ fn new_tab(tab: &TabId, hidden: bool) -> placement::Where {
 
 /// At a pane's leaf of a tab's whole tree. A part this makes starts unnamed, for the reason
 /// [`new_tab`]'s does.
-fn in_tree(at: &InTree) -> placement::Where {
+fn in_tree(at: &InTree, floating: Option<proto::FloatingPanes>) -> placement::Where {
     placement::Where::InTree(placement::InTree {
-        floating: Some(convert::floating_record(&at.layout.floating)),
+        floating,
         tab: at.tab.to_string(),
         root: at.layout.root.as_ref().map(convert::copy_record),
         generation: at.generation,
@@ -430,14 +442,13 @@ impl BackendChannel for DaemonBackend {
                 if matches!(to, MoveDestination::NewTab { hidden: true, .. }) {
                     self.hides_and_quiets("hide a pane")?;
                 }
-                if let MoveDestination::InTree(at) = &to {
+                if matches!(to, MoveDestination::InTree(_)) {
                     self.speaks_since(
                         muster_daemon_proto::version::SPANNING,
                         "move a pane beside another machine's",
                     )?;
-                    self.can_write_layout(&at.layout)?;
                 }
-                let (placement, created_tab) = self.destination(to);
+                let (placement, created_tab) = self.destination(to)?;
                 self.pane_request(pane_request::Request::Move(pane_request::Move {
                     pane: pane.to_string(),
                     placement: Some(proto::Placement { r#where: Some(placement) }),
@@ -602,9 +613,9 @@ impl BackendChannel for DaemonBackend {
                     muster_daemon_proto::version::SPANNING,
                     "hold a tab spanning machines",
                 )?;
-                self.can_write_layout(&layout)?;
+                let floating = self.floating_record(&layout)?;
                 self.tab_request(tab_request::Request::SetTree(tab_request::SetTree {
-                    floating: Some(convert::floating_record(&layout.floating)),
+                    floating,
                     tab: tab.to_string(),
                     root: layout.root.as_ref().map(convert::copy_record),
                     zoomed: zoomed.map(|pane| pane.to_string()),

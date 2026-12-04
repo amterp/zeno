@@ -26,7 +26,8 @@ struct ContextMenuTests {
     #expect(
       titles(menu) == [
         "Copy", "Paste", "-", "Split Right", "Split Down", "Split Left", "Split Up", "-",
-        "Zoom Pane", "Move Pane to New Tab", "Rename Pane…", "Compact Agent", "Clear Context",
+        "Zoom Pane", "Move Pane to New Tab", "New Floating Pane", "Float Pane", "Rename Pane…",
+        "Compact Agent", "Clear Context",
         "Restart Agent…",
         "Hide Pane", "Quiet Pane", "-", "Copy Pane ID", "-", "Close Pane",
       ])
@@ -419,7 +420,7 @@ struct ContextMenuTests {
       titles(offScreen) == [
         "Mark as Unread", "-",
         "Rename Pane…", "Compact Agent", "Clear Context", "Restart Agent…", "Move Pane to New Tab",
-        "Hide Pane",
+        "Hide Pane", "New Floating Pane", "Float Pane",
         "Quiet Pane", "-", "Copy Pane ID", "-", "Close Pane",
       ])
     #expect(item("Close Pane", in: offScreen)?.isEnabled == false)

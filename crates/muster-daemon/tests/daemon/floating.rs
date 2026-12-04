@@ -38,7 +38,20 @@ fn floating_from_a_split_and_returning_keeps_its_neighbours_and_ratio() {
     let split = create_request(create("cannot-split", beside("b", proto::Side::Down)));
     expect(&mut control, split, proto::Outcome::Refused);
 
-    expect(&mut control, set("b", Change::Bounds(bounds(0.1))), proto::Outcome::Done);
+    expect(
+        &mut control,
+        pane(pane_request::Request::Move(pane_request::Move {
+            pane: "b".to_string(),
+            placement: Some(proto::Placement {
+                r#where: Some(placement::Where::Beside(placement::Beside {
+                    pane: "a".to_string(),
+                    floating: Some(bounds(0.1)),
+                    ..Default::default()
+                })),
+            }),
+        })),
+        proto::Outcome::Done,
+    );
     expect(&mut control, set("b", Change::Minimized(true)), proto::Outcome::Done);
     expect(&mut control, set("b", Change::Minimized(true)), proto::Outcome::AlreadySo);
     expect(&mut control, set("b", Change::Bounds(bounds(f32::NAN))), proto::Outcome::Refused);
@@ -57,8 +70,11 @@ fn floating_from_a_split_and_returning_keeps_its_neighbours_and_ratio() {
     let tiled = layout(&mut control, "work");
     assert_eq!(tiled.root, original.root);
     assert_eq!(tiled.layout_generation, original.layout_generation);
-    assert!(tiled.floating.is_none());
+    assert!(tiled.floating.as_ref().is_none_or(|floats| floats.panes.is_empty()));
     assert!(tiled.local_float_revision > original.local_float_revision);
+    expect(&mut control, close_request("b"), proto::Outcome::Done);
+    reopened(&mut control, "b", "reopened");
+    assert_eq!(layout(&mut control, "work"), tiled);
 }
 
 #[test]

@@ -1617,8 +1617,10 @@ impl Session {
                             holds: holds.clone(),
                             weight: 1.0,
                             writable: true,
+                            supports_floats: self.supports_floats(daemon),
                         };
-                        let (others, _) = spanning::parts_of(tab, mirror, |_| true, |_| false);
+                        let (others, _) =
+                            spanning::parts_of(tab, mirror, |_| true, |_| false, |_| false);
                         if spanning::departed(&part, &others) {
                             found.push(departure(own, floating, false));
                             continue;
@@ -2759,13 +2761,15 @@ impl Session {
     }
 
     /// Whether a window's keyboard can go to a pane by itself: a daemon here still holds the pane,
-    /// it is not hidden, and no other window holds its tab, as this process last heard.
+    /// it is visible in its tab, and no other window holds the tab, as this process last heard.
     fn reachable(&self, window: WindowId, pane: &PaneKey) -> bool {
         let Some(backend) = self.backends.get(&pane.daemon) else { return false };
         let tab = {
             let mirror = poison::lock(&backend.mirror, "mirror");
             let Some(held) = mirror.pane(&pane.pane) else { return false };
-            if mirror.tab(&held.tab).is_some_and(|tab| tab.hidden) {
+            if mirror.tab(&held.tab).is_some_and(|tab| {
+                tab.hidden || tab.float(&pane.pane).is_some_and(|float| float.minimized)
+            }) {
                 return false;
             }
             held.tab.clone()
@@ -3707,7 +3711,7 @@ pub(crate) fn set_split_ratio(
             .tab(tab)
             .filter(|held| spanning::spans(held, mirror))
             .map(|held| {
-                let (parts, _) = spanning::parts_of(held, mirror, |_| false, |_| false);
+                let (parts, _) = spanning::parts_of(held, mirror, |_| false, |_| false, |_| false);
                 spanning::side_by_side_divider(&parts, &path)
             })
     };
@@ -7173,7 +7177,13 @@ fn catch_up_tab_trees(daemon: &DaemonId) {
                 .filter(|tab| tab.daemons().any(|part| part == daemon))
                 .filter(|tab| spanning::spans(tab, mirror))
             {
-                let (parts, mut settled) = spanning::parts_of(tab, mirror, writable, |_| false);
+                let (parts, mut settled) = spanning::parts_of(
+                    tab,
+                    mirror,
+                    writable,
+                    |machine| session.supports_floats(machine),
+                    |_| false,
+                );
                 held.count_departed(&mut settled, &session.backends);
                 let Some(merged) = spanning::merge(&parts, &settled) else { continue };
                 writes.extend(
@@ -7401,17 +7411,24 @@ pub(crate) fn set_floating(
     }
     if keyboard_follows {
         let mut session = poison::lock(&SESSION, "session");
+        if session.keyboard_key(window).as_ref().is_some_and(|current| current != key) {
+            return Ok(());
+        }
         let view = session.view(window);
-        let above = view
-            .floating
-            .iter()
-            .rev()
-            .find(|float| !float.minimized && float.pane.is_some() && &float.key != key)
-            .map(|float| float.key.clone());
-        let next = above.or_else(|| match change {
-            Change::Minimized(true) => view.step(Step::Next),
+        let next = match change {
+            Change::Minimized(true) => session.windows[window]
+                .focus_history
+                .clone()
+                .back(|pane| view.showing().contains(pane))
+                .or_else(|| view.step(Step::Next)),
+            Change::Front(false) => view
+                .floating
+                .iter()
+                .rev()
+                .find(|float| !float.minimized && float.pane.is_some() && &float.key != key)
+                .map(|float| float.key.clone()),
             _ => None,
-        });
+        };
         if let Some(next) = next {
             session.point_keyboard_at(window, &next.daemon, &next.pane)?;
             drop(session);
@@ -7480,6 +7497,7 @@ fn worked_out(
         held,
         mirror,
         |machine| session.holds_spanning_trees(machine),
+        |machine| session.supports_floats(machine),
         |machine| attaching.contains(machine),
     );
     session.windows[window].count_departed(&mut settled, &session.backends);
@@ -7645,6 +7663,7 @@ fn arrival(
             held,
             mirror,
             |machine| session.holds_spanning_trees(machine),
+            |machine| session.supports_floats(machine),
             |_| false,
         );
         if stale {

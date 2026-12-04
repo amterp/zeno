@@ -28,6 +28,7 @@
 //!   nothing over it. Version 3 holds canvases. A live or remembered canvas points at its
 //!   document file instead of carrying a terminal's directory, grid or resume command.
 //!   Version 4 also holds the targets of live and remembered conversation panes.
+//!   Version 5 holds floating panes and the saved placements they can return to.
 //! - A fixture is frozen once written. A new version gets a fixture of its own, and so does a
 //!   setting added since the last fixture: the tests' `FIXTURES` says which fixture holds which
 //!   setting, and fails until every setting is held by one.
@@ -224,6 +225,8 @@ pub(crate) struct ClosedTab {
     pub(crate) neighbours: Option<Neighbours>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) floating: Option<FloatingLocation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) float_edit: Option<u64>,
 }
 
 /// A pane the API made, as a repeat of its operation is answered.
@@ -588,6 +591,9 @@ fn validate_pane(pane: &Pane, version: u32) -> Result<(), String> {
 }
 
 fn validate_return(pane: &str, tab: Option<&ClosedTab>) -> Result<(), String> {
+    if tab.is_some_and(|tab| tab.float_edit == Some(0)) {
+        return Err(format!("pane {pane} has a zero floating revision"));
+    }
     if let Some(tab) = tab
         && let Some(floating) = &tab.floating
     {
@@ -1318,7 +1324,7 @@ mod tests {
 
     /// Every fixture, and the settings it holds at something other than their defaults. Each
     /// setting is held by exactly one, the first written after it was added.
-    const FIXTURES: [(&str, &[&str]); 16] = [
+    const FIXTURES: [(&str, &[&str]); 17] = [
         ("state-v1.json", &["shell", "scrollback_bytes", "palette", "clipboard_write", "cursor"]),
         ("state-v1-scroll-multiplier.json", &["scroll_multiplier"]),
         ("state-v1-name-sessions.json", &["name_sessions"]),
@@ -1344,6 +1350,7 @@ mod tests {
         ("state-v2-compaction.json", &["compaction_rules"]),
         ("state-v3-canvas.json", &[]),
         ("state-v4-conversation.json", &[]),
+        ("state-v5-floating.json", &[]),
         ("state-v1-program-resume.json", &[]),
     ];
 
@@ -1559,5 +1566,27 @@ mod tests {
                 second: Box::new(Node::Pane("p1".to_string())),
             });
         });
+    }
+
+    #[test]
+    fn bad_floating_placements_are_corrupt() {
+        let read = || {
+            let Loaded::State(state) = load(&fixture("state-v5-floating.json")) else {
+                panic!("the floating state fixture must load");
+            };
+            state
+        };
+        let mut too_old = read();
+        too_old.version = CONVERSATION_VERSION;
+        assert!(validate(&too_old).unwrap_err().contains("state format 5"));
+
+        let mut outside = read();
+        outside.tabs[0].layout.floating[0].placement.bounds.x_fraction = 0.9;
+        validate(&outside).expect_err("the float is partly outside the tab");
+
+        let mut two_return_locations = read();
+        let saved = &mut two_return_locations.closed_panes[0].tab;
+        saved.neighbours = saved.floating.as_ref().unwrap().placement.tiled.clone();
+        assert!(validate(&two_return_locations).unwrap_err().contains("two places to return"));
     }
 }

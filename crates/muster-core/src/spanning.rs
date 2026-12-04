@@ -42,6 +42,7 @@ pub struct Part {
     /// Whether this machine can be written to: it answers, has finished restoring what it saved,
     /// and speaks a protocol that knows a spanning tree.
     pub writable: bool,
+    pub supports_floats: bool,
 }
 
 /// What the copies add up to.
@@ -50,6 +51,7 @@ pub struct Merged {
     pub tree: Option<SpanNode>,
     pub floating: Vec<FloatingPane<DaemonId>>,
     pub zoomed: Option<PaneId>,
+    float_edits: BTreeMap<PaneId, u64>,
     /// The copies to write, so that every writable part holds `tree`.
     pub writes: Vec<Write>,
 }
@@ -95,6 +97,7 @@ pub fn parts_of<'a>(
     tab: &MusterTab,
     mirror: impl Fn(&DaemonId) -> Option<&'a Mirror>,
     writable: impl Fn(&DaemonId) -> bool,
+    supports_floats: impl Fn(&DaemonId) -> bool,
     attaching: impl Fn(&DaemonId) -> bool,
 ) -> (Vec<Part>, BTreeMap<DaemonId, bool>) {
     let settled =
@@ -128,6 +131,7 @@ pub fn parts_of<'a>(
             holds: held.panes_in_tab(&tab.id).map(|pane| pane.id.clone()).collect(),
             weight: region.weight,
             writable: settled(held) && writable(&region.daemon),
+            supports_floats: supports_floats(&region.daemon),
         });
     }
     (parts, said)
@@ -210,9 +214,22 @@ pub fn merge(parts: &[Part], settled: &BTreeMap<DaemonId, bool>) -> Option<Merge
     if tree.is_none() && floating.is_empty() {
         return None;
     }
-    let zoomed = zoomed.filter(|zoomed| tiled.contains(zoomed));
-    let writes = writes(parts, tree.as_ref(), &floating, zoomed.as_ref(), written);
-    Some(Merged { tree, floating, zoomed, writes })
+    let mut merged = Merged {
+        tree,
+        floating,
+        zoomed,
+        float_edits: current.copy.float_edits.clone(),
+        writes: Vec::new(),
+    };
+    merged.keep_local_edits(parts);
+    merged.zoomed = merged
+        .zoomed
+        .filter(|pane| merged.tree.as_ref().is_some_and(|tree| tree.turns_to(pane).is_some()));
+    let mut edits = std::mem::take(&mut merged.float_edits);
+    edits.retain(|pane, _| merged.names(pane));
+    merged.float_edits = edits;
+    merged.writes = writes(parts, &merged, written);
+    Some(merged)
 }
 
 /// The copy a window wrote last. On a tie use the lowest held pane id so machine aliases
@@ -603,13 +620,12 @@ pub fn rearrange(
         return Ok(merged);
     }
     let generation = written + 1;
-    let layout_for = |daemon| copy_layout(next.tree.as_ref(), &next.floating, daemon);
-    next.writes = parts
+    let mut writes: Vec<_> = parts
         .iter()
         .filter(|part| part.writable)
         .map(|part| Write {
             daemon: part.daemon.clone(),
-            layout: layout_for(&part.daemon),
+            layout: next.copy_for(&part.daemon, part.supports_floats),
             zoomed: next.zoomed.clone(),
             generation,
             based_on: part.generation,
@@ -626,9 +642,9 @@ pub fn rearrange(
                 ));
             }
             Some(_) => {}
-            None => next.writes.push(Write {
+            None => writes.push(Write {
                 daemon: daemon.clone(),
-                layout: layout_for(daemon),
+                layout: next.copy_for(daemon, true),
                 zoomed: next.zoomed.clone(),
                 generation,
                 based_on: 0,
@@ -636,9 +652,10 @@ pub fn rearrange(
             }),
         }
     }
-    if next.writes.is_empty() {
+    if writes.is_empty() {
         return Err("no machine holding a part of the tab can take its layout just now".to_string());
     }
+    next.writes = writes;
     Ok(next)
 }
 
@@ -646,6 +663,64 @@ impl Merged {
     pub fn names(&self, pane: &PaneId) -> bool {
         self.tree.as_ref().is_some_and(|tree| tree.turns_to(pane).is_some())
             || self.floating.iter().any(|float| &float.pane == pane)
+    }
+
+    fn keep_local_edits(&mut self, parts: &[Part]) {
+        for part in parts {
+            for (pane, revision) in &part.copy.float_edits {
+                if part.holds.contains(pane)
+                    && self.float_edits.get(pane).is_none_or(|seen| seen < revision)
+                {
+                    self.apply_local_edit(part, pane);
+                    self.float_edits.insert(pane.clone(), *revision);
+                }
+            }
+        }
+    }
+
+    fn apply_local_edit(&mut self, part: &Part, pane: &PaneId) {
+        let previous = self.floating.iter().position(|float| &float.pane == pane);
+        let owning_float = part.copy.floating.iter().position(|float| &float.pane == pane);
+        if previous.is_none() && owning_float.is_none() && self.names(pane) {
+            return;
+        }
+        if let Some(index) = previous {
+            self.floating.remove(index);
+        }
+        self.tree = self.tree.take().and_then(|tree| drawn(&tree, &|id| id != pane));
+        if let Some(index) = owning_float {
+            let slot = |id: &PaneId| self.floating.iter().position(|float| &float.pane == id);
+            let at = part.copy.floating[..index]
+                .iter()
+                .rev()
+                .find_map(|float| slot(&float.pane).map(|at| at + 1))
+                .or_else(|| {
+                    part.copy.floating[index + 1..].iter().find_map(|float| slot(&float.pane))
+                })
+                .or(previous)
+                .unwrap_or(self.floating.len());
+            let float = part.copy.floating[index].with_daemon(part.daemon.clone());
+            self.floating.insert(at, float);
+        } else {
+            let tiled = part.copy.root.as_ref().map(|root| spanned(root, &part.daemon));
+            let location = tiled.as_ref().and_then(|tree| tile_location(tree, pane));
+            let leaf = SpanNode::Pane { pane: pane.clone(), daemon: part.daemon.clone() };
+            self.tree = Some(put_back(self.tree.take(), leaf, location.as_ref()));
+        }
+    }
+
+    fn copy_for(&self, daemon: &DaemonId, supports_floats: bool) -> CopyLayout {
+        CopyLayout {
+            root: self.tree.as_ref().map(|tree| tree.copy_for(daemon)),
+            floating: self
+                .floating
+                .iter()
+                .map(|float| {
+                    float.with_daemon((&float.daemon != daemon).then(|| float.daemon.to_string()))
+                })
+                .collect(),
+            float_edits: if supports_floats { self.float_edits.clone() } else { BTreeMap::new() },
+        }
     }
 }
 
@@ -683,6 +758,7 @@ fn apply_change(
         }
         remove_tile(layout, pane);
         layout.floating.retain(|float| &float.pane != pane);
+        layout.float_edits.remove(pane);
         if layout.tree.is_none() && layout.floating.is_empty() {
             return Err(format!("{pane} is the tab's only pane, so its tab is closed instead"));
         }
@@ -767,9 +843,9 @@ fn tile_location(tree: &SpanNode, pane: &PaneId) -> Option<TileLocation> {
     let path: Vec<_> = parent.iter().map(|turn| turn.branch).collect();
     let SpanNode::Split { axis, ratio, first, second } = tree.at(&path)? else { return None };
     let (sibling, side, ratio) = match (axis, child.branch) {
-        (SplitAxis::Columns, Branch::First) => (second, Side::Left, 1.0 - ratio),
+        (SplitAxis::Columns, Branch::First) => (second, Side::Left, other_share(*ratio)),
         (SplitAxis::Columns, Branch::Second) => (first, Side::Right, *ratio),
-        (SplitAxis::Rows, Branch::First) => (second, Side::Up, 1.0 - ratio),
+        (SplitAxis::Rows, Branch::First) => (second, Side::Up, other_share(*ratio)),
         (SplitAxis::Rows, Branch::Second) => (first, Side::Down, *ratio),
     };
     let neighbours = sibling.leaves().into_iter().map(|(pane, _)| pane.clone()).collect();
@@ -784,7 +860,7 @@ fn put_back(tree: Option<SpanNode>, leaf: SpanNode, place: Option<&TileLocation>
         Side::Left | Side::Right => SplitAxis::Columns,
         Side::Up | Side::Down => SplitAxis::Rows,
     };
-    let ratio = if on_first { 1.0 - place.ratio } else { place.ratio };
+    let ratio = if on_first { other_share(place.ratio) } else { place.ratio };
     if let Some(near) = matching_subtree(&tree, &place.neighbours) {
         return replace_subtree(tree, &near, leaf, axis, on_first, ratio);
     }
@@ -792,6 +868,10 @@ fn put_back(tree: Option<SpanNode>, leaf: SpanNode, place: Option<&TileLocation>
         return sharing(tree, near, &leaf, axis, on_first, ratio);
     }
     with_column(tree, leaf)
+}
+
+fn other_share(ratio: f32) -> f32 {
+    (1.0 - ratio).clamp(0.0_f32.next_up(), 1.0_f32.next_down())
 }
 
 fn matching_subtree(tree: &SpanNode, neighbours: &[PaneId]) -> Option<Vec<Branch>> {
@@ -972,36 +1052,14 @@ fn sibling<'a>(copy: &'a CopyNode, pane: &PaneId) -> Option<Beside<'a>> {
 /// A copy differs by its tree and its zoom, never by what it calls another machine: that name
 /// is only the writing window's (MIP-8, section 1), so two windows naming one machine
 /// differently would otherwise rewrite each other's copies, each a generation above the last.
-fn copy_layout(
-    tree: Option<&SpanNode>,
-    floating: &[FloatingPane<DaemonId>],
-    daemon: &DaemonId,
-) -> CopyLayout {
-    CopyLayout {
-        root: tree.map(|tree| tree.copy_for(daemon)),
-        floating: floating
-            .iter()
-            .map(|float| {
-                float.with_daemon((&float.daemon != daemon).then(|| float.daemon.to_string()))
-            })
-            .collect(),
-    }
-}
-
-fn writes(
-    parts: &[Part],
-    tree: Option<&SpanNode>,
-    floating: &[FloatingPane<DaemonId>],
-    zoomed: Option<&PaneId>,
-    written: u64,
-) -> Vec<Write> {
+fn writes(parts: &[Part], merged: &Merged, written: u64) -> Vec<Write> {
     let wanted: Vec<_> = parts
         .iter()
         .filter(|part| part.writable)
-        .map(|part| (part, copy_layout(tree, floating, &part.daemon)))
+        .map(|part| (part, merged.copy_for(&part.daemon, part.supports_floats)))
         .collect();
     let differs = |part: &Part, layout: &CopyLayout| {
-        !same_layout(&part.copy, layout) || part.zoomed.as_ref() != zoomed
+        !same_layout(&part.copy, layout) || part.zoomed != merged.zoomed
     };
     let generation = if wanted
         .iter()
@@ -1017,7 +1075,7 @@ fn writes(
         .map(|(part, layout)| Write {
             daemon: part.daemon.clone(),
             layout,
-            zoomed: zoomed.cloned(),
+            zoomed: merged.zoomed.clone(),
             generation,
             based_on: part.generation,
             based_on_local_float_revision: part.local_float_revision,
@@ -1032,6 +1090,7 @@ fn same_layout(one: &CopyLayout, other: &CopyLayout) -> bool {
         _ => false,
     };
     same_tiles
+        && one.float_edits == other.float_edits
         && one.floating.len() == other.floating.len()
         && one.floating.iter().zip(&other.floating).all(|(one, other)| {
             one.pane == other.pane
