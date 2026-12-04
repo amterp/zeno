@@ -181,6 +181,7 @@ pub fn names(payload: &request::Payload) -> Option<Names<'_>> {
         Payload::CompactPane(compact) => pane(&compact.pane_id),
         Payload::ClearAgent(clear) => pane(&clear.pane_id),
         Payload::PaneCompaction(set) => pane(&set.pane_id),
+        Payload::SetPanePluginSettings(set) => pane(&set.pane_id),
         Payload::RestartAgent(restart) => pane(&restart.pane_id),
         Payload::HidePane(hide) => pane(&hide.pane_id),
         // Held by no window while it is hidden, so it is shown in whichever window asked.
@@ -230,6 +231,7 @@ pub fn typed_panes(payload: &mut request::Payload) -> Vec<&mut String> {
         Payload::CompactPane(compact) => vec![&mut compact.pane_id],
         Payload::ClearAgent(clear) => vec![&mut clear.pane_id],
         Payload::PaneCompaction(set) => vec![&mut set.pane_id],
+        Payload::SetPanePluginSettings(set) => vec![&mut set.pane_id],
         Payload::RestartAgent(restart) => vec![&mut restart.pane_id],
         Payload::HidePane(hide) => vec![&mut hide.pane_id],
         Payload::ShowPane(show) => vec![&mut show.pane_id],

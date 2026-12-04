@@ -14,7 +14,7 @@
 //! one they have to read first. What clap cannot know stays here: which pane a command is about
 //! when nothing named one, and why there might be no answer to that.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -30,7 +30,7 @@ use muster_proto::{
     HideTab, LeaveConversation, MarkUnread, MoveTab, OpenCanvas, PaneCompaction, QuietPane,
     ReadCanvas, ReadClosedPanes, ReadDaemons, ReadPane, ReadWindow, ReattachPane, ReloadConfig,
     RemoveFromTab, RenamePane, RenameTab, ReopenPane, Request, ResizePane, RestartAgent,
-    SendToPane, SetPaneColor, SetTabColor, ShowConversation, ShowHelpers, ShowPane, SplitPane,
+    SendToPane, SetPaneColor, SetPanePluginSettings, SetTabColor, ShowConversation, ShowHelpers, ShowPane, SplitPane,
     ToggleSidebar, UpgradeMuster, WatchPanes, WriteCanvas, ZoomPane, request,
 };
 
@@ -525,6 +525,23 @@ enum WithPlugin {
         /// The plugin
         name: String,
     },
+    /// Give a plugin a setting for one pane alone, which beats the config file's while the pane
+    /// lasts
+    #[command(group = clap::ArgGroup::new("change").required(true).args(["value", "unset"]))]
+    Set {
+        /// The pane, or the one this is running in
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+        /// The plugin and its setting, as `compaction.compact_at`
+        #[arg(value_name = "PLUGIN.KEY", value_parser = plugin_key)]
+        key: (String, String),
+        /// The value: JSON where it reads as JSON (`90`, `true`, `"a b"`), a word as itself
+        /// (`none`, `10m`)
+        value: Option<String>,
+        /// Take the pane's own value away, so the config file decides again
+        #[arg(long)]
+        unset: bool,
+    },
     /// Delete the stored state of a plugin you removed
     Forget {
         /// The plugin
@@ -636,6 +653,30 @@ fn plugin_task(doing: &WithPlugin) -> PluginTask {
         WithPlugin::Forget { name } => PluginTask::Forget(name.clone()),
         WithPlugin::Check { path } => PluginTask::Check(path.clone()),
         WithPlugin::Test { path } => PluginTask::Test(path.clone()),
+        WithPlugin::Set { .. } => unreachable!("sent to the window, as a pane's verbs are"),
+    }
+}
+
+/// `plugin.key`, split at its first dot.
+fn plugin_key(text: &str) -> Result<(String, String), String> {
+    match text.split_once('.') {
+        Some((plugin, key)) if !plugin.is_empty() && !key.is_empty() => {
+            Ok((plugin.to_string(), key.to_string()))
+        }
+        _ => Err(format!(
+            "{text:?} names no setting: write the plugin and the key with a dot between them, as \
+             `compaction.compact_at`"
+        )),
+    }
+}
+
+/// A value as JSON: as written when it reads as JSON, and as a string otherwise, so that
+/// `90` is a number and `none` and `10m` are words.
+fn as_json(value: &str) -> String {
+    if serde_json::from_str::<serde_json::Value>(value).is_ok() {
+        value.to_string()
+    } else {
+        serde_json::Value::from(value).to_string()
     }
 }
 
@@ -1901,6 +1942,20 @@ pub fn parse(
         })),
         What::Harness { verb } => installing(verb, here)?,
         What::Docs { topic, schema } => Asking::Print(documentation(topic.as_deref(), *schema)?),
+        What::Plugin { doing: WithPlugin::Set { pane, key: (plugin, key), value, unset } } => {
+            let (set_json, unset) = match value {
+                Some(value) => (HashMap::from([(key.clone(), as_json(value))]), Vec::new()),
+                None if *unset => (HashMap::new(), vec![key.clone()]),
+                None => unreachable!("clap requires a value or --unset"),
+            };
+            send(request::Payload::SetPanePluginSettings(SetPanePluginSettings {
+                pane_id: pane_ref(pane.as_ref(), environment),
+                plugin: plugin.clone(),
+                set_json,
+                unset,
+                ..SetPanePluginSettings::default()
+            }))
+        }
         What::Plugin { doing } => Asking::Plugin(plugin_task(doing)),
         What::Package { doing } => Asking::Package(package_task(doing)),
         What::Theme { doing: WithTheme::List } => Asking::ListThemes,

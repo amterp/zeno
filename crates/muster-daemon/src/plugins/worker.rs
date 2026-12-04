@@ -271,6 +271,15 @@ impl Worker {
         });
         self.left_out = left_out.iter().map(|source| source.id().to_string()).collect();
         sources.extend(kept);
+        if let Some(shared) = self.shared.upgrade() {
+            let mut by_layer: Vec<&PluginSource> = sources.iter().collect();
+            by_layer.sort_by_key(|source| source.layer);
+            let manifests = by_layer
+                .into_iter()
+                .map(|source| (source.id().to_string(), source.manifest.clone()))
+                .collect();
+            shared.lock().set_plugin_manifests(manifests);
+        }
         let settings = self.settings_for(&sources);
         if sources == self.loaded {
             self.runtime.configure(&settings);

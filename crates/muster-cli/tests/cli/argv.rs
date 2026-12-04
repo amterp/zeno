@@ -372,6 +372,18 @@ fn described_pane_or_window(payload: &request::Payload) -> Value {
                 ("clear", set.clear.then_some(json!(true))),
             ])
         }),
+        request::Payload::SetPanePluginSettings(set) => json!({
+            "set_pane_plugin_settings": fields([
+                ("pane_id", said(&set.pane_id)),
+                ("plugin", said(&set.plugin)),
+                (
+                    "set_json",
+                    (!set.set_json.is_empty())
+                        .then(|| json!(set.set_json.iter().collect::<BTreeMap<_, _>>())),
+                ),
+                ("unset", (!set.unset.is_empty()).then(|| json!(set.unset))),
+            ])
+        }),
         request::Payload::RestartAgent(restart) => json!({
             "restart_agent": fields([
                 ("pane_id", said(&restart.pane_id)),

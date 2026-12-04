@@ -58,6 +58,7 @@ pub fn can_answer(request: &Request) -> bool {
                     | request::Payload::ClearAgent(_)
                     | request::Payload::MarkUnread(_)
                     | request::Payload::PaneCompaction(_)
+                    | request::Payload::SetPanePluginSettings(_)
                     | request::Payload::RestartAgent(_)
                     | request::Payload::HidePane(_)
                     | request::Payload::ShowPane(_)
@@ -198,6 +199,10 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
         Some(request::Payload::PaneCompaction(set)) => {
             let pane = named(&set.pane_id, "read or changed")?;
             respond(pane_compaction(&socket, pane, set)?)
+        }
+        Some(request::Payload::SetPanePluginSettings(set)) => {
+            let pane = named(&set.pane_id, "changed")?;
+            respond(set_pane_plugin_settings(&socket, pane, set)?)
         }
         Some(request::Payload::QuietPane(quiet)) => {
             let pane = named(&quiet.pane_id, "made quiet")?;
@@ -1028,6 +1033,31 @@ fn pane_compaction(
         )),
         daemon_proto::version::SCOPED_COMPACTION,
         "set compaction thresholds for one pane",
+    )?;
+    Ok(match answer.outcome() {
+        daemon_proto::Outcome::NotThere => not_held(socket, pane, "changed"),
+        _ => changed(answer),
+    })
+}
+
+/// Sets or removes settings a plugin has for one pane alone, as the window's `plugin set` does.
+fn set_pane_plugin_settings(
+    socket: &Path,
+    pane: &str,
+    set: &muster_proto::SetPanePluginSettings,
+) -> Result<Response, Trouble> {
+    let answer = asked_of_one_since(
+        socket,
+        pane_service(daemon_proto::pane_request::Request::SetPluginSettings(
+            daemon_proto::pane_request::SetPluginSettings {
+                pane: pane.to_string(),
+                plugin: set.plugin.clone(),
+                set_json: set.set_json.clone(),
+                unset: set.unset.clone(),
+            },
+        )),
+        daemon_proto::version::PLUGINS,
+        "set a plugin's settings for one pane",
     )?;
     Ok(match answer.outcome() {
         daemon_proto::Outcome::NotThere => not_held(socket, pane, "changed"),

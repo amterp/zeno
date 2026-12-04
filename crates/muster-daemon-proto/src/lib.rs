@@ -199,6 +199,7 @@ fn pane_service_name(request: Option<&pane_request::Request>) -> &'static str {
         Some(pane_request::Request::RevokeDelegation(_)) => "pane.revoke_delegation",
         Some(pane_request::Request::Capture(_)) => "pane.capture",
         Some(pane_request::Request::ListenPorts(_)) => "pane.listen_ports",
+        Some(pane_request::Request::SetPluginSettings(_)) => "pane.set_plugin_settings",
         None => "pane",
     }
 }

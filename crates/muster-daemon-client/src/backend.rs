@@ -539,6 +539,21 @@ impl BackendChannel for DaemonBackend {
                 self.pane_request(pane_request::Request::Unseen(unseen))?;
                 done
             }
+            BackendIntent::SetPanePluginSettings { pane, plugin, set_json, unset } => {
+                self.speaks_since(
+                    muster_daemon_proto::version::PLUGINS,
+                    "set a plugin's settings for one pane",
+                )?;
+                let answer = self.pane_request(pane_request::Request::SetPluginSettings(
+                    pane_request::SetPluginSettings {
+                        pane: pane.to_string(),
+                        plugin,
+                        set_json: set_json.into_iter().collect(),
+                        unset,
+                    },
+                ))?;
+                Ok(unchanged_if_already_so(&answer))
+            }
             BackendIntent::SetPaneCompaction { pane, compact_at, nudge_at, clear } => {
                 let since = muster_daemon_proto::version::SCOPED_COMPACTION;
                 self.speaks_since(since, "set compaction thresholds for one pane")?;

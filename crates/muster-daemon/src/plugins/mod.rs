@@ -36,7 +36,8 @@ pub(crate) use intents::{Intents, Origin, Progress, Step as IntentStep, Subjecte
 pub(crate) use observe::{MessageObserver, PaneObserver};
 pub(crate) use settings::compaction as compaction_settings;
 pub(crate) use settings::{
-    Placed as PlacedPluginSettings, Pushed as PushedPluginSettings, with_compaction,
+    PaneAt as PluginSettingsPane, Placed as PlacedPluginSettings, Pushed as PushedPluginSettings,
+    with_compaction,
 };
 pub(crate) use world::{group as plugin_group, mirrored as mirrored_pane, pane as plugin_pane};
 

@@ -40,6 +40,22 @@ not answer.
 | `muster plugin enable <name>` | Turns a disabled plugin back on and loads it. |
 | `muster plugin forget <name>` | Deletes the store of a plugin the daemon no longer has. Refused while it has it. |
 
+## A pane's own settings
+
+`muster plugin set` gives one pane a plugin setting of its own, which beats every place in
+`config.toml` for that pane. The pane's daemon keeps it for as long as the pane lasts, across a
+restart, a handoff and a reopen. `--pane` names the pane; without it, the pane the command runs
+in.
+
+    muster plugin set --pane otter compaction.compact_at 90
+    muster plugin set tidy.after 10m
+    muster plugin set --pane otter compaction.nudge_at --unset
+
+The value is sent as JSON when it reads as JSON (`90`, `true`, `"two words"`), and as the word
+itself otherwise (`none`, `10m`). The daemon checks it against the plugin's `plugin.toml` and
+refuses a key the plugin does not declare, a value of the wrong type, and a plugin it does not
+run. `--unset` takes the pane's value away, so `config.toml` decides again.
+
 A plugin's store is `~/.muster/daemon/<install>.plugins/state/<plugin>.json`, saved within a
 second of a write and whenever its daemon stops. A daemon handing its panes to a newer one hands
 over each plugin's state as held in memory, so nothing waits on a save.

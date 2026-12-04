@@ -1231,6 +1231,112 @@
       }
     },
     {
+      "name": "a plugin setting for one pane is sent with its value as JSON",
+      "why": "A setting's type is the plugin's to say, and the pane's daemon checks it against the plugin, so the CLI sends what was typed as JSON: a number stays a number.",
+      "given": {
+        "argv": [
+          "plugin",
+          "set",
+          "--pane",
+          "otter",
+          "compaction.compact_at",
+          "90"
+        ]
+      },
+      "expect": {
+        "request": {
+          "set_pane_plugin_settings": {
+            "pane_id": "otter",
+            "plugin": "compaction",
+            "set_json": {
+              "compact_at": "90"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a word given as a plugin setting is a string",
+      "why": "`none` and `10m` are not JSON, and quoting them in a shell is noise, so a value that does not read as JSON is sent as the word it is.",
+      "given": {
+        "argv": [
+          "plugin",
+          "set",
+          "--pane",
+          "otter",
+          "tidy.after",
+          "10m"
+        ]
+      },
+      "expect": {
+        "request": {
+          "set_pane_plugin_settings": {
+            "pane_id": "otter",
+            "plugin": "tidy",
+            "set_json": {
+              "after": "\"10m\""
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "unsetting a pane's plugin setting hands the key back to the config file",
+      "why": "A pane's own value beats the file's, so there has to be a way to have none.",
+      "given": {
+        "argv": [
+          "plugin",
+          "set",
+          "--pane",
+          "otter",
+          "compaction.nudge_at",
+          "--unset"
+        ]
+      },
+      "expect": {
+        "request": {
+          "set_pane_plugin_settings": {
+            "pane_id": "otter",
+            "plugin": "compaction",
+            "unset": [
+              "nudge_at"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a plugin setting is either given a value or unset",
+      "why": "Both at once contradict each other, and picking one would hide a mistake.",
+      "given": {
+        "argv": [
+          "plugin",
+          "set",
+          "compaction.nudge_at",
+          "60",
+          "--unset"
+        ]
+      },
+      "expect": {
+        "usage": "ArgumentConflict"
+      }
+    },
+    {
+      "name": "a plugin setting names its plugin",
+      "why": "Settings belong to a plugin, and the same key can mean different things in two of them.",
+      "given": {
+        "argv": [
+          "plugin",
+          "set",
+          "compact_at",
+          "60"
+        ]
+      },
+      "expect": {
+        "usage": "ValueValidation"
+      }
+    },
+    {
       "name": "a threshold cannot be both a percent and off",
       "why": "The two flags contradict each other, and picking one would hide a mistake.",
       "given": {

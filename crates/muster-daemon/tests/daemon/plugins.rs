@@ -918,6 +918,93 @@ fn a_panes_compaction_thresholds_reach_the_compaction_plugin_as_its_settings() {
     );
 }
 
+const TIDY_MANIFEST: &str = "name = \"tidy\"\nversion = \"1.0.0\"\napi = 1\n\n[settings]\n\
+    after = { type = \"duration\", default = \"10m\" }\nloud = { type = \"bool\", optional = true }\n";
+
+/// Writes down what `pane:config()` says for every pane whenever its settings may have changed,
+/// after the number of the load that read it.
+const TIDY_INIT: &str = r#"
+local load = (muster.store:get("loads") or 0) + 1
+muster.store:set("loads", load)
+local function record()
+  for _, pane in ipairs(muster.panes{ owned = true }) do
+    local cfg = pane:config()
+    muster.store:set(pane.id, load .. ":" .. cfg.after .. "/" .. tostring(cfg.loud))
+  end
+end
+muster.on("config.changed", record)
+muster.on("pane.opened", record)
+"#;
+
+fn set_for_pane(
+    control: &mut Control,
+    pane_id: &str,
+    plugin: &str,
+    set: &[(&str, &str)],
+    unset: &[&str],
+) -> Asked {
+    let request = pane_request::SetPluginSettings {
+        pane: pane_id.to_string(),
+        plugin: plugin.to_string(),
+        set_json: set.iter().map(|(key, json)| ((*key).to_string(), (*json).to_string())).collect(),
+        unset: unset.iter().map(|key| (*key).to_string()).collect(),
+    };
+    control.ask(pane(pane_request::Request::SetPluginSettings(request)))
+}
+
+/// A setting given to one pane beats every pushed one for that pane alone, is checked against
+/// the plugin's `plugin.toml` before it is kept, and lasts across a restart.
+#[test]
+fn a_panes_own_plugin_setting_reaches_only_that_pane_and_outlasts_a_restart() {
+    use crate::persistence::{stop, until_restored};
+    let files: &[(&str, &str)] = &[("plugin.toml", TIDY_MANIFEST), ("init.lua", TIDY_INIT)];
+    let mut daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("tidy", files)]);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", in_new_tab("t2")));
+    plugins_settled(&mut control, "tidy");
+
+    let set = set_for_pane(&mut control, "p1", "tidy", &[("after", "\"1m\"")], &[]);
+    assert_eq!(set.outcome(), proto::Outcome::Done, "{}", set.answer.reason);
+    let state = saved_when(&daemon, "tidy", "p1 to read its own `after`", |state| {
+        state["global"]["p1"] == "1:1m/nil"
+    });
+    assert_eq!(state["global"]["p2"], "1:10m/nil", "another pane keeps the default");
+    let again = set_for_pane(&mut control, "p1", "tidy", &[("after", "\"1m\"")], &[]);
+    assert_eq!(again.outcome(), proto::Outcome::AlreadySo);
+    let p1 = snapshot(&mut control).panes.into_iter().find(|held| held.pane == "p1").unwrap();
+    assert_eq!(p1.plugin_settings["tidy"], r#"{"after":"1m"}"#);
+
+    for (plugin, key, json, why) in [
+        ("tidy", "nope", "1", "a key the plugin does not declare"),
+        ("tidy", "after", "5", "a number where a duration goes"),
+        ("tidy", "after", "1m", "a value that is not JSON"),
+        ("ghost", "after", "\"1m\"", "a plugin that does not run here"),
+    ] {
+        let refused = set_for_pane(&mut control, "p1", plugin, &[(key, json)], &[]);
+        assert_eq!(refused.outcome(), proto::Outcome::Refused, "{why}");
+    }
+    let missing = set_for_pane(&mut control, "p9", "tidy", &[("loud", "true")], &[]);
+    assert_eq!(missing.outcome(), proto::Outcome::NotThere);
+
+    let both = set_for_pane(&mut control, "p1", "tidy", &[("loud", "true")], &["after"]);
+    assert_eq!(both.outcome(), proto::Outcome::Done, "{}", both.answer.reason);
+    saved_when(&daemon, "tidy", "p1 to lose `after` and take `loud`", |state| {
+        state["global"]["p1"] == "1:10m/true"
+    });
+
+    stop(&mut daemon, &mut control);
+    daemon.restart();
+    control = daemon.connect();
+    let restored = until_restored(&mut control, 2);
+    let p1 = restored.panes.iter().find(|held| held.pane == "p1").unwrap();
+    assert_eq!(p1.plugin_settings["tidy"], r#"{"loud":true}"#, "restarted");
+    saved_when(&daemon, "tidy", "p1 to read its own `loud` after the restart", |state| {
+        state["global"]["p1"] == "2:10m/true"
+    });
+}
+
 const PUBLISHER_INIT: &str = r#"
 muster.action("publish", {
   title = "Publish a record", pane = "optional", args = { count = { type = "int", default = 3 } }

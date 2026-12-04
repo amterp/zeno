@@ -301,6 +301,16 @@ pub enum BackendIntent {
         color: Option<String>,
     },
 
+    /// Sets or removes settings a plugin has for one pane alone, which beat the config file's for
+    /// as long as the pane lasts. Its daemon keeps them, and checks each against the plugin.
+    SetPanePluginSettings {
+        pane: PaneId,
+        plugin: String,
+        /// Each key and its value as JSON.
+        set_json: BTreeMap<String, String>,
+        unset: Vec<String>,
+    },
+
     /// Sets the compaction thresholds a pane has for itself, which beat the config file's for
     /// as long as the pane lasts. Its daemon keeps them, since its daemon applies them.
     SetPaneCompaction {
@@ -496,6 +506,10 @@ impl BackendIntent {
                     new.quiet,
                 )
             }
+            BackendIntent::SetPanePluginSettings { pane, plugin, set_json, unset } => format!(
+                "SetPanePluginSettings {{ pane: {pane}, plugin: {plugin}, set_json: {set_json:?}, \
+                 unset: {unset:?} }}"
+            ),
             BackendIntent::SetPaneCompaction { pane, compact_at, nudge_at, clear } => format!(
                 "SetPaneCompaction {{ pane: {pane}, compact_at: {compact_at:?}, nudge_at: \
                  {nudge_at:?}, clear: {clear} }}"

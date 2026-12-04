@@ -133,6 +133,7 @@ message Request {
     OpenUrl open_url = 124;
     PrepareForwardOpen prepare_forward_open = 125;
     RunAction run_action = 126;
+    SetPanePluginSettings set_pane_plugin_settings = 127;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -672,6 +673,22 @@ message HideHelpers {
 
   // The pane that made them, as for ShowHelpers.
   string pane_id = 2;
+}
+
+// Sets or removes settings a plugin has for one pane alone, which beat the config file's for that
+// pane; its daemon checks each against the plugin's `plugin.toml` and keeps them for as long as
+// the pane lasts. `muster plugin set`, and `muster pane compaction` for the `compaction` plugin.
+message SetPanePluginSettings {
+  string daemon_id = 1;
+
+  // Empty means the pane the keyboard is on.
+  string pane_id = 2;
+
+  string plugin = 3;
+  // Each key and its value as JSON: `90`, `"none"`, `true`.
+  map<string, string> set_json = 4;
+  // Keys to remove, so the config file decides again.
+  repeated string unset = 5;
 }
 
 // Sets the compaction thresholds a pane has for itself: how full, in percent, its agent's context

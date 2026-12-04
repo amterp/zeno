@@ -450,6 +450,22 @@ message PaneRequest {
     SetFloating set_floating = 29;
     // Since 1.20. Listening TCP ports belonging to a terminal pane.
     ListenPorts listen_ports = 30;
+    // Since 1.20.
+    SetPluginSettings set_plugin_settings = 31;
+  }
+
+  // Sets or removes settings a plugin has for one pane alone, which beat every place in the
+  // pushed settings (`SetPlugins.settings_json`) for as long as the pane lasts: across a restart,
+  // a handoff and a reopening. Each value is checked against the plugin's `plugin.toml`, and
+  // the whole request is REFUSED, saying why, when one is not a setting the plugin takes or the
+  // plugin does not run here. ALREADY_SO when nothing changes.
+  message SetPluginSettings {
+    string pane = 1;
+    string plugin = 2;
+    // Each key and its value as JSON: `90`, `"none"`, `true`.
+    map<string, string> set_json = 3;
+    // Keys to remove, so the pushed settings decide again. Not also in `set_json`.
+    repeated string unset = 4;
   }
 
   message ListenPorts {
@@ -2828,6 +2844,10 @@ message Pane {
   }
   // Since 1.20. Native decorations set by Lua plugins.
   repeated PaneDecoration decorations = 44;
+  // Since 1.20. The settings plugins have for this pane alone
+  // (`PaneRequest.SetPluginSettings`): each plugin's keys as one JSON object, by the plugin's
+  // name. Absent for a plugin that has none here.
+  map<string, string> plugin_settings = 45;
 }
 
 message PaneDecoration {

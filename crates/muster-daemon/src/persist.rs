@@ -311,6 +311,10 @@ pub(crate) struct Pane {
     /// absent when the pane leaves it to the rules, and holding no percent when it is off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) compaction: Option<proto::CompactionThresholds>,
+    /// The settings plugins have for this pane alone (`proto::Pane::plugin_settings`), each
+    /// plugin's keys by its name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) plugin_settings: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
     /// The person took it over after its maker closed, by reopening it alone or bringing it on
     /// screen, so it does not close once idle as its maker's other helpers do. Cleared when its
     /// maker is reopened.
@@ -324,6 +328,28 @@ pub(crate) struct Pane {
     /// once, when it comes back.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) context: u64,
+}
+
+/// A pane record's own plugin settings as the state file keeps them: each plugin's keys as a
+/// table rather than as the JSON text the protocol carries. One that does not read as a table is
+/// left out, which no setting the daemon checked can be.
+pub(crate) fn plugin_settings(
+    record: &std::collections::HashMap<String, String>,
+) -> BTreeMap<String, serde_json::Map<String, serde_json::Value>> {
+    record
+        .iter()
+        .filter_map(|(plugin, json)| Some((plugin.clone(), serde_json::from_str(json).ok()?)))
+        .collect()
+}
+
+/// The saved form of a pane's own plugin settings as its record carries them.
+pub(crate) fn plugin_settings_record(
+    saved: &BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
+) -> std::collections::HashMap<String, String> {
+    saved
+        .iter()
+        .map(|(plugin, table)| (plugin.clone(), serde_json::Value::Object(table.clone()).to_string()))
+        .collect()
 }
 
 fn empty_path(path: &Path) -> bool {
@@ -1121,6 +1147,7 @@ mod tests {
             maker_closed: false,
             quiet_before_orphaned: None,
             compaction: None,
+            plugin_settings: BTreeMap::new(),
             kept_after_maker_closed: false,
             hidden_from: None,
             context: 3,
@@ -1385,6 +1412,7 @@ mod tests {
             maker_closed: false,
             quiet_before_orphaned: None,
             compaction: None,
+            plugin_settings: BTreeMap::new(),
             kept_after_maker_closed: false,
             hidden_from: None,
             context: 0,

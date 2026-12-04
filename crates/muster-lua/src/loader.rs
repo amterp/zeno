@@ -200,29 +200,16 @@ impl Manifest {
             .filter_map(|(key, spec)| Some((key.clone(), spec.default.clone()?)))
             .collect();
         for (key, value) in given {
-            if key == "enabled" {
-                if !value.is_boolean() {
-                    return Err("`enabled` must be true or false".to_string());
-                }
-                settled.insert(key.clone(), value.clone());
-                continue;
-            }
-            if self.is_user() {
-                settled.insert(key.clone(), value.clone());
-                continue;
-            }
-            let Some(spec) = self.settings.get(key) else {
-                return Err(format!(
-                    "`{key}` is not a setting the `{}` plugin declares",
-                    self.name
-                ));
-            };
-            if spec.optional && value == "none" {
+            self.check_setting(key, value)?;
+            let turned_off = key != "enabled"
+                && !self.is_user()
+                && value == "none"
+                && self.settings.get(key).is_some_and(|spec| spec.optional);
+            if turned_off {
                 settled.remove(key);
-                continue;
+            } else {
+                settled.insert(key.clone(), value.clone());
             }
-            spec.check(key, value)?;
-            settled.insert(key.clone(), value.clone());
         }
         if let Some((missing, _)) =
             self.settings.iter().find(|(key, spec)| !spec.optional && !settled.contains_key(*key))
@@ -234,6 +221,29 @@ impl Manifest {
             ));
         }
         Ok(settled)
+    }
+
+    /// Whether the plugin takes `value` for `key`: `enabled` as true or false, any key for the
+    /// `user` plugin, and otherwise a key it declares, with a value of its type or `"none"` for
+    /// an optional one.
+    pub fn check_setting(&self, key: &str, value: &Json) -> Result<(), String> {
+        if key == "enabled" {
+            return if value.is_boolean() {
+                Ok(())
+            } else {
+                Err("`enabled` must be true or false".to_string())
+            };
+        }
+        if self.is_user() {
+            return Ok(());
+        }
+        let Some(spec) = self.settings.get(key) else {
+            return Err(format!("`{key}` is not a setting the `{}` plugin declares", self.name));
+        };
+        if spec.optional && value == "none" {
+            return Ok(());
+        }
+        spec.check(key, value)
     }
 }
 

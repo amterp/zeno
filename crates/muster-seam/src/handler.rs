@@ -452,6 +452,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::ClearAgent(clear) => clear_agent(window, &clear),
         request::Payload::MarkUnread(mark) => mark_unread(window, &mark),
         request::Payload::PaneCompaction(set) => pane_compaction(window, &set),
+        request::Payload::SetPanePluginSettings(set) => set_pane_plugin_settings(window, set),
         request::Payload::RestartAgent(restart) => restart_agent(window, restart),
         request::Payload::ReopenPane(reopen) => reopen_pane(window, &reopen),
         request::Payload::ReadClosedPanes(_) => read_closed_panes(window),
@@ -984,6 +985,31 @@ fn show_pane(window: WindowId, show: &proto::ShowPane) -> Response {
         session::show_pane(window, &target.daemon, &pane, show.take_focus).map(|()| Response::ok()),
         &target,
     )
+}
+
+/// Sets or removes settings a plugin has for one pane alone, on the pane's daemon, which checks
+/// them. Nobody is looking at the pane, so the keyboard stays where it is.
+fn set_pane_plugin_settings(window: WindowId, set: proto::SetPanePluginSettings) -> Response {
+    if set.set_json.is_empty() && set.unset.is_empty() {
+        return Response::failure(format!(
+            "nothing was given to set or remove for the `{}` plugin, so nothing was changed",
+            set.plugin
+        ));
+    }
+    let target = match target(window, &set.daemon_id, &set.pane_id) {
+        Ok(target) => target,
+        Err(refusal) => return *refusal,
+    };
+    let Some(pane) = target.pane.clone() else {
+        return nothing_to_act_on(window, &target.daemon);
+    };
+    let intent = BackendIntent::SetPanePluginSettings {
+        pane,
+        plugin: set.plugin,
+        set_json: set.set_json.into_iter().collect(),
+        unset: set.unset,
+    };
+    placed(submit(window, &target.daemon, &intent, Keyboard::StaysPut), &target)
 }
 
 /// Sets the compaction thresholds a pane has for itself, or with nothing to set says which

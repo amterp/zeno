@@ -237,6 +237,7 @@ impl Shared {
                     placed_rules: None,
                     pushed_plugin_settings: crate::plugins::PlacedPluginSettings::default(),
                     plugin_placements: HashMap::new(),
+                    plugin_manifests: BTreeMap::new(),
                     data,
                     reachable,
                     executable,
@@ -549,6 +550,9 @@ pub(crate) struct Session {
     /// The harness and directory each pane's plugin settings were last worked out for, while
     /// the pushed settings depend on them.
     plugin_placements: HashMap<String, (Option<String>, String)>,
+    /// The `plugin.toml` of each plugin the worker last loaded, by name, which a pane's own
+    /// settings are checked against.
+    plugin_manifests: BTreeMap<String, muster_lua::loader::Manifest>,
     /// What the daemon gives its shells: the terminfo entry and the shell integration.
     data: Data,
     /// How a pane's programs reach this daemon, which every pane's environment says.
@@ -1213,6 +1217,7 @@ fn saved_pane(pane: &Pane) -> persist::Pane {
         maker_closed: pane.record.maker_closed,
         quiet_before_orphaned: pane.quiet_before_orphaned,
         compaction: pane.record.own_compaction,
+        plugin_settings: persist::plugin_settings(&pane.record.plugin_settings),
         kept_after_maker_closed: pane.kept_after_maker_closed,
         hidden_from: pane.hidden_from.clone(),
         context: pane.record.context,
@@ -1828,6 +1833,7 @@ impl Session {
             P::Unseen(unseen) => self.unseen(&unseen.pane),
             P::Quiet(quiet) => self.quiet(&quiet),
             P::SetCompaction(set) => self.set_compaction(&set),
+            P::SetPluginSettings(set) => self.set_plugin_settings(&set),
             P::MakerClosed(closed) => self.maker_closed(&closed),
             P::Restart(restart) => match self.restart(&restart) {
                 Ok(restarting) => return Handled::Restart(Box::new(restarting)),
@@ -2281,9 +2287,9 @@ impl Session {
             Payload::PaneClosed(_) => self.closed_by.take(),
             _ => None,
         };
-        if self.pushed_plugin_settings.is_scoped()
-            && let Payload::PaneOpened(proto::PaneOpened { pane: Some(record) })
-            | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload
+        if let Payload::PaneOpened(proto::PaneOpened { pane: Some(record) })
+        | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload
+            && (self.pushed_plugin_settings.is_scoped() || !record.plugin_settings.is_empty())
         {
             let placement = (record.pane.clone(), record.agent.clone(), record.cwd.clone());
             self.place_for_plugins(placement);
@@ -3079,6 +3085,7 @@ impl Session {
             record.state_since_ms = None;
         }
         record.own_compaction = saved.compaction;
+        record.plugin_settings = persist::plugin_settings_record(&saved.plugin_settings);
         record.context = saved.context + 1;
         if let Err(reply) = self.open(record.clone(), grid, process, program) {
             self.reopen_failed(&reopening.closed);
@@ -4835,10 +4842,9 @@ impl Session {
     /// when the `compaction` that runs is the built-in one.
     pub(crate) fn plugin_settings(&self, builtin_compaction: bool) -> muster_lua::host::Settings {
         let records = || self.panes.iter().map(|pane| &pane.record);
-        let pushed =
-            self.pushed_plugin_settings.resolve(records().map(|record| {
-                (record.pane.as_str(), record.agent.as_deref(), Path::new(&record.cwd))
-            }));
+        let pushed = self
+            .pushed_plugin_settings
+            .resolve(records().map(crate::plugins::PluginSettingsPane::of));
         if !builtin_compaction {
             return pushed;
         }
@@ -4859,13 +4865,11 @@ impl Session {
     }
 
     /// Tells the plugins their settings may have changed when a pane opened, or moved to
-    /// another harness or directory, while the pushed settings depend on those. Called as the
-    /// record is published and before the plugins are told of it, so that they take the
-    /// settings before they hear of the change.
+    /// another harness or directory, while the pushed settings depend on those or the pane has
+    /// settings of its own, as one brought back by a restart does. Called as the record is
+    /// published and before the plugins are told of it, so that they take the settings before
+    /// they hear of the change.
     fn place_for_plugins(&mut self, (pane, agent, cwd): (String, Option<String>, String)) {
-        if !self.pushed_plugin_settings.is_scoped() {
-            return;
-        }
         let placement = (agent, cwd);
         if self.plugin_placements.get(&pane) != Some(&placement) {
             self.plugin_placements.insert(pane, placement);
@@ -6070,6 +6074,79 @@ impl Session {
         Reply::done()
     }
 
+    /// Sets or removes the settings a plugin has for one pane alone, each checked against the
+    /// plugin's `plugin.toml` before any is kept.
+    fn set_plugin_settings(&mut self, set: &pane_request::SetPluginSettings) -> Reply {
+        let Some(index) = self.pane_index(&set.pane) else {
+            return Reply::not_there(format!("no pane {} on this daemon", set.pane));
+        };
+        let Some(manifest) = self.plugin_manifests.get(&set.plugin) else {
+            let mut running: Vec<&str> = self.plugin_manifests.keys().map(String::as_str).collect();
+            if running.is_empty() {
+                running.push("none yet");
+            }
+            return Reply::refused(format!(
+                "no plugin called `{}` runs on this daemon, so nothing would read a setting for \
+                 it. Running: {}.",
+                set.plugin,
+                running.join(", ")
+            ));
+        };
+        if let Some(both) = set.unset.iter().find(|key| set.set_json.contains_key(*key)) {
+            return Reply::refused(format!(
+                "`{both}` is both set and removed, so nothing was changed. Say one of them."
+            ));
+        }
+        let held = self.panes[index].record.plugin_settings.get(&set.plugin);
+        let mut table: muster_lua::host::JsonMap =
+            held.and_then(|json| serde_json::from_str(json).ok()).unwrap_or_default();
+        for (key, text) in &set.set_json {
+            let value = match serde_json::from_str(text) {
+                Ok(value) => value,
+                Err(error) => {
+                    return Reply::refused(format!(
+                        "the value given for `{}.{key}` is not JSON ({error}), so nothing was \
+                         changed",
+                        set.plugin
+                    ));
+                }
+            };
+            if let Err(why) = manifest.check_setting(key, &value) {
+                return Reply::refused(format!("{why}, so nothing was changed"));
+            }
+            table.insert(key.clone(), value);
+        }
+        for key in &set.unset {
+            table.remove(key);
+        }
+        let changed = if table.is_empty() {
+            None
+        } else {
+            Some(serde_json::Value::Object(table).to_string())
+        };
+        let record = &mut self.panes[index].record;
+        if record.plugin_settings.get(&set.plugin) == changed.as_ref() {
+            return Reply::already();
+        }
+        match changed {
+            Some(json) => record.plugin_settings.insert(set.plugin.clone(), json),
+            None => record.plugin_settings.remove(&set.plugin),
+        };
+        let record = record.clone();
+        self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        self.plugins.settings_changed();
+        self.persister.changed();
+        Reply::done()
+    }
+
+    /// Takes the `plugin.toml` of each plugin the worker loaded.
+    pub(crate) fn set_plugin_manifests(
+        &mut self,
+        manifests: BTreeMap<String, muster_lua::loader::Manifest>,
+    ) {
+        self.plugin_manifests = manifests;
+    }
+
     /// Works out again which thresholds apply to pane `index`: after the rules, its own
     /// thresholds, its agent or its directory changed, and on each report of its context.
     fn refresh_compaction(&mut self, index: usize) {
@@ -7029,6 +7106,7 @@ impl Session {
             maker: saved.maker,
             maker_closed: saved.maker_closed,
             own_compaction: saved.compaction,
+            plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
             // Whatever agent comes back starts a context no plugin has judged.
             context: saved.context + 1,
             session_id: resume.as_ref().map(|resume| resume.session.clone()),

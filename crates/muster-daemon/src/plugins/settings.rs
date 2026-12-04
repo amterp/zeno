@@ -1,14 +1,14 @@
 //! Every plugin's settings, resolved for each pane (`docs/lua-plugins.md`, section 13).
 //!
 //! An app pushes the `[plugins]` settings as `config.toml` places them ([`Pushed`]), and each key
-//! resolves on its own for a pane: the longest `[[directory]]` holding its directory, then its
-//! harness, then the root. The `compaction` plugin's thresholds are not pushed that way yet:
+//! resolves on its own for a pane: what the pane has for itself (`Pane.plugin_settings`), then
+//! the longest `[[directory]]` holding its directory, then its harness, then the root. The `compaction` plugin's thresholds are not pushed that way yet:
 //! they come from what this daemon already applies to each pane (`record.compaction`).
 //!
 //! A pane's table is laid over the root's, so a threshold off for one pane and set at the root is
 //! said as `"none"`, which is how an optional setting is turned off (`Manifest::settle`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use muster_core::compaction::{Setting, Thresholds};
@@ -104,26 +104,24 @@ impl Placed {
         !self.pushed.harness.is_empty() || !self.pushed.directory.is_empty()
     }
 
-    /// Every plugin's settings: the root's, and for each pane in `panes` - its id, its
-    /// harness and its directory - the keys its harness and directories set.
-    pub(crate) fn resolve<'a>(
-        &self,
-        panes: impl IntoIterator<Item = (&'a str, Option<&'a str>, &'a Path)>,
-    ) -> Settings {
+    /// Every plugin's settings: the root's, and for each pane in `panes` the keys its own
+    /// settings, its harness and its directories set.
+    pub(crate) fn resolve<'a>(&self, panes: impl IntoIterator<Item = PaneAt<'a>>) -> Settings {
         let mut settings = Settings::default();
         for (name, root) in &self.pushed.plugins {
             settings.plugins.entry(name.clone()).or_default().root.clone_from(root);
         }
-        for (pane, harness, cwd) in panes {
-            for (name, table) in self.for_pane(harness, cwd) {
-                settings.plugins.entry(name).or_default().panes.insert(pane.to_string(), table);
+        for pane in panes {
+            for (name, table) in self.for_pane(pane.harness, pane.cwd, &own_tables(pane.own)) {
+                settings.plugins.entry(name).or_default().panes.insert(pane.id.to_string(), table);
             }
         }
         settings
     }
 
-    /// The keys that resolve differently for a pane running `harness` in `cwd`, by plugin.
-    fn for_pane(&self, harness: Option<&str>, cwd: &Path) -> Tables {
+    /// The keys that resolve differently for a pane running `harness` in `cwd` with `own`
+    /// settings of its own, by plugin.
+    fn for_pane(&self, harness: Option<&str>, cwd: &Path, own: &Tables) -> Tables {
         let mut tables = Tables::new();
         let mut lay = |from: &Tables| {
             for (name, table) in from {
@@ -145,8 +143,38 @@ impl Placed {
         for (_, block) in holding {
             lay(&block.plugins);
         }
+        lay(own);
         tables
     }
+}
+
+/// What [`Placed::resolve`] needs of one pane.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PaneAt<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) harness: Option<&'a str>,
+    pub(crate) cwd: &'a Path,
+    /// `Pane.plugin_settings`: each plugin's own keys as JSON text.
+    pub(crate) own: &'a HashMap<String, String>,
+}
+
+impl<'a> PaneAt<'a> {
+    pub(crate) fn of(record: &'a proto::Pane) -> PaneAt<'a> {
+        PaneAt {
+            id: &record.pane,
+            harness: record.agent.as_deref(),
+            cwd: Path::new(&record.cwd),
+            own: &record.plugin_settings,
+        }
+    }
+}
+
+/// A pane's own settings as tables. The daemon checked each before keeping it, so one that does
+/// not read is not there.
+fn own_tables(own: &HashMap<String, String>) -> Tables {
+    own.iter()
+        .filter_map(|(name, json)| Some((name.clone(), serde_json::from_str(json).ok()?)))
+        .collect()
 }
 
 /// `settings` with the `compaction` plugin's thresholds from `compaction` laid over it: the
@@ -273,10 +301,14 @@ mod tests {
             }"#,
         );
         let deep = Path::new("/Users/somebody/src/muster/crates");
+        let none = HashMap::new();
+        let mine = HashMap::from([("tidy".to_string(), r#"{ "after": "1m" }"#.to_string())]);
+        let at = |id, harness, cwd, own| PaneAt { id, harness: Some(harness), cwd, own };
         let settings = placed.resolve([
-            ("p1", Some("claude"), deep),
-            ("p2", Some("codex"), Path::new("/Users/somebody/src/other")),
-            ("p3", Some("codex"), Path::new("/tmp")),
+            at("p1", "claude", deep, &none),
+            at("p2", "codex", Path::new("/Users/somebody/src/other"), &none),
+            at("p3", "codex", Path::new("/tmp"), &none),
+            at("p4", "claude", deep, &mine),
         ]);
         let tidy = &settings.plugins["tidy"];
         assert_eq!(tidy.root["after"], Json::from("10m"));
@@ -286,6 +318,8 @@ mod tests {
         assert_eq!(p1["enabled"], Json::from(false), "the longest directory adds its own");
         assert_eq!(tidy.panes["p2"].get("enabled"), None, "only under ~/src/muster");
         assert!(!tidy.panes.contains_key("p3"), "nothing differs from the root");
+        assert_eq!(tidy.panes["p4"]["after"], Json::from("1m"), "the pane's own beats them all");
+        assert_eq!(tidy.panes["p4"]["loud"], Json::from(false), "and passes on what it omits");
     }
 
     #[test]
@@ -303,7 +337,7 @@ mod tests {
         );
         let mut record = pane("p1", Some(50), None);
         record.cwd = "/w".to_string();
-        let resolved = placed.resolve([("p1", None, Path::new("/w"))]);
+        let resolved = placed.resolve([PaneAt::of(&record)]);
         let settings = with_compaction(resolved, compaction(Thresholds::default(), [&record]));
         let p1 = &settings.plugins[COMPACTION].panes["p1"];
         assert_eq!(p1["enabled"], Json::from(false));

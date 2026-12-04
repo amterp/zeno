@@ -3130,6 +3130,7 @@ pub(crate) fn submit_from(
             | BackendIntent::ClearPane { .. }
             | BackendIntent::MarkUnread { .. }
             | BackendIntent::SetPaneCompaction { .. }
+            | BackendIntent::SetPanePluginSettings { .. }
             | BackendIntent::RestartAgent { .. }
             | BackendIntent::RenameTab { .. }
             | BackendIntent::SetTabColor { .. }

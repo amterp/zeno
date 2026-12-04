@@ -491,6 +491,22 @@ fn a_compaction_is_asked_of_the_daemon(here: &Here) {
     assert!(refused.contains("runs no agent"), "{refused}");
     a_compaction_queued_says_what_it_waits_for(here);
     a_panes_thresholds_are_set_and_read_at_the_daemon(here);
+    a_panes_plugin_setting_is_checked_and_kept_at_the_daemon(here);
+}
+
+/// With no window, `plugin set` gives a pane a setting of its own at its daemon, which checks
+/// it against the plugin first.
+fn a_panes_plugin_setting_is_checked_and_kept_at_the_daemon(here: &Here) {
+    ok(&here.muster(&["plugin", "set", "--pane", "p3", "compaction.nudge_at", "60"]));
+    let refused = refused_with(
+        &here.muster(&["plugin", "set", "--pane", "p3", "compaction.nudge_at", "soon"]),
+        1,
+    );
+    assert!(refused.contains("nudge_at"), "{refused}");
+    let refused =
+        refused_with(&here.muster(&["plugin", "set", "--pane", "p3", "compaction.later", "1"]), 1);
+    assert!(refused.contains("is not a setting the `compaction` plugin declares"), "{refused}");
+    ok(&here.muster(&["plugin", "set", "--pane", "p3", "compaction.nudge_at", "--unset"]));
 }
 
 /// With no window, `pane compaction` sets a pane's own thresholds at the daemon and reads back
