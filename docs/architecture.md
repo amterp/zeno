@@ -751,6 +751,11 @@ message box travel as three events, because they change at different paces and t
 a draft edit is answered with the draft instead, and a member's agent state is its pane's own event. The shell marks the
 sidebar rows of the members' panes from the members column's event.
 
+The app saves drafts by pane ID in `state/holding/conversation-drafts.toml`. A pane keeps its draft
+and any pending post when it moves to another window, including one that is closed. Reopening a
+closed pane brings back its own draft. An older draft in a window's arrangement goes into the
+first matching conversation pane that window opens, and is removed after the new file is saved.
+
 **A quiet pane asks for nobody.** Quiet is a flag on the pane that its daemon keeps, set when the pane is made or
 later (`muster docs agents`, "Out of sight"), for an agent's helpers that the agent watches over messaging. Such a
 pane takes no part in the unread set: no banner, and nothing for the chord to whatever asks to go to. That is more

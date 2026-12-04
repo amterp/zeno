@@ -649,6 +649,8 @@ If there is no pane to split, it opens a tab. Pass `--placement left`, `right`, 
 when it is hidden. The command prints the callsign. With `--json`, it prints the `pane`, `callsign`,
 and `window`. Move, resize, hide, or reopen the conversation through the usual pane commands.
 `muster msg close` and Esc close the focused conversation pane. Both verbs need an open window.
+Reopen that pane with `muster pane reopen` to recover its draft. Moving the pane carries its draft
+with it.
 
 Muster reads messages for the human once the conversation pane has the keyboard in the focused
 window and its first page has arrived. The agent list marks the members of the focused conversation.

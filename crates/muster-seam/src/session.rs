@@ -296,6 +296,7 @@ pub(crate) fn set_tab_holders(record: &str, arrangement: &str, socket: &str) {
     let first = session.front;
     session.windows[first].name = holding.register(arrangement);
     session.holding = holding;
+    session.boxes = conversation::Boxes::restore(record, arrangement);
 }
 
 /// A daemon found or started, and how it is reached.
@@ -907,8 +908,7 @@ pub(crate) struct Session {
     /// One copy of each group's log and members while some window shows its conversation,
     /// shared by every window showing it (`conversation`).
     conversations: BTreeMap<GroupKey, conversation::Shared>,
-    /// Last window holding each conversation pane, also while it is hidden.
-    conversation_windows: BTreeMap<PaneKey, WindowId>,
+    boxes: conversation::Boxes,
 
     /// How big each pane's text is, for the panes somebody has sized.
     ///
@@ -1072,13 +1072,8 @@ pub(crate) struct Window {
 
     conversations: BTreeMap<GroupKey, conversation::Showing>,
 
-    /// The message box's draft for each group, whole, kept with the arrangement so leaving a
-    /// conversation or quitting loses nothing. A window's own: typing in one window never
-    /// appears in another.
+    /// Drafts from before conversations became panes, waiting to be used again in this window.
     drafts: BTreeMap<GroupKey, muster_core::conversation::Draft>,
-
-    /// Where the last post from each group's message box stands.
-    sending: BTreeMap<GroupKey, conversation::Sending>,
 }
 
 /// Where a window is between being taken on and being closed.
@@ -1177,7 +1172,6 @@ impl Default for Window {
             bridge_baselines: BTreeMap::new(),
             conversations: BTreeMap::new(),
             drafts: BTreeMap::new(),
-            sending: BTreeMap::new(),
         }
     }
 }
@@ -1790,7 +1784,9 @@ impl Session {
                         })
                         .filter(|pane| {
                             !attached.contains_key(pane)
-                                && mirror.pane(pane).is_some_and(|record| record.has_terminal())
+                                && mirror
+                                    .pane(pane)
+                                    .is_some_and(muster_core::mirror::Pane::has_terminal)
                         }),
                 );
             }
@@ -5831,6 +5827,7 @@ fn save(session: &mut Session, window: WindowId) {
         .iter()
         .filter(|(_, draft)| !draft.text.is_empty() || draft.picked.is_some())
         .map(|(group, draft)| saved::SavedDraft {
+            pane: None,
             daemon: group.daemon.clone(),
             group: group.group.clone(),
             text: draft.text.clone(),
@@ -8073,6 +8070,7 @@ pub(crate) fn quitting(close_sessions: bool) {
             }
         }
         session.quitting = true;
+        session.boxes.save();
         // What changed in the last second, a message box's draft above all, is otherwise written
         // down only once it has been still for that second, which a quit does not wait for.
         for window in session.windows.ids() {

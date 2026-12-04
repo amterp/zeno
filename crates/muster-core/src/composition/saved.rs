@@ -99,6 +99,7 @@ pub struct Saved {
 /// A message box's draft for one group, whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedDraft {
+    pub pane: Option<PaneKey>,
     pub daemon: DaemonId,
     pub group: String,
     pub text: String,
@@ -457,6 +458,10 @@ fn pane_table((pane, offset): (&PaneKey, i32)) -> toml::Value {
 
 fn draft_table(draft: &SavedDraft) -> toml::Value {
     let mut table = toml::Table::new();
+    if let Some(pane) = &draft.pane {
+        table.insert("pane".to_string(), toml::Value::String(pane.pane.to_string()));
+        table.insert("pane_daemon".to_string(), toml::Value::String(pane.daemon.to_string()));
+    }
     table.insert("daemon".to_string(), toml::Value::String(draft.daemon.to_string()));
     table.insert("group".to_string(), toml::Value::String(draft.group.clone()));
     table.insert("text".to_string(), toml::Value::String(draft.text.clone()));
@@ -733,6 +738,10 @@ fn report_window_wide_text_size(window: Option<&toml::Table>) {
 fn read_draft(value: &toml::Value) -> Option<SavedDraft> {
     let table = value.as_table()?;
     Some(SavedDraft {
+        pane: text(table, "pane_daemon").zip(text(table, "pane")).map(|(daemon, pane)| PaneKey {
+            daemon: DaemonId::new(daemon),
+            pane: PaneId::new(pane),
+        }),
         daemon: DaemonId::new(text(table, "daemon")?),
         group: text(table, "group")?,
         text: text(table, "text").unwrap_or_default(),

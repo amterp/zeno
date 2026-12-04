@@ -1,0 +1,21 @@
+id = "conversation-pane-drafts"
+question = "Where does Muster keep the draft for a conversation pane?"
+tags = ["messages", "panes", "persistence"]
+paths = ["crates/muster-seam/src/session/conversation.rs", "crates/muster-core/src/composition/saved.rs"]
+
+[[revisions]]
+id = "uw2c3elh"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The app saves each draft by pane identity in the state directory beside the tab-holding record.
+A draft and an in-flight send follow the same pane when it moves. Reopening that pane restores its
+draft. Old drafts still in a window file are adopted by the first matching pane the window opens.'''
+why = '''
+A conversation now moves independently of its window. The pane identity distinguishes drafts even
+if two panes for the same group were opened and closed at different times. The file is local to
+the app, so drafts stay off the daemon and survive a move involving a closed window.'''
+review = "Overnight design decision for morning review"

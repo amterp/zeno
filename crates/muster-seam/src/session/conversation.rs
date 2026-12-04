@@ -6,11 +6,13 @@
 //! shell.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use muster_core::attention::GroupKey;
+use muster_core::composition::saved::{self, Saved, SavedDraft};
 use muster_core::composition::{DaemonId, PaneKey};
 use muster_core::conversation::{self, Named};
 use muster_core::conversation::{
@@ -27,7 +29,7 @@ use muster_daemon_client::convert::messaging;
 use muster_daemon_proto::msg_answer;
 use muster_daemon_proto::msg_request::{self, Request as Asked};
 
-use super::{SESSION, Session, WindowId, answer_as_human, answered_as_human, save};
+use super::{SESSION, Session, WindowId, answer_as_human, answered_as_human};
 use crate::proto::{self, Event, Response, event, response};
 use crate::{convert, ffi};
 
@@ -60,12 +62,125 @@ pub(crate) struct Showing {
 
 /// Where a post from a message box stands, with what settling an unknown one from the log needs.
 #[derive(Debug, Clone)]
-pub(crate) struct Sending {
+struct Sending {
     sent: Sent,
     /// The draft as it was sent, which a kept post clears only while the box still holds it.
     draft: Draft,
     /// The last entry the conversation held when it was sent.
     after: u64,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Boxes {
+    panes: BTreeMap<PaneKey, MessageBox>,
+    file: Option<(PathBuf, String)>,
+}
+
+#[derive(Debug)]
+struct MessageBox {
+    group: GroupKey,
+    draft: Option<Draft>,
+    sending: Option<Sending>,
+}
+
+impl Boxes {
+    pub(super) fn restore(holders: &str, arrangement: &str) -> Self {
+        let Some(base) = [holders, arrangement].into_iter().find(|path| !path.is_empty()) else {
+            return Self::default();
+        };
+        let path = Path::new(base).with_file_name("conversation-drafts.toml");
+        match std::fs::read_to_string(&path) {
+            Ok(text) => match saved::from_toml(&text) {
+                Ok(kept) => Self {
+                    panes: kept
+                        .drafts
+                        .into_iter()
+                        .filter_map(|kept| {
+                            let pane = kept.pane.clone()?;
+                            let (group, draft) = restored_draft(kept);
+                            Some((pane, MessageBox { group, draft: Some(draft), sending: None }))
+                        })
+                        .collect(),
+                    file: Some((path, text)),
+                    ..Self::default()
+                },
+                Err(error) => Self::unreadable(&path, &error),
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                Self { file: Some((path, String::new())), ..Self::default() }
+            }
+            Err(error) => Self::unreadable(&path, &error.to_string()),
+        }
+    }
+
+    fn unreadable(path: &Path, error: &str) -> Self {
+        log::warn(
+            "conversation.drafts_unreadable",
+            fields! {
+                "path" => path.display().to_string(), "why" => error,
+                "impact" => "this session keeps its conversation drafts in memory",
+            },
+        );
+        Self::default()
+    }
+
+    pub(super) fn save(&mut self) -> bool {
+        let Some((path, written)) = &mut self.file else { return false };
+        let drafts: Vec<_> = self
+            .panes
+            .iter()
+            .filter_map(|(pane, box_)| {
+                let draft = box_
+                    .draft
+                    .as_ref()
+                    .filter(|draft| !draft.text.is_empty() || draft.picked.is_some())?;
+                Some(SavedDraft {
+                    pane: Some(pane.clone()),
+                    daemon: box_.group.daemon.clone(),
+                    group: box_.group.group.clone(),
+                    text: draft.text.clone(),
+                    to: draft.to.clone(),
+                    urgent: draft.urgent,
+                    picked: draft.picked.clone(),
+                })
+            })
+            .collect();
+        if drafts.is_empty() && written.is_empty() {
+            return true;
+        }
+        let text = saved::to_toml(&Saved { drafts, ..Saved::default() });
+        if &text == written {
+            return true;
+        }
+        let staged = path.with_extension("writing");
+        let result = std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))
+            .and_then(|()| std::fs::write(&staged, &text))
+            .and_then(|()| std::fs::rename(&staged, &*path));
+        if let Err(error) = result {
+            log::warn(
+                "conversation.drafts_unsaved",
+                fields! {
+                    "path" => path.display().to_string(), "why" => error.to_string(),
+                    "impact" => "the latest conversation drafts are still in memory",
+                },
+            );
+            return false;
+        }
+        *written = text;
+        true
+    }
+}
+
+pub(super) fn restored_draft(kept: SavedDraft) -> (GroupKey, Draft) {
+    let key = GroupKey { daemon: kept.daemon, group: kept.group };
+    let draft = Draft {
+        text: kept.text,
+        to: kept.to,
+        urgent: kept.urgent,
+        addressed: conversation::Addressed::Chosen,
+        picked: kept.picked,
+    };
+    (key, draft)
 }
 
 /// What the app holds about a group some window shows.
@@ -143,12 +258,11 @@ impl Session {
         let Some(shared) = self.conversations.get(group).filter(|shared| shared.loaded) else {
             return;
         };
-        let opening = draft::opening(&shared.group);
         for &id in windows {
-            let window = &mut self.windows[id];
-            let shows = window.conversations.contains_key(group);
-            if shows && window.drafts.get(group).is_none_or(Draft::untouched) {
-                window.drafts.insert(group.clone(), opening.clone());
+            let Some(shown) = self.windows[id].conversations.get(group) else { continue };
+            let Some(box_) = self.boxes.panes.get_mut(&shown.pane) else { continue };
+            if box_.draft.as_ref().is_none_or(Draft::untouched) {
+                box_.draft = Some(draft::opening(&shared.group));
             }
         }
     }
@@ -276,14 +390,10 @@ pub(crate) fn leave(window: WindowId, daemon: &str, pane: &str) -> Response {
 pub(super) struct VisibilityChanges {
     windows: Vec<WindowId>,
     starts: Vec<Following>,
-    changed_drafts: BTreeSet<WindowId>,
 }
 
 impl VisibilityChanges {
     pub(super) fn publish(self) {
-        for window in self.changed_drafts {
-            save_soon(window);
-        }
         announce(&self.windows);
         for following in &self.starts {
             follow(following);
@@ -294,45 +404,28 @@ impl VisibilityChanges {
 pub(super) struct Placement {
     group: GroupKey,
     pane: PaneKey,
-    on_screen: bool,
 }
 
 pub(super) fn placed_in(roster: &Roster) -> Vec<Placement> {
     roster
         .panes()
+        .filter(|pane| pane.on_screen)
         .filter_map(|pane| {
-            Some(Placement {
-                group: pane.conversation.clone()?,
-                pane: pane.key.clone(),
-                on_screen: pane.on_screen,
-            })
+            Some(Placement { group: pane.conversation.clone()?, pane: pane.key.clone() })
         })
         .collect()
 }
 
-fn move_boxes(session: &mut Session, placed: &[(WindowId, Vec<Placement>)]) -> BTreeSet<WindowId> {
-    let Session { backends, conversation_windows, windows, .. } = session;
-    conversation_windows.retain(|pane, _| super::mirrored(backends, pane));
-    let mut changed = BTreeSet::new();
-    for (to, panes) in placed {
-        for placement in panes {
-            let Some(from) = conversation_windows.insert(placement.pane.clone(), *to) else {
-                continue;
-            };
-            if from == *to {
-                continue;
-            }
-            let group = &placement.group;
-            if let Some(draft) = windows[from].drafts.remove(group) {
-                windows[*to].drafts.insert(group.clone(), draft);
-                changed.extend([from, *to]);
-            }
-            if let Some(post) = windows[from].sending.remove(group) {
-                windows[*to].sending.insert(group.clone(), post);
-            }
-        }
+fn open_box(session: &mut Session, window: WindowId, group: &GroupKey, pane: &PaneKey) {
+    let entry = session.boxes.panes.entry(pane.clone());
+    let std::collections::btree_map::Entry::Vacant(entry) = entry else { return };
+    let draft = session.windows[window].drafts.get(group).cloned();
+    let adopted = draft.is_some();
+    entry.insert(MessageBox { group: group.clone(), draft, sending: None });
+    if adopted && session.boxes.save() {
+        session.windows[window].drafts.remove(group);
+        super::save(session, window);
     }
-    changed
 }
 
 /// Derive conversations from the panes the window draws, including restored panes.
@@ -340,16 +433,13 @@ pub(super) fn sync(
     session: &mut Session,
     placed: Vec<(WindowId, Vec<Placement>)>,
 ) -> VisibilityChanges {
-    let changed_drafts = move_boxes(session, &placed);
+    static GENERATIONS: AtomicU64 = AtomicU64::new(0);
     let mut windows = Vec::new();
     let mut all_groups = BTreeSet::new();
     let mut open = BTreeSet::new();
     for (id, placed) in placed {
-        let mut next: BTreeMap<_, _> = placed
-            .into_iter()
-            .filter(|placement| placement.on_screen)
-            .map(|placement| (placement.group, placement.pane))
-            .collect();
+        let mut next: BTreeMap<_, _> =
+            placed.into_iter().map(|placement| (placement.group, placement.pane)).collect();
         open.insert(id);
         all_groups.extend(next.keys().cloned());
         let held = &mut session.windows[id].conversations;
@@ -366,12 +456,13 @@ pub(super) fn sync(
             windows.push(id);
         }
         for (group, pane) in next {
+            open_box(session, id, &group, &pane);
             let unread_from = session
                 .attention
                 .human_notice(&group)
                 .filter(|notice| notice.count > 0 && notice.first > 0)
                 .map(|notice| notice.first);
-            held.insert(
+            session.windows[id].conversations.insert(
                 group.clone(),
                 Showing {
                     group,
@@ -392,7 +483,6 @@ pub(super) fn sync(
     }
     session.conversations.retain(|group, _| all_groups.contains(group));
     let mut starts = Vec::new();
-    static GENERATIONS: AtomicU64 = AtomicU64::new(0);
     for group in all_groups {
         if session.conversations.contains_key(&group) {
             session.refresh_openings(&group, &windows);
@@ -402,7 +492,7 @@ pub(super) fn sync(
         session.conversations.insert(group.clone(), Shared { generation, ..Shared::default() });
         starts.push(Following { group, generation });
     }
-    VisibilityChanges { windows, starts, changed_drafts }
+    VisibilityChanges { windows, starts }
 }
 
 fn follow(following: &Following) {
@@ -500,7 +590,7 @@ fn connect(group: &GroupKey) -> Result<Control, String> {
     let socket = poison::lock(&SESSION, "session")
         .daemon_socket(&group.daemon)
         .ok_or_else(|| format!("this window is no longer attached to {}", group.daemon))?;
-    Control::open(std::path::Path::new(&socket), "muster-conversation", |_, _| {})
+    Control::open(Path::new(&socket), "muster-conversation", |_, _| {})
         .map_err(|error| error.to_string())
 }
 
@@ -591,8 +681,8 @@ fn first_page(following: &Following) -> Result<(), Refusal> {
         // would have settled it ended with it: the page shows whether it was kept.
         settle(&mut session, group)
     };
-    for window in settled {
-        save_soon(window);
+    if settled {
+        save_soon();
     }
     log::info(
         "conversation.fetched",
@@ -628,8 +718,8 @@ fn arrived(following: &Following, answer: &muster_daemon_proto::MsgAnswer) -> Op
         }
         settle(&mut session, group)
     };
-    for window in settled {
-        save_soon(window);
+    if settled {
+        save_soon();
     }
     Some(changed_group)
 }
@@ -686,15 +776,12 @@ impl Coalesce {
     }
 }
 
-/// Settles each window's unknown post to `group` that the log now shows was kept: its draft
-/// clears, as a kept post's does. Says which windows' drafts changed.
-fn settle(session: &mut Session, group: &GroupKey) -> Vec<WindowId> {
-    let Some(shared) = session.conversations.get(group) else { return Vec::new() };
-    let opening = draft::opening(&shared.group);
-    let mut settled = Vec::new();
-    for id in session.windows.ids() {
-        let window = &mut session.windows[id];
-        let Some(sending) = window.sending.get(group) else { continue };
+/// Settles an unknown post once the log shows it was kept.
+fn settle(session: &mut Session, group: &GroupKey) -> bool {
+    let Some(shared) = session.conversations.get(group) else { return false };
+    let mut changed = false;
+    for (pane, box_) in session.boxes.panes.iter_mut().filter(|(_, box_)| &box_.group == group) {
+        let Some(sending) = box_.sending.as_mut() else { continue };
         if !matches!(sending.sent, Sent::Unknown { .. }) {
             continue;
         }
@@ -706,36 +793,42 @@ fn settle(session: &mut Session, group: &GroupKey) -> Vec<WindowId> {
         ) else {
             continue;
         };
-        let said = posting::KEPT_UNANSWERED.to_string();
-        let sent = sending.draft.clone();
-        window.sending.insert(
-            group.clone(),
-            Sending {
-                sent: Sent::Posted { seq, said: said.clone(), heard: true },
-                draft: sent.clone(),
-                after: seq,
-            },
-        );
-        clear_if_unchanged(window, group, &sent, &opening);
-        if let Some(shown) = window.conversations.get_mut(group) {
-            shown.posted = Some((seq, said));
-        }
-        settled.push(id);
+        let said = posting::KEPT_UNANSWERED;
+        sending.sent = Sent::Posted { seq, said: said.to_string(), heard: true };
+        sending.after = seq;
+        clear_if_unchanged(&mut box_.draft, &sending.draft, draft::opening(&shared.group));
+        note_posted(&mut session.windows, group, pane, seq, said);
+        changed = true;
     }
-    settled
+    changed
+}
+
+fn note_posted(
+    windows: &mut super::Windows,
+    group: &GroupKey,
+    pane: &PaneKey,
+    seq: u64,
+    said: &str,
+) {
+    for window in windows.values_mut() {
+        if let Some(shown) = window.conversations.get_mut(group).filter(|shown| &shown.pane == pane)
+        {
+            shown.posted = Some((seq, said.to_string()));
+        }
+    }
 }
 
 /// Puts the opening draft in place of the one a kept post was sent from, unless the human has
 /// written something else in the box since: that is theirs, and was never sent.
-fn clear_if_unchanged(window: &mut super::Window, group: &GroupKey, sent: &Draft, opening: &Draft) {
-    let unchanged = window.drafts.get(group).is_none_or(|held| {
+fn clear_if_unchanged(draft: &mut Option<Draft>, sent: &Draft, opening: Draft) {
+    let unchanged = draft.as_ref().is_none_or(|held| {
         held.text == sent.text
             && held.to == sent.to
             && held.urgent == sent.urgent
             && held.picked == sent.picked
     });
     if unchanged {
-        window.drafts.insert(group.clone(), opening.clone());
+        *draft = Some(opening);
     }
 }
 
@@ -960,25 +1053,25 @@ pub(crate) fn save_draft(window: WindowId, daemon: &str, group: &str, edit: Edit
     let key = GroupKey { daemon: DaemonId::new(daemon), group: group.to_string() };
     let (answer, told) = {
         let mut session = poison::lock(&SESSION, "session");
-        let Session { conversations, windows, .. } = &mut *session;
-        if !windows[window].conversations.contains_key(&key) {
+        let Session { boxes, conversations, windows, .. } = &mut *session;
+        let Some(shown) = windows[window].conversations.get(&key) else {
             return Response::failure("that conversation pane is no longer in this view");
-        }
+        };
+        let box_ = boxes.panes.get_mut(&shown.pane).expect("a visible conversation has a box");
         let unheard = Group::default();
         let group = conversations.get(&key).map_or(&unheard, |shared| &shared.group);
-        let before =
-            windows[window].drafts.get(&key).cloned().unwrap_or_else(|| draft::opening(group));
+        let before = box_.draft.clone().unwrap_or_else(|| draft::opening(group));
         let edited = draft::edited(&before, edit, group);
         let answer =
             convert::message_box_draft(&edited.draft, edited.cursor, &edited.completions, group);
         let held = &mut windows[window];
-        let cleared = edited_past_outcome(held, &key, &before, &edited.draft);
-        held.drafts.insert(key.clone(), edited.draft);
-        let told = shown_box(held, &key, group, cleared, &answer);
+        let cleared = edited_past_outcome(box_, &before, &edited.draft);
+        box_.draft = Some(edited.draft);
+        let told = shown_box(held, box_, &key, group, cleared, &answer);
         (answer, told)
     };
     tell_box(told);
-    save_soon(window);
+    save_soon();
     Response { payload: Some(response::Payload::Draft(answer)) }
 }
 
@@ -986,22 +1079,17 @@ pub(crate) fn save_draft(window: WindowId, daemon: &str, group: &str, edit: Edit
 /// "Sent" and a refused one's "Not sent" are about words the box no longer holds. An unknown one
 /// stays until the log settles it or the human sends again, since it warns that sending again
 /// could post the message twice. Says whether it took one away.
-fn edited_past_outcome(
-    window: &mut super::Window,
-    group: &GroupKey,
-    before: &Draft,
-    after: &Draft,
-) -> bool {
+fn edited_past_outcome(box_: &mut MessageBox, before: &Draft, after: &Draft) -> bool {
     let changed = before.text != after.text
         || before.to != after.to
         || before.urgent != after.urgent
         || before.picked != after.picked;
     let past = matches!(
-        window.sending.get(group),
+        box_.sending,
         Some(Sending { sent: Sent::Posted { .. } | Sent::Refused { .. }, .. })
     );
     if changed && past {
-        window.sending.remove(group);
+        box_.sending = None;
     }
     changed && past
 }
@@ -1012,12 +1100,13 @@ fn edited_past_outcome(
 /// cursor at the end of the words while the human writes in their middle.
 fn shown_box(
     window: &mut super::Window,
+    box_: &MessageBox,
     key: &GroupKey,
     group: &Group,
     cleared: bool,
     answer: &proto::MessageBoxDraft,
 ) -> Option<(String, proto::MessageBoxChanged)> {
-    let current = message_box(window, key, group);
+    let current = message_box(Some(box_), key, group);
     let shown = window.conversations.get_mut(key)?;
     shown.box_sent = Some(current);
     cleared.then(|| {
@@ -1050,14 +1139,14 @@ pub(crate) fn pick(
     let answer = answer.map(|answer| usize::try_from(answer).unwrap_or(usize::MAX));
     let (answered, told) = {
         let mut session = poison::lock(&SESSION, "session");
-        let Session { conversations, windows, .. } = &mut *session;
-        if !windows[window].conversations.contains_key(&key) {
+        let Session { boxes, conversations, windows, .. } = &mut *session;
+        let Some(shown) = windows[window].conversations.get(&key) else {
             return Response::failure("that conversation pane is no longer in this view");
-        }
+        };
+        let box_ = boxes.panes.get_mut(&shown.pane).expect("a visible conversation has a box");
         let unheard = Group::default();
         let group = conversations.get(&key).map_or(&unheard, |shared| &shared.group);
-        let before =
-            windows[window].drafts.get(&key).cloned().unwrap_or_else(|| draft::opening(group));
+        let before = box_.draft.clone().unwrap_or_else(|| draft::opening(group));
         let picked = match draft::pick(&before, question, answer, group) {
             Ok(picked) => picked,
             Err(why) => return Response::failure(why),
@@ -1065,47 +1154,44 @@ pub(crate) fn pick(
         let cursor = picked.text.chars().count();
         let answered = convert::message_box_draft(&picked, cursor, &[], group);
         let held = &mut windows[window];
-        let cleared = edited_past_outcome(held, &key, &before, &picked);
-        held.drafts.insert(key.clone(), picked);
-        let told = shown_box(held, &key, group, cleared, &answered);
+        let cleared = edited_past_outcome(box_, &before, &picked);
+        box_.draft = Some(picked);
+        let told = shown_box(held, box_, &key, group, cleared, &answered);
         (answered, told)
     };
     tell_box(told);
-    save_soon(window);
+    save_soon();
     Response { payload: Some(response::Payload::Draft(answered)) }
 }
 
 /// Posts `window`'s draft for `group` as the human (MIP-9, sections 3 and 4).
 pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
     let key = GroupKey { daemon: DaemonId::new(daemon), group: group.to_string() };
-    let (draft, after, pane) = {
+    let (pane, draft, after) = {
         let mut session = poison::lock(&SESSION, "session");
         let after = session.conversations.get(&key).map_or(0, |shared| shared.group.log.head());
-        let held = &mut session.windows[window];
-        let Some(shown) = held.conversations.get(&key) else {
+        let Some(shown) = session.windows[window].conversations.get(&key) else {
             return Response::failure("that conversation pane is no longer in this view");
         };
         let pane = shown.pane.clone();
-        let Some(draft) = held.drafts.get(&key).filter(|draft| draft.sends()) else {
+        let held = session.boxes.panes.get_mut(&pane).expect("a visible conversation has a box");
+        let Some(draft) = held.draft.as_ref().filter(|draft| draft.sends()) else {
             return Response::failure(
                 "the message box is empty and no answer is picked, so nothing was posted",
             );
         };
-        if matches!(held.sending.get(&key), Some(Sending { sent: Sent::Pending { .. }, .. })) {
+        if matches!(held.sending, Some(Sending { sent: Sent::Pending { .. }, .. })) {
             return Response::failure(
                 "a post from this message box is still on its way; it was not sent again",
             );
         }
         let draft = draft.clone();
-        held.sending.insert(
-            key.clone(),
-            Sending {
-                sent: Sent::Pending { text: draft.text.clone() },
-                draft: draft.clone(),
-                after,
-            },
-        );
-        (draft, after, pane)
+        held.sending = Some(Sending {
+            sent: Sent::Pending { text: draft.text.clone() },
+            draft: draft.clone(),
+            after,
+        });
+        (pane, draft, after)
     };
     announce(&[window]);
     let sent = super::posting::post_as_human(
@@ -1126,32 +1212,23 @@ pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
         },
     );
     let response = super::posting::response(&sent);
-    let (settled, window) = {
+    {
         let mut session = poison::lock(&SESSION, "session");
-        let window = session.conversation_windows.get(&pane).copied().unwrap_or(window);
-        let Session { conversations, windows, .. } = &mut *session;
+        let Session { boxes, conversations, windows, .. } = &mut *session;
+        let Some(held) = boxes.panes.get_mut(&pane) else { return response };
         let unheard = Group::default();
         let group = conversations.get(&key).map_or(&unheard, |shared| &shared.group);
-        let held = &mut windows[window];
         if let Sent::Posted { seq, said, .. } = &sent {
-            clear_if_unchanged(held, &key, &draft, &draft::opening(group));
-            if let Some(shown) = held.conversations.get_mut(&key) {
-                shown.posted = Some((*seq, said.clone()));
-            }
+            clear_if_unchanged(&mut held.draft, &draft, draft::opening(group));
+            note_posted(windows, &key, &pane, *seq, said);
         }
-        held.sending.insert(key.clone(), Sending { sent, draft, after });
+        held.sending = Some(Sending { sent, draft, after });
         // The follow may have brought the post's entry while it was still pending, when there
         // was nothing to settle, and nothing would bring it again.
-        (settle(&mut session, &key), window)
-    };
-    let mut changed = settled;
-    if !changed.contains(&window) {
-        changed.push(window);
+        settle(&mut session, &key);
     }
-    for each in &changed {
-        save_soon(*each);
-    }
-    announce(&changed);
+    save_soon();
+    announce_group(&key, Parts::ALL);
     response
 }
 
@@ -1167,49 +1244,39 @@ pub(crate) fn member_moved(pane: &PaneKey) {
     }
 }
 
-/// Writes `window`'s drafts down once they have been still for a moment.
-fn save_soon(window: WindowId) {
-    static DUE: Mutex<(BTreeSet<WindowId>, Option<Instant>)> = Mutex::new((BTreeSet::new(), None));
-    let starting = {
-        let mut due = poison::lock(&DUE, "drafts");
-        due.0.insert(window);
-        let starting = due.1.is_none();
-        due.1 = Some(Instant::now() + DRAFT_QUIET);
-        starting
-    };
+/// Saves the drafts once typing has stopped for a moment.
+fn save_soon() {
+    static DUE: Mutex<Option<Instant>> = Mutex::new(None);
+    let starting = poison::lock(&DUE, "drafts").replace(Instant::now() + DRAFT_QUIET).is_none();
     if !starting {
         return;
     }
     let spawned = std::thread::Builder::new().name("muster-drafts".into()).spawn(|| {
-        let windows = loop {
+        loop {
             let wait = {
                 let mut due = poison::lock(&DUE, "drafts");
-                match due.1 {
+                match *due {
                     Some(at) if at > Instant::now() => at - Instant::now(),
                     _ => {
-                        due.1 = None;
-                        break std::mem::take(&mut due.0);
+                        *due = None;
+                        break;
                     }
                 }
             };
             std::thread::sleep(wait);
-        };
-        let mut session = poison::lock(&SESSION, "session");
-        for window in windows {
-            save(&mut session, window);
         }
+        poison::lock(&SESSION, "session").boxes.save();
     });
     if let Err(error) = spawned {
         log::warn(
             "conversation.drafts_unsaved",
             fields! {
                 "error" => error.to_string(),
-                "impact" => "the drafts are written with the arrangement's next save instead, \
-                             which every change to the window makes",
+                "impact" => "the drafts will be written when the app quits",
                 "check" => "the process's thread limit",
             },
         );
-        poison::lock(&DUE, "drafts").1 = None;
+        *poison::lock(&DUE, "drafts") = None;
     }
 }
 
@@ -1259,7 +1326,7 @@ fn announce_parts(windows: &[WindowId], parts: Parts, only: Option<&GroupKey>) {
             .filter(|group| only.is_none_or(|only| *group == only))
             .filter_map(|group| Some((group.clone(), partner_called(&session, group)?)))
             .collect();
-        let Session { conversations, windows: held, .. } = &mut *session;
+        let Session { boxes, conversations, windows: held, .. } = &mut *session;
         let unheard = Shared::default();
         for &id in windows {
             let window = &mut held[id];
@@ -1269,8 +1336,10 @@ fn announce_parts(windows: &[WindowId], parts: Parts, only: Option<&GroupKey>) {
                     continue;
                 }
                 let shared = conversations.get(&key).unwrap_or(&unheard);
-                let told = parts.message_box.then(|| message_box(window, &key, &shared.group));
                 let shown = window.conversations.get_mut(&key).expect("a visible conversation");
+                let told = parts
+                    .message_box
+                    .then(|| message_box(boxes.panes.get(&shown.pane), &key, &shared.group));
                 if parts.thread {
                     let thread =
                         conversation(shown, shared, partners.get(&key).map(String::as_str));
@@ -1327,14 +1396,20 @@ fn conversation(
     changed
 }
 
-fn message_box(window: &super::Window, key: &GroupKey, group: &Group) -> proto::MessageBoxChanged {
+fn message_box(
+    box_: Option<&MessageBox>,
+    key: &GroupKey,
+    group: &Group,
+) -> proto::MessageBoxChanged {
     proto::MessageBoxChanged {
         daemon_id: key.daemon.to_string(),
         group: key.group.clone(),
-        draft: window.drafts.get(key).map(|held: &Draft| {
+        draft: box_.and_then(|box_| box_.draft.as_ref()).map(|held: &Draft| {
             convert::message_box_draft(held, held.text.chars().count(), &[], group)
         }),
-        sent: window.sending.get(key).map(|sending| convert::sent(&sending.sent)),
+        sent: box_
+            .and_then(|box_| box_.sending.as_ref())
+            .map(|sending| convert::sent(&sending.sent)),
     }
 }
 

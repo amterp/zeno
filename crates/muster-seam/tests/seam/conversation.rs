@@ -827,7 +827,7 @@ fn an_unanswered_post_settles_when_the_conversation_is_shown_again() {
                 || (reads_withheld.load(Ordering::SeqCst) && is_a_log_read_by_the_human(request))
         })
     });
-    show("window-1");
+    let pane = open_group("window-1", "g");
     until_loaded("window-1");
     reads_withheld.store(true, Ordering::SeqCst);
     answer(save_draft("yes", 3, &["a"]));
@@ -839,7 +839,7 @@ fn an_unanswered_post_settles_when_the_conversation_is_shown_again() {
     until_sent("window-1", post_outcome::State::Unknown);
     answer(leave());
 
-    show("window-1");
+    reopen_conversation("window-1", &pane.pane_id);
     until(
         "the post to settle from the page fetched on showing the group again",
         || {
@@ -870,13 +870,14 @@ fn two_conversation_splits_keep_two_drafts_across_relaunch() {
     assert_ne!(first.pane_id, second.pane_id);
 
     let arrangement = open.daemon.root().join("windows/window-1.toml");
+    let drafts = open.daemon.root().join("holding/conversation-drafts.toml");
     until(
         "both drafts to be written down",
         || {
-            std::fs::read_to_string(&arrangement)
+            std::fs::read_to_string(&drafts)
                 .is_ok_and(|text| text.contains("from one") && text.contains("from two"))
         },
-        || std::fs::read_to_string(&arrangement).unwrap_or_default(),
+        || std::fs::read_to_string(&drafts).unwrap_or_default(),
     );
 
     open.turn.relaunch();
@@ -925,19 +926,105 @@ fn a_conversation_carries_its_draft_and_pending_post_to_the_other_window() {
 }
 
 #[test]
+fn a_replacement_pane_does_not_overwrite_the_closed_panes_draft() {
+    let open = Open::built();
+    open_second_window(&open.daemon);
+    let closed = open_group("window-2", "g");
+    until_loaded("window-2");
+    let words = "keep these words";
+    assert_ok(&answer_in("window-2", save_draft(words, 16, &[])));
+    assert_ok(&answer_in("window-2", leave()));
+
+    show("window-1");
+    until_loaded("window-1");
+    assert_ok(&answer(save_draft("different words", 15, &[])));
+    assert_ok(&answer(request::Payload::MoveTab(MoveTab {
+        tab_id: view("window-1").tab_id,
+        window: "window-2".into(),
+    })));
+    show("window-2");
+    until_draft("window-2", "different words");
+    assert_ok(&answer_in("window-2", leave()));
+    reopen_conversation("window-2", &closed.pane_id);
+    until_draft("window-2", words);
+}
+
+#[test]
+fn a_conversations_draft_survives_a_move_from_a_closed_window() {
+    let open = Open::built();
+    open_second_window(&open.daemon);
+    let opened = open_group("window-1", "g");
+    until_loaded("window-1");
+    let words = "before closing the window";
+    assert_ok(&answer(save_draft(words, 25, &[])));
+    let tab_id = view("window-1").tab_id;
+    assert_ok(&answer_in("window-1", request::Payload::CloseWindow(CloseWindow {})));
+    assert_ok(&answer_in(
+        "window-2",
+        request::Payload::MoveTab(MoveTab { tab_id, window: "window-2".into() }),
+    ));
+
+    assert_eq!(open_group("window-2", "g").pane_id, opened.pane_id);
+    until_draft("window-2", words);
+}
+
+#[test]
+fn a_draft_in_a_tab_moved_to_a_closed_window_survives_app_relaunch() {
+    let mut open = Open::built();
+    open_second_window(&open.daemon);
+    let opened = open_group("window-1", "g");
+    until_loaded("window-1");
+    let words = "moving to a closed window";
+    assert_ok(&answer(save_draft(words, 25, &[])));
+    assert_ok(&answer_in("window-2", request::Payload::CloseWindow(CloseWindow {})));
+    assert_ok(&answer(request::Payload::MoveTab(MoveTab {
+        tab_id: view("window-1").tab_id,
+        window: "window-2".into(),
+    })));
+    assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
+
+    open.turn.relaunch();
+    muster::ffi::muster_set_event_callback(Some(note));
+    forget_events();
+    start_window(&open.daemon.muster_config(), &open.daemon.root().join("windows/window-1.toml"));
+    open_second_window(&open.daemon);
+    assert_eq!(open_group("window-2", "g").pane_id, opened.pane_id);
+    until_draft("window-2", words);
+}
+
+fn until_draft(window: &str, text: &str) {
+    until(
+        "the window to show the draft",
+        || message_box(window).draft.is_some_and(|draft| draft.text == text),
+        || format!("{window} was told {:?}", message_box(window)),
+    );
+}
+
+fn reopen_conversation(window: &str, pane: &str) {
+    let answer = answer_in(
+        window,
+        request::Payload::ReopenPane(ReopenPane { pane: pane.into(), take_focus: true }),
+    );
+    let Some(response::Payload::Reopened(reopened)) = answer.payload else {
+        panic!("the closed conversation did not reopen: {answer:?}");
+    };
+    assert_eq!(reopened.pane_id, pane);
+}
+
+#[test]
 fn a_draft_written_just_before_quitting_is_kept() {
     let open = Open::built();
     show("window-1");
     until_loaded("window-1");
-    let arrangement = open.daemon.root().join("windows/window-1.toml");
+    let drafts = open.daemon.root().join("holding/conversation-drafts.toml");
 
     answer(save_draft("last words", 10, &[]));
     assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
 
     assert!(
-        std::fs::read_to_string(&arrangement).is_ok_and(|text| text.contains("last words")),
+        std::fs::read_to_string(&drafts).is_ok_and(|text| text.contains("last words")),
         "the draft was not written down before the quit, so it is gone on the next launch: {}",
-        std::fs::read_to_string(&arrangement).unwrap_or_default()
+        std::fs::read_to_string(&drafts).unwrap_or_default()
     );
 }
 

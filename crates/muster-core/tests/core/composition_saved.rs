@@ -526,6 +526,7 @@ fn a_draft_keeps_its_picked_answer_whole_across_a_write() {
     // Kept as the question's number and the answer's words rather than an index, so reading it
     // back never depends on a message the log may not hold by then.
     let draft = SavedDraft {
+        pane: Some(PaneKey { daemon: DaemonId::new("away"), pane: PaneId::new("reply") }),
         daemon: DaemonId::new("local"),
         group: "review".to_string(),
         text: "after lunch".to_string(),
