@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "opencode-and",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1796423566170,
+  "creator": "Alexander Terp",
+  "description": "Claude Code and Codex are handed a post at their next tool call by their plugins' hooks (a_2j17531rW). OpenCode and Antigravity have no such hook wired: at work, a post delivered at once is typed into the prompt once it is empty, and OpenCode holds it until idle. Find each harness's per-tool-call hook (OpenCode's plugin events, Antigravity's hooks) and have it run the same `report --read-messages at-work`, with each harness's live tier checking it.\n\nagent-approved: finishes something the owner asked for (Fencil message-delivery-path: every harness plugin that can).",
+  "id": "a_3BbAThkfG",
+  "position": "b3w",
+  "provenance": "agent-approved",
+  "title": "OpenCode and Antigravity get their messages at work, as Claude Code and Codex now do",
+  "type": "feature",
+  "updated_at_millis": 1796423566170,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796423566170}
+  ]
+}
