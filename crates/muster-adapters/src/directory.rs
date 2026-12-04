@@ -108,25 +108,44 @@ pub struct Read {
     pub unknown_keys: Vec<String>,
 }
 
+/// The most a harness file the loader reads may hold. Manifests and adapter files run to a few
+/// kilobytes; the daemon reads every one every couple of seconds, so a file this large is a
+/// mistake that would cost it memory and time on each read.
+pub const LARGEST_FILE_BYTES: u64 = 1024 * 1024;
+
 /// The text of the file at `path`, refusing anything but a regular file once links are
-/// followed. A named pipe or a device would otherwise hold the loader, which the daemon runs
-/// every couple of seconds, until something wrote to it: the file is opened without waiting for
-/// a writer and checked before it is read.
+/// followed, and anything over [`LARGEST_FILE_BYTES`]. A named pipe or a device would otherwise
+/// hold the loader, which the daemon runs every couple of seconds, until something wrote to it:
+/// the file is opened without waiting for a writer and checked before it is read.
 pub fn read_regular(path: &Path) -> std::io::Result<String> {
     use std::io::Read as _;
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
-    let mut file = options.open(path)?;
-    if !file.metadata()?.is_file() {
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "it is not a regular file",
         ));
     }
+    let too_large = || {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("it is larger than {} MiB", LARGEST_FILE_BYTES / (1024 * 1024)),
+        )
+    };
+    if metadata.len() > LARGEST_FILE_BYTES {
+        return Err(too_large());
+    }
+    // A file still being written can grow past the size it had when it was checked.
     let mut text = String::new();
-    file.read_to_string(&mut text)?;
+    file.take(LARGEST_FILE_BYTES + 1).read_to_string(&mut text)?;
+    if text.len() as u64 > LARGEST_FILE_BYTES {
+        return Err(too_large());
+    }
     Ok(text)
 }
 

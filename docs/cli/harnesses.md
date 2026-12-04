@@ -341,7 +341,8 @@ The daemon reads the directory when it starts and looks at it every couple of se
 - its `manifest.toml` is missing, does not parse, needs a newer detection engine, or has an id
   and aliases none of which is the directory's name;
 - its `manifest.toml` or `adapter.toml` is not a regular file once links are followed, such as a
-  named pipe, which would otherwise hold the loader until something wrote to it;
+  named pipe, which would otherwise hold the loader until something wrote to it, or is larger
+  than 1 MiB;
 - its `adapter.toml` is for a contract other than 1, or has an `[inbox]` missing a key, naming
   another transport, or with a `wake` that has no `{text:json}` or spans lines;
 - a path written `{dir}/<path>` does not exist, or leads outside the directory once links are

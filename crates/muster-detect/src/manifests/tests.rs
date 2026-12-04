@@ -637,6 +637,24 @@ fn a_file_that_is_not_a_regular_file_is_refused_rather_than_waited_on() {
     }
 }
 
+/// A harness file far larger than any real one is refused before it is read, which the daemon
+/// would otherwise do every couple of seconds.
+#[test]
+fn a_harness_file_over_the_size_limit_is_refused() {
+    let padding = "#".repeat(muster_adapters::directory::LARGEST_FILE_BYTES as usize);
+    let large = format!("{}\n{padding}\n", harness("large", "1"));
+    let mine = Overrides::new(
+        "large-directories",
+        &[("good/manifest.toml", &harness("good", "1")), ("large/manifest.toml", &large)],
+    );
+    let (manifests, warnings) =
+        Manifests::load(&Sources { harnesses: Some(&mine.0), ..Sources::default() });
+    assert!(manifests.agent_named("good").is_some());
+    assert!(manifests.agent_named("large").is_none());
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].problem.contains("larger than 1 MiB"), "{warnings:?}");
+}
+
 #[test]
 fn a_harness_directory_that_cannot_be_used_leaves_the_others_loading() {
     let escaping = adapter("Escape").replace("{dir}/README.md", "{dir}/../good/manifest.toml");
