@@ -10,16 +10,13 @@ sys.dont_write_bytecode = True
 
 from codex_plugin import (
     LISTING, StepFailed, Steps, Trouble, is_stale, plugin_commands, registered, say_stopped,
+    shell_line,
 )
 
 # Two minutes a command, within the five Muster gives an install helper.
 STEPS = Steps(step_seconds=120, helper_seconds=300)
 FEATURE = ["codex", "features", "disable", "daemon_auto_start"]
 UNKNOWN_FEATURE = "Unknown feature flag"
-
-
-def printed(words):
-    return " ".join(words)
 
 
 def stale_registration():
@@ -35,7 +32,7 @@ def stale_registration():
 
 if sys.argv[1:] == ["--dry-run"]:
     for words in plugin_commands(False) + [FEATURE]:
-        print(printed(words))
+        print(shell_line(words))
     print(
         "# No Codex command was run to check its marketplace. An install removes an earlier "
         "Muster's marketplace first when needed; if running this plan reports a different "
@@ -47,7 +44,7 @@ if sys.argv[1:] == ["--dry-run"]:
 commands = plugin_commands(stale_registration()) + [FEATURE]
 try:
     for done, words in enumerate(commands):
-        print(f"$ {printed(words)}", flush=True)
+        print(f"$ {shell_line(words)}", flush=True)
         status, out, err = STEPS.run(words)
         sys.stdout.buffer.write(out)
         sys.stdout.flush()
@@ -57,13 +54,13 @@ try:
             continue
         sys.stderr.write(said)
         if status != 0:
-            left = "\n  ".join(printed(rest) for rest in commands[done:])
+            left = "\n  ".join(shell_line(rest) for rest in commands[done:])
             raise Trouble(
-                f"`{printed(words)}` failed (exit status: {status}), so installing stopped "
+                f"`{shell_line(words)}` failed (exit status: {status}), so installing stopped "
                 f"there; what it said is above. Then run what is left:\n  {left}"
             )
 except StepFailed as failed:
-    left = "\n  ".join(printed(rest) for rest in commands[done:])
+    left = "\n  ".join(shell_line(rest) for rest in commands[done:])
     say_stopped(f"{failed}, so installing stopped there. Run what is left yourself:\n  {left}")
 except (OSError, Trouble) as trouble:
     say_stopped(trouble)

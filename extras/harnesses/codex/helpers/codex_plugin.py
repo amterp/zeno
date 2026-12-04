@@ -4,6 +4,7 @@ limit. Written for the Python 3.9 macOS ships."""
 
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -19,6 +20,11 @@ PLUGIN = HERE / "plugin"
 LISTING = ["codex", "plugin", "marketplace", "list", "--json"]
 
 
+def shell_line(words):
+    """`words` as one line a person can paste into a shell, whatever the paths in it hold."""
+    return " ".join(shlex.quote(word) for word in words)
+
+
 class Trouble(Exception):
     """Something that stops a helper, said in a line for the person."""
 
@@ -27,7 +33,7 @@ class StepFailed(Trouble):
     """One of Codex's commands, and why it did not do its work."""
 
     def __init__(self, words, reason):
-        self.line = " ".join(words)
+        self.line = shell_line(words)
         super().__init__(f"`{self.line}` failed ({reason})")
 
 

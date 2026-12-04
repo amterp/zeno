@@ -167,26 +167,65 @@ fn a_command_that_fails_stops_the_install_and_says_what_is_left() {
 }
 
 /// After an update, Codex holds `muster` at the earlier version's resolved path, and refuses to add
-/// the new one beside it, so an install replaces it.
+/// the new one beside it, so an install replaces it: an earlier version still kept under
+/// `~/.muster/daemon/`, as on an SSH machine, one in an app bundle, and one that is gone.
 #[test]
 fn codex_is_installed_again_over_an_earlier_musters_marketplace() {
-    let home = Home::new("stale");
-    home.python();
-    let earlier = home.0.join("home/.muster/daemon/0.13.0/extras");
-    home.codex(&Home::listing(&earlier), "exit 0");
-    let ran = home.muster(&["harness", "install", "codex"]);
-    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    for (case, earlier, exists) in [
+        ("stale-daemon", "home/.muster/daemon/0.13.0/extras", true),
+        ("stale-bundle", "Muster.app/Contents/Resources/extras", true),
+        ("stale-gone", "home/.muster/daemon/0.12.0/extras", false),
+    ] {
+        let home = Home::new(case);
+        home.python();
+        let earlier = home.0.join(earlier);
+        if exists {
+            std::fs::create_dir_all(&earlier).unwrap();
+        }
+        home.codex(&Home::listing(&earlier), "exit 0");
+        let ran = home.muster(&["harness", "install", "codex"]);
+        assert_eq!(ran.status.code(), Some(0), "{case}: {}", text(&ran.stderr));
+        assert_eq!(
+            home.asked("codex"),
+            [
+                "plugin marketplace list --json".to_string(),
+                "plugin marketplace remove muster".to_string(),
+                format!("plugin marketplace add {}", home.codex_directory().display()),
+                "plugin add muster-codex@muster".to_string(),
+                "features disable daemon_auto_start".to_string(),
+            ],
+            "{case}"
+        );
+        assert!(text(&ran.stdout).contains("refresh_adapters_at_launch = true"), "{case}");
+    }
+}
+
+/// The commands an install prints, for a dry run or as what is left after a failure, paste into a
+/// shell as they are, whatever the directory's path holds.
+#[test]
+fn codexs_printed_commands_paste_into_a_shell_whatever_the_path() {
+    let home = Home::new("codex-quoted");
+    let directory = home.0.join("My Disk's \"extras\"/codex");
+    let ran = Command::new(Path::new(EXTRAS).join("harnesses/codex/helpers/install"))
+        .arg("--dry-run")
+        .env("MUSTER_HARNESS_DIR", &directory)
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let add = text(&ran.stdout)
+        .lines()
+        .find(|line| line.starts_with("codex plugin marketplace add "))
+        .unwrap_or_else(|| panic!("no add line in {}", text(&ran.stdout)))
+        .to_string();
+    let pasted = Command::new("/bin/sh")
+        .args(["-c", &format!("printf '%s\\n' {}", &add["codex ".len()..])])
+        .output()
+        .unwrap();
     assert_eq!(
-        home.asked("codex"),
-        [
-            "plugin marketplace list --json".to_string(),
-            "plugin marketplace remove muster".to_string(),
-            format!("plugin marketplace add {}", home.codex_directory().display()),
-            "plugin add muster-codex@muster".to_string(),
-            "features disable daemon_auto_start".to_string(),
-        ]
+        text(&pasted.stdout),
+        format!("plugin\nmarketplace\nadd\n{}\n", directory.display()),
+        "{add}"
     );
-    assert!(text(&ran.stdout).contains("refresh_adapters_at_launch = true"));
 }
 
 /// Before Codex's adapter was a harness directory, Muster registered the `extras` it sits in, and
@@ -976,7 +1015,7 @@ fn a_helper_step_past_its_limit_is_stopped_with_what_it_started() {
          try:\n    Steps(1, 60).run({step})\nexcept StepFailed as failed:\n    print(failed)\n",
     );
     assert!(
-        said.contains("`/bin/sh -c echo") && said.contains("timed out after 1 seconds"),
+        said.contains("`/bin/sh -c 'echo") && said.contains("timed out after 1 seconds"),
         "{said}"
     );
     assert!(!left, "Codex's step left its group behind");
