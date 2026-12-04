@@ -194,12 +194,13 @@ and for `cancel`, that none of the operation's queued work remains.
 `lost` means the intent went to another machine and no answer came, so it may have run.
 `muster.retry(ev)` sends it again under the same id. That machine answers from what it remembers,
 or carries it out if it never saw it, so it runs once. It remembers an intent for 10 minutes after
-it ends, and a post for a day, but not across its own restart. While no link to it is up, a retry
-returns `nil, "unreachable"`, and once the id is forgotten `nil, "unknown_submission"`. The outcome
+it ends, though not across its own restart, and a post for a day. While no link to it is up, a
+retry returns `nil, "unreachable"`, and once the id is forgotten, or after this daemon restarts or
+hands over, `nil, "unknown_submission"`. The outcome
 can no longer be learned then, and the plugin judges again from the state as it is.
 
 A guarded post is checked just before it is stored or sent to its group's home, and a context that
-changes after that is not caught.
+changes after that is not caught. A retry of one that ended `lost` is not checked again.
 
 `pane.facts` comes when a report changes the facts, not for every report. `resync` comes after
 events were dropped: what `muster.panes()`, `muster.groups()` and `muster.holding()` return is

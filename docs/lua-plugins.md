@@ -725,6 +725,7 @@ What `done` means differs by intent:
 A post's guards are checked under the session lock just before the post is stored or sent to its
 group's home. A context that changes after that check and before the post lands is not caught:
 storing the post under the session lock would break the lock order `compact_nudges.rs` records.
+A retry of a post that ended `lost` is not checked again, since the home may hold it already.
 `intent.done` names the post's pane when it was to one pane.
 
 There is no general "close a pane" intent in v1. The only close a port needs is the orphan's, and
@@ -757,9 +758,10 @@ therefore two operations.
   carried to it for 10 minutes after it ends, by that machine and the `id`. A post kept at a
   group's home on another machine follows the operation ids of programs' posts (MIP-10, section 5):
   the plugin is the client, the `id` under the asking machine's name is the operation, and the home
-  keeps it with the post for a day. Neither memory survives that daemon's restart. A retry while no
-  link to that machine is up is declined with `unreachable`, so a handler that retries on `lost`
-  cannot spin; a retry of an `id` this daemon no longer knows, 10 minutes after it ended, is
+  keeps it with the post for a day, reading it back from the group's log after a restart; the
+  memory of an intent does not survive that daemon's restart. A retry while no link to that
+  machine is up is declined with `unreachable`, so a handler that retries on `lost` cannot spin,
+  and one that cannot reach the machine once taken ends `lost` again; a retry of an `id` this daemon no longer knows, 10 minutes after it ended, is
   declined with `unknown_submission`. After either the outcome cannot be learned, and the plugin
   judges again from the state as it is. A retry of a submission that did not end `lost` sends its
   outcome again, and one still in flight sends nothing.
@@ -956,8 +958,9 @@ sends `Ready`, and serves only after `Commit`. Plugins join it like this:
 them: intents queued and not started, lines queued with the typist and not yet typed (a queued
 compaction does not cross a handoff today either), and carried requests whose answer had not come.
 The first two did not run. The third may have. The memory of submissions (section 6.2) does not
-cross either, so `muster.retry` after a takeover runs the intent again, as it does after a restart;
-the successor's ids start above the old daemon's, so none is reused.
+cross either, so after a takeover, as after a restart, `muster.retry` of an earlier id is declined
+with `unknown_submission` and the plugin submits again; the successor's ids start above the old
+daemon's, so none is reused.
 
 So across a handoff or a restart an intent is delivered at least once if the plugin asks again, and
 nothing stops a second run except the intent's own guards. A plugin therefore records an intent as
