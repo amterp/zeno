@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "api-0-8-names-a",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796390884814,
   "creator": "Alexander Terp",
   "description": "`Pane.conversation.daemon_id` is copied from the daemon record, which holds the window's name for the daemon (\"local\"). The API's own rule is that daemons are named by fixed identity. On a devenv whose group lives on the laptop, \"local\" names the wrong machine, and the value is persisted in the devenv's state file. Store and publish the group's home by identity, as msg's `Home` does. If it cannot land before 0.8 ships, leave `conversation` out of the API.\n\nagent-approved: fixes a defect in unreleased API 0.8.\n\nFrom the 2026-12-04 design review of the overnight run (reviewer report kept at /Users/amterp/.gemini/antigravity-cli/brain/d2fd2cfa-f3e4-4a78-aa1b-f76b144e6b90/scratch/design-review; findings summarized here so the card stands alone).",
   "id": "a_3BNSHprGH",
-  "position": "b2D",
+  "position": "YsR",
   "provenance": "agent-approved",
   "title": "API 0.8 names a conversation pane's messaging daemon by identity, not the window's alias",
   "type": "bug",
-  "updated_at_millis": 1796390884814,
+  "updated_at_millis": 1796411671127,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796390884814}
+    {"field":"column","value":"backlog-hi","at":1796390884814},
+    {"field":"column","value":"done","at":1796411671127}
   ]
 }

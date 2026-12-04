@@ -8,19 +8,20 @@
   "blocked_by": [
     "a_3B65FEz8P"
   ],
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796349483833,
   "creator": "Alexander Terp",
   "description": "What an out-of-tree author needs is spread over `docs/cli/harnesses.md`, `docs/configuration.md`, MIP-5, the comments in bundled manifests and the `report` usage string. MIP-5 section 9, \"Adding a harness\", describes the in-repo path only.\n\n`muster docs adapters` covers:\n\n- the manifest reference: every key, the engine version that added it, one example;\n- `report` as a contract for third parties: each flag, which need `--agent`, exit codes;\n- the environment a pane gives its programs (`MUSTER_PANE`, `MUSTER_DAEMON`, `MUSTER_DAEMON_SOCKET`) and what a harness that starts work outside the pane must pass on;\n- attribution: when a report or request is refused and why;\n- `adapter.toml` and the harness directory;\n- a checklist matching MIP-5 section 9 for the out-of-tree path, with how to test each step using `muster harness list`, `check` and `muster pane detect`.\n\nIt says plainly that the contract may still change before 1.0 and that release notes will say when it does. Write each section as the card that builds its subject ships, not all at the end. From tooling feedback a_3ArCy3FBt.",
   "id": "a_3B65G4kWC",
   "parent": "a_3B65D4TzV",
-  "position": "ZJzV",
+  "position": "YsM",
   "provenance": "approved",
   "title": "muster docs adapters: one document for someone writing a harness outside the repo",
   "type": "docs",
-  "updated_at_millis": 1796358276085,
+  "updated_at_millis": 1796411672044,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796349483833},
-    {"field":"column","value":"backlog-hi","at":1796358202204}
+    {"field":"column","value":"backlog-hi","at":1796358202204},
+    {"field":"column","value":"done","at":1796411672044}
   ]
 }

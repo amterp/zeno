@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "a-pane-s-kind-is-one",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796392054808,
   "creator": "Alexander Terp",
   "description": "Today a pane's kind is inferred: both protos carry optional canvas and conversation with a comment that at most one is set and neither means a terminal, and `muster window --json` overloads `state` with \"canvas\" or \"conversation\" (so a script filtering `.state == \\\"idle\\\"` has to know), while the API gives such panes PANE_STATE_UNKNOWN. Make it `oneof body { Terminal terminal; Canvas canvas; Conversation conversation; }` in muster_daemon.proto and muster_api.proto (wire-compatible for canvas = 19) and add a `kind` field to --json, leaving `state` for state. Cheap now while 0.8 is unreleased; the core already models it as NewPaneBody.\n\nOwner approved 2026-12-04 (\"Number three seems reasonable to me\"). From the design review, finding F5.",
   "id": "a_3BNwitG9u",
-  "position": "b2L",
+  "position": "YsS",
   "provenance": "approved",
   "title": "A pane's kind is one field: oneof body in both protos and kind in muster window --json",
   "type": "chore",
-  "updated_at_millis": 1796392054808,
+  "updated_at_millis": 1796411670961,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796392054808}
+    {"field":"column","value":"backlog-hi","at":1796392054808},
+    {"field":"column","value":"done","at":1796411670961}
   ]
 }
