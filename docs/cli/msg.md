@@ -355,6 +355,11 @@ call for five minutes is rung at work as above. Codex's hook as each turn starts
 unread, so the turn a ring starts begins with the messages it was rung for, which reaches a
 sandboxed Codex that cannot run `muster` itself. OpenCode and Antigravity have no such hook yet.
 
+A message handed over this way reaches the model as the hook's context, not as output of a command
+it ran, and Codex weighs it so: told by another agent to run a command, such as a `muster msg
+post` dictated word for word, it has been seen asking the person first rather than running it.
+Work handed over by message, a brief to read and act on, goes through as before.
+
 A Claude Code session outside any pane is woken through its inbox socket, and a wake reaches it
 between tool calls or starts a turn if it was idle. **A session started with
 `--dangerously-skip-permissions` holds the wake for approval** instead, whoever sends it, unless it

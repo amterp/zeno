@@ -724,8 +724,9 @@ fn a_codex_draft_holds_its_wake_until_the_composer_is_empty() {
     until_text(&mut control, "worker", "› half typed");
     std::thread::sleep(Duration::from_secs(4));
     let nonce = format!("draft{}", std::process::id());
-    let body =
-        format!("Run exactly: muster msg post --to integrator 'got {nonce}'. Do nothing else.");
+    // Answered in words: Codex asks the person before running a command another agent dictates
+    // in a message its hooks handed over, which is its call, not delivery's.
+    let body = format!("Reply with the single word {nonce}, and do not run any command.");
     let posted = as_integrator(
         &muster,
         &daemon,
@@ -749,7 +750,10 @@ fn a_codex_draft_holds_its_wake_until_the_composer_is_empty() {
     assert!(read_text(&mut control, "worker", 0, 0).text.contains("› half typed"));
     key(&mut input, "ctrl+u");
     let delivered = until_turns(TURN, "delivery after clearing the draft", || {
-        log_of(&mut control, &group).iter().any(|line| line == &format!("worker: got {nonce}"))
+        read_text(&mut control, "worker", 0, 0)
+            .text
+            .lines()
+            .any(|line| line.starts_with('•') && line.contains(&nonce))
     });
     assert!(delivered, "worker: {}", read_text(&mut control, "worker", 0, 0).text);
     assert_eq!(prompt_sessions(&daemon).len(), 2);
