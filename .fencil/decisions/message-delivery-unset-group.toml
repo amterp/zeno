@@ -1,0 +1,15 @@
+id = "message-delivery-unset-group"
+question = "How is a post delivered in a group whose policy sets no delivery, unaddressed posts included?"
+tags = ["messaging", "policy"]
+paths = ["crates/muster-msg/src/policy.rs", "crates/muster-msg/src/service.rs"]
+
+[[revisions]]
+id = "qzm4diql"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "At once, at work too, for every member it rings, addressed or not: one rule, `delivery = \"now\"`, for every group without a setting, existing groups included. A group made for broadcast says `delivery = \"when-idle\"` in its policy. A daemon or keeper older than protocol 1.20 delivers such a post once idle, as before."
+why = "message-urgency-default asked whether an unaddressed post in a busy group should interrupt everyone. A separate default for unaddressed posts would make one post's delivery depend on whether it named anybody, which a sender cannot see from the flag, and the groups that broadcast most (councils) are made from templates that now say when-idle. The cost: an agent's ad-hoc group where it posts unaddressed to several members interrupts each of them at work."
+review = "Chosen while building: unaddressed posts in a group with no delivery setting interrupt every member they ring, rather than having their own default."

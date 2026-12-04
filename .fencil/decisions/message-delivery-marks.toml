@@ -1,0 +1,15 @@
+id = "message-delivery-marks"
+question = "Now that most posts are delivered at once, what marks a message's delivery in wakes, reads, the conversation, banners and the API?"
+tags = ["messaging", "conversation", "api"]
+paths = ["crates/muster-daemon-proto/src/messaging.rs", "crates/muster-daemon-proto/src/reading.rs", "crates/muster-core/src/conversation", "crates/muster-daemon/src/api/messages.rs", "Sources/MusterMac/Conversation.swift", "Sources/MusterMac/Banners.swift"]
+
+[[revisions]]
+id = "gxtgwvj7"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Only a delivery against the group's way is marked. The wake line drops its \"N urgent\" count and keeps \"Read it now, before you go on\" for a wake that reaches an agent at work; `read` heads and `post`'s first line drop \", urgent\". The conversation tags a message \"Urgent\" when it was delivered at once in a group that now waits for idle, and \"When idle\" when it waited in a group that now delivers at once, judged against the group's current policy. The message box's toggle is named for the other way and asks for it (`against_delivery` in saved drafts; the old `urgent` key is dropped). Banners carry no mark, since a message for the human notifies at once either way. The API's `urgent` on a post and a waiting post is set only for a post delivered at once in a group that waits for idle, which keeps every answer a released client recorded."
+why = "A mark on every message says nothing, and with delivery at once the default nearly every message would carry one. What a reader can use is the exception: a post that broke into work where the group said not to, or one that waited where the group would not have. Judging against the current policy rather than the policy at posting time needs no new field in the log; a group whose delivery changes re-marks its history, which is rare and readable."
+review = "Chosen while building: which surfaces mark a post's delivery, and that the conversation marks only a delivery against the group's current setting."

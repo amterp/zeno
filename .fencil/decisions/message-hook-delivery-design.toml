@@ -1,0 +1,15 @@
+id = "message-hook-delivery-design"
+question = "How does a harness hook read an agent's messages at a tool call, and how does the daemon know not to ring that pane?"
+tags = ["messaging", "harnesses", "claude-code", "codex", "doorbell"]
+paths = ["crates/muster-daemon/src/report.rs", "crates/muster-msg/src/service.rs", "extras/harnesses/claude/plugin/hooks/hooks.json", "extras/harnesses/codex/plugin/hooks/hooks.json"]
+
+[[revisions]]
+id = "moqxff93"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The read rides the tool call's report: `muster-daemon report --read-messages at-work|all` sends a `msg` Read with a `hook` field on the report's own connection once the report is taken, and prints what it read as `muster msg read` would. `at-work` reads only groups holding a post delivered at once; `all`, used by Codex's UserPromptSubmit hook, reads everything. The read looks its caller up and never registers it. `report --unless /agent_id` skips a sub-agent's event by its top-level key only. Each harness's hook command translates the output: Claude Code exits 2 with it on stderr, Codex wraps it with jq as `additionalContext`. The daemon notes, in memory, each pane a hook read came from; a pane read within five minutes whose agent is not idle is not rung, and waking it marks the group woken silently, so going idle unread rings as a new wake. `join --pull`, `wait --due`, the Stop hook and `messaging-hooks.json` are gone. A post delivered at once re-wakes a participant woken and not read since only when no post in its unread batch was delivered at once before it."
+why = "message-delivery-path asked for a hook on every tool call and named `muster msg read --if-unread --from-hook`; folding the read into the report the hook already runs costs one process per tool call instead of two (measured 3.0 ms report, +0.15 ms read, at load 16), and harness-inbox-and-hook-formats keeps vendor formats out of Rust, so the hook commands translate. Liveness by pane replaces liveness by participant because a session that never joined a group still makes tool calls, and a post to it must not be typed into its busy prompt. The re-wake rule keeps once-per-batch now that most posts are delivered at once: re-waking on every such post would ring a busy agent once per message."
+review = "Chosen while building, departing from the command message-delivery-path names: the read rides report --read-messages, liveness is per pane, and an at-once post re-wakes only once per batch."

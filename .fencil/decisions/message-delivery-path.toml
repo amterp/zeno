@@ -1,7 +1,7 @@
 id = "message-delivery-path"
 question = "How are messages delivered to an agent in a pane, between a harness hook and the doorbell typed into its prompt?"
 tags = ["messaging", "harnesses", "claude-code", "codex"]
-paths = ["extras/harnesses/claude/plugin/messaging-hooks.json", "extras/harnesses/codex/plugin/messaging-hooks.json", "extras/harnesses/claude/plugin/hooks/hooks.json"]
+paths = ["extras/harnesses/claude/plugin/hooks/hooks.json", "extras/harnesses/codex/plugin/hooks/hooks.json", "crates/muster-daemon/src/report.rs"]
 
 [[revisions]]
 id = "kxpbnz5f"

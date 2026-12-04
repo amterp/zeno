@@ -1,0 +1,15 @@
+id = "message-delivery-names"
+question = "What are the post flags and policy key for choosing when a post is delivered called?"
+tags = ["messaging", "cli", "policy"]
+paths = ["crates/muster-cli/src/messaging.rs", "crates/muster-msg/src/policy.rs"]
+
+[[revisions]]
+id = "e2zbre34"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "`muster msg post --now` and `--when-idle`, which conflict. A group's policy key is `delivery = \"now\" | \"when-idle\"`, default `now`. The existing policy key `urgent` keeps its name and now lists who may post against `delivery`, either way; its refusal stays `not_urgent`. The wire keeps `Post.urgent` meaning \"now\" and adds `when_idle` beside it in both the daemon protocol (1.20) and the API (0.8), so a released API client's `urgent` keeps working."
+why = "message-urgency-default left the names to the build. \"now\" and \"when-idle\" say what happens to the recipient rather than how important the post is, which is what the flag decides now that most posts interrupt. Keeping `urgent` as the policy key avoids a rename in every saved policy file and in the API baseline; the cost is a key whose name no longer matches the flags. Alternatives weighed: `--urgent`/`--later` (urgency names importance, not timing) and a `delivery = \"interrupt\"` value (reads as a threat to the agent's work)."
+review = "Chosen while building, without the owner: the names --now, --when-idle and delivery, and keeping the policy key urgent under its old name."

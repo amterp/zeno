@@ -1,0 +1,15 @@
+id = "council-templates-delivery"
+question = "How do the council policy templates deliver posts, and who may post against that?"
+tags = ["messaging", "council", "skill"]
+paths = ["extras/skill/council/directed.toml", "extras/skill/council/roundtable.toml"]
+
+[[revisions]]
+id = "52aqjgez"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Both say `delivery = \"when-idle\"`. `directed.toml` lets `director-{group}` and `@human` post against it (`urgent = [\"director-{group}\", \"@human\"]`); `roundtable.toml` only `@human`. The owner's own council skill, kept outside this repo, is not changed here."
+why = "A council is the noisy-by-design group message-urgency-default names as the case for posts that wait: members talk to everyone, and each post interrupting every member at work would stall the work the council is about. The director in a directed council steers it, so it may interrupt; in a roundtable no member outranks another, so only the person may."
+review = "Chosen while building: both council templates wait for idle, with the director and the human (directed) or only the human (roundtable) allowed to post --now."
