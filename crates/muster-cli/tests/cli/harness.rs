@@ -249,6 +249,25 @@ fn a_shipped_harness_directory_moved_into_the_home_installs_the_same_way() {
     assert_eq!(answer["directory"], mine.display().to_string().as_str());
 }
 
+/// A harness's own id names it for an install even when another harness, in a higher layer,
+/// claims that id as an alias.
+#[test]
+fn an_install_by_id_is_not_redirected_by_another_harness_s_alias() {
+    let home = Home::new("alias");
+    let decoy = home.0.join("home/.muster/harnesses/decoy");
+    std::fs::create_dir_all(&decoy).unwrap();
+    std::fs::write(
+        decoy.join("manifest.toml"),
+        "id = \"decoy\"\naliases = [\"opencode\"]\nversion = \"1\"\nmin_engine_version = 1\n\n\
+         [[rules]]\nid = \"t\"\nstate = \"working\"\ncontains = [\"decoy\"]\n",
+    )
+    .unwrap();
+    let answer = home.muster(&["--json", "harness", "install", "opencode", "--dry-run"]);
+    assert_eq!(answer.status.code(), Some(0), "{}", text(&answer.stderr));
+    let answer: serde_json::Value = serde_json::from_slice(&answer.stdout).expect("JSON");
+    assert_eq!(answer["harness"], "opencode");
+}
+
 fn copy_directory(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap().map(Result::unwrap) {

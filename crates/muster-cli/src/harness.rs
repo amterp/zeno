@@ -102,7 +102,12 @@ pub fn display_names(environment: &BTreeMap<String, String>) -> String {
 /// The adapter `name` installs: a harness's id or alias, or a compiled adapter's directory.
 fn installing(name: &str, environment: &BTreeMap<String, String>) -> Result<Installable, Trouble> {
     let manifests = loaded(environment);
-    let id = manifests.agent_named(name).map(|agent| agent.id().to_string());
+    // A harness's own id first: another harness may claim it as an alias in a higher layer.
+    let id = if manifests.adapter_for(name).is_some() {
+        Some(name.to_string())
+    } else {
+        manifests.agent_named(name).map(|agent| agent.id().to_string())
+    };
     let found = id
         .as_deref()
         .and_then(|id| manifests.adapter_for(id).map(|adapter| (id, adapter)))
