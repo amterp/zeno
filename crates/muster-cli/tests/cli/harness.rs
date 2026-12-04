@@ -872,37 +872,28 @@ fn automatic_refresh_uses_the_login_profiles_path_and_codex_home() {
     );
 }
 
-/// Adding the plugin again turns it on (Codex 0.173), so a refresh puts back a plugin the person
-/// had turned off.
+/// Adding the plugin again turns it on (Codex 0.173) and Codex has no command to turn it off, so a
+/// refresh leaves a plugin the person turned off as it is, and says why, rather than editing
+/// Codex's config.
 #[test]
-fn a_refresh_leaves_a_turned_off_plugin_turned_off() {
+fn a_refresh_leaves_a_turned_off_plugin_and_codexs_config_alone() {
     let home = Home::new("refresh-turned-off");
     home.copied_plugin();
     std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
     home.refresh_codex(&Home::listing(&home.codex_directory().canonicalize().unwrap()));
     let config = home.0.join("home/.codex/config.toml");
-    std::fs::write(
-        &config,
-        "model = \"x\"\n\n[plugins.\"muster-codex@muster\"]\nenabled = false\n\n[features]\n",
-    )
-    .unwrap();
-    let codex = home.0.join("bin/codex");
-    let mut script = std::fs::read_to_string(&codex).unwrap();
-    write!(
-        script,
-        "if [ \"$*\" = 'plugin add muster-codex@muster' ]; then\n\
-         /usr/bin/sed -i '' 's/enabled = false/enabled = true/' '{}'\nfi\n",
-        config.display()
-    )
-    .unwrap();
-    std::fs::write(codex, script).unwrap();
+    let turned_off = "model = \"x\"\n\n[plugins.\"muster-codex@muster\"]\nenabled = false\n";
+    std::fs::write(&config, turned_off).unwrap();
     let ran = home.refresh();
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
-    assert!(text(&ran.stdout).contains("stays turned off"), "{}", text(&ran.stdout));
-    assert_eq!(
-        std::fs::read_to_string(&config).unwrap(),
-        "model = \"x\"\n\n[plugins.\"muster-codex@muster\"]\nenabled = false\n\n[features]\n"
+    assert!(
+        text(&ran.stdout).contains("turned off, so its copy was left alone"),
+        "{}",
+        text(&ran.stdout)
     );
+    assert!(home.asked("codex").is_empty(), "{:?}", home.asked("codex"));
+    assert_eq!(std::fs::read_to_string(home.copy().join("hooks/hooks.json")).unwrap(), "{}");
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), turned_off);
 }
 
 impl Home {

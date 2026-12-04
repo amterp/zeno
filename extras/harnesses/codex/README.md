@@ -35,7 +35,8 @@ Codex records the marketplace by its resolved path, which on an SSH machine is t
 `~/.muster/extras` pointed at. Install and refresh remove a marketplace an earlier Muster install
 left, including the `extras/` a Muster registered before Codex's adapter was this directory; one
 added from another source, such as another checkout, is left for you to remove. Adding the plugin
-again turns it on, so a refresh turns a plugin you had turned off back off.
+again turns it on, so a refresh leaves a plugin you turned off as it is, copy included; turn it
+on before refreshing, or install again.
 
 This directory is the `muster` marketplace: `.agents/plugins/marketplace.json` offers Codex one
 plugin, `plugin/`, which is what Codex copies. `adapter.toml` says how Muster installs it, and the

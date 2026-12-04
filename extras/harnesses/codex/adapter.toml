@@ -17,7 +17,8 @@ then = [
 on_failure = "If it says a `muster` marketplace is already added from somewhere else, such as a checkout of Muster's source, `codex plugin marketplace remove muster` makes room for this one."
 
 # Codex copies the plugin into its own cache when it is installed, and keeps that copy until it
-# is added again. Adding it again also turns it back on, which the refresh helper undoes.
+# is added again. Adding it again also turns it back on, so the refresh helper leaves a plugin that
+# is turned off alone.
 [helpers]
 install = "{dir}/helpers/install"
 differs = "{dir}/helpers/differs"

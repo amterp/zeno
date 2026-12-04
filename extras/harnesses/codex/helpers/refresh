@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Adds Muster's Codex plugin again over the copy Codex keeps, keeping whether the person had it
-turned off. Muster runs this only once `differs` says the copy differs, and checks it afterwards
+"""Adds Muster's Codex plugin again over the copy Codex keeps. Muster runs this only once `differs` says the copy differs, and checks it afterwards
 (Fencil harness-adapter-helpers). Exit 0 when refreshed, 3 when nothing is installed, 4 when the
 copy was left alone on purpose."""
 
@@ -11,8 +10,8 @@ import sys
 sys.dont_write_bytecode = True
 
 from codex_plugin import (
-    LISTING, Steps, Trouble, codex_home, copy_now, differs, disable_again,
-    is_ours, is_stale, plugin_commands, plugin_disabled, registered, say_stopped,
+    LISTING, Steps, Trouble, codex_home, copy_now, differs, is_ours, is_stale,
+    plugin_commands, plugin_disabled, registered, say_stopped,
 )
 
 # Ten seconds a command, as many as fit in the minute Muster gives a refresh helper.
@@ -29,6 +28,13 @@ copy = copy_now(home) if home else None
 if copy is None:
     print("Codex plugin not installed; nothing to refresh.")
     sys.exit(3)
+# Adding the plugin turns it on (Codex 0.173), and Codex has no command to turn it off again;
+# Muster does not edit a harness's config.
+if plugin_disabled(home):
+    left_alone(
+        "Codex's Muster plugin is turned off, so its copy was left alone. Turn it on and run "
+        "`muster harness refresh codex`, or run `muster harness install codex`, which turns it on."
+    )
 try:
     (home / "plugins").mkdir(parents=True, exist_ok=True)
     lock = open(home / "plugins/.muster-refresh.lock", "a")
@@ -49,13 +55,9 @@ try:
     replace = is_stale(root)
     if not replace and not is_ours(root):
         left_alone("Codex's muster marketplace uses another source; it was left alone.")
-    turned_off = plugin_disabled(home)
     for words in plugin_commands(replace):
         STEPS.require(words)
-    if turned_off:
-        disable_again(home)
-    off = " It stays turned off, as it was." if turned_off else ""
-    print(f"Codex plugin refreshed; restart Codex and review changed hooks in /hooks.{off}")
+    print("Codex plugin refreshed; restart Codex and review changed hooks in /hooks.")
 # Muster says what a failure leaves and what to run, around the reason given here.
 except (OSError, Trouble) as trouble:
     say_stopped(trouble)

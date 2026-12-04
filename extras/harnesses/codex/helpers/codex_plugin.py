@@ -193,8 +193,7 @@ TABLE = f'[plugins."{PLUGIN_ID}"]'
 
 
 def plugin_disabled(home):
-    """Whether Codex's config.toml turns Muster's plugin off. `codex plugin add` turns it back on
-    (Codex 0.173), so a refresh writes this back after adding the plugin again."""
+    """Whether Codex's config.toml turns Muster's plugin off."""
     try:
         text = (home / "config.toml").read_text()
     except OSError:
@@ -216,31 +215,6 @@ def enabled(lines):
             value = value.split("#")[0].strip()
             return {"true": True, "false": False}.get(value)
     return None
-
-
-def disable_again(home):
-    """Sets the plugin's `enabled` back to false in Codex's config.toml, written whole and moved
-    into place, through a link to it where there is one."""
-    config = (home / "config.toml").resolve()
-    lines = config.read_text().splitlines(keepends=True)
-    inside = False
-    done = False
-    for index, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped.startswith("["):
-            inside = stripped == TABLE
-            continue
-        if inside and stripped.partition("=")[0].strip() == "enabled":
-            lines[index] = "enabled = false\n"
-            done = True
-            break
-    if not done:
-        if lines and not lines[-1].endswith("\n"):
-            lines[-1] += "\n"
-        lines.append(f"\n{TABLE}\nenabled = false\n")
-    temporary = config.with_name(f".{config.name}.muster-{os.getpid()}")
-    temporary.write_text("".join(lines))
-    os.replace(temporary, config)
 
 
 def say_stopped(trouble):

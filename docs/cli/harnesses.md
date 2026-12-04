@@ -240,8 +240,9 @@ alone so it does not ask you to trust the same hooks again. Refresh only runs fo
 plugin whose `muster` marketplace is still registered. It replaces a marketplace an earlier Muster
 install left, and the `<extras>` a Muster registered before Codex's adapter was a harness directory,
 and leaves one added from another source, such as another checkout, alone. Adding the plugin again
-turns it on, so a refresh turns a plugin you had turned off back off. It never changes
-`daemon_auto_start`. Codex's helpers need Python 3.
+turns it on, so a refresh leaves a plugin you turned off as it is, copy included, and says so; turn
+it on before refreshing, or install again. It never changes `daemon_auto_start`. Codex's helpers
+need Python 3.
 
 After a refresh, restart Codex and review the changed hooks in `/hooks` before trusting them.
 Sessions already running keep their loaded adapter until they restart. Reading the login environment
