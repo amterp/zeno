@@ -1,0 +1,31 @@
+id = "remaining-agent-policy-ports"
+question = "In what order do the remaining agent policies move to plugins, and where does each port draw the boundary?"
+tags = ["lua", "plugins", "helpers", "messaging"]
+paths = ["docs/lua-plugins.md", "crates/muster-daemon/src/messages/makers.rs", "crates/muster-daemon/src/messages/stalls.rs"]
+
+[[revisions]]
+id = "hgunmant"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Port helpers first, then group stall notices and long blocks together, then group conversation
+policy after the at-work delivery and default urgency changes. Run each as a shipped plugin
+on primitives available to user plugins. Lua owns decisions, timing and wording. Rust owns the
+facts and checks each requested action against current state. Rust also owns identities, routing,
+readiness-gated typing, delivery and the durable log.
+
+The helpers plugin decides when to close an orphan. With the plugin disabled or broken, Muster
+leaves orphaned panes open and posts no helper notices. Rust still marks orphans, honors adoption,
+checks that a requested close is safe, and reopens helpers with their maker.
+'''
+why = '''
+The helper's daemon already sees its pane and can tell its maker through existing message
+routing. This port lets the stall judge reuse maker and reachability facts and the same
+single-per-dialog escalation guard. Group conversation defaults depend on the rules for reaching
+an agent at work. Keeping panes open when the helper policy cannot run leaves its work available
+to the person, who can see the plugin's state with muster plugin list.
+'''
+review = "Overnight design decision for morning review"
