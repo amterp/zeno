@@ -422,6 +422,32 @@ when the client stopped reading and more than 4096 messages or 32 MiB waited for
 number of the last event it was sent. A client ended for falling behind subscribes again and
 fetches the pages it lacks.
 
+## Streaming pane events from a shell (`muster events --json`)
+
+A shell script or tool that wants `api.subscribe` (`TOPIC_PANES`) without generating a protobuf
+client can run `muster events --json`. It connects directly to this machine's daemon socket
+(`$MUSTER_DAEMON_SOCKET`, else the install default), does not start a daemon if none is listening,
+and prints one JSON object per line (NDJSON), flushed per line, until stopped:
+
+- The first line is the snapshot: `{"type":"snapshot","api":"0.8","epoch":...,"through":...,
+  "sources":[...],"panes":[...]}`.
+- Each subsequent line is one API event: `pane_appeared`, `pane_changed`, `pane_closed`,
+  `source_changed`, or `machine_removed`, carrying `epoch`, `number`, `source`, and the event's
+  payload. Each `pane` object carries the full `muster.api.Pane` record, including linked machines'
+  panes with their `source` identity.
+- When the daemon ends the stream, the last line is `{"type":"ended","reason":...,"epoch":...,
+  "reached":...,"detail":...,"resubscribe":true|false}` and the command exits 3.
+
+A slow consumer that falls behind the daemon's queue budget receives `ended` with
+`"reason": "fell_behind"` and `"resubscribe": true`, and every pane change dropped in between is
+gone. A script that must not miss an edge restarts `muster events --json` and reconciles its state
+from the fresh snapshot. Closing stdout (such as `| head -n 1`) exits 0.
+
+`muster events --json` follows the daemon API's schema version (reported as `api` on the snapshot
+line), not the looser rule for agent-facing CLI verbs like `muster window --json`: while the API
+is 0.x a minor bump may break shape and says so in the release notes; from 1.0 existing fields keep
+their names and meanings within a major version.
+
 ## What the API does not do yet
 
 The CLI reaches further. Layout, tabs, windows and focus, other machines' groups and what waits

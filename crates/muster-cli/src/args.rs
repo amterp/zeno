@@ -98,6 +98,8 @@ pub enum Asking {
     CloseWindow(Option<String>),
     /// A message for this machine's daemon rather than a window.
     Message(Box<crate::messaging::Messaging>),
+    /// Stream pane updates from this machine's daemon API (`api.subscribe`).
+    Events,
     /// A harness's adapter, installed on this machine through the harness's own command.
     Install {
         adapter: &'static muster_adapters::catalog::Adapter,
@@ -312,6 +314,9 @@ enum What {
     // this is about the machine, and the daemons worth knowing about are exactly the ones no
     // window is showing.
     Daemons,
+
+    /// Stream the daemon API's pane snapshot and updates as one event per line
+    Events,
 
     /// Upgrade the Muster app through Homebrew, in a tab of its own, and open it again after
     //
@@ -1456,6 +1461,7 @@ pub fn parse(
             send(request::Payload::ReadWindow(ReadWindow { layout: *layout }))
         }
         What::Daemons => send(request::Payload::ReadDaemons(ReadDaemons {})),
+        What::Events => Asking::Events,
         What::Upgrade => send(request::Payload::UpgradeMuster(UpgradeMuster {})),
         // The window's verb among the daemon's: a conversation is shown in a window. No daemon
         // is named, which the core reads as this machine's: the human is homed here, and a group
@@ -1679,6 +1685,10 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         ),
         Asking::Message(_) => {
             "`muster msg` reaches an agent by its pane on every machine, whichever window shows it"
+                .to_string()
+        }
+        Asking::Events => {
+            "`muster events` reads this machine's daemon API directly rather than a window"
                 .to_string()
         }
         Asking::Survey { .. } => "`muster window list` lists every window".to_string(),

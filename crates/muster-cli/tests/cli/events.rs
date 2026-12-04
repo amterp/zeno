@@ -1,0 +1,310 @@
+//! `muster events --json`: thin NDJSON client of the daemon API's `api.subscribe` (`TOPIC_PANES`).
+
+use std::io::{BufRead, BufReader};
+use std::os::unix::net::UnixListener;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
+
+use muster_api as api;
+use muster_api::connection;
+use muster_daemon_proto::{self as proto, input_event, pane_request};
+use muster_harness::requests::{close_request, create, expect, in_new_tab, make, pane, until_text};
+use muster_harness::{Daemon, Input, PATIENCE};
+use serde_json::Value;
+
+fn command(socket: &Path, home: &Path, arguments: &[&str]) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_muster"));
+    cmd.args(arguments)
+        .env_clear()
+        .env("HOME", home)
+        .env("MUSTER_HOME", home)
+        .env("MUSTER_DAEMON_SOCKET", socket)
+        .stdin(Stdio::null());
+    cmd
+}
+
+fn spawn_lines(child: &mut Child) -> Receiver<String> {
+    let stdout = child.stdout.take().expect("piped stdout");
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    rx
+}
+
+fn recv_json(rx: &Receiver<String>, waiting_for: &str) -> Value {
+    let line = rx
+        .recv_timeout(PATIENCE)
+        .unwrap_or_else(|error| panic!("timed out waiting for {waiting_for}: {error}"));
+    serde_json::from_str(&line)
+        .unwrap_or_else(|error| panic!("line was not JSON ({error}): {line}"))
+}
+
+fn next_matching(rx: &Receiver<String>, waiting_for: &str, pred: impl Fn(&Value) -> bool) -> Value {
+    let deadline = std::time::Instant::now() + PATIENCE;
+    let mut seen = Vec::new();
+    while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+        match rx.recv_timeout(left) {
+            Ok(line) => {
+                let value: Value = serde_json::from_str(&line)
+                    .unwrap_or_else(|error| panic!("line was not JSON ({error}): {line}"));
+                if pred(&value) {
+                    return value;
+                }
+                seen.push(value);
+            }
+            Err(_) => break,
+        }
+    }
+    panic!("never received {waiting_for}; saw: {seen:?}");
+}
+
+#[test]
+fn events_json_streams_snapshot_pane_lifecycle_facts_and_replaced_end() {
+    let mut daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    until_text(&mut control, "p1", "");
+
+    let home = daemon.root().join("events-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut child = command(daemon.socket_path(), &home, &["events", "--json"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("muster events spawns");
+    let lines = spawn_lines(&mut child);
+
+    // Line 1 is the API snapshot.
+    let snapshot = recv_json(&lines, "initial snapshot");
+    assert_eq!(snapshot["type"], "snapshot", "{snapshot}");
+    assert_eq!(snapshot["api"], api::version::API.to_string(), "{snapshot}");
+    let epoch = snapshot["epoch"].as_u64().expect("epoch");
+    assert!(snapshot["sources"].as_array().is_some_and(|s| !s.is_empty()), "{snapshot}");
+    let panes = snapshot["panes"].as_array().expect("panes array");
+    let p1 = panes.iter().find(|p| p["pane"] == "p1").expect("p1 in snapshot");
+    assert_eq!(p1["state"], "idle", "{p1}");
+    assert!(p1["idle_since_ms"].as_u64().is_some(), "{p1}");
+
+    // Pane creation arrives as pane_appeared with a monotonic sequence number.
+    make(&mut control, create("p2", in_new_tab("t2")));
+    let appeared = next_matching(&lines, "pane_appeared for p2", |v| {
+        v["type"] == "pane_appeared" && v["pane"]["pane"] == "p2"
+    });
+    assert_eq!(appeared["epoch"], epoch);
+    let n1 = appeared["number"].as_u64().expect("number");
+    assert!(n1 >= 1);
+
+    // Reporting context_tokens arrives as pane_changed.
+    let report = pane_request::Report {
+        pane: "p1".to_string(),
+        agent: "claude".to_string(),
+        context_used: Some(55.0),
+        context_tokens: Some(410_000),
+        ..Default::default()
+    };
+    expect(&mut control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
+    let reported = next_matching(&lines, "pane_changed with context_tokens", |v| {
+        v["type"] == "pane_changed"
+            && v["pane"]["pane"] == "p1"
+            && v["pane"]["facts"]["context_tokens"] == 410_000
+    });
+    let n2 = reported["number"].as_u64().expect("number");
+    assert!(n2 > n1, "expected increasing sequence numbers: {n1} -> {n2}");
+
+    // Sending input updates last_input_ms in pane_changed.
+    let mut input = Input::connect(daemon.socket_path());
+    input.send(
+        "p2",
+        input_event::Input::Send(input_event::Send {
+            text: "echo hi".into(),
+            enter: true,
+            ..Default::default()
+        }),
+    );
+    let typed = next_matching(&lines, "pane_changed with last_input_ms", |v| {
+        v["type"] == "pane_changed"
+            && v["pane"]["pane"] == "p2"
+            && v["pane"]["last_input_ms"].as_u64().is_some()
+    });
+    let n3 = typed["number"].as_u64().expect("number");
+    assert!(n3 > n2);
+
+    // Closing p2 arrives as pane_closed.
+    expect(&mut control, close_request("p2"), proto::Outcome::Done);
+    let closed = next_matching(&lines, "pane_closed for p2", |v| {
+        v["type"] == "pane_closed" && v["pane"] == "p2"
+    });
+    assert!(closed["number"].as_u64().expect("number") > n3);
+
+    // Replacing the daemon ends the stream with reason "replaced" and resubscribe=true.
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    let ended = next_matching(&lines, "ended(replaced)", |v| v["type"] == "ended");
+    assert_eq!(ended["reason"], "replaced", "{ended}");
+    assert_eq!(ended["resubscribe"], true, "{ended}");
+    assert_eq!(ended["epoch"], epoch, "{ended}");
+
+    let status = child.wait().expect("child exits");
+    assert_eq!(status.code(), Some(3), "replaced ends with exit 3 (safe to reconnect)");
+}
+
+#[test]
+fn events_json_exits_zero_when_reader_closes_stdout() {
+    let daemon = Daemon::start_built();
+    let home = daemon.root().join("pipe-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut child = command(daemon.socket_path(), &home, &["events", "--json"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("muster events spawns");
+
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut first = String::new();
+    reader.read_line(&mut first).expect("snapshot line");
+    let snapshot: Value = serde_json::from_str(&first).expect("valid json");
+    assert_eq!(snapshot["type"], "snapshot");
+    // Drop stdout reader to simulate `| head -n 1`, then trigger one event so the write hits EPIPE.
+    drop(reader);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+
+    let status = child.wait().expect("child exits");
+    assert_eq!(status.code(), Some(0), "broken pipe exits 0");
+}
+
+#[test]
+fn events_json_reports_fell_behind_and_exits_3() {
+    let dir =
+        std::env::temp_dir().join(format!("muster-events-fell-behind-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let socket = dir.join("fake-api.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let hello = connection::receive::<api::Hello>(&mut stream).unwrap().unwrap();
+        assert_eq!(hello.kind(), api::Kind::Api);
+        let welcome = api::HelloAnswer {
+            answer: Some(api::hello_answer::Answer::Welcome(api::Welcome {
+                api: Some(api::version::API),
+                machine: Some(api::Machine {
+                    source: Some(api::Source { daemon: "d-test".into(), instance: 1 }),
+                    name: "local".into(),
+                    version: "0.0.0".into(),
+                    features: None,
+                }),
+            })),
+        };
+        connection::send(&mut stream, &welcome).unwrap();
+        let req = connection::receive::<api::Request>(&mut stream).unwrap().unwrap();
+        let answer = api::DaemonMessage {
+            message: Some(api::daemon_message::Message::Answer(api::Answer {
+                correlation: req.correlation,
+                outcome: api::Outcome::Done.into(),
+                epoch: 5,
+                through: 0,
+                detail: Some(api::answer::Detail::Snapshot(api::Snapshot {
+                    epoch: 5,
+                    through: 0,
+                    ..api::Snapshot::default()
+                })),
+                ..api::Answer::default()
+            })),
+        };
+        connection::send(&mut stream, &answer).unwrap();
+        let mut ended = api::Ended {
+            epoch: 5,
+            reached: 42,
+            detail: "client passed its budget".into(),
+            ..api::Ended::default()
+        };
+        ended.set_reason(api::ended::Reason::FellBehind);
+        connection::send(
+            &mut stream,
+            &api::DaemonMessage { message: Some(api::daemon_message::Message::Ended(ended)) },
+        )
+        .unwrap();
+    });
+
+    let output = command(&socket, &dir, &["events", "--json"]).output().expect("runs");
+    server.join().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(output.status.code(), Some(3));
+    let lines: Vec<Value> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0]["type"], "snapshot");
+    assert_eq!(lines[1]["type"], "ended");
+    assert_eq!(lines[1]["reason"], "fell_behind");
+    assert_eq!(lines[1]["epoch"], 5);
+    assert_eq!(lines[1]["reached"], 42);
+    assert_eq!(lines[1]["resubscribe"], true);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("fell behind"), "{stderr}");
+}
+
+#[test]
+fn events_refuses_window_flag_and_exits_3_when_no_daemon_answers() {
+    let dir = std::env::temp_dir().join(format!("muster-events-errors-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let missing = dir.join("missing.sock");
+
+    let refused = command(&missing, &dir, &["--window", "window-2", "events", "--json"])
+        .output()
+        .expect("runs");
+    assert_eq!(refused.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&refused.stderr);
+    assert!(err.contains("--window"), "{err}");
+
+    let unreachable = command(&missing, &dir, &["events", "--json"]).output().expect("runs");
+    assert_eq!(unreachable.status.code(), Some(3));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn events_text_mode_prints_readable_lines() {
+    let daemon = Daemon::start_built();
+    let home = daemon.root().join("text-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut child = command(daemon.socket_path(), &home, &["events"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("muster events spawns");
+    let lines = spawn_lines(&mut child);
+
+    let first = lines.recv_timeout(PATIENCE).expect("snapshot line");
+    assert!(first.starts_with("snapshot "), "{first}");
+
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let mut saw_appeared = false;
+    while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+        if let Ok(line) = lines.recv_timeout(left)
+            && line.contains("pane_appeared")
+            && line.contains("p1")
+        {
+            saw_appeared = true;
+            break;
+        }
+    }
+    assert!(saw_appeared, "never saw pane_appeared in human mode");
+    let _ = child.kill();
+    let _ = child.wait();
+}

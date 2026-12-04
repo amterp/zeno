@@ -525,6 +525,10 @@ has both.
 With `--layout` the watch draws the layout instead, and again each time the arrangement changes
 ("The layout" above).
 
+For full whole-pane snapshots and updates (including facts, token counts, idle and input
+timestamps, and linked-machine sources) rather than state transitions alone, use
+`muster events --json` (`muster docs api`).
+
 ## daemons[]
 
 One entry per machine this window is attached to. A machine the config names that is still being

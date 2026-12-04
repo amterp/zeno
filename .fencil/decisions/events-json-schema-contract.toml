@@ -1,0 +1,17 @@
+id = "events-json-schema-contract"
+question = "Does `muster events --json` follow the daemon API's schema version or the looser CLI `--json` rule?"
+tags = ["api", "cli", "events"]
+paths = ["crates/muster-cli/src/events.rs", "docs/cli/api.md"]
+
+[[revisions]]
+id = "2v7ibg6w"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "`muster events --json` follows the daemon API's schema version (reported as `api` on the initial snapshot line), not the looser rule for agent-facing CLI verbs like `muster window --json`."
+why = '''
+`muster events --json` is a thin 1-to-1 NDJSON projection of `api.subscribe` (`proto/muster_api.proto`), built so shell scripts and external tools can consume the daemon API stream without generating a protobuf client. Tying its JSON shape to the API version costs no extra maintenance while Muster is pre-1.0 (0.x allows breaking changes with a minor bump and release note) and gives shell scripts the same additive-within-a-major stability promise as protobuf clients from 1.0 onward, while leaving agent-oriented CLI verbs like `muster window --json` free to evolve without ceremony.
+'''
+review = "Overnight decision for morning review"

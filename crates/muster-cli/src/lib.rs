@@ -26,6 +26,7 @@ pub mod diagram;
 pub mod dial;
 pub mod docs;
 pub mod environment;
+pub mod events;
 pub mod harness;
 pub mod messaging;
 pub mod opening;
@@ -253,6 +254,12 @@ fn run_command<W: Write>(
         args::Asking::Message(messaging) => {
             let rendered = messaging::run(*messaging, environment, input, json);
             return finish(rendered, json, out, errors);
+        }
+        args::Asking::Events => {
+            return match events::run(environment, json, out) {
+                Ok(()) => 0,
+                Err(trouble) => report(&trouble, json, errors),
+            };
         }
         args::Asking::Send(request) => request,
         args::Asking::CanvasFrom { mut request, from } => {
