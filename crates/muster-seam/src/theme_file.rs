@@ -21,7 +21,10 @@ fn resolve(
         let home = home.ok_or_else(|| format!("Cannot find HOME to open theme {name:?}."))?;
         return read(&home.join(relative));
     }
-    if path.is_absolute() || name.contains('/') || name.ends_with(".toml") {
+    if path.is_absolute()
+        || name.contains('/')
+        || path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
+    {
         let directory = config.parent().unwrap_or_else(|| Path::new(""));
         return read(&directory.join(path));
     }
@@ -105,6 +108,7 @@ mod tests {
         install(".muster/themes/tokyo-night.toml", "#123456");
         install(".muster/packages/example/themes/custom.toml", "#234567");
         install("custom.toml", "#345678");
+        install("upper.TOML", "#56789a");
 
         let load_config = |selection: &str| {
             parse_with_theme(&format!("theme = {selection:?}"), |name| {
@@ -116,6 +120,7 @@ mod tests {
             ("catppuccin-latte", "#4c4f69"),
             ("custom", "#234567"),
             ("custom.toml", "#345678"),
+            ("upper.TOML", "#56789a"),
             ("~/custom.toml", "#345678"),
             (home.join("custom.toml").to_str().unwrap(), "#345678"),
         ] {
