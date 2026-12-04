@@ -12,6 +12,7 @@ mod harness;
 mod install_main;
 mod messaging;
 mod two_windows;
+mod unknown_harness;
 mod upgrading;
 mod waiting_on_agents;
 mod without_a_window;
