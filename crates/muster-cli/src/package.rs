@@ -22,7 +22,7 @@ use crate::args::PackageTask;
 use crate::{Trouble, report};
 use config_file::ConfigFile;
 use git::{Prompts, Repo};
-use store::{Contents, KINDS, Manifest, Published, Store};
+use store::{Contents, KINDS, Manifest, Prepared, Published, Store};
 
 /// How many commit subjects `update` prints before it counts the rest.
 const SUBJECTS: usize = 10;
@@ -105,8 +105,7 @@ impl Context<'_> {
         Ok(file)
     }
 
-    /// Prepares `commit` as `name`, checks that every harness directory it holds resolves
-    /// beside the harnesses detection already loads, and puts it in use.
+    /// [`Context::prepare`]s `commit` as `name` and puts it in use.
     fn install(
         &self,
         repo: &Repo,
@@ -114,6 +113,21 @@ impl Context<'_> {
         source: &str,
         commit: &str,
     ) -> Result<(Published, Manifest, Contents), String> {
+        let prepared = self.prepare(repo, name, source, commit)?;
+        let (manifest, contents) = (prepared.manifest.clone(), prepared.contents.clone());
+        let published = self.store.publish(prepared)?;
+        Ok((published, manifest, contents))
+    }
+
+    /// Prepares `commit` as `name` and checks that every harness directory it holds resolves
+    /// beside the harnesses detection would load with it installed.
+    fn prepare(
+        &self,
+        repo: &Repo,
+        name: &str,
+        source: &str,
+        commit: &str,
+    ) -> Result<Prepared, String> {
         let prepared = self.store.prepare(repo, name, source, commit)?;
         let harnesses = prepared.directory().join(packages::HARNESSES);
         let label =
@@ -130,9 +144,7 @@ impl Context<'_> {
                 })?;
             }
         }
-        let (manifest, contents) = (prepared.manifest.clone(), prepared.contents.clone());
-        let published = self.store.publish(prepared)?;
-        Ok((published, manifest, contents))
+        Ok(prepared)
     }
 
     fn add(
@@ -217,14 +229,14 @@ impl Context<'_> {
             let (said, document, outcome) = self.update_one(spec);
             text += &said;
             match outcome {
-                Outcome::Moved(published) => moved.push((spec, published, listed.len())),
+                Outcome::Moved(prepared) => moved.push((spec, prepared, listed.len())),
                 Outcome::Refused => refused = true,
                 Outcome::Kept => {}
             }
             listed.push(document);
         }
         if !moved.is_empty() {
-            refused |= self.pin(&moved, &mut text, &mut listed)?;
+            refused |= self.publish(moved, &mut text, &mut listed)?;
         }
         if specs.is_empty() {
             text = if auto {
@@ -236,50 +248,58 @@ impl Context<'_> {
         Ok(Done { text, document: json!({ "packages": listed }), refused })
     }
 
-    /// Moves the pin of each package an update published, in `config.toml` as it is now, so a
-    /// save made while git fetched is kept. A package whose pin changed meanwhile goes back to
-    /// the version it was at, and so does every one when the file cannot be saved. Says whether
-    /// any was put back.
-    fn pin(
+    /// Puts in use each package an update prepared, once every fetch is done, and moves its pin
+    /// in `config.toml` as it is now, so a save made while git fetched is kept. A package whose
+    /// block changed meanwhile is left as it was, and every one goes back to the version it was
+    /// at when the file cannot be saved. Says whether any was left.
+    fn publish(
         &self,
-        moved: &[(&PackageSpec, Published, usize)],
+        moved: Vec<(&PackageSpec, Prepared, usize)>,
         text: &mut String,
         listed: &mut [Value],
     ) -> Result<bool, String> {
-        let restore_all = |problem: String| {
-            let restored: Vec<_> =
-                moved.iter().map(|(_, published, _)| self.store.restore(published)).collect();
-            let restored = restored.into_iter().collect::<Result<Vec<()>, String>>().map(|_| ());
-            format!("{problem}. No package was updated{}", undone(restored))
-        };
-        let mut config = self.open_config().map_err(restore_all)?;
-        let mut kept = Vec::new();
-        let mut conflicted = false;
-        for (spec, published, at) in moved {
-            let now = config.spec(&spec.name).map_err(restore_all)?;
-            if now.is_some_and(|now| now.commit == spec.commit) {
-                config.set_commit(&spec.name, published.commit());
-                kept.push(published);
-                continue;
+        let mut config = self.open_config()?;
+        let mut published = Vec::new();
+        let mut left = false;
+        for (spec, prepared, at) in moved {
+            let unchanged = config.spec(&spec.name)?.is_some_and(|now| now == *spec);
+            let put = if unchanged {
+                self.store.publish(prepared)
+            } else {
+                Err(format!(
+                    "config.toml changed {}'s block while it was being updated, so it was left as \
+                     written",
+                    spec.name
+                ))
+            };
+            match put {
+                Ok(done) => {
+                    config.set_commit(&spec.name, done.commit());
+                    published.push(done);
+                }
+                Err(problem) => {
+                    left = true;
+                    let _ = writeln!(text, "{}  not updated: {problem}", spec.name);
+                    listed[at] =
+                        json!({ "name": spec.name, "outcome": "refused", "problem": problem });
+                }
             }
-            conflicted = true;
-            let restored = self.store.restore(published);
-            let problem = format!(
-                "config.toml changed {}'s block while it was being updated, so its pin was left as \
-                 written{}",
-                spec.name,
-                undone(restored)
-            );
-            let _ = writeln!(text, "{}  not updated: {problem}", spec.name);
-            listed[*at] = json!({ "name": spec.name, "outcome": "refused", "problem": problem });
         }
-        if !kept.is_empty() {
-            config.save().map_err(restore_all)?;
+        if published.is_empty() {
+            return Ok(left);
         }
-        for published in kept {
-            self.store.finish(published);
+        if let Err(problem) = config.save() {
+            let restored = published
+                .iter()
+                .map(|done| self.store.restore(done))
+                .collect::<Result<Vec<()>, String>>()
+                .map(|_| ());
+            return Err(format!("{problem}. No package was updated{}", undone(restored)));
         }
-        Ok(conflicted)
+        for done in &published {
+            self.store.finish(done);
+        }
+        Ok(left)
     }
 
     fn update_one(&self, spec: &PackageSpec) -> (String, Value, Outcome) {
@@ -306,10 +326,10 @@ impl Context<'_> {
             }
             let before =
                 installed.as_ref().and_then(|found| store::validate(&found.directory).ok());
-            let (published, manifest, contents) =
-                self.install(&repo, &spec.name, &spec.source, &newest)?;
+            let prepared = self.prepare(&repo, &spec.name, &spec.source, &newest)?;
+            let (manifest, contents) = (&prepared.manifest, &prepared.contents);
             let (count, subjects) = repo.between(&from, &newest, SUBJECTS).unwrap_or_default();
-            let changes = changes(before.as_ref().map(|(_, contents)| contents), &contents);
+            let changes = changes(before.as_ref().map(|(_, contents)| contents), contents);
             let mut text = format!(
                 "{}  {} → {}, {count} commit{} on {along}\n",
                 spec.name,
@@ -336,7 +356,7 @@ impl Context<'_> {
                 "changes": changes.iter().map(|(kind, change)| (kind.to_string(), change.to_json())).collect::<serde_json::Map<_, _>>(),
                 "version": manifest.version,
             });
-            Ok((text, document, Outcome::Moved(published)))
+            Ok((text, document, Outcome::Moved(prepared)))
         };
         attempt().unwrap_or_else(|problem| {
             let text = format!(
@@ -540,7 +560,7 @@ impl Context<'_> {
 }
 
 enum Outcome {
-    Moved(Published),
+    Moved(Prepared),
     Kept,
     Refused,
 }

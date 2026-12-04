@@ -67,24 +67,29 @@ pub(crate) fn loaded_with_directory(
     loading(environment, |sources| Manifests::load_with_directory(sources, path, harness))
 }
 
-/// [`loaded`], with the harness directories in `directory` read as the package `name` at
-/// `label`, in place of any package installed under that name: what detection would load once
-/// that version is installed.
+/// [`loaded`], with the harness directories in `directory` read as this machine's package
+/// `name` at `label`, in place of any installed under that name and in the place detection
+/// gives it: synced packages below this machine's own, and those in name order.
 pub(crate) fn loaded_with_package(
     environment: &BTreeMap<String, String>,
     name: &str,
     label: String,
     directory: PathBuf,
 ) -> Manifests {
-    let prefix = format!("{name}@");
-    loading_packages(
-        environment,
-        |packages| {
-            packages.retain(|found| !found.package.starts_with(&prefix));
-            packages.push(muster_detect::PackageHarnesses { package: label, directory });
-        },
-        Manifests::load,
-    )
+    let home = muster_home(environment).map(PathBuf::from);
+    let synced = home.as_deref().map(muster_daemon_proto::install::synced_packages);
+    let own = home.as_deref().map(muster_core::packages::root);
+    let named = |label: &str| label.split_once('@').map_or(label, |(name, _)| name).to_string();
+    let mut mine = muster_core::packages::harness_directories(&[own.as_deref()]);
+    mine.retain(|(found, _)| named(found) != name);
+    mine.push((label, directory));
+    mine.sort_by_key(|(found, _)| named(found));
+    let packages: Vec<_> = muster_core::packages::harness_directories(&[synced.as_deref()])
+        .into_iter()
+        .chain(mine)
+        .map(|(package, directory)| muster_detect::PackageHarnesses { package, directory })
+        .collect();
+    loading_packages(environment, |found| *found = packages, Manifests::load)
 }
 
 fn loading(

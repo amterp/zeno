@@ -340,6 +340,40 @@ fn an_update_whose_pin_cannot_be_saved_keeps_the_previous_version() {
     assert!(!scratch.muster_home().join("packages/.versions/widgets").join(repo.head()).exists());
 }
 
+/// Detection lays packages in name order, so a variant is checked against the base it will
+/// actually be laid over: here `zzz`'s, which sits above `aaa`'s own and lacks the region the
+/// variant reads.
+#[test]
+fn a_variant_is_checked_over_the_base_detection_would_choose() {
+    let scratch = Scratch::new();
+    let zzz = scratch.repo(
+        "zzz",
+        &[
+            ("muster-package.toml", "name = \"zzz\"\n"),
+            ("harnesses/base/manifest.toml", &harness("base")),
+        ],
+    );
+    assert_eq!(scratch.muster(&["add", &zzz.source()]).0, 0);
+    let regioned = format!(
+        "{}\n[[rows]]\nid = \"marker\"\nregex = '^status$'\n\n[regions.status]\nstart = {{ row = \"marker\" }}\n",
+        harness("base").replace("min_engine_version = 1", "min_engine_version = 21")
+    );
+    let variant = "id = \"variant\"\nextends = \"base\"\nmin_engine_version = 23\n\n[[rules]]\n\
+                   id = \"v\"\nstate = \"blocked\"\ncontains = [\"v\"]\nregion = \"status\"\n";
+    let aaa = scratch.repo(
+        "aaa",
+        &[
+            ("muster-package.toml", "name = \"aaa\"\n"),
+            ("harnesses/base/manifest.toml", &regioned),
+            ("harnesses/variant/manifest.toml", variant),
+        ],
+    );
+    let (code, out, errors) = scratch.muster(&["add", &aaa.source()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(errors.contains("harnesses/variant"), "{errors}");
+    assert!(!scratch.installed("aaa").exists());
+}
+
 /// `remove` is given a package's name, and a path in its place reaches nothing.
 #[test]
 fn remove_refuses_a_name_that_is_a_path() {
