@@ -1812,6 +1812,15 @@ message Harnesses {
   // One per agent the daemon detects, by id.
   repeated LoadedManifest manifests = 4;
   repeated IgnoredManifest ignored = 5;
+  // The directory a person's harness directories are read from, empty for a daemon with no
+  // home. Since 1.20.
+  string harness_directories = 6;
+  // The directory the harness directories Muster ships are read from, empty when this daemon
+  // found none. Since 1.20.
+  string shipped = 7;
+  // Harness directories in use with a problem worth saying: keys in their adapter.toml this
+  // daemon does not read. Since 1.20.
+  repeated IgnoredManifest warnings = 8;
 }
 
 enum ManifestSource {
@@ -1822,17 +1831,35 @@ enum ManifestSource {
   MANIFEST_SOURCE_APP = 2;
   // A file in the override directory.
   MANIFEST_SOURCE_OVERRIDE = 3;
+  // A harness directory Muster ships. Since 1.20.
+  MANIFEST_SOURCE_SHIPPED = 4;
+  // A person's harness directory. Since 1.20.
+  MANIFEST_SOURCE_DIRECTORY = 5;
 }
 
 message LoadedManifest {
   string id = 1;
   ManifestSource source = 2;
-  // The override's path, or the name the app sent the manifest under; empty for a built-in one.
+  // The override's or harness directory's path, or the name the app sent the manifest under;
+  // empty for a built-in one.
   string origin = 3;
   // The manifest's own version, empty when it has none.
   string version = 4;
   optional uint32 min_engine_version = 5;
   repeated string aliases = 6;
+  // What a person calls the adapter the agent's harness has, empty for a harness with none.
+  // Since 1.20.
+  string adapter = 7;
+  // The harness directory that adapter is in, empty for one compiled into the daemon. Since 1.20.
+  string adapter_directory = 8;
+  // The manifests for the same agent this one is in use over, lowest layer first. Since 1.20.
+  repeated ManifestOrigin shadowed = 9;
+}
+
+// Where a manifest came from: as LoadedManifest's `source` and `origin`.
+message ManifestOrigin {
+  ManifestSource source = 1;
+  string origin = 2;
 }
 
 message IgnoredManifest {

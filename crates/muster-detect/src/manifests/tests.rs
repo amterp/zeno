@@ -14,6 +14,11 @@ fn codex(version: &str, state: &str, contains: &str) -> String {
     )
 }
 
+/// The built-in manifests, then what the app sent, then a directory of overrides.
+fn load(app: &[(String, String)], overrides: Option<&Path>) -> (Manifests, Vec<Warning>) {
+    Manifests::load(&Sources { app, overrides, ..Sources::default() })
+}
+
 fn detect(manifests: &Manifests, agent: &str, screen: &str) -> Detection {
     manifests.detect(Some(&Agent::new(agent)), Input { screen, ..Input::default() })
 }
@@ -28,7 +33,9 @@ impl Overrides {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for (file, text) in files {
-            std::fs::write(dir.join(file), text).unwrap();
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
         }
         Overrides(dir)
     }
@@ -126,10 +133,8 @@ fn script_paths_find_an_agent_inside_its_package() {
 
 #[test]
 fn an_app_manifest_replaces_the_built_in_one() {
-    let (manifests, warnings) = Manifests::load(
-        &[("codex.toml".into(), codex("9999.01.01.1", "blocked", "app-ready"))],
-        None,
-    );
+    let (manifests, warnings) =
+        load(&[("codex.toml".into(), codex("9999.01.01.1", "blocked", "app-ready"))], None);
     assert_eq!(warnings, []);
     assert_eq!(detect(&manifests, "codex", "app-ready").state, State::Blocked);
     assert_eq!(
@@ -140,10 +145,8 @@ fn an_app_manifest_replaces_the_built_in_one() {
 
 #[test]
 fn an_older_app_manifest_does_not_shadow_a_newer_built_in_one() {
-    let (manifests, warnings) = Manifests::load(
-        &[("codex.toml".into(), codex("2026.06.10.0", "blocked", "app-ready"))],
-        None,
-    );
+    let (manifests, warnings) =
+        load(&[("codex.toml".into(), codex("2026.06.10.0", "blocked", "app-ready"))], None);
     assert_eq!(detect(&manifests, "codex", "app-ready").state, State::Idle);
     assert_eq!(manifests.source(&Agent::new("codex")), Some(&Source::BuiltIn));
     assert_eq!(warnings.len(), 1);
@@ -156,10 +159,8 @@ fn an_app_manifest_must_be_versioned_and_gated() {
         "id = \"codex\"\nmin_engine_version = 1\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
     let ungated =
         "id = \"codex\"\nversion = \"9999.1\"\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
-    let (_, warnings) = Manifests::load(
-        &[("a.toml".into(), unversioned.into()), ("b.toml".into(), ungated.into())],
-        None,
-    );
+    let (_, warnings) =
+        load(&[("a.toml".into(), unversioned.into()), ("b.toml".into(), ungated.into())], None);
     assert_eq!(warnings.len(), 2);
     assert!(warnings[0].problem.contains("no version"));
     assert!(warnings[1].problem.contains("no min_engine_version"));
@@ -169,7 +170,7 @@ fn an_app_manifest_must_be_versioned_and_gated() {
 fn a_manifest_for_a_newer_engine_is_refused_for_that_rather_than_its_new_keys() {
     let newer = "id = \"codex\"\nversion = \"9999.1\"\nmin_engine_version = 99\nnew_key = 1\n\
                  [[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
-    let (manifests, warnings) = Manifests::load(&[("codex.toml".into(), newer.into())], None);
+    let (manifests, warnings) = load(&[("codex.toml".into(), newer.into())], None);
     assert_eq!(manifests.source(&Agent::new("codex")), Some(&Source::BuiltIn));
     assert!(warnings[0].problem.contains("needs detection engine 99"), "{}", warnings[0]);
 }
@@ -178,7 +179,7 @@ fn a_manifest_for_a_newer_engine_is_refused_for_that_rather_than_its_new_keys() 
 fn a_local_override_shadows_the_app_manifest() {
     let overrides =
         Overrides::new("shadows", &[("codex.toml", &codex("1", "idle", "local-ready"))]);
-    let (manifests, warnings) = Manifests::load(
+    let (manifests, warnings) = load(
         &[("codex.toml".into(), codex("9999.01.01.1", "blocked", "app-ready"))],
         Some(&overrides.0),
     );
@@ -191,7 +192,7 @@ fn a_local_override_shadows_the_app_manifest() {
 #[test]
 fn an_invalid_override_falls_back_to_the_app_manifest() {
     let overrides = Overrides::new("invalid", &[("codex.toml", "id = ")]);
-    let (manifests, warnings) = Manifests::load(
+    let (manifests, warnings) = load(
         &[("codex.toml".into(), codex("9999.01.01.1", "blocked", "app-ready"))],
         Some(&overrides.0),
     );
@@ -203,7 +204,7 @@ fn an_invalid_override_falls_back_to_the_app_manifest() {
 #[test]
 fn an_override_named_for_another_agent_is_refused() {
     let overrides = Overrides::new("misnamed", &[("claude.toml", &codex("1", "blocked", "x"))]);
-    let (manifests, warnings) = Manifests::load(&[], Some(&overrides.0));
+    let (manifests, warnings) = load(&[], Some(&overrides.0));
     assert_eq!(manifests.source(&Agent::new("codex")), Some(&Source::BuiltIn));
     assert_eq!(manifests.source(&Agent::new("claude")), Some(&Source::BuiltIn));
     assert!(warnings[0].problem.contains("name it codex.toml"), "{}", warnings[0]);
@@ -215,7 +216,7 @@ fn an_override_can_add_an_agent_herdr_never_knew() {
                     [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"thinking\"]\n";
     let overrides =
         Overrides::new("new-agent", &[("my-agent.toml", manifest), ("notes.txt", "ignored")]);
-    let (manifests, warnings) = Manifests::load(&[], Some(&overrides.0));
+    let (manifests, warnings) = load(&[], Some(&overrides.0));
     assert_eq!(warnings, []);
     assert_eq!(manifests.agent_named("my-agent"), Some(Agent::new("mine")));
     assert_eq!(detect(&manifests, "mine", "thinking...").state, State::Working);
@@ -224,7 +225,7 @@ fn an_override_can_add_an_agent_herdr_never_knew() {
 #[test]
 fn a_missing_override_directory_is_no_overrides() {
     let (manifests, warnings) =
-        Manifests::load(&[], Some(Path::new("/nonexistent/muster-detect/agent-detection")));
+        load(&[], Some(Path::new("/nonexistent/muster-detect/agent-detection")));
     assert_eq!(warnings, []);
     assert_eq!(manifests.agents().count(), BUNDLED.len());
 }
@@ -239,8 +240,8 @@ fn no_agent_is_unknown_and_a_vanished_one_is_idle() {
 #[test]
 fn loading_the_same_manifests_again_changes_no_agent() {
     let app = [("codex.toml".to_string(), codex("9999.1.1.1", "working", "x"))];
-    let (before, _) = Manifests::load(&app, None);
-    let (after, _) = Manifests::load(&app, None);
+    let (before, _) = load(&app, None);
+    let (after, _) = load(&app, None);
     assert_eq!(after.changed_since(&before), []);
     assert_eq!(Manifests::built_in().changed_since(&Manifests::built_in()), []);
 }
@@ -248,23 +249,23 @@ fn loading_the_same_manifests_again_changes_no_agent() {
 #[test]
 fn an_app_manifest_shadowed_by_an_override_changes_nothing_in_use() {
     let overrides = Overrides::new("shadowed", &[("codex.toml", &codex("1", "blocked", "o"))]);
-    let (before, _) = Manifests::load(&[], Some(&overrides.0));
+    let (before, _) = load(&[], Some(&overrides.0));
     let app = [("codex.toml".to_string(), codex("9999.1.1.1", "working", "x"))];
-    let (after, _) = Manifests::load(&app, Some(&overrides.0));
+    let (after, _) = load(&app, Some(&overrides.0));
     assert_eq!(after.changed_since(&before), []);
 }
 
 #[test]
 fn a_changed_added_or_removed_manifest_is_that_agents_change_alone() {
-    let (before, _) = Manifests::load(&[], None);
+    let (before, _) = load(&[], None);
     let app = [("codex.toml".to_string(), codex("9999.1.1.1", "working", "x"))];
-    let (changed, _) = Manifests::load(&app, None);
+    let (changed, _) = load(&app, None);
     assert_eq!(changed.changed_since(&before), [Agent::new("codex")]);
 
     let sprite = "id = \"sprite\"\n\
                   [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"busy\"]\n";
     let overrides = Overrides::new("added", &[("sprite.toml", sprite)]);
-    let (added, warnings) = Manifests::load(&[], Some(&overrides.0));
+    let (added, warnings) = load(&[], Some(&overrides.0));
     assert_eq!(warnings, []);
     assert_eq!(added.changed_since(&before), [Agent::new("sprite")]);
     assert_eq!(before.changed_since(&added), [Agent::new("sprite")], "and removed again");
@@ -330,7 +331,7 @@ fn a_claude_suggestion_notice_leaves_its_idle_prompt_readable() {
 fn an_override_equal_to_the_built_in_is_the_override() {
     let claude = BUNDLED.iter().find(|harness| harness.id == "claude").unwrap().manifest;
     let overrides = Overrides::new("equal", &[("claude.toml", claude)]);
-    let (manifests, warnings) = Manifests::load(&[], Some(&overrides.0));
+    let (manifests, warnings) = load(&[], Some(&overrides.0));
     assert_eq!(warnings, []);
     let path = overrides.0.join("claude.toml");
     assert_eq!(manifests.source(&Agent::new("claude")), Some(&Source::Override(path.clone())));
@@ -352,7 +353,7 @@ fn reading_one_override_says_what_loading_says() {
         ("engine", "codex.toml", newer),
     ] {
         let overrides = Overrides::new(&format!("read-{name}"), &[(file, text)]);
-        let (_, warnings) = Manifests::load(&[], Some(&overrides.0));
+        let (_, warnings) = load(&[], Some(&overrides.0));
         assert_eq!(warnings.len(), 1, "{name}");
         let problem = read_override(&overrides.0.join(file)).expect_err(name);
         assert_eq!(problem, warnings[0].problem, "{name}");
@@ -375,10 +376,10 @@ fn an_alias_moving_to_another_agent_is_a_change_for_both() {
                     [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"busy\"]\n";
     let claude = BUNDLED.iter().find(|harness| harness.id == "claude").unwrap().manifest;
     let only = Overrides::new("alias-before", &[("sprocket.toml", sprocket)]);
-    let (before, _) = Manifests::load(&[], Some(&only.0));
+    let (before, _) = load(&[], Some(&only.0));
     let both =
         Overrides::new("alias-after", &[("sprocket.toml", sprocket), ("claude.toml", claude)]);
-    let (after, warnings) = Manifests::load(&[], Some(&both.0));
+    let (after, warnings) = load(&[], Some(&both.0));
     assert_eq!(warnings, []);
     assert_ne!(
         before.agent_named("claude-code"),
@@ -398,9 +399,9 @@ fn a_script_path_matched_first_by_another_agent_is_a_change_for_both() {
     let pi = BUNDLED.iter().find(|harness| harness.id == "pi").unwrap().manifest;
     let script = "/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js";
     let only = Overrides::new("script-before", &[("sprocket.toml", sprocket)]);
-    let (before, _) = Manifests::load(&[], Some(&only.0));
+    let (before, _) = load(&[], Some(&only.0));
     let both = Overrides::new("script-after", &[("sprocket.toml", sprocket), ("pi.toml", pi)]);
-    let (after, warnings) = Manifests::load(&[], Some(&both.0));
+    let (after, warnings) = load(&[], Some(&both.0));
     assert_eq!(warnings, []);
     assert_ne!(
         before.agent_for_script_path(script),
@@ -417,9 +418,177 @@ fn a_script_path_matched_first_by_another_agent_is_a_change_for_both() {
                     [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"busy\"]\n";
     let three =
         Overrides::new("script-three", &[("aardvark.toml", aardvark), ("sprocket.toml", sprocket)]);
-    let (before, _) = Manifests::load(&[], Some(&three.0));
+    let (before, _) = load(&[], Some(&three.0));
     assert_eq!(before.agent_for_script_path(script), Some(Agent::new("sprocket")));
     assert_eq!(after.agent_for_script_path(script), Some(Agent::new("pi")));
     let changed = after.changed_since(&before);
     assert!(changed.contains(&Agent::new("sprocket")), "{changed:?}");
+}
+
+fn harness(id: &str, version: &str) -> String {
+    format!(
+        "id = \"{id}\"\nversion = \"{version}\"\nmin_engine_version = 1\n\n\
+         [[rules]]\nid = \"test\"\nstate = \"working\"\ncontains = [\"{id} {version}\"]\n"
+    )
+}
+
+fn adapter(name: &str) -> String {
+    format!("contract = 1\nname = \"{name}\"\n\n[install]\nthen = [\"see {{dir}}/README.md\"]\n")
+}
+
+/// Muster's own harness directories and a person's, each holding `sprocket`.
+fn both_sprockets(name: &str) -> (Overrides, Overrides) {
+    let shipped = Overrides::new(
+        &format!("{name}-shipped"),
+        &[
+            ("sprocket/manifest.toml", &harness("sprocket", "1")),
+            ("sprocket/adapter.toml", &adapter("Sprocket")),
+            ("sprocket/README.md", ""),
+        ],
+    );
+    let mine = Overrides::new(
+        &format!("{name}-mine"),
+        &[
+            ("sprocket/manifest.toml", &harness("sprocket", "2")),
+            ("sprocket/adapter.toml", &adapter("My Sprocket")),
+            ("sprocket/README.md", ""),
+        ],
+    );
+    (shipped, mine)
+}
+
+#[test]
+fn a_person_s_harness_directory_is_over_muster_s_and_says_what_it_shadows() {
+    let (shipped, mine) = both_sprockets("shadow");
+    let (manifests, warnings) = Manifests::load(&Sources {
+        shipped: Some(&shipped.0),
+        harnesses: Some(&mine.0),
+        ..Sources::default()
+    });
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(detect(&manifests, "sprocket", "sprocket 2").state == State::Working);
+    let listed = manifests.listing().into_iter().find(|listed| listed.agent.id() == "sprocket");
+    let listed = listed.expect("sprocket is listed");
+    assert_eq!(listed.source, Source::Directory(mine.0.join("sprocket")));
+    assert_eq!(listed.shadowed, [Source::Shipped(shipped.0.join("sprocket"))]);
+    assert_eq!(listed.adapter, Some(("My Sprocket".to_string(), Some(mine.0.join("sprocket")))));
+}
+
+#[test]
+fn an_override_file_is_over_a_harness_directory_whose_adapter_stays() {
+    let (shipped, mine) = both_sprockets("over-directory");
+    let overrides =
+        Overrides::new("over-directory", &[("sprocket.toml", &harness("sprocket", "3"))]);
+    let (manifests, warnings) = Manifests::load(&Sources {
+        shipped: Some(&shipped.0),
+        harnesses: Some(&mine.0),
+        overrides: Some(&overrides.0),
+        ..Sources::default()
+    });
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let sprocket = Agent::new("sprocket");
+    assert_eq!(
+        manifests.source(&sprocket),
+        Some(&Source::Override(overrides.0.join("sprocket.toml")))
+    );
+    let adapter = manifests.adapter_for("sprocket").expect("the directory's adapter stays");
+    assert_eq!(
+        (adapter.name(), adapter.directory()),
+        ("My Sprocket", Some(&*mine.0.join("sprocket")))
+    );
+}
+
+#[test]
+fn a_harness_directory_without_an_adapter_leaves_the_one_below_in_place() {
+    let (shipped, _) = both_sprockets("no-adapter");
+    let mine =
+        Overrides::new("no-adapter-mine", &[("sprocket/manifest.toml", &harness("sprocket", "2"))]);
+    let (manifests, _) = Manifests::load(&Sources {
+        shipped: Some(&shipped.0),
+        harnesses: Some(&mine.0),
+        ..Sources::default()
+    });
+    assert_eq!(
+        manifests.adapter_for("sprocket").map(|adapter| adapter.name().to_string()),
+        Some("Sprocket".into())
+    );
+    assert_eq!(
+        manifests.source(&Agent::new("sprocket")),
+        Some(&Source::Directory(mine.0.join("sprocket")))
+    );
+}
+
+#[test]
+fn a_compiled_adapter_is_an_adapter_too_and_a_harness_without_one_has_none() {
+    let manifests = Manifests::built_in();
+    assert!(matches!(manifests.adapter_for("claude"), Some(Adapter::Compiled(_))));
+    assert!(manifests.adapter_for("gemini").is_none());
+}
+
+#[test]
+fn a_harness_directory_that_cannot_be_used_leaves_the_others_loading() {
+    let escaping = adapter("Escape").replace("{dir}/README.md", "{dir}/../good/manifest.toml");
+    let later = adapter("Later").replace("contract = 1", "contract = 2");
+    let mine = Overrides::new(
+        "bad-directories",
+        &[
+            ("broken/manifest.toml", "id = "),
+            ("empty/notes.txt", ""),
+            ("escape/manifest.toml", &harness("escape", "1")),
+            ("escape/adapter.toml", &escaping),
+            ("good/manifest.toml", &harness("good", "1")),
+            ("later/manifest.toml", &harness("later", "1")),
+            ("later/adapter.toml", &later),
+            ("misnamed/manifest.toml", &harness("other", "1")),
+        ],
+    );
+    let (manifests, warnings) =
+        Manifests::load(&Sources { harnesses: Some(&mine.0), ..Sources::default() });
+    assert!(manifests.agent_named("good").is_some());
+    for gone in ["broken", "escape", "later", "other"] {
+        assert!(manifests.agent_named(gone).is_none(), "{gone} loaded");
+    }
+    let said = |name: &str| {
+        let warning = warnings
+            .iter()
+            .find(|warning| warning.source == Source::Directory(mine.0.join(name)))
+            .unwrap_or_else(|| panic!("no warning for {name}: {warnings:?}"));
+        assert!(!warning.loaded);
+        warning.problem.clone()
+    };
+    assert!(said("broken").contains("manifest.toml"), "{}", said("broken"));
+    assert_eq!(said("empty"), "it has no manifest.toml");
+    assert!(said("escape").contains("outside its directory"), "{}", said("escape"));
+    assert!(said("later").contains("contract 2"), "{}", said("later"));
+    assert!(said("misnamed").contains("name it other"), "{}", said("misnamed"));
+    assert_eq!(warnings.len(), 5, "{warnings:?}");
+}
+
+#[test]
+fn keys_an_adapter_file_has_that_this_muster_does_not_read_are_said_and_left() {
+    let newer = adapter("Sprocket") + "[stale]\ncheck = []\n";
+    let mine = Overrides::new(
+        "unknown-keys",
+        &[
+            ("sprocket/manifest.toml", &harness("sprocket", "1")),
+            ("sprocket/adapter.toml", &newer),
+            ("sprocket/README.md", ""),
+        ],
+    );
+    let (manifests, warnings) =
+        Manifests::load(&Sources { harnesses: Some(&mine.0), ..Sources::default() });
+    assert!(manifests.adapter_for("sprocket").is_some());
+    let [warning] = warnings.as_slice() else { panic!("{warnings:?}") };
+    assert!(warning.loaded && warning.problem.contains("stale"), "{warning}");
+    assert!(warning.to_string().starts_with("Loaded the harness directory"), "{warning}");
+}
+
+#[test]
+fn reading_one_harness_directory_says_what_loading_says() {
+    let mine =
+        Overrides::new("one-directory", &[("misnamed/manifest.toml", &harness("other", "1"))]);
+    let (_, warnings) =
+        Manifests::load(&Sources { harnesses: Some(&mine.0), ..Sources::default() });
+    let read = read_harness_directory(&mine.0.join("misnamed")).unwrap_err();
+    assert_eq!(warnings[0].problem, read);
 }

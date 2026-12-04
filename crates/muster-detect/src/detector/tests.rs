@@ -521,8 +521,10 @@ impl Run {
     }
 
     fn with_manifest(manifest: &str) -> Run {
-        let (manifests, warnings) =
-            Manifests::load(&[("claude.toml".into(), manifest.into())], None);
+        let (manifests, warnings) = Manifests::load(&crate::Sources {
+            app: &[("claude.toml".into(), manifest.into())],
+            ..crate::Sources::default()
+        });
         assert_eq!(warnings, []);
         let now = Instant::now();
         Run {
@@ -910,7 +912,10 @@ priority = 10
 contains = ["busy"]
 "#;
     let mut run = Run::new();
-    let (manifests, warnings) = Manifests::load(&[("sprite.toml".into(), SPRITE.into())], None);
+    let (manifests, warnings) = Manifests::load(&crate::Sources {
+        app: &[("sprite.toml".into(), SPRITE.into())],
+        ..crate::Sources::default()
+    });
     assert_eq!(warnings, []);
     run.manifests = manifests;
     run.processes.agent = "sprite";

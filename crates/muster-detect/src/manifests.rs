@@ -1,5 +1,6 @@
-//! Every agent Muster can recognise: the built-in manifests, the app's, and a person's
-//! overrides, layered in that order.
+//! Every agent Muster can recognise: Muster's own manifests (compiled in, or in the harness
+//! directories it ships), the app's, a person's harness directories, and a person's overrides,
+//! layered in that order.
 //!
 //! Ported from herdr v0.8.0 `src/detect/manifest.rs` (the loader) and `src/detect/mod.rs` (the
 //! agent names; Apache-2.0), and changed: herdr's agents are a compiled enum with a name table
@@ -17,7 +18,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use muster_adapters::catalog::BUNDLED;
+use muster_adapters::catalog::{self, BUNDLED};
+use muster_adapters::directory::{self, AdapterFile};
 
 use crate::manifest::{ENGINE_VERSION, Manifest, Server};
 use crate::{Agent, Detection, Input, Prompt, State};
@@ -26,17 +28,22 @@ use crate::{Agent, Detection, Input, Prompt, State};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     BuiltIn,
+    /// A harness directory Muster ships, by its path.
+    Shipped(PathBuf),
     /// Sent by the app, under the name it gave.
     App(String),
+    /// A person's harness directory, by its path.
+    Directory(PathBuf),
     Override(PathBuf),
 }
 
 impl Source {
     fn rank(&self) -> u8 {
         match self {
-            Source::BuiltIn => 0,
+            Source::BuiltIn | Source::Shipped(_) => 0,
             Source::App(_) => 1,
-            Source::Override(_) => 2,
+            Source::Directory(_) => 2,
+            Source::Override(_) => 3,
         }
     }
 }
@@ -45,26 +52,55 @@ impl fmt::Display for Source {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Source::BuiltIn => f.write_str("the built-in manifest"),
+            Source::Shipped(path) => write!(f, "Muster's harness directory {}", path.display()),
             Source::App(name) => write!(f, "the app's manifest {name}"),
+            Source::Directory(path) => write!(f, "the harness directory {}", path.display()),
             Source::Override(path) => write!(f, "the override {}", path.display()),
         }
     }
 }
 
-/// A manifest that was offered and not used, worded to be logged as it stands.
+/// A manifest that was offered and not used, or a harness directory used with a problem worth
+/// saying, worded to be logged as it stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Warning {
     pub source: Source,
     pub problem: String,
+    /// Whether what `source` offered is in use all the same: a harness directory whose
+    /// `adapter.toml` has keys this Muster does not read.
+    pub loaded: bool,
+}
+
+impl Warning {
+    fn ignored(source: Source, problem: String) -> Warning {
+        Warning { source, problem, loaded: false }
+    }
 }
 
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.loaded {
+            return write!(
+                f,
+                "Loaded {} without what this Muster does not read: {}. A newer Muster may read \
+                 it; to this one it is nothing.",
+                self.source, self.problem
+            );
+        }
         write!(f, "Ignored {}: {}. ", self.source, self.problem)?;
         match &self.source {
             Source::Override(_) => f.write_str(
                 "That agent is detected by the manifest it had before, if any. Correct or \
                  remove the file; the directory is read again whenever the manifests are.",
+            ),
+            Source::Directory(_) => f.write_str(
+                "That agent is detected by the manifest it had before, if any, and keeps the \
+                 adapter it had. Correct or remove the directory; the harness directories are \
+                 read again whenever the manifests are.",
+            ),
+            Source::Shipped(_) => f.write_str(
+                "Muster's own copy of that harness is damaged or from another version. \
+                 Reinstalling Muster puts it right.",
             ),
             Source::App(_) => f.write_str(
                 "That agent is detected by the manifest the daemon already had. An app and \
@@ -84,6 +120,11 @@ pub struct Listed {
     /// The detection engine the manifest says it needs, when it says.
     pub min_engine: Option<u32>,
     pub aliases: Vec<String>,
+    /// The manifests for the same agent this one is in use over, lowest layer first.
+    pub shadowed: Vec<Source>,
+    /// What a person calls the adapter the agent's harness has, when it has one, and the
+    /// harness directory it is in when it is not compiled in.
+    pub adapter: Option<(String, Option<PathBuf>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -93,6 +134,63 @@ struct Entry {
     source: Source,
     /// The manifest as written, which is what decides whether two loads differ for an agent.
     text: Arc<str>,
+    /// What this entry replaced, lowest layer first.
+    shadowed: Vec<Source>,
+}
+
+/// An adapter a harness directory holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectoryAdapter {
+    pub adapter: AdapterFile,
+    pub directory: PathBuf,
+}
+
+/// The adapter an agent's harness has: from a harness directory, or one compiled into Muster.
+#[derive(Debug, Clone, Copy)]
+pub enum Adapter<'a> {
+    Directory(&'a DirectoryAdapter),
+    Compiled(&'static catalog::Adapter),
+}
+
+impl Adapter<'_> {
+    /// What a person calls it: "OpenCode".
+    pub fn name(&self) -> &str {
+        match self {
+            Adapter::Directory(found) => &found.adapter.name,
+            Adapter::Compiled(adapter) => adapter.name,
+        }
+    }
+
+    /// The harness directory it is in, when it is in one.
+    pub fn directory(&self) -> Option<&Path> {
+        match self {
+            Adapter::Directory(found) => Some(&found.directory),
+            Adapter::Compiled(_) => None,
+        }
+    }
+}
+
+/// Where [`Manifests::load`] reads from, each layer optional.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sources<'a> {
+    /// The harness directories Muster ships (`<extras>/harnesses/`).
+    pub shipped: Option<&'a Path>,
+    /// Manifests the app sent, each under the name it gave.
+    pub app: &'a [(String, String)],
+    /// A person's harness directories (`~/.muster/harnesses/`).
+    pub harnesses: Option<&'a Path>,
+    /// A person's manifest overrides (`~/.muster/agent-detection/`).
+    pub overrides: Option<&'a Path>,
+}
+
+/// A harness directory as the loader reads it.
+#[derive(Debug, Clone)]
+pub struct HarnessDirectory {
+    pub manifest: Manifest,
+    pub text: String,
+    pub adapter: Option<AdapterFile>,
+    /// Keys its `adapter.toml` has that this Muster does not read.
+    pub unknown_keys: Vec<String>,
 }
 
 /// The agents a daemon recognises, and the rules for each.
@@ -103,6 +201,9 @@ pub struct Manifests {
     names: HashMap<String, usize>,
     /// Each entry's script paths, split into normalized components.
     script_paths: Vec<(Vec<String>, usize)>,
+    /// The adapter each agent's harness directory holds, by agent id: a person's directory over
+    /// Muster's.
+    adapters: HashMap<String, DirectoryAdapter>,
 }
 
 impl Manifests {
@@ -122,10 +223,11 @@ impl Manifests {
                     manifest,
                     source: Source::BuiltIn,
                     text: Arc::from(text),
+                    shadowed: Vec::new(),
                 }
             })
             .collect();
-        Manifests::indexed(entries)
+        Manifests::indexed(entries, HashMap::new())
     }
 
     /// The manifests compiled into this crate as written, by file name: what an app built
@@ -134,37 +236,64 @@ impl Manifests {
         BUNDLED.iter().map(|harness| (harness.manifest_file, harness.manifest))
     }
 
-    /// The built-in manifests, then those the app sent, then the overrides in a directory
-    /// (`~/.muster/agent-detection/` in practice). A missing directory is no overrides.
-    pub fn load(app: &[(String, String)], overrides: Option<&Path>) -> (Manifests, Vec<Warning>) {
+    /// The manifests compiled in and those in the harness directories Muster ships: what a
+    /// daemon detects with before anything else is read.
+    pub fn shipped(dir: &Path) -> (Manifests, Vec<Warning>) {
+        Manifests::load(&Sources { shipped: Some(dir), ..Sources::default() })
+    }
+
+    /// The manifest of each harness directory under `dir` that loads, by agent id: what an app
+    /// sends a daemon that may be older than it, beside [`Manifests::built_in_sources`].
+    pub fn shipped_sources(dir: &Path) -> Vec<(String, String)> {
+        directory::directories(dir)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|path| read_harness_directory(path).ok())
+            .map(|harness| (harness.manifest.id().to_string(), harness.text))
+            .collect()
+    }
+
+    /// Every layer in [`Sources`], lowest first, each manifest replacing the one with its id
+    /// from a lower layer. A missing directory is nothing from that layer, and one directory or
+    /// file that cannot be used is a warning that leaves the rest loading.
+    pub fn load(sources: &Sources<'_>) -> (Manifests, Vec<Warning>) {
         let mut entries = Manifests::built_in().entries;
+        let mut adapters = HashMap::new();
         let mut warnings = Vec::new();
 
-        for (name, text) in app {
+        if let Some(root) = sources.shipped {
+            load_directories(root, Source::Shipped, &mut entries, &mut adapters, &mut warnings);
+        }
+
+        for (name, text) in sources.app {
             let source = Source::App(name.clone());
             match app_manifest(text, &entries) {
                 Ok(manifest) => place(&mut entries, manifest, source, text),
-                Err(problem) => warnings.push(Warning { source, problem }),
+                Err(problem) => warnings.push(Warning::ignored(source, problem)),
             }
         }
 
-        if let Some(dir) = overrides {
+        if let Some(root) = sources.harnesses {
+            load_directories(root, Source::Directory, &mut entries, &mut adapters, &mut warnings);
+        }
+
+        if let Some(dir) = sources.overrides {
             for path in override_files(dir, &mut warnings) {
                 match read_override(&path) {
                     Ok((manifest, text)) => {
                         place(&mut entries, manifest, Source::Override(path), &text);
                     }
                     Err(problem) => {
-                        warnings.push(Warning { source: Source::Override(path), problem });
+                        warnings.push(Warning::ignored(Source::Override(path), problem));
                     }
                 }
             }
         }
 
-        (Manifests::indexed(entries), warnings)
+        (Manifests::indexed(entries, adapters), warnings)
     }
 
-    fn indexed(entries: Vec<Entry>) -> Manifests {
+    fn indexed(entries: Vec<Entry>, adapters: HashMap<String, DirectoryAdapter>) -> Manifests {
         let mut by_rank: Vec<usize> = (0..entries.len()).collect();
         // A name two manifests both claim goes to the one from the higher layer.
         by_rank.sort_by_key(|&index| std::cmp::Reverse(entries[index].source.rank()));
@@ -181,7 +310,7 @@ impl Manifests {
                 script_paths.push((path_components(path), index));
             }
         }
-        Manifests { entries, names, script_paths }
+        Manifests { entries, names, script_paths, adapters }
     }
 
     /// Every agent, in no particular order.
@@ -200,6 +329,10 @@ impl Manifests {
                 version: entry.manifest.version().map(ToString::to_string),
                 min_engine: Manifest::required_engine(&entry.text),
                 aliases: entry.manifest.aliases().to_vec(),
+                shadowed: entry.shadowed.clone(),
+                adapter: self.adapter_for(entry.agent.id()).map(|adapter| {
+                    (adapter.name().to_string(), adapter.directory().map(Path::to_path_buf))
+                }),
             })
             .collect();
         listed.sort_by(|a, b| a.agent.id().cmp(b.agent.id()));
@@ -264,6 +397,34 @@ impl Manifests {
             .iter()
             .map(|(path, index)| (path.as_slice(), self.entries[*index].agent.id()))
             .collect()
+    }
+
+    /// The adapter the harness with id `agent` has: the one its harness directory holds, a
+    /// person's over Muster's, else one compiled in. None for a harness with no adapter, whose
+    /// agents are read off their screens alone.
+    pub fn adapter_for(&self, agent: &str) -> Option<Adapter<'_>> {
+        match self.adapters.get(agent) {
+            Some(found) => Some(Adapter::Directory(found)),
+            None => catalog::adapters()
+                .find(|(id, _)| *id == agent)
+                .map(|(_, adapter)| Adapter::Compiled(adapter)),
+        }
+    }
+
+    /// Every agent whose harness has an adapter, with it, by id.
+    pub fn adapters(&self) -> Vec<(&str, Adapter<'_>)> {
+        let mut found: Vec<(&str, Adapter<'_>)> = self
+            .adapters
+            .iter()
+            .map(|(id, found)| (id.as_str(), Adapter::Directory(found)))
+            .chain(
+                catalog::adapters()
+                    .filter(|(id, _)| !self.adapters.contains_key(*id))
+                    .map(|(id, adapter)| (id, Adapter::Compiled(adapter))),
+            )
+            .collect();
+        found.sort_by_key(|(id, _)| *id);
+        found
     }
 
     /// Where the manifest in use for an agent came from.
@@ -437,11 +598,104 @@ impl Manifests {
 
 /// Replaces the manifest with the same id, or adds a new agent.
 fn place(entries: &mut Vec<Entry>, manifest: Manifest, source: Source, text: &str) {
-    let entry = Entry { agent: Agent::new(manifest.id()), manifest, source, text: Arc::from(text) };
+    let mut entry = Entry {
+        agent: Agent::new(manifest.id()),
+        manifest,
+        source,
+        text: Arc::from(text),
+        shadowed: Vec::new(),
+    };
     match entries.iter_mut().find(|existing| existing.agent == entry.agent) {
-        Some(existing) => *existing = entry,
+        Some(existing) => {
+            entry.shadowed = std::mem::take(&mut existing.shadowed);
+            entry.shadowed.push(existing.source.clone());
+            *existing = entry;
+        }
         None => entries.push(entry),
     }
+}
+
+/// Every harness directory under `root`, each placed on its own: one that cannot be used is a
+/// warning, and the others load all the same.
+fn load_directories(
+    root: &Path,
+    source: fn(PathBuf) -> Source,
+    entries: &mut Vec<Entry>,
+    adapters: &mut HashMap<String, DirectoryAdapter>,
+    warnings: &mut Vec<Warning>,
+) {
+    let found = match directory::directories(root) {
+        Ok(found) => found,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        Err(error) => {
+            let problem = format!("the directory could not be read: {error}");
+            warnings.push(Warning::ignored(source(root.to_path_buf()), problem));
+            return;
+        }
+    };
+    for path in found {
+        match read_harness_directory(&path) {
+            Ok(harness) => {
+                if !harness.unknown_keys.is_empty() {
+                    warnings.push(Warning {
+                        source: source(path.clone()),
+                        problem: format!(
+                            "its {} has keys this Muster does not read: {}",
+                            directory::FILE,
+                            harness.unknown_keys.join(", ")
+                        ),
+                        loaded: true,
+                    });
+                }
+                let id = harness.manifest.id().to_string();
+                if let Some(adapter) = harness.adapter {
+                    adapters.insert(id, DirectoryAdapter { adapter, directory: path.clone() });
+                }
+                place(entries, harness.manifest, source(path), &harness.text);
+            }
+            Err(problem) => warnings.push(Warning::ignored(source(path), problem)),
+        }
+    }
+}
+
+/// The file a harness directory's manifest is in.
+pub const MANIFEST_FILE: &str = "manifest.toml";
+
+/// Reads the harness directory at `dir` as the loader does, saying why it would not be loaded
+/// when it would not: its manifest, held to the rules an override file is, named for the
+/// directory rather than the file, then its adapter, if it has one.
+pub fn read_harness_directory(dir: &Path) -> Result<HarnessDirectory, String> {
+    let text = match std::fs::read_to_string(dir.join(MANIFEST_FILE)) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!("it has no {MANIFEST_FILE}"));
+        }
+        Err(error) => return Err(format!("its {MANIFEST_FILE} could not be read: {error}")),
+    };
+    gate_engine(&text)?;
+    let manifest =
+        Manifest::parse(&text).map_err(|error| format!("its {MANIFEST_FILE}: {error}"))?;
+    let name = dir.file_name().and_then(|name| name.to_str());
+    if !answers_to(&manifest, name) {
+        return Err(format!(
+            "the directory is named for a different agent than its manifest id {}; name it {}",
+            manifest.id(),
+            manifest.id()
+        ));
+    }
+    let (adapter, unknown_keys) = match directory::read(dir)? {
+        Some(read) => (Some(read.adapter), read.unknown_keys),
+        None => (None, Vec::new()),
+    };
+    Ok(HarnessDirectory { manifest, text, adapter, unknown_keys })
+}
+
+/// Whether `name`, a file's stem or a directory's name, is the manifest's id or an alias.
+fn answers_to(manifest: &Manifest, name: Option<&str>) -> bool {
+    let name = name.map(lookup_name);
+    std::iter::once(manifest.id())
+        .chain(manifest.aliases().iter().map(String::as_str))
+        .any(|named| Some(lookup_name(named)) == name)
 }
 
 fn gate_engine(text: &str) -> Result<(), String> {
@@ -493,11 +747,7 @@ pub fn read_override(path: &Path) -> Result<(Manifest, String), String> {
 fn override_manifest(path: &Path, text: &str) -> Result<Manifest, String> {
     gate_engine(text)?;
     let manifest = Manifest::parse(text)?;
-    let stem = path.file_stem().and_then(|stem| stem.to_str()).map(lookup_name);
-    let named = std::iter::once(manifest.id())
-        .chain(manifest.aliases().iter().map(String::as_str))
-        .any(|name| Some(lookup_name(name)) == stem);
-    if !named {
+    if !answers_to(&manifest, path.file_stem().and_then(|stem| stem.to_str())) {
         return Err(format!(
             "the file is named for a different agent than its manifest id {}; name it {}.toml",
             manifest.id(),
@@ -513,10 +763,10 @@ fn override_files(dir: &Path, warnings: &mut Vec<Warning>) -> Vec<PathBuf> {
         Ok(listing) => listing,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
         Err(error) => {
-            warnings.push(Warning {
-                source: Source::Override(dir.to_path_buf()),
-                problem: format!("the directory could not be read: {error}"),
-            });
+            warnings.push(Warning::ignored(
+                Source::Override(dir.to_path_buf()),
+                format!("the directory could not be read: {error}"),
+            ));
             return Vec::new();
         }
     };

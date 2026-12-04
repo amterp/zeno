@@ -167,6 +167,7 @@ impl Detecting {
             .into_iter()
             .map(|listed| {
                 let (source, origin) = source_of(&listed.source);
+                let (adapter, adapter_directory) = listed.adapter.unwrap_or_default();
                 proto::LoadedManifest {
                     id: listed.agent.id().to_string(),
                     source: source.into(),
@@ -174,26 +175,37 @@ impl Detecting {
                     version: listed.version.unwrap_or_default(),
                     min_engine_version: listed.min_engine,
                     aliases: listed.aliases,
+                    adapter,
+                    adapter_directory: adapter_directory
+                        .map(|dir| dir.display().to_string())
+                        .unwrap_or_default(),
+                    shadowed: listed
+                        .shadowed
+                        .iter()
+                        .map(|shadowed| {
+                            let (source, origin) = source_of(shadowed);
+                            proto::ManifestOrigin { source: source.into(), origin }
+                        })
+                        .collect(),
                 }
             })
             .collect();
-        let ignored = ignored
-            .iter()
-            .map(|warning| {
-                let (source, origin) = source_of(&warning.source);
-                proto::IgnoredManifest {
-                    source: source.into(),
-                    origin,
-                    problem: warning.problem.clone(),
-                }
-            })
-            .collect();
+        let problem = |warning: &Warning| {
+            let (source, origin) = source_of(&warning.source);
+            proto::IgnoredManifest {
+                source: source.into(),
+                origin,
+                problem: warning.problem.clone(),
+            }
+        };
         proto::Harnesses {
             loaded: true,
             engine: muster_detect::ENGINE_VERSION,
             overrides,
             manifests,
-            ignored,
+            ignored: ignored.iter().filter(|warning| !warning.loaded).map(problem).collect(),
+            warnings: ignored.iter().filter(|warning| warning.loaded).map(problem).collect(),
+            ..Default::default()
         }
     }
 }
@@ -202,6 +214,12 @@ fn source_of(source: &muster_detect::Source) -> (proto::ManifestSource, String) 
     match source {
         muster_detect::Source::BuiltIn => (proto::ManifestSource::BuiltIn, String::new()),
         muster_detect::Source::App(name) => (proto::ManifestSource::App, name.clone()),
+        muster_detect::Source::Shipped(path) => {
+            (proto::ManifestSource::Shipped, path.display().to_string())
+        }
+        muster_detect::Source::Directory(path) => {
+            (proto::ManifestSource::Directory, path.display().to_string())
+        }
         muster_detect::Source::Override(path) => {
             (proto::ManifestSource::Override, path.display().to_string())
         }
@@ -312,7 +330,8 @@ fn load(app: &[(String, String)], overrides: Option<&std::path::Path>) -> Loaded
     // on both sides of the load, and a load it changed during reads as unknown, which the next
     // look loads again.
     let before = overrides.map(fingerprint).unwrap_or_default();
-    let (manifests, warnings) = Manifests::load(app, overrides);
+    let (manifests, warnings) =
+        Manifests::load(&muster_detect::Sources { app, overrides, ..Default::default() });
     let after = overrides.map(fingerprint).unwrap_or_default();
     let seen = (before == after).then_some(after);
     for warning in &warnings {

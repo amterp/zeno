@@ -62,18 +62,29 @@ pub fn list(
 }
 
 fn list_text(harnesses: &daemon_proto::Harnesses) -> String {
-    let mut lines = vec![if harnesses.overrides.is_empty() {
-        format!("Detection engine {}. This daemon reads no overrides.", harnesses.engine)
-    } else {
-        format!(
-            "Detection engine {}. Overrides are read from {}.",
-            harnesses.engine, harnesses.overrides
-        )
-    }];
+    let mut lines = vec![format!("Detection engine {}.", harnesses.engine)];
+    for (directory, what) in [
+        (&harnesses.shipped, "Muster's own harness directories are read from"),
+        (&harnesses.harness_directories, "Your harness directories are read from"),
+        (&harnesses.overrides, "Overrides are read from"),
+    ] {
+        if !directory.is_empty() {
+            lines.push(format!("{what} {directory}."));
+        }
+    }
     lines.push(String::new());
     let width = harnesses.manifests.iter().map(|manifest| manifest.id.len()).max().unwrap_or(0);
     for manifest in &harnesses.manifests {
         let mut said = vec![source_text(manifest.source(), &manifest.origin)];
+        if !manifest.adapter.is_empty() {
+            let elsewhere = !manifest.adapter_directory.is_empty()
+                && manifest.adapter_directory != manifest.origin;
+            said.push(if elsewhere {
+                format!("adapter {} from {}", manifest.adapter, manifest.adapter_directory)
+            } else {
+                format!("adapter {}", manifest.adapter)
+            });
+        }
         if let Some(engine) = manifest.min_engine_version {
             said.push(format!("needs engine {engine}"));
         }
@@ -90,13 +101,28 @@ fn list_text(harnesses: &daemon_proto::Harnesses) -> String {
             NAME.render_reset(),
             said.join(" · ")
         ));
+        for shadowed in &manifest.shadowed {
+            lines.push(format!(
+                "{:width$}  {}shadows {}{}",
+                "",
+                QUIET.render(),
+                source_text(shadowed.source(), &shadowed.origin),
+                QUIET.render_reset()
+            ));
+        }
     }
-    if !harnesses.ignored.is_empty() {
+    for (heading, problems) in [
+        ("Ignored", &harnesses.ignored),
+        ("Loaded, with keys this daemon does not read", &harnesses.warnings),
+    ] {
+        if problems.is_empty() {
+            continue;
+        }
         lines.push(String::new());
-        lines.push(format!("{}Ignored{}", NAME.render(), NAME.render_reset()));
-        for ignored in &harnesses.ignored {
-            lines.push(format!("  {}", source_text(ignored.source(), &ignored.origin)));
-            for line in ignored.problem.lines() {
+        lines.push(format!("{}{heading}{}", NAME.render(), NAME.render_reset()));
+        for problem in problems {
+            lines.push(format!("  {}", source_text(problem.source(), &problem.origin)));
+            for line in problem.problem.lines() {
                 lines.push(format!("    {}{line}{}", QUIET.render(), QUIET.render_reset()));
             }
         }
@@ -108,7 +134,8 @@ fn source_text(source: ManifestSource, origin: &str) -> String {
     match source {
         ManifestSource::BuiltIn => "built in".to_string(),
         ManifestSource::App => format!("sent by the app as {origin}"),
-        ManifestSource::Override => origin.to_string(),
+        ManifestSource::Override | ManifestSource::Directory => origin.to_string(),
+        ManifestSource::Shipped => format!("shipped at {origin}"),
         ManifestSource::Unspecified => {
             format!("from somewhere this muster does not know ({origin}), so the daemon is newer")
         }
@@ -116,24 +143,41 @@ fn source_text(source: ManifestSource, origin: &str) -> String {
 }
 
 fn list_json(harnesses: &daemon_proto::Harnesses) -> Value {
+    let problems = |problems: &[daemon_proto::IgnoredManifest]| {
+        problems
+            .iter()
+            .map(|problem| {
+                let mut listed = json!({ "problem": problem.problem });
+                source_json(&mut listed, problem.source(), &problem.origin);
+                listed
+            })
+            .collect::<Vec<_>>()
+    };
+    let given = |text: &String| (!text.is_empty()).then_some(text.clone());
     json!({
         "engine": harnesses.engine,
         "overrides": harnesses.overrides,
+        "harness_directories": given(&harnesses.harness_directories),
+        "shipped": given(&harnesses.shipped),
         "manifests": harnesses.manifests.iter().map(|manifest| {
             let mut listed = json!({
                 "id": manifest.id,
-                "version": (!manifest.version.is_empty()).then_some(&manifest.version),
+                "version": given(&manifest.version),
                 "min_engine_version": manifest.min_engine_version,
                 "aliases": manifest.aliases,
+                "adapter": given(&manifest.adapter),
+                "adapter_directory": given(&manifest.adapter_directory),
+                "shadowed": manifest.shadowed.iter().map(|shadowed| {
+                    let mut listed = json!({});
+                    source_json(&mut listed, shadowed.source(), &shadowed.origin);
+                    listed
+                }).collect::<Vec<_>>(),
             });
             source_json(&mut listed, manifest.source(), &manifest.origin);
             listed
         }).collect::<Vec<_>>(),
-        "ignored": harnesses.ignored.iter().map(|ignored| {
-            let mut listed = json!({ "problem": ignored.problem });
-            source_json(&mut listed, ignored.source(), &ignored.origin);
-            listed
-        }).collect::<Vec<_>>(),
+        "ignored": problems(&harnesses.ignored),
+        "warnings": problems(&harnesses.warnings),
     })
 }
 
@@ -143,6 +187,8 @@ fn source_json(object: &mut Value, source: ManifestSource, origin: &str) {
         ManifestSource::BuiltIn => ("built-in", None),
         ManifestSource::App => ("app", Some("app_manifest")),
         ManifestSource::Override => ("override", Some("path")),
+        ManifestSource::Shipped => ("shipped", Some("path")),
+        ManifestSource::Directory => ("directory", Some("path")),
         ManifestSource::Unspecified => ("unknown", Some("origin")),
     };
     object["source"] = name.into();
@@ -248,11 +294,24 @@ mod tests {
                     version: "2026.1".to_string(),
                     min_engine_version: Some(20),
                     aliases: vec!["claude-code".to_string()],
+                    ..Default::default()
                 },
                 daemon_proto::LoadedManifest {
                     id: "sprocket".to_string(),
                     source: ManifestSource::Override.into(),
                     origin: "/h/agent-detection/sprocket.toml".to_string(),
+                    ..Default::default()
+                },
+                daemon_proto::LoadedManifest {
+                    id: "widget".to_string(),
+                    source: ManifestSource::Directory.into(),
+                    origin: "/h/harnesses/widget".to_string(),
+                    adapter: "Widget".to_string(),
+                    adapter_directory: "/h/harnesses/widget".to_string(),
+                    shadowed: vec![daemon_proto::ManifestOrigin {
+                        source: ManifestSource::Shipped.into(),
+                        origin: "/m/extras/harnesses/widget".to_string(),
+                    }],
                     ..Default::default()
                 },
             ],
@@ -261,6 +320,7 @@ mod tests {
                 origin: "/h/agent-detection/broken.toml".to_string(),
                 problem: "TOML parse error at line 1\nexpected a value".to_string(),
             }],
+            ..Default::default()
         }
     }
 
@@ -268,7 +328,7 @@ mod tests {
     fn the_list_says_each_source_and_every_line_of_why_a_file_was_ignored() {
         let text = list_text(&harnesses());
         let text = anstream::adapter::strip_str(&text).to_string();
-        assert!(text.starts_with("Detection engine 21. Overrides are read from /h/"), "{text}");
+        assert!(text.starts_with("Detection engine 21.\nOverrides are read from /h/"), "{text}");
         assert!(
             text.contains(
                 "claude    sent by the app as claude.toml · needs engine 20 · version 2026.1 · \
@@ -277,6 +337,13 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("sprocket  /h/agent-detection/sprocket.toml\n"), "{text}");
+        assert!(
+            text.contains(
+                "widget    /h/harnesses/widget · adapter Widget\n          shadows shipped at \
+                 /m/extras/harnesses/widget\n"
+            ),
+            "{text}"
+        );
         assert!(
             text.ends_with(
                 "Ignored\n  /h/agent-detection/broken.toml\n    TOML parse error at line 1\n    \
@@ -294,6 +361,10 @@ mod tests {
         assert_eq!(json["manifests"][1]["source"], "override");
         assert_eq!(json["manifests"][1]["path"], "/h/agent-detection/sprocket.toml");
         assert!(json["manifests"][1]["version"].is_null(), "{json}");
+        assert_eq!(json["manifests"][2]["source"], "directory");
+        assert_eq!(json["manifests"][2]["adapter"], "Widget");
+        assert_eq!(json["manifests"][2]["shadowed"][0]["source"], "shipped");
+        assert_eq!(json["manifests"][2]["shadowed"][0]["path"], "/m/extras/harnesses/widget");
         assert_eq!(json["ignored"][0]["path"], "/h/agent-detection/broken.toml");
         assert_eq!(json["ignored"][0]["problem"], "TOML parse error at line 1\nexpected a value");
     }

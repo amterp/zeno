@@ -29,7 +29,10 @@ pub use identify::{
     server_of,
 };
 pub use manifest::{Detection, ENGINE_VERSION, Input, Manifest, Prompt, Server, Version};
-pub use manifests::{Listed, Manifests, Source, Warning, is_override_file, read_override};
+pub use manifests::{
+    Adapter, DirectoryAdapter, HarnessDirectory, Listed, MANIFEST_FILE, Manifests, Source, Sources,
+    Warning, is_override_file, read_harness_directory, read_override,
+};
 pub use osc::{Progress, title};
 pub use process::{Job, Placed, Process, Processes, System};
 pub use resume::{Resume, without_gone_files};

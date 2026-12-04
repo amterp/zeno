@@ -6,6 +6,7 @@ mod codex;
 mod opencode;
 
 pub mod catalog;
+pub mod directory;
 pub mod hooks;
 pub mod install;
 
