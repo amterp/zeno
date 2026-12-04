@@ -645,9 +645,17 @@ impl Detection {
         self.due = now;
     }
 
-    /// Every chunk of the pane's output, in order.
-    pub(crate) fn observe(&mut self, bytes: &[u8], resume: impl FnMut(&[u8])) {
-        self.progress.observe_with_resume(bytes, resume);
+    /// Every chunk of the pane's output, in order. A payload that arrives is copied to `io`,
+    /// where a capture reads it without the reader.
+    pub(crate) fn observe(&mut self, bytes: &[u8], io: &PaneIo, resume: impl FnMut(&[u8])) {
+        if self.progress.observe_with_resume(bytes, resume) {
+            io.set_progress(self.progress.get());
+        }
+    }
+
+    /// The last OSC 9 payload, or empty.
+    pub(crate) fn progress(&self) -> &str {
+        self.progress.get()
     }
 
     pub(crate) fn osc_framing(&self) -> Vec<u8> {
@@ -801,6 +809,7 @@ impl Pane for Observed<'_> {
 
     fn clear_progress(&mut self) {
         self.progress.clear();
+        self.io.set_progress("");
     }
 }
 

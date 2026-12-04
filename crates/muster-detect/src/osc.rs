@@ -28,15 +28,19 @@ pub struct Progress {
 }
 
 impl Progress {
-    pub fn observe(&mut self, bytes: &[u8]) {
-        self.observe_with_resume(bytes, |_| {});
+    /// Whether a payload arrived in `bytes`, even one the same as the last.
+    pub fn observe(&mut self, bytes: &[u8]) -> bool {
+        self.observe_with_resume(bytes, |_| {})
     }
 
-    pub fn observe_with_resume(&mut self, bytes: &[u8], mut resume: impl FnMut(&[u8])) {
+    /// Whether a payload arrived in `bytes`, even one the same as the last.
+    pub fn observe_with_resume(&mut self, bytes: &[u8], mut resume: impl FnMut(&[u8])) -> bool {
         let latest = &mut self.latest;
+        let mut arrived = false;
         self.collector.observe(bytes, |body| {
             if let Some(payload) = body.strip_prefix(b"9;") {
                 *latest = Some(sanitize(payload));
+                arrived = true;
             }
             if let Some(payload) = body.strip_prefix(b"7577;")
                 && !payload.iter().any(|&byte| matches!(byte, 0x18 | 0x1a | ESC))
@@ -44,6 +48,7 @@ impl Progress {
                 resume(payload);
             }
         });
+        arrived
     }
 
     pub fn framing(&self) -> Vec<u8> {
@@ -250,10 +255,12 @@ mod tests {
     #[test]
     fn a_sequence_split_across_chunks_completes() {
         let mut progress = Progress::default();
-        progress.observe(b"text \x1b]9;4;3");
+        assert!(!progress.observe(b"text \x1b]9;4;3"), "nothing has arrived yet");
         assert_eq!(progress.get(), "");
-        progress.observe(b";\x07more text");
+        assert!(progress.observe(b";\x07more text"), "the payload arrived");
         assert_eq!(progress.get(), "4;3;");
+        assert!(progress.observe(b"\x1b]9;4;3;\x07"), "a repeat arrives too");
+        assert!(!progress.observe(b"\x1b]2;title\x07"), "a title is not progress");
     }
 
     #[test]

@@ -156,6 +156,9 @@ pub(crate) struct PaneIo {
     program_resume: Mutex<program_resume::Live>,
     pending_resume: Mutex<Option<program_resume::Pending>>,
     osc_framing: Mutex<Vec<u8>>,
+    /// The last OSC 9 payload, as the reader's detection last had it: a copy, for a capture to
+    /// read without waiting on the reader.
+    progress: Mutex<String>,
     /// What the pane's agent last said about its own state, for the reader to hand detection.
     self_report: Mutex<Option<(String, muster_detect::State)>>,
     /// A Return or Esc somebody typed, for the reader to tell detection: it may have answered a
@@ -930,6 +933,17 @@ impl PaneIo {
         (screen.terminal().replay(), self.grid())
     }
 
+    pub(crate) fn set_progress(&self, payload: &str) {
+        let mut progress = poison::lock(&self.progress, "daemon.pane.progress");
+        progress.clear();
+        progress.push_str(payload);
+    }
+
+    /// The last OSC 9 payload the pane's program wrote, or empty.
+    pub(crate) fn progress(&self) -> String {
+        poison::lock(&self.progress, "daemon.pane.progress").clone()
+    }
+
     fn carry(&self, detection: proto::handoff::Detection) {
         *poison::lock(&self.carried, "daemon.pane.carried") = Some(detection);
     }
@@ -1334,6 +1348,7 @@ impl Pane {
             program_resume: Mutex::new(watching.program_resume),
             pending_resume: Mutex::new(watching.pending_resume),
             osc_framing: Mutex::default(),
+            progress: Mutex::new(detection.progress().to_string()),
             self_report: Mutex::new(None),
             answered: AtomicBool::new(false),
             agent_group: AtomicU32::new(0),
@@ -1747,7 +1762,7 @@ impl Reader {
 
     fn observe_reports(&mut self, chunk: &[u8]) {
         let mut resume_reports = Vec::new();
-        self.detection.observe(chunk, |body| {
+        self.detection.observe(chunk, &self.io, |body| {
             if self.resume_token.is_some() {
                 resume_reports.push(body.to_vec());
             }
@@ -2114,6 +2129,7 @@ impl PaneIo {
             program_resume: Mutex::default(),
             pending_resume: Mutex::default(),
             osc_framing: Mutex::default(),
+            progress: Mutex::default(),
             self_report: Mutex::new(None),
             answered: AtomicBool::new(false),
             agent_group: AtomicU32::new(0),
