@@ -8,7 +8,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::Duration;
 
 use muster_api as api;
@@ -38,8 +38,29 @@ struct Configured {
     saved: Option<Saved>,
     workers: BTreeMap<String, Arc<Worker>>,
     forwards: forwards::Table,
-    adding_forwards: usize,
+    adding_forwards: Vec<Arc<PendingForward>>,
     paused: bool,
+}
+
+type ForwardResult = Result<proto::ForwardEntry, String>;
+
+#[derive(Debug)]
+struct PendingForward {
+    worker: Arc<Worker>,
+    spec: proto::ForwardSpec,
+    result: Mutex<Option<ForwardResult>>,
+    finished: Condvar,
+}
+
+impl PendingForward {
+    fn wait(&self) -> ForwardResult {
+        let result = poison::lock(&self.result, "pending SSH forward");
+        let result = self
+            .finished
+            .wait_while(result, |result| result.is_none())
+            .unwrap_or_else(|e| e.into_inner());
+        result.clone().expect("SSH forward setup finished")
+    }
 }
 
 #[derive(Debug, Default)]
@@ -235,7 +256,7 @@ impl MachineLinks {
     }
 
     fn add_forward(&self, mut spec: proto::ForwardSpec) -> Reply {
-        let worker = {
+        let pending = {
             let mut state = poison::lock(&self.state, "machine links");
             if state.paused {
                 return Reply::refused(HANDING_OVER);
@@ -258,39 +279,55 @@ impl MachineLinks {
             if let Some(existing) = state.forwards.matching(&spec) {
                 return forwards::listed(vec![existing]);
             }
-            if state.forwards.len() + state.adding_forwards >= forwards::MAX_FORWARDS {
-                return Reply::refused("this daemon already holds or is opening too many forwards");
+            if let Some(pending) = state
+                .adding_forwards
+                .iter()
+                .find(|pending| Arc::ptr_eq(&pending.worker, &worker) && pending.spec == spec)
+                .cloned()
+            {
+                drop(state);
+                return forward_reply(pending.wait());
             }
-            state.adding_forwards += 1;
-            worker
+            if state.forwards.len() + state.adding_forwards.len() >= forwards::MAX_FORWARDS {
+                return Reply::refused(
+                    "too many SSH forwards. Use `muster forward list` and `muster forward remove ID` to close an unused forward",
+                );
+            }
+            let pending = Arc::new(PendingForward {
+                worker,
+                spec,
+                result: Mutex::new(None),
+                finished: Condvar::new(),
+            });
+            state.adding_forwards.push(Arc::clone(&pending));
+            pending
         };
+        let result = self.setup_forward(&pending);
+        *poison::lock(&pending.result, "pending SSH forward") = Some(result.clone());
+        pending.finished.notify_all();
+        forward_reply(result)
+    }
+
+    fn setup_forward(&self, pending: &Arc<PendingForward>) -> ForwardResult {
+        let PendingForward { worker, spec, .. } = pending.as_ref();
         let prepared =
             forwards::Forward::prepare(worker.machine.clone(), spec.clone(), worker.forward_link());
         let mut state = poison::lock(&self.state, "machine links");
-        state.adding_forwards -= 1;
+        state.adding_forwards.retain(|entry| !Arc::ptr_eq(entry, pending));
         if state.paused
-            || !state
-                .workers
-                .get(&spec.machine)
-                .is_some_and(|current| Arc::ptr_eq(current, &worker))
+            || !state.workers.get(&spec.machine).is_some_and(|current| Arc::ptr_eq(current, worker))
         {
-            return Reply::refused("the machine's SSH link changed while the forward was starting");
+            drop(state);
+            return Err("the machine's SSH link changed while the forward was starting".into());
         }
-        if let Some(existing) = state.forwards.matching(&spec) {
-            return forwards::listed(vec![existing]);
+        let forward = prepared?;
+        let entry = forward.entry();
+        if state.forwards.contains(&entry.id) {
+            drop(state);
+            return Err("could not allocate a forward ID, please try again".into());
         }
-        match prepared {
-            Ok(forward) => {
-                let entry = forward.entry();
-                if state.forwards.contains(&entry.id) {
-                    drop(state);
-                    return Reply::refused("could not allocate a forward ID, please try again");
-                }
-                state.forwards.insert(entry.id.clone(), forward);
-                forwards::listed(vec![entry])
-            }
-            Err(why) => Reply::refused(why),
-        }
+        state.forwards.insert(entry.id.clone(), forward);
+        Ok(entry)
     }
 
     fn resume_forwards(&self) {
@@ -484,6 +521,13 @@ struct LinkState {
     far: Option<(Remote, remote::Installed)>,
     // The master must end before its claim is released.
     tunnel: Option<(Tunnel, File)>,
+}
+
+fn forward_reply(result: ForwardResult) -> Reply {
+    match result {
+        Ok(entry) => forwards::listed(vec![entry]),
+        Err(why) => Reply::refused(why),
+    }
 }
 
 impl Worker {

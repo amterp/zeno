@@ -125,6 +125,47 @@ fn forward_round_trip(listener: &UnixListener, port: u16) {
 }
 
 #[test]
+fn concurrent_adds_return_the_same_fixed_forward() {
+    use proto::forward_endpoint::Address;
+    use proto::forward_request::{Action, List};
+
+    let ssh = Ssh::start();
+    let mut control = ssh.near.connect();
+    set(&mut control, vec![ssh.machine("devenv")], false);
+    machine_link(&mut control, "devenv");
+    let private = ssh.near.root().join("private");
+    DirBuilder::new().mode(0o700).create(&private).unwrap();
+    let action = Action::Add(proto::ForwardSpec {
+        machine: "devenv".into(),
+        reverse: false,
+        listen: Some(proto::ForwardEndpoint {
+            address: Some(Address::Socket(private.join("listen").to_str().unwrap().into())),
+        }),
+        target: Some(proto::ForwardEndpoint { address: Some(Address::Port(3000)) }),
+        expected_daemon_socket: None,
+    });
+    let concurrent = 6;
+    let start = std::sync::Barrier::new(concurrent);
+    let ids = std::thread::scope(|scope| {
+        let callers: Vec<_> = (0..concurrent)
+            .map(|_| {
+                let mut caller = ssh.near.connect();
+                let action = action.clone();
+                let start = &start;
+                scope.spawn(move || {
+                    start.wait();
+                    forward(&mut caller, action, proto::Outcome::Done).pop().unwrap().id
+                })
+            })
+            .collect();
+        callers.into_iter().map(|caller| caller.join().unwrap()).collect::<Vec<_>>()
+    });
+    let entries = forward(&mut control, Action::List(List::default()), proto::Outcome::Done);
+    assert_eq!(entries.len(), 1);
+    assert!(ids.iter().all(|id| *id == entries[0].id));
+}
+
+#[test]
 fn user_forwards_keep_addresses_during_a_coordinator_handoff_and_close_by_id() {
     use proto::forward_endpoint::Address;
     use proto::forward_request::{Action, List};
