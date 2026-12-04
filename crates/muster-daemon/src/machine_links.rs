@@ -14,7 +14,7 @@ use std::time::Duration;
 use muster_api as api;
 use muster_core::diagnostics::{log, poison};
 use muster_core::{fields, reconnect};
-use muster_daemon_client::harness_sync::{self, Synced};
+use muster_daemon_client::directory_sync::{self, Synced};
 use muster_daemon_client::{environment, install::Carried, launch::Reached, remote};
 use muster_daemon_proto as proto;
 use muster_ssh::{Failure, FailureKind, Forward, Remote, Report, State, Tunnel};
@@ -842,7 +842,7 @@ impl Worker {
         harnesses: Option<&Path>,
     ) -> bool {
         let machine = self.machine.name.clone();
-        let warn_left_out = |left_out: &[harness_sync::LeftOut]| {
+        let warn_left_out = |left_out: &[directory_sync::LeftOut]| {
             for left in left_out {
                 log::warn(
                     "machine_links.harness_not_synced",
@@ -858,7 +858,7 @@ impl Worker {
                 );
             }
         };
-        let synced = harness_sync::sync(remote, installed, harnesses);
+        let synced = directory_sync::sync_harnesses(remote, installed, harnesses);
         let succeeded = synced.is_ok();
         match synced {
             Ok(Synced::Copied { directories, left_out }) => {

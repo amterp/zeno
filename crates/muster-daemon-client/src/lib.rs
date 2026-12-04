@@ -5,9 +5,9 @@
 pub mod backend;
 pub mod control;
 pub mod convert;
+pub mod directory_sync;
 pub mod follow;
 pub mod handover;
-pub mod harness_sync;
 #[cfg(test)]
 mod here;
 pub mod images;

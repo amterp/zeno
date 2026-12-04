@@ -77,7 +77,7 @@ impl Directories {
             let mut stamp = std::ffi::OsString::from("synced stamp ");
             stamp.push(
                 muster_adapters::directory::read_regular(
-                    &synced.join(muster_daemon_client::harness_sync::STAMP),
+                    &synced.join(muster_daemon_client::directory_sync::STAMP),
                 )
                 .unwrap_or_default(),
             );
@@ -982,7 +982,7 @@ contains = ["probe-state:working"]
                 .unwrap()
                 .set_modified(std::time::UNIX_EPOCH)
                 .unwrap();
-            std::fs::write(synced.join(muster_daemon_client::harness_sync::STAMP), stamp).unwrap();
+            std::fs::write(synced.join(muster_daemon_client::directory_sync::STAMP), stamp).unwrap();
         };
         unpack(SPRITE, "first");
         let detecting = Detecting::start(Directories {
@@ -1011,7 +1011,7 @@ contains = ["probe-state:working"]
             let dir = root.join(name);
             std::fs::create_dir_all(dir.join("sprite")).unwrap();
             std::fs::write(dir.join("sprite/manifest.toml"), SPRITE).unwrap();
-            std::fs::write(dir.join(muster_daemon_client::harness_sync::STAMP), stamp).unwrap();
+            std::fs::write(dir.join(muster_daemon_client::directory_sync::STAMP), stamp).unwrap();
         };
         let synced = root.join("harnesses");
         copy("harnesses.1.first", "first");
