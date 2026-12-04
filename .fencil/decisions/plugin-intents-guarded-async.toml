@@ -13,3 +13,16 @@ reversibility = "two-way"
 answer = "A plugin's call returns an operation id at once and never blocks. The daemon carries the intent out after the handler returns, through the same Session::handle path a CLI request takes, checks its guards under the session lock, and sends the plugin an intent.done observation with outcome done, refused, gave_up, superseded or lost. Intents that type into a pane take expect_session and unless_pending guards. The same two fields are added to pane.compact and pane.clear on the CLI and the daemon API."
 why = "A plugin runs on a copy of the daemon's state a queue behind the truth, so an action has to be checked against the state as it is when it runs, not as the plugin saw it. Returning at once keeps Lua from ever waiting on the session lock, which rules out a deadlock between the plugin thread and a request waiting on a plugin. Rejected: a blocking call that returns the outcome (a handler would hold its budget across typing that can take many seconds) and coroutine await (harder budgets, reload and tests; it can be added later over the same intents)."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "orrfp5dy"
+base = "7qz2poaw"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A plugin's call returns at once and never blocks. A separate thread carries intents out, with a further thread per linked machine for intents another machine owns, each through the entry point a CLI request or a Rust watch uses today, with guards checked by the owning daemon under its lock and again before typing. The plugin hears an intent.done observation with outcome done, refused, gave_up, cancelled, superseded or lost. An operation is named by plugin, pane and a string the plugin chooses; a repeat while it is in flight submits nothing, and the daemon that ran it answers a repeat within 10 minutes with the recorded outcome. Intents that type take expect_session and unless_pending guards, and a plugin can cancel its own queued typing. The same fields are added to pane.compact and pane.clear on the CLI and the daemon API."
+why = "A plugin runs on a copy of the daemon's state a queue behind the truth, so an action has to be checked against the state as it is when it runs. Keeping intents off the Lua thread means Lua never waits on the session lock, the typist or another machine: a carried request can wait a minute, and on the Lua thread that would stop every listener and timer. Remembering outcomes at the daemon that ran an operation lets a plugin retry after a lost answer without acting twice. Cancel is needed because turning a compaction threshold off must take back a compaction not yet typed, which the Rust does today. Rejected: a blocking call that returns the outcome, and coroutine await (harder budgets, reload and tests; it can be added later over the same intents)."
+change = "A design review found that carrying intents out on the Lua thread would stall every plugin behind a slow machine, and that operations needed a defined identity and a way to be taken back. Intents now run on threads of their own, operations are named per pane and remembered by the daemon that runs them, and a plugin can cancel its own queued work."
+review = "Overnight design decision for morning review"

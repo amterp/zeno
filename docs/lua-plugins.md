@@ -131,7 +131,7 @@ monitoring, S stall notices. The doorbell needs none, because it stays in Rust (
 | Post a message as `@muster` to a participant or a group | action | C H S |
 | Tell the person, with answers to pick from | action | H S |
 | Wake a member again | action | S |
-| Close a pane once it is at rest | action | H |
+| Close an orphaned helper once it is at rest | action | H |
 | Write the run log | action | C H S |
 
 Three more primitives come from the rulings and the wake plugin, not from the four: pane
@@ -225,8 +225,10 @@ pub trait Host: Send {
     /// Whether a participant is busy, as far as is known now.
     fn busy(&self, participant: &str) -> Busy; // Busy, Free, Unknown
     /// Queues an intent and returns at once. Its outcome arrives as an `intent.done` observation.
-    fn submit(&self, plugin: &PluginId, op: OpId, intent: Intent);
-    /// Publishes a record, an event or a decoration. Returns the cap it broke, if it broke one.
+    /// Fails only when the plugin's queue of intents is full.
+    fn submit(&self, plugin: &PluginId, op: OpKey, intent: Intent) -> Result<(), Refused>;
+    /// Queues a record, an event or a decoration and returns at once. Returns the cap it broke,
+    /// if it broke one. Never calls back into the runtime.
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused>;
 }
 
@@ -284,8 +286,12 @@ impl Runtime {
     pub fn status(&self) -> Vec<PluginStatus>;
     /// Which observation kinds any loaded listener wants, so the daemon builds no others.
     pub fn wanted(&self) -> Wanted;
-    /// Writes every dirty store now. Called before a handoff and at stop.
+    /// Writes every dirty store now.
     pub fn flush(&mut self);
+    /// Stops running handlers and timers until `resume`. What arrives meanwhile is kept, and
+    /// timers that come due fire at `resume` (section 8.2).
+    pub fn quiesce(&mut self);
+    pub fn resume(&mut self);
 }
 ```
 
@@ -311,6 +317,9 @@ The daemon has no async runtime, and this adds none. The worker is a loop over a
 
 enum ToWorker {
     Observed(Observation),
+    Completed(Completion), // intent.done, banner.answered, a prompt's answer: never dropped
+    Quiesce { reply: Sender<Vec<(PluginId, Vec<u8>)>> }, // flush, stop, answer with the states
+    Resume,
     Load { sources: Vec<PluginSource>, settings: Settings, reply: Sender<Vec<LoadReport>> },
     RunAction { action: ActionId, call: Call, reply: Sender<Outcome> },
     RunCommand { argv: Vec<String>, call: Call, reply: Sender<Outcome> },
@@ -327,7 +336,10 @@ fn run(receiver: Receiver<ToWorker>, mut runtime: Runtime) {
             None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match next {
-            Ok(ToWorker::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+            Ok(ToWorker::Stop) | Err(RecvTimeoutError::Disconnected) => {
+                runtime.flush();
+                return;
+            }
             Ok(message) => handle(&mut runtime, message),
             Err(RecvTimeoutError::Timeout) => {}
         }
@@ -336,8 +348,10 @@ fn run(receiver: Receiver<ToWorker>, mut runtime: Runtime) {
 }
 ```
 
-`Shared` gains `plugins: Plugins`, a handle holding the sender and the `Wanted` set as an atomic
-bitmask.
+`Shared` gains `plugins: Plugins`, a handle holding the senders and the `Wanted` set as an atomic
+bitmask. There are two senders into the one loop. `Observed` travels on a bounded channel that may
+drop (section 4.4). Everything else travels on an unbounded one, and the loop takes from that one
+first.
 
 Two rules keep this from deadlocking, and both are checkable in review:
 
@@ -346,7 +360,9 @@ Two rules keep this from deadlocking, and both are checkable in review:
 - **No thread waits on the worker while holding the session or messages lock.** A request that
   needs an answer from Lua (`RunAction`, `RunCommand`, `Ask`) returns a new `Handled::Plugin`
   variant from `Session::handle`, the way `Handled::Read` already lets go of the lock part way,
-  and waits on the reply channel after the lock is released, for at most 30 s.
+  and waits on the reply channel after the lock is released, for at most 30 s. After 30 s the
+  caller is answered "still running" with exit status 75. The handler is not cancelled: it runs to
+  its own budget and its outcome is logged as `plugin.action` or `plugin.command`.
 
 ### 4.4 Where observations come from
 
@@ -359,27 +375,74 @@ self.plugins.observe(&payload, &self.panes);
 
 `observe` checks the `Wanted` bitmask first. With no listener for that kind it returns after one
 atomic load, so a daemon with no plugins pays nothing per event. Otherwise it builds an owned
-`Observation` (section 6.1) and pushes it with `try_send` on a bounded channel of 4096, the depth
-`effects::Reports` uses. A full channel drops the observation and logs
-`plugin.observations.dropped`, the same never-block rule the pane reader follows. Lua never runs
-under the session lock and never on a pane's reader thread.
+`Observation` (section 6.1) and pushes it with `try_send` on a bounded channel of 4096. Lua never
+runs under the session lock and never on a pane's reader thread.
+
+**One report, one batch.** `Session::report` emits a report's change of facts before it installs
+the change of session the same report carries. A listener that saw the two apart would judge
+session A's facts against session B. So nothing is sent from inside `report`: `observe` collects
+what the report changed and sends it once the whole report is applied, in a fixed order:
+`pane.agent`, `pane.session`, `pane.facts`, `pane.state`. Every pane observation carries the pane's
+session id and the pane record's revision as they were when the change was accepted, and a handler
+that acts on the change guards its intent with that session, not with the snapshot's.
+
+**A full queue.** `try_send` fails when the worker is 4096 observations behind. `observe` then sets
+an atomic `gap` flag, drops the observation and logs `plugin.observations.dropped`, because the
+session lock must never wait on Lua. `effects::Reports` drops the same way, but its senders send
+again; nothing sends an observation again. So the worker, on finding the flag set, finishes the
+queue and delivers one `resync` observation to every plugin, and a plugin's `resync` listener
+judges every subject again from the snapshot. For that to be enough, a plugin must keep nothing
+that only an event can tell it. The `compaction` plugin stores the session its flags are for and
+compares it with the pane's, so a lost `pane.session` costs nothing (section 11.6). Before `resync`
+is delivered the runtime drops store entries, timers and records for panes that are neither open
+nor reopenable, which is what a lost `pane.forgotten` would have done.
+
+`intent.done`, `banner.answered` and a prompt's answer cannot be rebuilt from a snapshot. They do
+not use that queue: they arrive as `ToWorker::Completed` on the unbounded channel, whose length is
+bounded by what a plugin may have in flight (section 6.2).
 
 `emit` is called per accepted change, not per output chunk. The finest-grained thing a plugin can
 observe is a change to a pane's record or facts. No primitive hands Lua pane output, and none will.
 
-Messaging has its own lock and its own publish path. Posts, reads and a member starting or
-stopping to hold unread messages are observed from there, at the point `delivering` in
-`daemon/messages/mod.rs` has stored the message, under the same rule: build, `try_send`, return.
+Messaging has its own lock and its own publish path. Its changes are observed from
+`Messages::appended` in `daemon/messages/mod.rs`, which every change to the messaging log passes:
+a post, a read cursor moving, an entry replicated from another machine. The rule is the same:
+build, `try_send`, return. A change to a member's wake state that does not append to the log is
+observed where the doorbell sets it.
 
 ### 4.5 Where intents go
 
-An intent is carried out on the worker thread, after the handler that asked for it has returned,
-by taking the session lock and calling the same `Session::handle` a CLI request reaches. The
-request carries a `Cause` naming the plugin, so the events it causes are attributed in the API and
-the run log. `Cause` in `daemon/api/hub.rs` gains `plugin: Option<PluginId>`.
+A handler's call only queues an intent. A second thread, `plugin-intents`, carries intents out, so
+Lua never waits on a lock, on the typist or on another machine, and a slow intent delays no
+listener and no timer.
 
-Every guard is checked inside `handle`, under the lock, against the state as it is then. Section
-6.2 lists them.
+| Intent | Carried out through | Lock |
+|---|---|---|
+| `Compact`, `Clear`, `Cancel`, `TypeWhenReady`, `CloseOrphan` | `Session::handle`, as a CLI request is. | The session lock, for the call. The typing itself happens later, on the doorbell thread. |
+| `Post`, `TellMaker`, `TellPerson`, `WakeAgain` | `messages::delivering_caused`, as the helper and stall watches post today. | The messages lock, released before it rings or tells other machines. Never the session lock: `compact_nudges.rs` records why a post stays off the report path. |
+| Any intent whose subject another machine owns | `Carrier::carry`, on a thread per linked machine, `plugin-carry-<machine>`, started on first use. | None while it waits. |
+
+A carried intent waits up to `CARRYING`, one minute. With a thread per machine, a machine that
+does not answer delays only the intents meant for it. `Lost::NotSent` becomes `refused` with
+`unreachable`, since the intent did not run. `Lost::Unknown` becomes `lost`, since it may have
+(section 6.2).
+
+Each request carries a `Cause` naming the plugin, so the events it causes are attributed in the API
+and the run log. `Cause` in `daemon/api/hub.rs` gains `plugin: Option<PluginId>`.
+
+Every guard is checked by the daemon that owns the subject, under its lock, against the state as it
+is then. Section 6.2 lists them.
+
+A plugin may have 256 intents waiting. `Host::submit` refuses the next with `queue_full`. The queue
+and the table of operations in flight belong to the host, not to a Lua state, so a reload keeps
+both. When the daemon stops, intents not yet started are dropped and logged as
+`plugin.intent.dropped`, and nobody is told: the plugin learns from `daemon.started` at the next
+start that it must judge again.
+
+`Host::publish` has the same shape. It checks the caps, queues and returns. A record or an event
+goes to the API hub's queue. A decoration changes the pane's record, so it goes to `plugin-intents`
+like an intent, without a completion. An event one plugin emits reaches the others as an
+observation queued behind the handler that is running, never as a nested call.
 
 ## 5. The plugin model
 
@@ -483,6 +546,8 @@ pub struct Observation {
     pub kind: Kind,
     pub subject: Subject,     // Pane(id), Group(id), Machine(id), Plugin(id), None
     pub owned: bool,          // false for a pane or group mirrored from a linked daemon
+    pub session: Option<String>, // for a pane: its session when the change was accepted
+    pub rev: u64,             // for a pane: its record's revision then
     pub at_ms: u64,
     pub body: Value,          // the event's own fields, as below
 }
@@ -493,23 +558,24 @@ pub struct Observation {
 | `pane.opened` | pane | `pane` | A pane is made, restored, or first seen on a linked machine. |
 | `pane.closed` | pane | `pane`, `reason`, `by` | `Session::forget`. The pane's store entries are kept until `pane.forgotten`. |
 | `pane.forgotten` | pane | `pane` | A closed pane can no longer be reopened (`reopen_closed_minutes` ran out). Store entries, timers and records for it are dropped after delivery. |
-| `pane.state` | pane | `from`, `to`, `source`, `since_ms` | The pane's state changed. `source` is `hook`, `screen`, `process` or `osc7501`. |
-| `pane.facts` | pane | `changed` (the keys), `facts` | Any fact changed: `context_used`, `context_tokens`, `subagents`, `waiting`, `compacting`, `model`. |
+| `pane.state` | pane | `from`, `to`, `source`, `from_source`, `activity`, `since_ms` | The pane's state or its source changed. `source` is `hook`, `screen`, `process` or `osc7501`. |
+| `pane.facts` | pane | `changed` (the keys), `facts` | Every agent report that carries facts: `context_used`, `context_tokens`, `subagents`, `waiting`, `compacting`, `model`. `changed` lists the keys that differ from before and may be empty, so a plugin can act again on a report that repeats the last one. |
 | `pane.agent` | pane | `from`, `to` | An agent arrived in the pane or left it. |
 | `pane.session` | pane | `from`, `to`, `change` | The session id changed, or the context was `cleared` or `compacted`. |
-| `pane.turn` | pane | `serial`, `typed_by` | A turn began. `typed_by` is `someone`, `doorbell` or `chore`. |
+| `pane.turn` | pane | `serial`, `typed_by` | A turn began, or the daemon corrected who typed it: the same `serial` with a new `typed_by`. `typed_by` is `someone`, `doorbell` or `chore`. |
 | `pane.unread` | pane | `program`, `bytes` or nil | A program stopped reading its input, or started again. |
 | `pane.wait` | pane | `reason`, `since_ms`, `ran_out` | A declared wait began, ended or ran out. |
 | `pane.moved` | pane | `directory` | The working directory changed. |
-| `pane.orphaned` | pane | `maker` | A helper's maker closed. |
+| `pane.orphaned` | pane | `maker`, `orphan` | A helper's maker closed, or somebody kept or adopted the helper since. `orphan` is the pane's field of that name (section 11.2), nil once it is no longer one. |
 | `msg.posted` | group | `group`, `seq`, `from`, `to`, `urgent`, `body` (first 4 KiB) | A message was stored. |
 | `msg.read` | group | `group`, `by`, `through` | A member's read cursor moved. |
-| `msg.holding` | group | `group`, `member`, `first`, `first_at_ms` or nil | A member began or stopped holding unread messages that would wake it. |
+| `msg.holding` | group | `group`, `member`, `holding` or nil | What a member holds unread changed: it began or stopped holding, a partial read moved its first unread message, or its wake state or reach changed. `holding` is the entry `muster.holding` returns (section 11.2). |
 | `busy.changed` | none | `participant`, `busy` | An answer about a participant's busyness arrived or expired. |
 | `person.reach` | none | `in_reach` | The person became reachable or unreachable. |
 | `link.changed` | machine | `machine`, `up` | A link to another machine came up or went down. |
-| `intent.done` | pane or none | `op`, `intent`, `outcome`, `reason` | An intent this plugin submitted finished (section 6.2). Delivered to that plugin only. |
-| `timer` | pane or none | `key`, `data` | A durable timer is due. Delivered to its plugin only. |
+| `intent.done` | pane or none | `op`, `intent`, `step`, `outcome`, `reason` | An intent this plugin submitted finished (section 6.2). Delivered to that plugin only. |
+| `timer` | pane or none | `key`, `data`, `late_ms`, `attempt` | A durable timer is due (section 8.3). Delivered to its plugin only. |
+| `resync` | none | `dropped` | Observations were lost (section 4.4). Delivered to every plugin. |
 | `banner.answered` | none | `key`, `picked`, `text` | The person answered a banner this plugin raised. Delivered to that plugin only. |
 | `config.changed` | none | | The plugin's resolved settings changed. A reload follows unless the plugin registered for this. |
 | `daemon.started` | none | `how` | Once, after load: `fresh`, `restored` (after a restart) or `handoff`. |
@@ -517,68 +583,116 @@ pub struct Observation {
 
 **The status source.** `osc-7501-and-7577-adoption` requires every status event to say where the
 state came from. Today the pane record has one boolean, `state_reported`. We add
-`StateSource state_source` to `Pane` in `proto/muster_daemon.proto` and to `Pane` in
-`proto/muster_api.proto`, set where `Session::apply_report` applies a `Reported::Agent`:
+`StateSource state_source` to `Pane` in `proto/muster_daemon.proto` and in `proto/muster_api.proto`.
 
-| Value | Set when |
-|---|---|
-| `hook` | The state is the agent's own report (`Publication.reported`), which arrived as `PaneRequest.Report`. |
-| `screen` | The detector's manifest rules read it off the screen. |
-| `process` | It follows from the process and not the screen: no agent in the pane, the agent's program exited, or the program stopped reading its input (`stuck`). |
-| `osc7501` | An OSC 7501 sequence set it. Nothing emits this value until that ruling is built; the enum reserves it so that plugins written now handle it. |
+The state a pane shows is composed from several facts, and its source is the source of the fact
+that decided it:
 
-`state_reported` stays, and equals `state_source == hook`. A plugin that acts on a state should
-check the source when being wrong is costly: `screen` and `osc7501` are read from bytes a program
-printed, and `hook` is not.
+| State shown | Decided by | Source |
+|---|---|---|
+| `working`, `blocked`, `idle` | The agent's activity. The agent's own report wins over the manifest's screen rules, which win over an OSC 7501 sequence. An OSC sequence counts only in a pane holding a recognized agent whose manifest opts in. | `hook`, `screen` or `osc7501` |
+| `waiting` | A wait the agent declared in its facts, or one read off its screen. | `hook` or `screen` |
+| `stuck` | The daemon measured that the program stopped reading its input (`Reported::UnreadInput`). | `process` |
+| `done` | `finished_unseen`, over an idle agent. | The source of the idle it covers. |
+| `unknown`, no agent, or the program exited | The pane's process. | `process` |
+
+One function assigns state and source together, and both paths through `Session::apply_report` call
+it: the branch for `Reported::Agent`, and `set_reported_field` for the rest. No path then sets a
+state without a source. Nothing emits `osc7501` until that ruling is built; the enum reserves it so
+that plugins written now handle it. `state_reported` stays, and equals `state_source == hook`.
+
+`pane.state` is sent when either the state or the source changes. A pane that stays `idle` while
+its source goes from `hook` to `screen`, because its hooks stopped reporting, tells its listeners.
+A plugin that acts on a state should check the source when being wrong is costly: `screen` and
+`osc7501` are read from bytes a program printed, and `hook` is not.
+
+A pane also has `activity`: the `muster_msg::Activity` the Rust watches judge by today (`working`,
+`blocked`, `idle`, `waiting`, `stuck`, and never `done`). The three ports read `activity`, so a
+finish nobody has looked at changes nothing they decide.
 
 ### 6.2 Intents
 
-An intent is a request to change something. A handler's call returns an operation id at once and
-never blocks. The daemon carries the intent out after the handler returns, checks its guards under
-the session lock, and sends the plugin an `intent.done` with one of these outcomes:
+An intent is a request to change something. A handler's call returns at once and never blocks. The
+daemon carries the intent out after the handler returns (section 4.5), checks its guards, and sends
+the plugin an `intent.done` with one of these outcomes:
 
 | Outcome | Meaning |
 |---|---|
 | `done` | It happened. For typing, the agent took the line. |
-| `refused` | A guard failed. `reason` names it: `no_pane`, `not_owned`, `no_agent`, `session_changed`, `pending`, `cannot`, `not_at_rest`, `rate_limited`, `disabled`. |
-| `gave_up` | Typing was tried and the agent never took the line (`Compaction::given_up`). |
-| `superseded` | A later request replaced it before it ran. |
-| `lost` | The link to the machine that owns the pane dropped before an answer came. |
-
-Every intent accepts `op`, a string the plugin chooses. Submitting an intent with the `op` of one
-still in flight returns that operation and submits nothing, so a handler that runs twice asks once.
+| `refused` | A guard failed and nothing happened. `reason` names it: `no_pane`, `no_agent`, `session_changed`, `pending`, `cannot`, `not_orphan`, `not_at_rest`, `quiet`, `already_told`, `first_changed`, `unreachable`, `rate_limited`, `queue_full`, `disabled`. |
+| `gave_up` | Typing was tried and the agent never took the line (`Compaction::given_up`), or `give_up_after` ran out first. |
+| `cancelled` | The plugin cancelled it before it was typed. |
+| `superseded` | A later request for the same pane replaced it before it ran. |
+| `lost` | It was sent to the machine that owns the subject and no answer came. It may have run. |
 
 ```rust
 pub enum Intent {
     Compact { pane: PaneId, focus: Option<String>, then: Option<String>, guards: Guards },
     Clear { pane: PaneId, then: Option<String>, guards: Guards },
-    TypeWhenReady { pane: PaneId, text: String, enter: bool, guards: Guards, give_up_after: Duration },
-    Post { to: Recipient, body: String, urgent: bool, alone: bool, options: Vec<String> },
-    TellPerson { body: String, about: Option<PaneId>, options: Vec<String>, key: Option<String> },
-    WakeAgain { member: String, group: GroupId },
-    Close { pane: PaneId, if_at_rest: bool },
+    TypeWhenReady { pane: PaneId, text: String, typed_as: TypedAs, guards: Guards,
+                    give_up_after: Duration },
+    /// Takes back this plugin's own queued Compact, Clear or TypeWhenReady, if not yet typed.
+    Cancel { pane: PaneId, op: String },
+    Post { to: Vec<Recipient>, group: Option<GroupId>, body: String, urgent: bool, alone: bool,
+           options: Vec<String>, guards: Guards },
+    TellMaker { helper: PaneId, body: String },
+    TellPerson { body: String, about: Option<PaneId>, options: Vec<String>, key: Option<String>,
+                 once_per_block: bool },
+    WakeAgain { member: String, group: GroupId, expect_first: u64 },
+    CloseOrphan { pane: PaneId },
 }
 
 pub struct Guards {
-    /// Refuse unless the pane's agent is still in this session.
-    pub expect_session: Option<String>,
+    pub expect_session: Expect,   // Any, NoSession, or Is(id)
     /// Refuse if the pane already has a compaction, a clear or a follow-up queued.
     pub unless_pending: bool,
 }
+
+pub enum TypedAs { Ring, Chore }  // who the turn is attributed to: `TypedBy::Doorbell` or `Chore`
 ```
 
 | Intent | Rust carries it out with | Guards always applied |
 |---|---|---|
-| `Compact`, `Clear` | `Session::compact` and `Session::clear`, extended with `Guards` and an operation id. The typist does the typing. | The pane exists, this daemon owns it, an agent is in it, its harness can compact (`cannot` otherwise). |
-| `TypeWhenReady` | A new `Line` implementation for the typist, typed as `Input::Chore`. | As above, plus one line per pane at a time: it waits behind a compaction or a rename. |
-| `Post` | `Service::post_as_muster`, `tell_as_muster` or `tell_alone_as_muster` through `delivering`, or `notices::post_at_home` when the group's home is another machine. | The recipient exists. The message is attributed to `@muster` with the plugin's id recorded on it. |
-| `TellPerson` | `notices::tell_the_person`. | The pane named in `about` is not quiet. |
-| `WakeAgain` | `Service::wake_again`, then the ring. | The member holds something unread and its doorbell can ring. |
-| `Close` | `Session::close_with_maker`, generalized: closes any pane this daemon owns. | With `if_at_rest`, the pane is idle with nothing unread, rechecked under the lock. |
+| `Compact`, `Clear` | `Session::compact` and `Session::clear`, extended with `Guards` and the operation's key. The typist does the typing. | The pane exists, an agent is in it, its harness can compact or clear (`cannot` otherwise). |
+| `TypeWhenReady` | A new `Line` implementation for the typist, typed as `Input::Ring` or `Input::Chore`. Always with its Return. | The pane exists, an agent is in it, and its manifest can read its prompt (`cannot` otherwise). It does not need a harness that compacts. One line per pane at a time: it waits behind a compaction or a rename. `give_up_after` runs from when the daemon accepts the intent, defaults to 10 minutes, and bounds the wait for a ready prompt; once the line is typed, the typist's own limit on Return presses applies. |
+| `Cancel` | `Compaction::threshold_is`, generalized: it removes queued work by the key of the operation that queued it. | The work is this plugin's own. A person's ask is never removed, which is the rule `threshold_is` keeps today. Cancelling nothing is `done`. |
+| `Post` | `Service::post_as_muster`, `tell_as_muster` or `tell_alone_as_muster`, or `notices::post_at_home` when the group's home is another machine. `to` may name several members of `group`. | Each recipient exists. The message is attributed to `@muster` and stores the plugin's id (`via_plugin`). `guards` apply when the one recipient is a pane: they are checked when the post is carried out, so a nudge is not posted to a pane that began compacting after the handler ran. |
+| `TellMaker` | `makers::tell_maker`, unchanged. It finds the helper's current maker, posts in the pair's group about both, and follows a renamed participant on another machine. | The pane is a helper whose maker is known (`no_pane` otherwise). |
+| `TellPerson` | `notices::tell_the_person`, on the daemon that owns `about`. | `about` is not quiet, unless it is a helper: a helper is quiet by construction, and telling the person about one is the escalation `makers::judge` allows today. With `once_per_block`, that daemon refuses with `already_told` if the person was already told about the pane's current block. |
+| `WakeAgain` | `Service::wake_again`, then the ring, on the member's daemon. | The member still holds `expect_first` as its first unread message (`first_changed` otherwise) and its doorbell can ring. |
+| `CloseOrphan` | `Session::close_with_maker`, unchanged. | Everything that function rechecks under the lock: the maker is still closed and nobody kept or adopted the helper (`not_orphan`), no unread input, no declared wait, no restart under way, and an idle agent or, with no agent detected, the grace `agent_to_come` (`not_at_rest`). |
+
+There is no general "close a pane" intent in v1. The only close a port needs is the orphan's, and
+its safety is in the rechecks `close_with_maker` already makes.
 
 `Compact` with `expect_session` and `unless_pending` is the conditional form of `pane.compact` that
-section 1.1 says is missing. The same two fields are added to `CompactAgent` and `ClearAgent` in the
-MIP-10 API and to `muster pane compact`, since a person's script has the same race a plugin has.
+section 1.1 says is missing. The same fields and the operation's key are added to `CompactAgent`
+and `ClearAgent` in the MIP-10 API and to `muster pane compact`, since a person's script has the
+same race a plugin has.
+
+**Operations.** An operation is named by (plugin, pane or none, `op`). `op` is a string the plugin
+chooses, and the runtime makes a unique one when it gives none. `op = "threshold"` on two panes is
+therefore two operations.
+
+- Submitting an operation that is still in flight returns it and submits nothing, so a handler that
+  runs twice asks once.
+- The table of operations in flight belongs to the host, so it survives a reload and its
+  completions reach the reloaded plugin. A handler ignores an `intent.done` whose `op` it does not
+  know. The table does not survive a daemon restart or a handoff. There the plugin receives
+  `daemon.started` and judges again.
+- The daemon that carries an operation out remembers its outcome for 10 minutes, by submitting
+  machine, plugin, pane and `op`, and answers a repeat with that outcome without acting. A plugin
+  recovers from `lost` by submitting the same operation again: it learns what happened, or the
+  operation runs once.
+- The typist keeps the operation's key with the line it is to type. `Compaction::taken` and
+  `given_up` match on the line's text today, which cannot tell a request from the identical one
+  that replaced it. They take the key.
+- An intent with `then` completes twice: `step = "line"` when the agent took the compact or clear
+  line, and `step = "then"` when it took the follow-up or the typist gave up on it. Every other
+  intent completes once, with `step = "line"`.
+- The guards of a typing intent are checked when the daemon accepts it and again immediately before
+  the typist types each step. An agent that left, or a session that changed while the line waited,
+  ends it as `refused` with `no_agent` or `session_changed`.
 
 **Rate limits.** Each plugin may submit 20 intents a second with a burst of 40, and 4 a minute to
 any one pane of the kinds that type (`Compact`, `Clear`, `TypeWhenReady`). Past either, the intent
@@ -599,7 +713,7 @@ refuses anything else, including `..`, an absolute path and a symlink that leave
 `require("muster.test")` resolves to the test library, and only under `muster plugin test`.
 
 A plugin cannot read a file, open a socket, start a process or read the environment. It reaches
-the outside world only through intents, and each intent is one of seven typed requests the daemon
+the outside world only through intents, and each intent is one of nine typed requests the daemon
 checks. A plugin that needs to run a program types a command into a pane, where the person can
 see it.
 
@@ -612,7 +726,29 @@ Lua bytecode is never loaded: `mlua` is set to accept text chunks only.
 | Memory per plugin | 16 MiB | The allocation fails, the handler raises, and the plugin is stopped: a state that ran out of memory mid-update cannot be trusted. |
 | Instructions per handler | 10 million | The handler is interrupted with an error. The state is intact and the plugin keeps running. |
 | Instructions for `init.lua` | 50 million | The load fails. |
-| Wall time per handler | 250 ms | Checked from the same hook, for a handler that spends its time inside a host function. Treated like the instruction limit. |
+| Wall time per handler | 250 ms | Measured, not enforced. The same hook reads the clock, and a handler found past the limit is interrupted like one past the instruction limit. A handler that returns late is counted as a failure after the fact. |
+| Registrations per plugin | 256 listeners, 1024 in-memory timers, 64 actions, 32 commands | The call that would pass the limit raises. |
+
+The wall-time limit cannot be a hard deadline, because the hook runs only between Lua instructions
+and cannot interrupt native code. Two rules keep the worst case small. Every host function is
+non-blocking by contract: it reads the snapshot or pushes onto a queue, and takes no lock another
+thread holds for long (section 4.5). And the only native code a plugin can keep busy is the
+standard library's own, such as `string.rep` or a pattern match over a long string, whose input the
+memory cap bounds.
+
+The budget covers every way a handler can run code. A coroutine has its own hook in Lua, so the
+runtime wraps `coroutine.create` and `coroutine.wrap` to install the hook on each new coroutine,
+and all of a handler's coroutines draw on one count. `pcall` cannot swallow a budget error: once a
+handler is past its budget the hook raises again at every later check, and the runtime counts the
+handler as failed whatever it returns.
+
+A handler that fails does not undo what it did. Intents it submitted stay submitted and its store
+writes stay written. Lua has no transaction to roll back, and a plugin whose handler must be all or
+nothing submits its intent last.
+
+When a plugin stops, for memory, a failed reload or `disable`, the host drops everything it held
+for it: listeners, timers, decorations, records that are not persisted, and an open prompt.
+Operations in flight finish, and their completions are discarded.
 
 The instruction count comes from a Lua debug hook that fires every 10,000 instructions. `[lua]` in
 `config.toml` sets `memory_mib` and `handler_instructions` for every plugin. They are not settable
@@ -666,8 +802,9 @@ local s = pane:store()           -- the same four methods, scoped to this pane
 
 A write changes memory at once and marks the store dirty. The worker saves a dirty store one
 second after the first write since the last save, the way `Persister` delays the state file, and
-`Runtime::flush` saves immediately. A plugin cannot observe the difference: a read always sees the
-last write.
+`Runtime::flush` saves immediately. A read always sees the last write. A crash can lose up to that
+second of `set` calls, and a plugin for which that matters uses a durable timer, which is saved
+sooner (section 8.3).
 
 The file is `~/.muster/daemon/<install>.plugins/state/<plugin>.json`, written with
 `persist::replace` (temporary file, `sync_data`, rename):
@@ -680,13 +817,14 @@ The file is `~/.muster/daemon/<install>.plugins/state/<plugin>.json`, written wi
   "panes": { "p2rx7eebh6": { "crossed": true, "nudged": false } },
   "closed_panes": { },
   "timers": [ { "key": "wake:1", "at_ms": 1796400000000, "pane": "p2rx7eebh6", "data": { } } ],
-  "records": [ ]
+  "records": [ ],
+  "banners": { }
 }
 ```
 
 | Rule | |
 |---|---|
-| Size | 256 KiB per plugin, checked at `set`. Past it `set` raises. A key is at most 128 bytes. |
+| Size | 256 KiB per plugin, measured on the file as it would be written, so keys, durable timers and persisted records all count, and checked at every call that adds to it. 4 MiB for all plugins on one daemon. The call that would pass either returns `nil, "store_full"`. A key is at most 128 bytes. |
 | A pane closes | Its entry moves from `panes` to `closed_panes`, so a pane reopened within the hour gets its state back. `pane.forgotten` deletes it. |
 | A plugin is removed | Its file stays. `muster plugin forget <name>` deletes it. A plugin that comes back finds its state. |
 | A file does not parse | It is renamed `<plugin>.json.corrupt-<seconds>`, as `persist::move_aside` does, the plugin starts empty, and `plugin.store.corrupt` is logged at warn. |
@@ -698,14 +836,44 @@ field is never renamed, and anything else raises `version`.
 
 ### 8.2 Across a handoff
 
-A daemon handing over calls `Runtime::flush`, then sends each plugin's state in the handoff's
-`Session` frame (section 17.1). The successor calls `PluginStore::import` before it loads any
-plugin. The files alone would usually be enough, since both daemons share a directory. We carry the
-bytes anyway so that the successor never depends on a write having reached the disk, which is the
-rule the rest of the handoff follows.
+The handoff in `daemon/handoff/mod.rs` already has the two points this needs: the old daemon
+settles its pane readers and captures state before it sends, and the successor adopts the panes,
+sends `Ready`, and serves only after `Commit`. Plugins join it like this:
+
+1. **Quiesce.** After the readers settle, the old daemon sends the worker `Quiesce`. The worker
+   finishes the handler it is in, saves every dirty store, and stops: no listener and no timer runs
+   until `Resume`. Observations and completions that arrive are kept. `plugin-intents` finishes the
+   intent it is carrying out and stops too. Intents still queued are dropped and logged as
+   `plugin.intent.dropped`. The worker answers with every plugin's state as the bytes on disk.
+2. **Send.** Each plugin's state travels as a handoff message of its own, `PluginState`
+   (section 17.1), after `Session`. A message of its own keeps each under the 16 MiB a frame may
+   hold whatever the panes add to `Session`: one plugin's state is at most 256 KiB.
+3. **Stage.** The successor calls `PluginStore::import` and loads nothing. No `init.lua` runs, no
+   timer fires and nothing is published before it owns the session.
+4. **Commit.** On `Commit` the successor loads its plugins, which receive `daemon.started` with
+   `how = "handoff"` and judge every subject again. A durable timer that came due during the
+   handoff fires now, once, on the successor.
+5. **Refused or failed.** The old daemon sends the worker `Resume`. It carries on with the queue it
+   kept, and timers that came due fire. The intents dropped in step 1 are not restored: each plugin
+   receives `resync` and judges again.
+
+An intent is carried out at most once across a handoff. A compaction already queued with the typist
+does not cross, as it does not today, and the `compaction` plugin asks again from `daemon.started`
+if the pane is still over its threshold.
+
+An older daemon has no plugins and sends no `PluginState`. A successor that receives none loads
+from the files, or starts empty.
+
+Both daemons share a directory, so the files alone would usually be enough. We carry the bytes
+anyway so that the successor never depends on a write having reached the disk, which is the rule
+the rest of the handoff follows.
 
 This replaces the four values the features carry by hand today: `Compaction.nudged`, `maker_told`,
-`stalls_told` and `block`. Each port removes its own.
+`stalls_told` and `block`. Each port removes its own, except `block`, which stays on the pane for
+`once_per_block` (section 9).
+
+An orderly stop is the same as step 1 without the answer: `Stop` saves every dirty store before the
+worker returns.
 
 ### 8.3 Timers
 
@@ -726,10 +894,23 @@ They run on the monotonic clock. A plugin rebuilds them in `init.lua`, from its 
 to: the `helpers` plugin keeps `need_since_ms` per pane and arms `after` for what remains.
 
 `schedule` is durable. It stores a key, a wall-clock time, an optional pane and JSON data in the
-plugin's file, and when it is due the plugin receives a `timer` observation. A timer whose time
-passed while the daemon was down fires once, at load. A timer scoped to a pane is dropped with the
-pane's store entry. Scheduling a key that exists replaces it. A plugin may hold 1024 durable
-timers.
+plugin's file, and when it is due the plugin receives a `timer` observation. A timer scoped to a
+pane is dropped with the pane's store entry. Scheduling a key that exists replaces it. A plugin may
+hold 1024 durable timers.
+
+A durable timer is delivered at least once:
+
+- `schedule` and `unschedule` are saved when the handler that called them returns, not a second
+  later. Until that handler returns, the schedule is not durable, and a command that schedules
+  reports success only after it.
+- The entry leaves the file after its `timer` handler returns without an error, in the same save as
+  whatever the handler wrote. A crash during the handler leaves the entry, and it fires again at
+  the next load, so a handler may run twice for one timer and must tolerate that. `attempt` counts
+  from 1.
+- A handler that raises is tried again after 1 s, 10 s and 60 s, then the timer is dropped and
+  `plugin.timer.dropped` is logged. Each failure counts toward the breaker.
+- A timer whose time passed while the daemon was down fires once at load, with `late_ms` saying by
+  how much.
 
 A `FakeClock` advanced by a test runs every timer due in the interval, in time order, each seeing
 the clock at its own due time.
@@ -761,7 +942,8 @@ pane whose link is down has `state == "unreachable"`.
 
 An intent on a pane this daemon does not own is carried to the owner over the link by `Carrier`,
 with the plugin named in its `Cause`, and the owner applies every guard. If the link is down the
-outcome is `lost`.
+intent is `refused` with `unreachable`. If it was sent and no answer came, it is `lost`
+(section 4.5).
 
 **One owner per built-in plugin.** Each runs `local` listeners only, so exactly one daemon acts on
 each subject:
@@ -771,12 +953,35 @@ each subject:
 | `compaction` | A pane | The pane's own daemon. It needs nothing from elsewhere, so it keeps working with the laptop asleep. |
 | `stalls` | A group | The group's home daemon. It reads members on other machines from the mirror, and a member whose machine is unreachable is itself something to tell whoever waits. |
 | `helpers` | A helper pane | The helper's daemon, which is where `makers::look` runs today. It posts to a maker elsewhere through the message router, and asks whether that maker is busy through `Busy`. |
-| `wake` | A pane | The pane's own daemon. `muster wake` run from another machine is carried to it as an action. |
+| `wake` | A pane | The pane's own daemon. `muster wake --pane` naming a pane elsewhere is forwarded to it (section 14.1), so the timer lives where the pane does. |
 
 This changes one thing from today: `stalls::look` runs on every daemon for the members it holds and
-posts to the group's home. After the port only the home daemon judges. A group whose home is
-unreachable gets no stall notices until it is back, which is also when a notice could next be
-delivered.
+posts to the group's home. After the port only the home daemon judges. A daemon never takes over a
+group whose home it cannot reach, so a group whose home is unreachable gets no stall notices until
+it is back, which is also when a notice could next be delivered.
+
+**What a group's home knows about a member elsewhere.** A stall is judged from facts only the
+member's own daemon has: whether a wake for it is pending, rung, left unsent or held and why,
+whether its prompt is covered, whether its maker will hear of a block, and whether its pane closed
+and who closed it (`stalls::members`). The mirror carries pane records, group records and the
+message log, and none of these. So the member's daemon works them out, in Rust as it does today,
+for each (member, group), and sends them to the group's home over the link as `MemberHolding`
+(section 17.1): on every change, and all of them when a link comes up. The home's
+`muster.holding()` returns them beside its own members'. While the link is down the home keeps the
+last values with `stale = true`. Its plugin then tells whoever waits that the member's machine
+cannot be reached, and does not judge the member on old facts.
+
+`WakeAgain` for a member elsewhere is carried to the member's daemon with `expect_first`, the
+sequence number of the message the home believes the member holds first. That daemon refuses with
+`first_changed` if the member has read past it, and its memory of operations (section 6.2) makes a
+repeated request ring once.
+
+**Long blocks.** A long block is about one pane, not a group, so that part of the `stalls` plugin
+listens on the pane's own daemon. It and a group stall's escalation both tell the person with
+`TellPerson{ about, once_per_block = true }`, which is carried out on the pane's daemon. That
+daemon holds one flag for the pane's current block, the `block` value that crosses a handoff today,
+and refuses the second notice with `already_told`. Two daemons can then judge the same block
+without telling the person twice.
 
 ## 10. Code distribution and reload
 
@@ -800,16 +1005,31 @@ reads no plugin file outside its own directories either.
 The request is `SetPlugins` (section 17.1). It is a whole replacement: the sources, every file's
 bytes, and the resolved `[plugins]` settings. The daemon:
 
-1. Refuses the push if it breaks a cap: 1 MiB a file, 8 MiB in all, 64 plugins, 256 files a plugin.
-2. Writes it to `~/.muster/daemon/<install>.plugins/code.placing/`, then renames it over
-   `code/`. The layout is `code/<source>/<name>/...` with `code/manifest.json` listing every file's
-   SHA-256, the settings, and which app pushed it.
-3. Tells the worker to load. Plugins whose files and settings did not change are left running.
-4. Answers with a `LoadReport` per plugin, which `muster reload` prints.
+1. Checks the whole push before it writes anything, and refuses it whole on the first failure:
+   the caps (1 MiB a file, 8 MiB in all, 64 plugins, 256 files a plugin); every plugin name against
+   the pattern of section 5.1; every path relative, with no `..`, no empty part and no leading `/`;
+   no two paths in a plugin equal, or equal when case is ignored; every file's bytes matching its
+   declared SHA-256.
+2. Writes it as a generation: `~/.muster/daemon/<install>.plugins/code/<generation>/`, where the
+   generation's name is the first 16 hex digits of the SHA-256 of its `manifest.json`. The layout
+   inside is `<source>/<name>/...` with `manifest.json` listing every file's SHA-256, the settings,
+   and which app pushed it. A generation is never changed once written, and one that already exists
+   is not written again.
+3. Points `code/current`, a one-line file, at the generation, with `persist::write` (temporary
+   file, fsync, rename, fsync the directory). That rename is the whole switch: a directory cannot
+   be renamed over one that holds files, and a file can.
+4. Tells the worker to load. Plugins whose files and settings did not change are left running.
+5. Answers with a `LoadReport` per plugin, which `muster reload` prints, and removes every
+   generation but the current one and the one before it.
+
+One mutex in the `plugins` module covers steps 1 to 5, so two pushes never interleave and the
+generation a daemon runs is the one `current` names. A daemon that stopped part way restarts from
+`current`: before step 3 that is the old generation, and a half-written new one is removed at
+start because nothing names it.
 
 A daemon that starts with no window attached, after a reboot or on an SSH machine, loads the
-built-in plugins and then whatever `code/` holds, with the settings stored beside it. That is how a
-remote daemon keeps compacting with the laptop closed.
+built-in plugins and then the generation `code/current` names, with the settings in its manifest.
+That is how a remote daemon keeps compacting with the laptop closed.
 
 When two apps are attached to one daemon, the last push wins. `manifest.json` records which, and
 `muster plugin status` says so. We do not merge two users' plugins.
@@ -823,13 +1043,20 @@ Three versions are involved, and each answers a different question:
 
 | Version | Today | Answers |
 |---|---|---|
-| Daemon protocol (`PROTOCOL`) | 1.20 | Can this app send `SetPlugins` to that daemon? It needs 1.21. |
+| Daemon protocol (`PROTOCOL`) | 1.20 | Can this app send `SetPlugins` to that daemon? It needs the minor `version::PLUGINS` names. |
 | Plugin API (`PLUGIN_API`, new) | none; starts at 1 | Can this daemon run that plugin? |
-| MIP-10 API (`API`) | 0.8 | Can that client read plugin records? It needs 0.9. |
+| MIP-10 API (`API`) | 0.8 | Can that client read plugin records? It needs the plugins minor of the API. |
+
+This document writes those two minors as 1.21 and 0.9. The numbers are settled when the change
+lands, not here: `version_rule` in each crate's `tests/compatible.rs` allows one minor past the
+last published schema, the published schemas are 1.19 and 0.7, and 1.20 and 0.8 in this tree have
+not shipped. Plugin messages that land before they ship join 1.20 and 0.8. Two builds that share a
+minor and differ in what they serve are told apart by the feature list each announces
+(`Features` in the API, and the per-feature constants in `version.rs`), never by the minor alone.
 
 **A daemon too old for plugins.** The client checks the daemon's protocol minor with `too_old`
 before sending, as it does for every newer request, and reports "this machine's daemon is older
-than plugins (1.21)" in `muster reload` and `muster window`. In practice an app upgrades an older
+than plugins" in `muster reload` and `muster window`. In practice an app upgrades an older
 daemon by handoff before it sends settings, so this is seen only where the handoff was refused.
 
 **A plugin too new for a daemon.** The plugin API version is an integer, `muster.api_version` in
@@ -860,15 +1087,18 @@ table below is the design and that output is the contract.
 
 ### 11.2 Reading
 
-Every read inside one handler sees one snapshot, taken before the handler started.
+Every read inside one handler sees one snapshot, taken before the handler started. The snapshot
+can be newer than the event being handled: by the time a `pane.facts` listener runs, the pane may
+be in another session. What the event says changed is in `ev`, with `ev.session` and `ev.rev`
+(section 4.4). A handler decides from `ev` and uses the snapshot for everything else.
 
 | Call | Returns |
 |---|---|
 | `muster.panes([filter])` | Panes. `filter`: `owned`, `harness`, `state`, `directory` (a path prefix), `maker`, `helper`. |
 | `muster.pane(ref)` | One pane by id or callsign, or nil. |
 | `muster.groups()`, `muster.group(id)` | Groups: `id`, `name`, `home`, `owned`, `members` (each `name`, `pane`, `kind`). |
-| `muster.holding([group])` | What members hold unread: `member`, `pane`, `group`, `first`, `first_at_ms`, `authors`, `woken`. |
-| `muster.busy(participant)` | `"busy"`, `"free"` or `"unknown"`. Asking starts a question to the machine that knows; `busy.changed` follows. |
+| `muster.holding([group])` | What members hold unread, one entry per (member, group): `member`, `pane`, `group`, `first` (a sequence number), `first_at_ms`, `authors`, `woken`, `wake` (`"none"`, `"pending"`, `"rung"`, `"unsent"` or `"held"`), `held_reason`, `can_ring`, `prompt` (`"empty"`, `"covered"` or `"unreadable"`), `maker_will_hear`, `closed` (`by`, `at_ms`, or nil), `stale` (section 9). |
+| `muster.busy(participant)` | `"busy"`, `"free"` or `"unknown"`: whether a notice posted now would have to wait for the participant's turn to end. This is the answer `Busy` gives today, not the pane's state: an agent at work whose hooks fetch its messages is `"free"`. Asking starts a question to the machine that knows; `busy.changed` follows. |
 | `muster.person` | `in_reach` (boolean), `name`. |
 | `muster.machine` | `id`, `name` of this daemon's machine. |
 | `muster.now_ms()` | Wall time from the `Clock`. |
@@ -883,6 +1113,10 @@ A pane has these fields, all read-only:
 | `id`, `callsign`, `name`, `title`, `directory`, `machine`, `owned` | As on the pane's record. |
 | `harness`, `session` | The agent's harness and session id, or nil. |
 | `state`, `state_source`, `since_ms` | `"working"`, `"blocked"`, `"idle"`, `"waiting"`, `"stuck"`, `"done"`, `"unknown"`, `"unreachable"`. |
+| `activity`, `work_since_ms`, `block_since_ms` | The state without `done` (section 6.1), since when the agent has worked without a break, and since when it has been blocked. The last two are nil when they do not apply, and they name one stretch of work or one block however the shown state moves meanwhile. |
+| `wait` | `reason`, `since_ms`, `ran_out`, or nil: a wait the agent declared. |
+| `orphan` | `maker`, `since_ms`, or nil. Set while the pane is a helper whose maker closed and nobody kept or adopted it (`Session::closes_once_idle`). A plugin loaded after the maker closed reads it here. |
+| `rev` | The record's revision. |
 | `facts` | `context_used` (percent), `context_tokens`, `subagents`, `waiting`, `compacting`, `model`, `idle_since_ms`, `last_input_ms`. Each nil until the agent has said it. |
 | `can` | `compact`, `clear`, `read_prompt`: what the harness's manifest allows. |
 | `pending` | `"none"`, `"compaction"` or `"follow_up"`. |
@@ -901,13 +1135,17 @@ those cards.
 |---|---|
 | `pane:compact{ focus, then_prompt, expect_session, unless_pending, op }` | `Compact` |
 | `pane:clear{ then_prompt, expect_session, unless_pending, op }` | `Clear` |
-| `pane:type_when_ready(text, { enter, expect_session, give_up_after, op })` | `TypeWhenReady` |
-| `pane:close{ if_at_rest, op }` | `Close` |
-| `muster.post{ to, group, body, urgent, alone, options, op }` | `Post`. `to` is a pane or participant name. |
-| `muster.tell_person{ body, about, options, key, op }` | `TellPerson` |
-| `muster.wake_again{ member, group, op }` | `WakeAgain` |
+| `pane:type_when_ready(text, { as, expect_session, give_up_after, op })` | `TypeWhenReady`. `as` is `"ring"` (the default) or `"chore"`. |
+| `pane:cancel(op)` | `Cancel` |
+| `pane:close_orphan{ op }` | `CloseOrphan` |
+| `muster.post{ to, group, body, urgent, alone, options, expect_session, unless_pending, op }` | `Post`. `to` is a pane, a participant's name, or a list of names in `group`. |
+| `pane:tell_maker{ body, op }` | `TellMaker`, about this helper. |
+| `muster.tell_person{ body, about, options, key, once_per_block, op }` | `TellPerson` |
+| `muster.wake_again{ member, group, expect_first, op }` | `WakeAgain` |
 
-Each returns the operation id. `then_prompt` is `then` in the request; `then` is a Lua keyword.
+Each returns the operation's `op`, or `nil, reason` when the intent could not be queued.
+`then_prompt` is `then` in the request; `then` is a Lua keyword. `expect_session` takes a session id,
+or `false` to require that the pane has no session; leaving it out sets no guard.
 
 ### 11.4 State, timers, publishing
 
@@ -935,51 +1173,101 @@ This is the whole decision the `compaction` plugin makes. It is here to show tha
 cover section 3.1, and the port may write it differently.
 
 ```lua
-local function reset(pane)
-  local s = pane:store()
-  s:set("crossed", false)
-  s:set("nudged", false)
-end
-
-muster.on("pane.session", function(ev) reset(muster.pane(ev.pane)) end)
-muster.on("pane.agent", function(ev) if not ev.to then reset(muster.pane(ev.pane)) end end)
-
-muster.on("pane.facts", function(ev)
-  local pane = muster.pane(ev.pane)
-  local used = pane.facts.context_used
+-- Judges one pane. `used` and `session` come from the event when there is one, so that a report is
+-- judged against the session it was about, and from the snapshot otherwise.
+local function judge(pane, used, session)
+  if not pane or not pane.owned then return end
+  local s, cfg = pane:store(), pane:config()
+  if s:get("session") ~= session then           -- a new session, a clear, a compaction, no agent
+    s:set("session", session); s:set("crossed", false); s:set("nudged", false)
+  end
   if not used or pane.facts.compacting then return end
-  local cfg, s = pane:config(), pane:store()
+  local expect = session or false
 
   local at = cfg.compact_at
   if at and used >= at then
     if not s:get("crossed") then
       s:set("crossed", true)
-      pane:compact{ expect_session = pane.session, unless_pending = true, op = "threshold" }
+      pane:compact{ op = "threshold", expect_session = expect, unless_pending = true }
     end
-  elseif at then
+  else
     s:set("crossed", false)
+    pane:cancel("threshold")                    -- the threshold moved or was turned off
   end
 
   local nudge = cfg.nudge_at
-  local wanted = nudge and pane.can.compact and (not at or nudge < at) and pane.pending == "none"
-  if wanted and used >= nudge then
-    if not s:get("nudged") then
-      s:set("nudged", true)
-      muster.post{ to = pane.id, alone = true, op = "nudge", body = string.format(
+  local due = nudge and pane.can.compact and used >= nudge and (not at or used < at)
+  if due and not s:get("nudged") then
+    s:set("nudged", true)
+    muster.post{ to = pane.id, alone = true, op = "nudge",
+      expect_session = expect, unless_pending = true,
+      body = string.format(
         "Your context is %d%% full. Compact it yourself when you reach a good stopping point.",
         math.floor(used)) }
-    end
   elseif nudge and used < nudge then
     s:set("nudged", false)
   end
+end
+
+local function from_snapshot(pane)
+  if pane then judge(pane, pane.facts.context_used, pane.session) end
+end
+local function everyone()
+  for _, pane in ipairs(muster.panes{ owned = true }) do from_snapshot(pane) end
+end
+
+muster.on("pane.facts", function(ev)
+  judge(muster.pane(ev.pane), ev.facts.context_used, ev.session)
 end)
+muster.on("pane.session", function(ev) judge(muster.pane(ev.pane), nil, ev.session) end)
+muster.on("pane.agent", function(ev) judge(muster.pane(ev.pane), nil, ev.session) end)
+muster.on("pane.moved", function(ev) from_snapshot(muster.pane(ev.pane)) end)
+muster.on("config.changed", everyone)
+muster.on("resync", everyone)
+muster.on("daemon.started", everyone)
 
 muster.on("intent.done", function(ev)
   if ev.op == "nudge" and ev.outcome ~= "done" then
-    muster.pane(ev.pane):store():set("nudged", false)   -- try again at the next report
+    muster.pane(ev.pane):store():set("nudged", false)   -- ask again at the next report
   end
 end)
 ```
+
+How it keeps what the Rust does today:
+
+| Today | Here |
+|---|---|
+| A threshold fires once per crossing. | `crossed`, reset when the context falls below the threshold or the session changes. |
+| Turning `compact_at` off or raising it takes back a compaction not yet typed, and leaves one a person asked for (`Compaction::threshold_is`). | `config.changed` and `pane.moved` judge again, and `pane:cancel("threshold")` removes only this plugin's own queued work. |
+| A person's ask outranks a threshold. | `unless_pending`, checked by the daemon when it carries the intent out. |
+| No nudge at or above `compact_at`, none while a compaction waits, none to a harness that cannot compact. | `used < at` and `can.compact` in the handler, and `unless_pending` on the post, checked when it is carried out. |
+| A refused nudge is tried again at the next context report. | `intent.done` clears `nudged`, and `pane.facts` arrives for every report, changed or not. |
+| The flags reset when the session clears or switches, or the agent leaves. | The stored `session` is compared on every call, so a lost event costs nothing. |
+
+The cases in `tests/daemon/compactions.rs` that hold these rules stay, among them
+`a_change_of_threshold_leaves_a_compaction_somebody_asked_for` and
+`turning_compact_at_off_takes_back_its_compaction_not_yet_typed`.
+
+### 11.7 The wake plugin's delivery contract
+
+`muster wake --in 20m --prompt "..."` schedules a prompt to be typed into a pane later. The
+primitives give it this contract, and the wake card builds to it:
+
+| Moment | What happens |
+|---|---|
+| The command runs | It calls `muster.schedule{ key = "wake:<n>", after, pane, data = { prompt, session } }`. The schedule is durable when the handler returns (section 8.3), and the command prints its id only then. |
+| The timer is due | The handler calls `pane:type_when_ready(prompt, { op = key, give_up_after = "30m" })` and schedules the same key again 31 minutes out with `data.typing = true`, as a backstop. |
+| `intent.done` with `done` | It unschedules the key. The wake is over. |
+| `intent.done` with `gave_up` or `refused` | It unschedules the key and tells the person which wake did not run and why, with `tell_person`. |
+| `intent.done` with `lost`, or the backstop fires | It submits the same `op` again. The daemon that types remembers the operation for 10 minutes (section 6.2), so a wake that was typed is not typed twice within that time. |
+| The pane closes | The timer is kept with the closed pane's entries. A pane reopened within the hour gets its wake; `pane.forgotten` drops it. |
+| The session changes before it is due | The wake still runs: it is about the pane. `--same-session` stores the session and passes it as `expect_session`. |
+| The daemon restarts or hands over | The timer is in the store and fires at load if it came due. |
+
+The guarantee is at least once. A daemon that crashes after the agent took the line and before the
+plugin unscheduled the key types the prompt again when the backstop fires, if more than 10 minutes
+have passed. We accept that: the other choice is a wake that can vanish, and a prompt typed twice
+is visible to the person where a wake that never came is not.
 
 ## 12. The three UI slots
 
@@ -995,12 +1283,21 @@ ui.banner{ key = "disk", body = "**Build disk is 95% full.**", options = { "Clea
 
 This is `muster.tell_person` under another name: the banner Muster already draws is a message for
 the person, with Markdown and `--option` buttons (MIP-9), and a plugin's banner is such a message
-from `@muster`. We do not add a second kind of banner. The message records the plugin's id, and
-`Banner` in `proto/muster.proto` gains `string via_plugin` so the shell can say which plugin spoke.
-The answer comes back as `banner.answered` with the `key`.
+from `@muster`. We do not add a second kind of banner. The stored message records the plugin's id
+(`via_plugin` on the message, replicated to other machines with it), and `Banner` in
+`proto/muster.proto` copies it so the shell can say which plugin spoke.
 
-Raising a banner with a `key` that is still unanswered replaces its text and raises nothing new. A
-banner about a quiet pane is refused. A plugin may raise 6 banners a minute.
+An answer to a banner is, today, the person's reply to one message: `ReplyToBanner` in
+`proto/muster.proto` names the group and the message's `seq`, and carries the answer picked with
+`PickBannerAnswer`. The daemon keeps, in the plugin's store file, which message each unanswered
+`key` raised: `banners: { "<key>": { group, seq } }`. When it stores a reply to that message, it
+looks the key up, sends the plugin `banner.answered` with `key`, `picked` and `text`, and removes
+the entry. The table is in the store, so an answer given after a restart or a reload still reaches
+the plugin.
+
+The conversation is append-only, so a banner cannot be replaced. Raising a `key` whose banner is
+still unanswered returns `nil, "pending"` and raises nothing. A banner about a quiet pane that is
+not a helper is refused (section 6.2). A plugin may raise 6 banners a minute.
 
 ### 12.2 `ui.pick` and `ui.input`
 
@@ -1015,10 +1312,16 @@ that a person started from a window, where `ctx.interactive` is true. A listener
 calls them gets an error: a background plugin does not get to put a prompt in front of the person.
 For that it has the banner.
 
-The daemon sends the window that started the action a `PluginPrompt` event, and the window answers
-with `AnswerPluginPrompt` (section 17.1). The callback runs as a handler of its own, under its own
-budget. A prompt is cancelled with `"timeout"` after 5 minutes, `"closed"` if the window goes away,
-and `"replaced"` if the plugin opens another: one prompt per plugin at a time.
+A prompt belongs to the invocation that opened it. `RunPluginAction` and `RunPluginCommand` carry
+`interactive` and an `invocation` id the window chose, and the daemon remembers which connection
+sent each. It sends `PluginPrompt`, with that `invocation`, on that connection only, and accepts
+`AnswerPluginPrompt` only from it (section 17.1). No prompt crosses a link: an action forwarded to
+another machine runs with `ctx.interactive == false` (section 14.1).
+
+The callback runs as a handler of its own, under its own budget. A prompt is cancelled with
+`"timeout"` after 5 minutes, `"closed"` if the connection ends, `"reloaded"` if the plugin reloads
+(its callbacks went with the old state), and `"replaced"` if the plugin opens another: one prompt
+per plugin at a time.
 
 ### 12.3 Pane decorations
 
@@ -1137,9 +1440,14 @@ An action's id is `<plugin>.<name>`. It can be run four ways, all of which reach
   `muster action list`. It asks the daemon directly, so it works with no window.
 - **The API**: `plugin.run_action` (section 17.2).
 
-With `--pane` naming a pane on another machine, the action runs on that pane's daemon, carried
-over the link. An action returns `{ text, json, exit }` or a string, or raises. It has the handler
-budget of section 7.2, so an action that needs longer starts the work and returns.
+An action or command given a pane runs on the daemon that owns the pane, so that what it stores and
+schedules lives where the pane does. A daemon asked to run one for a pane it only mirrors forwards
+the request over the link as `plugin.run_action` or `plugin.run_command`, which join the requests
+an `ApiFrame` connection serves (section 17.2), and relays the answer. A forwarded invocation is
+never interactive. If the other daemon's `Features` do not list the request, the caller is told the
+other machine's Muster is older than plugins. An action returns `{ text, json, exit }` or a string,
+or raises. It has the handler budget of section 7.2, so an action that needs longer starts the work
+and returns.
 
 The omni bar also runs Muster's own built-in actions, which live in the app. `muster action list`
 shows those under `core.` when a window is attached. That half belongs to the omni bar card.
@@ -1210,7 +1518,8 @@ cannot describe a record's fields, which is true of any plugin-defined value.
 |---|---|
 | A record's value | 16 KiB |
 | Records per plugin | 256 |
-| All of a plugin's records | 1 MiB |
+| All of a plugin's records | 256 KiB |
+| All records on one daemon | 2 MiB, so a snapshot that holds them all stays far under the 16 MiB a frame may hold |
 | Record writes per plugin | 20 a second, burst 40 |
 | An event's payload | 16 KiB |
 | Events per plugin | 20 a second, burst 40 |
@@ -1261,8 +1570,13 @@ end)
 
 | Call | |
 |---|---|
-| `t.pane{...}`, `t.group{...}`, `t.close(pane)` | Build the world. Each change delivers the observation a daemon would. |
-| `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.emit(kind, body)` | Deliver observations. |
+| `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane. |
+| `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.session(pane, id, change)`, `t.turn(pane, {...})`, `t.orphan(pane, maker)` | Change a pane. |
+| `t.post{...}`, `t.read(member, group, through)`, `t.holding(member, group, {...})`, `t.busy(participant, answer)`, `t.reach(in_reach)` | Change messaging. `t.read` part way moves a member's first unread message. |
+| `t.link(machine, up)` | Take a link down or bring it up: mirrored panes become `unreachable`, holdings from that machine `stale`, and intents for it end `refused` or `lost` as `t.lose_next()` chooses. |
+| `t.emit(name, payload)` | Another plugin's event, `plugin.<id>.<name>`. It cannot forge a daemon's observation. |
+| `t.drop_observations(n)` | Lose the next `n` observations and deliver `resync`, as a full queue does. |
+| `t.handoff()`, `t.handoff_refused()` | Quiesce, export, and either load a fresh `Runtime` from the import or resume this one (section 8.2). |
 | `t.advance(duration)` | Move the clock and run every timer that comes due. |
 | `t.config{...}`, `t.pane_config(pane, {...})` | Set the plugin's settings. |
 | `t.expect_intent{...}`, `t.expect_no_intent()`, `t.intents()` | Assert on what the plugin asked for since the last assertion. |
@@ -1270,6 +1584,11 @@ end)
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.logged()` | Read what the plugin published. |
 | `t.restart()` | Unload and load again with the same store and clock, as a daemon restart does. |
 | `t.run_action(name, args)`, `t.run_command(argv)` | Invoke as a person would. |
+
+Every fixture call changes the fake host's world and delivers the observations a daemon would
+send for that change, together and in the daemon's order. A test cannot put the snapshot and the
+events out of step, except through `t.drop_observations`. Each `t.case` runs in a fresh `Runtime`
+with an empty store and the clock at a fixed start.
 
 The command prints one line per case, exits 1 on a failure, and takes `--json`. The same runner is
 a library, `muster_lua::testing`, so a Rust test in `crates/muster-lua` runs every built-in
@@ -1283,10 +1602,20 @@ a home after the port:
 | Today | After the port |
 |---|---|
 | Unit tests that call a pure `judge` with explicit times: `makers.rs`, `stalls.rs`, `compaction.rs`. | The same cases as `tests/*.lua` for the plugin, driving the fake clock. Each Rust case that is removed names the Lua case that replaced it in the port's commit. |
-| Integration tests against a real daemon and a fake agent: `tests/daemon/compactions.rs`, `doorbell.rs`. | Unchanged in what they assert. They run against the daemon with its built-in plugins loaded, which is the default. Timings they shrank through `MUSTER_DAEMON_*_MS` are pushed as plugin settings: `muster_harness::Daemon` gains `start_with_plugin_settings`. |
+| Integration tests against a real daemon and a fake agent: `tests/daemon/compactions.rs`, `doorbell.rs`, and the cases in `linked.rs` that cover a helper's pair group, a busy maker elsewhere and a stall across machines, among them `a_stall_on_the_far_machine_is_told_in_a_group_kept_on_the_near_one`. Handoff cases too. | Unchanged in what they assert. They run against the daemon with its built-in plugins loaded, which is the default. Timings they shrank through `MUSTER_DAEMON_*_MS` are pushed as plugin settings: `muster_harness::Daemon` gains `start_with_plugin_settings`. |
 | The `--claude-code` and `--codex` tiers compacting through the daemon. | Unchanged. |
 
-New with the runtime: a daemon integration test per primitive (an observation reaches a listener,
+The offline runner covers the decisions a plugin makes. It does not replace a test whose subject
+is two real daemons or a real handoff, and none of those moves to Lua. Each port's commit lists
+which Rust case each Lua case replaced and which Rust cases stayed because their subject is Rust.
+
+New with the runtime: a hostile plugin beside a healthy one (an endless loop, an endless loop
+inside `pcall` and inside a coroutine, a store filled to its cap, an allocation past the memory
+cap), an unanswered carried intent beside a local timer that must still fire, a timer due during a
+handoff that commits and one that is refused, an orderly stop with a dirty store, a full
+observation queue, a report that changes facts and session together, the largest allowed plugin
+state across a handoff and in an API snapshot, and repeated, overlapping, interrupted and refused
+pushes. Also a daemon integration test per primitive (an observation reaches a listener,
 an intent's guards refuse it, the store survives a restart and a handoff, a broken plugin trips the
 breaker and the pane's state still reads), and a contract that a daemon started with
 `--no-scripts` and a broken `init.lua` behaves as one with none.
@@ -1349,24 +1678,66 @@ message PluginStatus {
   uint64 memory_bytes = 10; string shadows = 11;
 }
 
-message RunPluginAction { string action = 1; string args_json = 2; optional string pane = 3; }
+message RunPluginAction {
+  string action = 1; string args_json = 2; optional string pane = 3;
+  PluginCaller caller = 4;        // OMNI, KEY, CLI, API, PLUGIN
+  bool interactive = 5;           // the sender can answer a PluginPrompt on this connection
+  uint64 invocation = 6;          // the sender's, echoed in PluginPrompt
+}
 message RunPluginCommand {
   repeated string argv = 1; string cwd = 2; optional string pane = 3; bool json = 4;
+  bool interactive = 5; uint64 invocation = 6;
 }
 message PluginOutcome { string stdout = 1; string stderr = 2; int32 exit = 3; string json = 4; }
-message PluginCommands { repeated PluginCommandSpec commands = 1; }   // the spec, as JSON per command
+
+message ListPlugins {}            // answered with PluginsLoaded
+message ListPluginActions {}      // answered with PluginActions
+message ListPluginCommands {}     // answered with PluginCommands
 message PluginActions { repeated PluginActionSpec actions = 1; }
+message PluginCommands { repeated PluginCommandSpec commands = 1; }
+message PluginActionSpec {
+  string id = 1;                  // "<plugin>.<name>"
+  string title = 2;
+  PluginPaneUse pane = 3;         // NONE, OPTIONAL, REQUIRED
+  repeated PluginParam args = 4;
+}
+message PluginCommandSpec {
+  string name = 1; string plugin = 2; string summary = 3;
+  repeated PluginParam flags = 4;
+  repeated PluginParam args = 5;  // positional, in order
+  repeated PluginCommandSpec subcommands = 6;
+}
+message PluginParam {
+  string name = 1;
+  PluginParamType type = 2;       // STRING, INT, NUMBER, BOOL, DURATION, TIME, PANE, ENUM
+  repeated string values = 3;     // for ENUM
+  bool required = 4; optional string default_json = 5; string help = 6;
+}
+
+message ControlPlugins {          // answered with PluginsLoaded
+  oneof what {
+    string reload = 1;            // a plugin's name, or empty for all
+    string disable = 2; string enable = 3;
+    bool disable_all_user = 4;
+    string forget = 5;            // deletes a removed plugin's store file
+  }
+}
 
 message SetPanePluginSetting {
   string pane = 1; string plugin = 2; string key = 3; optional string value_json = 4;
 }
-message AnswerPluginPrompt { uint64 prompt = 1; oneof answer { string picked = 2; string text = 3; string cancelled = 4; } }
-
-// Event
-message PluginPrompt {
-  uint64 prompt = 1; string plugin = 2; PluginPromptKind kind = 3; string title = 4;
-  repeated PluginPromptItem items = 5; string placeholder = 6;
+message AnswerPluginPrompt {
+  uint64 prompt = 1; uint64 invocation = 2;
+  oneof answer { string picked = 3; string text = 4; string cancelled = 5; }
 }
+
+// Event, sent only on the connection that sent the invocation
+message PluginPrompt {
+  uint64 prompt = 1; uint64 invocation = 2; string plugin = 3;
+  PluginPromptKind kind = 4;      // PICK, INPUT
+  string title = 5; repeated PluginPromptItem items = 6; string placeholder = 7;
+}
+message PluginPromptItem { string id = 1; string label = 2; string detail = 3; }
 
 // Pane
 StateSource state_source = <n>;                 // HOOK, SCREEN, PROCESS, OSC7501
@@ -1378,19 +1749,44 @@ message Decoration {
   string text = 4; Tone tone = 5; optional uint32 progress_percent = 6;
 }
 
-// Handoff.Session
-repeated PluginState plugin_states = <n>;
+// Handoff: a message of its own per plugin, after Session
+PluginState plugin_state = <n>;
 message PluginState { string plugin = 1; bytes json = 2; }
 
 // PaneRequest.Compact and .Clear
 optional string expect_session = <n>;
+bool expect_no_session = <n>;
 bool unless_pending = <n>;
-optional string operation = <n>;
+optional string operation = <n>;   // the operation's key; with `cancel`, the one to take back
+bool cancel = <n>;
+
+// PaneRequest: the other intents on a pane
+TypeWhenReady type_when_ready = <n>;   // text, typed_as, the guards, give_up_after_ms, operation
+CloseOrphan close_orphan = <n>;
+
+// The stored message, and its copy on the link
+string via_plugin = <n>;
+
+// PeerFrame: what a member's daemon tells its group's home (section 9)
+MemberHolding member_holding = <n>;
+message MemberHolding {
+  string group = 1; string member = 2; string pane = 3;
+  bool holding = 4;               // false: the member holds nothing, and the rest is unset
+  uint64 first = 5; uint64 first_at_ms = 6; repeated string authors = 7; bool woken = 8;
+  WakeState wake = 9;             // NONE, PENDING, RUNG, UNSENT, HELD
+  string held_reason = 10; bool can_ring = 11;
+  PromptRead prompt = 12;         // EMPTY, COVERED, UNREADABLE
+  bool maker_will_hear = 13;
+  optional PaneClosed closed = 14;   // by, at_ms
+  bool full = 15;                 // the first of a full resend after a link came up
+}
 ```
 
-`version.rs` in `muster-daemon-proto` gains `pub const PLUGINS: u32 = 21;`, and the client refuses
-each of these locally against an older daemon through `too_old`. `PeerFrame` needs nothing new: an
-intent or an action for a pane elsewhere travels as an API request over `ApiFrame`.
+`version.rs` in `muster-daemon-proto` gains `pub const PLUGINS: u32`, and the client refuses each of
+these locally against an older daemon through `too_old`. An intent, an action or a command for a
+pane elsewhere travels as an API request over `ApiFrame`. `MemberHolding` is the one new peer
+frame, and a daemon sends it only to a peer at `PLUGINS` or later: an older one would drop it
+unread, and its groups keep judging stalls the way they do today.
 
 ### 17.2 MIP-10 API, 0.9
 
@@ -1413,24 +1809,47 @@ message PluginEvent { Source source = 1; string plugin = 2; string name = 3; str
 // Requests
 message RunPluginAction { string action = 1; string args_json = 2; optional string pane = 3; }
 // answered with: bool ok, string text, string json, string error
+message RunPluginCommand { repeated string argv = 1; string cwd = 2; optional string pane = 3; bool json = 4; }
+// answered with: string stdout, string stderr, int32 exit, string json
+message TypeWhenReady {
+  string pane = 1; string text = 2; TypedAs typed_as = 3; uint64 give_up_after_ms = 4;
+  optional string expect_session = 5; bool expect_no_session = 6; optional string operation = 7;
+}
+message CloseOrphan { string pane = 1; optional string operation = 2; }
+message WakeAgain { string group = 1; string member = 2; uint64 expect_first = 3; optional string operation = 4; }
+message TellPerson {
+  string body = 1; optional string about = 2; repeated string options = 3;
+  bool once_per_block = 4; string via_plugin = 5; optional string operation = 6;
+}
+// Each is answered with an IntentOutcome: outcome, reason, step.
 
 // Pane
 StateSource state_source = <n>;
 repeated Decoration decorations = <n>;
 
 // CompactAgent and ClearAgent
-optional string expect_session = <n>; bool unless_pending = <n>;
+optional string expect_session = <n>; bool expect_no_session = <n>; bool unless_pending = <n>;
+optional string operation = <n>; bool cancel = <n>;
 ```
 
-`Features` lists `plugin.run_action` under `requests` and `PLUGINS` under `topics`, so a client
-asks before it relies on either.
+The four intent requests exist so that a daemon can carry a plugin's intent to the machine that
+owns its subject, and any API client may send them too. An `ApiFrame` connection serves them,
+`plugin.run_action` and `plugin.run_command`, beside the pane requests it serves today. `via_plugin`
+is honored only on an `ApiFrame` connection, where the sender is another daemon: from any other
+client it is ignored, so a program cannot post as a plugin.
+
+`Features` lists every one of these under `requests` and `PLUGINS` under `topics`. A daemon carries
+an intent to another machine only if that machine's `Features` list the request, and otherwise ends
+it `refused` with `unreachable` and logs that the other machine's Muster is older. A request with a
+guard is never sent to a daemon that would drop the guard unread.
 
 ### 17.3 The shell seam (`proto/muster.proto`)
 
 `RosterPane` and `PaneStateChanged` gain `repeated Decoration decorations`. `Banner` gains
 `string via_plugin`. Two messages carry a prompt to the omni bar and its answer back, shaped as
-`PluginPrompt` and `AnswerPluginPrompt` above. A request carries `RunAction { action, args_json,
-pane }` from the omni bar or a keybinding.
+`PluginPrompt` and `AnswerPluginPrompt` above, and the core gives each the window that sent the
+invocation. A request carries `RunAction { action, args_json, pane }` from the omni bar or a
+keybinding, and the core fills in `caller`, `interactive` and `invocation`.
 
 ### 17.4 Files
 
@@ -1459,7 +1878,10 @@ other warnings do.
 | `plugin.handler.disabled` | error | `handler`, `failures`, `last_error` |
 | `plugin.memory_exceeded` | error | `limit_bytes` |
 | `plugin.intent` | info | `intent`, `op`, `pane` or `group`, `guards` |
-| `plugin.intent.done` | info | `intent`, `op`, `outcome`, `reason`, `took_ms` |
+| `plugin.intent.done` | info | `intent`, `op`, `step`, `outcome`, `reason`, `took_ms` |
+| `plugin.intent.dropped` | warn | `intent`, `op`, `why` (`stopping`, `handoff`) |
+| `plugin.resync` | warn | `dropped` |
+| `plugin.timer.dropped` | warn | `key`, `attempts`, `error` |
 | `plugin.action` | info | `action`, `caller`, `pane`, `exit`, `took_ms` |
 | `plugin.command` | info | `command`, `pane`, `exit`, `took_ms` |
 | `plugin.rate_limited` | warn | `what`, `limit` |
@@ -1501,7 +1923,8 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    and messaging facts, `state_source`, the file-backed store and its handoff, built-in plugins in
    the data directory, `muster plugin list`, `status`, `disable`, the run log events. Protocol 1.21.
 3. **Intents.** `Compact`, `Clear` and their guards on the request and the API, `Post`,
-   `TellPerson`, `WakeAgain`, `Close`, `TypeWhenReady`, `intent.done`.
+   `TellMaker`, `TellPerson`, `WakeAgain`, `CloseOrphan`, `TypeWhenReady`, `Cancel`, `intent.done`,
+   the threads that carry them, and `MemberHolding` between machines.
 4. **Settings and pushed code.** `[plugins]`, `[lua]`, scoped resolution, `SetPlugins`, the cache,
    `init.lua`, reload, `muster plugin set`, the version checks.
 5. **The compaction port** (`a_3B7OSXCYB`). Needs 1 to 4 and the pane facts card.
@@ -1520,6 +1943,9 @@ Steps 6 to 10 do not depend on each other.
   Coroutine-style `await` over intents would read better and makes budgets, reload and tests
   harder. We add it when a plugin's code shows the need.
 - **Plugins calling plugins.** They share events and actions only.
+- **A general close intent.** Only an orphaned helper can be closed (section 6.2).
+- **Typing without a Return.** `TypeWhenReady` always submits its line.
+- **Replacing a banner's text.** A key with an unanswered banner refuses another (section 12.1).
 - **Network, files and processes.** A plugin that needs them drives a pane.
 - **Doorbell timings as settings.** They are mechanism (section 3.4).
 - **Reopening helpers with their maker in Lua.** It stays in Rust (section 3.2).
