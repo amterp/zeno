@@ -1,21 +1,30 @@
 {
   "_v": 4,
-  "alias": "forward-a-port-that",
+  "alias": "port-forwarding",
   "alias_explicit": false,
   "area": [
     "backend"
   ],
-  "column": "uncommitted",
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3B9l9CQuH",
+      "body": "Approved by the owner on 2026-12-03 (lower priority, backlog-lo): makes remote dev servers, OAuth localhost callbacks, and artifact copy effortless over the existing SSH master, surviving reconnects.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796358243823
+    }
+  ],
   "created_at_millis": 1796349488121,
   "creator": "Alexander Terp",
   "description": "A dev server started by an agent on an SSH machine is not reachable from the Mac's browser without a second `ssh -L` beside Muster. Muster forwards its own sockets over the SSH master the local daemon owns, and nothing for the person.\n\n## Idea\n\n- `muster forward` for a TCP port or a Unix socket, in either direction, held by the daemon so it outlives the app as a pane does.\n- \"Open this pane's port\": the daemon knows a pane's process tree, so it can find what the pane listens on.\n- `muster cp` between machines.\n\nPrior art: Rex 1.0.1's `rex forward` (`-L`, `-R`, sockets, the SSH agent, and `open BLOCK`) and `rex cp`.\n\nAn idea, in uncommitted: the owner asked on 2026-12-03 to have port and agent forwarding explained before deciding anything, and said it can wait. From tooling feedback a_3AzqcjJ8W.",
   "id": "a_3B65Mzejy",
-  "position": "b03",
-  "provenance": "ai-proposed",
-  "title": "Forward a port that a remote pane's program listens on, and copy files, over the daemon's link",
+  "position": "Zdl",
+  "provenance": "approved",
+  "title": "Port forwarding (muster forward) and file copy (muster cp) over the daemon's SSH link",
   "type": "feature",
-  "updated_at_millis": 1796349488121,
+  "updated_at_millis": 1796358278167,
   "history": [
-    {"field":"column","value":"uncommitted","at":1796349488121}
+    {"field":"column","value":"uncommitted","at":1796349488121},
+    {"field":"column","value":"backlog-lo","at":1796358243709}
   ]
 }

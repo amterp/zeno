@@ -8,18 +8,27 @@
   "blocked_by": [
     "a_3B65GUDh2"
   ],
-  "column": "backlog-lo",
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3B9k27XRQ",
+      "body": "Confirmed by owner ruling in Fencil (harness-inbox-and-hook-formats@r2): inbox discovery and wire encoding move to adapter.toml over a generic Unix inbox transport. Moved to backlog-hi.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796358200990
+    }
+  ],
   "created_at_millis": 1796349484605,
   "creator": "Alexander Terp",
   "description": "A wake written to a session's own socket is the only way a session outside a pane gets a messaging identity and a wake, and it is compiled code for one harness (`crates/muster-adapters/src/claude_code/inbox.rs`, 247 lines).\n\nThe inbox is more than a way to deliver a wake. It is a participant's address: `muster-msg` stores its path and inode and uses them to recognize a caller, including a nested agent that joined separately (`crates/muster-msg/src/service.rs:22,56,381,612`, `proto/muster_daemon.proto:1070`, `crates/muster-daemon/src/messages/mod.rs:671,1995`). A subprocess that can deliver a wake supplies only part of that.\n\n## Build\n\n- Rust keeps address identity, liveness, routing and what happened to each delivery.\n- The harness directory supplies discovery (which environment variable carries a session's address) and wire encoding (what bytes a wake is).\n- The first migration reuses the bounded Unix inbox transport that exists, described as data. A callable transport waits for a second wire format to justify it, and would run outside the locks messaging holds.\n\nThis is also the route a detached worker with no terminal attached would use, which no harness outside the repo can have today.\n\nPart of the owner's addition to the harness plan; see the parent card for what is still his to confirm.\n\nThe plan this card belongs to was reviewed on 2026-12-03 by a Codex agent (gpt-6.2-sol, xhigh) against the code and a Gemini agent (gemini-4-neon, high) against other plugin platforms. From tooling feedback a_3ArCy3FBt.",
   "id": "a_3B65HJJUz",
   "parent": "a_3B65D4TzV",
-  "position": "b3m",
+  "position": "ZJzx",
   "provenance": "approved",
   "title": "Claude Code's inbox behind a generic inbox contract: the adapter supplies discovery and encoding, Rust keeps identity and delivery",
   "type": "enhancement",
-  "updated_at_millis": 1796349484605,
+  "updated_at_millis": 1796358276603,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796349484605}
+    {"field":"column","value":"backlog-lo","at":1796349484605},
+    {"field":"column","value":"backlog-hi","at":1796358200878}
   ]
 }

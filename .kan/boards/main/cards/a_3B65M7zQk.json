@@ -8,17 +8,18 @@
   "blocked_by": [
     "a_2vh0PpKvY"
   ],
-  "column": "backlog-lo",
+  "column": "backlog-hi",
   "created_at_millis": 1796349487589,
   "creator": "Alexander Terp",
-  "description": "OSC 7577 is Rex 1.0.1's Program Resume Protocol: a program reports its pid, a time and the argv that would resume it, signed with a token the terminal put in its environment (`OSC7577_TOKEN`), so another program in the pane cannot forge it. Rex resumes only what a trust rule allows: a command pattern, a directory, and per flag keep, drop or refuse. Claude Code (through Rex's hook) and Pi send it today.\n\nMuster resumes from a hook's report of the session id, the flags it reads off the process, and the manifest's `resume`, `resume_keeps` and `resume_drops`. The person's only setting is `resume_agents`, on or off.\n\n## Wanted\n\n- Accept a 7577 report as one more source of a pane's resume command, for a program with no Muster adapter.\n- Let a person edit the rules that decide what may be resumed and with which flags, where today they live only in manifests.\n\n## Open\n\nWhich wins when a manifest and a 7577 report disagree. Whether Muster's own adapters should emit 7577, so one resume report serves both terminals.\n\nEndorsed: the owner said on 2026-12-03 that Rex's OSC protocols are likely to become standards worth adopting. Waits on OSC 7501, which is smaller and shares the scanner. From tooling feedback a_3AzqcY3sM.",
+  "description": "Approved by the owner on 2026-12-03 (Fencil: osc-7501-and-7577-adoption).\n\nOSC 7577 is Rex 1.0.1's Program Resume Protocol: a program reports its pid, timestamp, and resume argv signed with a per-pane secret (OSC7577_TOKEN) via MAC so untrusted stdout cannot forge a resume command.\n\n## Settled rules\n\n- **Precedence:** If a pane runs a recognized harness whose manifest.toml declares [session] resume, the harness adapter wins. OSC 7577 serves as the resume source for programs without a Muster harness adapter.\n- **User-editable trust rules:** Expose resume trust rules in config.toml (command pattern, directory, per-flag keep/drop/refuse) so users control what may be resumed and with which flags.\n- **Bundled adapters:** Do NOT emit OSC 7577 from Muster's bundled adapters (they already report session IDs via report).\n\nBlocked by should-muster-read (a_2vh0PpKvY), which builds the shared OSC scanner.",
   "id": "a_3B65M7zQk",
-  "position": "b3r",
-  "provenance": "endorsed",
-  "title": "Accept OSC 7577 resume reports, with rules a person can edit",
+  "position": "ZJzzl",
+  "provenance": "approved",
+  "title": "Accept OSC 7577 resume reports with user-editable trust rules",
   "type": "feature",
-  "updated_at_millis": 1796349487589,
+  "updated_at_millis": 1796358277127,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796349487589}
+    {"field":"column","value":"backlog-lo","at":1796349487589},
+    {"field":"column","value":"backlog-hi","at":1796358242137}
   ]
 }

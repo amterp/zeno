@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3B9o2P7hC",
+      "body": "Completed on 2026-12-03: recorded all owner rulings in Fencil (revised chrome-colors, canvas-scripts-off, harness-catalog, harness-inbox-and-hook-formats, message-urgency-default; created lua-agent-plugins, lua-runtime-placement-and-scope, lua-ui-and-cli-surfaces, config-toml-and-init-lua, package-fetching-and-pinning, omni-bar-actions, osc-7501-and-7577-adoption, macos-minimum-version, wake-carried-read), added Extensibility section to docs/architecture.md, updated docs/glossary.md, AGENTS.md, and MIP-5's status header, and aligned all Kan cards and ~/src/notes/muster/status.md.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796358354936
+    }
+  ],
   "created_at_millis": 1796352607439,
   "creator": "Alexander Terp",
   "description": "On 2026-12-03 the owner ruled on a direction drafted after a study of Rex 1.0.1 and reviewed by two agents. The rulings are on the cards that build them, and nowhere a later agent searching for decisions would look.\n\n## Ruled\n\n1. Muster's agent policies are rebuilt as Lua shipped with Muster, on primitives a person's own rule can use. Two reviewers advised keeping them in Rust; he chose to rebuild.\n2. Rust holds the primitives and implements no specific harness. The four bundled harnesses are built as a person would build their own.\n3. Lua runs inside the daemon that owns the pane. Standard Lua, not Luau.\n4. The omni bar on ⌘K runs actions as well as finding panes.\n5. Muster supports themes: a shareable file, about five shipped. This changes chrome-colors.\n6. Muster can fetch a package a person names, pinned, never updated unasked unless opted in.\n7. Settings stay in `config.toml`, with an optional `init.lua` beside it for code.\n8. Rust keeps per-byte work, typing into a pane only when it is ready, delivery, attribution and durability. Lua decides what to do and when.\n9. A port to Lua does not weaken tests. Tests may change where the port changes what is true, and should grow.\n\n## Still his\n\n- What a rule may show a person. Recommended: the omni bar, the banner and a badge on a pane, with no layout language.\n- Whether Muster proposes extensions to OSC 7501 (a waiting state, a context key) to its authors.\n- Two older rulings he deferred on 2026-12-03: message-urgency-default in Fencil, and what acknowledges a message carried in a wake (decide-what).\n\n## Do\n\nRecord each ruling in Fencil at the owner's level, with the reviewers' dissent on the first as context. Add a short section to `docs/architecture.md`: a harness directory teaches Muster about a program in a pane; a rule tells Muster what to do across panes. Bring MIP-5's status and AGENTS.md's non-goals into line where they now disagree.",
   "id": "a_3B7OW7EbR",
-  "position": "b2A",
+  "position": "Ysq",
   "provenance": "approved",
   "title": "Record the owner's rulings on harness directories, Lua and themes in Fencil and the docs",
   "type": "docs",
-  "updated_at_millis": 1796353315459,
+  "updated_at_millis": 1796358355121,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796352607439}
+    {"field":"column","value":"backlog-hi","at":1796352607439},
+    {"field":"column","value":"done","at":1796358355121}
   ]
 }

@@ -1,22 +1,26 @@
 {
   "_v": 4,
-  "alias": "a-rule-can-publish",
+  "alias": "lua-plugins-can",
   "alias_explicit": false,
   "area": [
     "backend"
   ],
-  "column": "uncommitted",
+  "blocked_by": [
+    "a_3B7OS774L"
+  ],
+  "column": "backlog-hi",
   "created_at_millis": 1796352605750,
   "creator": "Alexander Terp",
-  "description": "The owner's idea, 2026-12-03: custom Lua \"may be able to define your own protocol that the Muster daemon can then emit\", so that someone can \"build custom applications\" like a phone client \"which consume that custom protocol\", or \"custom messages\". Filed as an idea: he asked whether it makes sense, not for it to be built.\n\nIt does. Two forms, and the API's shape says which is needed when:\n\n- **A record**: keyed state a rule writes on a pane or on the daemon, which the API includes in a subscriber's snapshot. A client that connects late still sees it. `facts.other` is an existing free-form slot of this kind.\n- **An event**: something that happened, sent to whoever is subscribed and gone otherwise.\n\nBoth carry a namespace the rule chooses and a payload the daemon does not interpret. The API stays typed for everything Muster defines.\n\nOpen: size and rate limits, whether a record survives a daemon restart, and whether a client may write back (an action a rule registers, callable through the API).",
+  "description": "Approved as part of the v1 Lua runtime (Fencil: lua-ui-and-cli-surfaces). Allows user and built-in Lua plugins to expose custom state, event streams, and actions over the MIP-10 daemon API for external tools (such as a phone client or dashboard) to consume and drive.\n\n## Build\n\n- **Custom records:** pane:set_record(ns, key, value, opts) and muster.set_record(ns, key, value, opts), namespaced under the plugin id, included in api.subscribe snapshots so late-joining clients see current state immediately, streamed on update, with optional persist = true backed by PluginStore.\n- **Custom events:** muster.emit(ns, name, payload), fire-and-forget structured events streamed over api.subscribe and muster events --json.\n- **Custom actions:** muster.action(name, spec, fn) callable through the daemon API as well as the omni bar, keybindings, and CLI.\n- Strict namespacing (cannot collide with Muster's typed protobuf fields) plus size and rate limits so a buggy plugin cannot flood subscribers.\n\n## Done when\n\nAn integration test registers a Lua plugin that sets a persisted record, emits an event, and exposes an action; an API subscriber receives the record in its initial snapshot, sees live updates and events, invokes the custom action, and still sees the persisted record after a daemon handoff.",
   "id": "a_3B7OTP69P",
   "parent": "a_3B65IZ4md",
-  "position": "b0C",
-  "provenance": "human-raised",
-  "title": "A rule can publish its own records and events through the API, for a tool outside Muster to consume",
+  "position": "ZJl",
+  "provenance": "approved",
+  "title": "Lua plugins can publish custom records, events, and callable actions through the daemon API",
   "type": "feature",
-  "updated_at_millis": 1796352605750,
+  "updated_at_millis": 1796358275395,
   "history": [
-    {"field":"column","value":"uncommitted","at":1796352605750}
+    {"field":"column","value":"uncommitted","at":1796352605750},
+    {"field":"column","value":"backlog-hi","at":1796358177940}
   ]
 }

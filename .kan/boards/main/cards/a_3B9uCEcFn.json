@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "rename-mustersessions",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796358591743,
+  "creator": "Alexander Terp",
+  "description": "Approved by the owner on 2026-12-03.\n\nMuster uses the word 'daemon' everywhere in its CLI, config, environment variables, and docs, while the macOS Launch Services helper bundle is named MusterSessions.app. Pre-1.0, rename the helper bundle to MusterDaemon.app so System Settings permission entries match Muster's vocabulary instead of carrying legacy naming.\n\n## Scope\n\n- Rename Contents/Library/MusterSessions.app to Contents/Library/MusterDaemon.app (and its bundle identifier/name) across dev, tools/install-main, Sources/MusterMac/DaemonLocation.swift, crates/muster-daemon/src/data.rs, crates/muster-cli/src/starting.rs, Tests/MusterMacTests/DaemonLocationTests.swift, crates/muster-contract/tests/launch.rs, and corpus/conformance/daemon-launch.json.\n- Update docs/architecture.md and AGENTS.md (leave historical docs/observations/ and recorded corpus transcripts intact).\n- Update docs/release notes to mention re-granting macOS permissions for MusterDaemon.app.\n\n## Done when\n\n./dev and ./dev --contract pass with MusterDaemon.app, and no live code or test references MusterSessions.app.",
+  "id": "a_3B9uCEcFn",
+  "position": "ZdG",
+  "provenance": "approved",
+  "title": "Rename MusterSessions.app to MusterDaemon.app",
+  "type": "chore",
+  "updated_at_millis": 1796358591743,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796358591743}
+  ]
+}

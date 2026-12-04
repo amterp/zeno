@@ -10,18 +10,19 @@
     "a_3B65GuKH8",
     "a_3B65HJJUz"
   ],
-  "column": "backlog-lo",
+  "column": "backlog-hi",
   "created_at_millis": 1796349484867,
   "creator": "Alexander Terp",
   "description": "The acceptance test for the harness plan's last step. `crates/muster-adapters` holds no module, constant or function named for a harness, and no crate matches on a harness id or carries a harness's environment variable, wire format or CLI command. A gate test enforces it, with an explicit list for anything the owner chose to keep in Rust and why.\n\nAlso true by then: moving a bundled harness's directory from the app's Resources to `~/.muster/harnesses/` changes nothing a person can observe, and every capability row in `muster docs harnesses` still passes its tests and its live tier (`./dev --claude-code`, `--codex`, `--opencode`). The recordings, observations and live tiers stay in the repo: they test a bundled harness and are not part of its implementation. From tooling feedback a_3ArCy3FBt.",
   "id": "a_3B65Hjz5U",
   "parent": "a_3B65D4TzV",
-  "position": "b3n",
+  "position": "ZJzz",
   "provenance": "approved",
   "title": "A gate test that no crate names a harness",
   "type": "chore",
-  "updated_at_millis": 1796349484867,
+  "updated_at_millis": 1796358276779,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796349484867}
+    {"field":"column","value":"backlog-lo","at":1796349484867},
+    {"field":"column","value":"backlog-hi","at":1796358201317}
   ]
 }

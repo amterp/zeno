@@ -28,7 +28,7 @@ default_column = "backlog-lo"
   name = "next"
   color = "#f59e0b"
   description = "Ready to pick up now: scoped, unblocked, and understood well enough to start without further design. Agents: when finishing work empties this column, refill it from the backlog by priority and natural sequencing."
-  limit = 12
+  limit = 20
   category = "open"
 
 [[columns]]

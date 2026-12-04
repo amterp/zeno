@@ -5,17 +5,26 @@
   "area": [
     "renderer"
   ],
-  "column": "uncommitted",
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3B9l9exif",
+      "body": "Approved by the owner on 2026-12-03 (backlog-lo) for tmux/Vim keyboard-only users under the one-terminal test. First check what libghostty exposes for keyboard selection at the pinned version.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796358244109
+    }
+  ],
   "created_at_millis": 1796349488383,
   "creator": "Alexander Terp",
   "description": "Selecting text in a pane takes the mouse. tmux, Zellij, WezTerm and Rex 1.0.1 each have a mode where keys move a cursor through the scrollback, start a selection and copy it.\n\nAn idea from comparing Muster with other terminals under the owner's test of 2026-12-03: a person uses one terminal, so anything they would keep a second one open for is a gap. Whether this is one for him is his to say.\n\nTo find out first: what libghostty offers for keyboard selection at the pinned version, since Muster does not build its own.",
   "id": "a_3B65NPAUz",
-  "position": "b04",
-  "provenance": "ai-proposed",
+  "position": "Zdt",
+  "provenance": "approved",
   "title": "Keyboard copy mode: move through a pane's scrollback and select text without the mouse",
   "type": "feature",
-  "updated_at_millis": 1796349488383,
+  "updated_at_millis": 1796358278339,
   "history": [
-    {"field":"column","value":"uncommitted","at":1796349488383}
+    {"field":"column","value":"uncommitted","at":1796349488383},
+    {"field":"column","value":"backlog-lo","at":1796358243996}
   ]
 }

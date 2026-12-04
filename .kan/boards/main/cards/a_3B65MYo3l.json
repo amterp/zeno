@@ -1,21 +1,22 @@
 {
   "_v": 4,
-  "alias": "muster-open-a-link",
+  "alias": "muster-open-open-a",
   "alias_explicit": false,
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "backlog-hi",
   "created_at_millis": 1796349487858,
   "creator": "Alexander Terp",
-  "description": "A program on an SSH machine that wants a browser (an OAuth login, a coverage report, a docs link) has none. Today a person copies the URL by hand.\n\n## Wanted\n\n`muster open \u003curl|file\u003e` in a pane asks the window drawing that pane to open it on the Mac, and `BROWSER` in a remote pane's environment points at a `muster-open` that does the same, so tools that honor `BROWSER` work unchanged. It rides the link the daemon already holds; no second SSH tunnel.\n\n## Open\n\n- A file on the remote machine: fetch it, or refuse and say so.\n- Whether opening is asked for or silent. A program in a pane making the Mac open arbitrary URLs is a way to phish the person at the keyboard; a first version could open `http` and `https` only and show what it opened.\n- An OAuth callback to `localhost` on the remote needs the port forwarded too (see the forwarding card).\n\nPrior art: Rex 1.0.1's `rex open` and `BROWSER=rex-open`. ai-proposed: two agents raised it; the owner has said he wants to understand forwarding before deciding. From tooling feedback a_3AzqcjJ8W.",
+  "description": "Approved by the owner on 2026-12-03.\n\nA program on an SSH machine that wants a browser (OAuth login, docs link, test report) has none. Today a person copies the URL by hand.\n\n## Build (v1)\n\n- muster open \u003curl\u003e in a pane asks the attached Mac window to open the URL in the system browser over the existing daemon link (no second SSH tunnel).\n- Set BROWSER=muster-open in remote panes' environment so tools honoring BROWSER work automatically.\n- v1 scope: allow http and https URLs only, showing a brief Muster notice/toast (and run-log entry) of what opened so background programs cannot silently phish the user. Refuse remote local file paths with a clear message (file transfer belongs to muster cp in a_3B65Mzejy).\n\n## Done when\n\nRunning muster open https://example.com or a tool invoking BROWSER inside a remote SSH pane opens the URL on the Mac with a visible notice, and non-http(s) schemes are refused.",
   "id": "a_3B65MYo3l",
-  "position": "b3s",
-  "provenance": "ai-proposed",
-  "title": "muster open: a link or file opened from a remote pane opens on the Mac",
+  "position": "ZJzzt",
+  "provenance": "approved",
+  "title": "muster open: open a URL from a remote SSH pane on the Mac (BROWSER=muster-open)",
   "type": "feature",
-  "updated_at_millis": 1796349487858,
+  "updated_at_millis": 1796358277302,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796349487858}
+    {"field":"column","value":"backlog-lo","at":1796349487858},
+    {"field":"column","value":"backlog-hi","at":1796358242560}
   ]
 }

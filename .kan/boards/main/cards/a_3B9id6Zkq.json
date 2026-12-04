@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "first-run-onboarding",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocked_by": [
+    "a_3B9uCEcFn"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796358147117,
+  "creator": "Alexander Terp",
+  "description": "Approved by the owner on 2026-12-03 (lower priority than the Lua, harness adapter, and core platform work). Inspired by Rex 1.0.1's first-run walkthrough.\n\n## Build\n\nA welcoming first-run walkthrough (reopenable later from the Help/Muster menu) covering:\n\n1. **System permissions for MusterDaemon.app (the most important step):** an interactive sheet explaining why panes run under MusterDaemon.app (renamed from MusterSessions.app in a_3B9uCEcFn), with a draggable MusterDaemon.app icon, deep-links into System Settings (Full Disk Access, Screen Recording, Notifications), and live status tracking as each grant flips on.\n2. **Appearance / theme picker:** preview and select from Muster's shipped themes.\n3. **Detected harness adapters:** show which harnesses (Claude Code, Codex, Antigravity, OpenCode) are installed on the machine and their adapter install status, with one-click or dry-run install.\n4. **Config migration via Copy Prompt:** a visible migration prompt with a Copy Prompt button (no auto-launched agent) so a user can paste it into their own agent to migrate Ghostty, iTerm2, or tmux keybindings/settings.\n5. **Keybindings cheat sheet:** a few essential chords (omni bar Cmd-K, splits, Needs you, agent jump) to finish.\n\nEvery step is skippable. Once typed pane bodies (a_3B65P4c4I) ship, the walkthrough can live as a pane body; otherwise a native sheet/window works fine.",
+  "id": "a_3B9id6Zkq",
+  "position": "ZdV",
+  "provenance": "approved",
+  "title": "First-run onboarding and permissions walkthrough",
+  "type": "feature",
+  "updated_at_millis": 1796358592020,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796358147117}
+  ]
+}

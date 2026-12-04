@@ -8,18 +8,27 @@
   "blocked_by": [
     "a_3B65FEz8P"
   ],
-  "column": "backlog-lo",
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3B9k1Qj2a",
+      "body": "Confirmed by owner ruling in Fencil (harness-catalog@r2): install, refresh, and stale-copy helpers move into harness adapter directories. Moved to backlog-hi.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796358200563
+    }
+  ],
   "created_at_millis": 1796349484349,
   "creator": "Alexander Terp",
   "description": "Install steps are Rust functions per harness: `claude_code/install.rs` (52 lines), `codex/install.rs` (479), `agy.rs` (160), `opencode.rs` (20). So are the \"its copy differs\" check, `muster harness refresh` and the refresh at app launch (`CopyInspection`, `Refresh`, `AutomaticRefresh` in `catalog.rs`; `crates/muster-cli/src/harness.rs:186-196`).\n\n## Build\n\nA harness directory may ship an executable for install, for `differs` and for `refresh`, named in `adapter.toml`, where argv arrays cannot say it. Codex's install checks an existing marketplace registration and keeps whether the plugin is enabled; that is a script, not a list.\n\nThe contract for a helper Muster runs: its arguments, its environment, what `--dry-run` prints, its exit codes, and a time limit. On macOS, ending a helper's process group can miss a child that is mid-fork, so repeat the kill from outside the group.\n\n- The `--agent` value lists for `harness install` and `refresh` (`crates/muster-cli/src/args.rs:425-460`) are computed from the loaded directories.\n- The CLI checks stale copies when it reads a window (`harness.rs:186,210`). Once a check can be an executable, serve a cached result there and never run a helper on a read.\n- Running a helper automatically (refresh at launch) is opt-in per machine.\n- After a refresh, a running session still has the adapter it loaded at start. `muster harness list` says so.\n\nMigrate Antigravity, then Claude Code, then Codex, and compare old and new runs with fake installers in isolated homes, as commit 0ffcc4e0 did.\n\nPart of the owner's addition to the harness plan; see the parent card for what is still his to confirm.\n\nThe plan this card belongs to was reviewed on 2026-12-03 by a Codex agent (gpt-6.2-sol, xhigh) against the code and a Gemini agent (gemini-4-neon, high) against other plugin platforms. From tooling feedback a_3ArCy3FBt.",
   "id": "a_3B65GuKH8",
   "parent": "a_3B65D4TzV",
-  "position": "b3l",
+  "position": "ZJzt",
   "provenance": "approved",
   "title": "Install, refresh and stale-copy checks move into harness directories as bounded helpers",
   "type": "enhancement",
-  "updated_at_millis": 1796349484349,
+  "updated_at_millis": 1796358276429,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796349484349}
+    {"field":"column","value":"backlog-lo","at":1796349484349},
+    {"field":"column","value":"backlog-hi","at":1796358200448}
   ]
 }

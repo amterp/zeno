@@ -14,11 +14,11 @@
   "description": "An SSH machine is sent the built-in manifests and the app's own `extras/` (`crates/muster-daemon-client/src/follow.rs:533,806-814`). Nothing from the laptop's `~/.muster` goes, so a person copies their manifest and adapter to each machine by hand.\n\n## Build\n\nAn opt-in key in `config.toml` has the app send the laptop's `~/.muster/harnesses/` to each SSH machine beside the daemon.\n\n- Copy the files; do not use `SendManifests`, which requires `version` and `min_engine_version` and refuses an older version (`crates/muster-detect/src/manifests.rs:383-401`).\n- Write them to a directory of their own on the remote, apart from `~/.muster/harnesses/` there. Bundled assets are fixed per app version, but a person's files change between versions and may already be managed by their dotfiles on that machine. A sync that wrote into the same directory would overwrite those.\n- `muster harness list` on that machine shows each synced directory's origin and what it shadows, and the reason when that machine's daemon refuses one.\n\n## Done when\n\nA harness directory on the laptop is detected, installable and reported on a linked SSH machine with no manual step but the key, and a directory the remote already had under the same id is still there afterward, with the list saying which one won. From tooling feedback a_3ArCy3FBt.",
   "id": "a_3B65Fe4vO",
   "parent": "a_3B65D4TzV",
-  "position": "Zj",
+  "position": "ZJt",
   "provenance": "approved",
   "title": "A user's harness directories reach the SSH machines a window attaches",
   "type": "feature",
-  "updated_at_millis": 1796349578619,
+  "updated_at_millis": 1796358275565,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796349483568}
   ]

@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "a-variant-of-a",
+  "alias": "manifest-inheritance",
   "alias_explicit": false,
   "area": [
     "backend"
@@ -8,18 +8,19 @@
   "blocked_by": [
     "a_3B65FEz8P"
   ],
-  "column": "backlog-lo",
+  "column": "backlog-hi",
   "created_at_millis": 1796349485125,
   "creator": "Alexander Terp",
-  "description": "A modified Pi, OpenCode or Claude Code that draws some screens differently needs its own id, because an override would also change the stock harness. Today its whole manifest is copied (Claude Code's is 453 lines) and copied again each release, and the bundled adapter mostly stops working because its hooks hardcode the id (11 uses of `--agent claude` in `extras/claude-code/hooks/hooks.json`).\n\n## Wanted\n\n`extends = \"\u003cid\u003e\"` in a manifest. The variant inherits rows, regions, rules, `helpers`, `[server]` and `[session]`; a key it sets replaces the base's. Identity is never inherited: `aliases` and `script_paths` are the variant's own, or it would take over the stock harness's panes. A report naming the base id is taken for a pane running the variant.\n\n## Why it waits\n\nMerge order and hook identity are guesses until a real variant tests them. Two things the design must hold: a derived manifest reloads when its base changes, and a base id claimed by a hook passes the same attribution for every report field, where today some fields are taken with no agent check (`crates/muster-daemon/src/session.rs:3113,3310,6643`, `facts.rs:23-60`).\n\nEndorsed, not approved: the owner asked for the capability, and the design is open until someone has a variant to run.\n\nThe plan this card belongs to was reviewed on 2026-12-03 by a Codex agent (gpt-6.2-sol, xhigh) against the code and a Gemini agent (gemini-4-neon, high) against other plugin platforms. From tooling feedback a_3ArCy3FBt.",
+  "description": "Approved by the owner on 2026-12-03. Lets a modified or wrapped harness (such as a custom fork of Claude Code or OpenCode) write extends = '\u003cid\u003e' and override only the screen rules or regions that differ instead of copying 450 lines of TOML.\n\n## Build\n\n- extends = '\u003cid\u003e' in manifest.toml inherits rows, regions, rules, helpers, [server], and [session]; keys the variant sets replace the base's.\n- Identity is never inherited: aliases and script_paths are the variant's own so it cannot hijack the stock harness's panes.\n- A report naming the base id is accepted for a pane running the variant, passing the exact same process attribution check for every report field (fixing fields currently taken without an agent check in session.rs:3113,3310,6643 and facts.rs:23-60).\n- A derived manifest automatically reloads whenever its base manifest changes.\n\n## Done when\n\nA fake derived harness in the integration suite extends a base manifest, overrides one screen rule, reloads when the base changes, and accepts attributed base-id hook reports for every field.",
   "id": "a_3B65I9c46",
   "parent": "a_3B65D4TzV",
-  "position": "b3o",
-  "provenance": "endorsed",
-  "title": "A variant of a bundled harness reuses its manifest and its adapter (extends)",
+  "position": "ZJx",
+  "provenance": "approved",
+  "title": "Manifest inheritance (extends): a variant harness adapter reuses a base manifest and adapter",
   "type": "feature",
-  "updated_at_millis": 1796349485125,
+  "updated_at_millis": 1796358275740,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796349485125}
+    {"field":"column","value":"backlog-lo","at":1796349485125},
+    {"field":"column","value":"backlog-hi","at":1796358201632}
   ]
 }

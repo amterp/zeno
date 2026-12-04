@@ -8,18 +8,27 @@
   "blocked_by": [
     "a_3B65FEz8P"
   ],
-  "column": "backlog-lo",
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3B9k0j8h2",
+      "body": "Confirmed by owner ruling in Fencil (harness-catalog@r2, harness-inbox-and-hook-formats@r2): no specific harness code remains in Rust. Moved to backlog-hi.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796358200130
+    }
+  ],
   "created_at_millis": 1796349484095,
   "creator": "Alexander Terp",
   "description": "Commit fd8e1b11 moved vendor formats into `crates/muster-adapters`, but Muster's own binaries still parse them:\n\n- `muster msg read --from-hook` decodes Claude Code's `agent_id` schema (`crates/muster-cli/src/messaging.rs:464`, `crates/muster-adapters/src/hooks.rs:15`).\n- `report --session-source` translates hook strings, and Antigravity now sends `startup` too (`extras/agy/report.py:73`).\n- `report --compacted-in` reads a Claude Code transcript to confirm a compaction (`crates/muster-daemon/src/report.rs:142,331`).\n\n## Build\n\nEach adapter's own hook script translates its harness's payload and calls `report` and `muster msg` with normalized fields. The CLI and daemon stop knowing any vendor's schema.\n\n## The part that is easy to break\n\nMoving `--compacted-in` into Claude Code's hook must keep the transcript's boundary id. Two hooks can find the same boundary, and the daemon deduplicates by that id (`session.rs:3263`). The normalized field carries it. Run the existing context-change replay (`tests/daemon/context_changes.rs:250,275`) against the real new hook, not a stand-in.\n\nPart of the owner's addition to the harness plan (no per-harness code left in the core); see the parent card for what is still his to confirm.\n\nThe plan this card belongs to was reviewed on 2026-12-03 by a Codex agent (gpt-6.2-sol, xhigh) against the code and a Gemini agent (gemini-4-neon, high) against other plugin platforms. From tooling feedback a_3ArCy3FBt.",
   "id": "a_3B65GUDh2",
   "parent": "a_3B65D4TzV",
-  "position": "b3k",
+  "position": "ZJzl",
   "provenance": "approved",
   "title": "Adapters translate their harness's hook payloads, so the CLI and daemon read only normalized report fields",
   "type": "enhancement",
-  "updated_at_millis": 1796349484095,
+  "updated_at_millis": 1796358276256,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796349484095}
+    {"field":"column","value":"backlog-lo","at":1796349484095},
+    {"field":"column","value":"backlog-hi","at":1796358200019}
   ]
 }

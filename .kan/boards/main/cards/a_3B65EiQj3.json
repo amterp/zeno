@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "next",
   "created_at_millis": 1796349483063,
   "creator": "Alexander Terp",
   "description": "Some harnesses split into a thin terminal client in the pane and a detached worker per session that runs the model loop, the hooks and the model's shell commands. The worker outlives the terminal, another terminal can attach to it, and a client can switch sessions without exiting. OpenCode's `serve` and `attach`, Codex's app-server and Pi's RPC mode have this shape.\n\n## What happens today\n\nFor a report or a `muster msg` request the daemon walks up from the sender to the nearest process it calls an agent and compares process groups (`crates/muster-daemon/src/attribution.rs:108,162`, `control.rs:543,653`, `session.rs:3008,3050`).\n\n- A worker identified as an agent is in another group, so every report from a hook or the model is refused (`daemon.report.foreign_agent`), and `muster msg read` and `wait` are refused (`msg.request.nested_agent`).\n- A worker not identified has pid 1 as its parent, the walk finds no agent, and everything is accepted for whatever pane `MUSTER_PANE` named when the worker started. After another terminal attaches, that names the wrong pane and nothing checks it.\n\n## Build\n\nA delegated attachment: the pane's own agent asks the daemon for a token and hands it to its worker, which gives it to the hooks and shells it starts (`MUSTER_PANE_TOKEN`).\n\n- Minting needs positive attribution: the walk must attribute the asking process to the pane's agent. An inconclusive walk does not mint.\n- The token is bound to the terminal client's process (pid and start time, which `crates/muster-daemon/src/pty.rs:267` already reads on both platforms) and to its current attachment. It is not bound to the short-lived `report` process that asked.\n- The harness can replace or revoke the attachment when the client switches session, and a replaced token is refused at once. Without this a client that switches sessions without exiting leaves its old worker authorized.\n- A request carrying a valid token is the pane's own agent: reports with every field, transcript reports included, and msg post, read and wait. The walk is skipped. When `MUSTER_PANE` disagrees with the token, the token wins. An invalid token is refused, never ignored.\n- The token dies with the client process, with the pane, or when a newer one is issued for the same attachment.\n- A worker serving two terminals holds one token per attachment and sends the right one with each request. Which it uses is the harness's business.\n\n## Tests\n\nA fake client and a detached worker in another process group, once with the worker identified as the agent and once not. With a token: a hook and a shell command run by the worker report state, declare a wait, post, read and wait as the pane. Without one, the identified worker is still refused. Then: a session switch under the same client pid, a delayed report carrying the old token, two attachments at once, a delivery after detach, a token for pane A offered with `MUSTER_PANE` naming pane B, and a newer CLI facing a daemon that has no delegation.\n\n## Decided here, undoable\n\nA token, not a manifest flag that trusts requests through a declared server process: the flag still trusts an inherited `MUSTER_PANE`. Labeled ai-lo because the rules above are a security boundary and want a second reader before merge.\n\nThe plan this card belongs to was reviewed on 2026-12-03 by a Codex agent (gpt-6.2-sol, xhigh) against the code and a Gemini agent (gemini-4-neon, high) against other plugin platforms. From tooling feedback a_3ArCy3FBt.",
@@ -14,12 +14,13 @@
     "ai-lo"
   ],
   "parent": "a_3B65D4TzV",
-  "position": "Zh",
+  "position": "ZuV",
   "provenance": "approved",
   "title": "A pane's agent can vouch for a worker that runs outside its process group",
   "type": "feature",
-  "updated_at_millis": 1796349579334,
+  "updated_at_millis": 1796358274698,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796349483063}
+    {"field":"column","value":"backlog-hi","at":1796349483063},
+    {"field":"column","value":"next","at":1796358272629}
   ]
 }

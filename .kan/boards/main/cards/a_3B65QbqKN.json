@@ -1,25 +1,31 @@
 {
   "_v": 4,
-  "alias": "a-timer-the-daemon",
+  "alias": "built-in-wake-timer",
   "alias_explicit": false,
   "area": [
     "backend"
   ],
-  "column": "uncommitted",
+  "blocked_by": [
+    "a_3B7OS774L",
+    "a_3B7OSXCYB"
+  ],
+  "column": "backlog-hi",
   "created_at_millis": 1796349490360,
   "creator": "Alexander Terp",
-  "description": "An agent that wants to look at a deploy's metrics in 20 minutes has no harness-neutral way to be woken then. Claude Code has a session-only timer that a restart drops; Codex has none; and a pending timer shows nowhere in `muster window`.\n\n## Idea\n\n`muster wake --in 20m --prompt \"...\"` (or `--at 17:15`), with list and cancel: the daemon wakes the pane when due, through the same delivery a message uses, for any harness, across a harness restart, and `muster window` shows what is pending.\n\nIt is one case of a-harness-neutral (subscribe to something and be woken when it happens), where the something is a time. schedule-an-agent-to starts a new agent at a time; this wakes one that exists. From tooling feedback a_39r1trEOA.",
+  "description": "Approved by the owner on 2026-12-03 (Fencil: lua-ui-and-cli-surfaces). Built as a shipped Lua plugin dogfooding daemon timers, PluginStore persistence, pane wakes, and plugin-declared CLI subcommands.\n\n## Build\n\n- Plugin declares the muster wake CLI subcommand: muster wake --in 20m --prompt '...' (or --at 17:15), plus list and cancel subcommands.\n- Persists pending timers in PluginStore so they survive daemon restarts, upgrades, and harness restarts.\n- Fires through Muster's normal readiness-gated wake delivery for any harness.\n- Exposes pending timers via a pane record/badge so muster window and the sidebar can show what is scheduled.\n- Tested offline with fake clock advancement (no real sleeping) and against a real daemon restart.",
   "id": "a_3B65QbqKN",
-  "position": "b0A",
-  "provenance": "ai-proposed",
+  "parent": "a_3B65IZ4md",
+  "position": "ZJzzV",
+  "provenance": "approved",
   "related": [
     "a_32xuF9J98",
     "a_2vh0QcvL9"
   ],
-  "title": "A timer the daemon owns that wakes a pane's agent at a set time",
+  "title": "Built-in wake timer Lua plugin (muster wake --in / --at)",
   "type": "feature",
-  "updated_at_millis": 1796349490703,
+  "updated_at_millis": 1796358276953,
   "history": [
-    {"field":"column","value":"uncommitted","at":1796349490360}
+    {"field":"column","value":"uncommitted","at":1796349490360},
+    {"field":"column","value":"backlog-hi","at":1796358178443}
   ]
 }
