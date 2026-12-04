@@ -350,9 +350,10 @@ pub fn sync(
 /// machine's own harness directories, and the directory holding the path must not be a link
 /// either. Each sync's directory carries its shell's pid, so two syncs at once never write into one
 /// directory, and one an interrupted sync left is removed by the next once that pid has gone: only
-/// one holding [`MADE`], and never the one the path names when it is removed. A sync points the path
-/// only at its own directory, so once a sync's pid has gone the path can no longer come to name its
-/// directory, and that check cannot be overtaken by another sync.
+/// one whose [`MADE`] holds its own name, so that a copy of one under another name is not, and
+/// never the one the path names when it is removed. A sync points the path only at its own
+/// directory, so once a sync's pid has gone the path can no longer come to name its directory, and
+/// that check cannot be overtaken by another sync.
 ///
 /// `mv` renames a link without following it only when told: `-h` on macOS and the BSDs, `-T` with
 /// GNU and BusyBox. One that takes neither fails before anything changes.
@@ -375,12 +376,12 @@ fn sync_script(there: &Path, stamp: &str) -> String {
          case \"$i\" in ''|*[!0-9]*) continue;; esac; \
          if kill -0 \"$i\" 2>/dev/null; then continue; fi; \
          if [ -L \"$d\" ]; then [ \"$b\" = \"$n.$i.link\" ] || continue; \
-         elif [ ! -f \"$d/{MADE}\" ]; then continue; fi; \
+         elif [ \"$(cat \"$d/{MADE}\" 2>/dev/null)\" != \"$b\" ]; then continue; fi; \
          if [ \"$b\" = \"$(readlink \"$r\" 2>/dev/null)\" ]; then continue; fi; \
          rm -rf \"$d\"; done; \
          s=\"$n.$$.{tag}\"; l=\"$p/$n.$$.link\"; \
          case \"$(uname -s)\" in Darwin|*BSD|DragonFly) f=-h;; *) f=-T;; esac; \
-         mkdir -p \"$p\" && rm -rf \"$p/$s\" \"$l\" && mkdir -m 700 \"$p/$s\" && : > \"$p/$s/{MADE}\" && \
+         mkdir -p \"$p\" && rm -rf \"$p/$s\" \"$l\" && mkdir -m 700 \"$p/$s\" && printf %s \"$s\" > \"$p/$s/{MADE}\" && \
          tar -xf - -C \"$p/$s\" && printf %s {stamp} > \"$p/$s/{STAMP}\" && \
          ln -s \"$s\" \"$l\" && mv \"$f\" \"$l\" \"$r\" || {{ rm -rf \"$p/$s\" \"$l\"; exit 1; }}; \
          if [ -n \"$c\" ]; then rm -rf \"$p/$c\"; fi; echo synced"
@@ -791,7 +792,7 @@ mod tests {
         let home = root.join("far/.muster");
         let running = home.join(format!("synced/harnesses.{}.abc", std::process::id()));
         write(&running.join("widget/manifest.toml"), "id = \"widget\"\n");
-        write(&running.join(MADE), "");
+        write(&running.join(MADE), &format!("harnesses.{}.abc", std::process::id()));
         write(&root.join("near/widget/manifest.toml"), "id = \"widget\"\n");
         sync(&Here, &installed_in(&home), Some(&root.join("near"))).unwrap();
         assert!(running.join("widget/manifest.toml").is_file());
@@ -812,6 +813,21 @@ mod tests {
         write(&root.join("near/widget/manifest.toml"), "id = \"widget\" # changed\n");
         sync(&Here, &installed, Some(&root.join("near"))).unwrap();
         assert!(backup.join("widget/manifest.toml").is_file(), "the backup is kept");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A copy of a sync's directory under another name, as `cp -R` makes a backup, carries the
+    /// marker along, and is still not the sync's to clear.
+    #[test]
+    fn a_copy_of_a_sync_s_directory_is_left_alone() {
+        let root = scratch("copied-beside");
+        let home = root.join("far/.muster");
+        let copy = home.join("synced/harnesses.99999999.abc.backup");
+        write(&copy.join("widget/manifest.toml"), "id = \"widget\" # kept\n");
+        write(&copy.join(MADE), "harnesses.99999999.abc");
+        write(&root.join("near/widget/manifest.toml"), "id = \"widget\"\n");
+        sync(&Here, &installed_in(&home), Some(&root.join("near"))).unwrap();
+        assert!(copy.join("widget/manifest.toml").is_file(), "the copy is kept");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -840,11 +856,13 @@ mod tests {
 /bin/cat \"$@\"\nif [ ! -e '{flag}' ]; then : > '{flag}'\n\
              p='{p}'; old=$(/usr/bin/readlink \"$p/harnesses\")\n\
              /bin/cp -R \"$p/$old\" \"$p/harnesses.99999999.other\"\n\
+             printf %s harnesses.99999999.other > \"$p/harnesses.99999999.other/{made}\"\n\
              /bin/ln -s harnesses.99999999.other \"$p/other.link\"\n\
              /bin/mv {rename} \"$p/other.link\" \"$p/harnesses\"\n\
              /bin/rm -rf \"$p/$old\"\nfi\n",
             flag = flag.display(),
             p = home.join("synced").display(),
+            made = MADE,
         );
         for (name, body) in [("cat", cat.as_str()), ("mv", "#!/bin/sh\nexit 1\n")] {
             write(&fakes.join(name), body);
