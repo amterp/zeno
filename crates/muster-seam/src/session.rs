@@ -2492,10 +2492,13 @@ impl Session {
         let offset = self.font_sizes.offset(&key);
         if let Some(record) = mirrors.get(daemon).and_then(|mirror| mirror.pane(pane)) {
             if let Some(target) = &record.conversation {
-                return ViewPane::for_conversation(
-                    pane.clone(),
-                    conversation_group(mirrors, target),
+                let group = conversation::route_for_pane(
+                    mirrors,
+                    target,
+                    &key,
+                    &self.windows[window].conversations,
                 );
+                return ViewPane::for_conversation(pane.clone(), conversation_group(group, target));
             }
             if let Some(canvas) = &record.canvas {
                 return ViewPane::for_canvas(pane.clone(), canvas.info.clone(), offset);
@@ -2664,7 +2667,10 @@ impl Session {
                             if let Some(target) = &record.conversation {
                                 return ViewPane::for_conversation(
                                     pane.clone(),
-                                    conversation_group(&mirrors, target),
+                                    conversation_group(
+                                        conversation::route(&mirrors, target),
+                                        target,
+                                    ),
                                 );
                             }
                             if let Some(canvas) = &record.canvas {
@@ -3599,16 +3605,15 @@ pub(crate) fn bridge_stalled(pane: &PaneKey, deadline: u64) {
     publish("bridge_stalled");
 }
 
-/// Whether a mirror in this window holds the pane. [`Session::holds`], for a caller already
-/// borrowing another part of the session.
 fn conversation_group(
-    mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
+    group: Option<GroupKey>,
     target: &muster_core::attention::ConversationTarget,
 ) -> GroupKey {
-    conversation::route(mirrors, target)
-        .unwrap_or_else(|| GroupKey { daemon: DaemonId::new(""), group: target.group.clone() })
+    group.unwrap_or_else(|| GroupKey { daemon: DaemonId::new(""), group: target.group.clone() })
 }
 
+/// Whether a mirror in this window holds the pane. [`Session::holds`], for a caller already
+/// borrowing another part of the session.
 fn mirrored(backends: &BTreeMap<DaemonId, Backend>, pane: &PaneKey) -> bool {
     backends
         .get(&pane.daemon)
@@ -6244,7 +6249,16 @@ fn publish(cause: &str) {
                 .collect();
             let placements = built
                 .iter()
-                .map(|(window, _, roster, _)| (*window, conversation::placed_in(roster, &mirrors)))
+                .map(|(window, _, roster, _)| {
+                    (
+                        *window,
+                        conversation::placed_in(
+                            roster,
+                            &mirrors,
+                            &session.windows[*window].conversations,
+                        ),
+                    )
+                })
                 .collect();
             (built, placements)
         };

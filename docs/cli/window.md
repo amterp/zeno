@@ -341,7 +341,8 @@ none. `keyboard` is the name of the pane the window's keyboard is on, or `null` 
 it.
 
 At the top level, `conversation` names the focused conversation pane's messaging target, such as
-`{"daemon": "local", "group": "review"}`. It is `null` when the keyboard is on another kind of pane.
+`{"daemon": "local", "group": "review"}`. It is `null` when the keyboard is elsewhere or the
+pane's messaging route is unavailable.
 Each pane of kind `conversation` has a `conversation` field with the group's home daemon
 identity and the group's name there.
 Conversation panes appear in the tab's layout and count as on screen under the same rules as its

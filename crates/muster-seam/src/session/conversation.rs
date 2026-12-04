@@ -428,15 +428,30 @@ pub(super) fn route(
     })
 }
 
+pub(super) fn route_for_pane(
+    mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
+    target: &ConversationTarget,
+    pane: &PaneKey,
+    showing: &BTreeMap<GroupKey, Showing>,
+) -> Option<GroupKey> {
+    route(mirrors, target).or_else(|| {
+        // The existing follow can still tell an open pane that its group is gone.
+        let shown = showing.values().find(|shown| &shown.pane == pane)?;
+        let mirror = mirrors.get(&shown.group.daemon)?;
+        mirror.human_notice(&shown.group.group).is_none().then(|| shown.group.clone())
+    })
+}
+
 pub(super) fn placed_in(
     roster: &Roster,
     mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
+    showing: &BTreeMap<GroupKey, Showing>,
 ) -> Vec<Placement> {
     roster
         .panes()
         .filter(|pane| pane.on_screen)
         .filter_map(|pane| {
-            let group = route(mirrors, pane.conversation.as_ref()?)?;
+            let group = route_for_pane(mirrors, pane.conversation.as_ref()?, &pane.key, showing)?;
             Some(Placement { group, pane: pane.key.clone() })
         })
         .collect()
