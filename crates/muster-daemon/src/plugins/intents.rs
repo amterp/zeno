@@ -435,13 +435,13 @@ impl Intents {
         {
             return Taken::Known(progress);
         }
-        let id = if let Some(id) = lost {
-            table.remembered.remove(&id);
-            id
-        } else {
-            table.next_id += 1;
-            table.next_id
-        };
+        let (id, attempt, lost_to) =
+            if let Some(ended) = lost.and_then(|id| Some((id, table.remembered.remove(&id)?))) {
+                (ended.0, ended.1.attempt + 1, ended.1.machine)
+            } else {
+                table.next_id += 1;
+                (table.next_id, 0, None)
+            };
         table.open.insert(
             id,
             Open {
@@ -455,8 +455,8 @@ impl Intents {
                 carried: Some(carried.clone()),
                 awaiting: None,
                 again: None,
-                attempt: 0,
-                lost_to: None,
+                attempt,
+                lost_to: lost_to.clone(),
                 at: now,
             },
         );
@@ -469,8 +469,8 @@ impl Intents {
             key,
             intent,
             answer: Some(answer),
-            attempt: 0,
-            lost_to: None,
+            attempt,
+            lost_to,
         };
         poison::lock(&self.queue, "daemon.plugins.intents.queue").waiting.push_back(submitted);
         self.ready.notify_all();
@@ -561,9 +561,11 @@ impl Intents {
     /// [`Intents::ended`] for attempt `attempt` of submission `id`, ignored once another began.
     fn attempt_ended(&self, id: u64, attempt: u32, outcome: &str, reason: Option<&str>) {
         let mut table = poison::lock(&self.table, "daemon.plugins.intents");
-        if table.open.get(&id).is_some_and(|open| open.attempt == attempt) {
-            Self::step_ended(&mut table, &self.out, id, Step::Line, outcome, reason);
-        }
+        let Some(open) = table.open.get(&id).filter(|open| open.attempt == attempt) else {
+            return;
+        };
+        let (outcome, reason) = unasked_stays_lost(open, outcome, reason);
+        Self::step_ended(&mut table, &self.out, id, Step::Line, outcome, reason);
     }
 
     /// [`Intents::ended`] under the table's lock. A `line` step that has ended already is not
@@ -671,9 +673,7 @@ impl Intents {
     /// Ends every step of submission `id` not yet ended with one outcome.
     fn close(table: &mut Table, out: &Out, id: u64, outcome: &str, reason: Option<&str>) {
         let Some(open) = table.open.get_mut(&id) else { return };
-        let unasked = outcome == "refused" && reason == Some("unreachable");
-        let (outcome, reason) =
-            if unasked && open.lost_to.is_some() { ("lost", None) } else { (outcome, reason) };
+        let (outcome, reason) = unasked_stays_lost(open, outcome, reason);
         if open.follows && open.line_done.is_none() {
             let done = completion(id, open, Step::Line, outcome, reason);
             open.line_done = Some(done.clone());
@@ -857,10 +857,7 @@ fn carry(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) ->
         let Some(reaching) = reaching else {
             return Carried::Ended { outcome: "lost", reason: None };
         };
-        if intent.pane().is_some()
-            && !matches!(intent, Intent::Post { .. } | Intent::TellMaker { .. })
-            && matches!(elsewhere(shared, intent), Elsewhere::Here)
-        {
+        if acts_on_its_pane(intent) && matches!(elsewhere(shared, intent), Elsewhere::Here) {
             return carry_elsewhere(shared, intents, submitted, &reaching);
         }
     }
@@ -952,6 +949,19 @@ fn carry(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) ->
             said(intents, submitted.id, carry_message(shared, intents, submitted))
         }
     }
+}
+
+/// Whether an intent is carried to another machine only as a request about its pane there, and
+/// never as a message to a group's home.
+fn acts_on_its_pane(intent: &Intent) -> bool {
+    matches!(
+        intent,
+        Intent::Compact { .. }
+            | Intent::Clear { .. }
+            | Intent::Cancel { .. }
+            | Intent::TypeWhenReady { .. }
+            | Intent::CloseOrphan { .. }
+    )
 }
 
 /// Which machine carries an intent out.
@@ -1295,6 +1305,17 @@ fn types(intent: &Intent) -> bool {
     matches!(intent, Intent::Compact { .. } | Intent::Clear { .. } | Intent::TypeWhenReady { .. })
 }
 
+/// What a retry of a `lost` submission ends as when this daemon could not ask the machine: still
+/// `lost`, since it may have run there. Any other outcome stands.
+fn unasked_stays_lost<'a>(
+    open: &Open,
+    outcome: &'a str,
+    reason: Option<&'a str>,
+) -> (&'a str, Option<&'a str>) {
+    let unasked = outcome == "refused" && reason == Some("unreachable");
+    if unasked && open.lost_to.is_some() { ("lost", None) } else { (outcome, reason) }
+}
+
 /// Whether submission `id` is open and was carried to `machine`.
 fn awaits(table: &Table, id: u64, machine: &str) -> bool {
     table.open.get(&id).is_some_and(|open| open.awaiting.as_deref() == Some(machine))
@@ -1599,6 +1620,16 @@ mod tests {
         assert!(sent(&done).is_empty(), "the first attempt's job answered late");
         intents.carried_answered(1, 1, "devenv", not_sent());
         assert_eq!(sent(&done), vec![("line".into(), "lost".into())], "not refused: never asked");
+
+        // A retried post whose home could not be reached once taken.
+        intents.submit(&plugin(), key("post"), compact(None), Subjected::default()).unwrap();
+        intents.ended(2, Step::Line, "lost", None);
+        intents.retry(&plugin(), 2).unwrap();
+        poison::lock(&intents.table, "test").open.get_mut(&2).unwrap().lost_to =
+            Some("home".to_string());
+        sent(&done);
+        intents.attempt_ended(2, 1, "refused", Some("unreachable"));
+        assert_eq!(sent(&done), vec![("line".into(), "lost".into())]);
     }
 
     #[test]
@@ -1609,11 +1640,15 @@ mod tests {
         assert!(matches!(first, Taken::Queued(_)), "{first:?}");
         let id = submitted(&intents)[0];
         poison::lock(&intents.queue, "test").waiting.clear();
-        intents.ended(id, Step::Line, "lost", None);
+        intents.await_machine(id, "home");
+        intents.unlinked("home");
 
         let again = intents.take_carried(far(), 77, &plugin(), key("tell"), compact(None));
         assert!(matches!(again, Taken::Queued(_)), "run again, not answered lost: {again:?}");
         assert_eq!(submitted(&intents), vec![id], "under the same id");
+        let table = poison::lock(&intents.table, "test");
+        let open = &table.open[&id];
+        assert_eq!((open.attempt, open.lost_to.as_deref()), (1, Some("home")), "lost to home");
     }
 
     #[test]
