@@ -1,6 +1,5 @@
 //! Muster's bundled harness catalog and installation plans.
 
-mod agy;
 mod claude_code;
 mod codex;
 

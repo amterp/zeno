@@ -69,7 +69,6 @@ VENDORED = (
                 DETECT_MANIFESTS + name
                 for name in (
                     "amp.toml",
-                    "antigravity.toml",
                     "devin.toml",
                     "droid.toml",
                     "gemini.toml",
@@ -80,6 +79,7 @@ VENDORED = (
                     "qodercli.toml",
                 )
             ),
+            HARNESS_DIRECTORIES + "agy/manifest.toml",
             HARNESS_DIRECTORIES + "opencode/manifest.toml",
         ),
     },

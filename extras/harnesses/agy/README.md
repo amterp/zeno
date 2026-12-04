@@ -7,10 +7,15 @@ once the daemon confirms the foreground sender, session ID, and working director
 The status-line wrapper reports state, the conversation title, model, effort and context usage.
 Both use Python 3 on the machine running agy.
 
-Install this directory with agy's native plugin command and start a new agy process to load it.
+`muster harness install agy` installs `plugin/` with agy's native plugin command; start a new agy
+process to load it. By hand, that is:
 
-    agy plugin validate --strict /path/to/extras/agy
-    agy plugin install /path/to/extras/agy
+    agy plugin validate --strict /path/to/extras/harnesses/agy/plugin
+    agy plugin install /path/to/extras/harnesses/agy/plugin
+
+agy keeps its own copy of the plugin. `muster window` says when that copy differs from this
+Muster's, and `muster harness refresh agy` installs it again, keeping whether it is enabled: the
+helpers in `helpers/` do the checking and the reinstalling (`muster docs harnesses`).
 
 Set `statusLine` through your configuration manager or in agy's settings. For a one-session test,
 put the object below in a separate JSON file and pass that file with `agy --settings`.
@@ -18,7 +23,7 @@ put the object below in a separate JSON file and pass that file with `agy --sett
 ```json
 {
   "statusLine": {
-    "command": "/path/to/extras/agy/statusline.sh",
+    "command": "/path/to/extras/harnesses/agy/plugin/statusline.sh",
     "stack_with_default": true
   }
 }
@@ -29,7 +34,7 @@ existing padding and `stack_with_default` setting. Its command gets exactly the 
 stdin and its output is the line agy displays.
 
 For example, a settings manager that currently sets `command` to `~/bin/my-line --compact` can set
-it to `/path/to/extras/agy/statusline.sh '~/bin/my-line --compact'`. Preserve `enabled: false` for
+it to `/path/to/extras/harnesses/agy/plugin/statusline.sh '~/bin/my-line --compact'`. Preserve `enabled: false` for
 a disabled line. If you enable reporting later, omit the old command to keep that line disabled
 and set `stack_with_default: true` so agy still draws its built-in status line.
 

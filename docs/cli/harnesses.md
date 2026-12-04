@@ -40,7 +40,7 @@ harness has an adapter that has stayed silent.
 Every other harness: amp, cline, copilot, cursor, devin, droid, gemini, grok, hermes, kilo, kimi,
 kiro, maki, pi, qodercli.
 
-The Antigravity CLI (`agy`) uses the [native plugin and status-line wrapper](../../extras/agy/README.md).
+The Antigravity CLI (`agy`) uses the [native plugin and status-line wrapper](../../extras/harnesses/agy/README.md).
 Its hooks report the conversation ID, turn state, and transcript path. Its status line supplies
 the model, effort, context usage, and conversation title once a hook identifies the conversation.
 After `/clear`, the next prompt starts a new conversation and its first hook confirms the clear.
@@ -264,8 +264,9 @@ modules rather than a file, so `muster harness install opencode` runs nothing an
 and context. `muster harness install agy` installs the plugin and prints a status-line command
 to add through your settings or configuration manager. Both use Python 3. Once installed,
 `muster harness refresh agy` updates the local plugin if its runtime files differ and preserves
-whether it is enabled. Restart Antigravity to load changed hooks. See `extras/agy/README.md`
-for status-line setup with an existing command.
+whether it is enabled. Restart Antigravity to load changed hooks. Its directory is
+`<extras>/harnesses/agy/`; see `extras/harnesses/agy/README.md` for status-line setup with an
+existing command.
 
 For other harnesses, Muster reads the screen for state.
 

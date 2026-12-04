@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Installs this directory's plugin again over the copy Antigravity keeps, keeping whether the
+person had it enabled. Muster runs this only once `differs` says the copy differs, and checks it
+afterwards (Fencil harness-adapter-helpers)."""
+
+import json
+import sys
+
+# A cache written beside this file would change the directory Muster fingerprints.
+sys.dont_write_bytecode = True
+
+from antigravity_copy import NAME, PLUGIN, Trouble, differs, fail, installed, plugins_root, run
+
+
+def disabled_note(enabled):
+    return "" if enabled else " The plugin is disabled."
+
+
+try:
+    root = plugins_root()
+    if root is None:
+        raise Trouble("could not locate Antigravity's plugins directory")
+    before = installed(root)
+    if before is None:
+        print("Antigravity plugin not installed. Nothing to refresh.")
+        sys.exit(3)
+    try:
+        manifest = json.loads((PLUGIN / "plugin.json").read_bytes())
+    except (OSError, ValueError) as error:
+        raise Trouble(f"could not read the bundled Antigravity plugin: {error}")
+    if not isinstance(manifest, dict) or manifest.get("name") != NAME:
+        raise Trouble(f"the bundled Antigravity plugin must be named {NAME}")
+    run(["agy", "plugin", "install", str(PLUGIN)])
+    after = installed(root)
+    if after is None:
+        raise Trouble("Antigravity reported success but its Muster plugin is missing")
+    if after[1] != before[1]:
+        raise Trouble("Antigravity's plugin enabled state changed during refresh.")
+    if differs(after[0]):
+        raise Trouble(
+            "Antigravity reported success but its plugin copy still differs from this Muster."
+        )
+    print(f"Antigravity plugin refreshed. Restart Antigravity to load it.{disabled_note(after[1])}")
+except (OSError, Trouble) as trouble:
+    fail(trouble)

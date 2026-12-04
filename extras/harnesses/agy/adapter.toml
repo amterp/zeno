@@ -1,0 +1,20 @@
+# How Muster installs Antigravity's adapter (`muster harness install agy`), and checks and
+# refreshes the copy Antigravity keeps of it (`muster harness refresh agy`). `{dir}` is this
+# directory, wherever Muster or a person keeps it.
+contract = 1
+name = "Antigravity"
+
+[install]
+run = [["agy", "plugin", "install", "{dir}/plugin"]]
+then = [
+  "Restart Antigravity to load the plugin. Its hooks and status line need Python 3.",
+  "Set the status line through your settings or configuration manager:",
+  "  \"statusLine\": {\"command\": \"{dir}/plugin/statusline.sh\", \"stack_with_default\": true}",
+  "{dir}/README.md shows how to keep your existing status line.",
+]
+
+# Antigravity copies a plugin into its own plugins directory when it is installed, and keeps
+# that copy until it is installed again.
+[helpers]
+differs = "{dir}/helpers/differs"
+refresh = "{dir}/helpers/refresh"

@@ -429,9 +429,9 @@ regenerates on demand; a normal build does it only when the schema's hash change
   message is recorded there (the `fencil` skill), at the level the owner's words support.
 - `extras/` holds things that are Muster-adjacent rather than Muster: a Claude Code skill pointing an agent at
   `muster docs`, each harness's wiring that reports a session's state and its context to the daemon that owns
-  its pane - `extras/claude-code`, `extras/codex` and `extras/agy`, plugins each harness installs from this
-  directory (MIP-5) - `extras/harnesses/`, the harnesses Muster ships as directories in the format a person's
-  `~/.muster/harnesses/` uses, OpenCode's first (Fencil: `harness-catalog`), and `extras/api-client-go`, a client of
+  its pane - `extras/claude-code` and `extras/codex`, plugins each harness installs from this directory
+  (MIP-5) - `extras/harnesses/`, the harnesses Muster ships as directories in the format a person's
+  `~/.muster/harnesses/` uses, OpenCode and Antigravity among them (Fencil: `harness-catalog`), and `extras/api-client-go`, a client of
   the API generated from its published schema, which the gate neither builds nor runs.
 - `packaging/` is everything that exists only so that Muster can leave this machine: the icon and its source, the
   entitlements a release is signed with, the Homebrew cask - which lives here rather than only in the tap because

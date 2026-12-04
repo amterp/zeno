@@ -13,9 +13,11 @@ use proto::AgentState::{Blocked, Idle, Working};
 use proto::msg_request::{self, Request as Asked};
 use serde_json::Value;
 
-const PLUGIN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/agy");
-const HOOKS: &str =
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/agy/hooks.json"));
+const PLUGIN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/harnesses/agy/plugin");
+const HOOKS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../extras/harnesses/agy/plugin/hooks.json"
+));
 const REPORTS: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/agy-1.5.14/reports.jsonl"));
 

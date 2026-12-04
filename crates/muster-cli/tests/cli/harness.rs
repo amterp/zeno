@@ -489,10 +489,7 @@ fn a_refresh_helper_may_leave_the_copy_alone() {
 #[test]
 fn every_refreshable_adapter_is_refreshed_with_all() {
     let home = Home::new("refresh-all");
-    // An Antigravity with no plugins installed.
-    let agy = home.0.join("bin/agy");
-    std::fs::write(&agy, "#!/bin/sh\necho '[]'\n").unwrap();
-    std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    home.python();
     let directory =
         refreshing_sprocket(&home, "echo 0 > ../copy-state; echo 'Sprocket refreshed.'");
     copy_state(&directory, "1");
@@ -848,20 +845,30 @@ fn automatic_refresh_uses_the_login_profiles_path_and_codex_home() {
 }
 
 impl Home {
+    /// Muster's Antigravity directory with fixture plugin files in place of the real ones, an
+    /// `agy` that lists `listing` and copies what it is asked to install, and the `python3` the
+    /// directory's helpers run under.
     fn agy_fixture(&self, listing: &str) {
         let linked = self.extras();
         std::fs::rename(&linked, linked.with_file_name("original-extras")).unwrap();
-        let plugin = linked.join("agy");
+        let directory = linked.join("harnesses/agy");
+        copy_directory(&Path::new(EXTRAS).join("harnesses/agy"), &directory);
+        let plugin = directory.join("plugin");
+        std::fs::remove_dir_all(&plugin).unwrap();
         std::fs::create_dir_all(&plugin).unwrap();
         for (name, file) in [
             ("plugin.json", r#"{"name":"muster"}"#),
             ("hooks.json", r#"{"muster":{}}"#),
             ("report.py", "# fixture report"),
             ("statusline.sh", "# fixture status line"),
-            ("README.md", "# fixture readme"),
         ] {
             std::fs::write(plugin.join(name), file).unwrap();
         }
+        for helper in ["differs", "refresh"] {
+            let path = directory.join("helpers").join(helper);
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        self.python();
         let config = self.0.join("home/.gemini/config");
         std::fs::create_dir_all(&config).unwrap();
         std::fs::write(config.join("hooks.json"), br#"{"another-tool":{}}"#).unwrap();
@@ -883,6 +890,17 @@ impl Home {
         );
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// The `python3` this suite runs beside, on the `PATH` a test gives Muster, for the
+    /// helpers Muster's Antigravity directory ships.
+    fn python(&self) {
+        let python = Command::new("/bin/sh")
+            .args(["-c", "command -v python3"])
+            .output()
+            .expect("a python3 for Antigravity's helpers");
+        let python = String::from_utf8(python.stdout).unwrap();
+        std::os::unix::fs::symlink(python.trim(), self.0.join("bin/python3")).unwrap();
     }
 
     fn agy_copy(&self) -> PathBuf {
@@ -907,6 +925,18 @@ impl Home {
     }
 }
 
+impl Home {
+    fn agy_plugin(&self) -> PathBuf {
+        self.extras().join("harnesses/agy/plugin")
+    }
+
+    /// A copy in Antigravity's plugins directory that differs from the fixture's.
+    fn stale_agy_copy(&self) {
+        std::fs::create_dir_all(self.agy_copy()).unwrap();
+        std::fs::write(self.agy_copy().join("hooks.json"), b"old").unwrap();
+    }
+}
+
 #[test]
 fn antigravity_install_uses_only_the_native_plugin_command() {
     let home = Home::new("agy-install");
@@ -915,14 +945,14 @@ fn antigravity_install_uses_only_the_native_plugin_command() {
     assert_eq!(dry.status.code(), Some(0), "{}", text(&dry.stderr));
     assert!(home.asked("agy").is_empty());
     let printed: serde_json::Value = serde_json::from_slice(&dry.stdout).unwrap();
-    let command = format!("agy plugin install {}", home.extras().join("agy").display());
+    let command = format!("agy plugin install {}", home.agy_plugin().display());
     assert_eq!(printed["commands"], serde_json::json!([command]));
     assert_eq!(printed["ran"], false);
 
     let install = home.muster(&["harness", "install", "agy"]);
     assert_eq!(install.status.code(), Some(0), "{}", text(&install.stderr));
     assert_eq!(home.asked("agy"), [command.strip_prefix("agy ").unwrap()]);
-    assert!(text(&install.stdout).contains("statusline.sh"), "{}", text(&install.stdout));
+    assert!(text(&install.stdout).contains("plugin/statusline.sh"), "{}", text(&install.stdout));
     assert!(home.agy_copy().join("hooks.json").is_file());
     home.assert_agy_settings_unchanged();
 }
@@ -931,8 +961,7 @@ fn antigravity_install_uses_only_the_native_plugin_command() {
 fn antigravity_refresh_preserves_a_disabled_plugin_and_skips_a_matching_copy() {
     let home = Home::new("agy-refresh");
     home.agy_fixture(&Home::agy_listing(&home.agy_copy(), false));
-    std::fs::create_dir_all(home.agy_copy()).unwrap();
-    std::fs::write(home.agy_copy().join("hooks.json"), b"old").unwrap();
+    home.stale_agy_copy();
     let first = home.muster(&["--json", "harness", "refresh", "agy"]);
     assert_eq!(first.status.code(), Some(0), "{}", text(&first.stderr));
     let outcome: serde_json::Value = serde_json::from_slice(&first.stdout).unwrap();
@@ -941,20 +970,18 @@ fn antigravity_refresh_preserves_a_disabled_plugin_and_skips_a_matching_copy() {
     assert!(outcome.contains("refreshed") && outcome.contains("disabled"), "{outcome}");
     assert_eq!(
         std::fs::read(home.agy_copy().join("hooks.json")).unwrap(),
-        std::fs::read(home.extras().join("agy/hooks.json")).unwrap(),
+        std::fs::read(home.agy_plugin().join("hooks.json")).unwrap(),
     );
 
-    std::fs::write(home.agy_copy().join("README.md"), b"old").unwrap();
+    std::fs::write(home.agy_copy().join("README.md"), b"a file the plugin does not ship").unwrap();
     let second = home.muster(&["harness", "refresh", "agy"]);
     assert_eq!(second.status.code(), Some(0), "{}", text(&second.stderr));
-    let said = text(&second.stdout);
-    assert!(said.contains("matches") && said.contains("disabled"), "{said}");
+    assert_eq!(text(&second.stdout), "Antigravity's copy of the adapter matches this Muster's.\n");
     assert_eq!(
         home.asked("agy"),
         [
             "plugin list --json".to_string(),
-            format!("plugin install {}", home.extras().join("agy").display()),
-            "plugin list --json".to_string(),
+            format!("plugin install {}", home.agy_plugin().display()),
             "plugin list --json".to_string(),
         ],
     );
@@ -968,28 +995,27 @@ fn antigravity_refresh_has_no_first_install() {
     let refresh = home.muster(&["harness", "refresh", "agy"]);
     assert_eq!(refresh.status.code(), Some(0), "{}", text(&refresh.stderr));
     assert!(text(&refresh.stdout).contains("not installed"));
-    assert_eq!(home.asked("agy"), ["plugin list --json"]);
+    assert!(home.asked("agy").is_empty(), "no copy, so Antigravity is not asked");
     assert!(!home.agy_copy().exists());
+
+    // A copy Antigravity does not list is not one to refresh either.
+    home.stale_agy_copy();
+    let refresh = home.muster(&["harness", "refresh", "agy"]);
+    assert_eq!(refresh.status.code(), Some(0), "{}", text(&refresh.stderr));
+    assert!(text(&refresh.stdout).contains("not installed"), "{}", text(&refresh.stdout));
+    assert_eq!(home.asked("agy"), ["plugin list --json"]);
 }
 
 #[test]
 fn antigravity_refresh_refuses_malformed_or_outside_plugin_paths() {
-    let cases = [("broken", "not JSON"), ("outside", ""), ("symlink", "")];
-    for (name, invalid) in cases {
+    for (name, broken) in [("broken", true), ("outside", false)] {
         let home = Home::new(name);
         let outside = home.0.join("outside");
         std::fs::create_dir_all(&outside).unwrap();
-        let path = if name == "symlink" {
-            let copy = home.agy_copy();
-            std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
-            std::os::unix::fs::symlink(&outside, &copy).unwrap();
-            copy
-        } else {
-            outside
-        };
         let listing =
-            if invalid.is_empty() { Home::agy_listing(&path, true) } else { invalid.to_string() };
+            if broken { "not JSON".to_string() } else { Home::agy_listing(&outside, true) };
         home.agy_fixture(&listing);
+        home.stale_agy_copy();
         let refresh = home.muster(&["harness", "refresh", "agy"]);
         assert_eq!(refresh.status.code(), Some(1), "{}", text(&refresh.stderr));
         let said = text(&refresh.stderr);
@@ -997,6 +1023,19 @@ fn antigravity_refresh_refuses_malformed_or_outside_plugin_paths() {
         assert_eq!(home.asked("agy"), ["plugin list --json"]);
         home.assert_agy_settings_unchanged();
     }
+
+    // A copy that is a link out of Antigravity's plugins directory is no copy of Muster's.
+    let home = Home::new("symlink");
+    let outside = home.0.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    home.agy_fixture(&Home::agy_listing(&home.agy_copy(), true));
+    std::fs::create_dir_all(home.agy_copy().parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&outside, home.agy_copy()).unwrap();
+    let refresh = home.muster(&["harness", "refresh", "agy"]);
+    assert_eq!(refresh.status.code(), Some(0), "{}", text(&refresh.stderr));
+    assert!(text(&refresh.stdout).contains("not installed"), "{}", text(&refresh.stdout));
+    assert!(home.asked("agy").is_empty());
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "nothing was written there");
 }
 
 /// `muster harness list` and `muster harness check` against a real daemon whose home holds a
