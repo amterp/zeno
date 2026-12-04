@@ -2139,6 +2139,9 @@ message Harnesses {
   // The directory harness directories synced from another machine are read from, empty for a
   // daemon with no home. Since 1.20.
   string synced = 9;
+  // The `harnesses/` directory of each installed package read, lowest layer first: those synced
+  // from another machine, then this machine's own. Since 1.20.
+  repeated string packages = 10;
 }
 
 enum ManifestSource {
@@ -2155,6 +2158,9 @@ enum ManifestSource {
   MANIFEST_SOURCE_DIRECTORY = 5;
   // A person's harness directory, synced from the machine an app runs on. Since 1.20.
   MANIFEST_SOURCE_SYNCED = 6;
+  // A harness directory of an installed package, this machine's own or synced to it; `package`
+  // names which. Since 1.20.
+  MANIFEST_SOURCE_PACKAGE = 7;
 }
 
 message LoadedManifest {
@@ -2174,12 +2180,16 @@ message LoadedManifest {
   string adapter_directory = 8;
   // The manifests for the same agent this one is in use over, lowest layer first. Since 1.20.
   repeated ManifestOrigin shadowed = 9;
+  // For a PACKAGE manifest, the package and its commit: `widgets@0123456789ab`. Since 1.20.
+  string package = 10;
 }
 
 // Where a manifest came from: as LoadedManifest's `source` and `origin`.
 message ManifestOrigin {
   ManifestSource source = 1;
   string origin = 2;
+  // As LoadedManifest's. Since 1.20.
+  string package = 3;
 }
 
 message IgnoredManifest {
@@ -2188,6 +2198,8 @@ message IgnoredManifest {
   string origin = 2;
   // Why it was ignored, in the words the daemon's log uses.
   string problem = 3;
+  // As LoadedManifest's. Since 1.20.
+  string package = 4;
 }
 
 // Every pane's size, by the pane's name.

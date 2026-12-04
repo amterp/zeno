@@ -13,8 +13,8 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_detect::{
-    Agent, Carried, CarriedReport, Detector, Drift, Manifests, Pane, Progress, Publication, State,
-    StateSource, System, Warning,
+    Agent, Carried, CarriedReport, Detector, Drift, Manifests, PackageHarnesses, Pane, Progress,
+    Publication, State, StateSource, System, Warning,
 };
 
 use crate::pane::PaneIo;
@@ -53,13 +53,23 @@ pub(crate) struct Directories {
     pub(crate) harnesses: Option<PathBuf>,
     /// A person's manifest overrides, `~/.muster/agent-detection/`.
     pub(crate) overrides: Option<PathBuf>,
+    /// The packages installed on this machine, `~/.muster/packages/`.
+    pub(crate) packages: Option<PathBuf>,
+    /// The packages whose harness directories were synced from the machine an app runs on,
+    /// `~/.muster/synced/packages/`.
+    pub(crate) synced_packages: Option<PathBuf>,
 }
 
 impl Directories {
-    fn sources<'a>(&'a self, app: &'a [(String, String)]) -> muster_detect::Sources<'a> {
+    fn sources<'a>(
+        &'a self,
+        app: &'a [(String, String)],
+        packages: &'a [PackageHarnesses],
+    ) -> muster_detect::Sources<'a> {
         muster_detect::Sources {
             shipped: self.shipped.as_deref(),
             app,
+            packages,
             synced: self.synced.as_deref(),
             harnesses: self.harnesses.as_deref(),
             overrides: self.overrides.as_deref(),
@@ -73,15 +83,24 @@ impl Directories {
     fn fingerprint(&self) -> Fingerprint {
         let mut seen = self.overrides.as_deref().map(overrides_fingerprint).unwrap_or_default();
         seen.extend(self.harnesses.as_deref().map(harnesses_fingerprint).unwrap_or_default());
+        if let Some(synced) = self.synced_packages.as_deref() {
+            seen.push((stamp_of("synced packages stamp ", synced), 0, None));
+        }
+        // Named for the package and its commit, so a package put at another commit is a change
+        // even where every file keeps its size.
+        for layer in self.package_layers() {
+            let prefix = format!("package {}/", layer.package);
+            seen.extend(harnesses_fingerprint(&layer.directory).into_iter().map(
+                |(name, size, modified)| {
+                    let mut named = std::ffi::OsString::from(&prefix);
+                    named.push(name);
+                    (named, size, modified)
+                },
+            ));
+            seen.push((std::ffi::OsString::from(prefix), 0, None));
+        }
         if let Some(synced) = self.synced.as_deref() {
-            let mut stamp = std::ffi::OsString::from("synced stamp ");
-            stamp.push(
-                muster_adapters::directory::read_regular(
-                    &synced.join(muster_daemon_client::directory_sync::STAMP),
-                )
-                .unwrap_or_default(),
-            );
-            seen.push((stamp, 0, None));
+            seen.push((stamp_of("synced stamp ", synced), 0, None));
             seen.extend(harnesses_fingerprint(synced).into_iter().map(|(name, size, modified)| {
                 let mut named = std::ffi::OsString::from("synced/");
                 named.push(name);
@@ -93,8 +112,35 @@ impl Directories {
 
     /// Whether there is anything of a person's to watch.
     fn personal(&self) -> bool {
-        self.overrides.is_some() || self.harnesses.is_some() || self.synced.is_some()
+        self.overrides.is_some()
+            || self.harnesses.is_some()
+            || self.synced.is_some()
+            || self.packages.is_some()
+            || self.synced_packages.is_some()
     }
+
+    /// The harness directories of every package installed here or synced here, synced first so
+    /// that a package of this machine's own beats one of the same name synced to it.
+    fn package_layers(&self) -> Vec<PackageHarnesses> {
+        let roots = [self.synced_packages.as_deref(), self.packages.as_deref()];
+        muster_core::packages::harness_directories(&roots)
+            .into_iter()
+            .map(|(package, directory)| PackageHarnesses { package, directory })
+            .collect()
+    }
+}
+
+/// What a sync stamped `synced` with, after `label`: a sync dates every file it unpacks 1970,
+/// so its digest is what tells one sync from the next.
+fn stamp_of(label: &str, synced: &Path) -> std::ffi::OsString {
+    let mut stamp = std::ffi::OsString::from(label);
+    stamp.push(
+        muster_adapters::directory::read_regular(
+            &synced.join(muster_daemon_client::directory_sync::STAMP),
+        )
+        .unwrap_or_default(),
+    );
+    stamp
 }
 
 /// The manifests every pane is detected by: Muster's own, sent by the app, and a person's
@@ -241,6 +287,12 @@ impl Detecting {
         let harness_directories = shown(&self.directories.harnesses);
         let shipped = shown(&self.directories.shipped);
         let synced = shown(&self.directories.synced);
+        let packages: Vec<String> = self
+            .directories
+            .package_layers()
+            .iter()
+            .map(|layer| layer.directory.display().to_string())
+            .collect();
         let Some((manifests, ignored)) = self.listing() else {
             return proto::Harnesses {
                 loaded: false,
@@ -248,6 +300,7 @@ impl Detecting {
                 harness_directories,
                 shipped,
                 synced,
+                packages,
                 ..Default::default()
             };
         };
@@ -255,7 +308,7 @@ impl Detecting {
             .listing()
             .into_iter()
             .map(|listed| {
-                let (source, origin) = source_of(&listed.source);
+                let (source, origin, package) = source_of(&listed.source);
                 let (adapter, adapter_directory) = listed.adapter.unwrap_or_default();
                 proto::LoadedManifest {
                     id: listed.agent.id().to_string(),
@@ -270,19 +323,21 @@ impl Detecting {
                         .shadowed
                         .iter()
                         .map(|shadowed| {
-                            let (source, origin) = source_of(shadowed);
-                            proto::ManifestOrigin { source: source.into(), origin }
+                            let (source, origin, package) = source_of(shadowed);
+                            proto::ManifestOrigin { source: source.into(), origin, package }
                         })
                         .collect(),
+                    package,
                 }
             })
             .collect();
         let problem = |warning: &Warning| {
-            let (source, origin) = source_of(&warning.source);
+            let (source, origin, package) = source_of(&warning.source);
             proto::IgnoredManifest {
                 source: source.into(),
                 origin,
                 problem: warning.problem.clone(),
+                package,
             }
         };
         proto::Harnesses {
@@ -295,26 +350,28 @@ impl Detecting {
             shipped,
             synced,
             warnings: ignored.iter().filter(|warning| warning.loaded).map(problem).collect(),
+            packages,
         }
     }
 }
 
-fn source_of(source: &muster_detect::Source) -> (proto::ManifestSource, String) {
+/// What kind of layer a manifest came from, where, and for a package's, which package.
+fn source_of(source: &muster_detect::Source) -> (proto::ManifestSource, String, String) {
+    let at = |kind, path: &Path| (kind, path.display().to_string(), String::new());
     match source {
-        muster_detect::Source::BuiltIn => (proto::ManifestSource::BuiltIn, String::new()),
-        muster_detect::Source::App(name) => (proto::ManifestSource::App, name.clone()),
-        muster_detect::Source::Shipped(path) => {
-            (proto::ManifestSource::Shipped, path.display().to_string())
+        muster_detect::Source::BuiltIn => {
+            (proto::ManifestSource::BuiltIn, String::new(), String::new())
         }
-        muster_detect::Source::Synced(path) => {
-            (proto::ManifestSource::Synced, path.display().to_string())
+        muster_detect::Source::App(name) => {
+            (proto::ManifestSource::App, name.clone(), String::new())
         }
-        muster_detect::Source::Directory(path) => {
-            (proto::ManifestSource::Directory, path.display().to_string())
+        muster_detect::Source::Shipped(path) => at(proto::ManifestSource::Shipped, path),
+        muster_detect::Source::Package { package, path } => {
+            (proto::ManifestSource::Package, path.display().to_string(), package.clone())
         }
-        muster_detect::Source::Override(path) => {
-            (proto::ManifestSource::Override, path.display().to_string())
-        }
+        muster_detect::Source::Synced(path) => at(proto::ManifestSource::Synced, path),
+        muster_detect::Source::Directory(path) => at(proto::ManifestSource::Directory, path),
+        muster_detect::Source::Override(path) => at(proto::ManifestSource::Override, path),
     }
 }
 
@@ -478,7 +535,8 @@ fn load(app: &[(String, String)], directories: &Directories) -> Loaded {
     // look loads again.
     held();
     let before = directories.fingerprint();
-    let (manifests, warnings) = Manifests::load(&directories.sources(app));
+    let packages = directories.package_layers();
+    let (manifests, warnings) = Manifests::load(&directories.sources(app, &packages));
     let after = directories.fingerprint();
     let seen = (before == after).then_some(after);
     for warning in &warnings {
@@ -982,7 +1040,8 @@ contains = ["probe-state:working"]
                 .unwrap()
                 .set_modified(std::time::UNIX_EPOCH)
                 .unwrap();
-            std::fs::write(synced.join(muster_daemon_client::directory_sync::STAMP), stamp).unwrap();
+            std::fs::write(synced.join(muster_daemon_client::directory_sync::STAMP), stamp)
+                .unwrap();
         };
         unpack(SPRITE, "first");
         let detecting = Detecting::start(Directories {

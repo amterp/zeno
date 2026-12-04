@@ -35,8 +35,9 @@ pub use manifest::{
     Server, Version,
 };
 pub use manifests::{
-    Derived, DirectoryAdapter, Draft, HarnessDirectory, Listed, MANIFEST_FILE, Manifests, Source,
-    Sources, Warning, Written, is_override_file, read_harness_directory, read_override,
+    Derived, DirectoryAdapter, Draft, HarnessDirectory, Listed, MANIFEST_FILE, Manifests,
+    PackageHarnesses, Source, Sources, Warning, Written, is_override_file, read_harness_directory,
+    read_override,
 };
 pub use osc::{OscFraming, Progress, title};
 pub use process::{Job, Placed, Process, Processes, System};

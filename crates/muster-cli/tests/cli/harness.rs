@@ -1536,6 +1536,51 @@ fn list_shows_a_person_s_harness_directory_shadowing_muster_s() {
     assert!(listed["ignored"].as_array().is_some_and(Vec::is_empty), "{listed}");
 }
 
+/// `muster harness list` against a daemon whose home has a package installed holding a copy of
+/// a harness Muster ships: the package's copy is in use and names its package and commit, over
+/// the shipped one.
+#[test]
+fn list_shows_a_package_s_harness_directory_with_its_package() {
+    let shipped = Path::new(EXTRAS).join("harnesses/opencode");
+    let read = |file: &str| std::fs::read_to_string(shipped.join(file)).unwrap();
+    let (manifest, adapter, readme, plugin) =
+        (read("manifest.toml"), read("adapter.toml"), read("README.md"), read("plugin/muster.js"));
+    let record = "name = \"widgets\"\nsource = \"/src/widgets\"\n\
+                  commit = \"0123456789abcdef0123456789abcdef01234567\"\n";
+    let daemon = muster_harness::Daemon::start_with_files(&[
+        ("packages/widgets/.muster-package", record),
+        ("packages/widgets/harnesses/opencode/manifest.toml", &manifest),
+        ("packages/widgets/harnesses/opencode/adapter.toml", &adapter),
+        ("packages/widgets/harnesses/opencode/README.md", &readme),
+        ("packages/widgets/harnesses/opencode/plugin/muster.js", &plugin),
+    ]);
+    let home = daemon.root().join("home");
+    let listed = muster_harness::until_some("the daemon's manifests to load", || {
+        let ran = Command::new(env!("CARGO_BIN_EXE_muster"))
+            .args(["--json", "harness", "list"])
+            .env_clear()
+            .env("HOME", &home)
+            .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+            .stdin(Stdio::null())
+            .output()
+            .expect("the muster binary runs");
+        ran.status.success().then(|| serde_json::from_slice::<serde_json::Value>(&ran.stdout))
+    })
+    .expect("the list is JSON");
+    let opencode = listed["manifests"]
+        .as_array()
+        .and_then(|all| all.iter().find(|manifest| manifest["id"] == "opencode"))
+        .expect("opencode is listed");
+    let packaged = home.join(".muster/packages/widgets/harnesses/opencode").display().to_string();
+    assert_eq!(opencode["source"], "package", "{opencode}");
+    assert_eq!(opencode["package"], "widgets@0123456789ab", "{opencode}");
+    assert_eq!(opencode["path"], packaged.as_str());
+    assert_eq!(opencode["adapter_directory"], packaged.as_str());
+    assert_eq!(opencode["shadowed"][0]["source"], "shipped", "{opencode}");
+    let harnesses = home.join(".muster/packages/widgets/harnesses").display().to_string();
+    assert_eq!(listed["packages"][0], harnesses.as_str(), "{listed}");
+}
+
 /// A file the daemon would never read, whatever it holds, is refused for that.
 #[test]
 fn check_refuses_a_file_the_daemon_would_never_read() {

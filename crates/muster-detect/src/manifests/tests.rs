@@ -527,6 +527,86 @@ fn a_synced_harness_directory_is_over_muster_s_and_under_the_machine_s_own() {
     );
 }
 
+/// A package's harness directory sits over Muster's own and under a synced or a person's
+/// directory, and a machine's own package beats one synced to it.
+#[test]
+fn a_package_harness_directory_is_over_muster_s_and_under_a_person_s() {
+    let (shipped, mine) = both_sprockets("package-between");
+    let synced = Overrides::new(
+        "package-between-synced",
+        &[("gadget/manifest.toml", &harness("gadget", "9"))],
+    );
+    let packages = Overrides::new(
+        "package-between-packages",
+        &[
+            ("synced/harnesses/widget/manifest.toml", &harness("widget", "1")),
+            ("own/harnesses/sprocket/manifest.toml", &harness("sprocket", "3")),
+            ("own/harnesses/widget/manifest.toml", &harness("widget", "2")),
+            ("own/harnesses/widget/adapter.toml", &adapter("Packaged Widget")),
+            ("own/harnesses/widget/README.md", ""),
+            ("own/harnesses/gadget/manifest.toml", &harness("gadget", "4")),
+        ],
+    );
+    let of = |which: &str, package: &str| PackageHarnesses {
+        package: package.into(),
+        directory: packages.0.join(which).join("harnesses"),
+    };
+    let layers = [of("synced", "theirs@111111111111"), of("own", "mine@222222222222")];
+    let package = |which: &str, label: &str, id: &str| Source::Package {
+        package: label.into(),
+        path: packages.0.join(which).join("harnesses").join(id),
+    };
+    let sources = Sources {
+        shipped: Some(&shipped.0),
+        packages: &layers,
+        synced: Some(&synced.0),
+        harnesses: Some(&mine.0),
+        ..Sources::default()
+    };
+    let (manifests, warnings) = Manifests::load(&sources);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let listing = manifests.listing();
+    let listed = |id: &str| listing.iter().find(|listed| listed.agent.id() == id).unwrap();
+
+    let widget = listed("widget");
+    assert_eq!(widget.source, package("own", "mine@222222222222", "widget"));
+    assert_eq!(widget.shadowed, [package("synced", "theirs@111111111111", "widget")]);
+    assert_eq!(
+        widget.adapter,
+        Some(("Packaged Widget".to_string(), packages.0.join("own/harnesses/widget")))
+    );
+
+    let sprocket = listed("sprocket");
+    assert_eq!(sprocket.source, Source::Directory(mine.0.join("sprocket")));
+    assert_eq!(
+        sprocket.shadowed,
+        [
+            Source::Shipped(shipped.0.join("sprocket")),
+            package("own", "mine@222222222222", "sprocket")
+        ]
+    );
+    assert_eq!(listed("gadget").source, Source::Synced(synced.0.join("gadget")));
+}
+
+/// A package's harness directory the loader refuses names the package, and says where it can
+/// be put right.
+#[test]
+fn a_refused_package_directory_names_its_package() {
+    let packages = Overrides::new(
+        "package-refused",
+        &[("harnesses/gizmo/manifest.toml", &harness("sprocket", "1"))],
+    );
+    let layers = [PackageHarnesses {
+        package: "widgets@0123456789ab".into(),
+        directory: packages.0.join("harnesses"),
+    }];
+    let (_, warnings) = Manifests::load(&Sources { packages: &layers, ..Sources::default() });
+    let [warning] = warnings.as_slice() else { panic!("{warnings:?}") };
+    let said = warning.to_string();
+    assert!(said.contains("of the package widgets@0123456789ab"), "{said}");
+    assert!(said.contains("muster package update"), "{said}");
+}
+
 /// A synced directory the loader refuses is one warning naming the synced copy, and tells the
 /// reader to fix it on the machine it came from rather than on this one.
 #[test]

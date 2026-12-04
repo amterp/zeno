@@ -77,9 +77,11 @@ fn loading(
     let home = muster_home(environment).map(PathBuf::from);
     let synced = home.as_deref().map(muster_daemon_proto::install::synced_harnesses);
     let harnesses = home.as_deref().map(|home| home.join("harnesses"));
+    let packages = package_harnesses(home.as_deref());
     let overrides = home.map(|home| home.join("agent-detection"));
     let (manifests, _) = load(&Sources {
         shipped: shipped.as_deref(),
+        packages: &packages,
         synced: synced.as_deref(),
         harnesses: harnesses.as_deref(),
         overrides: overrides.as_deref(),
@@ -91,6 +93,7 @@ fn loading(
 /// The harness directories a daemon beside this CLI detects with, in [`Sources`]' order.
 pub(crate) struct HarnessDirectories {
     pub(crate) shipped: Option<PathBuf>,
+    pub(crate) packages: Vec<muster_detect::PackageHarnesses>,
     pub(crate) synced: Option<PathBuf>,
     pub(crate) harnesses: Option<PathBuf>,
 }
@@ -108,9 +111,21 @@ pub(crate) fn detection_harness_directories(
     let home = muster_home(environment).map(PathBuf::from);
     HarnessDirectories {
         shipped,
+        packages: package_harnesses(home.as_deref()),
         synced: home.as_deref().map(muster_daemon_proto::install::synced_harnesses),
         harnesses: home.map(|home| home.join("harnesses")),
     }
+}
+
+/// The harness directories of the packages synced to this machine and of its own, as a daemon
+/// here reads them.
+fn package_harnesses(home: Option<&Path>) -> Vec<muster_detect::PackageHarnesses> {
+    let own = home.map(muster_core::packages::root);
+    let synced = home.map(muster_daemon_proto::install::synced_packages);
+    muster_core::packages::harness_directories(&[synced.as_deref(), own.as_deref()])
+        .into_iter()
+        .map(|(package, directory)| muster_detect::PackageHarnesses { package, directory })
+        .collect()
 }
 
 /// Every adapter this machine can install, by the word that installs it.

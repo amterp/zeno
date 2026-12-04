@@ -200,6 +200,17 @@ pub fn installed(root: &Path) -> Vec<Installed> {
         .collect()
 }
 
+/// The `harnesses/` directory of every package under each of `roots`, in that order, each
+/// after its package's label: what harness detection reads as the package layer, lowest first.
+pub fn harness_directories(roots: &[Option<&Path>]) -> Vec<(String, PathBuf)> {
+    roots
+        .iter()
+        .flatten()
+        .flat_map(|root| installed(root))
+        .map(|package| (package.record.label(), package.kind(HARNESSES)))
+        .collect()
+}
+
 /// A plugin an installed package holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackagePlugin {

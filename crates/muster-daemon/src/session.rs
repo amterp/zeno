@@ -387,6 +387,10 @@ impl Places {
             shipped: detect::shipped_harnesses(executable.as_deref()),
             synced: muster_home.as_deref().map(muster_daemon_proto::install::synced_harnesses),
             harnesses: muster_home.as_ref().map(|home| home.join("harnesses")),
+            packages: muster_home.as_deref().map(muster_core::packages::root),
+            synced_packages: muster_home
+                .as_deref()
+                .map(muster_daemon_proto::install::synced_packages),
             overrides: muster_home.map(|home| home.join("agent-detection")),
         };
         let reachable =

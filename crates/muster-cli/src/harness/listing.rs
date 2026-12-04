@@ -92,10 +92,13 @@ fn list_text(harnesses: &daemon_proto::Harnesses, refreshed: &BTreeMap<String, i
             lines.push(format!("{what} {directory}."));
         }
     }
+    for directory in &harnesses.packages {
+        lines.push(format!("A package's harness directories are read from {directory}."));
+    }
     lines.push(String::new());
     let width = harnesses.manifests.iter().map(|manifest| manifest.id.len()).max().unwrap_or(0);
     for manifest in &harnesses.manifests {
-        let mut said = vec![source_text(manifest.source(), &manifest.origin)];
+        let mut said = vec![source_text(manifest.source(), &manifest.origin, &manifest.package)];
         if !manifest.adapter.is_empty() {
             let elsewhere = !manifest.adapter_directory.is_empty()
                 && manifest.adapter_directory != manifest.origin;
@@ -126,7 +129,7 @@ fn list_text(harnesses: &daemon_proto::Harnesses, refreshed: &BTreeMap<String, i
                 "{:width$}  {}shadows {}{}",
                 "",
                 QUIET.render(),
-                source_text(shadowed.source(), &shadowed.origin),
+                source_text(shadowed.source(), &shadowed.origin, &shadowed.package),
                 QUIET.render_reset()
             ));
         }
@@ -151,7 +154,10 @@ fn list_text(harnesses: &daemon_proto::Harnesses, refreshed: &BTreeMap<String, i
         lines.push(String::new());
         lines.push(format!("{}{heading}{}", NAME.render(), NAME.render_reset()));
         for problem in problems {
-            lines.push(format!("  {}", source_text(problem.source(), &problem.origin)));
+            lines.push(format!(
+                "  {}",
+                source_text(problem.source(), &problem.origin, &problem.package)
+            ));
             for line in problem.problem.lines() {
                 lines.push(format!("    {}{line}{}", QUIET.render(), QUIET.render_reset()));
             }
@@ -160,13 +166,14 @@ fn list_text(harnesses: &daemon_proto::Harnesses, refreshed: &BTreeMap<String, i
     lines.join("\n")
 }
 
-fn source_text(source: ManifestSource, origin: &str) -> String {
+fn source_text(source: ManifestSource, origin: &str, package: &str) -> String {
     match source {
         ManifestSource::BuiltIn => "built in".to_string(),
         ManifestSource::App => format!("sent by the app as {origin}"),
         ManifestSource::Override | ManifestSource::Directory => origin.to_string(),
         ManifestSource::Shipped => format!("shipped at {origin}"),
         ManifestSource::Synced => format!("synced at {origin}"),
+        ManifestSource::Package => format!("package {package} at {origin}"),
         ManifestSource::Unspecified => {
             format!("from somewhere this muster does not know ({origin}), so the daemon is newer")
         }
@@ -179,7 +186,7 @@ fn list_json(harnesses: &daemon_proto::Harnesses, refreshed: &BTreeMap<String, i
             .iter()
             .map(|problem| {
                 let mut listed = json!({ "problem": problem.problem });
-                source_json(&mut listed, problem.source(), &problem.origin);
+                source_json(&mut listed, problem.source(), &problem.origin, &problem.package);
                 listed
             })
             .collect::<Vec<_>>()
@@ -191,6 +198,7 @@ fn list_json(harnesses: &daemon_proto::Harnesses, refreshed: &BTreeMap<String, i
         "harness_directories": given(&harnesses.harness_directories),
         "shipped": given(&harnesses.shipped),
         "synced": given(&harnesses.synced),
+        "packages": harnesses.packages,
         "manifests": harnesses.manifests.iter().map(|manifest| {
             let mut listed = json!({
                 "id": manifest.id,
@@ -204,11 +212,11 @@ fn list_json(harnesses: &daemon_proto::Harnesses, refreshed: &BTreeMap<String, i
                 }),
                 "shadowed": manifest.shadowed.iter().map(|shadowed| {
                     let mut listed = json!({});
-                    source_json(&mut listed, shadowed.source(), &shadowed.origin);
+                    source_json(&mut listed, shadowed.source(), &shadowed.origin, &shadowed.package);
                     listed
                 }).collect::<Vec<_>>(),
             });
-            source_json(&mut listed, manifest.source(), &manifest.origin);
+            source_json(&mut listed, manifest.source(), &manifest.origin, &manifest.package);
             listed
         }).collect::<Vec<_>>(),
         "ignored": problems(&harnesses.ignored),
@@ -217,7 +225,7 @@ fn list_json(harnesses: &daemon_proto::Harnesses, refreshed: &BTreeMap<String, i
 }
 
 /// Adds `source`, and where it came from under a key saying what kind of place that is.
-fn source_json(object: &mut Value, source: ManifestSource, origin: &str) {
+fn source_json(object: &mut Value, source: ManifestSource, origin: &str, package: &str) {
     let (name, origin_key) = match source {
         ManifestSource::BuiltIn => ("built-in", None),
         ManifestSource::App => ("app", Some("app_manifest")),
@@ -225,11 +233,15 @@ fn source_json(object: &mut Value, source: ManifestSource, origin: &str) {
         ManifestSource::Shipped => ("shipped", Some("path")),
         ManifestSource::Directory => ("directory", Some("path")),
         ManifestSource::Synced => ("synced", Some("path")),
+        ManifestSource::Package => ("package", Some("path")),
         ManifestSource::Unspecified => ("unknown", Some("origin")),
     };
     object["source"] = name.into();
     if let Some(key) = origin_key {
         object[key] = origin.into();
+    }
+    if source == ManifestSource::Package {
+        object["package"] = package.into();
     }
 }
 
@@ -487,6 +499,7 @@ mod tests {
                     shadowed: vec![daemon_proto::ManifestOrigin {
                         source: ManifestSource::Shipped.into(),
                         origin: "/m/extras/harnesses/widget".to_string(),
+                        ..Default::default()
                     }],
                     ..Default::default()
                 },
@@ -495,9 +508,42 @@ mod tests {
                 source: ManifestSource::Override.into(),
                 origin: "/h/agent-detection/broken.toml".to_string(),
                 problem: "TOML parse error at line 1\nexpected a value".to_string(),
+                ..Default::default()
             }],
             ..Default::default()
         }
+    }
+
+    /// A package's harness says which package and commit it came from, in text and in JSON.
+    #[test]
+    fn a_package_s_harness_names_its_package() {
+        let mut harnesses = harnesses();
+        harnesses.packages = vec!["/h/packages/widgets/harnesses".to_string()];
+        harnesses.manifests.push(daemon_proto::LoadedManifest {
+            id: "gadget".to_string(),
+            source: ManifestSource::Package.into(),
+            origin: "/h/packages/widgets/harnesses/gadget".to_string(),
+            package: "widgets@0123456789ab".to_string(),
+            ..Default::default()
+        });
+        let text = list_text(&harnesses, &BTreeMap::new());
+        let text = anstream::adapter::strip_str(&text).to_string();
+        assert!(
+            text.contains(
+                "A package's harness directories are read from /h/packages/widgets/harnesses."
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "gadget    package widgets@0123456789ab at /h/packages/widgets/harnesses/gadget"
+            ),
+            "{text}"
+        );
+        let json = list_json(&harnesses, &BTreeMap::new());
+        assert_eq!(json["manifests"][3]["source"], "package");
+        assert_eq!(json["manifests"][3]["package"], "widgets@0123456789ab");
+        assert_eq!(json["packages"][0], "/h/packages/widgets/harnesses");
     }
 
     #[test]
@@ -593,6 +639,7 @@ mod tests {
                     shadowed: vec![daemon_proto::ManifestOrigin {
                         source: ManifestSource::Synced.into(),
                         origin: synced("widget"),
+                        ..Default::default()
                     }],
                     ..Default::default()
                 },
@@ -601,6 +648,7 @@ mod tests {
                 source: ManifestSource::Synced.into(),
                 origin: synced("broken"),
                 problem: "it has no manifest.toml".to_string(),
+                ..Default::default()
             }],
             ..Default::default()
         };

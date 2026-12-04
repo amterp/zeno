@@ -37,6 +37,12 @@ pub enum Source {
     Shipped(PathBuf),
     /// Sent by the app, under the name it gave.
     App(String),
+    /// A harness directory of an installed package, by its path, with the package and commit it
+    /// came from: `widgets@0123456789ab`.
+    Package {
+        package: String,
+        path: PathBuf,
+    },
     /// A person's harness directory synced from the machine an app runs on, by its path here.
     Synced(PathBuf),
     /// A person's harness directory, by its path.
@@ -49,9 +55,10 @@ impl Source {
         match self {
             Source::BuiltIn | Source::Shipped(_) => 0,
             Source::App(_) => 1,
-            Source::Synced(_) => 2,
-            Source::Directory(_) => 3,
-            Source::Override(_) => 4,
+            Source::Package { .. } => 2,
+            Source::Synced(_) => 3,
+            Source::Directory(_) => 4,
+            Source::Override(_) => 5,
         }
     }
 }
@@ -62,6 +69,9 @@ impl fmt::Display for Source {
             Source::BuiltIn => f.write_str("the built-in manifest"),
             Source::Shipped(path) => write!(f, "Muster's harness directory {}", path.display()),
             Source::App(name) => write!(f, "the app's manifest {name}"),
+            Source::Package { package, path } => {
+                write!(f, "the harness directory {} of the package {package}", path.display())
+            }
             Source::Synced(path) => write!(f, "the synced harness directory {}", path.display()),
             Source::Directory(path) => write!(f, "the harness directory {}", path.display()),
             Source::Override(path) => write!(f, "the override {}", path.display()),
@@ -106,6 +116,11 @@ impl fmt::Display for Warning {
                 "That agent is detected by the manifest it had before, if any, and keeps the \
                  adapter it had. Correct or remove the directory; the harness directories are \
                  read again whenever the manifests are.",
+            ),
+            Source::Package { .. } => f.write_str(
+                "That agent is detected by the manifest it had before, if any, and keeps the \
+                 adapter it had. `muster package update` installs a newer commit of the package, \
+                 and `muster package remove` takes it away, on the machine whose app installed it.",
             ),
             Source::Synced(_) => f.write_str(
                 "That agent is detected by the manifest it had before, if any, and keeps the \
@@ -195,12 +210,24 @@ pub struct Sources<'a> {
     pub shipped: Option<&'a Path>,
     /// Manifests the app sent, each under the name it gave.
     pub app: &'a [(String, String)],
+    /// The harness directories of installed packages, lowest first: those synced from the
+    /// machine an app runs on, then this machine's own.
+    pub packages: &'a [PackageHarnesses],
     /// Harness directories synced from the machine an app runs on (`~/.muster/synced/harnesses/`).
     pub synced: Option<&'a Path>,
     /// A person's harness directories (`~/.muster/harnesses/`).
     pub harnesses: Option<&'a Path>,
     /// A person's manifest overrides (`~/.muster/agent-detection/`).
     pub overrides: Option<&'a Path>,
+}
+
+/// Where one installed package keeps its harness directories.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageHarnesses {
+    /// The package and its commit, `widgets@0123456789ab`.
+    pub package: String,
+    /// Its `harnesses/` directory.
+    pub directory: PathBuf,
 }
 
 /// A harness directory as the loader reads it.
@@ -329,7 +356,7 @@ impl Manifests {
         let mut warnings = Vec::new();
 
         if let Some(root) = sources.shipped {
-            load_directories(Some(root), Source::Shipped, &mut candidates, &mut warnings, None);
+            load_directories(Some(root), &Source::Shipped, &mut candidates, &mut warnings, None);
         }
 
         for (name, text) in sources.app {
@@ -342,13 +369,24 @@ impl Manifests {
             }
         }
 
+        for package in sources.packages {
+            let source = |path| Source::Package { package: package.package.clone(), path };
+            load_directories(
+                Some(&package.directory),
+                &source,
+                &mut candidates,
+                &mut warnings,
+                None,
+            );
+        }
+
         if let Some(root) = sources.synced {
-            load_directories(Some(root), Source::Synced, &mut candidates, &mut warnings, None);
+            load_directories(Some(root), &Source::Synced, &mut candidates, &mut warnings, None);
         }
 
         if sources.harnesses.is_some() || directory.is_some() {
             let root = sources.harnesses;
-            load_directories(root, Source::Directory, &mut candidates, &mut warnings, directory);
+            load_directories(root, &Source::Directory, &mut candidates, &mut warnings, directory);
         }
 
         let overrides = sources.overrides;
@@ -1068,7 +1106,7 @@ fn over(
 /// by its name, or among them where that name falls.
 fn load_directories(
     root: Option<&Path>,
-    source: fn(PathBuf) -> Source,
+    source: &dyn Fn(PathBuf) -> Source,
     candidates: &mut Vec<Candidate>,
     warnings: &mut Vec<Warning>,
     mut placed: Option<(&Path, HarnessDirectory)>,

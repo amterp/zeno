@@ -34,6 +34,7 @@ impl Judging<'_> {
     fn sources(&self) -> Sources<'_> {
         Sources {
             shipped: self.directories.shipped.as_deref(),
+            packages: &self.directories.packages,
             synced: self.directories.synced.as_deref(),
             harnesses: self.directories.harnesses.as_deref(),
             overrides: self.overrides.as_deref(),
