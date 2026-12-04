@@ -4,6 +4,7 @@ mod argv;
 mod asking_for_a_window;
 mod claude_code_hooks;
 mod delegation;
+mod derived_harness;
 mod detecting;
 mod docs;
 mod driving_a_window;

@@ -43,6 +43,23 @@ pub enum Layout {
     /// A harness directory in `~/.muster/harnesses/`, with an `adapter.toml` whose install runs
     /// the directory's `install.sh` (which writes `$HOME/fake-agent-installed`) when `adapter`.
     Directory { adapter: bool },
+    /// A harness directory whose manifest extends the fake agent's under the id `of`, which is
+    /// laid out beside it as [`Layout::Directory`] with an adapter: a variant harness, as a fork
+    /// of one is. Its own manifest reads `probe-state:blocked` as working, by the base's rule's
+    /// id, and has no adapter of its own.
+    Variant { of: &'static str },
+}
+
+/// The variant's manifest, with `@AGENT@` where its id goes and `@BASE@` its base's.
+const VARIANT: &str = "id = \"@AGENT@\"\nextends = \"@BASE@\"\nversion = \"2026.12.4.1\"\n\
+                       min_engine_version = 23\n\n[[rules]]\nid = \"probe_blocked\"\n\
+                       state = \"working\"\npriority = 990\nregion = \"whole_recent\"\n\
+                       contains = [\"probe-state:blocked\"]\n";
+
+/// The manifest of a harness extending the fake agent's under the id `base`, with the id `agent`
+/// ([`Layout::Variant`]).
+pub fn variant_manifest(agent: &str, base: &str) -> String {
+    VARIANT.replace("@AGENT@", agent).replace("@BASE@", base)
 }
 
 /// The fake agent's `adapter.toml`: installing runs the directory's own script.
@@ -64,6 +81,14 @@ pub(crate) fn install(home: &Path, agent: &str, layout: Layout) {
                 .expect("the harness can make its detection directory");
             std::fs::write(detection.join(format!("{agent}.toml")), fake_agent_manifest(agent))
                 .expect("the manifest is written");
+        }
+        Layout::Variant { of } => {
+            install(home, of, Layout::Directory { adapter: true });
+            let directory = muster.join("harnesses").join(agent);
+            std::fs::create_dir_all(&directory)
+                .expect("the harness can make the variant's directory");
+            std::fs::write(directory.join("manifest.toml"), variant_manifest(agent, of))
+                .expect("the variant's manifest is written");
         }
         Layout::Directory { adapter } => {
             let directory = muster.join("harnesses").join(agent);
