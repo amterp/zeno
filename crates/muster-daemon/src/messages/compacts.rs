@@ -53,6 +53,10 @@ impl Line for Compaction {
         true
     }
 
+    fn dispatching(shared: &Shared, pane: &str, step: &Step) -> bool {
+        shared.lock().compaction_dispatching(pane, step.serial)
+    }
+
     fn taken(shared: &Shared, pane: &str, step: &Step) {
         log::info("daemon.compact.taken", fields! { "pane" => pane, "line" => Self::which(step) });
         shared.lock().compaction_taken(pane, step.serial);

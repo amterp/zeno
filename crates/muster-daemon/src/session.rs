@@ -6274,6 +6274,12 @@ impl Session {
     }
 
     /// The line numbered `serial` of the compaction in `pane` was typed into its agent and taken.
+    /// The typist is about to type the compaction line numbered `serial` into `pane`: false
+    /// when it is no longer wanted.
+    pub(crate) fn compaction_dispatching(&mut self, pane: &str, serial: u64) -> bool {
+        self.terminal_mut(pane).is_some_and(|terminal| terminal.compaction.dispatching(serial))
+    }
+
     pub(crate) fn compaction_taken(&mut self, pane: &str, serial: u64) {
         if let Some(index) = self.pane_index(pane)
             && let Some(terminal) = self.panes[index].body.terminal_mut()
@@ -6428,6 +6434,13 @@ impl Session {
     }
 
     /// The ready line numbered `serial` was typed into `pane`'s agent and taken.
+    /// The typist is about to type the ready line numbered `serial` into `pane`: false when it
+    /// has ended or run out of time since the typist looked.
+    pub(crate) fn ready_line_dispatching(&mut self, pane: &str, serial: u64) -> bool {
+        let now = std::time::Instant::now();
+        self.terminal_mut(pane).is_some_and(|terminal| terminal.ready.dispatching(serial, now))
+    }
+
     pub(crate) fn ready_line_taken(&mut self, pane: &str, serial: u64) {
         if let Some(terminal) = self.terminal_mut(pane) {
             terminal.ready.taken(serial);

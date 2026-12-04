@@ -84,6 +84,9 @@ struct Wanted {
     clears: bool,
     ticket: Option<Ticket>,
     guards: Guards,
+    /// The typist has typed it, and is waiting to see it taken. A typed line stays wanted until
+    /// then, and the boundary it may itself have caused does not undo it.
+    dispatched: bool,
 }
 
 /// Who asked for a line: a plugin, or a person when `plugin` is none, and the name it gave the
@@ -268,6 +271,7 @@ impl Compaction {
             clears: asked.clears,
             ticket: asked.ticket,
             guards: asked.guards,
+            dispatched: false,
         });
         // The agent is about to be compacted, so a nudge not yet posted would have it do it twice.
         self.nudge = None;
@@ -283,7 +287,11 @@ impl Compaction {
             })
         };
         let mut cancelled = false;
-        if self.wanted.as_ref().is_some_and(|wanted| ours(wanted.ticket.as_ref())) {
+        if self
+            .wanted
+            .as_ref()
+            .is_some_and(|wanted| ours(wanted.ticket.as_ref()) && !wanted.dispatched)
+        {
             let wanted = self.wanted.take().expect("just matched");
             self.end_wanted(wanted, Outcome::Cancelled, Outcome::Cancelled);
             cancelled = true;
@@ -300,7 +308,7 @@ impl Compaction {
     /// guards say otherwise is not typed. A prompt owed is checked against nothing, since the
     /// compaction or clear before it began a new context by design.
     pub(crate) fn recheck(&mut self, session: Option<&str>, context: u64) {
-        let Some(wanted) = &self.wanted else { return };
+        let Some(wanted) = self.wanted.as_ref().filter(|wanted| !wanted.dispatched) else { return };
         let Some(why) = wanted.guards.broken(session, context) else { return };
         let wanted = self.wanted.take().expect("just matched");
         self.end_wanted(wanted, Outcome::Refused(why), Outcome::Refused(why));
@@ -328,6 +336,7 @@ impl Compaction {
                 clears: false,
                 ticket: None,
                 guards: Guards::default(),
+                dispatched: false,
             });
         }
     }
@@ -412,6 +421,16 @@ impl Compaction {
         }
     }
 
+    /// The typist is about to type the line numbered `serial`: false when it is no longer the
+    /// line wanted, and so must not be typed. A compaction or clear typed is past taking back.
+    pub(crate) fn dispatching(&mut self, serial: u64) -> bool {
+        if let Some(wanted) = self.wanted.as_mut().filter(|wanted| wanted.serial == serial) {
+            wanted.dispatched = true;
+            return true;
+        }
+        self.follow_up.as_ref().is_some_and(|then| then.serial == serial)
+    }
+
     /// The line numbered `serial` was typed and the agent took it. A compaction taken leaves the
     /// prompt it was asked to be followed by still to be typed. Another line wanted since, asked
     /// for while this one was being typed, is still to be typed.
@@ -461,7 +480,10 @@ impl Compaction {
     /// as taken, and then the clear has run all the same.
     pub(crate) fn session_began(&mut self) {
         let owed = match (self.wanted.take(), self.follow_up.take()) {
-            (Some(wanted), _) if wanted.clears => {
+            // A clear typed, or a person's, which no guard holds to the session it was asked in.
+            (Some(wanted), _)
+                if wanted.clears && (wanted.dispatched || wanted.guards == Guards::default()) =>
+            {
                 self.end(wanted.ticket.clone(), false, Outcome::Done);
                 wanted.then.map(|prompt| (prompt, wanted.ticket))
             }
@@ -800,6 +822,52 @@ mod tests {
             outcomes(&mut compaction),
             [(1, false, Outcome::Cancelled), (1, true, Outcome::Cancelled)]
         );
+    }
+
+    #[test]
+    fn a_guarded_line_typed_is_not_undone_by_the_boundary_it_caused() {
+        let mut compaction = Compaction::default();
+        let mut asked = plugins("threshold", 1, compact("/compact", Some("carry on")));
+        asked.guards.context = Some(3);
+        compaction.ask(asked).unwrap();
+        let typed = serial_of(&compaction);
+        assert!(compaction.dispatching(typed));
+        compaction.recheck(None, 4);
+        assert_eq!(
+            compaction.pending(),
+            Pending::Compaction,
+            "its own compaction moved the context"
+        );
+        assert!(!compaction.cancel(Some("compaction"), "threshold"), "typed is past taking back");
+        compaction.taken(typed);
+        assert_eq!(outcomes(&mut compaction), [(1, false, Outcome::Done)]);
+        assert_eq!(line(&compaction).as_deref(), Some("carry on"));
+        assert!(!compaction.dispatching(typed), "a line no longer wanted is not typed");
+    }
+
+    #[test]
+    fn a_guarded_clear_never_typed_does_not_carry_its_prompt_into_a_new_session() {
+        let mut compaction = Compaction::default();
+        let mut asked = plugins("fresh", 1, clear("/clear", Some("read brief.md")));
+        asked.guards.context = Some(3);
+        compaction.ask(asked).unwrap();
+        compaction.session_began();
+        assert_eq!(compaction.pending(), Pending::Nothing);
+        assert_eq!(
+            outcomes(&mut compaction),
+            [
+                (1, false, Outcome::Refused("context_changed")),
+                (1, true, Outcome::Refused("context_changed"))
+            ]
+        );
+
+        let mut typed = Compaction::default();
+        let mut asked = plugins("fresh", 1, clear("/clear", Some("read brief.md")));
+        asked.guards.context = Some(3);
+        typed.ask(asked).unwrap();
+        assert!(typed.dispatching(serial_of(&typed)));
+        typed.session_began();
+        assert_eq!(line(&typed).as_deref(), Some("read brief.md"), "the clear it typed began it");
     }
 
     #[test]

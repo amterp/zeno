@@ -47,6 +47,10 @@ impl Line for ReadyLine {
         true
     }
 
+    fn dispatching(shared: &Shared, pane: &str, step: &Step) -> bool {
+        shared.lock().ready_line_dispatching(pane, step.serial)
+    }
+
     fn taken(shared: &Shared, pane: &str, step: &Step) {
         log::info("plugin.line.taken", fields! { "pane" => pane });
         shared.lock().ready_line_taken(pane, step.serial);

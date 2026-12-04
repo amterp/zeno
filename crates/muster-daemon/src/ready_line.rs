@@ -34,6 +34,8 @@ pub(crate) struct Asked {
 struct Waiting {
     asked: Asked,
     serial: u64,
+    /// The typist has typed it: past taking back, and given up only by the typist itself.
+    dispatched: bool,
 }
 
 /// How a line ended: the submission it was, and its outcome.
@@ -60,7 +62,7 @@ impl Ready {
         if self.waiting.is_some() {
             return false;
         }
-        self.waiting = Some(Waiting { asked, serial: compaction::serial() });
+        self.waiting = Some(Waiting { asked, serial: compaction::serial(), dispatched: false });
         true
     }
 
@@ -72,10 +74,26 @@ impl Ready {
         })
     }
 
-    /// Takes back the line `plugin` queued under `operation`; true when there was one.
+    /// The typist is about to type the line numbered `serial`: false when it has ended or its
+    /// time is out since the typist last looked, and must not be typed.
+    pub(crate) fn dispatching(&mut self, serial: u64, now: Instant) -> bool {
+        let Some(waiting) = self.waiting.as_mut().filter(|waiting| waiting.serial == serial) else {
+            return false;
+        };
+        if now >= waiting.asked.give_up_at {
+            return false;
+        }
+        waiting.dispatched = true;
+        true
+    }
+
+    /// Takes back the line `plugin` queued under `operation`, unless it is typed already; true
+    /// when there was one.
     pub(crate) fn cancel(&mut self, plugin: &str, operation: &str) -> bool {
         let theirs = self.waiting.as_ref().is_some_and(|waiting| {
-            waiting.asked.plugin == plugin && waiting.asked.operation == operation
+            !waiting.dispatched
+                && waiting.asked.plugin == plugin
+                && waiting.asked.operation == operation
         });
         if theirs {
             self.end(Outcome::Cancelled);
@@ -85,8 +103,11 @@ impl Ready {
 
     /// Ends the line if the pane no longer meets what it expected.
     pub(crate) fn recheck(&mut self, session: Option<&str>, context: u64) {
-        let broken =
-            self.waiting.as_ref().and_then(|waiting| waiting.asked.guards.broken(session, context));
+        let broken = self
+            .waiting
+            .as_ref()
+            .filter(|waiting| !waiting.dispatched)
+            .and_then(|waiting| waiting.asked.guards.broken(session, context));
         if let Some(why) = broken {
             self.end(Outcome::Refused(why));
         }
@@ -94,7 +115,10 @@ impl Ready {
 
     /// Gives the line up once its time is out, unless `typing` says the typist has it already.
     pub(crate) fn expire(&mut self, now: Instant, typing: bool) {
-        let due = self.waiting.as_ref().is_some_and(|waiting| now >= waiting.asked.give_up_at);
+        let due = self
+            .waiting
+            .as_ref()
+            .is_some_and(|waiting| !waiting.dispatched && now >= waiting.asked.give_up_at);
         if due && !typing {
             self.end(Outcome::GaveUp);
         }
@@ -205,6 +229,29 @@ mod tests {
         assert!(ready.holds());
         ready.expire(now, false);
         assert_eq!(ended(&mut ready), [Outcome::GaveUp]);
+    }
+
+    #[test]
+    fn a_line_is_typed_only_while_it_waits_and_once_typed_is_left_to_the_typist() {
+        let mut ready = Ready::default();
+        let now = Instant::now();
+        ready.ask(asked(Guards::default(), now));
+        let serial = ready.step().unwrap().serial;
+        assert!(!ready.dispatching(serial, now), "its time ran out since the typist looked");
+
+        ready.expire(now, false);
+        ready.take_ended();
+        let guards = Guards { context: Some(3), ..Guards::default() };
+        ready.ask(asked(guards, later()));
+        let serial = ready.step().unwrap().serial;
+        assert!(!ready.dispatching(serial + 1, now), "another line's serial");
+        assert!(ready.dispatching(serial, now));
+        ready.recheck(None, 4);
+        ready.expire(later() + Duration::from_secs(1), false);
+        assert!(!ready.cancel("helpers", "nudge"));
+        assert!(ready.holds(), "typed, it ends only as the typist sees it");
+        ready.taken(serial);
+        assert_eq!(ended(&mut ready), [Outcome::Done]);
     }
 
     #[test]

@@ -65,6 +65,12 @@ pub(crate) trait Line {
     /// word: it was seen through some other way.
     fn still_wanted(seen: &Seen) -> bool;
 
+    /// The line is about to be typed: false when it is no longer wanted as the snapshot the
+    /// typist read said, and must not be typed. Marks it typed where its kind keeps that.
+    fn dispatching(_shared: &Shared, _pane: &str, _what: &Self::What) -> bool {
+        true
+    }
+
     /// The agent took it.
     fn taken(shared: &Shared, pane: &str, what: &Self::What);
 
@@ -120,6 +126,9 @@ pub(crate) fn look<L: Line>(
                 doorbell::sooner(next, Instant::now() + doorbell::LOOK_AGAIN);
                 continue;
             }
+        }
+        if !L::dispatching(shared, pane, &what) {
+            continue;
         }
         if !seen.io.queue(input_for::<L>(&what, prompt::as_typed(line))) {
             L::given_up(shared, pane, &what, "its pane would not take what was typed");
