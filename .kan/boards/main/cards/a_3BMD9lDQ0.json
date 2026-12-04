@@ -12,6 +12,12 @@
       "body": "More seen at load 18.6 on 2026-12-04, each passing alone (26 of 26 in a rerun): daemon arranging::a_hidden_tab_is_shown_and_hidden_again_whole (an extra pane_changed:b before tab_changed:t2 - the test assumes no other pane event arrives in its window), arranging::swapping_exchanges_two_panes_in_one_tab, arranging::a_pane_moves_into_a_hidden_tab_and_out_again, arranging::making_a_pane_quiet_announces_its_record, and relay::a_withheld_answer_never_arrives_while_the_work_and_its_events_do (\"the withheld answer arrived\"). The arranging ones look like one cause: an unrelated pane event landing inside the expected sequence.",
       "author": "Alexander Terp",
       "created_at_millis": 1796393810354
+    },
+    {
+      "id": "c_3BP7eBE90",
+      "body": "Also failed in a full ./dev at load 23 on 2026-12-04 (passed alone twice): CLI without_a_window::with_no_window_the_daemon_lists_reads_types_into_and_waits_on_its_panes, at line 302. The row it judged was the header line, \"no window answered; the muster-daemon at /tmp/muster-test/d95228-90/daemon.sock holds:\", not p2's row: the test finds the row with text.lines().find(|line| line.contains(\u0026callsign)), so any earlier line containing the callsign's text (the temp path, say) is taken as the row. Likely a test bug, not load: match the row by its leading column, not a substring anywhere.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796394857915
     }
   ],
   "created_at_millis": 1796387919936,
@@ -22,7 +28,7 @@
   "provenance": "agent-approved",
   "title": "Flaky under load: api_corpus::subscribing misses a paneAppeared, fake_ssh foreign_master ends too late",
   "type": "bug",
-  "updated_at_millis": 1796393810354,
+  "updated_at_millis": 1796394857915,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796387919936}
   ]
