@@ -795,18 +795,7 @@ fn adopt_terminal(
         handoff::Message::Pane(pane) => pane,
         other => return Err(unexpected("a pane", &other)),
     };
-    let pending_resume = match pane.program_resume.as_ref().map(|resume| resume.pending.as_slice())
-    {
-        Some(pending) if !pending.is_empty() => {
-            let fd = fds::receive(link, 1)
-                .map_err(|error| {
-                    format!("a pane's pending program resume did not arrive: {error}")
-                })?
-                .remove(0);
-            crate::program_resume::Pending::adopt(pending, fd)
-        }
-        _ => None,
-    };
+    let pending_resume = take_pending_resume(link, pane.program_resume.as_ref())?;
     let mut replay = Vec::with_capacity(usize::try_from(pane.replay_length).unwrap_or(0));
     while (replay.len() as u64) < pane.replay_length {
         match receive(link, "a piece of replay")? {
@@ -952,10 +941,15 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> 
         record.program_status = status.records().to_vec();
         status.foreground_job()
     };
-    let (program_resume, pending_resume) = carries_resume
-        .then(|| pane.io.program_resume_handoff())
-        .flatten()
-        .map_or((None, None), |(resume, pending)| (Some(resume), pending));
+    let resume = if carries_resume {
+        pane.io.program_resume_handoff().map_err(|error| {
+            format!("could not carry pane {name}'s pending program resume: {error}")
+        })?
+    } else {
+        None
+    };
+    let (program_resume, pending_resume) =
+        resume.map_or((None, None), |resume| (Some(resume.report), resume.pending_fd));
     send(
         link,
         handoff::Message::Pane(Box::new(handoff::Pane {
@@ -1003,6 +997,19 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> 
         send(link, handoff::Message::ReplayPiece(piece.to_vec()))?;
     }
     Ok(())
+}
+
+fn take_pending_resume(
+    link: &UnixStream,
+    resume: Option<&handoff::ProgramResume>,
+) -> Result<Option<crate::program_resume::Pending>, String> {
+    let Some(resume) = resume.filter(|resume| !resume.pending.is_empty()) else { return Ok(None) };
+    let fd = fds::receive(link, 1)
+        .map_err(|error| format!("a pane's pending program resume did not arrive: {error}"))?
+        .remove(0);
+    crate::program_resume::Pending::adopt(&resume.pending, fd)
+        .map(Some)
+        .ok_or_else(|| "a pane's pending program resume is invalid".to_string())
 }
 
 fn typed_by(by: Option<TypedBy>) -> handoff::TypedBy {

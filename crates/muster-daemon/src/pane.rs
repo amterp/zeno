@@ -179,6 +179,12 @@ pub(crate) struct PaneIo {
     last_input_reported_ms: AtomicU64,
 }
 
+#[derive(Debug)]
+pub(crate) struct HandedResume {
+    pub(crate) report: proto::handoff::ProgramResume,
+    pub(crate) pending_fd: Option<OwnedFd>,
+}
+
 /// What a pane's screen showed as its agent went to work, which a read of the turn starts after.
 #[derive(Debug)]
 struct TurnMark {
@@ -335,19 +341,21 @@ impl PaneIo {
         poison::lock(&self.program_resume, "daemon.pane.program_resume").record(reopening)
     }
 
-    pub(crate) fn program_resume_handoff(
-        &self,
-    ) -> Option<(proto::handoff::ProgramResume, Option<OwnedFd>)> {
+    pub(crate) fn program_resume_handoff(&self) -> io::Result<Option<HandedResume>> {
         let pending = poison::lock(&self.pending_resume, "daemon.pane.pending_resume");
-        let live = poison::lock(&self.program_resume, "daemon.pane.program_resume").handoff()?;
+        let Some(live) = poison::lock(&self.program_resume, "daemon.pane.program_resume").handoff()
+        else {
+            return Ok(None);
+        };
         let framing = poison::lock(&self.osc_framing, "daemon.pane.osc_framing").clone();
-        let pending = pending
-            .as_ref()
-            .and_then(program_resume::Pending::carry)
-            .and_then(|(state, link)| Some((state, link.try_clone_to_owned().ok()?)));
-        let (pending, link) =
-            pending.map_or_else(|| (Vec::new(), None), |(state, link)| (state, Some(link)));
-        Some((proto::handoff::ProgramResume { live, framing, pending }, link))
+        let (pending, link) = match pending.as_ref().and_then(program_resume::Pending::carry) {
+            Some((state, link)) => (state, Some(link.try_clone_to_owned()?)),
+            None => (Vec::new(), None),
+        };
+        Ok(Some(HandedResume {
+            report: proto::handoff::ProgramResume { live, framing, pending },
+            pending_fd: link,
+        }))
     }
 
     fn check_resume_launch(&self) {
@@ -379,7 +387,7 @@ impl PaneIo {
     }
 
     pub(crate) fn detected_harness_resume(&self, takes_precedence: bool) {
-        if self.agent_group().map(|group| group.cast_signed()) == self.foreground_group() {
+        if self.agent_group().map(u32::cast_signed) == self.foreground_group() {
             self.harness_resume(takes_precedence);
         }
     }
