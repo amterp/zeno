@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "flaky-under-load-api",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796387919936,
+  "creator": "Alexander Terp",
+  "description": "In a full `./dev` run at load 14 on 2026-12-04, two tests failed that each passed twice alone:\n\n- `api_corpus::subscribing` (muster-daemon): `/conversation/4/heard/1/event/paneAppeared` expected, nothing heard, and the same at conversation/6. A case waiting a fixed time for an event that arrives later under load is the likely cause.\n- `foreign_master::a_master_without_the_forward_is_ended_and_replaced` (muster-ssh fake_ssh).\n\nAgent-approved: fixes defects (flakes are bugs), changes no decision, adds no interface, nothing outside the repo.",
+  "id": "a_3BMD9lDQ0",
+  "position": "b2B",
+  "provenance": "agent-approved",
+  "title": "Flaky under load: api_corpus::subscribing misses a paneAppeared, fake_ssh foreign_master ends too late",
+  "type": "bug",
+  "updated_at_millis": 1796387919936,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796387919936}
+  ]
+}
