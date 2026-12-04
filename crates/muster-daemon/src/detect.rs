@@ -363,8 +363,7 @@ fn harnesses_fingerprint(harnesses: &Path) -> Fingerprint {
             .chain(muster_adapters::directory::named_files(&directory));
         for path in files {
             let metadata = std::fs::metadata(&path).ok();
-            let mut name =
-                path.strip_prefix(harnesses).unwrap_or(&path).as_os_str().to_os_string();
+            let mut name = path.strip_prefix(harnesses).unwrap_or(&path).as_os_str().to_os_string();
             if let Ok(resolved) = path.canonicalize() {
                 name.push(" -> ");
                 name.push(resolved);
@@ -949,8 +948,10 @@ contains = ["probe-state:working"]
             "contract = 1\nname = \"Sprite\"\n[install]\nrun = [[\"{dir}/install.sh\"]]\n",
         )
         .unwrap();
+        let written = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
         for target in ["a.sh", "b.sh"] {
-            std::fs::write(sprite.join(target), "").unwrap();
+            let file = std::fs::File::create(sprite.join(target)).unwrap();
+            file.set_modified(written).unwrap();
         }
         std::os::unix::fs::symlink("a.sh", sprite.join("install.sh")).unwrap();
         let before = harnesses_fingerprint(&harnesses);
