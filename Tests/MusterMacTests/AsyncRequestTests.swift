@@ -6,6 +6,20 @@ import Testing
 @Suite("daemon waits leave the main thread", .ownsTheSeam)
 @MainActor
 struct AsyncRequestTests {
+  @Test("selecting what asks can wait for a daemon without blocking AppKit")
+  func focusingAskingDoesNotBlock() async {
+    let dispatcher = HoldingDispatcher { if case .focusAsking = $0.payload { true } else { false } }
+    _ = seam(dispatcher)
+    defer { dispatcher.release() }
+    var focused: Bool?
+    Core.speaking(for: "origin") { Core.focusAsking { focused = $0 } }
+    await until("the held focus request") { dispatcher.requests.count == 1 }
+    #expect(focused == nil)
+    #expect(dispatcher.requests.first?.window == "origin")
+    dispatcher.release()
+    await until("the focus completion") { focused == true }
+  }
+
   @Test(
     "opening and closing a conversation pane leave the main actor free", arguments: [false, true])
   func changingConversationPaneDoesNotBlock(closing: Bool) async {

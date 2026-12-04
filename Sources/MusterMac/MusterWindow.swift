@@ -1815,10 +1815,7 @@ extension MusterWindow {
   }
 
   @objc public func focusPaneAsking(_ sender: Any?) {
-    // Nothing asking is a press with nothing to act on, which the platform answers with a beep.
-    if !Core.focusAsking() {
-      NSSound.beep()
-    }
+    speaking { Core.focusAsking { went in if !went { NSSound.beep() } } }
   }
 
   // A beep at either end of the history, for the same reason. The mouse buttons skip these and

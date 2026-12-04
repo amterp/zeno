@@ -1637,12 +1637,14 @@ public enum Core {
   /// Goes to what is most urgently asking for somebody: a pane, or the conversation of a group
   /// where a message waits for the human. False only when nothing was asking: a refusal has
   /// already been logged by `send`, and is not the same answer.
-  @discardableResult
-  public static func focusAsking() -> Bool {
+  @MainActor
+  static func focusAsking(then: @escaping @MainActor @Sendable (Bool) -> Void) {
     var request = Muster_Request()
     request.focusAsking = Muster_FocusAsking()
-    guard case .asking(let went) = send(request) else { return true }
-    return !went.paneID.isEmpty || !went.group.isEmpty
+    sendLater(request, queue: conversationPaneActions) { answer in
+      guard case .asking(let went) = answer else { return then(true) }
+      then(!went.paneID.isEmpty || !went.group.isEmpty)
+    }
   }
 
   /// Whether anything is asking for somebody now, which is whether `focusAsking` would go
