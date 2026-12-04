@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "design-the-lua",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "created_at_millis": 1796352604948,
+  "creator": "Alexander Terp",
+  "description": "Ruled by the owner on 2026-12-03, after reading both reviews. Decided: Lua inside the daemon, in the daemon that owns the pane, standard Lua (5.4 through `mlua`, restricted library, memory cap, instruction budget), and Muster's own agent policies rebuilt on it. This card produces the design those builds follow. It writes no production code.\n\n## Method\n\nStart from what has to be rebuilt, not from a blank API. Read compaction (`crates/muster-daemon/src/compaction.rs`, `crates/muster-core/src/compaction.rs`), helper monitoring (`messages/makers.rs`), stall notices (`messages/stalls.rs`) and the doorbell (`messages/doorbell.rs`), and for each write down: the facts it reads, the events it reacts to, the timers and remembered state it keeps, and the actions it takes. The union is the first draft of the primitives. Rex 1.0.1's Lua API (`rex.on`, `rex.action`, `rex.bind`, `rex.ui.pick`, `rex.exec`) is the nearest prior art; Neovim's and WezTerm's show how reload, errors and versioning go wrong.\n\n## Questions the design answers\n\n1. **Where a rule's state lives.** A rule's memory cannot be the truth: a daemon restarts and a newer daemon takes over panes. What a rule must remember goes in a store the daemon keeps.\n2. **How rule text reaches each daemon.** A pane on an SSH machine is governed by that machine's daemon. Settings already travel over the protocol; rule text can too, with no file sync. Say what a daemon does with rules newer than itself.\n3. **Where the runtime attaches.** After the model accepts a change: `Session::emit` calls the API projection under the session lock (`session.rs:1894`, `effects.rs:278`). Copy or queue observations there, evaluate on a separate worker, submit typed intents to the same guarded methods the CLI uses. Nothing runs per output chunk.\n4. **What stays in Rust.** Proposed: per-byte work, typing into a pane only when it is ready, delivery, attribution, durability. Confirm with the owner.\n5. **What a rule may show a person.** Open, the owner's. Recommended: a choice or a line of text in the omni bar, the existing banner, a badge or line on a pane's row and header, and no layout language. Scripted web views are out (Fencil: canvas-scripts-off).\n6. **A rule's own records and events on the API**, so a tool outside Muster can consume messages Muster does not define. A subscriber that connects late gets a snapshot, so anything it must see is a record, not only an event. `facts.other` is an existing free-form slot.\n7. **Settings.** Open, the owner's. Recommended: `config.toml` stays for settings (it refuses unknown keys and reloads all or nothing), with an optional `init.lua` beside it for code.\n8. **Packages of rules from someone else** follow the rule set for harness directories: named by the person, pinned to a commit, never updated unasked.\n\n## Required from the first version\n\n- Every status a rule sees names its source (hook, screen, OSC 7501, process). A program can print an OSC 7501 report, and a rule must not type into a pane on its say-so.\n- Every load, error, timeout and action is in the run log, naming the rule.\n- A handler that keeps failing is disabled and a problem is raised. With every rule broken or absent, a pane still shows its agent's state.\n- A rule can be tested offline: synthetic events and a fake clock into the real evaluator, actions recorded. The conformance corpus that defines a built-in policy today runs against its Lua replacement.\n- The reference for rule authors is generated from the Rust definitions.\n\n## Done when\n\nA design document the owner has read, reviewed first by an agent from another model family, with each one-way choice recorded in Fencil at his level and the build cards filed.\n\nThe plan this card belongs to was reviewed on 2026-12-03 by a Codex agent (gpt-6.2-sol, xhigh) against the code and a Gemini agent (gemini-4-neon, high) against other plugin platforms; the owner then overruled their advice to keep these features in Rust.",
+  "id": "a_3B7OS774L",
+  "parent": "a_3B65IZ4md",
+  "position": "Zu",
+  "provenance": "approved",
+  "title": "Design the Lua runtime in the daemon and its primitives, from what Muster's own agent features need",
+  "type": "chore",
+  "updated_at_millis": 1796352623248,
+  "history": [
+    {"field":"column","value":"next","at":1796352604948}
+  ]
+}

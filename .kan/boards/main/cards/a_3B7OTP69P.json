@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "a-rule-can-publish",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "uncommitted",
+  "created_at_millis": 1796352605750,
+  "creator": "Alexander Terp",
+  "description": "The owner's idea, 2026-12-03: custom Lua \"may be able to define your own protocol that the Muster daemon can then emit\", so that someone can \"build custom applications\" like a phone client \"which consume that custom protocol\", or \"custom messages\". Filed as an idea: he asked whether it makes sense, not for it to be built.\n\nIt does. Two forms, and the API's shape says which is needed when:\n\n- **A record**: keyed state a rule writes on a pane or on the daemon, which the API includes in a subscriber's snapshot. A client that connects late still sees it. `facts.other` is an existing free-form slot of this kind.\n- **An event**: something that happened, sent to whoever is subscribed and gone otherwise.\n\nBoth carry a namespace the rule chooses and a payload the daemon does not interpret. The API stays typed for everything Muster defines.\n\nOpen: size and rate limits, whether a record survives a daemon restart, and whether a client may write back (an action a rule registers, callable through the API).",
+  "id": "a_3B7OTP69P",
+  "parent": "a_3B65IZ4md",
+  "position": "b0C",
+  "provenance": "human-raised",
+  "title": "A rule can publish its own records and events through the API, for a tool outside Muster to consume",
+  "type": "feature",
+  "updated_at_millis": 1796352605750,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796352605750}
+  ]
+}

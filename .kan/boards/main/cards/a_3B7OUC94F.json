@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "muster-harness-add",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocked_by": [
+    "a_3B65FEz8P",
+    "a_3B65Fe4vO"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796352606238,
+  "creator": "Alexander Terp",
+  "description": "Ruled by the owner on 2026-12-03, after reading both reviews. \"We should be able to fetch from a repo\", for a personal repository of one's own harnesses or one from someone trusted, and not updated automatically unless opted into.\n\n## Build\n\n- `muster harness add \u003cgit URL | path\u003e` records the source and the commit in `config.toml` and keeps a clone. `muster harness update \u003cid\u003e` moves the pin, showing what changed. Nothing fetches on its own: not at launch, not on reload.\n- One synced `config.toml` then says which harnesses a machine should have. A machine that lacks a listed one says so in `muster harness list`, and fetches when asked.\n- An opt-in per source allows updating without asking, for a repository the person owns.\n- An SSH machine gets the files over the link from the laptop, as a user's own directories do. It is never asked to clone: it may have no internet and no credentials for a private repository.\n- An update is validated before it replaces what is loaded, and the old checkout stays if it is refused.\n\nA harness directory holds hooks the harness runs and helpers Muster runs, so what is fetched is code. `docs/configuration.md` says Muster fetches nothing; that becomes \"nothing a person did not name\".",
+  "id": "a_3B7OUC94F",
+  "parent": "a_3B65D4TzV",
+  "position": "b3w",
+  "provenance": "approved",
+  "title": "muster harness add fetches a harness directory from a repository a person names, pinned and never updated unasked",
+  "type": "feature",
+  "updated_at_millis": 1796352606238,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796352606238}
+  ]
+}

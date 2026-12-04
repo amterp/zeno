@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "themes-a-shareable",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796352607153,
+  "creator": "Alexander Terp",
+  "description": "Ruled by the owner on 2026-12-03, after reading both reviews. \"There's no reason why we can't support themes.\" He does not want many shipped: about five, plus \"the primitives that lets users really customize everything themselves in a detailed config file\" that \"they can share as a theme\".\n\n## Wanted\n\n- A theme is a file a person can share: the terminal's background, foreground and palette, and the colors of Muster's own chrome.\n- `theme = \"\u003cname or path\u003e\"` in `config.toml` picks one. A key a person sets directly still wins over the theme.\n- About five ship with Muster. Reading a Ghostty theme file makes its catalog available to someone moving from it without Muster carrying it.\n\n## Supersedes\n\nThe UI redesign of 2026-11-08 said \"Muster takes on no theme: every new surface derives its colors from settings that already exist\" (Fencil: chrome-colors). The owner revisited that from first principles. Deriving chrome from the terminal's colors stays the default when a theme says nothing about chrome; a theme may now set it. Record the change in Fencil at his level.\n\nEndorsed, not approved: the file's format and exactly which chrome colors a theme may set are open.",
+  "id": "a_3B7OVggaa",
+  "position": "b29",
+  "provenance": "endorsed",
+  "title": "Themes: a shareable file that sets every color, with about five shipped",
+  "type": "feature",
+  "updated_at_millis": 1796352607153,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796352607153}
+  ]
+}
