@@ -291,6 +291,7 @@ impl DaemonBackend {
             MoveDestination::NewTab { tab, name, hidden } => {
                 let label = proto::Label { generation: u64::from(name.is_some()), text: name };
                 let placement = placement::Where::NewTab(placement::NewTab {
+                    floating: None,
                     tab: tab.to_string(),
                     label: Some(label),
                     hidden,
@@ -330,6 +331,7 @@ fn new_tab(tab: &TabId, hidden: bool) -> placement::Where {
 /// [`new_tab`]'s does.
 fn in_tree(at: &InTree) -> placement::Where {
     placement::Where::InTree(placement::InTree {
+        floating: None,
         tab: at.tab.to_string(),
         root: Some(convert::copy_record(&at.root)),
         generation: at.generation,
@@ -573,6 +575,7 @@ impl BackendChannel for DaemonBackend {
                     "hold a tab spanning machines",
                 )?;
                 self.tab_request(tab_request::Request::SetTree(tab_request::SetTree {
+                    floating: None,
                     tab: tab.to_string(),
                     root: Some(convert::copy_record(&root)),
                     zoomed: zoomed.map(|pane| pane.to_string()),

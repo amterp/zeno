@@ -108,6 +108,7 @@ fn a_split_with_a_tiny_retained_share_can_be_saved_and_restored() {
     make(&mut control, create("a", in_new_tab("t1")));
     let placement = proto::Placement {
         r#where: Some(proto::placement::Where::Beside(proto::placement::Beside {
+            floating: None,
             pane: "a".into(),
             side: Side::Left.into(),
             ratio: Some(1.0e-8),
@@ -133,6 +134,7 @@ fn reopening_the_first_pane_of_a_tiny_split_keeps_the_tab_saveable() {
     make(&mut control, create("a", in_new_tab("t1")));
     let placement = proto::Placement {
         r#where: Some(proto::placement::Where::Beside(proto::placement::Beside {
+            floating: None,
             pane: "a".into(),
             side: Side::Right.into(),
             ratio: Some(1.0e-8),

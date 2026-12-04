@@ -74,6 +74,7 @@ impl Daemon {
             pane: pane.clone(),
             placement: Some(proto::Placement {
                 r#where: Some(placement::Where::NewTab(placement::NewTab {
+                    floating: None,
                     tab,
                     label: None,
                     hidden: false,

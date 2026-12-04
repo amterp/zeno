@@ -791,6 +791,7 @@ fn hide_pane(socket: &Path, pane: &str) -> Result<Response, Trouble> {
     let tab = Minter::new(Mint::Drawn).tab().to_string();
     let placement = daemon_proto::Placement {
         r#where: Some(daemon_proto::placement::Where::NewTab(daemon_proto::placement::NewTab {
+            floating: None,
             tab,
             label: Some(daemon_proto::Label::default()),
             hidden: true,

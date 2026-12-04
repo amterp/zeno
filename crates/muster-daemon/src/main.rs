@@ -48,6 +48,7 @@ mod spawn;
 mod ssh;
 mod state_since;
 mod stream;
+mod tab_layout;
 mod tree;
 mod unread;
 mod writer;

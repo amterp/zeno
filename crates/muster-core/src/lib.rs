@@ -19,6 +19,7 @@ pub mod daemon_settings;
 pub mod daemons;
 pub mod diagnostics;
 pub mod equalize;
+pub mod floating;
 pub mod focus_history;
 pub mod font;
 pub mod harnesses;

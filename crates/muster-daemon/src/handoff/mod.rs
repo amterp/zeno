@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use muster_core::diagnostics::log;
 use muster_core::fields;
 use muster_daemon_proto::version::{
-    CANVASES, CONVERSATION_PANES, PLUGINS, PROGRAM_RESUME, PROTOCOL, compatible,
+    CANVASES, CONVERSATION_PANES, FLOATING_PANES, PLUGINS, PROGRAM_RESUME, PROTOCOL, compatible,
 };
 use muster_daemon_proto::{self as proto, connection, handoff};
 use muster_lua::host::PluginId;
@@ -417,6 +417,11 @@ fn send_session(
 }
 
 fn check_document_protocol(state: &persist::State, protocol: proto::Version) -> Result<(), String> {
+    if protocol.minor < FLOATING_PANES && state.has_floats() {
+        return Err(format!(
+            "a live or remembered float requires handoff protocol 1.{FLOATING_PANES}; the successor speaks {protocol}"
+        ));
+    }
     if protocol.minor < CONVERSATION_PANES && state.has_conversations() {
         return Err(format!(
             "a live or remembered conversation requires handoff protocol 1.{CONVERSATION_PANES}; the successor speaks {protocol}"

@@ -32,6 +32,7 @@ mod devenv_terminfo;
 mod doorbell;
 mod environment;
 mod facts;
+mod floating;
 mod flood;
 mod handoff;
 mod handshake;

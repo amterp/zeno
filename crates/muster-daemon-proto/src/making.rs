@@ -100,11 +100,16 @@ pub fn create<E>(
 }
 
 pub fn beside(pane: String, side: Side, ratio: Option<f32>) -> placement::Where {
-    placement::Where::Beside(placement::Beside { pane, side: side.into(), ratio })
+    placement::Where::Beside(placement::Beside { pane, side: side.into(), ratio, floating: None })
 }
 
 pub fn new_tab(tab: String, hidden: bool) -> placement::Where {
-    placement::Where::NewTab(placement::NewTab { tab, label: Some(Label::default()), hidden })
+    placement::Where::NewTab(placement::NewTab {
+        tab,
+        label: Some(Label::default()),
+        hidden,
+        floating: None,
+    })
 }
 
 /// A new tab of its own, hidden or not, or for a hidden helper the tab its maker's helpers share,
@@ -152,6 +157,7 @@ mod tests {
         assert_eq!(
             placed(&create),
             &placement::Where::NewTab(placement::NewTab {
+                floating: None,
                 tab: "t1".to_string(),
                 label: Some(Label::default()),
                 hidden: false,
@@ -172,6 +178,7 @@ mod tests {
         assert_eq!(
             placed(&create),
             &placement::Where::Beside(placement::Beside {
+                floating: None,
                 pane: "p0".to_string(),
                 side: Side::Down.into(),
                 ratio: Some(0.3),

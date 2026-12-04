@@ -756,6 +756,7 @@ dependencies = [
  "libc",
  "muster-adapters",
  "pulldown-cmark",
+ "serde",
  "serde_json",
  "toml",
 ]

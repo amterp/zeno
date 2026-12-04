@@ -102,6 +102,7 @@ fn a_restart_brings_back_every_tab_its_names_and_directories_and_nothing_else() 
     );
     let beside = proto::Placement {
         r#where: Some(placement::Where::Beside(placement::Beside {
+            floating: None,
             pane: "p1".to_string(),
             side: proto::Side::Right.into(),
             ratio: Some(0.3),

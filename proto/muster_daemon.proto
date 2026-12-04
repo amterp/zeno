@@ -345,6 +345,9 @@ message TabRequest {
     uint64 generation = 4;
     // The `layout_generation` the window worked the tree out from.
     uint64 based_on = 5;
+    // Since 1.20. Present in a complete layout, even if there are no floats. A layout with no
+    // tiled panes omits root.
+    FloatingPanes floating = 6;
   }
 }
 
@@ -396,6 +399,22 @@ message PaneRequest {
     Capture capture = 27;
     // Since 1.20.
     CreateConversation create_conversation = 29;
+    // Since 1.20. Refused on a tab spanning machines, which a window arranges with SetTree.
+    SetFloating set_floating = 30;
+  }
+
+  message SetFloating {
+    string pane = 1;
+    // When present, refuse if the pane has left this tab. A drag names the tab it began in.
+    optional string tab = 2;
+    oneof change {
+      FloatingBounds float = 3;
+      Tile tile = 4;
+      FloatingBounds bounds = 5;
+      bool minimized = 6;
+      bool front = 7;
+    }
+    message Tile {}
   }
 
   // Makes a non-terminal pane for a message group. Answered with Created.
@@ -853,6 +872,8 @@ message Placement {
     Side side = 2;
     // The existing pane's share afterwards. Absent: half.
     optional float ratio = 3;
+    // Since 1.20. Float over the anchor's tab. Omit side and ratio.
+    FloatingBounds floating = 4;
   }
 
   // A tab named `tab` must not already be here. A Muster tab grouped across two machines is a
@@ -862,6 +883,8 @@ message Placement {
     Label label = 2;
     // Makes the tab hidden (`Tab.hidden`). Since 1.5.
     bool hidden = 3;
+    // Since 1.20. Start with one float and no split tree.
+    FloatingBounds floating = 4;
   }
 
   // Among the other helpers of the pane's maker (`Create.maker`, which it needs), as a column
@@ -891,6 +914,8 @@ message Placement {
     bool hidden = 6;
     // Since 1.18. The tab's current color when this placement makes a new part.
     TabColor color = 7;
+    // Since 1.20. Same presence rules as SetTree.floating.
+    FloatingPanes floating = 8;
   }
 }
 
@@ -2686,6 +2711,38 @@ message Tab {
   uint64 layout_generation = 6;
   // Since 1.18. Independent of the tab's label and arrangement.
   TabColor color = 7;
+  // Since 1.20. Floating panes over root, which is absent in a float-only tab.
+  FloatingPanes floating = 8;
+}
+
+message FloatingPanes {
+  // Back to front. Minimized panes keep their place in the list.
+  repeated FloatingPane panes = 1;
+}
+
+message FloatingPane {
+  oneof member {
+    string pane = 1;
+    Foreign foreign = 2;
+  }
+  FloatingBounds bounds = 3;
+  bool minimized = 4;
+  // The previous place in the split tree, if the float came from one.
+  TileLocation tiled = 5;
+}
+
+message FloatingBounds {
+  // Fractions of the tab content area, with a top-left origin.
+  float x_fraction = 1;
+  float y_fraction = 2;
+  float width_fraction = 3;
+  float height_fraction = 4;
+}
+
+message TileLocation {
+  repeated string leaves = 1;
+  Side side = 2;
+  float ratio = 3;
 }
 
 // Every daemon holding part of the tab keeps this record, including the generation of a clear.

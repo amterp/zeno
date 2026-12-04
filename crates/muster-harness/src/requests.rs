@@ -53,6 +53,7 @@ pub fn attending_request() -> Service {
 pub fn in_new_tab(tab: &str) -> proto::Placement {
     proto::Placement {
         r#where: Some(placement::Where::NewTab(placement::NewTab {
+            floating: None,
             tab: tab.to_string(),
             label: None,
             hidden: false,
@@ -64,6 +65,7 @@ pub fn in_new_tab(tab: &str) -> proto::Placement {
 pub fn in_new_hidden_tab(tab: &str) -> proto::Placement {
     proto::Placement {
         r#where: Some(placement::Where::NewTab(placement::NewTab {
+            floating: None,
             tab: tab.to_string(),
             label: None,
             hidden: true,
@@ -89,6 +91,7 @@ pub fn helper(name: &str, maker: &str, placement: proto::Placement) -> pane_requ
 pub fn beside(pane: &str, side: proto::Side) -> proto::Placement {
     proto::Placement {
         r#where: Some(placement::Where::Beside(placement::Beside {
+            floating: None,
             pane: pane.to_string(),
             side: side.into(),
             ratio: None,
@@ -232,6 +235,7 @@ pub fn set_zoomed_tree_request(
     based_on: u64,
 ) -> Service {
     self::tab(tab_request::Request::SetTree(tab_request::SetTree {
+        floating: None,
         tab: tab.to_string(),
         root: Some(tree(text)),
         zoomed: zoomed.map(str::to_string),
@@ -244,6 +248,7 @@ pub fn set_zoomed_tree_request(
 pub fn in_tree(tab: &str, text: &str, generation: u64, based_on: u64) -> proto::Placement {
     proto::Placement {
         r#where: Some(placement::Where::InTree(placement::InTree {
+            floating: None,
             tab: tab.to_string(),
             root: Some(tree(text)),
             generation,

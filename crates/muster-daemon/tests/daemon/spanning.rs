@@ -66,6 +66,7 @@ fn a_tree_that_would_lose_or_invent_a_pane_or_undo_a_newer_one_is_refused() {
 
     let zoomed = |on: &str| {
         tab(tab_request::Request::SetTree(tab_request::SetTree {
+            floating: None,
             tab: "t1".to_string(),
             root: Some(tree(SPANNING)),
             zoomed: Some(on.to_string()),
@@ -151,6 +152,7 @@ fn a_pane_made_in_a_tree_on_a_machine_with_no_part_of_the_tab_makes_one() {
 
     let hidden = proto::Placement {
         r#where: Some(placement::Where::InTree(placement::InTree {
+            floating: None,
             tab: "t8".to_string(),
             root: Some(tree("[~y@devenv|e 0.50]")),
             generation: 1,

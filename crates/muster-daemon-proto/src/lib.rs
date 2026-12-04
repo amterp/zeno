@@ -102,6 +102,7 @@ pub fn service_name(service: &request::Service) -> &'static str {
             None => "tab",
         },
         Service::Pane(asked) => match &asked.request {
+            Some(pane_request::Request::SetFloating(_)) => "pane.set_floating",
             Some(pane_request::Request::Create(_)) => "pane.create",
             Some(pane_request::Request::Close(_)) => "pane.close",
             Some(pane_request::Request::Resize(_)) => "pane.resize",

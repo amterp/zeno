@@ -49,17 +49,14 @@ use serde::{Deserialize, Serialize};
 use crate::operations::Record;
 use crate::pty::Grid;
 use crate::session::{Shared, valid_name, valid_ratio};
+use crate::tab_layout::{FloatingLocation, Layout};
 use crate::tree::{Neighbours, Node};
 
 /// The file's format. A daemon reads every version up to its own and refuses a newer one.
 pub(crate) const CANVAS_VERSION: u32 = 3;
 pub(crate) const CONVERSATION_VERSION: u32 = 4;
-pub(crate) const VERSION: u32 = CONVERSATION_VERSION;
-
-/// The oldest version that holds these tabs: 2 once a tree holds another machine's pane, else 1.
-pub(crate) fn version_for(tabs: &[Tab]) -> u32 {
-    if tabs.iter().any(|tab| tab.root.has_foreign()) { 2 } else { 1 }
-}
+pub(crate) const FLOATING_VERSION: u32 = 5;
+pub(crate) const VERSION: u32 = FLOATING_VERSION;
 
 /// How long after a change the state is written. Later changes do not push it back, so a pane
 /// retitling itself every second cannot put the write off forever.
@@ -110,6 +107,29 @@ pub(crate) struct State {
 }
 
 impl State {
+    pub(crate) fn version_for_contents(&self) -> u32 {
+        if self.has_floats() {
+            FLOATING_VERSION
+        } else if self.has_conversations() {
+            CONVERSATION_VERSION
+        } else if self.canvas_names().next().is_some() {
+            CANVAS_VERSION
+        } else if self.tabs.iter().any(|tab| tab.layout.has_foreign()) {
+            2
+        } else {
+            1
+        }
+    }
+
+    pub(crate) fn has_floats(&self) -> bool {
+        self.tabs.iter().any(|tab| !tab.layout.floating.is_empty())
+            || self.panes.iter().any(|pane| has_float_location(pane.hidden_from.as_ref()))
+            || self.closed_panes.iter().any(|closed| {
+                closed.tab.floating.is_some()
+                    || has_float_location(closed.pane.hidden_from.as_ref())
+            })
+    }
+
     pub(crate) fn has_conversations(&self) -> bool {
         self.panes
             .iter()
@@ -134,6 +154,10 @@ impl State {
             .min()
             .and_then(|remaining| Instant::now().checked_add(Duration::from_millis(remaining)))
     }
+}
+
+fn has_float_location(tab: Option<&ClosedTab>) -> bool {
+    tab.is_some_and(|tab| tab.floating.is_some())
 }
 
 /// A closed pane, remembered so that a reopen brings it back (`proto::ClosedPane`): the pane as
@@ -198,6 +222,8 @@ pub(crate) struct ClosedTab {
     /// Where in it the pane was; absent when it was the tab's only pane.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) neighbours: Option<Neighbours>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) floating: Option<FloatingLocation>,
 }
 
 /// A pane the API made, as a repeat of its operation is answered.
@@ -216,7 +242,8 @@ pub(crate) struct Tab {
     pub(crate) color: Option<proto::TabColor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) zoomed: Option<String>,
-    pub(crate) root: Node,
+    #[serde(flatten)]
+    pub(crate) layout: Layout,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) hidden: bool,
     /// The maker it was made for, when it was made for a maker's helpers.
@@ -446,6 +473,9 @@ pub(crate) fn parse(bytes: &[u8]) -> Loaded {
 /// Holds a state to what this daemon could have written, so that restoring it cannot build a
 /// tab this daemon's requests could not.
 fn validate(state: &State) -> Result<(), String> {
+    if state.version < FLOATING_VERSION && state.has_floats() {
+        return Err(format!("floating panes require state format {FLOATING_VERSION}"));
+    }
     let mut tabs = HashSet::new();
     let mut placed = HashSet::new();
     for tab in &state.tabs {
@@ -453,7 +483,7 @@ fn validate(state: &State) -> Result<(), String> {
         if !tabs.insert(&tab.name) {
             return Err(format!("tab {} is recorded twice", tab.name));
         }
-        let panes = tab.root.panes();
+        let panes = tab.layout.local_members();
         if panes.is_empty() {
             return Err(format!("tab {} holds none of this daemon's panes", tab.name));
         }
@@ -464,21 +494,24 @@ fn validate(state: &State) -> Result<(), String> {
             }
         }
         let mut leaves = HashSet::new();
-        for leaf in tab.root.leaves() {
+        for leaf in tab.layout.members() {
             valid_name("pane", leaf)?;
             if !leaves.insert(leaf) {
                 return Err(format!("tab {} names {leaf} twice", tab.name));
             }
         }
-        if tab.root.has_foreign() && state.version < 2 {
+        if tab.layout.has_foreign() && state.version < 2 {
             return Err(format!(
                 "tab {} holds another machine's pane, which a version-{} file cannot",
                 tab.name, state.version
             ));
         }
-        ratios(&tab.root)?;
+        if let Some(root) = &tab.layout.root {
+            ratios(root)?;
+        }
+        tab.layout.validate_floating()?;
         if let Some(zoomed) = &tab.zoomed
-            && !tab.root.has_leaf(zoomed)
+            && !tab.layout.has_tile(zoomed)
         {
             return Err(format!("tab {} zooms {zoomed}, which it does not hold", tab.name));
         }
@@ -495,6 +528,7 @@ fn validate(state: &State) -> Result<(), String> {
     }
     for closed in &state.closed_panes {
         validate_pane(&closed.pane, state.version)?;
+        validate_return(&closed.pane.name, Some(&closed.tab))?;
     }
     if let Some(missing) = placed.iter().find(|pane| !recorded.contains(pane.as_str())) {
         return Err(format!("pane {missing} is in a tab and not recorded"));
@@ -506,6 +540,7 @@ fn validate(state: &State) -> Result<(), String> {
 }
 
 fn validate_pane(pane: &Pane, version: u32) -> Result<(), String> {
+    validate_return(&pane.name, pane.hidden_from.as_ref())?;
     if let Some(conversation) = &pane.conversation {
         if version < CONVERSATION_VERSION {
             return Err(format!(
@@ -546,6 +581,18 @@ fn validate_pane(pane: &Pane, version: u32) -> Result<(), String> {
         return Err(format!("pane {} has no cells", pane.name));
     } else if pane.program_resume.as_ref().is_some_and(|resume| !resume.valid()) {
         return Err(format!("pane {} has an invalid program resume record", pane.name));
+    }
+    Ok(())
+}
+
+fn validate_return(pane: &str, tab: Option<&ClosedTab>) -> Result<(), String> {
+    if let Some(tab) = tab
+        && let Some(floating) = &tab.floating
+    {
+        if tab.neighbours.is_some() {
+            return Err(format!("pane {pane} has two places to return to"));
+        }
+        floating.placement.validate(pane)?;
     }
     Ok(())
 }
@@ -1084,11 +1131,14 @@ mod tests {
                 label: proto::Label { text: Some("work".to_string()), generation: 2 },
                 color: None,
                 zoomed: Some("p2".to_string()),
-                root: Node::Split {
-                    axis: Axis::Columns,
-                    ratio: 0.3,
-                    first: Box::new(Node::Pane("p1".to_string())),
-                    second: Box::new(Node::Pane("p2".to_string())),
+                layout: Layout {
+                    root: Some(Node::Split {
+                        axis: Axis::Columns,
+                        ratio: 0.3,
+                        first: Box::new(Node::Pane("p1".to_string())),
+                        second: Box::new(Node::Pane("p2".to_string())),
+                    }),
+                    ..Layout::default()
                 },
                 hidden: false,
                 helpers_of: None,
@@ -1130,15 +1180,20 @@ mod tests {
 
     #[test]
     fn a_file_takes_version_2_only_once_a_tab_holds_another_machines_pane() {
-        let mut tabs = state().tabs;
-        assert_eq!(version_for(&tabs), 1, "a daemon from before version 2 can still read it");
-        tabs[0].root = Node::Split {
+        let mut state = state();
+        assert_eq!(
+            state.version_for_contents(),
+            1,
+            "a daemon from before version 2 can still read it"
+        );
+        let root = &mut state.tabs[0].layout.root;
+        *root = Some(Node::Split {
             axis: Axis::Columns,
             ratio: 0.5,
-            first: Box::new(tabs[0].root.clone()),
+            first: Box::new(root.take().unwrap()),
             second: Box::new(Node::Foreign { pane: "x".to_string(), daemon: "devenv".to_string() }),
-        };
-        assert_eq!(version_for(&tabs), 2);
+        });
+        assert_eq!(state.version_for_contents(), 2);
     }
 
     #[test]
@@ -1360,7 +1415,10 @@ mod tests {
                     label: proto::Label { text: Some("work".to_string()), generation: 2 },
                     color: None,
                     zoomed: Some("p2".to_string()),
-                    root: split(Axis::Columns, 0.3, "p1", "p2"),
+                    layout: Layout {
+                        root: Some(split(Axis::Columns, 0.3, "p1", "p2")),
+                        ..Layout::default()
+                    },
                     hidden: false,
                     helpers_of: None,
                     layout_generation: 0,
@@ -1370,7 +1428,10 @@ mod tests {
                     label: proto::Label { text: None, generation: 1 },
                     color: None,
                     zoomed: None,
-                    root: split(Axis::Rows, 0.6, "p3", "p4"),
+                    layout: Layout {
+                        root: Some(split(Axis::Rows, 0.6, "p3", "p4")),
+                        ..Layout::default()
+                    },
                     hidden: false,
                     helpers_of: None,
                     layout_generation: 0,
@@ -1480,18 +1541,18 @@ mod tests {
         corrupt(|state| state.tabs.push(state.tabs[0].clone()));
         corrupt(|state| state.tabs[0].zoomed = Some("p9".to_string()));
         corrupt(|state| {
-            if let Node::Split { ratio, .. } = &mut state.tabs[0].root {
+            if let Some(Node::Split { ratio, .. }) = &mut state.tabs[0].layout.root {
                 *ratio = 1.5;
             }
         });
         corrupt(|state| state.panes[0].grid.as_mut().unwrap().cols = 0);
         corrupt(|state| {
-            state.tabs[0].root = Node::Split {
+            state.tabs[0].layout.root = Some(Node::Split {
                 axis: Axis::Rows,
                 ratio: 0.5,
                 first: Box::new(Node::Pane("p1".to_string())),
                 second: Box::new(Node::Pane("p1".to_string())),
-            };
+            });
         });
     }
 }

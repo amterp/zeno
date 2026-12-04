@@ -54,6 +54,7 @@ fn made(
         r#where: Some(match placement {
             api::new_canvas::Placement::NewTab(_) => {
                 proto::placement::Where::NewTab(proto::placement::NewTab {
+                    floating: None,
                     tab: drawn.tab().to_string(),
                     ..Default::default()
                 })
@@ -67,6 +68,7 @@ fn made(
                     api::new_canvas::Side::Unspecified => proto::Side::Unspecified,
                 };
                 proto::placement::Where::Beside(proto::placement::Beside {
+                    floating: None,
                     pane: beside.pane,
                     side: side.into(),
                     ratio: beside.ratio,

@@ -56,14 +56,16 @@ use crate::messages::{
 };
 use crate::operations::{Operations, Record};
 use crate::pane::{Ended, Pane, PaneBody, PaneIo, Process, TerminalPane, Turns, TypedBy, Watching};
-use crate::persist::{self, Persister};
+use crate::persist::{self, Persister, Tab};
 use crate::program_resume;
 use crate::pty::{self, Grid, Launch};
 use crate::screen::{self, Appearance, Screen, Settled};
 use crate::server::Socket;
 use crate::spawn;
 use crate::state_since;
+use crate::tab_layout::{self, Layout};
 use crate::tree::{self, Node, Resized};
+use muster_core::floating::Bounds;
 use muster_detect::Manifests;
 
 /// Where the daemon finds and is found.
@@ -612,30 +614,14 @@ impl std::fmt::Debug for Session {
     }
 }
 
-#[derive(Debug)]
-struct Tab {
-    name: String,
-    label: proto::Label,
-    color: Option<proto::TabColor>,
-    root: Node,
-    zoomed: Option<String>,
-    /// No view shows it (`proto::Tab::hidden`). Set only when the tab is made.
-    hidden: bool,
-    /// The maker it was made for, when it was made for a maker's helpers, which new helpers of
-    /// that maker join ([`Session::helpers_tab`]).
-    helpers_of: Option<String>,
-    /// How many times a window has written this tab's tree (`proto::Tab::layout_generation`).
-    /// This daemon's own changes leave it alone.
-    layout_generation: u64,
-}
-
 impl Tab {
     fn record(&self) -> proto::Tab {
         proto::Tab {
             tab: self.name.clone(),
             label: Some(self.label.clone()),
             color: self.color.clone(),
-            root: Some(node_record(&self.root)),
+            root: self.layout.root_record(),
+            floating: self.layout.floating_record(),
             zoomed: self.zoomed.clone(),
             hidden: self.hidden,
             layout_generation: self.layout_generation,
@@ -868,7 +854,7 @@ type Launched = (Vec<String>, Vec<(OsString, OsString)>);
 /// A saved tab whose names are reserved, and whose panes' shells have yet to start.
 #[derive(Debug)]
 struct Restoring {
-    tab: persist::Tab,
+    tab: Tab,
     panes: Vec<RestoringPane>,
     /// Where a pane starts when its saved directory is gone.
     home: PathBuf,
@@ -1148,6 +1134,14 @@ fn start_launched((argv, environment): &Launched, cwd: &Path, grid: Grid) -> Res
     }
 }
 
+fn put_back(layout: &mut Layout, pane: &str, place: Option<&persist::ClosedTab>) {
+    if let Some(floating) = place.and_then(|place| place.floating.as_ref()) {
+        layout.restore_float(pane, floating);
+    } else {
+        layout.tile(pane, place.and_then(|place| place.neighbours.as_ref()));
+    }
+}
+
 /// Where `pane` is in `tab`, as a close or a hide remembers it, to put it back there.
 fn place_in(tab: &Tab, pane: &str) -> persist::ClosedTab {
     persist::ClosedTab {
@@ -1156,7 +1150,8 @@ fn place_in(tab: &Tab, pane: &str) -> persist::ClosedTab {
         color: tab.color.clone(),
         hidden: tab.hidden,
         helpers_of: tab.helpers_of.clone(),
-        neighbours: tab.root.neighbours(pane),
+        neighbours: tab.layout.neighbours(pane),
+        floating: tab.layout.float_location(pane),
     }
 }
 
@@ -1242,7 +1237,9 @@ pub(crate) fn restore(shared: &Shared, state: persist::State) {
     let names: Vec<(String, Vec<String>)> = state
         .tabs
         .iter()
-        .map(|tab| (tab.name.clone(), tab.root.panes().into_iter().map(str::to_string).collect()))
+        .map(|tab| {
+            (tab.name.clone(), tab.layout.local_members().into_iter().map(str::to_string).collect())
+        })
         .collect();
     // Every directory asked about up front, together: a hung mount then costs the restore one
     // wait rather than one per pane in it.
@@ -1607,10 +1604,15 @@ enum Target {
         side: tree::Side,
         ratio: f32,
     },
+    Over {
+        pane: String,
+        bounds: Bounds,
+    },
     NewTab {
         name: String,
         label: proto::Label,
         hidden: bool,
+        floating: Option<Bounds>,
     },
     /// Among `maker`'s helpers, which is decided as the pane is placed: two helpers started at
     /// once would otherwise each find no tab of helpers and make one. `name` and `label` are for
@@ -1625,7 +1627,8 @@ enum Target {
     /// are for.
     InTree {
         tab: String,
-        root: Node,
+        layout: Layout,
+        complete: bool,
         generation: u64,
         based_on: u64,
         makes: bool,
@@ -1650,7 +1653,7 @@ impl Target {
             | Target::Helpers { name, .. }
             | Target::Reopened { fresh: name, .. } => Some(name),
             Target::InTree { tab, makes: true, .. } => Some(tab),
-            Target::Beside { .. } | Target::InTree { .. } => None,
+            Target::Beside { .. } | Target::Over { .. } | Target::InTree { .. } => None,
         }
     }
 }
@@ -1749,6 +1752,7 @@ impl Session {
             P::Zoom(zoom) => self.zoom(&zoom),
             P::Swap(swap) => self.swap(&swap),
             P::Move(moved) => self.move_pane(moved),
+            P::SetFloating(set) => self.set_floating(set),
             P::Rename(rename) => self.rename_pane(rename),
             P::SetColor(set) => self.set_pane_color(&set),
             P::Report(report) => self.report(report),
@@ -2030,7 +2034,7 @@ impl Session {
         let mut hidden = Vec::new();
         for tab in &self.tabs {
             let Some(zoomed) = &tab.zoomed else { continue };
-            for pane in tab.root.panes().into_iter().filter(|pane| pane != zoomed) {
+            for pane in tab.layout.local_tiles().into_iter().filter(|pane| pane != zoomed) {
                 hidden.push((pane.to_string(), zoomed.clone()));
             }
         }
@@ -2142,7 +2146,9 @@ impl Session {
                     .tabs
                     .iter()
                     .find(|held| held.name == tab.tab)
-                    .map(|held| held.root.panes().into_iter().map(str::to_string).collect())
+                    .map(|held| {
+                        held.layout.local_members().into_iter().map(str::to_string).collect()
+                    })
                     .unwrap_or_default();
                 self.api_panes_changed(&panes);
             }
@@ -2237,7 +2243,9 @@ impl Session {
         }
         let target = self.target(create.placement, &create.pane, maker.as_deref())?;
         let neighbour = match &target {
-            Target::Beside { pane, .. } => self.pane_index(pane).map(|index| &self.panes[index]),
+            Target::Beside { pane, .. } | Target::Over { pane, .. } => {
+                self.pane_index(pane).map(|index| &self.panes[index])
+            }
             Target::NewTab { .. }
             | Target::Helpers { .. }
             | Target::InTree { .. }
@@ -2469,16 +2477,24 @@ impl Session {
 
     fn placement_refusal(&self, pane: &str, target: &Target) -> Option<Reply> {
         match target {
-            Target::Beside { pane, .. } if self.tab_of(pane).is_none() => Some(Reply::not_there(
-                format!("{pane} closed while the pane beside it was starting"),
-            )),
-            Target::InTree { tab, root, generation, based_on, .. } => self
-                .check_tree(tab, root, *generation, *based_on, Some(pane))
+            Target::Beside { pane, .. } | Target::Over { pane, .. } => {
+                let Some(index) = self.tab_of(pane) else {
+                    return Some(Reply::not_there(format!("{pane} closed while the pane was starting")));
+                };
+                if matches!(target, Target::Over { .. }) {
+                    return self.local_float_refusal(index);
+                }
+                if !self.tabs[index].layout.has_local_tile(pane) {
+                    return Some(Reply::refused(format!("{pane} is floating; split beside a tiled pane")));
+                }
+                None
+            }
+            Target::InTree { tab, layout, complete, generation, based_on, .. } => self
+                .check_layout(tab, layout, *complete, (*generation, *based_on), Some(pane))
                 .err()
                 .map(|refused| {
                     Reply::refused(format!(
-                        "the tab changed while the pane was starting, and the tree it was to go \
-                         in no longer fits: {}",
+                        "the tab changed while the pane was starting, and the layout no longer fits: {}",
                         refused.reason
                     ))
                 }),
@@ -2920,18 +2936,20 @@ impl Session {
         fresh: String,
     ) -> (String, bool) {
         let in_old_tab =
-            self.tab_index(&closed.name).filter(|&index| !self.tabs[index].root.has_foreign());
+            self.tab_index(&closed.name).filter(|&index| !self.tabs[index].layout.has_foreign());
         let among_helpers =
             || closed.helpers_of.as_deref().and_then(|maker| self.helpers_tab(maker));
         if let Some(index) = in_old_tab.or_else(among_helpers) {
-            let beside = closed.neighbours.as_ref().filter(|_| in_old_tab.is_some());
-            return (self.put_back_into(index, pane, beside), false);
+            let place = in_old_tab.is_some().then_some(closed);
+            return (self.put_back_into(index, pane, place), false);
         }
+        let mut layout = Layout::default();
+        put_back(&mut layout, pane, Some(closed));
         let tab = Tab {
             name: fresh.clone(),
             label: closed.label.clone(),
             color: closed.color.clone(),
-            root: Node::Pane(pane.to_string()),
+            layout,
             zoomed: None,
             hidden: closed.hidden,
             helpers_of: closed.helpers_of.clone(),
@@ -2949,12 +2967,10 @@ impl Session {
         &mut self,
         index: usize,
         pane: &str,
-        beside: Option<&tree::Neighbours>,
+        place: Option<&persist::ClosedTab>,
     ) -> String {
         let tab = &mut self.tabs[index];
-        if !beside.is_some_and(|beside| tab.root.put_back(pane, beside)) {
-            tab.root.append_column(pane);
-        }
+        put_back(&mut tab.layout, pane, place);
         let (name, record) = (tab.name.clone(), tab.record());
         self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
         name
@@ -3063,14 +3079,26 @@ impl Session {
         };
         match placement {
             proto::placement::Where::Beside(beside) => {
-                if self.pane_index(&beside.pane).is_none() {
-                    return Err(Reply::not_there(format!(
-                        "no pane {} on this daemon",
-                        beside.pane
-                    )));
-                }
+                let index = self.tab_of(&beside.pane).ok_or_else(|| {
+                    Reply::not_there(format!("no pane {} on this daemon", beside.pane))
+                })?;
                 if beside.pane == moving {
                     return Err(Reply::refused("a pane cannot be placed beside itself"));
+                }
+                if let Some(floating) = beside.floating {
+                    if beside.side != 0 || beside.ratio.is_some() {
+                        return Err(Reply::refused(
+                            "floating placement has no split side or ratio",
+                        ));
+                    }
+                    if let Some(refused) = self.local_float_refusal(index) {
+                        return Err(refused);
+                    }
+                    let bounds = tab_layout::bounds(floating).map_err(Reply::refused)?;
+                    return Ok(Target::Over { pane: beside.pane, bounds });
+                }
+                if !self.tabs[index].layout.has_local_tile(&beside.pane) {
+                    return Err(Reply::refused("split beside a tiled pane"));
                 }
                 let side = side(beside.side).ok_or_else(|| {
                     Reply::refused("the side is not one of left, right, up or down")
@@ -3080,10 +3108,16 @@ impl Session {
             }
             proto::placement::Where::NewTab(new_tab) => {
                 self.free_tab(&new_tab.tab)?;
+                let floating =
+                    new_tab.floating.map(tab_layout::bounds).transpose().map_err(Reply::refused)?;
+                if new_tab.hidden && floating.is_some() {
+                    return Err(Reply::refused("a new pane cannot be both floating and hidden"));
+                }
                 Ok(Target::NewTab {
                     name: new_tab.tab,
                     label: new_tab.label.unwrap_or_default(),
                     hidden: new_tab.hidden,
+                    floating,
                 })
             }
             proto::placement::Where::Helpers(helpers) => {
@@ -3101,15 +3135,14 @@ impl Session {
                 })
             }
             proto::placement::Where::InTree(in_tree) => {
-                let root = in_tree
-                    .root
-                    .ok_or_else(|| Reply::refused("the placement carries no tree"))
-                    .and_then(|root| node_from_record(&root).map_err(Reply::refused))?;
-                self.check_tree(
+                let complete = in_tree.floating.is_some();
+                let layout = Layout::from_record(in_tree.root.as_ref(), in_tree.floating)
+                    .map_err(Reply::refused)?;
+                self.check_layout(
                     &in_tree.tab,
-                    &root,
-                    in_tree.generation,
-                    in_tree.based_on,
+                    &layout,
+                    complete,
+                    (in_tree.generation, in_tree.based_on),
                     Some(moving),
                 )?;
                 let new_part = self.tab_index(&in_tree.tab).is_none();
@@ -3121,7 +3154,8 @@ impl Session {
                 };
                 Ok(Target::InTree {
                     tab: in_tree.tab,
-                    root,
+                    layout,
+                    complete,
                     generation: in_tree.generation,
                     based_on: in_tree.based_on,
                     makes: new_part,
@@ -3141,16 +3175,17 @@ impl Session {
     /// The checks on panes are what keep a window's write from undoing this daemon's own
     /// changes: a pane that opened or closed here after the window read the tree makes the tree
     /// name one too few or one too many.
-    fn check_tree(
+    fn check_layout(
         &self,
         tab: &str,
-        root: &Node,
-        generation: u64,
-        based_on: u64,
+        layout: &Layout,
+        complete: bool,
+        (generation, based_on): (u64, u64),
         joining: Option<&str>,
     ) -> Result<(), Reply> {
+        layout.validate_floating().map_err(Reply::refused)?;
         let mut seen = HashSet::new();
-        if let Some(twice) = root.leaves().into_iter().find(|leaf| !seen.insert(*leaf)) {
+        if let Some(twice) = layout.members().into_iter().find(|leaf| !seen.insert(*leaf)) {
             return Err(Reply::refused(format!("the tree names {twice} twice")));
         }
         if generation <= based_on {
@@ -3161,6 +3196,11 @@ impl Session {
         }
         if let Some(index) = self.tab_index(tab) {
             let held = &self.tabs[index];
+            if !complete && !held.layout.floating.is_empty() {
+                return Err(Reply::refused(
+                    "a layout write must account for the tab's floating panes",
+                ));
+            }
             if based_on < held.layout_generation {
                 return Err(Reply::refused(format!(
                     "tab {tab} is at layout generation {}, newer than the {based_on} this tree \
@@ -3168,14 +3208,15 @@ impl Session {
                     held.layout_generation
                 )));
             }
-            if let Some(left_out) = held.root.panes().into_iter().find(|pane| !root.contains(pane))
+            if let Some(left_out) =
+                held.layout.local_members().into_iter().find(|pane| !layout.holds(pane))
             {
                 return Err(Reply::refused(format!(
                     "the tree leaves out {left_out}, which this daemon holds in tab {tab}"
                 )));
             }
         }
-        for pane in root.panes() {
+        for pane in layout.local_members() {
             if Some(pane) == joining {
                 continue;
             }
@@ -3194,14 +3235,21 @@ impl Session {
                 Some(_) => {}
             }
         }
+        for pane in layout.members() {
+            if !layout.holds(pane) && self.tab_of(pane).is_some() {
+                return Err(Reply::refused(format!(
+                    "the layout names local pane {pane} as foreign"
+                )));
+            }
+        }
         if let Some(joining) = joining
-            && !root.contains(joining)
+            && !layout.holds(joining)
         {
             return Err(Reply::refused(format!(
                 "the tree does not name {joining}, the pane it is to place, as this daemon's"
             )));
         }
-        if root.panes().is_empty() {
+        if layout.local_members().is_empty() {
             return Err(Reply::refused("the tree names none of this daemon's panes"));
         }
         Ok(())
@@ -3232,14 +3280,14 @@ impl Session {
             .iter()
             .position(|tab| made_for(tab) && tab.hidden)
             .or_else(|| {
-                self.tabs
-                    .iter()
-                    .position(|tab| made_for(tab) && tab.root.panes().into_iter().all(helps))
+                self.tabs.iter().position(|tab| {
+                    made_for(tab) && tab.layout.local_members().into_iter().all(helps)
+                })
             })
             .or_else(|| {
                 self.tabs
                     .iter()
-                    .position(|tab| tab.hidden && tab.root.panes().into_iter().any(helps))
+                    .position(|tab| tab.hidden && tab.layout.local_members().into_iter().any(helps))
             })
     }
 
@@ -3248,17 +3296,33 @@ impl Session {
         match target {
             Target::Beside { pane: beside, side, ratio } => {
                 let index = self.tab_of(&beside).expect("a checked neighbour is in a tab");
-                self.tabs[index].root.insert(&beside, pane, side, ratio);
+                self.tabs[index]
+                    .layout
+                    .root
+                    .as_mut()
+                    .expect("a checked tile has a split tree")
+                    .insert(&beside, pane, side, ratio);
                 let record = self.tabs[index].record();
                 self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
             }
-            Target::NewTab { name, label, hidden } => {
-                let root = Node::Pane(pane.to_string());
+            Target::Over { pane: anchor, bounds } => {
+                let index = self.tab_of(&anchor).expect("a checked anchor is in a tab");
+                self.tabs[index].layout.float(pane, bounds, None);
+                let record = self.tabs[index].record();
+                self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
+            }
+            Target::NewTab { name, label, hidden, floating } => {
+                let mut layout = Layout::default();
+                if let Some(bounds) = floating {
+                    layout.float(pane, bounds, None);
+                } else {
+                    layout.tile(pane, None);
+                }
                 let tab = Tab {
                     name,
                     label,
                     color: None,
-                    root,
+                    layout,
                     zoomed: None,
                     hidden,
                     helpers_of: None,
@@ -3270,23 +3334,23 @@ impl Session {
             }
             Target::Helpers { maker, name, label } => {
                 if let Some(index) = self.helpers_tab(&maker) {
-                    self.tabs[index].root.append_column(pane);
+                    self.tabs[index].layout.tile(pane, None);
                     let record = self.tabs[index].record();
                     self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
                 } else {
-                    self.place(pane, Target::NewTab { name, label, hidden: true });
+                    self.place(pane, Target::NewTab { name, label, hidden: true, floating: None });
                     self.tabs.last_mut().expect("a tab was just made").helpers_of = Some(maker);
                 }
             }
             Target::Reopened { tab, fresh } => {
                 self.place_reopened(pane, &tab, fresh);
             }
-            Target::InTree { tab: name, root, generation, label, color, hidden, .. } => {
+            Target::InTree { tab: name, layout, generation, label, color, hidden, .. } => {
                 if let Some(index) = self.tab_index(&name) {
                     let tab = &mut self.tabs[index];
-                    tab.root = root;
+                    tab.layout = layout;
                     tab.layout_generation = generation;
-                    if tab.zoomed.as_ref().is_some_and(|zoomed| !tab.root.has_leaf(zoomed)) {
+                    if tab.zoomed.as_ref().is_some_and(|zoomed| !tab.layout.has_tile(zoomed)) {
                         tab.zoomed = None;
                     }
                     let record = tab.record();
@@ -3296,7 +3360,7 @@ impl Session {
                         name,
                         label,
                         color,
-                        root,
+                        layout,
                         zoomed: None,
                         hidden,
                         helpers_of: None,
@@ -3317,14 +3381,11 @@ impl Session {
     fn lift(&mut self, pane: &str) -> Payload {
         let index = self.tab_of(pane).expect("every pane is in a tab");
         let tab = &mut self.tabs[index];
-        let root = std::mem::replace(&mut tab.root, Node::Pane(String::new()));
+        tab.layout.remove(pane);
         if tab.zoomed.as_deref() == Some(pane) {
             tab.zoomed = None;
         }
-        if let Some(rest) = root.without(pane).0
-            && !rest.panes().is_empty()
-        {
-            tab.root = rest;
+        if !tab.layout.local_members().is_empty() {
             return Payload::TabChanged(proto::TabChanged { tab: Some(tab.record()) });
         }
         let closed = self.tabs.remove(index);
@@ -4944,7 +5005,7 @@ impl Session {
     /// Keeps each helper in the tab at `index` whose maker has closed: somebody brought it on
     /// screen, so it is theirs to close, and it no longer closes once idle.
     fn keep_shown_helpers(&mut self, index: usize) {
-        let shown: HashSet<&str> = self.tabs[index].root.panes().into_iter().collect();
+        let shown: HashSet<&str> = self.tabs[index].layout.local_members().into_iter().collect();
         for pane in &mut self.panes {
             if pane.record.maker_closed
                 && !pane.kept_after_maker_closed
@@ -5061,7 +5122,12 @@ impl Session {
         let Some(direction) = side(resize.direction) else {
             return Reply::refused("the direction is not one of left, right, up or down");
         };
-        match self.tabs[index].root.resize(&resize.pane, direction, resize.fraction) {
+        let Some(root) =
+            self.tabs[index].layout.root.as_mut().filter(|root| root.contains(&resize.pane))
+        else {
+            return Reply::refused("this pane is floating; change its floating bounds");
+        };
+        match root.resize(&resize.pane, direction, resize.fraction) {
             Resized::Moved => {
                 let record = self.tabs[index].record();
                 self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
@@ -5084,6 +5150,9 @@ impl Session {
             return refused;
         }
         let tab = &mut self.tabs[index];
+        if !tab.layout.has_local_tile(&zoom.pane) {
+            return Reply::refused("split zoom applies to tiled panes");
+        }
         let is_zoomed = tab.zoomed.as_deref() == Some(zoom.pane.as_str());
         if is_zoomed == zoom.zoomed {
             return Reply::already();
@@ -5110,10 +5179,105 @@ impl Session {
         if let Some(refused) = self.spans_machines(index) {
             return refused;
         }
-        self.tabs[index].root.swap(&swap.pane, &swap.with);
+        let Some(root) = self.tabs[index]
+            .layout
+            .root
+            .as_mut()
+            .filter(|root| root.contains(&swap.pane) && root.contains(&swap.with))
+        else {
+            return Reply::refused("only tiled panes can swap split positions");
+        };
+        root.swap(&swap.pane, &swap.with);
         let record = self.tabs[index].record();
         self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
         Reply::done()
+    }
+
+    fn set_floating(&mut self, set: pane_request::SetFloating) -> Reply {
+        use pane_request::set_floating::Change;
+
+        let Some(index) = self.tab_of(&set.pane) else {
+            return Reply::not_there(format!("no pane {} on this daemon", set.pane));
+        };
+        if set.tab.as_ref().is_some_and(|tab| *tab != self.tabs[index].name) {
+            return Reply::refused("the pane has moved to another tab");
+        }
+        if let Some(refused) = self.local_float_refusal(index) {
+            return refused;
+        }
+        let Some(change) = set.change else {
+            return Reply::refused("the request carries no floating change");
+        };
+        let tab = &mut self.tabs[index];
+        let layout = &mut tab.layout;
+        let floating = layout.float_index(&set.pane);
+        match change {
+            Change::Float(bounds) => {
+                let bounds = match tab_layout::bounds(bounds) {
+                    Ok(bounds) => bounds,
+                    Err(why) => return Reply::refused(why),
+                };
+                if floating.is_some() {
+                    return Reply::already();
+                }
+                let tiled = layout.neighbours(&set.pane);
+                layout.remove(&set.pane);
+                layout.float(&set.pane, bounds, tiled);
+                if tab.zoomed.as_deref() == Some(&set.pane) {
+                    tab.zoomed = None;
+                }
+            }
+            Change::Tile(_) => {
+                let Some(floating) = floating else { return Reply::already() };
+                let entry = layout.floating.remove(floating);
+                layout.tile(&set.pane, entry.placement.tiled.as_ref());
+            }
+            update => {
+                let Some(floating) = floating else {
+                    return Reply::refused("this pane is tiled; float it first");
+                };
+                let placement = &mut layout.floating[floating].placement;
+                match update {
+                    Change::Bounds(bounds) => {
+                        let bounds = match tab_layout::bounds(bounds) {
+                            Ok(bounds) => bounds,
+                            Err(why) => return Reply::refused(why),
+                        };
+                        if placement.bounds == bounds {
+                            return Reply::already();
+                        }
+                        placement.bounds = bounds;
+                    }
+                    Change::Minimized(minimized) => {
+                        if placement.minimized == minimized {
+                            return Reply::already();
+                        }
+                        placement.minimized = minimized;
+                    }
+                    Change::Front(front) => {
+                        let at = if front { layout.floating.len() - 1 } else { 0 };
+                        if floating == at {
+                            return Reply::already();
+                        }
+                        let entry = layout.floating.remove(floating);
+                        layout.floating.insert(at, entry);
+                    }
+                    Change::Float(_) | Change::Tile(_) => unreachable!("handled before updates"),
+                }
+            }
+        }
+        let record = tab.record();
+        self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
+        Reply::done()
+    }
+
+    fn local_float_refusal(&self, index: usize) -> Option<Reply> {
+        if self.tabs[index].hidden {
+            return Some(Reply::refused(
+                "show the hidden pane before changing its floating placement",
+            ));
+        }
+        self.spans_machines(index)
     }
 
     fn move_pane(&mut self, moved: pane_request::Move) -> Reply {
@@ -5141,7 +5305,7 @@ impl Session {
             log::info("daemon.pane.moved", fields! { "pane" => moved.pane, "from" => source_name });
             return Reply::done();
         }
-        let staying = matches!(&target, Target::Beside { pane, .. }
+        let staying = matches!(&target, Target::Beside { pane, .. } | Target::Over { pane, .. }
             if self.tab_of(pane) == Some(source));
         let hiding = matches!(&target, Target::NewTab { hidden: true, .. });
         let hidden_from = (hiding && !self.tabs[source].hidden)
@@ -5223,14 +5387,18 @@ impl Session {
         let Some(index) = self.tab_index(name) else {
             return Reply::not_there(format!("no tab {name} on this daemon"));
         };
-        for pane in
-            self.tabs[index].root.panes().into_iter().map(str::to_string).collect::<Vec<_>>()
+        for pane in self.tabs[index]
+            .layout
+            .local_members()
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>()
         {
             self.remember_closing(&pane, false);
         }
         let tab = self.tabs.remove(index);
         self.emit(Payload::TabClosed(proto::TabClosed { tab: tab.name.clone() }));
-        for pane in tab.root.panes() {
+        for pane in tab.layout.local_members() {
             self.forget(pane, proto::CloseReason::Requested, None);
         }
         Reply::done()
@@ -5268,24 +5436,33 @@ impl Session {
 
     /// Shows the pane alone in hidden tab `index` back where somebody hid it from: the tab it
     /// left, as Reopen Pane puts a closed pane back. None, to show the tab as it is, when the
-    /// tab holds more than that pane, the pane was hidden as it was made, or the tab it left has
-    /// gone, is hidden itself, or spans machines, which is the window's to arrange.
+    /// tab holds more than that pane, the pane was hidden as it was made, or the tab it left
+    /// cannot take it back. In the last case a float still gets its bounds in the current tab.
     fn show_where_hidden_from(&mut self, index: usize) -> Option<Reply> {
-        let pane = match self.tabs[index].root.panes().as_slice() {
+        let pane = match self.tabs[index].layout.local_members().as_slice() {
             [pane] => (*pane).to_string(),
             _ => return None,
         };
         let held = self.pane_index(&pane)?;
-        let from = self.panes[held].hidden_from.clone()?;
+        let mut from = self.panes[held].hidden_from.clone()?;
         let back = self.tab_index(&from.name).filter(|&old| {
             let old = &self.tabs[old];
-            !old.hidden && !old.root.has_foreign()
-        })?;
+            !old.hidden && !old.layout.has_foreign()
+        });
+        if let Some(floating) = &mut from.floating {
+            floating.placement.minimized = false;
+            if back.is_none() {
+                let layout = &mut self.tabs[index].layout;
+                layout.remove(&pane);
+                layout.restore_float(&pane, floating);
+            }
+        }
+        let back = back?;
         let lifted = self.lift(&pane);
         self.emit(lifted);
         // The lift closed the hidden tab, which may have come before the one going back.
         let back = self.tab_index(&from.name).unwrap_or(back);
-        let tab = self.put_back_into(back, &pane, from.neighbours.as_ref());
+        let tab = self.put_back_into(back, &pane, Some(&from));
         self.panes[held].hidden_from = None;
         self.persister.changed();
         log::info("daemon.pane.shown_back", fields! { "pane" => pane, "tab" => tab });
@@ -5295,7 +5472,7 @@ impl Session {
     /// Forgets where the panes of tab `index` were hidden from, as it is shown whole.
     fn forget_hidden_from(&mut self, index: usize) {
         let held: Vec<String> =
-            self.tabs[index].root.panes().into_iter().map(str::to_string).collect();
+            self.tabs[index].layout.local_members().into_iter().map(str::to_string).collect();
         for pane in &mut self.panes {
             if pane.hidden_from.is_some() && held.contains(&pane.record.pane) {
                 pane.hidden_from = None;
@@ -5367,7 +5544,10 @@ impl Session {
         let Some(path) = path else {
             return Reply::refused("a step in the path is neither first nor second");
         };
-        match self.tabs[index].root.set_ratio(&path, set.ratio) {
+        let Some(root) = self.tabs[index].layout.root.as_mut() else {
+            return Reply::refused("the tab has no split tree");
+        };
+        match root.set_ratio(&path, set.ratio) {
             Ok(true) => {
                 let record = self.tabs[index].record();
                 self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
@@ -5382,30 +5562,32 @@ impl Session {
         let Some(index) = self.tab_index(&set.tab) else {
             return Reply::not_there(format!("no tab {} on this daemon", set.tab));
         };
-        let root = match set.root.as_ref().map(node_from_record) {
-            Some(Ok(root)) => root,
-            Some(Err(why)) => return Reply::refused(why),
-            None => return Reply::refused("the request carries no tree"),
+        let complete = set.floating.is_some();
+        let layout = match Layout::from_record(set.root.as_ref(), set.floating) {
+            Ok(layout) => layout,
+            Err(why) => return Reply::refused(why),
         };
         let held = &self.tabs[index];
-        if held.root == root
+        if held.layout == layout
             && held.zoomed == set.zoomed
             && held.layout_generation == set.generation
         {
             return Reply::already();
         }
-        if let Err(refused) = self.check_tree(&set.tab, &root, set.generation, set.based_on, None) {
+        if let Err(refused) =
+            self.check_layout(&set.tab, &layout, complete, (set.generation, set.based_on), None)
+        {
             return refused;
         }
         if let Some(zoomed) = &set.zoomed
-            && !root.has_leaf(zoomed)
+            && !layout.has_tile(zoomed)
         {
             return Reply::refused(format!(
                 "the tree is zoomed on {zoomed}, which it does not name"
             ));
         }
         let tab = &mut self.tabs[index];
-        tab.root = root;
+        tab.layout = layout;
         tab.zoomed = set.zoomed;
         tab.layout_generation = set.generation;
         let record = tab.record();
@@ -5418,7 +5600,7 @@ impl Session {
     /// the window's next write and could be lost to it (MIP-8, section 3).
     fn spans_machines(&self, index: usize) -> Option<Reply> {
         let tab = &self.tabs[index];
-        tab.root.has_foreign().then(|| {
+        tab.layout.has_foreign().then(|| {
             Reply::refused(format!(
                 "tab {} spans machines, so its arrangement is the window's to write as a whole \
                  tree; ask the window, which sends it to every machine the tab is on",
@@ -6076,35 +6258,17 @@ impl Session {
 
     /// What a restart needs of the session now.
     pub(crate) fn persisted(&self) -> persist::State {
-        let tabs: Vec<_> = self
-            .tabs
-            .iter()
-            .map(|tab| persist::Tab {
-                name: tab.name.clone(),
-                label: tab.label.clone(),
-                color: tab.color.clone(),
-                zoomed: tab.zoomed.clone(),
-                root: tab.root.clone(),
-                hidden: tab.hidden,
-                helpers_of: tab.helpers_of.clone(),
-                layout_generation: tab.layout_generation,
-            })
-            .collect();
         let mut state = persist::State {
-            version: persist::version_for(&tabs),
+            version: 1,
             daemon: env!("CARGO_PKG_VERSION").to_string(),
             settings: self.settings.clone(),
-            tabs,
+            tabs: self.tabs.clone(),
             panes: self.panes.iter().map(saved_pane).collect(),
             released_callsigns: self.released.iter().cloned().collect(),
             pane_operations: self.pane_operations.saved(),
             closed_panes: self.remembered(state_since::now_ms()).cloned().collect(),
         };
-        if state.has_conversations() {
-            state.version = persist::CONVERSATION_VERSION;
-        } else if state.canvas_names().next().is_some() {
-            state.version = persist::CANVAS_VERSION;
-        }
+        state.version = state.version_for_contents();
         state
     }
 
@@ -6127,7 +6291,7 @@ impl Session {
     /// finish. A tab or pane whose name is already here - a client was quicker - is skipped.
     fn prepare_restore(
         &mut self,
-        tab: persist::Tab,
+        tab: Tab,
         saved: &HashMap<String, persist::Pane>,
         lost: &mut Lost,
     ) -> Option<Restoring> {
@@ -6148,7 +6312,7 @@ impl Session {
                                  of that name first",
                 },
             );
-            let panes = tab.root.panes();
+            let panes = tab.layout.local_members();
             lost.panes.extend(
                 panes.into_iter().filter(|pane| saved.contains_key(*pane)).map(str::to_string),
             );
@@ -6156,7 +6320,7 @@ impl Session {
             return None;
         }
         let mut panes = Vec::new();
-        for name in tab.root.panes() {
+        for name in tab.layout.local_members() {
             let Some(pane) = saved.get(name) else { continue };
             if taken(self, name) {
                 log::warn(
@@ -6355,18 +6519,18 @@ impl Session {
         if self.stopping {
             return;
         }
+        let mut tab = tab;
         let gone: Vec<String> = tab
-            .root
-            .panes()
+            .layout
+            .local_members()
             .into_iter()
             .filter(|pane| !back.contains(*pane))
             .map(str::to_string)
             .collect();
-        let mut root = Some(tab.root);
         for pane in &gone {
-            root = root.and_then(|root| root.without(pane).0);
+            tab.layout.remove(pane);
         }
-        let Some(root) = root.filter(|root| !root.panes().is_empty()) else {
+        if tab.layout.local_members().is_empty() {
             log::warn(
                 "daemon.state.tab_lost",
                 fields! {
@@ -6377,18 +6541,8 @@ impl Session {
             );
             lost.tabs.push(tab.name);
             return;
-        };
-        let zoomed = tab.zoomed.filter(|pane| root.has_leaf(pane));
-        let tab = Tab {
-            name: tab.name,
-            label: tab.label,
-            color: tab.color,
-            root,
-            zoomed,
-            hidden: tab.hidden,
-            helpers_of: tab.helpers_of,
-            layout_generation: tab.layout_generation,
-        };
+        }
+        tab.zoomed = tab.zoomed.filter(|pane| tab.layout.has_tile(pane));
         let record = tab.record();
         self.tabs.push(tab);
         self.emit(Payload::TabOpened(proto::TabOpened { tab: Some(record) }));
@@ -6695,7 +6849,7 @@ impl Session {
 
     /// The tabs of a handed-over state, every pane in them already adopted and every adopted
     /// pane in one of them: a pane in no tab could never be closed or saved.
-    pub(crate) fn adopt_tabs(&mut self, tabs: Vec<persist::Tab>) -> Result<(), String> {
+    pub(crate) fn adopt_tabs(&mut self, tabs: Vec<Tab>) -> Result<(), String> {
         if let Some(stray) =
             in_no_tab(self.panes.iter().map(|pane| pane.record.pane.as_str()), &tabs)
         {
@@ -6703,23 +6857,14 @@ impl Session {
         }
         for tab in tabs {
             if let Some(missing) =
-                tab.root.panes().into_iter().find(|pane| self.pane_index(pane).is_none())
+                tab.layout.local_members().into_iter().find(|pane| self.pane_index(pane).is_none())
             {
                 return Err(format!(
                     "tab {} holds pane {missing}, which was not handed over",
                     tab.name
                 ));
             }
-            self.tabs.push(Tab {
-                name: tab.name,
-                label: tab.label,
-                color: tab.color,
-                root: tab.root,
-                zoomed: tab.zoomed,
-                hidden: tab.hidden,
-                helpers_of: tab.helpers_of,
-                layout_generation: tab.layout_generation,
-            });
+            self.tabs.push(tab);
         }
         // Adopted panes arrive with no event, which is where asking is otherwise worked out and
         // where the API learns of a pane, so both happen here, every tab now in place.
@@ -6748,7 +6893,7 @@ impl Session {
                 request: Some(tab_request::Request::Close(close)),
             }) => {
                 self.tab_index(&close.tab).is_some_and(|index| {
-                    self.tabs[index].root.panes().into_iter().any(|pane| {
+                    self.tabs[index].layout.local_members().into_iter().any(|pane| {
                         self.find_pane(pane).is_ok_and(|pane| pane.body.canvas().is_some())
                     })
                 })
@@ -7020,7 +7165,7 @@ impl Session {
     }
 
     fn tab_of(&self, pane: &str) -> Option<usize> {
-        self.tabs.iter().position(|tab| tab.root.contains(pane))
+        self.tabs.iter().position(|tab| tab.layout.holds(pane))
     }
 }
 
@@ -7119,7 +7264,7 @@ pub(crate) fn grid(grid: proto::Grid) -> Result<Grid, String> {
     }
 }
 
-fn side(side: i32) -> Option<tree::Side> {
+pub(crate) fn side(side: i32) -> Option<tree::Side> {
     match proto::Side::try_from(side).ok()? {
         proto::Side::Left => Some(tree::Side::Left),
         proto::Side::Right => Some(tree::Side::Right),
@@ -7137,7 +7282,7 @@ fn branch(branch: i32) -> Option<tree::Branch> {
     }
 }
 
-fn node_record(node: &Node) -> proto::Node {
+pub(crate) fn node_record(node: &Node) -> proto::Node {
     let node = match node {
         Node::Pane(name) => proto::node::Node::Pane(name.clone()),
         Node::Foreign { pane, daemon } => proto::node::Node::Foreign(proto::Foreign {
@@ -7162,7 +7307,7 @@ fn node_record(node: &Node) -> proto::Node {
 
 /// A tree a window sent, refused when it is not one: a split with a child missing, an axis or
 /// ratio no split has, or a leaf with no name.
-fn node_from_record(node: &proto::Node) -> Result<Node, String> {
+pub(crate) fn node_from_record(node: &proto::Node) -> Result<Node, String> {
     match &node.node {
         Some(proto::node::Node::Pane(name)) => {
             valid_name("pane", name)?;
@@ -7964,11 +8109,8 @@ fn wait_on_screen(record: &mut proto::Pane, turns: &mut Turns, on_screen: Option
 }
 
 /// The first of `panes` that none of `tabs` holds.
-fn in_no_tab<'a>(
-    mut panes: impl Iterator<Item = &'a str>,
-    tabs: &[persist::Tab],
-) -> Option<&'a str> {
-    panes.find(|pane| !tabs.iter().any(|tab| tab.root.panes().contains(pane)))
+fn in_no_tab<'a>(mut panes: impl Iterator<Item = &'a str>, tabs: &[Tab]) -> Option<&'a str> {
+    panes.find(|pane| !tabs.iter().any(|tab| tab.layout.local_members().contains(pane)))
 }
 
 #[cfg(test)]
@@ -8090,7 +8232,12 @@ mod tests {
             .unwrap();
         session.place(
             "terminal",
-            Target::NewTab { name: "t1".into(), label: proto::Label::default(), hidden: false },
+            Target::NewTab {
+                name: "t1".into(),
+                label: proto::Label::default(),
+                hidden: false,
+                floating: None,
+            },
         );
         session.next_serial += 1;
         let serial = session.next_serial;
@@ -8192,7 +8339,7 @@ mod tests {
         assert!(session.nudges_due().is_empty());
         assert!(!session.wants_typing());
         let state = session.persisted();
-        assert_eq!(state.tabs[0].root.panes(), ["terminal", "canvas"]);
+        assert_eq!(state.tabs[0].layout.local_members(), ["terminal", "canvas"]);
         assert_eq!(state.canvas_names().collect::<Vec<_>>(), ["canvas"]);
         assert_eq!(state.version, persist::CANVAS_VERSION);
         let asker = Outbox::open(&events).unwrap();
@@ -8205,7 +8352,7 @@ mod tests {
         assert!(!session.not_replaced());
 
         assert_eq!(session.close_pane("canvas", "").outcome, Outcome::Done);
-        assert_eq!(session.tabs[0].root.panes(), ["terminal"]);
+        assert_eq!(session.tabs[0].layout.local_members(), ["terminal"]);
         assert!(session.reopen_until("canvas").is_some());
         assert_eq!(session.begin_replacing(), Ok(()));
         let mut handing = session.handing();
@@ -8327,16 +8474,19 @@ mod tests {
 
     #[test]
     fn a_pane_handed_over_in_no_tab_is_found() {
-        let tab = |name: &str, panes: [&str; 2]| persist::Tab {
+        let tab = |name: &str, panes: [&str; 2]| Tab {
             name: name.to_string(),
             label: proto::Label::default(),
             color: None,
             zoomed: None,
-            root: Node::Split {
-                axis: tree::Axis::Columns,
-                ratio: 0.5,
-                first: Box::new(Node::Pane(panes[0].to_string())),
-                second: Box::new(Node::Pane(panes[1].to_string())),
+            layout: Layout {
+                root: Some(Node::Split {
+                    axis: tree::Axis::Columns,
+                    ratio: 0.5,
+                    first: Box::new(Node::Pane(panes[0].to_string())),
+                    second: Box::new(Node::Pane(panes[1].to_string())),
+                }),
+                ..Layout::default()
             },
             hidden: false,
             helpers_of: None,

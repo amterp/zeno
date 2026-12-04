@@ -1,0 +1,26 @@
+id = "floating-pane-placement"
+question = "How does a daemon store tiled, floating and hidden pane placement?"
+tags = ["daemon", "panes", "layout"]
+paths = ["crates/muster-daemon/src/tab_layout.rs", "crates/muster-daemon/src/persist.rs", "proto/muster_daemon.proto"]
+
+[[revisions]]
+id = "zah6dmhj"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The tab holds a split tree and a list of floats in back-to-front order. A pane appears once
+between the two. A float keeps fractional bounds and its position in the list while minimized.
+A hidden tab keeps its arrangement for Show and its panes have no window placement. A pane
+hidden on its own remembers the placement it left. A pane body and its placement can change
+independently. State format 5 is used when a tab or a reopen record needs floating data.
+'''
+why = '''
+The daemon already owns the tab layout and the information a pane needs to return after hiding
+or closing. Keeping floating placement there lets a handoff preserve the whole arrangement
+along with the programs. A float can change size without moving a split. A daemon too old to
+restore floats can identify a newer state file before reading it.
+'''
+review = "Overnight design decision for morning review"
