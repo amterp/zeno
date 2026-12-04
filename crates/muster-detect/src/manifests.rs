@@ -13,7 +13,7 @@
 //! Recognised here with no rules, they would read idle while they worked, so they stay
 //! unknown; a manifest in the override directory names them for whoever wants the name shown.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,6 +23,10 @@ use muster_adapters::directory::{self, AdapterFile};
 
 use crate::manifest::{ENGINE_VERSION, Explanation, Manifest, Pass, Server};
 use crate::{Agent, Detection, Input, Prompt, State};
+
+mod extends;
+
+pub use extends::{Derived, Written};
 
 /// Where a manifest in use came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,6 +139,8 @@ pub struct Listed {
     /// What a person calls the adapter the agent's harness has, when it has one, and the
     /// harness directory it is in when it is not compiled in.
     pub adapter: Option<(String, Option<PathBuf>)>,
+    /// The harness its manifest extends, when it extends one.
+    pub extends: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -142,10 +148,24 @@ struct Entry {
     agent: Agent,
     manifest: Manifest,
     source: Source,
-    /// The manifest as written, which is what decides whether two loads differ for an agent.
+    /// The manifest as written, which is what decides whether two loads differ for an agent;
+    /// for one that extends another, as resolved over its base.
     text: Arc<str>,
     /// What this entry replaced, lowest layer first.
     shadowed: Vec<Source>,
+    /// The harnesses its manifest extends, nearest first.
+    bases: Vec<Agent>,
+}
+
+/// A manifest offered for an agent by one layer, before the layers are resolved into the one in
+/// use.
+#[derive(Debug, Clone)]
+struct Candidate {
+    written: Written,
+    source: Source,
+    text: Arc<str>,
+    /// The adapter its harness directory holds, when it is in one that has one.
+    adapter: Option<DirectoryAdapter>,
 }
 
 /// An adapter a harness directory holds.
@@ -198,7 +218,7 @@ pub struct Sources<'a> {
 /// A harness directory as the loader reads it.
 #[derive(Debug, Clone)]
 pub struct HarnessDirectory {
-    pub manifest: Manifest,
+    pub manifest: Written,
     pub text: String,
     pub adapter: Option<AdapterFile>,
     /// Keys its `adapter.toml` has that this Muster does not read.
@@ -236,10 +256,25 @@ impl Manifests {
                     source: Source::BuiltIn,
                     text: Arc::from(text),
                     shadowed: Vec::new(),
+                    bases: Vec::new(),
                 }
             })
             .collect();
         Manifests::indexed(entries, HashMap::new())
+    }
+
+    /// The built-in manifests as the lowest layer of candidates.
+    fn built_in_candidates() -> Vec<Candidate> {
+        Manifests::built_in()
+            .entries
+            .into_iter()
+            .map(|entry| Candidate {
+                written: Written::Plain(Box::new(entry.manifest)),
+                source: entry.source,
+                text: entry.text,
+                adapter: None,
+            })
+            .collect()
     }
 
     /// The manifests compiled into this crate as written, by file name: what an app built
@@ -261,6 +296,8 @@ impl Manifests {
             .unwrap_or_default()
             .iter()
             .filter_map(|path| read_harness_directory(path).ok())
+            // An app's manifest cannot name a base, so a variant is left to the directory itself.
+            .filter(|harness| harness.manifest.extends().is_none())
             .map(|harness| (harness.manifest.id().to_string(), harness.text))
             .collect()
     }
@@ -280,28 +317,29 @@ impl Manifests {
     }
 
     fn loading(sources: &Sources<'_>, mut draft: Option<Draft<'_>>) -> (Manifests, Vec<Warning>) {
-        let mut entries = Manifests::built_in().entries;
-        let mut adapters = HashMap::new();
+        let mut candidates = Manifests::built_in_candidates();
         let mut warnings = Vec::new();
 
         if let Some(root) = sources.shipped {
-            load_directories(root, Source::Shipped, &mut entries, &mut adapters, &mut warnings);
+            load_directories(root, Source::Shipped, &mut candidates, &mut warnings);
         }
 
         for (name, text) in sources.app {
             let source = Source::App(name.clone());
-            match app_manifest(text, &entries) {
-                Ok(manifest) => place(&mut entries, manifest, source, text),
+            match app_manifest(text, &candidates) {
+                Ok(manifest) => {
+                    candidates.push(candidate(Written::Plain(Box::new(manifest)), source, text));
+                }
                 Err(problem) => warnings.push(Warning::ignored(source, problem)),
             }
         }
 
         if let Some(root) = sources.synced {
-            load_directories(root, Source::Synced, &mut entries, &mut adapters, &mut warnings);
+            load_directories(root, Source::Synced, &mut candidates, &mut warnings);
         }
 
         if let Some(root) = sources.harnesses {
-            load_directories(root, Source::Directory, &mut entries, &mut adapters, &mut warnings);
+            load_directories(root, Source::Directory, &mut candidates, &mut warnings);
         }
 
         let overrides = sources.overrides;
@@ -317,12 +355,12 @@ impl Manifests {
             if Some(&path) == draft_at.as_ref()
                 && let Some(Draft { manifest, text, path }) = draft.take()
             {
-                place(&mut entries, manifest, Source::Override(path.to_path_buf()), text);
+                candidates.push(candidate(manifest, Source::Override(path.to_path_buf()), text));
                 continue;
             }
             match read_override(&path) {
                 Ok((manifest, text)) => {
-                    place(&mut entries, manifest, Source::Override(path), &text);
+                    candidates.push(candidate(manifest, Source::Override(path), &text));
                 }
                 Err(problem) => {
                     warnings.push(Warning::ignored(Source::Override(path), problem));
@@ -330,8 +368,9 @@ impl Manifests {
             }
         }
         if let Some(Draft { manifest, text, path }) = draft {
-            place(&mut entries, manifest, Source::Override(path.to_path_buf()), text);
+            candidates.push(candidate(manifest, Source::Override(path.to_path_buf()), text));
         }
+        let (entries, adapters) = resolve(candidates, &mut warnings);
         (Manifests::indexed(entries, adapters), warnings)
     }
 
@@ -375,6 +414,7 @@ impl Manifests {
                 adapter: self.adapter_for(entry.agent.id()).map(|adapter| {
                     (adapter.name().to_string(), adapter.directory().map(Path::to_path_buf))
                 }),
+                extends: entry.bases.first().map(|base| base.id().to_string()),
             })
             .collect();
         listed.sort_by(|a, b| a.agent.id().cmp(b.agent.id()));
@@ -420,6 +460,15 @@ impl Manifests {
             let owners = order_now.iter().chain(&order_before).map(|(_, agent)| Agent::new(agent));
             changed.extend(owners);
         }
+        // A variant's text is resolved over its base's, so it changes with it already; said
+        // here as well, so a variant never depends on that.
+        let dependents: Vec<Agent> = self
+            .entries
+            .iter()
+            .filter(|entry| entry.bases.iter().any(|base| changed.contains(base)))
+            .map(|entry| entry.agent.clone())
+            .collect();
+        changed.extend(dependents);
         changed.sort_by(|a, b| a.id().cmp(b.id()));
         changed.dedup();
         changed
@@ -444,13 +493,35 @@ impl Manifests {
     /// The adapter the harness with id `agent` has: the one its harness directory holds, a
     /// person's over Muster's, else one compiled in. None for a harness with no adapter, whose
     /// agents are read off their screens alone.
+    ///
+    /// A harness whose manifest extends another's runs that harness's hooks, so with no adapter
+    /// of its own it has the nearest base's.
     pub fn adapter_for(&self, agent: &str) -> Option<Adapter<'_>> {
-        match self.adapters.get(agent) {
+        let own = |id: &str| match self.adapters.get(id) {
             Some(found) => Some(Adapter::Directory(found)),
             None => catalog::adapters()
-                .find(|(id, _)| *id == agent)
+                .find(|(compiled, _)| *compiled == id)
                 .map(|(_, adapter)| Adapter::Compiled(adapter)),
+        };
+        own(agent).or_else(|| {
+            let entry = self.entries.iter().find(|entry| entry.agent.id() == agent)?;
+            entry.bases.iter().find_map(|base| own(base.id()))
+        })
+    }
+
+    /// The harnesses the agent's manifest extends, nearest first.
+    pub fn bases(&self, agent: &Agent) -> &[Agent] {
+        self.entry(agent).map_or(&[], |entry| &entry.bases)
+    }
+
+    /// Whether `named`, the agent a report names, is `agent` or a harness its manifest extends:
+    /// a variant runs its base's hooks, which report under the base's name.
+    pub fn speaks_for(&self, agent: &Agent, named: &str) -> bool {
+        if lookup_name(named) == lookup_name(agent.id()) {
+            return true;
         }
+        self.agent_named(named)
+            .is_some_and(|named| named == *agent || self.bases(agent).contains(&named))
     }
 
     /// Every agent whose harness has an adapter, with it, by id.
@@ -679,27 +750,155 @@ pub(crate) fn shipped_in_checkout() -> Manifests {
 /// file it was read from.
 #[derive(Debug, Clone)]
 pub struct Draft<'a> {
-    pub manifest: Manifest,
+    pub manifest: Written,
     pub text: &'a str,
     pub path: &'a Path,
 }
 
-/// Replaces the manifest with the same id, or adds a new agent.
-fn place(entries: &mut Vec<Entry>, manifest: Manifest, source: Source, text: &str) {
-    let mut entry = Entry {
-        agent: Agent::new(manifest.id()),
-        manifest,
-        source,
-        text: Arc::from(text),
-        shadowed: Vec::new(),
-    };
-    match entries.iter_mut().find(|existing| existing.agent == entry.agent) {
-        Some(existing) => {
-            entry.shadowed = std::mem::take(&mut existing.shadowed);
-            entry.shadowed.push(existing.source.clone());
-            *existing = entry;
+fn candidate(written: Written, source: Source, text: &str) -> Candidate {
+    Candidate { written, source, text: Arc::from(text), adapter: None }
+}
+
+/// The manifest in use for each agent, from every layer's candidates, lowest layer first: the
+/// highest candidate for an id that can be used, each id in the order it was first offered. A
+/// candidate that extends another is laid over the manifest in use for its base, whichever layer
+/// that came from, and one whose base cannot be found or used is a warning that leaves the
+/// candidate below it in use. Also the adapter each agent's harness directory holds, a higher
+/// layer's over a lower one's.
+fn resolve(
+    candidates: Vec<Candidate>,
+    warnings: &mut Vec<Warning>,
+) -> (Vec<Entry>, HashMap<String, DirectoryAdapter>) {
+    let mut ids: Vec<String> = Vec::new();
+    let mut offered: HashMap<String, Vec<Candidate>> = HashMap::new();
+    for candidate in candidates {
+        let id = lookup_name(candidate.written.id());
+        if !offered.contains_key(&id) {
+            ids.push(id.clone());
         }
-        None => entries.push(entry),
+        offered.entry(id).or_default().push(candidate);
+    }
+    let mut resolving =
+        Resolving { offered: &offered, done: HashMap::new(), unused: HashSet::new() };
+    for id in &ids {
+        resolving.resolve(id, &mut Vec::new(), warnings);
+    }
+    let Resolving { mut done, unused, .. } = resolving;
+    let entries = ids.iter().filter_map(|id| done.remove(id).flatten()).collect();
+    let mut adapters = HashMap::new();
+    for id in &ids {
+        for (at, candidate) in offered[id].iter().enumerate() {
+            if let Some(adapter) = &candidate.adapter
+                && !unused.contains(&(id.clone(), at))
+            {
+                adapters.insert(candidate.written.id().to_string(), adapter.clone());
+            }
+        }
+    }
+    (entries, adapters)
+}
+
+/// [`resolve`]'s work so far.
+struct Resolving<'a> {
+    offered: &'a HashMap<String, Vec<Candidate>>,
+    /// Each id resolved, to its entry, or to none when no candidate for it could be used.
+    done: HashMap<String, Option<Entry>>,
+    /// The candidates, by id and place, that extend a base and could not be laid over it.
+    unused: HashSet<(String, usize)>,
+}
+
+impl Resolving<'_> {
+    /// The entry in use for `id`, resolving it and the bases it needs first. `chain` holds the
+    /// ids being resolved on the way here, for a base that would be its own base.
+    fn resolve(
+        &mut self,
+        id: &str,
+        chain: &mut Vec<String>,
+        warnings: &mut Vec<Warning>,
+    ) -> Option<Entry> {
+        if let Some(done) = self.done.get(id) {
+            return done.clone();
+        }
+        let offered = self.offered.get(id)?;
+        chain.push(id.to_string());
+        let mut found = None;
+        for (at, candidate) in offered.iter().enumerate().rev() {
+            let shadowed = || offered[..at].iter().map(|below| below.source.clone()).collect();
+            let derived = match &candidate.written {
+                Written::Plain(manifest) => {
+                    found = Some(Entry {
+                        agent: Agent::new(manifest.id()),
+                        manifest: (**manifest).clone(),
+                        source: candidate.source.clone(),
+                        text: Arc::clone(&candidate.text),
+                        shadowed: shadowed(),
+                        bases: Vec::new(),
+                    });
+                    break;
+                }
+                Written::Derived(derived) => derived,
+            };
+            match self.over_base(derived, chain, warnings) {
+                Ok((manifest, text, bases)) => {
+                    found = Some(Entry {
+                        agent: Agent::new(manifest.id()),
+                        manifest,
+                        source: candidate.source.clone(),
+                        text: Arc::from(text),
+                        shadowed: shadowed(),
+                        bases,
+                    });
+                    break;
+                }
+                Err(problem) => {
+                    self.unused.insert((id.to_string(), at));
+                    warnings.push(Warning::ignored(candidate.source.clone(), problem));
+                }
+            }
+        }
+        chain.pop();
+        self.done.insert(id.to_string(), found.clone());
+        found
+    }
+
+    /// `derived` laid over the manifest in use for its base, with its text and its chain of
+    /// bases, or why it cannot be.
+    fn over_base(
+        &mut self,
+        derived: &Derived,
+        chain: &mut Vec<String>,
+        warnings: &mut Vec<Warning>,
+    ) -> Result<(Manifest, String, Vec<Agent>), String> {
+        let base = derived.base();
+        let key = lookup_name(base);
+        if chain.contains(&key) {
+            return Err(format!(
+                "it extends {base}, which extends it in turn, through {}",
+                chain.join(" and ")
+            ));
+        }
+        if chain.len() >= extends::MAX_CHAIN {
+            return Err(format!(
+                "it extends {base} at the end of a chain of {} bases, more than the {} a \
+                 manifest may build on",
+                chain.len(),
+                extends::MAX_CHAIN
+            ));
+        }
+        if !self.offered.contains_key(&key) {
+            return Err(format!(
+                "it extends {base}, and no manifest Muster has loaded is for {base}"
+            ));
+        }
+        let Some(entry) = self.resolve(&key, chain, warnings) else {
+            return Err(format!(
+                "it extends {base}, and no manifest for {base} could be used; see what was said of \
+                 {base}'s"
+            ));
+        };
+        let (manifest, text) = derived.resolve(&entry.text)?;
+        let bases = std::iter::once(entry.agent).chain(entry.bases).collect();
+        Ok((manifest, text, bases))
     }
 }
 
@@ -708,8 +907,7 @@ fn place(entries: &mut Vec<Entry>, manifest: Manifest, source: Source, text: &st
 fn load_directories(
     root: &Path,
     source: fn(PathBuf) -> Source,
-    entries: &mut Vec<Entry>,
-    adapters: &mut HashMap<String, DirectoryAdapter>,
+    candidates: &mut Vec<Candidate>,
     warnings: &mut Vec<Warning>,
 ) {
     let found = match directory::directories(root) {
@@ -735,11 +933,12 @@ fn load_directories(
                         loaded: true,
                     });
                 }
-                let id = harness.manifest.id().to_string();
-                if let Some(adapter) = harness.adapter {
-                    adapters.insert(id, DirectoryAdapter { adapter, directory: path.clone() });
-                }
-                place(entries, harness.manifest, source(path), &harness.text);
+                let adapter = harness
+                    .adapter
+                    .map(|adapter| DirectoryAdapter { adapter, directory: path.clone() });
+                let mut offered = candidate(harness.manifest, source(path), &harness.text);
+                offered.adapter = adapter;
+                candidates.push(offered);
             }
             Err(problem) => warnings.push(Warning::ignored(source(path), problem)),
         }
@@ -762,7 +961,7 @@ pub fn read_harness_directory(dir: &Path) -> Result<HarnessDirectory, String> {
     };
     gate_engine(&text)?;
     let manifest =
-        Manifest::parse(&text).map_err(|error| format!("its {MANIFEST_FILE}: {error}"))?;
+        Written::parse(&text).map_err(|error| format!("its {MANIFEST_FILE}: {error}"))?;
     let name = dir.file_name().and_then(|name| name.to_str());
     if !answers_to(&manifest, name) {
         return Err(format!(
@@ -779,7 +978,7 @@ pub fn read_harness_directory(dir: &Path) -> Result<HarnessDirectory, String> {
 }
 
 /// Whether `name`, a file's stem or a directory's name, is the manifest's id or an alias.
-fn answers_to(manifest: &Manifest, name: Option<&str>) -> bool {
+fn answers_to(manifest: &Written, name: Option<&str>) -> bool {
     let name = name.map(lookup_name);
     std::iter::once(manifest.id())
         .chain(manifest.aliases().iter().map(String::as_str))
@@ -797,17 +996,21 @@ fn gate_engine(text: &str) -> Result<(), String> {
 
 /// herdr held a remote manifest to the same terms: versioned, gated, and never older than the
 /// manifest it would replace.
-fn app_manifest(text: &str, entries: &[Entry]) -> Result<Manifest, String> {
+fn app_manifest(text: &str, candidates: &[Candidate]) -> Result<Manifest, String> {
     gate_engine(text)?;
     let manifest = Manifest::parse(text)?;
     let version = manifest.version().ok_or("it has no version")?;
     if Manifest::required_engine(text).is_none() {
         return Err("it has no min_engine_version".to_string());
     }
-    if let Some(current) = entries
+    if let Some(current) = candidates
         .iter()
-        .find(|entry| entry.agent.id() == manifest.id())
-        .and_then(|entry| entry.manifest.version())
+        .rev()
+        .find_map(|candidate| match &candidate.written {
+            Written::Plain(found) if found.id() == manifest.id() => Some(&**found),
+            _ => None,
+        })
+        .and_then(Manifest::version)
         && version < current
     {
         return Err(format!(
@@ -826,15 +1029,15 @@ pub fn is_override_file(path: &Path) -> bool {
 /// An override file as the loader reads it: its manifest and text, or the problem the loader
 /// reports when it ignores the file. `muster harness check` calls this too, so that what it says
 /// of a file is what the daemon would.
-pub fn read_override(path: &Path) -> Result<(Manifest, String), String> {
+pub fn read_override(path: &Path) -> Result<(Written, String), String> {
     let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
     let manifest = override_manifest(path, &text)?;
     Ok((manifest, text))
 }
 
-fn override_manifest(path: &Path, text: &str) -> Result<Manifest, String> {
+fn override_manifest(path: &Path, text: &str) -> Result<Written, String> {
     gate_engine(text)?;
-    let manifest = Manifest::parse(text)?;
+    let manifest = Written::parse(text)?;
     if !answers_to(&manifest, path.file_stem().and_then(|stem| stem.to_str())) {
         return Err(format!(
             "the file is named for a different agent than its manifest id {}; name it {}.toml",

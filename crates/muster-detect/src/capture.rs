@@ -215,7 +215,7 @@ prompt = '^> '
 
     fn manifests() -> Manifests {
         let draft = Draft {
-            manifest: Manifest::parse(MANIFEST).unwrap(),
+            manifest: crate::Written::parse(MANIFEST).unwrap(),
             text: MANIFEST,
             path: Path::new("tally.toml"),
         };

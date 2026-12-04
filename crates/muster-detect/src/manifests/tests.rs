@@ -679,7 +679,7 @@ fn a_draft_claims_a_shared_name_as_it_would_once_saved() {
     let elsewhere = Overrides::new("draft-elsewhere", &[("alpha.toml", &alpha)]);
     let others = Overrides::new("draft-others", &[("zeta.toml", &zeta)]);
     let draft = Draft {
-        manifest: Manifest::parse(&alpha).unwrap(),
+        manifest: Written::parse(&alpha).unwrap(),
         text: &alpha,
         path: &elsewhere.0.join("alpha.toml"),
     };
@@ -693,4 +693,205 @@ fn a_draft_claims_a_shared_name_as_it_would_once_saved() {
         Some(Source::Override(elsewhere.0.join("alpha.toml")).to_string()),
         "the draft is shown where it was read from"
     );
+}
+
+/// A variant of `base` with the id `id`, whose own rule `test` reads `marker` as blocked.
+fn variant(id: &str, base: &str, marker: &str) -> String {
+    format!(
+        "id = \"{id}\"\nextends = \"{base}\"\nversion = \"1\"\nmin_engine_version = 23\n\
+         aliases = [\"{id}-cli\"]\n\n\
+         [[rules]]\nid = \"test\"\nstate = \"blocked\"\ncontains = [\"{marker}\"]\n\n\
+         [[rules]]\nid = \"extra\"\nstate = \"idle\"\ncontains = [\"{id} rests\"]\n"
+    )
+}
+
+/// `sprocket` as a harness directory with an adapter, and a variant `cog` beside it.
+fn sprocket_and_cog(name: &str, cog: &str) -> Overrides {
+    let base = harness("sprocket", "1").replace(
+        "min_engine_version = 1\n",
+        "min_engine_version = 1\naliases = [\"sprock\"]\nscript_paths = [\"sprocket/bin\"]\n",
+    );
+    Overrides::new(
+        name,
+        &[
+            ("sprocket/manifest.toml", &base),
+            ("sprocket/adapter.toml", &adapter("Sprocket")),
+            ("sprocket/README.md", ""),
+            ("cog/manifest.toml", cog),
+        ],
+    )
+}
+
+fn harnesses(dir: &Path) -> (Manifests, Vec<Warning>) {
+    Manifests::load(&Sources { harnesses: Some(dir), ..Sources::default() })
+}
+
+#[test]
+fn a_variant_reads_its_base_s_rules_with_its_own_in_their_place() {
+    let dir = sprocket_and_cog("variant-rules", &variant("cog", "sprocket", "cog waits"));
+    let (manifests, warnings) = harnesses(&dir.0);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let blocked = detect(&manifests, "cog", "cog waits");
+    assert_eq!((blocked.state, blocked.rule.as_deref()), (State::Blocked, Some("test")));
+    assert_eq!(detect(&manifests, "cog", "cog rests").state, State::Idle);
+    assert_eq!(detect(&manifests, "cog", "sprocket 1").state, State::Idle, "its rule replaced");
+    assert_eq!(detect(&manifests, "sprocket", "sprocket 1").state, State::Working);
+    assert_eq!(manifests.bases(&Agent::new("cog")), [Agent::new("sprocket")]);
+    let text = manifests.text(&Agent::new("cog")).unwrap();
+    assert!(!text.contains("extends"), "{text}");
+    Manifest::parse(text).expect("the resolved text is a manifest of its own");
+}
+
+#[test]
+fn a_variant_never_takes_its_base_s_names() {
+    let dir = sprocket_and_cog("variant-names", &variant("cog", "sprocket", "cog waits"));
+    let (manifests, _) = harnesses(&dir.0);
+    assert_eq!(manifests.agent_named("sprock"), Some(Agent::new("sprocket")));
+    assert_eq!(manifests.agent_named("cog-cli"), Some(Agent::new("cog")));
+    assert_eq!(
+        manifests.agent_for_script_path("/opt/sprocket/bin/main.js"),
+        Some(Agent::new("sprocket"))
+    );
+    let listed = manifests.listing().into_iter().find(|listed| listed.agent.id() == "cog");
+    let listed = listed.expect("cog is listed");
+    assert_eq!(listed.aliases, ["cog-cli"]);
+    assert_eq!(listed.extends.as_deref(), Some("sprocket"));
+}
+
+#[test]
+fn a_variant_has_its_base_s_adapter_unless_it_has_its_own() {
+    let dir = sprocket_and_cog("variant-adapter", &variant("cog", "sprocket", "cog waits"));
+    let (manifests, _) = harnesses(&dir.0);
+    assert_eq!(
+        manifests.adapter_for("cog").map(|adapter| adapter.name().to_string()),
+        Some("Sprocket".into())
+    );
+    assert_eq!(manifests.adapters().len(), Manifests::built_in().adapters().len() + 1);
+
+    std::fs::write(dir.0.join("cog/adapter.toml"), adapter("Cog")).unwrap();
+    std::fs::write(dir.0.join("cog/README.md"), "").unwrap();
+    let (manifests, _) = harnesses(&dir.0);
+    assert_eq!(
+        manifests.adapter_for("cog").map(|adapter| adapter.name().to_string()),
+        Some("Cog".into())
+    );
+}
+
+#[test]
+fn a_report_under_a_base_s_name_speaks_for_its_variant_and_not_the_other_way() {
+    let dir = sprocket_and_cog("variant-speaks", &variant("cog", "sprocket", "cog waits"));
+    let (manifests, _) = harnesses(&dir.0);
+    let (cog, sprocket) = (Agent::new("cog"), Agent::new("sprocket"));
+    assert!(manifests.speaks_for(&cog, "cog"));
+    assert!(manifests.speaks_for(&cog, "sprocket"));
+    assert!(manifests.speaks_for(&cog, "sprock"), "a base's alias is its name too");
+    assert!(!manifests.speaks_for(&sprocket, "cog"));
+    assert!(!manifests.speaks_for(&cog, "claude"));
+    assert!(manifests.speaks_for(&Agent::new("gone"), "gone"));
+}
+
+#[test]
+fn a_variant_of_a_variant_reaches_back_through_both() {
+    let dir = sprocket_and_cog("variant-chain", &variant("cog", "sprocket", "cog waits"));
+    std::fs::create_dir_all(dir.0.join("gear")).unwrap();
+    let gear = variant("gear", "cog", "gear waits").replace("\"extra\"", "\"gear_extra\"");
+    std::fs::write(dir.0.join("gear/manifest.toml"), gear).unwrap();
+    let (manifests, warnings) = harnesses(&dir.0);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(manifests.bases(&Agent::new("gear")), [Agent::new("cog"), Agent::new("sprocket")]);
+    assert_eq!(detect(&manifests, "gear", "cog rests").state, State::Idle);
+    assert_eq!(detect(&manifests, "gear", "gear waits").state, State::Blocked);
+    assert_eq!(
+        manifests.adapter_for("gear").map(|adapter| adapter.name().to_string()),
+        Some("Sprocket".into())
+    );
+}
+
+#[test]
+fn a_variant_without_a_usable_base_is_ignored_saying_why() {
+    let missing = sprocket_and_cog("variant-missing", &variant("cog", "widget", "cog waits"));
+    let (manifests, warnings) = harnesses(&missing.0);
+    assert!(manifests.source(&Agent::new("cog")).is_none());
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].problem.contains("no manifest Muster has loaded is for widget"));
+
+    let looped = sprocket_and_cog("variant-loop", &variant("cog", "gear", "cog waits"));
+    std::fs::create_dir_all(looped.0.join("gear")).unwrap();
+    std::fs::write(looped.0.join("gear/manifest.toml"), variant("gear", "cog", "gear waits"))
+        .unwrap();
+    let (manifests, warnings) = harnesses(&looped.0);
+    assert!(manifests.source(&Agent::new("cog")).is_none());
+    assert!(manifests.source(&Agent::new("gear")).is_none());
+    assert!(
+        warnings.iter().any(|warning| warning.problem.contains("which extends it in turn")),
+        "{warnings:?}"
+    );
+
+    let broken = sprocket_and_cog(
+        "variant-broken",
+        &variant("cog", "sprocket", "cog waits").replace("contains", "contain"),
+    );
+    let (manifests, warnings) = harnesses(&broken.0);
+    assert!(manifests.source(&Agent::new("cog")).is_none());
+    assert!(warnings[0].problem.contains("laid over its base sprocket"), "{warnings:?}");
+}
+
+#[test]
+fn an_unusable_variant_leaves_the_manifest_below_it_in_use() {
+    let dir = sprocket_and_cog("variant-fallback", &variant("cog", "sprocket", "cog waits"));
+    let overrides =
+        Overrides::new("variant-fallback-over", &[("cog.toml", &variant("cog", "widget", "x"))]);
+    let (manifests, warnings) = Manifests::load(&Sources {
+        harnesses: Some(&dir.0),
+        overrides: Some(&overrides.0),
+        ..Sources::default()
+    });
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(manifests.source(&Agent::new("cog")), Some(&Source::Directory(dir.0.join("cog"))));
+    assert_eq!(detect(&manifests, "cog", "cog waits").state, State::Blocked);
+}
+
+#[test]
+fn a_variant_extends_the_base_in_use_whatever_layer_it_came_from() {
+    let dir = sprocket_and_cog("variant-higher", &variant("cog", "sprocket", "cog waits"));
+    let overrides = Overrides::new(
+        "variant-higher-over",
+        &[("sprocket.toml", &harness("sprocket", "2").replace("\"test\"", "\"other\""))],
+    );
+    let (manifests, warnings) = Manifests::load(&Sources {
+        harnesses: Some(&dir.0),
+        overrides: Some(&overrides.0),
+        ..Sources::default()
+    });
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(detect(&manifests, "cog", "sprocket 2").state, State::Working);
+}
+
+#[test]
+fn a_change_to_a_base_is_a_change_to_its_variant() {
+    let dir = sprocket_and_cog("variant-reload", &variant("cog", "sprocket", "cog waits"));
+    let (before, _) = harnesses(&dir.0);
+    let (same, _) = harnesses(&dir.0);
+    assert!(same.changed_since(&before).is_empty());
+    std::fs::write(dir.0.join("sprocket/manifest.toml"), harness("sprocket", "2")).unwrap();
+    let (after, _) = harnesses(&dir.0);
+    let changed = after.changed_since(&before);
+    assert!(changed.contains(&Agent::new("cog")), "{changed:?}");
+    assert_eq!(detect(&after, "cog", "sprocket 2").state, State::Idle, "its rule still replaced");
+}
+
+#[test]
+fn a_draft_variant_is_resolved_as_it_would_be_once_saved() {
+    let dir = sprocket_and_cog("variant-draft", &variant("cog", "sprocket", "cog waits"));
+    let text = variant("cog", "sprocket", "cog drafts");
+    let elsewhere = Overrides::new("variant-draft-file", &[]);
+    let path = elsewhere.0.join("cog.toml");
+    let draft = Draft { manifest: Written::parse(&text).unwrap(), text: &text, path: &path };
+    let (manifests, warnings) = Manifests::load_with_draft(
+        &Sources { harnesses: Some(&dir.0), ..Sources::default() },
+        draft,
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(detect(&manifests, "cog", "cog drafts").state, State::Blocked);
+    assert_eq!(manifests.source(&Agent::new("cog")), Some(&Source::Override(path)));
 }

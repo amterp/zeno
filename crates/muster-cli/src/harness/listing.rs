@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use muster_daemon_proto::{self as daemon_proto, ConnectionKind, ManifestSource};
 use serde_json::{Value, json};
@@ -215,7 +215,9 @@ pub fn check(
     }
     let shown = path.display();
     let checked = if muster_detect::is_override_file(path) {
-        muster_detect::read_override(path)
+        muster_detect::read_override(path).and_then(|(manifest, text)| {
+            resolves(path, &manifest, &text, environment).map(|()| (manifest, text))
+        })
     } else {
         Err("the daemon reads only files ending in .toml from its override directory, so it \
              would never read this one"
@@ -242,7 +244,8 @@ pub fn check(
     let id = manifest.id();
     let replaces = musters_own(environment, id);
     let min_engine = muster_detect::Manifest::required_engine(&text);
-    let version = manifest.version().map(ToString::to_string);
+    let version = manifest.version();
+    let extends = manifest.extends();
     let _ = if json {
         writeln!(
             out,
@@ -254,6 +257,7 @@ pub fn check(
                 "version": version,
                 "min_engine_version": min_engine,
                 "engine": engine,
+                "extends": extends,
                 "replaces_musters_own": replaces,
             })
         )
@@ -261,6 +265,9 @@ pub fn check(
         let mut about = vec![format!("the manifest for {id}")];
         if let Some(version) = &version {
             about.push(format!("version {version}"));
+        }
+        if let Some(base) = extends {
+            about.push(format!("extends {base}"));
         }
         if let Some(min_engine) = min_engine {
             about.push(format!("needs engine {min_engine}"));
@@ -297,6 +304,39 @@ fn musters_own(environment: &BTreeMap<String, String>, id: &str) -> bool {
     own.agents().any(|agent| agent.id() == id)
 }
 
+/// For a manifest that extends another, whether it lays over the manifest in use for its base as
+/// a daemon on this machine would load them, with the loader's reason when it does not; nothing
+/// to check for one that extends none.
+fn resolves(
+    path: &Path,
+    manifest: &muster_detect::Written,
+    text: &str,
+    environment: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    if manifest.extends().is_none() {
+        return Ok(());
+    }
+    let home = environment::muster_home(environment).map(PathBuf::from);
+    let shipped = super::extras(environment, std::env::current_exe().ok())
+        .ok()
+        .map(|extras| extras.join("harnesses"));
+    let harnesses = home.as_ref().map(|home| home.join("harnesses"));
+    let overrides = home.as_ref().map(|home| home.join("agent-detection"));
+    let sources = muster_detect::Sources {
+        shipped: shipped.as_deref(),
+        harnesses: harnesses.as_deref(),
+        overrides: overrides.as_deref(),
+        ..muster_detect::Sources::default()
+    };
+    let draft = muster_detect::Draft { manifest: manifest.clone(), text, path };
+    let (_, warnings) = muster_detect::Manifests::load_with_draft(&sources, draft);
+    let checked = muster_detect::Source::Override(path.to_path_buf());
+    match warnings.into_iter().find(|warning| warning.source == checked) {
+        Some(warning) => Err(warning.problem),
+        None => Ok(()),
+    }
+}
+
 /// [`check`] for a harness directory, read with the loader's own function.
 fn check_directory(
     path: &Path,
@@ -307,7 +347,10 @@ fn check_directory(
     let shown = path.display();
     let engine = muster_detect::ENGINE_VERSION;
     let contract = muster_adapters::directory::CONTRACT;
-    let harness = match muster_detect::read_harness_directory(path) {
+    let read = muster_detect::read_harness_directory(path).and_then(|harness| {
+        resolves(path, &harness.manifest, &harness.text, environment).map(|()| harness)
+    });
+    let harness = match read {
         Ok(harness) => harness,
         Err(problem) => {
             if json {
@@ -326,7 +369,8 @@ fn check_directory(
     };
     let id = harness.manifest.id();
     let replaces = musters_own(environment, id);
-    let version = harness.manifest.version().map(ToString::to_string);
+    let version = harness.manifest.version();
+    let extends = harness.manifest.extends();
     let min_engine = muster_detect::Manifest::required_engine(&harness.text);
     let adapter = harness.adapter.as_ref().map(|adapter| adapter.name.clone());
     let _ = if json {
@@ -340,6 +384,7 @@ fn check_directory(
                 "version": version,
                 "min_engine_version": min_engine,
                 "engine": engine,
+                "extends": extends,
                 "adapter": adapter,
                 "contract": contract,
                 "unknown_keys": harness.unknown_keys,
@@ -350,6 +395,9 @@ fn check_directory(
         let mut about = vec![format!("the harness {id}")];
         if let Some(version) = &version {
             about.push(format!("version {version}"));
+        }
+        if let Some(base) = extends {
+            about.push(format!("extends {base}"));
         }
         if let Some(min_engine) = min_engine {
             about.push(format!("needs engine {min_engine}"));

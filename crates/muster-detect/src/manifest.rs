@@ -43,8 +43,12 @@ use region::{Definitions, RawRegion, RawRow, Region, Screen};
 /// `defer_idle_while_working`, holding idle reports behind a positive working signal. Engine 20
 /// adds `[session]` `clear`, the line that empties the session's context, and `resume_files`, the
 /// flags whose value may name a file a resume drops once it has gone. Engine 21 lets manifests
-/// define their own screen regions. Engine 22 adds `trust_osc_7501`.
-pub const ENGINE_VERSION: u32 = 22;
+/// define their own screen regions. Engine 22 adds `trust_osc_7501`. Engine 23 adds `extends`, a
+/// manifest made of another harness's with some of it replaced, which only the loader can read.
+pub const ENGINE_VERSION: u32 = 23;
+
+/// The engine version that introduced `extends`.
+pub(crate) const EXTENDS_ENGINE_VERSION: u32 = 23;
 
 const TRUST_OSC_7501_ENGINE_VERSION: u32 = 22;
 const DEFINED_REGIONS_ENGINE_VERSION: u32 = 21;
@@ -276,6 +280,12 @@ impl Manifest {
     /// for a log line that also names where it came from.
     pub fn parse(text: &str) -> Result<Manifest, String> {
         let mut raw = toml::from_str::<RawManifest>(text).map_err(|error| error.to_string())?;
+        if let Some(base) = &raw.extends {
+            return Err(format!(
+                "it extends {base}, and a manifest that extends another is read only by the \
+                 manifest loader, which finds its base among the manifests it has loaded"
+            ));
+        }
         if (raw.rows.is_some() || raw.regions.is_some())
             && raw.min_engine_version.unwrap_or(0) < DEFINED_REGIONS_ENGINE_VERSION
         {
@@ -666,6 +676,8 @@ struct RawManifest {
     min_engine_version: Option<u32>,
     #[serde(rename = "updated_at")]
     _updated_at: Option<String>,
+    /// Read only to refuse it with a sentence of its own: the loader resolves it before parsing.
+    extends: Option<String>,
     #[serde(default)]
     aliases: Vec<String>,
     #[serde(default)]
