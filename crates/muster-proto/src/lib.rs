@@ -59,6 +59,7 @@ pub fn only_reads(payload: &request::Payload) -> bool {
             | request::Payload::ReadDaemons(_)
             | request::Payload::WatchPanes(_)
             | request::Payload::ReadAsking(_)
+            | request::Payload::SearchOmniBar(_)
     )
 }
 

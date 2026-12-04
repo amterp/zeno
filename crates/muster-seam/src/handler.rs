@@ -489,6 +489,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::RestartAgent(restart) => restart_agent(window, restart),
         request::Payload::ReopenPane(reopen) => reopen_pane(window, &reopen),
         request::Payload::ReadClosedPanes(_) => read_closed_panes(window),
+        request::Payload::SearchOmniBar(search) => crate::omni_bar::search(window, &search),
         request::Payload::HidePane(hide) => hide_pane(window, &hide),
         request::Payload::ShowPane(show) => show_pane(window, &show),
         request::Payload::ShowHelpers(show) => show_helpers(window, &show),

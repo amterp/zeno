@@ -1,0 +1,98 @@
+//! Answers the omni bar: every pane this Muster holds, in every window and hidden, ranked with
+//! the actions the shell handed over (`muster_core::omni_bar`).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use muster_core::input::Action;
+use muster_core::omni_bar::{self, ActionCandidate, Hit, PaneCandidate};
+use muster_core::{AgentState, PaneKey, RosterPane};
+
+use crate::proto::{self, Response, omni_bar_item, response};
+use crate::session::{self, WindowId};
+
+pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Response {
+    let now = session::window(window, false);
+    let states: BTreeMap<&PaneKey, AgentState> =
+        now.agents.iter().map(|agent| (&agent.pane, agent.state)).collect();
+
+    // This window's tabs in the order it walks them, then every other window's, then the
+    // hidden ones: the order ties keep, so the window in front wins a tie.
+    let mut seen = BTreeSet::new();
+    let mut panes: Vec<(&RosterPane, String)> = Vec::new();
+    let mut listed: Vec<(&RosterPane, String)> = Vec::new();
+    for tab in &now.roster.tabs {
+        for pane in &tab.panes {
+            listed.push((pane, tab.label.clone()));
+        }
+    }
+    for other in &now.others {
+        for tab in &other.roster.tabs {
+            for pane in &tab.panes {
+                listed.push((pane, format!("{} · {}", other.name, tab.label)));
+            }
+        }
+    }
+    for tab in &now.roster.hidden {
+        for pane in &tab.panes {
+            listed.push((pane, "hidden".to_owned()));
+        }
+    }
+    for (pane, place) in listed {
+        if seen.insert(&pane.key) {
+            panes.push((pane, place));
+        }
+    }
+
+    let candidates: Vec<PaneCandidate> = panes
+        .iter()
+        .map(|(pane, place)| PaneCandidate {
+            callsign: pane.callsign.clone().unwrap_or_default(),
+            given_name: pane.given_name.clone().unwrap_or_default(),
+            label: pane.label.clone(),
+            agent: pane.agent.clone().unwrap_or_default(),
+            directory: pane.directory.clone(),
+            state: state_word(states.get(&pane.key).copied()),
+            subtitle: pane.subtitle.clone().unwrap_or_default(),
+            place: place.clone(),
+        })
+        .collect();
+    // Only what the bar offers, so a shell that sent every action still gets none of the ones
+    // that mean nothing from here, and none the core does not know.
+    let actions: Vec<ActionCandidate> = search
+        .actions
+        .iter()
+        .filter(|action| Action::parse(&action.name).is_some_and(Action::in_omni_bar))
+        .map(|action| ActionCandidate { name: action.name.clone(), title: action.title.clone() })
+        .collect();
+
+    let items = omni_bar::rank(&search.query, &candidates, &actions)
+        .into_iter()
+        .map(|hit| proto::OmniBarItem {
+            item: Some(match hit {
+                Hit::Pane(index) => {
+                    let (pane, place) = &panes[index];
+                    let candidate = &candidates[index];
+                    omni_bar_item::Item::Pane(proto::OmniBarPane {
+                        daemon_id: pane.key.daemon.to_string(),
+                        pane_id: pane.key.pane.to_string(),
+                        callsign: candidate.callsign.clone(),
+                        title: pane.beside_callsign.clone(),
+                        place: place.clone(),
+                        state: candidate.state.clone(),
+                        subtitle: candidate.subtitle.clone(),
+                        agent: candidate.agent.clone(),
+                        directory: candidate.directory.clone(),
+                    })
+                }
+                Hit::Action(index) => omni_bar_item::Item::Action(actions[index].name.clone()),
+            }),
+        })
+        .collect();
+    Response { payload: Some(response::Payload::OmniBarResults(proto::OmniBarResults { items })) }
+}
+
+/// The word a pane header paints. A pane no daemon has described yet reads `unknown`, as it
+/// does in `muster window`.
+fn state_word(state: Option<AgentState>) -> String {
+    state.unwrap_or(AgentState::Unknown).as_str().to_owned()
+}

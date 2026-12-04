@@ -12,8 +12,8 @@ use std::sync::Mutex;
 use muster::proto::{
     AskForWindow, AskToCloseWindow, ClosePane, CloseWindow, CreateTab, Event, FocusAsking,
     FocusHistory, FocusPane, FocusTab, MoveTab, OpenWindow, Quitting, ReadAsking, ReadReopening,
-    ReadWindow, ReattachPane, Request, Response, SetTabFolded, SplitPane, Startup, StillOpen,
-    ToggleSidebar, WindowFocus, event, request, response,
+    ReadWindow, ReattachPane, Request, Response, SearchOmniBar, SetTabFolded, SplitPane, Startup,
+    StillOpen, ToggleSidebar, WindowFocus, event, omni_bar_item, request, response,
 };
 use muster_core::composition::holding::from_toml;
 use muster_daemon_proto::{self as daemon_proto, AgentState, session_request};
@@ -98,6 +98,66 @@ fn two_windows_in_one_process_each_list_their_own_tabs() {
             "{window}'s arrangement does not name {tab}:\n{written}"
         );
     }
+}
+
+/// The omni bar searches every window rather than the one it is opened over: a callsign held in
+/// another window ranks first, and picking it puts that window's keyboard on it.
+#[test]
+fn the_omni_bar_finds_a_pane_in_another_window_by_its_callsign() {
+    let _turn = muster::testing::fresh_session();
+    muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let daemon = Daemon::start_built();
+    let (_, second) = two_windows(&daemon);
+    let theirs = read_window("window-2")
+        .roster
+        .iter()
+        .flat_map(|roster| &roster.tabs)
+        .find(|tab| tab.tab_id == second)
+        .and_then(|tab| tab.panes.first().cloned())
+        .expect("window-2 lists the pane in its tab");
+    assert!(!theirs.callsign.is_empty(), "the daemon gave the pane no callsign");
+
+    let search = |query: &str| {
+        let asked = in_window(
+            "window-1",
+            request::Payload::SearchOmniBar(SearchOmniBar {
+                query: query.to_string(),
+                actions: Vec::new(),
+            }),
+        );
+        match answer(&asked).payload {
+            Some(response::Payload::OmniBarResults(results)) => results
+                .items
+                .into_iter()
+                .filter_map(|item| match item.item {
+                    Some(omni_bar_item::Item::Pane(pane)) => Some(pane),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+            other => panic!("an omni bar search answered {other:?}"),
+        }
+    };
+    let everything = search("");
+    assert_eq!(everything.len(), 2, "both windows' panes are listed: {everything:?}");
+    assert_ne!(everything[0].pane_id, theirs.pane_id, "the window asking lists its own first");
+
+    let found = search(&theirs.callsign);
+    let first = found.first().expect("the callsign found something");
+    assert_eq!(first.pane_id, theirs.pane_id);
+    assert!(first.place.starts_with("window-2 · "), "placed as {:?}", first.place);
+
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::FocusPane(FocusPane {
+            daemon_id: first.daemon_id.clone(),
+            pane_id: first.pane_id.clone(),
+        }),
+    )));
+    until(
+        "picking the pane to put window-2's keyboard on it",
+        || keyboard_in("window-2").as_deref() == Some(theirs.pane_id.as_str()),
+        || format!("window-2's keyboard is on {:?}", keyboard_in("window-2")),
+    );
 }
 
 #[test]

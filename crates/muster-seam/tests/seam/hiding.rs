@@ -9,8 +9,9 @@ use std::sync::Mutex;
 
 use muster::proto::{
     AttentionChanged, ClosePane, Event, FocusHistory, FocusPane, HideHelpers, HidePane, HideTab,
-    OpenWindow, QuietPane, ReadWindow, RenamePane, RenameTab, Request, Response, RosterChanged,
-    ShowHelpers, ShowPane, SplitPane, Startup, event, request, response,
+    OmniBarAction, OmniBarItem, OpenWindow, QuietPane, ReadWindow, RenamePane, RenameTab, Request,
+    Response, RosterChanged, SearchOmniBar, ShowHelpers, ShowPane, SplitPane, Startup, event,
+    omni_bar_item, request, response,
 };
 use muster_daemon_proto::{Side, input_event};
 use muster_harness::requests::{beside, create, in_new_tab, make, snapshot, until_text};
@@ -69,6 +70,60 @@ fn a_hidden_pane_leaves_the_window_and_comes_back_where_it_was() {
                 keyboard()
             )
         },
+    );
+}
+
+/// The omni bar finds a hidden pane, listed after the window's own, and picking it brings it
+/// back with the keyboard on it, as a click on its hidden row does. It offers only the actions
+/// that mean something from it, whatever the shell sent.
+#[test]
+fn the_omni_bar_finds_a_hidden_pane_and_offers_only_its_own_actions() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = two_panes_side_by_side();
+    open_window(&daemon);
+    assert_ok(&answer(request::Payload::HidePane(HidePane {
+        pane_id: "p2".to_string(),
+        ..HidePane::default()
+    })));
+    until("p2 to be hidden", || hidden() == ["p2"], || format!("hidden: {:?}", hidden()));
+
+    let everything = omni_bar("", &[]);
+    assert_eq!(panes_found(&everything), ["p1", "p2"], "hidden panes come after shown ones");
+    let Some(omni_bar_item::Item::Pane(p2)) = &everything[1].item else { unreachable!() };
+    assert_eq!(p2.place, "hidden");
+    assert!(!p2.callsign.is_empty(), "the daemon gave p2 no callsign");
+
+    let found = omni_bar(&p2.callsign, &[]);
+    assert_eq!(panes_found(&found).first().map(String::as_str), Some("p2"));
+
+    let actions = omni_bar(
+        ">",
+        &[
+            ("split_right", "Split Right"),
+            ("send_message", "Send"),
+            ("numbered_chord_1", "1"),
+            ("omni_bar", "Omni Bar"),
+            ("no_such_action", "Nothing"),
+        ],
+    );
+    let names: Vec<_> = actions
+        .iter()
+        .filter_map(|item| match &item.item {
+            Some(omni_bar_item::Item::Action(name)) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names, ["split_right"]);
+    assert_eq!(actions.len(), 1, "a > search listed a pane: {actions:?}");
+
+    assert_ok(&answer(request::Payload::FocusPane(FocusPane {
+        daemon_id: p2.daemon_id.clone(),
+        pane_id: p2.pane_id.clone(),
+    })));
+    until(
+        "picking p2 to bring it back with the keyboard",
+        || hidden().is_empty() && keyboard().as_deref() == Some("p2"),
+        || format!("hidden: {:?}, keyboard: {:?}", hidden(), keyboard()),
     );
 }
 
@@ -775,6 +830,30 @@ fn keyboard() -> Option<String> {
         Some(response::Payload::Window(window)) => crate::view::keyboard_pane(&window.view?),
         other => panic!("asking what the window is showing answered {other:?}"),
     }
+}
+
+fn omni_bar(query: &str, actions: &[(&str, &str)]) -> Vec<OmniBarItem> {
+    let search = SearchOmniBar {
+        query: query.to_string(),
+        actions: actions
+            .iter()
+            .map(|&(name, title)| OmniBarAction { name: name.into(), title: title.into() })
+            .collect(),
+    };
+    match answer(request::Payload::SearchOmniBar(search)).payload {
+        Some(response::Payload::OmniBarResults(results)) => results.items,
+        other => panic!("an omni bar search answered {other:?}"),
+    }
+}
+
+fn panes_found(items: &[OmniBarItem]) -> Vec<String> {
+    items
+        .iter()
+        .filter_map(|item| match &item.item {
+            Some(omni_bar_item::Item::Pane(pane)) => Some(pane.pane_id.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 fn answer(payload: request::Payload) -> Response {

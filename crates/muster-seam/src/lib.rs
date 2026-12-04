@@ -24,6 +24,7 @@ pub mod ffi;
 mod handler;
 mod holding;
 mod image_paste;
+mod omni_bar;
 mod presence;
 mod session;
 pub mod testing;

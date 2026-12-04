@@ -127,6 +127,7 @@ message Request {
     CanvasPage canvas_page = 118;
     SetTabColor set_tab_color = 119;
     SetPaneColor set_pane_color = 120;
+    SearchOmniBar search_omni_bar = 121;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -479,6 +480,67 @@ message Reopened {
 
 // Every closed pane a ReopenPane can bring back, on every machine this window is attached to.
 // Answered with ClosedPanes.
+// What the omni bar finds for what somebody typed: every pane in every window, open, closed or
+// hidden, and the actions it was handed, best first (muster_core::omni_bar). Reads and changes
+// nothing; picking a pane is a FocusPane, and picking an action is the shell's, as its menu
+// item is.
+message SearchOmniBar {
+  // As typed. A leading `>` asks for actions alone.
+  string query = 1;
+
+  // The actions the shell can carry out right now, in menu order. Sent by the shell because
+  // what an action is called on screen is UI text, which the shell holds; an action it greys
+  // out is left out, so the bar never offers one that would do nothing.
+  repeated OmniBarAction actions = 2;
+}
+
+message OmniBarAction {
+  // The config file's name: `split_right`.
+  string name = 1;
+
+  // What its menu item says: `Split Right`.
+  string title = 2;
+}
+
+// Best first, at most fifty.
+message OmniBarResults {
+  repeated OmniBarItem items = 1;
+}
+
+message OmniBarItem {
+  oneof item {
+    OmniBarPane pane = 1;
+
+    // An action's name, one of those SearchOmniBar was handed.
+    string action = 2;
+  }
+}
+
+message OmniBarPane {
+  string daemon_id = 1;
+  string pane_id = 2;
+
+  // Empty only on a daemon from before callsigns.
+  string callsign = 3;
+
+  // What a row puts after the callsign: the name somebody gave it, or its directory and
+  // harness (RosterPane.beside_callsign).
+  string title = 4;
+
+  // Where it is: `Tab 2`, `window-2 · Tab 1`, or `hidden`.
+  string place = 5;
+
+  // The state word a pane header paints: `working`, `blocked`, `idle`.
+  string state = 6;
+
+  // What its agent is working on, empty when it says nothing.
+  string subtitle = 7;
+
+  // The harness running in it (`claude`), empty for none, and its whole directory.
+  string agent = 8;
+  string directory = 9;
+}
+
 message ReadClosedPanes {}
 
 // Newest first.
@@ -2049,6 +2111,7 @@ message Response {
     CanvasRead canvas_read = 37;
     CanvasRendered canvas_rendered = 38;
     CanvasKeyHandled canvas_key_handled = 39;
+    OmniBarResults omni_bar_results = 40;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.
