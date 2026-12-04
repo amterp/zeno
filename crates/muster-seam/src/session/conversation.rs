@@ -110,7 +110,7 @@ impl Boxes {
                 },
                 Err(error) => Self::unreadable(&path, &error),
             },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 Self { file: Some((path, String::new())), ..Self::default() }
             }
             Err(error) => Self::unreadable(&path, &error.to_string()),
