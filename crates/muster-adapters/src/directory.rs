@@ -116,39 +116,44 @@ fn check_paths(dir: &Path, adapter: &AdapterFile) -> Result<(), String> {
     let root = dir.canonicalize().map_err(|error| {
         format!("cannot be checked, since its directory is unreadable: {error}")
     })?;
-    let texts = adapter.run.iter().flatten().chain(&adapter.then);
-    for text in texts {
-        for relative in named_paths(text)? {
-            let path = dir.join(&relative);
-            let resolved = path.canonicalize().map_err(|_| {
-                format!("names {PLACEHOLDER}/{relative}, which does not exist in its directory")
-            })?;
-            if !resolved.starts_with(&root) {
-                return Err(format!(
-                    "names {PLACEHOLDER}/{relative}, which resolves to {}, outside its directory",
-                    resolved.display()
-                ));
-            }
+    for relative in adapter.named_paths()? {
+        let path = dir.join(&relative);
+        let resolved = path.canonicalize().map_err(|_| {
+            format!("names {PLACEHOLDER}/{relative}, which does not exist in its directory")
+        })?;
+        if !resolved.starts_with(&root) {
+            return Err(format!(
+                "names {PLACEHOLDER}/{relative}, which resolves to {}, outside its directory",
+                resolved.display()
+            ));
         }
     }
     Ok(())
 }
 
-/// The path after each placeholder in `text`, up to the end of the word; empty for the
+/// Every path `dir`'s `adapter.toml` names, whether it is there or not: whether the directory
+/// loads depends on these as well as on the file itself. None for a file that cannot be read.
+pub fn named_files(dir: &Path) -> Vec<PathBuf> {
+    let Ok(text) = std::fs::read_to_string(dir.join(FILE)) else { return Vec::new() };
+    let Ok(read) = parse(&text) else { return Vec::new() };
+    let paths = read.adapter.named_paths().unwrap_or_default();
+    paths.into_iter().map(|relative| dir.join(relative)).collect()
+}
+
+/// The path after each placeholder in `text`, up to where `ends_path` says; empty for the
 /// directory itself. A placeholder followed by anything but a separator would build a path
 /// beside the directory rather than in it, so it is refused.
-fn named_paths(text: &str) -> Result<Vec<String>, String> {
-    let ends_word = |c: char| c.is_whitespace() || "'\"`;)".contains(c);
+fn paths_in(text: &str, ends_path: impl Fn(char) -> bool) -> Result<Vec<String>, String> {
     let mut paths = Vec::new();
     let mut rest = text;
     while let Some(at) = rest.find(PLACEHOLDER) {
         rest = &rest[at + PLACEHOLDER.len()..];
         match rest.chars().next() {
             None => paths.push(String::new()),
-            Some(c) if ends_word(c) => paths.push(String::new()),
+            Some(c) if ends_path(c) => paths.push(String::new()),
             Some('/') => {
                 let word = &rest[1..];
-                let end = word.find(ends_word).unwrap_or(word.len());
+                let end = word.find(&ends_path).unwrap_or(word.len());
                 paths.push(word[..end].to_string());
                 rest = &word[end..];
             }
@@ -164,6 +169,20 @@ fn named_paths(text: &str) -> Result<Vec<String>, String> {
 }
 
 impl AdapterFile {
+    /// Every path the file names with the placeholder. A command's word reaches the command
+    /// whole, with no shell to split it, so its path runs to the end of the word; a printed line
+    /// is pasted into a shell, where a quote, `;` or `)` ends a word as surely as a space.
+    fn named_paths(&self) -> Result<Vec<String>, String> {
+        let mut paths = Vec::new();
+        for word in self.run.iter().flatten() {
+            paths.extend(paths_in(word, |_| false)?);
+        }
+        for line in &self.then {
+            paths.extend(paths_in(line, |c| c.is_whitespace() || "'\"`;)".contains(c))?);
+        }
+        Ok(paths)
+    }
+
     /// What installing the adapter in `dir` takes: the placeholder becomes `dir` as it is in a
     /// command's words, and as one shell word in a line printed to be pasted.
     pub fn plan(&self, dir: &Path) -> Plan {
@@ -285,6 +304,29 @@ mod tests {
         let beside = PLUGIN.replace("{dir}/plugin.js", "{dir}-old/plugin.js");
         std::fs::write(scratch.0.join("adapter.toml"), beside).unwrap();
         assert!(read(&scratch.0).unwrap_err().contains("followed by something other than /"));
+    }
+
+    #[test]
+    fn a_command_word_s_path_runs_to_the_end_of_the_word() {
+        // With no shell between a command and its words, `;` is a filename character there.
+        let escaping =
+            PLUGIN.replace("\"--into\", \"{dir}\"", "\"{dir}/x;/../../../../etc/hosts\"");
+        let scratch = Scratch::new(
+            "argv",
+            &[("adapter.toml", &escaping), ("install.sh", ""), ("plugin.js", ""), ("x", "")],
+        );
+        std::fs::create_dir(scratch.0.join("x;")).unwrap();
+        let refused = read(&scratch.0).unwrap_err();
+        assert!(refused.contains("x;/../../../../etc/hosts"), "{refused}");
+    }
+
+    #[test]
+    fn the_files_an_adapter_names_are_listed_whether_or_not_they_are_there() {
+        let scratch = Scratch::new("named", &[("adapter.toml", PLUGIN), ("install.sh", "")]);
+        assert_eq!(
+            named_files(&scratch.0),
+            [scratch.0.join("install.sh"), scratch.0.join(""), scratch.0.join("plugin.js")]
+        );
     }
 
     #[test]
