@@ -79,6 +79,13 @@ condition. Add `waiting` to the list to hear of a wait too. `--timeout` gives up
 leaving it off waits for as long as it takes. Give `--pane` more than once to wait for the first of
 several agents.
 
+On a pane running no recognized agent, `pane wait` follows the active OSC 7501 displayed state
+(`working`, `blocked`, `idle`, `done`, or `error`), so a wrapped command such as `cargo test` that
+reports OSC 7501 status can be waited on with `--until done,error`. When no OSC 7501 status is
+active on that pane, `pane wait` sees `unknown`. On a pane running a recognized agent, `pane wait`
+always follows detector state (`hook > screen > process`), even when the harness manifest sets
+`trust_osc_7501 = true`, so arbitrary program output on an agent's PTY cannot clear a wait.
+
 An agent that has just started reads `unknown` for about three seconds, until Muster has read its
 screen - and, when its manifest has an idle rule, until a rule first recognizes that screen, however
 long the launch takes (`muster docs window`) - so a wait started straight after `pane new --run`

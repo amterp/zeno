@@ -2153,6 +2153,7 @@ impl Session {
         };
         PaneAgent {
             pane: key.clone(),
+            has_agent: pane.agent.is_some(),
             state,
             last_state,
             since_ms,
@@ -5459,6 +5460,7 @@ pub(crate) struct OtherWindow {
 #[expect(clippy::struct_excessive_bools, reason = "independent facts about an agent, one each")]
 pub(crate) struct PaneAgent {
     pub pane: PaneKey,
+    pub has_agent: bool,
     pub state: AgentState,
     pub state_source: &'static str,
     pub program_status: muster_core::mirror::ProgramStatuses,

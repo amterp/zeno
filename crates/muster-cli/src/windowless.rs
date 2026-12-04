@@ -2002,7 +2002,8 @@ pub struct Watching {
     layout: bool,
     /// What was last said about each pane, so a record that changed in some other way is not
     /// said again.
-    sent: BTreeMap<String, (AgentState, Option<String>)>,
+    sent:
+        BTreeMap<String, (AgentState, Option<String>, Option<daemon_proto::program_status::State>)>,
     ready: std::collections::VecDeque<Response>,
     ended: bool,
 }
@@ -2098,7 +2099,14 @@ impl Watching {
         let watched: Vec<&daemon_proto::Pane> =
             panes.iter().filter(|pane| self.watches(pane)).collect();
         for pane in &watched {
-            self.sent.insert(pane.pane.clone(), (state_of(pane), pane.prompt_covered_by.clone()));
+            self.sent.insert(
+                pane.pane.clone(),
+                (
+                    state_of(pane),
+                    pane.prompt_covered_by.clone(),
+                    pane.display_program_status().map(daemon_proto::ProgramStatus::state),
+                ),
+            );
         }
         if !self.until.is_wait() {
             for pane in watched {
@@ -2136,6 +2144,12 @@ impl Watching {
 
     fn said(&self, pane: &daemon_proto::Pane) -> Response {
         let mut state = pane_state(&self.machine, pane);
+        if pane.agent.is_none()
+            && let Some(program) = pane.display_program_status()
+        {
+            state.state = program.state().as_str().to_string();
+            state.since_ms = i64::try_from(program.since_ms).unwrap_or(i64::MAX);
+        }
         // As from a window: a wait prints the pane that got there and nothing else.
         if self.until.is_wait() {
             state.label.clear();
@@ -2153,8 +2167,13 @@ impl Watching {
     }
 
     fn arrived(&self, pane: &daemon_proto::Pane) -> bool {
+        let displayed = pane
+            .agent
+            .is_none()
+            .then(|| pane.display_program_status().map(|report| report.state().as_str()))
+            .flatten();
         let context_used = pane.facts.as_ref().and_then(|facts| facts.context_used);
-        self.until.met(state_of(pane), context_used)
+        self.until.met_displayed(state_of(pane), displayed, context_used)
     }
 
     fn changed(&mut self, pane: &daemon_proto::Pane) {
@@ -2162,7 +2181,11 @@ impl Watching {
             return;
         }
         let state = state_of(pane);
-        let now = (state, pane.prompt_covered_by.clone());
+        let now = (
+            state,
+            pane.prompt_covered_by.clone(),
+            pane.display_program_status().map(daemon_proto::ProgramStatus::state),
+        );
         let again = self.sent.get(&pane.pane) == Some(&now);
         self.sent.insert(pane.pane.clone(), now);
         if !self.until.is_wait() {

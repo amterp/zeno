@@ -105,7 +105,7 @@ pub(crate) struct Watch {
     /// Whether the caller asked to hear [`Seen::Layout`].
     layout: bool,
     /// What was last sent about each pane, so a change heard twice is sent once.
-    sent: BTreeMap<PaneKey, (AgentState, i64, Option<String>)>,
+    sent: BTreeMap<PaneKey, (AgentState, i64, Option<String>, Option<String>)>,
     /// What was last sent about each daemon. One missing is connected, so a watch on a window
     /// whose daemons are all answering says nothing about daemons at all.
     health: BTreeMap<DaemonId, Health>,
@@ -163,7 +163,12 @@ impl Watch {
         for agent in &watched {
             self.sent.insert(
                 agent.pane.clone(),
-                (agent.state, agent.since_ms, agent.prompt_covered_by.clone()),
+                (
+                    agent.state,
+                    agent.since_ms,
+                    agent.prompt_covered_by.clone(),
+                    agent.program_status.displayed_state().map(str::to_string),
+                ),
             );
         }
 
@@ -238,7 +243,12 @@ impl Watch {
         if !self.watches(&agent.pane) {
             return None;
         }
-        let now = (agent.state, agent.since_ms, agent.prompt_covered_by.clone());
+        let now = (
+            agent.state,
+            agent.since_ms,
+            agent.prompt_covered_by.clone(),
+            agent.program_status.displayed_state().map(str::to_string),
+        );
         let again = self.sent.get(&agent.pane) == Some(&now);
         self.sent.insert(agent.pane.clone(), now);
         if !self.until.is_wait() {
@@ -335,7 +345,9 @@ impl Watch {
     }
 
     fn arrived(&self, agent: &PaneAgent) -> bool {
-        self.until.met(agent.state, agent.facts.context_used)
+        let displayed =
+            (!agent.has_agent).then(|| agent.program_status.displayed_state()).flatten();
+        self.until.met_displayed(agent.state, displayed, agent.facts.context_used)
     }
 
     /// The refusal ending a wait on a pane that went stuck, which gets nowhere until its program
@@ -362,8 +374,19 @@ impl Drop for Watch {
 
 /// A pane's state, with its label when `labelled`: a watch is read by a person as often as by a
 /// script, and a wait prints the pane that got there and nothing else.
+///
+/// On a pane running no recognized agent, a watch or wait follows the active OSC 7501 display
+/// record, so its reported `state` and `since_ms` reflect that record rather than detector
+/// `unknown`.
 fn state_answer(agent: &PaneAgent, labelled: bool) -> Response {
     let mut state = convert::pane_state(agent);
+    if !agent.has_agent
+        && agent.state != AgentState::Unreachable
+        && let Some(program) = agent.program_status.displayed()
+    {
+        state.state = program.state.to_string();
+        state.since_ms = i64::try_from(program.since_ms).unwrap_or(i64::MAX);
+    }
     if labelled {
         state.label =
             session::describe_pane(&agent.pane).map(|(label, _)| label).unwrap_or_default();

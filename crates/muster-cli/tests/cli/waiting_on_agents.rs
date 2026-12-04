@@ -451,6 +451,141 @@ fn a_covering_notice_is_named_in_window_and_wait_until_it_clears() {
     let _ = watch.wait();
 }
 
+#[test]
+fn pane_wait_follows_osc_7501_on_plain_panes_and_keeps_detector_state_for_agents() {
+    let _turn = muster::testing::fresh_session();
+    let open = a_window_onto_one_pane();
+
+    // Non-agent pane: a wrapped command reporting OSC 7501 working -> done wakes a live wait,
+    // and persistent outcomes (done, error) answer both windowed and windowless waits.
+    let wrapped = "printf '\\033]7501;state=working:app=cargo\\007'; read release; \
+                   printf '\\033]7501;state=done:app=cargo\\007'";
+    let sent = muster(&open, &["pane", "send", "--pane", &open.pane, wrapped, "--enter"]);
+    assert!(sent.status.success(), "{}", String::from_utf8_lossy(&sent.stderr));
+    wait_display_state(&open, "working");
+    for no_window in [false, true] {
+        let ran = run_wait(&open, &["--until", "done,error", "--timeout", "1"], no_window, false);
+        assert_eq!(ran.status.code(), Some(5), "working must not satisfy done,error");
+    }
+
+    let waiting = Command::new(env!("CARGO_BIN_EXE_muster"))
+        .args(["pane", "wait", "--pane", &open.pane, "--until", "done,error", "--timeout", "15"])
+        .env_clear()
+        .env("MUSTER_SOCKET", &open.socket)
+        .env("MUSTER_DAEMON_SOCKET", open.daemon.socket_path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("muster pane wait spawns");
+    let release = muster(&open, &["pane", "send", "--pane", &open.pane, "--enter", "go"]);
+    assert!(release.status.success(), "{}", String::from_utf8_lossy(&release.stderr));
+    let waited = waiting.wait_with_output().unwrap();
+    assert!(waited.status.success(), "{}", String::from_utf8_lossy(&waited.stderr));
+    assert_eq!(String::from_utf8_lossy(&waited.stdout).trim(), format!("{}  done", open.pane));
+
+    for expected in ["done", "error"] {
+        send_osc7501(&open, &format!("state={expected}:app=cargo"));
+        wait_display_state(&open, expected);
+        for no_window in [false, true] {
+            let text = run_wait(&open, &["--until", "done,error"], no_window, false);
+            assert!(text.status.success(), "{}", String::from_utf8_lossy(&text.stderr));
+            assert_eq!(
+                String::from_utf8_lossy(&text.stdout).trim(),
+                format!("{}  {expected}", open.pane)
+            );
+            let raw = run_wait(&open, &["--until", "done,error"], no_window, true);
+            assert!(raw.status.success(), "{}", String::from_utf8_lossy(&raw.stderr));
+            let json: Value = serde_json::from_slice(&raw.stdout).unwrap();
+            assert_eq!(json["state"], expected, "{json}");
+        }
+    }
+
+    // Recognized agent pane with `trust_osc_7501 = true`: OSC 7501 sets displayed state only,
+    // so `pane wait` still follows detector state (`unknown`) and must not return on `done,error`.
+    enable_trust_osc_7501(&open.daemon);
+    let sent = muster(&open, &["pane", "send", "--pane", &open.pane, "claude", "--enter"]);
+    assert!(sent.status.success(), "{}", String::from_utf8_lossy(&sent.stderr));
+    until(
+        "agent recognized under process-only state",
+        || {
+            pane_json(&open).is_some_and(|pane| {
+                pane["label"].as_str().is_some_and(|label| label.contains("claude"))
+                    && pane["state"] == "unknown"
+                    && pane["state_source"] == "process"
+            })
+        },
+        || format!("{:?}", pane_json(&open)),
+    );
+    let sent = muster(
+        &open,
+        &["pane", "send", "--pane", &open.pane, "program-status state=error", "--enter"],
+    );
+    assert!(sent.status.success(), "{}", String::from_utf8_lossy(&sent.stderr));
+    wait_display_state(&open, "error");
+    for no_window in [false, true] {
+        let ran = run_wait(&open, &["--until", "done,error", "--timeout", "1"], no_window, false);
+        assert_eq!(
+            ran.status.code(),
+            Some(5),
+            "trusted OSC 7501 on a recognized agent pane must not satisfy pane wait: {}",
+            String::from_utf8_lossy(&ran.stdout)
+        );
+    }
+}
+
+fn send_osc7501(open: &Open, payload: &str) {
+    let command = format!("printf '\\033]7501;{payload}\\007'");
+    let sent = muster(open, &["pane", "send", "--pane", &open.pane, &command, "--enter"]);
+    assert!(sent.status.success(), "{}", String::from_utf8_lossy(&sent.stderr));
+}
+
+fn pane_json(open: &Open) -> Option<Value> {
+    let ran = muster(open, &["--json", "window"]);
+    let window: Value = serde_json::from_slice(&ran.stdout).ok()?;
+    window["panes"].as_array()?.iter().find(|pane| pane["pane"] == json!(open.pane)).cloned()
+}
+
+fn wait_display_state(open: &Open, wanted: &str) {
+    until(
+        &format!("display_state to become {wanted}"),
+        || pane_json(open).is_some_and(|pane| pane["display_state"] == wanted),
+        || format!("{:?}", pane_json(open)),
+    );
+}
+
+fn run_wait(open: &Open, extra: &[&str], no_window: bool, json_mode: bool) -> Output {
+    let mut args = vec!["pane", "wait", "--pane", &open.pane];
+    args.extend_from_slice(extra);
+    if no_window {
+        args.push("--no-window");
+    }
+    if json_mode {
+        args.push("--json");
+    }
+    muster(open, &args)
+}
+
+fn enable_trust_osc_7501(daemon: &Daemon) {
+    use muster_daemon_proto as proto;
+    let manifest_path = daemon.root().join("home/.muster/agent-detection/claude.toml");
+    let manifest = std::fs::read_to_string(&manifest_path).unwrap();
+    let updated = format!(
+        "trust_osc_7501 = true\n{}",
+        manifest
+            .replace("min_engine_version = 20", "min_engine_version = 22")
+            .replace("probe-state:idle", "no idle marker")
+            .replace("^PROBE-PROMPT>", "^no idle prompt>")
+    );
+    std::fs::write(&manifest_path, updated).unwrap();
+    let mut control = daemon.connect();
+    let send = muster_harness::requests::session(proto::session_request::Request::SendManifests(
+        proto::SendManifests { engine: 0, manifests: Vec::new() },
+    ));
+    let outcome = control.ask(send).outcome();
+    assert!(matches!(outcome, proto::Outcome::Done | proto::Outcome::AlreadySo), "{outcome:?}");
+}
+
 struct Open {
     daemon: Daemon,
     socket: String,

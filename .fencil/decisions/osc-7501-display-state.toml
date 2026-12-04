@@ -12,3 +12,16 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = "A qualifying OSC 7501 report selects the pane's displayed state. The API and CLI expose display_state and its provenance alongside the detector state. Pane waits, automatic typing, adapter health, turn accounting, notifications and stall detection keep using detector state."
 why = "The PTY tells the daemon which pane wrote a report. Every program with access to that PTY can write the same bytes. A display report can describe work without certifying an empty agent prompt or an attributed hook report."
+
+[[revisions]]
+id = "iitq3bm7"
+base = "kt28nbga"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A qualifying OSC 7501 report selects the pane's displayed state. The API and CLI expose display_state and its provenance alongside the detector state. On a pane running no recognized agent, `muster pane wait --until` follows the displayed state (including `error`) so wrapped commands can be waited on. On a pane running a recognized agent, `pane wait` keeps using detector state even when `trust_osc_7501 = true`; automatic typing, adapter health, turn accounting, notifications and stall detection always use detector state."
+why = "The PTY tells the daemon which pane wrote a report. Every program with access to that PTY can write the same bytes. A display report can describe work without certifying an empty agent prompt or an attributed hook report."
+change = "Let pane wait follow OSC 7501 displayed state on panes with no recognized agent, keep detector state on panes with an agent, and add the morning-review mark."
+review = "Overnight design decision for morning review"

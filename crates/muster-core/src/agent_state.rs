@@ -148,9 +148,13 @@ impl AgentState {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Until {
     states: Vec<AgentState>,
+    error: bool,
     reading: bool,
     context_at_least: Option<f32>,
 }
+
+/// The word that waits for a pane's program to report an OSC 7501 error.
+const ERROR: &str = "error";
 
 /// The word that waits for a pane's program to read its input again.
 const READING: &str = "reading";
@@ -160,8 +164,13 @@ impl Until {
     /// nothing to wait for.
     pub fn parse(words: &[String], context_at_least: Option<f32>) -> Result<Until, String> {
         let mut states = Vec::new();
+        let mut error = false;
         let mut reading = false;
         for word in words {
+            if word == ERROR {
+                error = true;
+                continue;
+            }
             if word == READING {
                 reading = true;
                 continue;
@@ -176,15 +185,16 @@ impl Until {
             }
             let Some(state) = AgentState::ALL.into_iter().find(|state| state.as_str() == word)
             else {
-                let states: Vec<_> = AgentState::ALL
+                let mut valid: Vec<_> = AgentState::ALL
                     .iter()
                     .filter(|state| **state != AgentState::Unreachable)
                     .map(|state| state.as_str())
                     .collect();
+                valid.push(ERROR);
                 return Err(format!(
                     "`{word}` is not a state a pane can be in, so there is nothing to wait for. \
                      The states are {}, and `{READING}` waits for a stuck pane to read again.",
-                    states.join(", ")
+                    valid.join(", ")
                 ));
             };
             states.push(state);
@@ -197,12 +207,12 @@ impl Until {
                  agent; context is said in percent, so ask for more than 0 and at most 100."
             ));
         }
-        Ok(Until { states, reading, context_at_least })
+        Ok(Until { states, error, reading, context_at_least })
     }
 
     /// Whether anything ends it. A watch with nothing to wait for runs until its caller leaves.
     pub fn is_wait(&self) -> bool {
-        !self.states.is_empty() || self.reading || self.context_at_least.is_some()
+        !self.states.is_empty() || self.error || self.reading || self.context_at_least.is_some()
     }
 
     /// The context, in percent, that ends it on its own, if any.
@@ -216,8 +226,29 @@ impl Until {
     /// unreachable pane, whatever its agent said before its machine stopped answering: that
     /// context belongs to an agent that may be gone, and a caller compacting it would fail.
     pub fn met(&self, state: AgentState, context_used: Option<f32>) -> bool {
+        self.met_displayed(state, None, context_used)
+    }
+
+    /// Like [`Until::met`], but when `display_state` is `Some` (a pane with no recognized agent
+    /// carrying an active OSC 7501 display status), evaluates the wait against that displayed
+    /// state rather than detector `state`.
+    pub fn met_displayed(
+        &self,
+        state: AgentState,
+        display_state: Option<&str>,
+        context_used: Option<f32>,
+    ) -> bool {
         if state == AgentState::Unreachable {
             return false;
+        }
+        if let Some(displayed) = display_state {
+            let matched = if displayed == ERROR {
+                self.error
+            } else {
+                let effective = AgentState::from_backend(displayed);
+                self.states.iter().any(|wanted| effective.counts_as(*wanted))
+            };
+            return matched || self.reading;
         }
         self.states.iter().any(|wanted| state.counts_as(*wanted))
             || (self.reading && state != AgentState::Stuck)
@@ -258,6 +289,9 @@ impl Until {
     pub fn spelled(&self) -> String {
         let mut said: Vec<String> =
             self.states.iter().map(|state| state.as_str().to_string()).collect();
+        if self.error {
+            said.push(ERROR.to_string());
+        }
         if self.reading {
             said.push(READING.to_string());
         }

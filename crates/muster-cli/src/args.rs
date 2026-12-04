@@ -666,6 +666,7 @@ enum Awaited {
     Waiting,
     Idle,
     Done,
+    Error,
     Unknown,
     /// Not a state: the pane's program reading its input, which a stuck pane does again once it
     /// recovers.
@@ -681,6 +682,7 @@ impl Awaited {
             Awaited::Waiting => "waiting",
             Awaited::Idle => "idle",
             Awaited::Done => "done",
+            Awaited::Error => "error",
             Awaited::Unknown => "unknown",
             Awaited::Reading => "reading",
         }

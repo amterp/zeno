@@ -161,6 +161,19 @@ pub struct ProgramStatuses {
     pub records: Vec<ProgramStatus>,
 }
 
+impl ProgramStatuses {
+    /// Active OSC 7501 display record, if any.
+    pub fn displayed(&self) -> Option<&ProgramStatus> {
+        let id = self.display_id.as_deref()?;
+        self.records.iter().find(|record| record.id == id)
+    }
+
+    /// State of the active OSC 7501 display record, if any.
+    pub fn displayed_state(&self) -> Option<&str> {
+        self.displayed().map(|record| record.state)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramStatus {
     pub id: String,

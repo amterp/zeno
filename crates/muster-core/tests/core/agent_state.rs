@@ -140,3 +140,28 @@ fn a_queued_line_waits_for_what_holds_the_agent_and_names_its_sub_agents() {
     assert_eq!(AgentState::Idle.line_waits_for(2), "an empty prompt", "sub-agents at idle");
     assert_eq!(AgentState::Blocked.line_waits_for(0), "an answer to its dialog");
 }
+
+#[test]
+fn a_wait_on_a_non_agent_pane_follows_osc_7501_displayed_state_including_error() {
+    let done_or_error = Until::parse(&["done".to_string(), "error".to_string()], None).unwrap();
+    assert!(done_or_error.is_wait());
+    assert_eq!(done_or_error.spelled(), "done or error");
+
+    assert!(!done_or_error.met_displayed(AgentState::Unknown, None, None));
+    assert!(!done_or_error.met_displayed(AgentState::Unknown, Some("working"), None));
+    assert!(done_or_error.met_displayed(AgentState::Unknown, Some("done"), None));
+    assert!(done_or_error.met_displayed(AgentState::Unknown, Some("error"), None));
+    // Unreachable never satisfies a wait, even if a stale display state was cached.
+    assert!(!done_or_error.met_displayed(AgentState::Unreachable, Some("error"), None));
+
+    // `idle` is also met by OSC 7501 `done`, not by `error`.
+    let idle = Until::parse(&["idle".to_string()], None).unwrap();
+    assert!(idle.met_displayed(AgentState::Unknown, Some("done"), None));
+    assert!(!idle.met_displayed(AgentState::Unknown, Some("error"), None));
+
+    // Detector-only path (`display_state = None`, used for recognized agents) ignores `error`.
+    let error_only = Until::parse(&["error".to_string()], None).unwrap();
+    assert!(error_only.is_wait());
+    assert!(!error_only.met(AgentState::Idle, None));
+    assert!(error_only.met_displayed(AgentState::Unknown, Some("error"), None));
+}
