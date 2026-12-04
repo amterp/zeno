@@ -854,6 +854,11 @@ impl Home {
     /// `agy` that lists `listing` and copies what it is asked to install, and the `python3` the
     /// directory's helpers run under.
     fn agy_fixture(&self, listing: &str) {
+        self.agy_fixture_installing_at(listing, &self.agy_copy());
+    }
+
+    /// A fake `agy` that lists `listing` and installs a plugin at `copy`.
+    fn agy_fixture_installing_at(&self, listing: &str, copy: &Path) {
         let linked = self.extras();
         std::fs::rename(&linked, linked.with_file_name("original-extras")).unwrap();
         let directory = linked.join("harnesses/agy");
@@ -890,8 +895,8 @@ impl Home {
              *) exit 91;;\nesac\n",
             self.ran("agy").display(),
             listing,
-            self.agy_copy().display(),
-            self.agy_copy().display(),
+            copy.display(),
+            copy.display(),
         );
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -956,7 +961,8 @@ fn antigravity_install_uses_only_the_native_plugin_command() {
 
     let install = home.muster(&["harness", "install", "agy"]);
     assert_eq!(install.status.code(), Some(0), "{}", text(&install.stderr));
-    assert_eq!(home.asked("agy"), [command.strip_prefix("agy ").unwrap()]);
+    // Then where its copy is, to write down whether it matches.
+    assert_eq!(home.asked("agy"), [command.strip_prefix("agy ").unwrap(), "plugin list --json"]);
     assert!(text(&install.stdout).contains("plugin/statusline.sh"), "{}", text(&install.stdout));
     assert!(home.agy_copy().join("hooks.json").is_file());
     home.assert_agy_settings_unchanged();
@@ -982,14 +988,10 @@ fn antigravity_refresh_preserves_a_disabled_plugin_and_skips_a_matching_copy() {
     let second = home.muster(&["harness", "refresh", "agy"]);
     assert_eq!(second.status.code(), Some(0), "{}", text(&second.stderr));
     assert_eq!(text(&second.stdout), "Antigravity's copy of the adapter matches this Muster's.\n");
-    assert_eq!(
-        home.asked("agy"),
-        [
-            "plugin list --json".to_string(),
-            format!("plugin install {}", home.agy_plugin().display()),
-            "plugin list --json".to_string(),
-        ],
-    );
+    // Each check asks where Antigravity's copy is; the matching copy is not installed again.
+    let list = "plugin list --json".to_string();
+    let install = format!("plugin install {}", home.agy_plugin().display());
+    assert_eq!(home.asked("agy"), [&list, &list, &install, &list, &list, &list].map(String::clone),);
     home.assert_agy_settings_unchanged();
 }
 
@@ -1021,10 +1023,12 @@ fn antigravity_refresh_finds_a_copy_antigravity_lists_elsewhere() {
     let elsewhere = home.agy_copy().with_file_name("muster-0.1.0");
     std::fs::create_dir_all(&elsewhere).unwrap();
     std::fs::write(elsewhere.join("hooks.json"), b"old").unwrap();
-    home.agy_fixture(&Home::agy_listing(&elsewhere, true));
-    home.muster(&["harness", "refresh", "agy"]);
-    let asked = home.asked("agy");
-    assert!(asked.iter().any(|asked| asked.starts_with("plugin install")), "{asked:?}");
+    home.agy_fixture_installing_at(&Home::agy_listing(&elsewhere, true), &elsewhere);
+    let refresh = home.muster(&["harness", "refresh", "agy"]);
+    assert_eq!(refresh.status.code(), Some(0), "{}", text(&refresh.stderr));
+    assert!(text(&refresh.stdout).contains("refreshed"), "{}", text(&refresh.stdout));
+    assert_eq!(std::fs::read(elsewhere.join("hooks.json")).unwrap(), br#"{"muster":{}}"#);
+    assert!(!home.agy_copy().exists(), "the copy Antigravity lists is the one replaced");
 }
 
 #[test]

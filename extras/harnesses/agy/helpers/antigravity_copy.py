@@ -86,13 +86,11 @@ def stop_everything(reason):
 
 
 def copy_now(root):
-    """Antigravity's copy of Muster's plugin, or None when it keeps none. Where Antigravity
-    installs it, without asking Antigravity; anywhere else Antigravity lists it, by asking."""
-    copy = copy_in(root, root / NAME)
-    if copy is not None:
-        return copy
+    """Antigravity's copy of Muster's plugin, or None when it keeps none: the one it lists, as
+    `refresh` replaces, so that a check and a refresh read the same copy. Only with no `agy` to
+    ask, where Antigravity installs one."""
     if shutil.which("agy") is None:
-        return None
+        return copy_in(root, root / NAME)
     found = installed(root)
     return found[0] if found else None
 
