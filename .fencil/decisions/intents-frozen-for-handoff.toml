@@ -1,0 +1,15 @@
+id = "intents-frozen-for-handoff"
+question = "What happens to a plugin intent submitted while a handoff is exporting plugin state?"
+tags = ["lua", "plugins", "daemon", "handoff"]
+paths = ["crates/muster-daemon/src/plugins/intents.rs", "crates/muster-daemon/src/plugins/mod.rs"]
+
+[[revisions]]
+id = "er23ttqt"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The handoff freezes the intent executor before it stops the plugins and exports their state: it waits for the intent being carried out and takes nothing more from the queue. Submissions are still accepted with an id and wait. On success the old daemon drops them, logging plugin.intent.dropped with why = handoff; on a rollback it thaws the executor and carries them out in order."
+why = "Without the freeze, a handler running during the handoff could have an intent carried out against panes already captured for the successor. Holding rather than refusing keeps the answer true on a rollback, where the old daemon goes on and can carry the intent out; a refusal would tell the plugin something false. On success the successor's daemon.started has every plugin judge again."
+review = "Overnight design decision for morning review"

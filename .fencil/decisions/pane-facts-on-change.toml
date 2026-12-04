@@ -1,0 +1,15 @@
+id = "pane-facts-on-change"
+question = "Does a plugin hear pane.facts for every agent report, or only when the facts change?"
+tags = ["lua", "plugins", "daemon", "compaction"]
+paths = ["crates/muster-daemon/src/plugins/observe.rs", "docs/lua-plugins.md"]
+
+[[revisions]]
+id = "j5apkr1c"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Only when a report changes the facts: observations are worked out by comparing each pane's record with the one last told. A plugin that must act again on an unchanged fact uses a timer. The compaction port judges a refused nudge again from the change that frees it (a compaction finishing or a new context) or from a timer, and needs no report signal."
+why = "Comparing records gives every observation one source and keeps the worker's queue bounded by changes rather than by how often an agent reports. The one plugin that wanted every report, the compaction port's retry of a refused nudge, is covered by the event that frees the nudge or by a timer."
+review = "Overnight design decision for morning review"

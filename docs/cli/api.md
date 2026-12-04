@@ -218,6 +218,24 @@ fails is answered REFUSED, with a reason starting `session_changed`, `context_ch
 `pending`. `operation` names the request so that `cancel` can take it back while it is still
 queued.
 
+### A plugin's intents
+
+Since 0.8, a plugin's intents can be asked for as requests, which is how a daemon has one carried
+out on the machine that owns its pane: `pane.type_when_ready`, `pane.close_orphan`,
+`msg.wake_again` and `msg.tell_person`, and `pane.compact` and `pane.clear` with a `submission`
+(the options `pane.compact.submission` and `pane.clear.submission`). Each needs a `submission`
+whose `id` is not 0. From a program, the work is kept under the name its Hello gave, which must
+then be a plugin's: lowercase letters, digits and `_`, starting with a letter, at most 32.
+
+The answer is DONE with an `IntentOutcome`: each step that has ended so far, with its outcome and
+reason, and whether one is still pending. It is REFUSED with the reason word when the first step
+was refused, NOT_FOUND for `no_pane`, and UNAVAILABLE when the daemon stopped or handed over
+before carrying it out. A pending step is learned by asking again under the same submission,
+which is answered from memory and never carried out twice. The memory lasts 10 minutes after the
+intent ends and does not survive a restart. What `done` means for each is the plugin's
+(`docs/lua-plugins.md`, section 6.2): the agent took the line, the pane closed, or the wake was
+queued. A request about a pane on another machine is not carried there, and is answered NOT_FOUND.
+
 ### pane.restart
 
 Ends the agent in a pane and resumes its session at the shell left behind, with the flags it ran

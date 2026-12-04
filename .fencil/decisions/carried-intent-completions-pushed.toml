@@ -1,0 +1,15 @@
+id = "carried-intent-completions-pushed"
+question = "How does a plugin's daemon learn the later steps of an intent carried to another machine?"
+tags = ["lua", "plugins", "daemon", "linked"]
+paths = ["crates/muster-daemon/src/plugins/intents.rs", "crates/muster-daemon/src/api/intents.rs", "proto/muster_daemon.proto"]
+
+[[revisions]]
+id = "we3hqcek"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The far daemon answers the API request with what ended at once: a refusal, done, or that a step is pending. Each step that ends later is pushed back over the link as the peer frame IntentEnded (submission, step, outcome, reason). The far daemon keeps every submission's outcome by the machine it came from and the id for 10 minutes after it ends. If the last link to that machine ends while a submission waits on it, the plugin's daemon ends it lost, and a retry is answered from the far daemon's memory."
+why = "A carried compaction, clear or typed line ends only when the agent takes it, which can be many minutes away, and answers on one API link come in order, so holding the answer until then would hold every later request on the link. Rejected: holding the answer up to a minute (most compactions outlast it), and having the plugin's daemon ask again every few seconds under the same submission (no new frame, but traffic and latency for every waiting intent)."
+review = "Overnight design decision for morning review"

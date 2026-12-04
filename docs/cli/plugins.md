@@ -7,8 +7,8 @@ the daemon to compact or clear a pane, type a line at an idle agent, close an or
 post as Muster, and it hears how each ended in `intent.done`. Each of those calls returns the
 submission's id, which `intent.done` carries as `id`, or `nil` and the reason it was refused. A
 call whose `op` is still in flight for the same pane returns that submission's id and asks for
-nothing again. What it asks about a pane on another machine ends `refused` with `unreachable` for
-now. `docs/lua-plugins.md` in the repository
+nothing again. What it asks about a pane on another machine is carried to that machine's daemon,
+which checks its guards there. `docs/lua-plugins.md` in the repository
 is the design, and its section 11 is the whole Lua API.
 
     muster plugin list
@@ -182,3 +182,29 @@ These hold in a daemon as they do under both commands.
 - A handler that fails 5 times in a row, or 10 times in 10 minutes, is no longer run until the
   plugin is reloaded. The plugin's other handlers carry on.
 - A plugin's store holds 256 KiB.
+
+## What an intent comes to
+
+`intent.done` comes once for each intent, and twice for a compaction or clear with
+`then_prompt`: `step = "line"` when the agent took its line, then `step = "then"` for the
+follow-up. `done` means the agent took the line; for a post, that it was stored in its group and
+rung; for `wake_again`, that the wake was queued to ring; for `close_orphan`, that the pane closed;
+and for `cancel`, that none of the operation's queued work remains.
+
+`lost` means the intent went to another machine and no answer came, so it may have run.
+`muster.retry(ev)` sends it again under the same id. That machine answers from what it remembers,
+or carries it out if it never saw it, so it runs once. It remembers an intent for 10 minutes after
+it ends, and a post for a day, but not across its own restart. While no link to it is up, a retry
+returns `nil, "unreachable"`, and once the id is forgotten `nil, "unknown_submission"`. The outcome
+can no longer be learned then, and the plugin judges again from the state as it is.
+
+A guarded post is checked just before it is stored or sent to its group's home, and a context that
+changes after that is not caught.
+
+`pane.facts` comes when a report changes the facts, not for every report. `resync` comes after
+events were dropped: what `muster.panes()`, `muster.groups()` and `muster.holding()` return is
+current, but a dropped `msg.posted` and its body are gone.
+
+Not built yet: records and decorations reach no client, there are no banners or prompts,
+`muster.busy` answers `"unknown"`, and no settings or pushed code are read. A post naming no group,
+or a guarded post, to a pane on another machine ends `refused` with `unreachable`.

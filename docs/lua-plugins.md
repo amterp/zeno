@@ -409,6 +409,11 @@ pane's, so a lost `pane.session` costs nothing (section 11.6). Before `resync`
 is delivered the runtime drops store entries, timers and records for panes that are neither open
 nor reopenable, which is what a lost `pane.forgotten` would have done.
 
+A `resync` repairs what a snapshot holds: each pane's state, facts and context generation
+(`muster.panes()`), each group and its members (`muster.groups()`), and what members hold unread
+(`muster.holding()`). It cannot give back a dropped `msg.posted`, whose body no snapshot keeps: a
+plugin that acts on what a message says misses that message.
+
 `intent.done`, `banner.answered` and a prompt's answer cannot be rebuilt from a snapshot. They do
 not use that queue: they arrive as `ToWorker::Completed` on the unbounded channel, whose length is
 bounded by what a plugin may have in flight (section 6.2).
@@ -443,10 +448,16 @@ order. A copy that could not be told is caught up by the replication that alread
 comes back. Storing and ringing stay as they are within the first part: the messages lock is
 released before the ring, as `delivering_caused` does today.
 
-A carried intent waits up to `CARRYING`, one minute. With a thread per machine, a machine that
-does not answer delays only the intents meant for it. `Lost::NotSent` becomes `refused` with
-`unreachable`, since the intent did not run. `Lost::Unknown` becomes `lost`, since it may have
-(section 6.2).
+A carried intent is an API request (section 17.2), and its answer says what ended at once: a
+refusal, `done`, or that a step is still pending. A compaction there ends only when the agent takes
+its line, which may be many minutes away, and the answers on one link come in order, so no answer
+waits for that: each step that ends later is pushed back over the link as a peer frame,
+`IntentEnded` (section 17.1). With a thread per machine, a machine that does not answer delays only
+the intents meant for it. `Lost::NotSent` becomes `refused` with `unreachable`, since the intent
+did not run. `Lost::Unknown` becomes `lost`, since it may have, and so does a submission still
+waiting on a machine when the last link to it ends (section 6.2). The daemon that carries an
+intent out for another machine skips the rate limits and the cap below, which the plugin's own
+daemon applied, and never carries it on to a third.
 
 Each request carries a `Cause` naming the plugin, so the events it causes are attributed in the API
 and the run log. `Cause` in `daemon/api/hub.rs` gains `plugin: Option<PluginId>`.
@@ -581,7 +592,7 @@ pub struct Observation {
 | `pane.closed` | pane | `pane`, `reason`, `by` | `Session::forget`. The pane's store entries are kept until `pane.forgotten`. |
 | `pane.forgotten` | pane | `pane` | A closed pane can no longer be reopened (`reopen_closed_minutes` ran out). Store entries, timers and records for it are dropped after delivery. |
 | `pane.state` | pane | `from`, `to`, `source`, `from_source`, `activity`, `since_ms` | The pane's state or its source changed. `source` is `hook`, `screen`, `process`, `osc7501` or `link`. |
-| `pane.facts` | pane | `changed` (the keys), `facts` | Every agent report that carries facts: `context_used`, `context_tokens`, `subagents`, `waiting`, `compacting`, `model`. `changed` lists the keys that differ from before and may be empty, so a plugin can act again on a report that repeats the last one. |
+| `pane.facts` | pane | `changed` (the keys), `facts` | A report changed the pane's facts: `context_used`, `context_tokens`, `subagents`, `waiting`, `compacting`, `model`. `changed` lists the keys that differ from before. A report that repeats the last one sends nothing. |
 | `pane.agent` | pane | `from`, `to` | An agent arrived in the pane or left it. |
 | `pane.session` | pane | `from`, `to`, `change` | The session id changed, or the context was `cleared` or `compacted`. |
 | `pane.turn` | pane | `serial`, `typed_by` | A turn began, or the daemon corrected who typed it: the same `serial` with a new `typed_by`. `typed_by` is `someone`, `doorbell` or `chore`. |
@@ -655,12 +666,12 @@ the plugin an `intent.done` with one of these outcomes:
 
 | Outcome | Meaning |
 |---|---|
-| `done` | It happened. For typing, the agent took the line. |
+| `done` | It happened, as the table below says for each intent. |
 | `refused` | A guard failed and nothing happened. `reason` names it: `no_pane`, `no_agent`, `session_changed`, `context_changed`, `block_changed`, `pending`, `cannot`, `not_orphan`, `not_at_rest`, `quiet`, `already_told`, `first_changed`, `unreachable`, `rate_limited`, `queue_full`, `disabled`. |
 | `gave_up` | Typing was tried and the agent never took the line (`Compaction::given_up`), or `give_up_after` ran out first. |
 | `cancelled` | The plugin cancelled it before it was typed. |
 | `superseded` | A later request for the same pane replaced it before it ran. |
-| `lost` | It was sent to the machine that owns the subject and no answer came. It may have run. |
+| `lost` | It was sent to the machine that owns the subject, and no answer came or the link ended while a step was pending. It may have run. |
 
 ```rust
 pub enum Intent {
@@ -701,6 +712,21 @@ pub enum TypedAs { Ring, Chore }  // who the turn is attributed to: `TypedBy::Do
 | `WakeAgain` | `Service::wake_again`, then the ring, on the member's daemon. | The member still holds `expect_first` as its first unread message (`first_changed` otherwise) and its doorbell can ring. |
 | `CloseOrphan` | `Session::close_with_maker`, unchanged. | Everything that function rechecks under the lock: the maker is still closed and nobody kept or adopted the helper (`not_orphan`), no unread input, no declared wait, no restart under way, and an idle agent or, with no agent detected, the grace `agent_to_come` (`not_at_rest`). |
 
+What `done` means differs by intent:
+
+| Intent | `done` means |
+|---|---|
+| `Compact`, `Clear`, `TypeWhenReady` | The agent took the line (`step = "line"`), and then the follow-up (`step = "then"`). |
+| `Cancel` | None of this operation's queued work remains. |
+| `CloseOrphan` | The pane closed. |
+| `Post`, `TellMaker`, `TellPerson` | The message was stored in its group, here or at the group's home, and rung here. |
+| `WakeAgain` | The wake was queued to ring. |
+
+A post's guards are checked under the session lock just before the post is stored or sent to its
+group's home. A context that changes after that check and before the post lands is not caught:
+storing the post under the session lock would break the lock order `compact_nudges.rs` records.
+`intent.done` names the post's pane when it was to one pane.
+
 There is no general "close a pane" intent in v1. The only close a port needs is the orphan's, and
 its safety is in the rechecks `close_with_maker` already makes.
 
@@ -720,12 +746,23 @@ therefore two operations.
   know. The table does not survive a daemon restart or a handoff. There the plugin receives
   `daemon.started` and judges again.
 - `op` is a name, not an identity: a pane crosses its threshold many times under the one name
-  `"threshold"`. Each submission also gets an `id` the host makes, unique for good, and `ev.id`
-  carries it in `intent.done`. The daemon that carries a submission out remembers its outcome for
-  10 minutes by `id`, and answers the same `id` again with that outcome without acting.
-  `muster.retry(ev)` sends a `lost` submission again under its `id`: the plugin learns what
-  happened, or the intent runs once. A new call under the same `op` is a new submission and always
-  runs. The memory is the daemon's and does not survive its restart.
+  `"threshold"`. Each submission also gets an `id`, which the call returns and `ev.id` carries in
+  `intent.done`; a call under an `op` still in flight returns the `id` already in flight. The
+  plugin's own daemon makes it: ids start from that daemon's clock when it starts, in milliseconds
+  times 1000, and only rise, so neither a restart nor a successor reuses one. A new call under the
+  same `op` is a new submission and always runs.
+- `muster.retry(ev)` sends a `lost` submission again under its `id`, and the daemon that may have
+  carried it out answers from what it remembers, or carries it out if it never saw it: the plugin
+  learns what happened, or the intent runs once. That daemon keeps an intent another machine
+  carried to it for 10 minutes after it ends, by that machine and the `id`. A post kept at a
+  group's home on another machine follows the operation ids of programs' posts (MIP-10, section 5):
+  the plugin is the client, the `id` under the asking machine's name is the operation, and the home
+  keeps it with the post for a day. Neither memory survives that daemon's restart. A retry while no
+  link to that machine is up is declined with `unreachable`, so a handler that retries on `lost`
+  cannot spin; a retry of an `id` this daemon no longer knows, 10 minutes after it ended, is
+  declined with `unknown_submission`. After either the outcome cannot be learned, and the plugin
+  judges again from the state as it is. A retry of a submission that did not end `lost` sends its
+  outcome again, and one still in flight sends nothing.
 - The typist keeps the operation's key with the line it is to type. `Compaction::taken` and
   `given_up` match on the line's text today, which cannot tell a request from the identical one
   that replaced it. They take the key.
@@ -887,15 +924,16 @@ The handoff in `daemon/handoff/mod.rs` already has the two points this needs: th
 settles its pane readers and captures state before it sends, and the successor adopts the panes,
 sends `Ready`, and serves only after `Commit`. Plugins join it like this:
 
-1. **Quiesce.** After the readers settle, the old daemon stops `plugin-intents` once it has
-   finished the intent it is carrying out, and drops the intents still queued, logging each as
-   `plugin.intent.dropped`. Requests a `plugin-carry` thread has already sent are abandoned: a late
-   answer is discarded. Then it sends the worker `Quiesce`. The worker finishes the handler it is
-   in, delivers every completion that has already arrived, so that a plugin's store records what
-   is known to have run, and stops: no listener and no timer runs until `Resume`. What arrives
-   after that is kept. The worker answers with every plugin's state serialized from memory,
-   which is the truth even when a save has failed, and then tries to save. If no answer comes in
-   5 s the handoff fails as it does when a pane cannot be captured, and the old daemon carries on.
+1. **Quiesce.** After the readers settle, the old daemon freezes `plugin-intents`: it waits up to
+   5 s for the intent it is carrying out to return, and takes nothing more from its queue.
+   Submissions are still accepted, with an id, and wait. Requests a `plugin-carry` thread has
+   already sent are abandoned: a late answer is discarded. Then it sends the worker `Quiesce`.
+   The worker finishes the handler it is in, delivers every completion that has already arrived,
+   so that a plugin's store records what is known to have run, and stops: no listener and no
+   timer runs until `Resume`. What arrives after that is kept. The worker answers with every
+   plugin's state serialized from memory, which is the truth even when a save has failed, and
+   then tries to save. If no answer comes in 5 s the handoff fails as it does when a pane cannot be
+   captured, and the old daemon carries on.
 2. **Send.** `Session` says how many plugin states follow (`plugin_states`). Each travels as a
    handoff message of its own, `PluginState` (section 17.1). A message of its own keeps each under
    the 16 MiB a frame may hold whatever the panes add to `Session`: one plugin's state is at most
@@ -908,15 +946,18 @@ sends `Ready`, and serves only after `Commit`. Plugins join it like this:
    longer roll back. `Commit` is too early, because the old daemon can still take the session back
    after it. The plugins receive `daemon.started` with `how = "handoff"` and judge every subject
    again. A durable timer that came due during the handoff fires now, once, on the successor.
-5. **Refused or failed.** The old daemon sends the worker `Resume`. It carries on with the queue it
-   kept, and timers that came due fire. The intents dropped in step 1 are not restored: each plugin
-   receives `resync` and judges again.
+5. **Refused or failed.** The old daemon sends the worker `Resume` and thaws `plugin-intents`,
+   which carries out the intents that waited, in order. The worker carries on with the queue it
+   kept, timers that came due fire, and each plugin receives `resync` and judges again. On success
+   the old daemon drops the intents that waited, logging each as `plugin.intent.dropped` with
+   `why = handoff`.
 
 **What a handoff does to work in flight.** Three kinds are lost, and the successor knows of none of
 them: intents queued and not started, lines queued with the typist and not yet typed (a queued
 compaction does not cross a handoff today either), and carried requests whose answer had not come.
 The first two did not run. The third may have. The memory of submissions (section 6.2) does not
-cross either, so `muster.retry` after a takeover runs the intent again, as it does after a restart.
+cross either, so `muster.retry` after a takeover runs the intent again, as it does after a restart;
+the successor's ids start above the old daemon's, so none is reused.
 
 So across a handoff or a restart an intent is delivered at least once if the plugin asks again, and
 nothing stops a second run except the intent's own guards. A plugin therefore records an intent as
@@ -1250,9 +1291,11 @@ those cards.
 | `muster.tell_person{ body, about, options, key, block, op }` | `TellPerson` |
 | `muster.wake_again{ member, group, expect_first, op }` | `WakeAgain` |
 
-Each returns the operation's `op`, or `nil, reason` when the intent could not be queued, so a
-handler records that it asked only when it did. `muster.retry(ev)` sends again the submission an
-`intent.done` with `lost` was about (section 6.2). `expect_context` is accepted wherever
+Each returns the submission's `id`, or `nil, reason` when the intent could not be queued, so a
+handler records that it asked only when it did. A call under an `op` still in flight returns that
+submission's `id` and submits nothing. `muster.retry(ev)` sends again the submission an
+`intent.done` with `lost` was about, and returns `true`, or `nil, reason` when it is declined
+(section 6.2). `expect_context` is accepted wherever
 `expect_session` is.
 `then_prompt` is `then` in the request; `then` is a Lua keyword. `expect_session` takes a session id,
 or `false` to require that the pane has no session; leaving it out sets no guard.
@@ -1342,7 +1385,9 @@ muster.on("intent.done", function(ev)
   if ev.op == "threshold" and ev.outcome ~= "cancelled" then
     pane:store():set("crossed", true)     -- done, refused or given up: once per crossing
   elseif ev.op == "nudge" and ev.outcome == "done" then
-    pane:store():set("nudged", true)      -- a refused nudge is asked again at the next report
+    pane:store():set("nudged", true)
+  elseif ev.op == "nudge" and ev.reason ~= "pending" and ev.reason ~= "context_changed" then
+    muster.after("1m", function() from_snapshot(muster.pane(ev.pane)) end)
   end
 end)
 ```
@@ -1356,7 +1401,7 @@ How it keeps what the Rust does today:
 | Turning `compact_at` off or raising it takes back a compaction not yet typed, and leaves one a person asked for (`Compaction::threshold_is`). | `config.changed` and `pane.moved` judge again, and `pane:cancel("threshold")` removes only this plugin's own queued work. |
 | A person's ask outranks a threshold. | `unless_pending`, checked by the daemon when it carries the intent out. |
 | No nudge at or above `compact_at`, none while a compaction waits, none to a harness that cannot compact. | `used < at` and `can.compact` in the handler, and `unless_pending` on the post, checked when it is carried out. |
-| A refused nudge is tried again at the next context report. | `nudged` is set only by `done`, and `pane.facts` arrives for every report, changed or not. |
+| A refused nudge is tried again at the next context report. | `nudged` is set only by `done`. A nudge refused `pending` or `context_changed` is judged again by the change that frees it: a compaction that finishes changes the facts, and a new context sends `pane.session`. One refused for another reason is judged again a minute later, since `pane.facts` comes only when the facts change. |
 | The flags reset when the session clears or switches, or the agent leaves, including a clear that keeps the session id. | The stored `context` generation is compared on every call, so a lost event costs nothing. |
 | A pane that crosses twice gets two compactions. | Each call is a new submission (section 6.2); `op` only stops a second one while the first is in flight. |
 
@@ -1927,13 +1972,20 @@ message MemberHolding {
   uint64 epoch = 15;              // raised each time the link comes up
 }
 message MemberHoldingsEnd { uint64 epoch = 1; uint32 count = 2; }   // also a PeerFrame
+
+// PeerFrame: a step of an intent carried here ended after its answer (section 4.5)
+IntentEnded intent_ended = <n>;
+message IntentEnded { uint64 submission = 1; string step = 2; string outcome = 3; string reason = 4; }
+
+// PeerCall.Muster: a plugin's post, under its submission (section 6.2)
+optional MsgRequest.Operation operation = <n>;
 ```
 
 `version.rs` in `muster-daemon-proto` gains `pub const PLUGINS: u32`, and the client refuses each of
 these locally against an older daemon through `too_old`. An intent, an action or a command for a
 pane elsewhere travels as an API request over `ApiFrame`. `MemberHolding` and `MemberHoldingsEnd`
-are the new peer frames, and a daemon sends them only to a peer at `PLUGINS` or later: an older one
-would drop them unread (section 9 says what that pair loses).
+are the new peer frames, with `IntentEnded`, and a daemon sends them only to a peer at `PLUGINS`
+or later: an older one would drop them unread (section 9 says what that pair loses).
 
 ### 17.2 MIP-10 API, 0.9
 
@@ -1969,10 +2021,13 @@ message TellPerson {
   string body = 1; optional string about = 2; repeated string options = 3;
   optional uint64 block_since_ms = 4; PluginBanner banner = 5; optional string operation = 6;
 }
-// Each is answered with an IntentOutcome: outcome, reason, step.
+// Each is answered with an IntentOutcome: the steps ended so far, each with its outcome and
+// reason, and whether one is still pending.
 // `operation` is the plugin's name for the work, which `cancel` takes back. Every one of these
-// requests, CompactAgent and ClearAgent included, also takes `optional uint64 submission`: the id
-// of one submission, which is what the daemon remembers an outcome by and a retry repeats.
+// requests, CompactAgent and ClearAgent included, also takes a `Submission { id, plugin }`: the
+// id is what the daemon remembers an outcome by and a retry repeats, and `plugin` is honored only
+// from another machine's daemon. Steps that end after the answer are pushed to that daemon as
+// `IntentEnded` (section 17.1); a program asks again under the same submission to learn them.
 
 // Pane
 StateSource state_source = <n>;
@@ -2101,18 +2156,14 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    a change of facts rather than on every report, and only `pane.opened`, `.closed`,
    `.forgotten`, `.state`, `.facts`, `.agent`, `.session`, `.unread`, `.moved`, `msg.posted`,
    `msg.read`, `resync` and `daemon.started` are sent. The pane's `context` generation and
-   `MemberHolding` wait for step 3, so `context` reads 0 and `muster.holding()` is empty.
+   `MemberHolding` came with step 3.
    `Host::submit` refuses every intent with `unsupported`, and records and decorations reach no
    client. `./dev` copies no `plugins/` into the data directory, since none exists yet.
 3. **Intents.** `Compact`, `Clear` and their guards on the request and the API, `Post`,
    `TellMaker`, `TellPerson`, `WakeAgain`, `CloseOrphan`, `TypeWhenReady`, `Cancel`, `intent.done`,
    the threads that carry them, and `MemberHolding` between machines.
-   **Built in part**, on protocol 1.20 and API 0.8, neither shipped. Every intent is carried out
-   for a pane on the plugin's own daemon, and the pane's `context` generation is numbered. Not
-   built yet, and the next step to take: carrying an intent to the machine that owns its pane,
-   which ends `refused` with `unreachable` until then, as does a `TellMaker` whose maker is on
-   another machine; and `MemberHolding`, so `muster.holding()` is still empty. Otherwise it differs
-   from the sections above in these ways. The guards are one message, `Guards`, on the daemon's
+   **Built**, on protocol 1.20 and API 0.8, neither shipped. It differs from the sections above
+   in these ways. The guards are one message, `Guards`, on the daemon's
    `Compact` and `Clear` and the API's `CompactAgent` and `ClearAgent`, rather than six fields on
    each, and Welcome lists `pane.guards`, `pane.context` and `msg.post.via_plugin`. The daemon
    protocol has no `PaneRequest` arm for `TypeWhenReady` or `CloseOrphan`: the `plugin-intents`
@@ -2121,18 +2172,32 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    and a person's ask replaces a plugin's, which ends `superseded`. `Cause` names no plugin, since
    the API has no event field for one, so the run log names it (`daemon.compact.asked`,
    `plugin.intent.done`). An intent with a `then` that is refused ends both its steps refused.
-   Queued intents do not cross a handoff or a restart. The per-pane limit of 4 a minute counts
+   Queued intents do not cross a handoff or a restart, and a handoff freezes them before it
+   exports the plugins' state (section 8.2). The per-pane limit of 4 a minute counts
    each plugin's intents separately. A `Post` naming no group goes to its one recipient's own
    group, and guards on a post that is not to exactly one agent in a pane here are refused rather
    than ignored. A post for a group kept on another machine is refused `unreachable` unless that
    machine speaks 1.20, since an older one would post it without its answers, urgency and
-   plugin, and it ends `lost` when that machine was asked and never answered. Until an intent is
-   carried to another machine with its `submission` remembered there, `muster.retry` of a `lost`
-   submission is refused with `unresolved` rather than run, and a `TellPerson` that ended `lost`
-   leaves its dialog untold, so a new submission may tell the person twice. Besides section 6.2's reasons, an intent can be refused with `invalid`, for a
-   line or post the daemon will not send, and `no_group`. `pane.block_since_ms` is the date the
-   pane began reading blocked, which a Return or Esc at the dialog keeps. `busy` stays unknown,
-   and `TellPerson`'s `key` is only logged until banners (step 9).
+   plugin, and it ends `lost` when that machine was asked and never answered. A `TellPerson` that
+   ended `lost` leaves its dialog untold, so a retry tells the person at most once and a new
+   submission may tell them twice. A `Post` naming no group, or a guarded one, to a pane on
+   another machine ends `refused` with `unreachable`.
+   An intent carried to another machine is an API request whose `Submission` names the plugin as
+   well as the id, since that daemon queues a compaction as a plugin's, below a person's, and
+   stores `via_plugin`; the name is honored only on a connection from another daemon. Its answer,
+   `IntentOutcome`, lists every step ended so far, since one answered from memory can hold a
+   `line` done and a `then` given up. A step that ends later comes back as the peer frame
+   `IntentEnded`. Carried work skips the plugin's rates and its cap of 256, which its own daemon
+   applied. A program's intent request about a pane on another machine is not carried across:
+   the daemon asked answers it NOT_FOUND. The plugins see the panes mirrored from linked machines,
+   with `owned = false`, but no observation about one is sent yet. Submission ids and
+   `MemberHolding` epochs are taken from the clock, so a restart or a successor never reuses one.
+   What members hold is worked out only while a plugin runs here or a linked machine that keeps a
+   group with members here speaks `PLUGINS`. Besides section 6.2's reasons, an intent can be
+   refused with `invalid`, for a line or post the daemon will not send, and `no_group`.
+   `pane.block_since_ms` is the date the pane began reading blocked, which a Return or Esc at the
+   dialog keeps. `busy` stays unknown, and `TellPerson`'s `key` is only logged until banners
+   (step 9).
 4. **Settings and pushed code.** `[plugins]`, `[lua]`, scoped resolution, `SetPlugins`, the cache,
    `init.lua`, reload, `muster plugin set`, the version checks.
 5. **The compaction port** (`a_3B7OSXCYB`). Needs 1 to 4 and the pane facts card.
