@@ -32,11 +32,9 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
             }
         }
     }
-    // Every window's hidden list, since each lists only what its own daemons hold and another
-    // window may be attached to a machine this one is not.
-    let hidden =
-        now.roster.hidden.iter().chain(now.others.iter().flat_map(|other| &other.roster.hidden));
-    for tab in hidden {
+    // This window's hidden list is every window's: a hidden tab belongs to its daemon rather than
+    // to any window, and every window is attached to every daemon Muster follows.
+    for tab in &now.roster.hidden {
         for pane in &tab.panes {
             listed.push((pane, "hidden".to_owned()));
         }
