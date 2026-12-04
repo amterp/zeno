@@ -571,14 +571,6 @@ impl Manifests {
         Ok((manifest, bases))
     }
 
-    /// The only harness in use that declares an inbox, by id: none when no harness or several do.
-    pub fn sole_inbox(&self) -> Option<&str> {
-        let mut declaring =
-            self.adapters().into_iter().filter(|(_, adapter)| adapter.inbox().is_some());
-        let (id, _) = declaring.next()?;
-        declaring.next().is_none().then_some(id)
-    }
-
     /// Every agent whose harness has an adapter, with it, by id.
     pub fn adapters(&self) -> Vec<(&str, Adapter<'_>)> {
         let mut found: Vec<(&str, Adapter<'_>)> = self

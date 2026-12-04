@@ -167,6 +167,9 @@ then take part in messaging.
   the read hook hands it what arrives while it works. `--due` answers only a wake the session is
   due, so a session that ends its turn without reading is woken once more and then not again until
   it reads.
+- Both pass `--harness claude`, which says the session's inbox is the socket in
+  `$CLAUDE_CODE_MESSAGING_SOCKET`. Without it, a Claude Code session started inside a session of
+  another harness with an inbox could be taken for that outer session.
 
 While a session's hooks run - a wait of its own is connected, or it is working and ran a `muster
 msg` command in the last five minutes - the daemon types nothing into its pane. A turn that ends

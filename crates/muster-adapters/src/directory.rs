@@ -657,7 +657,8 @@ mod tests {
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses/claude");
         let inbox = read(&shipped).unwrap().unwrap().adapter.inbox.unwrap();
         assert_eq!(inbox.environment, "CLAUDE_CODE_MESSAGING_SOCKET");
-        let line: serde_json::Value = serde_json::from_str(&inbox.encode("a \"quoted\"\nline")).unwrap();
+        let line: serde_json::Value =
+            serde_json::from_str(&inbox.encode("a \"quoted\"\nline")).unwrap();
         assert_eq!(
             line,
             serde_json::json!({"type": "user", "message": {"role": "user", "content": "a \"quoted\"\nline"}})

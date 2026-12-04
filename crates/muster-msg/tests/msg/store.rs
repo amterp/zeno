@@ -22,6 +22,7 @@ fn session(name: &str) -> Caller {
             socket: format!("/tmp/cc-socks/{name}.sock"),
             inode: 1,
             harness: String::new(),
+            wake: String::new(),
         }),
         ..Caller::default()
     }
@@ -366,19 +367,31 @@ fn an_inbox_kept_without_its_harness_is_the_same_address() {
     assert_ne!(kept, Inbox { inode: 8, ..named });
 }
 
-/// A caller that does not say its harness, as an older one does, leaves the harness known for
-/// the same inbox; one that says another changes it.
+/// A session is woken the way it was first known to speak for as long as its address holds: a
+/// later command that says nothing, or says otherwise because its harness's adapter has since
+/// changed, leaves the harness and wake known.
 #[test]
-fn a_caller_not_saying_its_harness_keeps_the_one_known() {
+fn a_session_keeps_the_harness_and_wake_first_known_for_its_address() {
     let mut service = Messaging::new(Memory::default());
-    let saying = |harness: &str| Caller {
-        inbox: Some(Inbox { harness: harness.to_string(), ..session("a").inbox.unwrap() }),
+    let saying = |harness: &str, wake: &str, inode: u64| Caller {
+        inbox: Some(Inbox {
+            harness: harness.to_string(),
+            wake: wake.to_string(),
+            inode,
+            ..session("a").inbox.unwrap()
+        }),
         ..Caller::default()
     };
-    service.join(&saying("sprocket"), Some("a"), Some("g"), &Everyone, 1).unwrap();
-    service.read(&saying(""), None, &Everyone).unwrap();
-    let kept = |service: &Messaging<Memory>| service.participant("a").unwrap().inbox.clone();
-    assert_eq!(kept(&service).unwrap().harness, "sprocket");
-    service.read(&saying("gear"), None, &Everyone).unwrap();
-    assert_eq!(kept(&service).unwrap().harness, "gear");
+    service.join(&saying("", "", 1), Some("a"), Some("g"), &Everyone, 1).unwrap();
+    service.read(&saying("sprocket", "{text:json}", 1), None, &Everyone).unwrap();
+    let kept = |service: &Messaging<Memory>| {
+        let inbox = service.participant("a").unwrap().inbox.clone().unwrap();
+        (inbox.harness, inbox.wake)
+    };
+    let first = ("sprocket".to_string(), "{text:json}".to_string());
+    assert_eq!(kept(&service), first, "an address known without them learns them");
+    service.read(&saying("", "", 1), None, &Everyone).unwrap();
+    assert_eq!(kept(&service), first);
+    service.read(&saying("gear", "[{text:json}]", 1), None, &Everyone).unwrap();
+    assert_eq!(kept(&service), first);
 }

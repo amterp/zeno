@@ -23,6 +23,7 @@ fn session(name: &str) -> Caller {
             socket: format!("/tmp/cc-socks/{name}.sock"),
             inode: 1,
             harness: String::new(),
+            wake: String::new(),
         }),
         ..Caller::default()
     }

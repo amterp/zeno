@@ -42,18 +42,25 @@ impl Inbox {
                 inode,
                 harness: harness.to_string(),
                 variable: String::new(),
+                wake: String::new(),
             }),
             ..msg_request::Caller::default()
         }
     }
 
-    /// Every line of the next connection the daemon makes.
+    /// Every line of the next connection the daemon writes on, past those it only opens to see
+    /// whether the session is there.
     fn next_wake(&self) -> Vec<serde_json::Value> {
-        let (connection, _) = self.listener.accept().expect("the daemon connects to wake");
-        BufReader::new(connection)
-            .lines()
-            .map(|line| serde_json::from_str(&line.expect("a line")).expect("a JSON line"))
-            .collect()
+        loop {
+            let (connection, _) = self.listener.accept().expect("the daemon connects to wake");
+            let lines: Vec<serde_json::Value> = BufReader::new(connection)
+                .lines()
+                .map(|line| serde_json::from_str(&line.expect("a line")).expect("a JSON line"))
+                .collect();
+            if !lines.is_empty() {
+                return lines;
+            }
+        }
     }
 }
 
@@ -175,22 +182,134 @@ fn a_harness_is_woken_with_the_line_its_adapter_declares() {
     );
 }
 
-/// An inbox given without its harness, as one kept from before callers said, is woken through
-/// the only harness in use that declares an inbox.
+/// A harness directory under `~/.muster/harnesses/` whose adapter declares an inbox in
+/// `variable`, woken with `{"<id>": text}`: a file each, as [`Daemon::start_with_files`] takes
+/// them.
+fn declaring_an_inbox(id: &str, variable: &str) -> [(String, String); 2] {
+    let adapter = format!(
+        "contract = 1\nname = \"{id}\"\n\n[inbox]\ntransport = \"unix-line\"\n\
+         environment = \"{variable}\"\nwake = '{{\"{id}\":{{text:json}}}}'\n"
+    );
+    [
+        (format!("harnesses/{id}/manifest.toml"), muster_harness::fake_agent_manifest(id)),
+        (format!("harnesses/{id}/adapter.toml"), adapter),
+    ]
+}
+
+impl Inbox {
+    /// This socket, as a caller's environment offers it in `variable`.
+    fn offered_as(&self, variable: &str) -> msg_request::Inbox {
+        msg_request::Inbox {
+            socket: self.path.display().to_string(),
+            inode: std::fs::metadata(&self.path).expect("the socket exists").ino(),
+            variable: variable.to_string(),
+            ..Default::default()
+        }
+    }
+}
+
+/// A caller whose environment names `offered`, as `muster msg` sends it, with the harness its
+/// hooks name, if any.
+fn offering(offered: Vec<msg_request::Inbox>, harness: Option<&str>) -> msg_request::Caller {
+    msg_request::Caller {
+        offered,
+        harness: harness.map(str::to_string),
+        ..msg_request::Caller::default()
+    }
+}
+
+/// A session started inside another's has both sessions' inboxes in its environment. Its hooks
+/// name its harness, and it is woken through its own inbox rather than the outer session's.
 #[test]
-fn an_inbox_given_without_its_harness_is_woken_through_the_sole_declared_one() {
-    // The fake agent's directory under `claude` takes the place of the inbox compiled in for it.
-    let daemon =
-        Daemon::start_detecting_laid_out("claude", Layout::Directory { adapter: true }, &[]);
+fn a_nested_session_is_woken_through_the_inbox_its_hooks_name() {
+    let files = [
+        declaring_an_inbox("gear", "GEAR_INBOX"),
+        declaring_an_inbox("sprocket", "SPROCKET_INBOX"),
+    ];
+    let files: Vec<(&str, &str)> =
+        files.iter().flatten().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+    let daemon = Daemon::start_with_files(&files);
     let mut control = daemon.connect();
-    let (a, b) = (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "b"));
+    let (a, outer, inner) =
+        (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "outer"), Inbox::bind(&daemon, "inner"));
+    let nested = |harness| {
+        offering(vec![outer.offered_as("GEAR_INBOX"), inner.offered_as("SPROCKET_INBOX")], harness)
+    };
     join(&mut control, &a.caller(), "a", "g");
-    join(&mut control, &b.caller_running(""), "b", "g");
+    join(&mut control, &nested(Some("sprocket")), "b", "g");
 
     let posted = expect(&mut control, post(&a.caller(), "the parser is in"), proto::Outcome::Done);
 
     assert_eq!(reached(&posted), [("b".to_string(), msg_answer::Reach::Woken)]);
-    assert!(b.next_wake()[0]["to_the_fake_agent"].is_string());
+    assert!(inner.next_wake()[0]["sprocket"].is_string());
+    outer.listener.set_nonblocking(true).unwrap();
+    assert!(outer.listener.accept().is_err(), "the outer session was woken for the inner one");
+
+    // Without its hooks to say, two live inboxes leave it with none rather than the outer one's.
+    let unsure = expect(&mut control, read(&nested(None)), proto::Outcome::Done);
+    assert_eq!(msg_answer(&unsure).caller, "@human");
+    let log = std::fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
+    assert!(log.contains("\"event\":\"msg.inbox.unchosen\""), "{log}");
+}
+
+/// A socket a session left behind in the environment of a session it started is no inbox: of
+/// the inboxes offered, the one accepting a connection is the caller's, whichever comes first.
+#[test]
+fn a_caller_offered_a_stale_inbox_first_is_woken_through_the_live_one() {
+    let files = [
+        declaring_an_inbox("gear", "GEAR_INBOX"),
+        declaring_an_inbox("sprocket", "SPROCKET_INBOX"),
+    ];
+    let files: Vec<(&str, &str)> =
+        files.iter().flatten().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+    let daemon = Daemon::start_with_files(&files);
+    let mut control = daemon.connect();
+    let (a, stale, live) =
+        (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "stale"), Inbox::bind(&daemon, "live"));
+    let left_behind = stale.offered_as("GEAR_INBOX");
+    drop(stale.listener);
+    let b = offering(vec![left_behind, live.offered_as("SPROCKET_INBOX")], None);
+    join(&mut control, &a.caller(), "a", "g");
+    join(&mut control, &b, "b", "g");
+
+    let posted = expect(&mut control, post(&a.caller(), "the parser is in"), proto::Outcome::Done);
+
+    assert_eq!(reached(&posted), [("b".to_string(), msg_answer::Reach::Woken)]);
+    assert!(live.next_wake()[0]["sprocket"].is_string());
+}
+
+/// A session is woken the way its harness's adapter said when it joined, for as long as it
+/// runs: an edit to the adapter, loaded while the session's socket stays live, changes the line
+/// for sessions that join after it and not for one already speaking the old one.
+#[test]
+fn editing_an_adapter_leaves_a_running_session_woken_as_it_joined() {
+    let daemon = Daemon::start_detecting_laid_out(
+        "sprocket",
+        Layout::Directory { adapter: true },
+        &[("MUSTER_DAEMON_OVERRIDES_LOOK_MS", "50")],
+    );
+    let mut control = daemon.connect();
+    let (a, b, c) =
+        (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "b"), Inbox::bind(&daemon, "c"));
+    let joined = |inbox: &Inbox| offering(vec![inbox.offered_as(muster_harness::FAKE_INBOX)], None);
+    join(&mut control, &a.caller(), "a", "g");
+    join(&mut control, &joined(&b), "b", "g");
+
+    let log = || std::fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
+    let loads = || log().matches("\"event\":\"daemon.detect.loaded\"").count();
+    let before = loads();
+    let adapter = daemon.root().join("home/.muster/harnesses/sprocket/adapter.toml");
+    let edited = std::fs::read_to_string(&adapter).unwrap().replace("to_the_fake_agent", "edited");
+    std::fs::write(&adapter, edited).unwrap();
+    until_some("the daemon to load the edited adapter", || (loads() > before).then_some(()));
+
+    let posted = expect(&mut control, post(&a.caller(), "the parser is in"), proto::Outcome::Done);
+    assert_eq!(reached(&posted), [("b".to_string(), msg_answer::Reach::Woken)]);
+    assert!(b.next_wake()[0]["to_the_fake_agent"].is_string(), "b joined before the edit");
+
+    join(&mut control, &joined(&c), "c", "g");
+    expect(&mut control, post(&a.caller(), "and the lexer"), proto::Outcome::Done);
+    assert!(c.next_wake()[0]["edited"].is_string(), "c joined after the edit");
 }
 
 /// A harness whose adapter declares no inbox has none Muster can write to: the wake fails, and

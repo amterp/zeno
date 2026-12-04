@@ -84,6 +84,10 @@ pub struct Identity {
     /// Act as this participant rather than the session this runs in
     #[arg(long = "as", value_name = "NAME", global = true)]
     pub as_name: Option<String>,
+    /// The harness this session runs, by id: for its hooks, to say which socket in its
+    /// environment is its own inbox when a session started inside another's has both
+    #[arg(long, value_name = "ID", global = true)]
+    pub harness: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -361,6 +365,7 @@ fn offered_inboxes(environment: &BTreeMap<String, String>) -> Vec<msg_request::I
                 socket: path.clone(),
                 inode: found.ino(),
                 harness: String::new(),
+                wake: String::new(),
                 variable: variable.clone(),
             })
         })
@@ -382,6 +387,7 @@ pub fn parse(
         // Distinguish unset from present-but-empty: an empty MUSTER_PANE_TOKEN is sent so older
         // daemons and the daemon itself refuse it rather than downgrading to MUSTER_PANE.
         token: environment.get(environment::PANE_TOKEN).cloned(),
+        harness: identity.harness.clone(),
     };
     let mut body_from = None;
     let mut policy_from = None;

@@ -314,6 +314,7 @@ impl Inbox {
                 inode,
                 harness: "claude".to_string(),
                 variable: String::new(),
+                wake: String::new(),
             }),
             ..msg_request::Caller::default()
         }

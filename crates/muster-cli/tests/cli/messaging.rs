@@ -1234,13 +1234,19 @@ fn first_line(listener: &std::os::unix::net::UnixListener) -> String {
 
 /// `muster` run as a session outside any pane, with `variable` naming `inbox`.
 fn as_session(daemon: &Daemon, variable: &str, inbox: &Path, arguments: &[&str]) -> Output {
+    as_session_with(daemon, &[(variable, inbox)], arguments)
+}
+
+/// `muster` run outside any pane, with each variable naming its inbox: a session started inside
+/// another's has both.
+fn as_session_with(daemon: &Daemon, inboxes: &[(&str, &Path)], arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_muster"))
         .args(arguments)
         .env_clear()
         .env("HOME", daemon.root().join("home"))
         .env("PATH", "/usr/bin:/bin")
         .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
-        .env(variable, inbox)
+        .envs(inboxes.iter().copied())
         .output()
         .unwrap()
 }
@@ -1264,6 +1270,37 @@ fn a_session_is_known_and_woken_by_the_inbox_its_harness_declares() {
     let wake: Value = serde_json::from_str(&line).unwrap();
     let said = wake["to_the_fake_agent"].as_str().unwrap_or_default();
     assert!(said.contains("review") && said.contains("sender"), "{line}");
+}
+
+/// A session started inside another's has both sessions' inboxes in its environment, and its
+/// hooks pass `--harness` to say which is its own; it is woken through that one.
+#[test]
+fn a_nested_session_s_hooks_name_its_own_inbox() {
+    let adapter = |id: &str, variable: &str| {
+        format!(
+            "contract = 1\nname = \"{id}\"\n\n[inbox]\ntransport = \"unix-line\"\n\
+             environment = \"{variable}\"\nwake = '{{\"{id}\":{{text:json}}}}'\n"
+        )
+    };
+    let (cog, gear) = (fake_agent_manifest("cog"), fake_agent_manifest("gear"));
+    let (cog_adapter, gear_adapter) = (adapter("cog", "COG_INBOX"), adapter("gear", "GEAR_INBOX"));
+    let daemon = Daemon::start_with_files(&[
+        ("harnesses/cog/manifest.toml", &cog),
+        ("harnesses/cog/adapter.toml", &cog_adapter),
+        ("harnesses/gear/manifest.toml", &gear),
+        ("harnesses/gear/adapter.toml", &gear_adapter),
+    ]);
+    let (outer, inner) = (daemon.root().join("outer.inbox"), daemon.root().join("inner.inbox"));
+    let _outer_listener = std::os::unix::net::UnixListener::bind(&outer).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(&inner).unwrap();
+    let both = [("COG_INBOX", outer.as_path()), ("GEAR_INBOX", inner.as_path())];
+    let joining = ["msg", "--harness", "gear", "join", "--name", "receiver", "--group", "g"];
+    assert!(ok(&as_session_with(&daemon, &both, &joining)).contains("receiver"));
+    ok(&muster(&daemon, &["msg", "--as", "sender", "join", "--group", "g"]));
+    ok(&muster(&daemon, &["msg", "--as", "sender", "post", "for the inner session"]));
+
+    let wake: Value = serde_json::from_str(&first_line(&listener)).unwrap();
+    assert!(wake["gear"].is_string(), "{wake}");
 }
 
 /// Which harness declares an inbox is the daemon's to say, with every layer it loads: a variant

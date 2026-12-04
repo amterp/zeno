@@ -5,8 +5,6 @@
 //! within a second, and written within a second; a session is there while its socket accepts a
 //! connection; and a socket is its path and inode, since a path a process id names is reused.
 
-use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
@@ -29,17 +27,17 @@ const PATIENCE: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboxSpec {
     /// The environment variable a session gives its children, holding its socket's path.
-    pub environment: Cow<'static, str>,
+    pub environment: String,
     /// One wake, with [`TEXT_AS_JSON`] where its text goes.
-    pub wake: Cow<'static, str>,
+    pub wake: String,
 }
 
 impl InboxSpec {
     /// An inbox declared with `environment` and `wake`, or what is wrong with them, worded to
     /// follow "has an inbox whose".
     pub fn new(
-        environment: impl Into<Cow<'static, str>>,
-        wake: impl Into<Cow<'static, str>>,
+        environment: impl Into<String>,
+        wake: impl Into<String>,
     ) -> Result<InboxSpec, String> {
         let (environment, wake) = (environment.into(), wake.into());
         if environment.is_empty() || environment.contains(['=', '\0']) {
@@ -54,19 +52,16 @@ impl InboxSpec {
         Ok(InboxSpec { environment, wake })
     }
 
-    /// The socket a session running this harness gave the process with `environment`.
-    pub fn discover<'a>(&self, environment: &'a BTreeMap<String, String>) -> Option<&'a str> {
-        environment
-            .get(self.environment.as_ref())
-            .filter(|socket| !socket.is_empty())
-            .map(String::as_str)
-    }
-
     /// The line that wakes a session with `text`, without its line break.
     pub fn encode(&self, text: &str) -> String {
-        let quoted = serde_json::Value::from(text).to_string();
-        self.wake.replace(TEXT_AS_JSON, &quoted)
+        encode(&self.wake, text)
     }
+}
+
+/// The line `wake`, a wake as an adapter declares one, makes of `text`: `text` as a JSON string
+/// where [`TEXT_AS_JSON`] is.
+pub fn encode(wake: &str, text: &str) -> String {
+    wake.replace(TEXT_AS_JSON, &serde_json::Value::from(text).to_string())
 }
 
 /// What to check when a session running `harness` would not take a wake.
@@ -216,17 +211,6 @@ fn set_flag(
 mod tests {
     use super::*;
     use std::io::Read;
-
-    #[test]
-    fn an_inbox_is_found_only_in_its_own_variable_and_only_when_set() {
-        let wake = InboxSpec::new("SPROCKET_INBOX", "{text:json}").unwrap();
-        let mut environment = BTreeMap::from([("OTHER".to_string(), "/x".to_string())]);
-        assert_eq!(wake.discover(&environment), None);
-        environment.insert("SPROCKET_INBOX".to_string(), String::new());
-        assert_eq!(wake.discover(&environment), None);
-        environment.insert("SPROCKET_INBOX".to_string(), "/tmp/s.sock".to_string());
-        assert_eq!(wake.discover(&environment), Some("/tmp/s.sock"));
-    }
 
     #[test]
     fn a_wake_that_cannot_say_anything_or_spans_lines_is_refused() {

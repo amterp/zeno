@@ -31,6 +31,26 @@ pub struct Inbox {
     /// The harness the session runs, by id; empty when the caller did not say.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub harness: String,
+    /// The line that wakes it, with `{text:json}` where a wake's text goes, as its harness's
+    /// adapter declared it when the session first gave this address; empty when nothing did.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub wake: String,
+}
+
+impl Inbox {
+    /// This address, kept, as `given` gives it again. One session speaks one way for as long as
+    /// it runs, so the harness and wake first known stay; one given without them, by a caller
+    /// that did not say or an adapter that said nothing, leaves what was known.
+    fn kept_for(&self, given: &Inbox) -> Inbox {
+        let first_known = |kept: &String, given: &String| {
+            if kept.is_empty() { given.clone() } else { kept.clone() }
+        };
+        Inbox {
+            harness: first_known(&self.harness, &given.harness),
+            wake: first_known(&self.wake, &given.wake),
+            ..given.clone()
+        }
+    }
 }
 
 impl PartialEq for Inbox {
@@ -2803,16 +2823,9 @@ impl<S: Store> Messaging<S> {
             participant.rewoken.clear();
         }
         if let Some(inbox) = &caller.inbox {
-            // A caller that does not say its harness, as an older one does, leaves the harness
-            // known for the same address.
-            let known = participant
-                .inbox
-                .as_ref()
-                .filter(|kept| *kept == inbox && inbox.harness.is_empty())
-                .map(|kept| kept.harness.clone());
-            participant.inbox = Some(Inbox {
-                harness: known.unwrap_or_else(|| inbox.harness.clone()),
-                ..inbox.clone()
+            participant.inbox = Some(match participant.inbox.as_ref() {
+                Some(kept) if kept == inbox => kept.kept_for(inbox),
+                _ => inbox.clone(),
             });
             participant.gone = false;
         }

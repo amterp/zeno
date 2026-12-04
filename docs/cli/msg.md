@@ -36,7 +36,8 @@ Every verb works out who is asking, in this order:
 - `--as NAME`, on any verb.
 - The session it runs in, from the variable its harness's adapter declares its inbox in, which
   the harness sets in every command a session runs: `$CLAUDE_CODE_MESSAGING_SOCKET` for Claude
-  Code (`muster docs harnesses`).
+  Code (`muster docs harnesses`). A session started inside another's can have both sessions'
+  inboxes set; `--harness ID`, which a harness's hooks pass, says which is its own.
 - The pane it runs in, from `$MUSTER_PANE_TOKEN` (a delegated attachment token minted by the pane's
   foreground agent for an out-of-process-group worker; overrides `$MUSTER_PANE` and is refused,
   never ignored, when invalid or expired) or from `$MUSTER_PANE`, once the daemon has found an

@@ -119,6 +119,7 @@ fn caller(step: &Value) -> Caller {
             socket: socket(&session),
             inode: step.get("inode").and_then(Value::as_u64).unwrap_or(1),
             harness: String::new(),
+            wake: String::new(),
         }),
         pane: text("pane"),
         directory: text("directory"),

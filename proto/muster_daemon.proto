@@ -1256,8 +1256,14 @@ message MsgRequest {
     optional string token = 5;
     // Every Unix socket the caller's environment names, with the variable naming it. The daemon
     // takes `inbox` from the one whose variable a harness's adapter in use declares, so that what
-    // a caller is follows the adapters the daemon has loaded.
+    // a caller is follows the adapters the daemon has loaded. Of several, it takes the one
+    // `harness` names; else the only one still accepting connections; else the one of the harness
+    // detected in the caller's pane; else none.
     repeated Inbox offered = 6;
+    // The harness the caller's session runs, by id, as its own hooks say it: which of `offered`
+    // is its inbox when its environment names another session's too, as a session started
+    // inside another's does.
+    optional string harness = 7;
   }
 
   message Inbox {
@@ -1270,6 +1276,11 @@ message MsgRequest {
     string harness = 3;
     // In `offered`, the environment variable that named the socket.
     string variable = 4;
+    // The line that wakes the session, as its harness's adapter declared it when the daemon took
+    // this inbox from `offered`; the daemon keeps it with the participant, so that editing the
+    // adapter changes nothing for a session already running. Set by the daemon only: one a
+    // caller sends is ignored.
+    string wake = 5;
   }
 
   // Registers the caller, under `name` or the name it already has, and joins `group`, creating
