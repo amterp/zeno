@@ -561,6 +561,14 @@ impl Manifests {
         Ok((manifest, bases))
     }
 
+    /// The agent whose manifest in use a variant saying `extends = named` is laid over: named by
+    /// its id, as `extends` names a base, never by an alias. None when no manifest for it is in
+    /// use, or `named` could mean more than one.
+    pub fn extended(&self, named: &str) -> Option<Agent> {
+        let id = base_named(named, self.offered.iter().map(String::as_str)).ok()?;
+        self.entries.iter().find(|entry| entry.agent.id() == id).map(|entry| entry.agent.clone())
+    }
+
     /// Every agent whose harness has an adapter, with it, by id.
     pub fn adapters(&self) -> Vec<(&str, &DirectoryAdapter)> {
         let mut found: Vec<(&str, &DirectoryAdapter)> =

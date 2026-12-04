@@ -325,28 +325,21 @@ fn tried(
     base_from: BaseFrom<'_>,
 ) -> Result<(Option<Judge>, Option<Identified>), Trouble> {
     let refused = |problem: &str| refused_draft(&draft.path, problem);
-    // The base the pane's machine sent goes in with this machine's manifests, below them, so the
-    // draft is in the set even where this machine has no manifest for its base, and its names can
-    // be looked for in the foreground.
-    let sent: Vec<(String, String)> = match (&base_from, draft.base()) {
-        (BaseFrom::Pane(capture), Some(named)) if !capture.base_manifest.is_empty() => {
-            vec![(named.to_string(), capture.base_manifest.clone())]
-        }
-        _ => Vec::new(),
-    };
-    let loading = Draft { manifest: draft.written.clone(), text: &draft.text, path: &draft.path };
-    let sources = Sources { app: &sent, ..judging.sources() };
-    let (manifests, _) = Manifests::load_with_draft(&sources, loading);
+    let loading = |manifest: Written| Draft { manifest, text: &draft.text, path: &draft.path };
+    let (here, _) = Manifests::load_with_draft(&judging.sources(), loading(draft.written.clone()));
     let (manifest, base) = match (draft.base(), base_from) {
         (None, _) => {
             let (manifest, _) =
-                manifests.resolve_written(&draft.written).map_err(|problem| refused(&problem))?;
+                here.resolve_written(&draft.written).map_err(|problem| refused(&problem))?;
             (manifest, None)
         }
         (Some(named), BaseFrom::Pane(capture)) => {
             if capture.base_manifest.is_empty() {
                 return Err(refused(&format!(
-                    "it extends {named}, and the pane's machine has no manifest for {named} that                      could be used, so it cannot be judged as that machine would use it. `muster                      harness list` there says which harnesses it has; a daemon older than this                      CLI sends no base at all, and a newer Muster there fixes that."
+                    "it extends {named}, and the pane's machine has no manifest for {named} that \
+                     could be used, so it cannot be judged as that machine would use it. `muster \
+                     harness list` there says which harnesses it has; a daemon older than this \
+                     CLI sends no base at all, and a newer Muster there fixes that."
                 )));
             }
             let manifest = draft
@@ -358,15 +351,21 @@ fn tried(
         }
         (Some(named), BaseFrom::Here) => {
             let (manifest, _) =
-                manifests.resolve_written(&draft.written).map_err(|problem| refused(&problem))?;
-            let source = manifests
-                .agent_named(named)
-                .and_then(|agent| manifests.source(&agent).map(ToString::to_string))
+                here.resolve_written(&draft.written).map_err(|problem| refused(&problem))?;
+            let source = here
+                .extended(named)
+                .and_then(|agent| here.source(&agent).map(ToString::to_string))
                 .unwrap_or_default();
             (manifest, Some(Based { id: named.to_string(), source, here: true }))
         }
     };
-    let identified = capture.identify_in_foreground(&manifests);
+    // The foreground is searched with the draft exactly as judged, laid over the pane's machine's
+    // base where that was sent, rather than resolved again against this machine's manifests.
+    let (judged, _) = Manifests::load_with_draft(
+        &judging.sources(),
+        loading(Written::Plain(Box::new(manifest.clone()))),
+    );
+    let identified = capture.identify_in_foreground(&judged);
     let source = format!("{} (not yet in use)", draft.path.display());
     Ok((Some(Judge { manifest, source, tried: true, base }), identified))
 }

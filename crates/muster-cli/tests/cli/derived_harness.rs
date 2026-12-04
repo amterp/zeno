@@ -248,14 +248,19 @@ fn a_report_from_another_agent_is_refused_whole() {
 fn a_draft_is_judged_against_the_pane_s_machine_and_found_by_the_foreground_alone() {
     let mut cog = Cog::running();
     until("p1 to run as cog", || cog.record().agent.as_deref() == Some(ID), ());
+    // The CLI's own machine has a base of the same id with no resume, which the draft's
+    // resume_keeps cannot be laid over: the pane's machine's base is the one it is judged and
+    // found by.
     let elsewhere = cog.home.join("elsewhere/.muster");
-    std::fs::create_dir_all(&elsewhere).unwrap();
+    let own_base = elsewhere.join(format!("harnesses/{BASE}/manifest.toml"));
+    std::fs::create_dir_all(own_base.parent().unwrap()).unwrap();
+    std::fs::write(&own_base, format!("id = \"{BASE}\"\nversion = \"1\"\n")).unwrap();
     let draft = cog.home.join("widget.toml");
     std::fs::write(
         &draft,
         format!(
             "id = \"widget\"\nextends = \"{BASE}\"\nmin_engine_version = 23\n\
-             aliases = [\"{ID}\"]\n"
+             aliases = [\"{ID}\"]\n\n[session]\nresume_keeps = [\"--model\"]\n"
         ),
     )
     .unwrap();

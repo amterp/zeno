@@ -93,7 +93,7 @@ impl Capturing {
             .as_deref()
             .zip(self.base.as_deref())
             .and_then(|(manifests, base)| {
-                let agent = manifests.agent_named(base)?;
+                let agent = manifests.extended(base)?;
                 Some((manifests.text(&agent)?.to_string(), manifests.source(&agent)?.to_string()))
             })
             .unwrap_or_default();
