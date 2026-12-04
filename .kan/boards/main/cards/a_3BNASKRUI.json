@@ -2,17 +2,26 @@
   "_v": 4,
   "alias": "a-helper-s-maker-can",
   "alias_explicit": false,
-  "column": "uncommitted",
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3BNBDYlQm",
+      "body": "Approved by the owner on 2026-12-04: \"I approve that we should definitely have that functionality. Don't need to build it tonight.\" Not part of the overnight run.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796390228605
+    }
+  ],
   "created_at_millis": 1796390199435,
   "creator": "Alexander Terp",
   "description": "When one agent takes over coordinating another's helpers, the helpers stay the old maker's for good: `--helper` and `--helper-of` set the maker only when a pane is made, and nothing changes it after.\n\nSeen 2026-12-04: an integrator ran out of model quota overnight and a second session took over integration of its six helpers. Muster's notices that a helper is blocked, stuck, or idle without having posted kept going to the first integrator, which could not act on them. The new one had to keep a `muster pane wait --until blocked,stuck` running per helper to hear what the notices would have told it. The helpers also stayed in the old maker's hidden tab and under its row.\n\nSomething like `muster pane adopt --pane \u003chelper\u003e` (or `--helpers-of \u003cold maker\u003e` for all of them), run from the new maker's pane, would cover it.\n\nai-proposed: adds a public interface (a CLI verb and its request), so the owner decides. Recommend building it.",
   "id": "a_3BNASKRUI",
-  "position": "b05",
-  "provenance": "ai-proposed",
+  "position": "ZJ",
+  "provenance": "approved",
   "title": "A helper's maker can be changed, so a new integrator can take over another agent's helpers",
   "type": "feature",
-  "updated_at_millis": 1796390199435,
+  "updated_at_millis": 1796390228605,
   "history": [
-    {"field":"column","value":"uncommitted","at":1796390199435}
+    {"field":"column","value":"uncommitted","at":1796390199435},
+    {"field":"column","value":"backlog-hi","at":1796390228459}
   ]
 }
