@@ -52,10 +52,10 @@ its prompt for the turn it is running: keep it for what should change what the a
 now, since it interrupts. `--no-reply` says you want no answer, as \"stand by\" does: it wakes \
 as usual, and a helper of yours that reads it and stops is not reported as idle without posting.
 
-Who you are: `--as NAME` if given, else the session you run in, by the inbox its \
-harness's adapter declares (Claude Code's is $CLAUDE_CODE_MESSAGING_SOCKET), else the agent in the pane you run in (from $MUSTER_PANE), else \
-you are the human. A session that never joined under a \
-name is named after its working directory. If $MUSTER_PANE names a closed pane or one this daemon \
+Who you are: `--as NAME` if given, else the session you run in, by the inbox its harness \
+declares (the variable named by `[inbox] environment` in its `adapter.toml`; `muster docs \
+adapters`), else the agent in the pane you run in (from $MUSTER_PANE), else you are the human. \
+A session that never joined under a name is named after its working directory. If $MUSTER_PANE names a closed pane or one this daemon \
 does not know, a request that does not say who it is from (--as, or join --name) is refused rather \
 than taken as the person's.
 

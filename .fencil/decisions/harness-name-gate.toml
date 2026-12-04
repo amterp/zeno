@@ -1,0 +1,28 @@
+id = "harness-name-gate"
+question = "How is the rule that no Rust implements a specific harness enforced, and what may still name one?"
+tags = ["harnesses", "testing", "adapters"]
+paths = ["crates/muster-adapters/tests/names_no_harness.rs", "crates/muster-adapters/src/catalog.rs", "crates/muster-detect/src/manifest/region/legacy.toml"]
+
+[[revisions]]
+id = "f8jtfikm"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A gate test in `crates/muster-adapters/tests/names_no_harness.rs` reads every crate's production Rust (comments and `#[cfg(test)]`/`#[test]` items removed, prose in strings allowed) and every file it compiles in, and fails on an identifier or file named for a harness, a string that is a harness's id, alias or adapter name or starts its command line, a harness's environment variable, or a hook event or payload pointer the shipped hooks use. The names are read from `extras/harnesses/*` and `crates/muster-detect/manifests/*`, never typed into the test. It allows, each with its reason in the test: the compiled-in screen-only manifests of harnesses with no adapter (`catalog.rs` and their TOML), the legacy region rows behind the standard region names, the crates that never ship (with a check that nothing shipped depends on them), and `cursor` as an identifier or whole string, since it is also the terminal's cursor."
+why = "harness-catalog@shbig2n9 says Rust implements no specific harness; without a test a compiled branch can come back unnoticed, as the Codex adapter did for weeks. Deriving the names from the harness directories covers a harness added later without editing the test. The 15 compiled manifests are detection data with no adapter, vendored from herdr; moving them into directories is separate work, after which their entry goes. Renaming the legacy rows would change the manifest format manifests from older engines rely on."
+review = "The owner ruled that Rust implements no specific harness; whether compiled screen-only manifests still count as one, and may stay allowed until they move into directories, is my reading."
+
+[[revisions]]
+id = "cs6kcyqn"
+base = "f8jtfikm"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A gate test in `crates/muster-adapters/tests/names_no_harness.rs` reads every crate's production Rust (comments and `#[cfg(test)]`/`#[test]` items removed, prose in strings allowed) and every file it compiles in, and fails on an identifier or file named for a harness, a string that is a harness's id, alias or adapter name or starts its command line, a harness's environment variable, or a hook event or payload pointer the shipped hooks use. The names are read from `extras/harnesses/*` and `crates/muster-detect/manifests/*`, never typed into the test. It allows, each with its reason in the test: the compiled-in screen-only manifests of harnesses with no adapter (`catalog.rs` and their TOML), the legacy region rows behind the standard region names, the crates that never ship (with a check that nothing shipped depends on them), and `cursor` as an identifier or whole string, since it is also the terminal's cursor."
+why = "harness-catalog@shbig2n9 says Rust implements no specific harness; without a test, a compiled branch for one harness can be added later without anyone noticing it breaks that ruling. Deriving the names from the harness directories covers a harness added later without editing the test. The 15 compiled manifests are detection data with no adapter, vendored from herdr; moving them into directories is separate work, after which their entry goes. Renaming the legacy rows would change the manifest format manifests from older engines rely on."
+change = "Dropped an unverified claim about history from the why."
+review = "The owner ruled that Rust implements no specific harness; whether compiled screen-only manifests still count as one, and may stay allowed until they move into directories, is my reading."
