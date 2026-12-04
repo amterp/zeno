@@ -210,14 +210,15 @@ impl Manifests {
     /// written differently. A pane running any other agent is detected exactly as it was, so
     /// only these need their detection started over when the manifests are reloaded.
     ///
-    /// Also every agent that gained or lost a name to another, and every agent whose script paths
-    /// are tried in a different place. Which manifest a shared alias reaches, and which of two
+    /// Also every agent that gained or lost a name to another, and, when the script paths are
+    /// tried in a different order, every agent with one. Which manifest a shared alias reaches, and which of two
     /// overlapping script paths matches first, depend on the layer each manifest came from, so an
     /// override saved with the very text it replaces can move either from one agent to another
     /// without any agent's text changing, and a pane identified by it is then running a different
-    /// agent. A script path's place counts rather than its owner alone, since one path can match
-    /// inside another's; a change of order may reset a pane whose identity did not change, which
-    /// costs it a fresh read of its state and nothing more.
+    /// agent. Any change of order counts, since one path can match inside another's and a path that
+    /// moves past others can take a match from an agent whose own paths stayed where they were. It
+    /// may reset a pane whose identity did not change, which costs it a fresh read of its state
+    /// and nothing more.
     pub fn changed_since(&self, before: &Manifests) -> Vec<Agent> {
         let mut changed: Vec<Agent> = self
             .entries
@@ -240,12 +241,9 @@ impl Manifests {
             }
         }
         let (order_now, order_before) = (self.script_order(), before.script_order());
-        for place in 0..order_now.len().max(order_before.len()) {
-            let (now, then) = (order_now.get(place), order_before.get(place));
-            if now != then {
-                let owners = now.into_iter().chain(then).map(|(_, agent)| Agent::new(agent));
-                changed.extend(owners);
-            }
+        if order_now != order_before {
+            let owners = order_now.iter().chain(&order_before).map(|(_, agent)| Agent::new(agent));
+            changed.extend(owners);
         }
         changed.sort_by(|a, b| a.id().cmp(b.id()));
         changed.dedup();

@@ -410,4 +410,16 @@ fn a_script_path_matched_first_by_another_agent_is_a_change_for_both() {
     let changed = after.changed_since(&before);
     assert!(changed.contains(&Agent::new("pi")), "{changed:?}");
     assert!(changed.contains(&Agent::new("sprocket")), "{changed:?}");
+
+    // An agent whose own path keeps its place in the order loses the match all the same when
+    // another path moves past it: here sprocket stays second while pi's moves from third to first.
+    let aardvark = "id = \"aardvark\"\nscript_paths = [\"aardvark/bin\"]\n\
+                    [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"busy\"]\n";
+    let three =
+        Overrides::new("script-three", &[("aardvark.toml", aardvark), ("sprocket.toml", sprocket)]);
+    let (before, _) = Manifests::load(&[], Some(&three.0));
+    assert_eq!(before.agent_for_script_path(script), Some(Agent::new("sprocket")));
+    assert_eq!(after.agent_for_script_path(script), Some(Agent::new("pi")));
+    let changed = after.changed_since(&before);
+    assert!(changed.contains(&Agent::new("sprocket")), "{changed:?}");
 }
