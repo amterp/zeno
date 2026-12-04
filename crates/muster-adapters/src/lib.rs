@@ -1,4 +1,4 @@
-//! Muster's bundled harness catalog, installation plans and hook formats.
+//! Muster's bundled harness catalog and installation plans.
 
 mod agy;
 mod claude_code;
@@ -6,7 +6,6 @@ mod codex;
 
 pub mod catalog;
 pub mod directory;
-pub mod hooks;
 pub mod install;
 
 /// The inbox transport for the untyped path and inode that Muster already keeps.
