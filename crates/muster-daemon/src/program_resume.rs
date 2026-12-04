@@ -2,11 +2,14 @@
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
+use std::io::{self, Read as _, Write as _};
+use std::os::fd::{AsFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::CommandExt;
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
@@ -25,6 +28,8 @@ const EXIT_GRACE_MS: u64 = 2_000;
 const MAX_OWNERS: usize = 64;
 const MAX_SAME_SECOND: usize = 32;
 const MAX_HANDOFF_BYTES: usize = 320_000;
+const MAX_LAUNCH_BYTES: u32 = 32_000;
+const PATH_PATIENCE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -34,7 +39,13 @@ impl Token {
     pub(crate) fn new() -> Option<Self> {
         let mut bytes = [0; 32];
         getrandom::fill(&mut bytes).ok()?;
-        Some(Self(bytes.iter().map(|byte| format!("{byte:02x}")).collect()))
+        let alphabet = b"0123456789abcdef";
+        let mut encoded = String::with_capacity(64);
+        for byte in bytes {
+            encoded.push(char::from(alphabet[usize::from(byte >> 4)]));
+            encoded.push(char::from(alphabet[usize::from(byte & 0xf)]));
+        }
+        Some(Self(encoded))
     }
 
     pub(crate) fn environment(&self) -> &str {
@@ -208,8 +219,7 @@ pub(crate) struct Owner {
 impl Owner {
     pub(crate) fn of(pid: i32, session: i32, uid: u32) -> Option<Self> {
         let started = pty::process_started(pid)?;
-        // SAFETY: getsid only queries the pid's session.
-        if unsafe { libc::getsid(pid) } != session || process::uid_and_parent(pid)?.0 != uid {
+        if pty::process_session(pid)? != session || process::uid_and_parent(pid)?.0 != uid {
             return None;
         }
         (pty::process_started(pid) == Some(started)).then_some(Self { pid, started })
@@ -237,7 +247,7 @@ impl Owner {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Seen {
-    owner: Owner,
+    pid: i32,
     seconds: u64,
     macs: Vec<[u8; 32]>,
 }
@@ -264,15 +274,12 @@ impl Live {
     }
 
     pub(crate) fn permit(&mut self, owner: Owner, report: &Report<'_>, now_seconds: u64) -> bool {
-        if self.blocked {
-            return false;
-        }
         self.clock_seconds = self.clock_seconds.max(now_seconds);
         if !report.fresh(self.clock_seconds) {
             return false;
         }
         self.seen.retain(|seen| seen.seconds.saturating_add(WINDOW_SECONDS) >= self.clock_seconds);
-        if let Some(seen) = self.seen.iter_mut().find(|seen| seen.owner == owner) {
+        if let Some(seen) = self.seen.iter_mut().find(|seen| seen.pid == owner.pid) {
             if seen.seconds > report.time_seconds {
                 return false;
             }
@@ -288,7 +295,11 @@ impl Live {
             if self.seen.len() == MAX_OWNERS {
                 return false;
             }
-            self.seen.push(Seen { owner, seconds: report.time_seconds, macs: vec![report.mac] });
+            self.seen.push(Seen {
+                pid: owner.pid,
+                seconds: report.time_seconds,
+                macs: vec![report.mac],
+            });
         }
         true
     }
@@ -309,6 +320,13 @@ impl Live {
         } else {
             false
         }
+    }
+
+    pub(crate) fn launched(&mut self, owner: Owner, record: Record) -> bool {
+        if self.held.is_some() || self.seen.iter().any(|seen| seen.pid == owner.pid) {
+            return false;
+        }
+        self.register(owner, Some(record))
     }
 
     pub(crate) fn harness(&mut self, takes_precedence: bool) -> bool {
@@ -366,7 +384,7 @@ pub(crate) struct Policy {
 
 impl Policy {
     pub(crate) fn new(config: Option<PathBuf>, home: PathBuf) -> Self {
-        Self { config, home }
+        Self { config: config.and_then(|path| std::path::absolute(path).ok()), home }
     }
 
     fn rule(&self, record: &Record) -> Option<(ResumeRule, PathBuf)> {
@@ -402,21 +420,95 @@ impl Policy {
         self.authorize(record).is_some()
     }
 
-    pub(crate) fn launch_args(
+    fn authorize_launch(
         &self,
         record: &Record,
-        daemon: &Path,
-    ) -> Option<(PathBuf, Vec<String>)> {
-        let (_, cwd, _) = self.authorize(record)?;
-        let mut args = vec![
-            daemon.to_str()?.to_owned(),
-            "exec-resume".to_string(),
-            self.config.as_ref()?.to_str()?.to_owned(),
-            record.uid.to_string(),
-            record.cwd.to_str()?.to_owned(),
-        ];
-        args.extend(record.argv.iter().cloned());
-        Some((cwd, args))
+        shell_path: Option<OsString>,
+    ) -> Option<(PathBuf, PathBuf, Vec<String>)> {
+        let policy = self.clone();
+        let record = record.clone();
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("resume policy".to_string())
+            .spawn(move || {
+                let authorized = policy.authorize(&record).filter(|(executable, _, _)| {
+                    let command = &record.argv[0];
+                    Path::new(command).is_absolute()
+                        || shell_path.is_none_or(|path| {
+                            find_on_path(command, &path)
+                                .and_then(|found| found.canonicalize().ok())
+                                .as_ref()
+                                == Some(executable)
+                        })
+                });
+                let _ = send.send(authorized);
+            })
+            .ok()?;
+        receive.recv_timeout(PATH_PATIENCE).ok().flatten()
+    }
+
+    pub(crate) fn prepare(&self, record: &Record) -> Option<(PathBuf, UnixStream, Pending)> {
+        let (_, cwd, _) = self.authorize_launch(record, None)?;
+        let launch = LaunchData { config: self.config.clone()?, record: record.clone() };
+        let bytes = serde_json::to_vec(&launch).ok()?;
+        let (mut parent, child) = UnixStream::pair().ok()?;
+        parent.set_write_timeout(Some(Duration::from_millis(50))).ok()?;
+        muster_frame::write_frame(&mut parent, &bytes).ok()?;
+        parent.set_nonblocking(true).ok()?;
+        let pending = Pending {
+            link: parent,
+            state: PendingState { record: record.clone(), pid_prefix: Vec::new() },
+        };
+        Some((cwd, child, pending))
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct LaunchData {
+    config: PathBuf,
+    record: Record,
+}
+
+#[derive(Debug)]
+pub(crate) struct Pending {
+    link: UnixStream,
+    state: PendingState,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct PendingState {
+    record: Record,
+    pid_prefix: Vec<u8>,
+}
+
+impl Pending {
+    pub(crate) fn received_pid(&mut self) -> io::Result<i32> {
+        let mut bytes = [0; 4];
+        let left = bytes.len() - self.state.pid_prefix.len();
+        let read = self.link.read(&mut bytes[..left])?;
+        if read == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        self.state.pid_prefix.extend_from_slice(&bytes[..read]);
+        let pid =
+            self.state.pid_prefix.as_slice().try_into().map_err(|_| io::ErrorKind::WouldBlock)?;
+        Ok(i32::from_be_bytes(pid))
+    }
+
+    pub(crate) fn record(self) -> Record {
+        self.state.record
+    }
+
+    pub(crate) fn carry(&self) -> Option<(Vec<u8>, BorrowedFd<'_>)> {
+        Some((serde_json::to_vec(&self.state).ok()?, self.link.as_fd()))
+    }
+
+    pub(crate) fn adopt(bytes: &[u8], link: OwnedFd) -> Option<Self> {
+        let state: PendingState = serde_json::from_slice(bytes).ok()?;
+        if !state.record.valid() || state.pid_prefix.len() >= 4 {
+            return None;
+        }
+        Some(Self { link: UnixStream::from(link), state })
     }
 }
 
@@ -460,29 +552,59 @@ fn find_on_path(command: &str, path: &OsStr) -> Option<PathBuf> {
 }
 
 pub(crate) fn exec(mut args: impl Iterator<Item = OsString>) -> ExitCode {
-    if execute(&mut args).is_none() {
+    execute(&mut args).unwrap_or_else(|| {
         eprintln!("Muster could not resume the program under the current resume rules.");
+        ExitCode::FAILURE
+    })
+}
+
+pub(crate) fn shell(mut args: impl Iterator<Item = OsString>) -> ExitCode {
+    if let Some(fd) = args.next().and_then(|arg| arg.to_str()?.parse::<i32>().ok())
+        && fd > 2
+    {
+        // SAFETY: fcntl only changes the flag on an inherited descriptor if it is still open.
+        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+    if let Some(shell) = args.next() {
+        let error = Command::new(shell).args(args).exec();
+        eprintln!("Muster could not return to the pane's shell ({:?}).", error.kind());
     }
     ExitCode::FAILURE
 }
 
-fn execute(args: &mut impl Iterator<Item = OsString>) -> Option<()> {
-    let config = PathBuf::from(args.next()?);
-    let uid = args.next()?.to_str()?.parse().ok()?;
-    let cwd = PathBuf::from(args.next()?);
-    let argv = args.map(|arg| arg.into_string().ok()).collect::<Option<Vec<_>>>()?;
-    let policy = Policy::new(Some(config), PathBuf::new());
-    let record = Record { uid, cwd, argv };
-    let (executable, cwd, arguments) = policy.authorize(&record)?;
-    let name = &record.argv[0];
-    if !Path::new(name).is_absolute()
-        && find_on_path(name, &std::env::var_os("PATH")?)?.canonicalize().ok()? != executable
-    {
+fn execute(parameters: &mut impl Iterator<Item = OsString>) -> Option<ExitCode> {
+    let fd: i32 = parameters.next()?.to_str()?.parse().ok()?;
+    // SAFETY: this is a new helper process. It owns its inherited open descriptors.
+    if fd <= 2 || unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
         return None;
     }
-    let error = Command::new(executable).arg0(name).args(arguments).current_dir(cwd).exec();
-    eprintln!("Muster could not start the resume program ({:?}).", error.kind());
-    Some(())
+    // SAFETY: the successful fcntl established that fd is open in this process.
+    let mut link = UnixStream::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    let bytes = muster_frame::read_frame(&mut link, MAX_LAUNCH_BYTES).ok()?;
+    let LaunchData { config, record } = serde_json::from_slice(&bytes).ok()?;
+    if !config.is_absolute() {
+        return None;
+    }
+    let policy = Policy::new(Some(config), PathBuf::new());
+    let name = record.argv.first()?;
+    let shell_path =
+        if Path::new(name).is_absolute() { None } else { Some(std::env::var_os("PATH")?) };
+    let (executable, cwd, arguments) = policy.authorize_launch(&record, shell_path)?;
+    let mut child =
+        match Command::new(executable).arg0(name).args(arguments).current_dir(cwd).spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                eprintln!("Muster could not start the resume program ({:?}).", error.kind());
+                return Some(ExitCode::FAILURE);
+            }
+        };
+    let pid = child.id().cast_signed();
+    let _ = link.write_all(&pid.to_be_bytes());
+    let _ = link.shutdown(std::net::Shutdown::Both);
+    drop(link);
+    let status = child.wait().ok()?;
+    let code = status.code().or_else(|| status.signal().map(|signal| 128 + signal));
+    Some(code.and_then(|code| u8::try_from(code).ok()).map_or(ExitCode::FAILURE, ExitCode::from))
 }
 
 #[cfg(test)]
@@ -522,6 +644,8 @@ mod tests {
         for frame in [&first, &clear, &older] {
             assert!(!adopted.permit(owner, &Report::read(frame.as_bytes(), &token).unwrap(), 160));
         }
+        let reused = Owner { pid: owner.pid, started: owner.started + 1 };
+        assert!(!adopted.permit(reused, &Report::read(first.as_bytes(), &token).unwrap(), 160));
         assert!(!Report::read(first.as_bytes(), &token).unwrap().fresh(161));
     }
 
@@ -542,5 +666,15 @@ mod tests {
         assert!(Owner::of(pid, session, uid).is_some());
         assert!(Owner::of(pid, session + 1, uid).is_none());
         assert!(Owner::of(pid, session, uid.wrapping_add(1)).is_none());
+    }
+
+    #[test]
+    fn the_policy_path_is_anchored_before_the_shell_changes_directory() {
+        let policy =
+            Policy::new(Some("relative-home/config.toml".into()), "/another-directory".into());
+        assert_eq!(
+            policy.config.unwrap(),
+            std::env::current_dir().unwrap().join("relative-home/config.toml")
+        );
     }
 }

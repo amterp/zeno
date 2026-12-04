@@ -2904,6 +2904,8 @@ message Handoff {
   message ProgramResume {
     bytes live = 1;
     bytes framing = 2;
+    // A pending launch's state. Its private descriptor follows the Pane frame, before replay.
+    bytes pending = 3;
   }
 
   message DelegatedAttachment {

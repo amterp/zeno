@@ -154,6 +154,7 @@ pub(crate) struct PaneIo {
     /// Where the reader's agent detection stood when it was last held.
     carried: Mutex<Option<proto::handoff::Detection>>,
     program_resume: Mutex<program_resume::Live>,
+    pending_resume: Mutex<Option<program_resume::Pending>>,
     osc_framing: Mutex<Vec<u8>>,
     /// What the pane's agent last said about its own state, for the reader to hand detection.
     self_report: Mutex<Option<(String, muster_detect::State)>>,
@@ -330,13 +331,43 @@ impl Flow {
 
 impl PaneIo {
     pub(crate) fn program_resume(&self, reopening: bool) -> Option<program_resume::Record> {
+        self.check_resume_launch();
         poison::lock(&self.program_resume, "daemon.pane.program_resume").record(reopening)
     }
 
-    pub(crate) fn program_resume_handoff(&self) -> Option<proto::handoff::ProgramResume> {
+    pub(crate) fn program_resume_handoff(
+        &self,
+    ) -> Option<(proto::handoff::ProgramResume, Option<OwnedFd>)> {
+        let pending = poison::lock(&self.pending_resume, "daemon.pane.pending_resume");
         let live = poison::lock(&self.program_resume, "daemon.pane.program_resume").handoff()?;
         let framing = poison::lock(&self.osc_framing, "daemon.pane.osc_framing").clone();
-        Some(proto::handoff::ProgramResume { live, framing })
+        let pending = pending
+            .as_ref()
+            .and_then(program_resume::Pending::carry)
+            .and_then(|(state, link)| Some((state, link.try_clone_to_owned().ok()?)));
+        let (pending, link) =
+            pending.map_or_else(|| (Vec::new(), None), |(state, link)| (state, Some(link)));
+        Some((proto::handoff::ProgramResume { live, framing, pending }, link))
+    }
+
+    fn check_resume_launch(&self) {
+        let mut pending = poison::lock(&self.pending_resume, "daemon.pane.pending_resume");
+        let Some(launch) = pending.as_mut() else { return };
+        let received = launch.received_pid();
+        if received.as_ref().is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock) {
+            return;
+        }
+        let launch = pending.take().expect("the launch is pending");
+        let Ok(pid) = received else { return };
+        let Some(uid) = program_resume::uid() else { return };
+        let Some(session) = pty::session_of(self.master.as_fd()) else { return };
+        let Some(owner) = program_resume::Owner::of(pid, session, uid) else { return };
+        let changed = poison::lock(&self.program_resume, "daemon.pane.program_resume")
+            .launched(owner, launch.record());
+        drop(pending);
+        if changed && let Some(persister) = &self.persister {
+            persister.changed();
+        }
     }
 
     pub(crate) fn harness_resume(&self, takes_precedence: bool) {
@@ -344,6 +375,12 @@ impl PaneIo {
             .harness(takes_precedence);
         if changed && let Some(persister) = &self.persister {
             persister.changed();
+        }
+    }
+
+    pub(crate) fn detected_harness_resume(&self, takes_precedence: bool) {
+        if self.agent_group().map(|group| group.cast_signed()) == self.foreground_group() {
+            self.harness_resume(takes_precedence);
         }
     }
     pub(crate) fn screen(&self) -> MutexGuard<'_, Screen> {
@@ -1207,6 +1244,7 @@ pub(crate) struct Watching<'a> {
     pub(crate) turns: Turns,
     pub(crate) resume_policy: &'a program_resume::Policy,
     pub(crate) program_resume: program_resume::Live,
+    pub(crate) pending_resume: Option<program_resume::Pending>,
     pub(crate) osc_framing: &'a [u8],
 }
 
@@ -1286,6 +1324,7 @@ impl Pane {
             deferred: Mutex::new(Deferred::default()),
             carried: Mutex::new(None),
             program_resume: Mutex::new(watching.program_resume),
+            pending_resume: Mutex::new(watching.pending_resume),
             osc_framing: Mutex::default(),
             self_report: Mutex::new(None),
             answered: AtomicBool::new(false),
@@ -1674,15 +1713,7 @@ impl Reader {
                 let chunk = &buffer[..read.cast_unsigned()];
                 self.io.drew(Instant::now());
                 self.io.wait_for_room(stream::GRACE);
-                let mut resume_reports = Vec::new();
-                self.detection.observe(chunk, |body| {
-                    if self.resume_token.is_some() {
-                        resume_reports.push(body.to_vec());
-                    }
-                });
-                for body in &resume_reports {
-                    self.program_resume(body);
-                }
+                self.observe_reports(chunk);
                 let happened = self.io.output(chunk, self.process);
                 self.io.dispatch(happened, &mut self.heard, &self.reports);
                 if !self.heard.reports_directory && due.is_none() {
@@ -1706,7 +1737,23 @@ impl Reader {
         }
     }
 
+    fn observe_reports(&mut self, chunk: &[u8]) {
+        let mut resume_reports = Vec::new();
+        self.detection.observe(chunk, |body| {
+            if self.resume_token.is_some() {
+                resume_reports.push(body.to_vec());
+            }
+        });
+        if !resume_reports.is_empty() {
+            self.io.check_resume_launch();
+        }
+        for body in &resume_reports {
+            self.program_resume(body);
+        }
+    }
+
     fn check_resume_owner(&self) {
+        self.io.check_resume_launch();
         let changed = poison::lock(&self.io.program_resume, "daemon.pane.program_resume")
             .check_owner(crate::state_since::now_ms());
         if changed && let Some(persister) = &self.io.persister {
@@ -1738,6 +1785,9 @@ impl Reader {
         if self.foreground_harness_resumes(session) {
             self.io.harness_resume(true);
             return;
+        }
+        if self.detecting.manifests().is_some() {
+            self.io.harness_resume(false);
         }
         let record = report.record(token, &self.resume_policy.home, uid).filter(|record| {
             let permitted = self.resume_policy.permits(record);
@@ -2054,6 +2104,7 @@ impl PaneIo {
             deferred: Mutex::new(Deferred::default()),
             carried: Mutex::new(None),
             program_resume: Mutex::default(),
+            pending_resume: Mutex::default(),
             osc_framing: Mutex::default(),
             self_report: Mutex::new(None),
             answered: AtomicBool::new(false),

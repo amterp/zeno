@@ -63,7 +63,7 @@ fn config(daemon: &Daemon, source: &str) {
     fs::write(directory.join("config.toml"), source).unwrap();
 }
 
-fn trusted(daemon: &Daemon, directory: &Path) -> PathBuf {
+fn trusted(daemon: &Daemon, directory: &Path, command: &str) {
     let program = directory.join("resume-probe");
     fs::write(&program, "#!/bin/sh\nprintf '%s\\n' \"$@\" > resumed-arguments\n").unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
@@ -74,7 +74,8 @@ fn trusted(daemon: &Daemon, directory: &Path) -> PathBuf {
         &format!(
             r#"
         [[resume.rules]]
-        command = {path:?}
+        command = {command:?}
+        executable = {path:?}
         directory = {cwd:?}
         [resume.rules.flags]
         "--session" = {{ action = "keep", value = true }}
@@ -82,7 +83,6 @@ fn trusted(daemon: &Daemon, directory: &Path) -> PathBuf {
     "#
         ),
     );
-    program
 }
 
 fn state(daemon: &Daemon) -> String {
@@ -99,16 +99,48 @@ fn signed_program_resume_restores_literal_arguments_and_drops_other_flags() {
     if !running_without_privileges() {
         return;
     }
-    let mut daemon = daemon_with(&[("OSC7577_TOKEN", "inherited-token")]);
+    let mut daemon = daemon_with(&[
+        ("OSC7577_TOKEN", "inherited-token"),
+        ("PATH", "/usr/bin:/bin:/usr/sbin:/sbin"),
+    ]);
     let mut control = daemon.connect();
     let reporter = Reporter::start(&daemon, &mut control, "p1", "t1");
-    let program = trusted(&daemon, &reporter.directory);
+    trusted(&daemon, &reporter.directory, "resume-probe");
+    let shell = reporter.directory.join("profile-shell");
+    fs::write(
+        &shell,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = -l ]; then shift; fi\nexport PATH='{}':\"$PATH\"\nexec /bin/sh \"$@\"\n",
+            reporter.directory.display(),
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+    expect(
+        &mut control,
+        session(proto::session_request::Request::SetShell(proto::SetShell {
+            shell: Some(proto::Shell {
+                command: Some(shell.display().to_string()),
+                ..Default::default()
+            }),
+        })),
+        proto::Outcome::Done,
+    );
     let literal = "$(touch should-not-exist); a b";
-    let arguments = [program.to_str().unwrap(), "--session", literal, "--noise", "discarded"];
+    let arguments = ["resume-probe", "--session", literal, "--noise", "discarded"];
     let frame = reporter.frame(reporter.pid, &reporter.token, &arguments);
     reporter.emit(&daemon, "p1", frame.as_bytes());
     until_saved(&daemon, "program_resume");
     assert!(!state(&daemon).contains(&reporter.token));
+
+    let another = Reporter::start(&daemon, &mut control, "p2", "t2");
+    assert_ne!(reporter.token, another.token);
+    let arguments = ["resume-probe", "--session", "should-not-replace"];
+    let wrong_token = reporter.frame(reporter.pid, &another.token, &arguments);
+    let wrong_pid = reporter.frame(another.pid, &reporter.token, &arguments);
+    reporter.emit(&daemon, "p1", format!("{wrong_token}{wrong_pid}\nreports checked\n").as_bytes());
+    until_text(&mut control, "p1", "reports checked");
+    close(&mut control, "p2");
 
     let mut control = crate::resume::restarted(&mut daemon, &mut control);
 
@@ -130,15 +162,16 @@ fn handoff_carries_a_partial_report_and_reopen_rechecks_the_current_rules() {
     let mut daemon = daemon();
     let mut control = daemon.connect();
     let reporter = Reporter::start(&daemon, &mut control, "p1", "t1");
-    let program = trusted(&daemon, &reporter.directory);
+    let program = reporter.directory.join("resume-probe");
+    trusted(&daemon, &reporter.directory, program.to_str().unwrap());
     let frame = reporter.frame(
         reporter.pid,
         &reporter.token,
         &[program.to_str().unwrap(), "--session", "example"],
     );
     let (beginning, ending) = frame.as_bytes().split_at(frame.len() / 2);
-    reporter.emit(&daemon, "p1", beginning);
-    written(&reporter.directory.join("emitted"));
+    reporter.emit(&daemon, "p1", &[b"half delivered\n".as_slice(), beginning].concat());
+    until_text(&mut control, "p1", "half delivered");
     let replacing = daemon.start_replacing(None);
     assert_eq!(daemon.finish_replacing(replacing).outcome(), proto::Outcome::Done);
     let mut control = daemon.connect();
@@ -152,4 +185,56 @@ fn handoff_carries_a_partial_report_and_reopen_rechecks_the_current_rules() {
     daemon.type_into("p1", &format!("echo ready > '{}'", shell.display()));
     until_file(&shell, "the plain shell after reopening");
     assert!(!reporter.directory.join("resumed-arguments").exists());
+}
+
+#[test]
+fn a_trusted_program_comes_back_when_its_pane_is_reopened() {
+    if !running_without_privileges() {
+        return;
+    }
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let reporter = Reporter::start(&daemon, &mut control, "p1", "t1");
+    let program = reporter.directory.join("resume-probe");
+    trusted(&daemon, &reporter.directory, program.to_str().unwrap());
+    fs::write(
+        &program,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > resumed-arguments\nprintf '%s\\n' \"$PPID\" >> resumed-parents\nread -r release\n",
+    )
+    .unwrap();
+    let arguments =
+        [program.to_str().unwrap(), "--session", "reopened-session", "--noise", "withheld-value"];
+    let frame = reporter.frame(reporter.pid, &reporter.token, &arguments);
+    reporter.emit(&daemon, "p1", frame.as_bytes());
+    until_saved(&daemon, "program_resume");
+    close(&mut control, "p1");
+    until_saved(&daemon, "closed_panes");
+    reopened(&mut control, "p1", "t2");
+    assert_eq!(
+        written(&reporter.directory.join("resumed-arguments")),
+        "--session\nreopened-session\n"
+    );
+    let parents = reporter.directory.join("resumed-parents");
+    let parent = written(&parents);
+    let command = process_state(&parent);
+    assert!(!command.is_empty());
+    assert!(!command.contains("withheld-value"));
+    assert!(!command.contains("reopened-session"));
+
+    until(
+        "the relaunched process to own the persisted record",
+        || {
+            serde_json::from_str::<serde_json::Value>(&state(&daemon)).is_ok_and(|disk| {
+                disk["panes"][0]["program_resume"].is_object() && disk.get("closed_panes").is_none()
+            })
+        },
+        (),
+    );
+    close(&mut control, "p1");
+    reopened(&mut control, "p1", "t3");
+    until(
+        "the same program to start again without reporting",
+        || written(&parents).lines().count() == 2,
+        (),
+    );
 }

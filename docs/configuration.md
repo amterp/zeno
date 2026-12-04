@@ -732,9 +732,10 @@ flag bundles deny the resume. Allow only flags whose values you trust the progra
 unattended launch.
 
 `resume_agents` also governs OSC resume on daemon restart. Explicit pane reopen uses the current
-trust rules. The daemon starts the program through the normal shell startup and passes arguments
-as data, then leaves an interactive shell when the program exits. The program can report again
-after launch. Look for `daemon.program_resume.denied` at debug level for a policy refusal at
+trust rules. The launch shell reads its startup files, then a daemon helper checks the rules and
+passes the allowed arguments as data. The pane returns to an interactive shell when the program
+exits. A successful launch keeps the resume record attached to the new process until it exits or
+replaces or clears the record. Look for `daemon.program_resume.denied` at debug level for a policy refusal at
 registration, and `daemon.program_resume.skipped` when a saved report fails the launch checks.
 
 `reopen_closed_minutes` is how long a pane somebody closed can be brought back, by

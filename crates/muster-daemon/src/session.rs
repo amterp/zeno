@@ -22,7 +22,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::ops::{Deref, DerefMut};
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, RwLockWriteGuard, Weak};
@@ -701,11 +701,11 @@ pub(crate) struct Handing {
 }
 
 /// Where a pane handed over had got to with its agent, beyond what its record says.
-#[derive(Clone, Copy)]
 pub(crate) struct Resuming<'a> {
     pub(crate) detection: Option<&'a proto::handoff::Detection>,
     pub(crate) program_status_group: Option<i32>,
     pub(crate) program_resume: Option<&'a proto::handoff::ProgramResume>,
+    pub(crate) pending_resume: Option<program_resume::Pending>,
     pub(crate) turns: Turns,
     pub(crate) session_id: Option<&'a str>,
     pub(crate) resume: Option<&'a persist::Resume>,
@@ -880,17 +880,23 @@ struct ProgramLaunch {
 
 impl ProgramLaunch {
     fn start(&self, name: &str, grid: Grid) -> Option<Restarted> {
-        let first = self.policy.launch_args(&self.record, &self.daemon).map(|(cwd, arguments)| {
-            let argv =
-                spawn::resume(&self.shell, self.login, &self.environment, &self.scripts, arguments);
-            start_launched(&(argv, self.environment.clone()), &cwd, grid)
-        });
-        if first.as_ref().is_some_and(|first| first.started.is_ok()) {
-            first
-        } else {
+        let started = self.launch(grid);
+        if started.is_none() {
             log::warn("daemon.program_resume.skipped", fields! { "pane" => name });
-            None
         }
+        started
+    }
+
+    fn launch(&self, grid: Grid) -> Option<Restarted> {
+        let (cwd, channel, pending) = self.policy.prepare(&self.record)?;
+        let command =
+            spawn::ResumeCommand { daemon: self.daemon.to_str()?, channel: channel.as_raw_fd() };
+        let argv =
+            spawn::resume(&self.shell, self.login, &self.environment, &self.scripts, command);
+        let launch = Launch { argv: &argv, environment: &self.environment, cwd: &cwd, grid };
+        let mut started = pty::start_with_resume(&launch, Some(channel.as_fd())).ok()?;
+        started.pending_resume = Some(pending);
+        Some(Restarted { cwd, program: self.shell.clone(), started: Ok(started), resumed: false })
     }
 }
 
@@ -2824,7 +2830,7 @@ impl Session {
         started: pty::Started,
         program: &str,
     ) -> Result<(), Reply> {
-        let pty::Started { master, child, resume_token } = started;
+        let pty::Started { master, child, resume_token, pending_resume } = started;
         let (effective, withheld) = applying(&self.placed_rules(), &record);
         record.compaction = Some(thresholds::applied(&effective, withheld));
         let name = record.pane.clone();
@@ -2850,6 +2856,7 @@ impl Session {
             turns: Turns::default(),
             resume_policy: &self.resume_policy,
             program_resume: program_resume::Live::new(resume_token),
+            pending_resume,
             osc_framing: &[],
         };
         let pane = Pane::start(
@@ -3480,12 +3487,7 @@ impl Session {
             let record = live_record(&self.panes[index]);
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
-        if from_adapter
-            && harness_has_resume(self.detecting.manifests().as_deref(), Some(&agent))
-            && let Some(terminal) = self.panes[index].body.terminal()
-        {
-            terminal.io.harness_resume(true);
-        }
+        self.adapter_resume_precedence(index, &agent, from_adapter);
         let renamed = self.session_named(index, cleared, &agent, session_name.as_deref());
         let identified = self.session_and_context(index, &agent, session_id, transcript, change);
         self.refresh_compaction(index);
@@ -3526,6 +3528,14 @@ impl Session {
         true
     }
 
+    fn adapter_resume_precedence(&self, index: usize, agent: &str, from_adapter: bool) {
+        if from_adapter
+            && harness_has_resume(self.detecting.manifests().as_deref(), Some(agent))
+            && let Some(terminal) = self.panes[index].body.terminal()
+        {
+            terminal.io.harness_resume(true);
+        }
+    }
     /// What the agent in pane `index` reported of its own state: its turns end when it says idle,
     /// and what it was given in the turn goes with them.
     fn agent_reported_state(&mut self, index: usize, agent: String, state: muster_detect::State) {
@@ -4444,9 +4454,10 @@ impl Session {
                 let before = record.clone();
                 let answered = std::mem::replace(&mut terminal.answering, answering) && !answering;
                 let manifests = self.detecting.manifests();
-                terminal
-                    .io
-                    .harness_resume(harness_has_resume(manifests.as_deref(), agent.as_deref()));
+                terminal.io.detected_harness_resume(harness_has_resume(
+                    manifests.as_deref(),
+                    agent.as_deref(),
+                ));
                 let resumed = resumed_by_restart(terminal, manifests.as_deref(), agent.as_deref());
                 if agent_changing(record, terminal, &name, agent.as_deref(), resumed) {
                     self.persister.changed();
@@ -5713,7 +5724,9 @@ impl Session {
         let mut state = self.persisted();
         for (saved, pane) in state.panes.iter_mut().zip(&self.panes) {
             let left = pane.body.terminal().and_then(|terminal| terminal.resume_left.as_ref());
-            if let Some(left) = left.filter(|_| saved.resume.is_none()) {
+            if let Some(left) =
+                left.filter(|_| saved.resume.is_none() && saved.program_resume.is_none())
+            {
                 saved.resume = Some(left.resume.clone());
             }
             if saved.resume.is_some() {
@@ -6293,6 +6306,7 @@ impl Session {
                 .program_resume
                 .and_then(|carried| program_resume::Live::adopted(&carried.live))
                 .unwrap_or_default(),
+            pending_resume: resuming.pending_resume,
             osc_framing: resuming.program_resume.map_or(&[], |carried| carried.framing.as_slice()),
         };
         let name = record.pane.clone();
@@ -7931,6 +7945,7 @@ mod tests {
                     detection: None,
                     program_status_group: None,
                     program_resume: None,
+                    pending_resume: None,
                     turns: Turns::default(),
                     session_id: None,
                     resume: None,

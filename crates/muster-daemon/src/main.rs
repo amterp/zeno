@@ -113,6 +113,7 @@ fn main() -> ExitCode {
         Some("replace") => return replace::run(std::env::args().skip(2)),
         Some("ssh") => return ssh::run(std::env::args().skip(2)),
         Some("exec-resume") => return program_resume::exec(std::env::args_os().skip(2)),
+        Some("resume-shell") => return program_resume::shell(std::env::args_os().skip(2)),
         _ => {}
     }
     let mut arguments = std::env::args().skip(1);

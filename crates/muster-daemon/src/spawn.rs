@@ -107,16 +107,22 @@ pub(crate) fn start(
     (argv, environment)
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ResumeCommand<'a> {
+    pub(crate) daemon: &'a str,
+    pub(crate) channel: i32,
+}
+
 pub(crate) fn resume(
     shell: &str,
     login: bool,
     environment: &[(OsString, OsString)],
     scripts: &Path,
-    arguments: Vec<String>,
+    command: ResumeCommand<'_>,
 ) -> Vec<String> {
     let integration = shell_integration::for_shell(shell, environment, scripts);
     let commands = environment.iter().any(|(name, value)| name == BIN_DIR && !value.is_empty());
-    argv(shell, login, true, commands, &integration, Some(arguments))
+    argv(shell, login, true, commands, &integration, Some(command))
 }
 
 /// The argv a pane starts with.
@@ -149,7 +155,7 @@ fn argv(
     runs_command: bool,
     commands: bool,
     integration: &Integration,
-    arguments: Option<Vec<String>>,
+    resume: Option<ResumeCommand<'_>>,
 ) -> Vec<String> {
     let flags: &[&str] = if login { &["-l", "-i"] } else { &["-i"] };
     let mut argv = vec![shell.to_string()];
@@ -160,7 +166,7 @@ fn argv(
         if commands {
             script.push(language.append_to_path(BIN_DIR));
         }
-        if arguments.is_some() {
+        if resume.is_some() {
             script.push(language.positional().to_string());
         } else {
             script.push(format!("{} \"${PANE_COMMAND}\"", language.evaluate()));
@@ -168,17 +174,27 @@ fn argv(
         script.extend(
             integration.environment.iter().map(|(name, value)| language.export(name, value)),
         );
-        let mut exec = vec!["exec".to_string(), language.quote(shell)];
+        let mut exec = vec!["exec".to_string()];
+        if let Some(resume) = resume {
+            exec.push(language.quote(resume.daemon));
+            exec.push("resume-shell".to_string());
+            exec.push(resume.channel.to_string());
+        }
+        exec.push(language.quote(shell));
         exec.extend(integration.arguments.iter().cloned());
         exec.extend(flags.iter().map(|flag| (*flag).to_string()));
         script.push(exec.join(" "));
         argv.push("-c".to_string());
         argv.push(script.join("\n"));
-        if let Some(arguments) = arguments {
+        if let Some(resume) = resume {
             if language != Language::Fish {
                 argv.push(shell.to_string());
             }
-            argv.extend(arguments);
+            argv.extend([
+                resume.daemon.to_owned(),
+                "exec-resume".to_owned(),
+                resume.channel.to_string(),
+            ]);
         }
     } else {
         argv.extend(integration.arguments.iter().cloned());

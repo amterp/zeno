@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
-use muster_daemon_proto::version::{CANVASES, PROTOCOL, compatible};
+use muster_daemon_proto::version::{CANVASES, PROGRAM_RESUME, PROTOCOL, compatible};
 use muster_daemon_proto::{self as proto, connection, handoff};
 
 use crate::daemon_log::DaemonLog;
@@ -351,7 +351,7 @@ fn handed(
     )?;
 
     for pane in &handing.panes {
-        send_pane(&mut link, pane)?;
+        send_pane(&mut link, pane, protocol.minor >= PROGRAM_RESUME)?;
     }
     for canvas in &handing.canvases {
         send(
@@ -795,6 +795,18 @@ fn adopt_terminal(
         handoff::Message::Pane(pane) => pane,
         other => return Err(unexpected("a pane", &other)),
     };
+    let pending_resume = match pane.program_resume.as_ref().map(|resume| resume.pending.as_slice())
+    {
+        Some(pending) if !pending.is_empty() => {
+            let fd = fds::receive(link, 1)
+                .map_err(|error| {
+                    format!("a pane's pending program resume did not arrive: {error}")
+                })?
+                .remove(0);
+            crate::program_resume::Pending::adopt(pending, fd)
+        }
+        _ => None,
+    };
     let mut replay = Vec::with_capacity(usize::try_from(pane.replay_length).unwrap_or(0));
     while (replay.len() as u64) < pane.replay_length {
         match receive(link, "a piece of replay")? {
@@ -855,6 +867,7 @@ fn adopt_terminal(
             detection: pane.detection.as_ref(),
             program_status_group: pane.program_status_group,
             program_resume: pane.program_resume.as_ref(),
+            pending_resume,
             turns: Turns {
                 wait_declared: pane.wait_declared.unwrap_or(Turns::default().wait_declared),
                 reports_turns: pane.reports_turns,
@@ -915,7 +928,7 @@ fn adopt_canvas(
     Ok(())
 }
 
-fn send_pane(link: &mut UnixStream, pane: &HandedPane) -> Result<(), String> {
+fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> Result<(), String> {
     let name = &pane.record.pane;
     let (replay, grid) = pane.io.replay();
     let (turn_by, turn_ago) = pane.io.carried_turn(Instant::now());
@@ -939,12 +952,16 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane) -> Result<(), String> {
         record.program_status = status.records().to_vec();
         status.foreground_job()
     };
+    let (program_resume, pending_resume) = carries_resume
+        .then(|| pane.io.program_resume_handoff())
+        .flatten()
+        .map_or((None, None), |(resume, pending)| (Some(resume), pending));
     send(
         link,
         handoff::Message::Pane(Box::new(handoff::Pane {
             record: Some(record),
             program_status_group,
-            program_resume: pane.io.program_resume_handoff(),
+            program_resume,
             grid: Some(grid),
             process: pane.process,
             replay_length: replay.len() as u64,
@@ -977,6 +994,11 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane) -> Result<(), String> {
             delegations: pane.delegations.clone(),
         })),
     )?;
+    if let Some(pending) = pending_resume {
+        fds::send(link, &[pending.as_fd()]).map_err(|error| {
+            format!("could not send pane {name}'s pending program resume: {error}")
+        })?;
+    }
     for piece in replay.chunks(PIECE) {
         send(link, handoff::Message::ReplayPiece(piece.to_vec()))?;
     }

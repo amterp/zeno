@@ -10,6 +10,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use crate::descriptors::Sealing;
+use crate::program_resume::{Pending, TOKEN_ENV, Token};
 
 /// A pane's size in cells, and the pixels those cells cover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -67,10 +68,18 @@ pub(crate) struct Launch<'a> {
 pub(crate) struct Started {
     pub(crate) master: OwnedFd,
     pub(crate) child: Child,
-    pub(crate) resume_token: Option<crate::program_resume::Token>,
+    pub(crate) resume_token: Option<Token>,
+    pub(crate) pending_resume: Option<Pending>,
 }
 
 pub(crate) fn start(launch: &Launch<'_>) -> io::Result<Started> {
+    start_with_resume(launch, None)
+}
+
+pub(crate) fn start_with_resume(
+    launch: &Launch<'_>,
+    resume: Option<BorrowedFd<'_>>,
+) -> io::Result<Started> {
     let (master, slave) = open(launch.grid)?;
     let (program, arguments) =
         launch.argv.split_first().ok_or_else(|| io::Error::other("an empty argv"))?;
@@ -83,13 +92,13 @@ pub(crate) fn start(launch: &Launch<'_>) -> io::Result<Started> {
         .stdin(Stdio::from(slave.try_clone()?))
         .stdout(Stdio::from(slave.try_clone()?))
         .stderr(Stdio::from(slave));
-    use crate::program_resume::{TOKEN_ENV, Token};
     let resume_token = Token::new();
     command.env_remove(TOKEN_ENV);
     if let Some(token) = &resume_token {
         command.env(TOKEN_ENV, token.environment());
     }
     let mut sealing = Sealing::prepare();
+    let resume = resume.map(|fd| fd.as_raw_fd());
     // SAFETY: the closure runs in the child between fork and exec, where only async-signal-safe
     // calls are allowed. sigemptyset, sigprocmask, setsid, ioctl and what `seal` calls all are,
     // and it touches no memory the parent's other threads might have held locked at the fork.
@@ -116,11 +125,18 @@ pub(crate) fn start(launch: &Launch<'_>) -> io::Result<Started> {
                 return Err(io::Error::last_os_error());
             }
             sealing.seal();
+            // The resume helper receives its private channel through this shell. The payload
+            // stays off the shell's arguments and environment.
+            if let Some(fd) = resume
+                && libc::fcntl(fd, libc::F_SETFD, 0) < 0
+            {
+                return Err(io::Error::last_os_error());
+            }
             Ok(())
         });
     }
     let child = command.spawn()?;
-    Ok(Started { master, child, resume_token })
+    Ok(Started { master, child, resume_token, pending_resume: None })
 }
 
 fn open(grid: Grid) -> io::Result<(OwnedFd, OwnedFd)> {
@@ -267,6 +283,12 @@ fn slave_name(master: BorrowedFd<'_>) -> io::Result<std::ffi::CString> {
 pub(crate) fn session_of(master: BorrowedFd<'_>) -> Option<i32> {
     // SAFETY: tcgetsid only reads the terminal's state.
     let session = unsafe { libc::tcgetsid(master.as_raw_fd()) };
+    (session > 0).then_some(session)
+}
+
+pub(crate) fn process_session(pid: i32) -> Option<i32> {
+    // SAFETY: getsid only reads the process's session id.
+    let session = unsafe { libc::getsid(pid) };
     (session > 0).then_some(session)
 }
 
