@@ -3726,6 +3726,10 @@ message PeerCall {
     bool urgent = 5;
     repeated string answers = 6;
     optional string via_plugin = 7;
+    // Since 1.20. A plugin's post under its submission: the plugin as `client`, the submission's
+    // id as `id`. The home keeps it under the name of the machine that asked, and answers a
+    // repeat with `Repeated` rather than posting again.
+    optional MsgRequest.Operation operation = 8;
   }
 
   message Forget {

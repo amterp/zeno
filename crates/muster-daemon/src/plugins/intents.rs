@@ -875,7 +875,9 @@ fn carry(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) ->
         Intent::Post { .. }
         | Intent::TellMaker { .. }
         | Intent::TellPerson { .. }
-        | Intent::WakeAgain { .. } => said(carry_message(shared, intents, submitted)),
+        | Intent::WakeAgain { .. } => {
+            said(intents, submitted.id, carry_message(shared, intents, submitted))
+        }
     }
 }
 
@@ -1130,6 +1132,7 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
         Intent::Post { to, group, body, urgent, alone, options, guards, .. } => {
             let post = PluginPost {
                 plugin: plugin.as_str(),
+                submission: *id,
                 to,
                 group: group.as_deref(),
                 body,
@@ -1144,6 +1147,7 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
             shared,
             shared.plugins.carriers(),
             plugin.as_str(),
+            *id,
             helper,
             body,
             ended(),
@@ -1154,6 +1158,7 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
             }
             let tell = TellPerson {
                 plugin: plugin.as_str(),
+                submission: *id,
                 body,
                 about: about.as_deref(),
                 options,
@@ -1169,10 +1174,15 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
     }
 }
 
-fn said(said: Said) -> Carried {
+/// What a message came to at once. One asked of another machine awaits it, so that the link
+/// ending first ends it `lost`, and a retry while no link is up is declined.
+fn said(intents: &Intents, id: u64, said: Said) -> Carried {
     match said {
         Said::Done => Carried::Ended { outcome: "done", reason: None },
-        Said::Asked => Carried::Pending,
+        Said::Asked { machine } => {
+            intents.await_machine(id, &machine);
+            Carried::Pending
+        }
         Said::Refused(reason) => Carried::refused(reason),
     }
 }

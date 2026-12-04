@@ -1313,10 +1313,15 @@ impl<S: Store> Messaging<S> {
             recommended: None,
             answering: None,
             via: None,
-            operation: None,
+            operation: post.operation.as_ref().map(|operation| {
+                Box::new(OperationId { id: operation.id.clone(), asked: operation.asked })
+            }),
             via_plugin: post.via_plugin.clone(),
         };
         let seq = self.append(group, message, now_ms)?;
+        if let Some(operation) = &post.operation {
+            self.operations.posted(operation, group, seq, now_ms);
+        }
         Ok(self.posted(MUSTER, group, seq, to, post.urgent, None, presence, now_ms))
     }
 
@@ -4281,6 +4286,11 @@ pub struct MusterPost {
     /// The plugin that had Muster post it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via_plugin: Option<String>,
+    /// The plugin's name and its submission's id, so that a plugin's retry after a lost answer
+    /// is answered from the post the group's home made, rather than posted twice. A home on
+    /// another machine keeps the id under the name of the machine that asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<Operation>,
 }
 
 impl MusterPost {

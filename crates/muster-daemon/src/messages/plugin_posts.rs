@@ -15,7 +15,9 @@ use std::sync::{Arc, Mutex, Weak};
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
-use muster_msg::{Away, HUMAN, MusterPost, Posted, Presence, Refusal, Tell, split_machine};
+use muster_msg::{
+    Away, HUMAN, MusterPost, Operation, Posted, Presence, Refusal, Tell, split_machine,
+};
 
 use super::notices::post_at_home_then;
 use super::presence::Panes;
@@ -26,11 +28,14 @@ use crate::compaction;
 use crate::session::Shared;
 
 /// How a plugin's message came out at once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Said {
     Done,
-    /// Asked of the group's home on another machine; `ended` is called once it answers.
-    Asked,
+    /// Asked of `machine`, the group's home or the machine that finds whom it is for; `ended` is
+    /// called once it answers.
+    Asked {
+        machine: String,
+    },
     Refused(&'static str),
 }
 
@@ -49,6 +54,7 @@ pub(crate) type Ended = Box<dyn FnOnce(Answered) + Send>;
 /// A plugin's `Post`.
 pub(crate) struct Post<'a> {
     pub(crate) plugin: &'a str,
+    pub(crate) submission: u64,
     pub(crate) to: &'a [String],
     pub(crate) group: Option<&'a str>,
     pub(crate) body: &'a str,
@@ -71,6 +77,7 @@ pub(crate) fn post(
         urgent: post.urgent,
         answers: post.options.to_vec(),
         via_plugin: Some(post.plugin.to_string()),
+        operation: Some(under(post.plugin, post.submission, post.body, post.options)),
     };
     if said.check().is_err() {
         return Said::Refused("invalid");
@@ -129,6 +136,7 @@ pub(crate) fn tell_maker(
     shared: &Arc<Shared>,
     carriers: &Carriers,
     plugin: &str,
+    submission: u64,
     helper: &str,
     body: &str,
     ended: Ended,
@@ -138,9 +146,10 @@ pub(crate) fn tell_maker(
         return Said::Refused("no_pane");
     };
     if !panes.exists(&maker) {
-        return tell_maker_elsewhere(shared, carriers, plugin, helper, maker, body, ended);
+        let said = told(plugin, submission, body);
+        return tell_maker_elsewhere(shared, carriers, helper, maker, said, ended);
     }
-    let said = MusterPost { via_plugin: Some(plugin.to_string()), ..MusterPost::new(body) };
+    let said = told(plugin, submission, body);
     let to = shared.messages().service.in_pane(&maker).first().map_or(maker, ToString::to_string);
     let routed = shared.messages().service.route_tell_as_muster(&to, helper, None, &said, &panes);
     match routed {
@@ -158,12 +167,12 @@ pub(crate) fn tell_maker(
 fn tell_maker_elsewhere(
     shared: &Arc<Shared>,
     carriers: &Carriers,
-    plugin: &str,
     helper: &str,
     maker: String,
-    body: &str,
+    said: MusterPost,
     ended: Ended,
 ) -> Said {
+    let plugin = said.via_plugin.clone().unwrap_or_default();
     let Some(machine) = shared.api.linked.holding(&maker).map(|reaching| reaching.peer.name) else {
         log::info(
             "plugin.tell_maker.elsewhere",
@@ -171,7 +180,7 @@ fn tell_maker_elsewhere(
         );
         return Said::Refused("unreachable");
     };
-    let (plugin, helper, body) = (plugin.to_string(), helper.to_string(), body.to_string());
+    let helper = helper.to_string();
     let carrier = machine.clone();
     let job = Box::new(move |shared: &Arc<Shared>| {
         // Ended once, whichever way the tell goes: at once here, or when the home answers.
@@ -192,7 +201,6 @@ fn tell_maker_elsewhere(
             );
             return end(Answered::Refused("unreachable"));
         };
-        let said = MusterPost { via_plugin: Some(plugin.clone()), ..MusterPost::new(&body) };
         let panes = Panes::of(shared);
         let routed =
             shared.messages().service.route_tell_as_muster(there, &helper, None, &said, &panes);
@@ -213,15 +221,20 @@ fn tell_maker_elsewhere(
         match said {
             Said::Done => end(Answered::Posted),
             Said::Refused(reason) => end(Answered::Refused(reason)),
-            Said::Asked => {}
+            Said::Asked { .. } => {}
         }
     });
-    if carriers.queue(shared, &carrier, job) { Said::Asked } else { Said::Refused("unreachable") }
+    if carriers.queue(shared, &carrier, job) {
+        Said::Asked { machine: carrier }
+    } else {
+        Said::Refused("unreachable")
+    }
 }
 
 /// A plugin's `TellPerson`.
 pub(crate) struct TellPerson<'a> {
     pub(crate) plugin: &'a str,
+    pub(crate) submission: u64,
     pub(crate) body: &'a str,
     pub(crate) about: Option<&'a str>,
     pub(crate) options: &'a [String],
@@ -239,6 +252,7 @@ pub(crate) fn tell_person(
     let said = MusterPost {
         answers: tell.options.to_vec(),
         via_plugin: Some(tell.plugin.to_string()),
+        operation: Some(under(tell.plugin, tell.submission, tell.body, tell.options)),
         ..MusterPost::new(tell.body)
     };
     if said.check().is_err() {
@@ -375,6 +389,7 @@ fn posted_here(
 /// Asks the home of a group kept on another machine to post Muster's message.
 fn posted_at_home(shared: &Arc<Shared>, away: Away, said: &MusterPost, ended: Ended) -> Said {
     let plugin = said.via_plugin.clone().unwrap_or_default();
+    let machine = away.machine.clone();
     let (since, event, bytes) = (version::PLUGINS, "msg.plugin.posted", said.body.len());
     post_at_home_then(shared, away, since, event, bytes, move |settled| match settled {
         Ok(()) => ended(Answered::Posted),
@@ -405,7 +420,29 @@ fn posted_at_home(shared: &Arc<Shared>, away: Away, said: &MusterPost, ended: En
             ended(Answered::Refused("unreachable"));
         }
     });
-    Said::Asked
+    Said::Asked { machine }
+}
+
+/// A plugin's message to a helper's maker, posted under its submission.
+fn told(plugin: &str, submission: u64, body: &str) -> MusterPost {
+    MusterPost {
+        via_plugin: Some(plugin.to_string()),
+        operation: Some(under(plugin, submission, body, &[])),
+        ..MusterPost::new(body)
+    }
+}
+
+/// What a plugin's message is posted under: its submission, by which the group's home answers
+/// a retry from the post it made. The fingerprint is of what is said, as a program's is of what
+/// it asked.
+fn under(plugin: &str, submission: u64, body: &str, answers: &[String]) -> Operation {
+    let said = std::iter::once(body).chain(answers.iter().map(String::as_str));
+    let said: Vec<&str> = said.collect();
+    Operation {
+        client: plugin.to_string(),
+        id: submission.to_string(),
+        asked: crate::operations::fingerprint(said.join("\0").as_bytes()),
+    }
 }
 
 fn refused(plugin: &str, refusal: &Refusal) -> Said {

@@ -1560,6 +1560,18 @@ impl<S: Store> Messaging<S> {
         }
     }
 
+    /// [`Self::repeated_post`] for any call `peer` sends: a program's post, or Muster's notice a
+    /// plugin had posted there, whose id is kept under the peer's name.
+    pub fn repeated_call(&self, peer: &Peer, call: &Call, now_ms: u64) -> Option<Reply> {
+        match call {
+            Call::Post { operation, .. } => self.repeated_post(operation.as_deref(), now_ms),
+            Call::Muster { post, .. } => {
+                self.repeated_post(plugin_operation(peer, post).as_ref(), now_ms)
+            }
+            _ => None,
+        }
+    }
+
     /// The participant `name` means on this machine, for another that has nobody by it: the one
     /// in the pane of that id, or the pane itself while an agent may start there, or the one in
     /// the pane of that name, or one by that name, as a post's `--to` reads it here. The human
@@ -1823,8 +1835,12 @@ impl<S: Store> Messaging<S> {
         now_ms: u64,
         answered: &mut Answered,
     ) -> Reply {
-        let Noticed { group, to, post, head } = notice;
+        let Noticed { group, to, mut post, head } = notice;
         let refused = |refusal| Reply::Refused { refusal, caught: None };
+        post.operation = plugin_operation(peer, &post);
+        if let Some(repeated) = self.repeated_post(post.operation.as_ref(), now_ms) {
+            return repeated;
+        }
         if !self.kept_here(&group) {
             return refused(Refusal::NoSuchGroup { group });
         }
@@ -1932,6 +1948,16 @@ pub fn heard(members: &mut [Member], machine: &str, heard: &[Member]) {
     }
 }
 
+/// The operation a plugin's notice from `peer` is kept under here: its submission's id, under
+/// the name of the machine that sent it, since each machine numbers its plugins' submissions on
+/// its own.
+fn plugin_operation(peer: &Peer, post: &MusterPost) -> Option<Operation> {
+    post.operation.as_ref().map(|operation| Operation {
+        id: format!("{}/{}", peer.name, operation.id),
+        ..operation.clone()
+    })
+}
+
 /// A [`Call::Muster`], as the home takes it.
 struct Noticed {
     group: String,
@@ -1955,13 +1981,15 @@ struct Forwarded {
     operation: Option<Box<Operation>>,
 }
 
-/// A post a program asked for again, as the home answered it: posted before, as `seq` in `group`.
+/// A post a program or a plugin asked for again, as the home answered it: posted before, as
+/// `seq` in `group`.
 fn repeated(peer: &Peer, call: &Call, group: &str, seq: u64) -> Result<Settled, Refusal> {
-    let Call::Post { author, .. } = call else { return Err(mismatched(call)) };
-    Ok(Settled::Posted(Posted {
-        author: author.clone(),
-        ..Posted::repeated(peer.inward(group), seq)
-    }))
+    let author = match call {
+        Call::Post { author, .. } => author.clone(),
+        Call::Muster { .. } => MUSTER.to_string(),
+        _ => return Err(mismatched(call)),
+    };
+    Ok(Settled::Posted(Posted { author, ..Posted::repeated(peer.inward(group), seq) }))
 }
 
 /// A member a replica's new messages are for: the policy it is reached under, none when every

@@ -44,8 +44,10 @@ impl Operations {
                 operations.remember(operated.clone());
             }
             for entry in &log.entries {
-                if let What::Message { via: Some(client), operation: Some(operation), .. } =
+                // A program's post names the program in `via`, and a plugin's in `via_plugin`.
+                if let What::Message { via, via_plugin, operation: Some(operation), .. } =
                     &entry.what
+                    && let Some(client) = via.as_ref().or(via_plugin.as_ref())
                 {
                     operations.remember(Operated {
                         client: client.clone(),

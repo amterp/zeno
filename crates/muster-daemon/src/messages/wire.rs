@@ -58,6 +58,7 @@ pub(super) fn call_to(call: &Call) -> Called {
             urgent: post.urgent,
             answers: post.answers,
             via_plugin: post.via_plugin,
+            operation: post.operation.as_ref().map(operation_of),
         }),
     }
 }
@@ -98,6 +99,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
                 urgent: muster.urgent,
                 answers: muster.answers,
                 via_plugin: muster.via_plugin,
+                operation: muster.operation.map(operation_from),
             },
             head: muster.head,
         },
@@ -659,6 +661,28 @@ mod tests {
         assert_eq!(call_from(call_to(&call)), Some(call));
         let repeated = Reply::Repeated { group: "g".into(), seq: 4 };
         assert_eq!(reply_from(reply_to(repeated.clone())), Some(repeated));
+    }
+
+    /// A plugin's notice keeps the plugin and its submission, by which the home answers a retry.
+    #[test]
+    fn a_plugins_notice_crosses_the_link_with_its_operation() {
+        let call = Call::Muster {
+            group: "g".into(),
+            to: vec!["b".into()],
+            post: MusterPost {
+                body: "x".into(),
+                urgent: true,
+                answers: vec!["Yes".into()],
+                via_plugin: Some("nudger".into()),
+                operation: Some(muster_msg::Operation {
+                    client: "nudger".into(),
+                    id: "17".into(),
+                    asked: 9,
+                }),
+            },
+            head: 3,
+        };
+        assert_eq!(call_from(call_to(&call)), Some(call));
     }
 
     #[test]

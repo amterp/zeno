@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use crate::linked::{cut, in_pane, link, msg, named};
+use crate::linked::{cut, in_pane, join, link, msg, named, read};
 use crate::plugins::saved_when;
 use crate::support::*;
 use proto::msg_request::{self, Request as Asked};
@@ -20,6 +20,10 @@ muster.on("msg.posted", function(ev)
   local words = {}
   for word in ev.body:gmatch("%S+") do words[#words + 1] = word end
   local verb, pane, op = words[1], muster.pane(words[2] or ""), words[3]
+  if verb == "post-far" then
+    muster.post{ group = words[2], to = { words[3] }, op = words[4], body = "posted once" }
+    return
+  end
   if verb == "wake" or verb == "wake-stale" then
     for _, each in ipairs(muster.holding()) do
       muster.wake_again{ member = each.member, group = each.group, op = verb,
@@ -134,6 +138,13 @@ fn far_pending(far: &Daemon) -> proto::PendingCompaction {
     f1.map_or(proto::PendingCompaction::None, |pane| pane.pending_compaction())
 }
 
+/// Sends `far`'s daemon `signal`, such as `-STOP`.
+fn signal(far: &Daemon, signal: &str) {
+    let pid = far.pid().to_string();
+    let sent = std::process::Command::new("kill").args([signal, &pid]).status();
+    assert!(sent.is_ok_and(|status| status.success()), "kill {signal} {pid}");
+}
+
 fn compactions_typed(far: &Daemon) -> usize {
     std::fs::read_to_string(far.root().join("home/fake-agent-heard"))
         .unwrap_or_default()
@@ -179,12 +190,7 @@ fn a_stopped_machine_holds_up_only_the_intents_carried_to_it() {
     let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
     make(&mut near_control, create("n1", in_new_tab("t2")));
     near.run_agent("n1");
-    let signal = |signal: &str| {
-        let pid = far.pid().to_string();
-        let sent = std::process::Command::new("kill").args([signal, &pid]).status();
-        assert!(sent.is_ok_and(|status| status.success()), "kill {signal} {pid}");
-    };
-    signal("-STOP");
+    signal(&far, "-STOP");
     tell(&mut near_control, "plain f1 far");
     let ticks = |near: &Daemon| {
         let saved =
@@ -198,7 +204,7 @@ fn a_stopped_machine_holds_up_only_the_intents_carried_to_it() {
     });
     std::thread::sleep(Duration::from_millis(600));
     let after = ticks(&near);
-    signal("-CONT");
+    signal(&far, "-CONT");
     assert!(heard.contains(&"here:line:done:".to_string()), "{heard:?}");
     assert!(!heard.iter().any(|line| line.starts_with("far:line:done")), "{heard:?}");
     assert!(after > before, "the timer fired meanwhile: {before} then {after}");
@@ -256,4 +262,26 @@ fn a_plugin_wakes_a_member_on_the_linked_machine_again() {
         done.iter().any(|line| line.starts_with("wake:"))
     });
     assert!(heard.contains(&"wake:line:refused:cannot".to_string()), "{heard:?}");
+}
+
+/// A plugin's post to a group kept on the linked machine, unanswered while that machine's daemon
+/// is stopped, ends lost. The plugin's retry goes there under the same submission, and once that
+/// daemon goes on it posts the first and answers the retry from it, so the post is made once.
+#[test]
+fn a_lost_post_to_a_group_kept_on_the_linked_machine_is_posted_once_when_retried() {
+    let Linked { near, far, mut near_control, mut near_log, holding: _holding, .. } = linked();
+    let mut far_control = far.connect();
+    join(&mut far_control, &named("c"), "c", "h");
+    assert_eq!(join(&mut near_control, &named("b"), "b", "h"), "h@far");
+
+    signal(&far, "-STOP");
+    tell(&mut near_control, "post-far h@far c@far kept");
+    near_log.logged_until("msg.plugin.unanswered", Duration::from_secs(45));
+    signal(&far, "-CONT");
+    let heard = written(&near, "done", "the retry answered", |done| done.len() >= 2);
+    assert_eq!(heard, ["kept:line:lost:", "kept:line:done:"]);
+    let (messages, _) = read(&mut far_control, &named("c"));
+    let posted: Vec<&String> =
+        messages.iter().filter(|line| line.ends_with("posted once")).collect();
+    assert_eq!(posted.len(), 1, "{messages:?}");
 }

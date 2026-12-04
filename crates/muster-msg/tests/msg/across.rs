@@ -677,6 +677,46 @@ fn musters_notice_in_a_replica_holds_nobody_up() {
     assert!(holding.is_empty(), "{holding:?}");
 }
 
+/// A plugin's notice asked again under its submission, as a retry after a lost answer asks it,
+/// is answered with the post the home made rather than posted twice, and still is once the home
+/// has restarted with nothing but its logs.
+#[test]
+fn a_plugins_notice_asked_again_is_posted_once() {
+    let mut wire = Wire::new();
+    let (builder, critic) = (session("builder"), session("critic"));
+    wire.join(Side::Laptop, &builder, Some("builder"), "review");
+    wire.join(Side::Devenv, &critic, Some("critic"), "review");
+    let operation = Operation { client: "nudger".to_string(), id: "17".to_string(), asked: 3 };
+    let call = Call::Muster {
+        group: "review".to_string(),
+        to: vec!["builder@lap".to_string()],
+        post: MusterPost {
+            via_plugin: Some("nudger".to_string()),
+            operation: Some(operation),
+            ..MusterPost::new("a notice")
+        },
+        head: 0,
+    };
+    let notices = |wire: &mut Wire| {
+        let entries = wire.service(Side::Laptop).entries("review").unwrap();
+        entries
+            .iter()
+            .filter(|entry| matches!(&entry.what, What::Message { author, .. } if author == MUSTER))
+            .count()
+    };
+    let Settled::Posted(first) = wire.send(Side::Devenv, &call).unwrap() else { panic!() };
+    let Settled::Posted(again) = wire.send(Side::Devenv, &call).unwrap() else { panic!() };
+    assert_eq!((again.author.as_str(), again.seq), (MUSTER, first.seq));
+    assert_eq!(notices(&mut wire), 1);
+
+    let saved = wire.laptop.store().saved.clone().unwrap();
+    let logs = wire.laptop.store().logs();
+    wire.laptop = Messaging::restore(Memory::default(), saved, logs);
+    let Settled::Posted(restored) = wire.send(Side::Devenv, &call).unwrap() else { panic!() };
+    assert_eq!(restored.seq, first.seq);
+    assert_eq!(notices(&mut wire), 1, "remembered from the log after a restart");
+}
+
 /// An urgent post stays urgent across the link both ways: replicated, it wakes a member on the
 /// far machine woken already, and forwarded to the group's home, one there.
 #[test]
