@@ -941,11 +941,12 @@ fn an_agents_own_report_wins_until_its_screen_stops_moving() {
 const CLAUDE_CODE_HOOKS: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/claude-code/hooks/hooks.json"));
 
-/// The one command `extras/claude-code/hooks/hooks.json` runs for `event`, and its matcher.
+/// The command in the first entry `extras/claude-code/hooks/hooks.json` has for `event`, and its
+/// matcher: the one that reports what the event means. A later entry reports something else,
+/// such as the prompt `UserPromptSubmit` accepted.
 pub(super) fn claude_code_hook(event: &str) -> (Option<String>, String) {
     let hooks: serde_json::Value = serde_json::from_str(CLAUDE_CODE_HOOKS).unwrap();
     let groups = hooks["hooks"][event].as_array().unwrap_or_else(|| panic!("no {event} hook"));
-    assert_eq!(groups.len(), 1, "one {event} entry");
     let matcher = groups[0]["matcher"].as_str().map(str::to_string);
     let commands = groups[0]["hooks"].as_array().unwrap();
     assert_eq!(commands.len(), 1, "one {event} command");

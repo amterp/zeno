@@ -107,7 +107,11 @@ const CLAUDE_CODE: Harness = Harness {
         ),
         ("SubagentStart", "[report][--subagent-started]"),
         ("SubagentStop", "[report][--subagent-stopped]"),
-        ("UserPromptSubmit", "[report][--agent][claude][--state][working][--waiting][]"),
+        (
+            "UserPromptSubmit",
+            "[report][--agent][claude][--state][working][--waiting][]\
+             [report][--agent][claude][--from][accepted-prompt=/prompt]",
+        ),
         ("PostToolUse", "[report][--agent][claude][--state][working]"),
         ("PostToolUseFailure", "[report][--agent][claude][--state][working]"),
         ("PermissionRequest", "[report][--agent][claude][--state][blocked]"),
