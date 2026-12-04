@@ -1887,19 +1887,19 @@ message PickBannerAnswer {
   optional uint32 answer = 4;
 }
 
-// Shows a group's conversation in place of the window's panes (mip/0009-group-conversation.md,
-// sections 1, 2 and 7), as choosing its sidebar row or banner will and as `muster msg open`
-// does. The tab stays as it was underneath. While the conversation is in the window that is in
-// front and focused, the group is read for the human, and each message as it arrives. An empty
-// daemon is the first one on this machine. Answered with the window, as Opened.
+// Opens or focuses a group's conversation pane. An empty daemon is the first one on this machine.
+// The group is read while the pane has the keyboard in the focused window.
 message ShowConversation {
   string daemon_id = 1;
   string group = 2;
+  // Empty for the default split. "tab" opens a new tab.
+  string placement = 3;
 }
 
-// Returns the window to its panes, with the keyboard where it was. Choosing a tab or a pane, a
-// numbered chord, and a tab or pane made from the window leave too.
+// Closes the focused conversation pane, or the conversation pane named below.
 message LeaveConversation {
+  string daemon_id = 1;
+  string pane_id = 2;
 }
 
 // Opens the fold whose first message is `first`, for this window, until it leaves.
@@ -2144,6 +2144,9 @@ message Response {
 // it gives (Request.window).
 message Opened {
   string window = 1;
+  // Set when the request opened or focused a conversation pane.
+  string pane_id = 2;
+  string callsign = 3;
 }
 
 // What a ClaimApp found.
@@ -3791,6 +3794,7 @@ message RosterPane {
   // Order among helpers across the attached daemons, counting from one. A pane with no maker
   // has zero. The order stays the same as tabs move into or out of a window or are hidden.
   uint32 helper_order = 24;
+  ConversationTarget conversation = 25;
 }
 
 // Everything this window is showing, as one message.
@@ -3831,9 +3835,7 @@ message ViewChanged {
   // daemon a leaf of `tree` names is one of these.
   repeated ViewMachine machines = 7;
 
-  // The group whose conversation the window shows in place of its panes
-  // (mip/0009-group-conversation.md, section 7), empty when it shows its panes. The tab, its tree
-  // and the keyboard stay as they were underneath, so leaving puts them back.
+  // The group of the conversation pane with the keyboard, empty otherwise.
   string conversation_daemon_id = 20;
   string conversation_group = 21;
 }
@@ -3942,6 +3944,12 @@ message ViewPane {
 
   // Present for canvases. A canvas has no bridge and uses font_size_offset as page zoom.
   CanvasInfo canvas = 6;
+  ConversationTarget conversation = 7;
+}
+
+message ConversationTarget {
+  string daemon_id = 1;
+  string group = 2;
 }
 
 // What the agent in a pane is doing now.

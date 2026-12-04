@@ -330,10 +330,11 @@ One entry per pane every followed daemon holds, on screen or not.
 none. `keyboard` is the name of the pane the window's keyboard is on, or `null` when no pane has
 it.
 
-`conversation` is the group whose conversation the window shows in place of its panes, as
-`{"daemon": "local", "group": "review"}`, or `null` while it shows its panes. While it is set no
-pane is on screen, though `showing` and `keyboard` still name the tab and pane underneath, which
-leaving the conversation returns to. The plain output leads with it.
+At the top level, `conversation` names the focused conversation pane's messaging target, such as
+`{"daemon": "local", "group": "review"}`. It is `null` when the keyboard is on another kind of pane.
+Each conversation pane also has its own `conversation` field and a `state` of `conversation`.
+Conversation panes appear in the tab's layout and count as on screen under the same rules as its
+terminal and canvas panes.
 
 ## tabs[].layout
 

@@ -33,7 +33,7 @@ terms; decisions are recorded with Fencil in `.fencil/`, and the large ones made
 Three layers, two seams.
 
 **Native shell** (per-OS; macOS first). Windows, split chrome, key capture, sidebar, notifications,
-and a terminal surface or canvas web view for each visible pane. The shell wires OS events into the
+and a terminal, canvas, or conversation view for each visible pane. The shell wires OS events into the
 core and renders what the core says. Its failure modes should be wiring failures, which a small
 smoke layer can test (see `testing.md`).
 
@@ -713,8 +713,8 @@ snapshot and events, and the core asks by that group. It comes after a blocked a
 notification, because addressing the human is the one interruption an agent chooses to make. Every message that
 waits announces again, one banner per group replaced each time, and a group met at launch announces where a pane
 does not: a message to the human waits for the next window rather than being history. Going to it shows the group's
-conversation (below), as `muster msg open` does. That conversation in the focused window in front is the human reading
-the group, so the daemon is told, and the banner comes down when it says nothing waits. A pane running `muster msg log
+conversation (below), as `muster msg open` does. When the conversation pane has the keyboard in the focused window,
+Muster tells the daemon the human is reading the group. The banner comes down when the daemon says nothing waits. A pane running `muster msg log
 --follow` is an ordinary pane, and reads nothing for the human.
 
 **While Muster is in front, a message is answered where it is read** (MIP-9, section 5). Muster draws its own banner
@@ -737,19 +737,15 @@ seam's `session/posting.rs`: one request, one way of settling an unanswered post
 Both name a participant by one rule (`posting::shown`): "you", "Muster", an agent in a pane by its callsign from the
 daemon's answers, anybody else by name.
 
-**A window can show a group's conversation in place of its panes** (MIP-9, sections 1, 2 and 7). The core's view of the
-window names the group, and while it does the view has no panes on screen, so attention counts every covered pane unseen
-with no rule of its own: an agent that finishes under a conversation is announced and keeps its `done`. The tab and the
-keyboard stay where they were underneath, and choosing where to look - a pane, a tab, a numbered chord, the focus
-history, or a tab made from the window - returns to them; a tab or pane an agent makes through the command socket does
-not. The core keeps one copy of each shown group's log, fetched newest first a page at a time as the human and followed
+**A conversation is a pane in the daemon's tab tree.** Opening a group focuses its existing pane or makes one
+beside the focused pane. The pane can be moved to a different tab, resized, hidden, closed, and reopened. Other
+panes in the tab remain visible and count toward attention as usual. The core keeps one copy of each shown group's log, fetched newest first a page at a time as the human and followed
 on a connection of its own, since a follow holds its connection until an entry arrives. It builds the thread from it
 (`conversation/`): folded runs between agents, merged membership rows, the unread line, a long body cut at 40 lines, and
 the message box's draft and whom it addresses. A question's row carries its answers, and who answered it once somebody
 has; the draft keeps an answer picked from one, whole, by the question's number and the answer's words, and a post of it
-is the answer with the words as a note, carrying `answering`. A conversation in the window in front, while that window
-is focused, is the human reading the group, once its first page has arrived: one still fetching, or failing to, has
-shown them nothing. A box the human has not touched opens afresh each time the conversation is shown, addressed to
+is the answer with the words as a note, carrying `answering`. Muster reads the group for the human once the
+conversation pane has the keyboard in the focused window and its first page has arrived. A box the human has not touched opens afresh each time the conversation is shown, addressed to
 whoever last wrote to them, since that can change while it is not shown. Its header and rows, its members column and its
 message box travel as three events, because they change at different paces and typing must never send the thread again:
 a draft edit is answered with the draft instead, and a member's agent state is its pane's own event. The shell marks the
@@ -1374,11 +1370,16 @@ renderer", which is the first question when a colour does not take.
 The backend seam needs no such file, because muster-daemon takes its settings as requests on its control connection
 (the shape, above).
 
-## Canvas panes
+## Pane bodies
 
-A pane has a terminal body or a canvas body. Both belong to a daemon and take a place in the same
-tab tree. A terminal has a PTY, program, and output stream. A canvas holds one Markdown, HTML, or
-image document, with a title and revision. A canvas stays open when the pane that opened it
+A daemon's tab tree holds terminal, canvas, and conversation panes. A terminal has a PTY, program,
+and output stream. A conversation pane stores the messaging daemon and group it shows. The daemon
+that owns the pane saves its target and placement together for restart, handoff, and reopen.
+The group log stays with the messaging service, and the shell renders its conversation inside the
+pane. See the [conversation target decision](../.fencil/decisions/conversation-pane-target.toml).
+
+A canvas holds one Markdown, HTML, or image document, with a title and revision. A canvas stays
+open when the pane that opened it
 closes. The daemon remembers the opener so that pane can update the canvas without naming it.
 The person can select and copy from the page. The CLI replaces the document.
 See the [canvas lifetime](../.fencil/decisions/canvas-lifetime.toml) and

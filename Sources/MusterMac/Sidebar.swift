@@ -78,6 +78,7 @@ public struct Roster: Equatable {
     public let under: String
     public let helperOrder: UInt32
     public let canvas: CanvasInfo?
+    public let conversationBody: ConversationGroup?
     public let color: String
 
     public init(
@@ -87,7 +88,7 @@ public struct Roster: Equatable {
       callsign: String = "",
       besideCallsign: String? = nil, directory: String = "",
       maker: String = "", under: String = "", helperOrder: UInt32 = 0, canvas: CanvasInfo? = nil,
-      color: String = ""
+      conversationBody: ConversationGroup? = nil, color: String = ""
     ) {
       self.key = key
       self.place = place
@@ -109,6 +110,7 @@ public struct Roster: Equatable {
       self.under = under
       self.helperOrder = helperOrder
       self.canvas = canvas
+      self.conversationBody = conversationBody
       self.color = color
     }
   }
@@ -865,15 +867,20 @@ public enum SidebarModel {
     reservedPresses: Int = 0, machine: MachineMark? = nil, isSecondPress: Bool = false,
     hidden: Bool = false, depth: Int = 0, member: Bool = false
   ) -> Row {
+    let group = pane.conversationBody
+    let caption = group.map { $0.group == pane.besideCallsign ? "" : $0.group }
     var row = Row(
       kind: .pane(tabPress: presses.tab, press: presses.pane), daemon: pane.key.daemon, tab: tab,
-      pane: pane.key, label: pane.label, subtitle: subtitle(pane.subtitle, agent: agent),
-      givenName: pane.givenName, state: agent.displayState, agent: agent, onScreen: onScreen,
+      pane: pane.key, label: pane.label,
+      subtitle: caption ?? subtitle(pane.subtitle, agent: agent),
+      givenName: pane.givenName, state: group == nil ? agent.displayState : "",
+      agent: group == nil ? agent : nil, onScreen: onScreen,
       hasKeyboard: hasKeyboard, reservedPresses: reservedPresses, machine: machine,
       isSecondPress: isSecondPress, quiet: pane.quiet, hidden: hidden, callsign: pane.callsign,
       besideCallsign: pane.besideCallsign, depth: depth, member: member,
       directory: pane.directory, directoryName: directoryName(pane.directory),
-      tier: Tier(state: agent.displayState), stateLine: stateLine(for: agent, now: now))
+      tier: Tier(state: group == nil ? agent.displayState : ""),
+      stateLine: group == nil ? stateLine(for: agent, now: now) : "")
     row.title = pane.subtitle
     row.paneColor = pane.color
     return row

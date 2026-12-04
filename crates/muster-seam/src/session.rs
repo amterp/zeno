@@ -1068,9 +1068,7 @@ pub(crate) struct Window {
     /// window beside it starts at zero rather than with that window's history.
     bridge_baselines: BTreeMap<PaneKey, u32>,
 
-    /// The group whose conversation this window shows in place of its panes, and how it reads
-    /// it (`conversation`).
-    conversation: Option<conversation::Showing>,
+    conversations: BTreeMap<GroupKey, conversation::Showing>,
 
     /// The message box's draft for each group, whole, kept with the arrangement so leaving a
     /// conversation or quitting loses nothing. A window's own: typing in one window never
@@ -1079,11 +1077,6 @@ pub(crate) struct Window {
 
     /// Where the last post from each group's message box stands.
     sending: BTreeMap<GroupKey, conversation::Sending>,
-
-    /// What the shell was last told of the conversation, its members and its message box.
-    conversation_sent: Option<crate::proto::ConversationChanged>,
-    members_sent: Option<crate::proto::ConversationMembersChanged>,
-    message_box_sent: Option<crate::proto::MessageBoxChanged>,
 }
 
 /// Where a window is between being taken on and being closed.
@@ -1180,12 +1173,9 @@ impl Default for Window {
             opened_sidebar: false,
             shown_errors: BTreeSet::new(),
             bridge_baselines: BTreeMap::new(),
-            conversation: None,
+            conversations: BTreeMap::new(),
             drafts: BTreeMap::new(),
             sending: BTreeMap::new(),
-            conversation_sent: None,
-            members_sent: None,
-            message_box_sent: None,
         }
     }
 }
@@ -1798,7 +1788,7 @@ impl Session {
                         })
                         .filter(|pane| {
                             !attached.contains_key(pane)
-                                && mirror.pane(pane).is_some_and(|record| record.canvas.is_none())
+                                && mirror.pane(pane).is_some_and(|record| record.has_terminal())
                         }),
                 );
             }
@@ -1900,7 +1890,7 @@ impl Session {
     fn agent_state(&self, pane: &PaneKey) -> Option<AgentState> {
         let mirror = poison::lock(&self.backends.get(&pane.daemon)?.mirror, "mirror");
         let record = mirror.pane(&pane.pane)?;
-        record.canvas.is_none().then(|| record.state())
+        record.has_terminal().then(|| record.state())
     }
 
     /// When its daemon says the pane's agent entered the state it is in.
@@ -1914,7 +1904,7 @@ impl Session {
         let mirror = poison::lock(&self.backends.get(&key.daemon)?.mirror, "mirror");
         mirror
             .pane(&key.pane)
-            .filter(|pane| pane.canvas.is_none())
+            .filter(|pane| pane.has_terminal())
             .map(|pane| self.presented(key, pane, mirror.progress(&pane.id)))
     }
 
@@ -2143,7 +2133,7 @@ impl Session {
         let mut agents = Vec::new();
         for (id, backend) in &self.backends {
             let mirror = poison::lock(&backend.mirror, "mirror");
-            for pane in mirror.panes().filter(|pane| pane.canvas.is_none()) {
+            for pane in mirror.panes().filter(|pane| pane.has_terminal()) {
                 agents.push(self.presented(
                     &PaneKey::new(id, &pane.id),
                     pane,
@@ -2385,7 +2375,6 @@ impl Session {
             |daemon| self.remote(daemon),
             |daemon, pane| self.view_pane(window, daemon, pane, mirrors.get(daemon).map(|m| &**m)),
         )
-        .covered_by(self.windows[window].conversation.as_ref().map(|shown| shown.group.clone()))
     }
 
     /// How every tab this window holds is arranged, in tab order, shown or not
@@ -2429,12 +2418,18 @@ impl Session {
     ) -> ViewPane {
         let key = PaneKey::new(daemon, pane);
         let offset = self.font_sizes.offset(&key);
-        if let Some(canvas) = mirror.and_then(|mirror| mirror.pane(pane)?.canvas.as_ref()) {
-            return ViewPane::for_canvas(pane.clone(), canvas.info.clone(), offset);
+        if let Some(record) = mirror.and_then(|mirror| mirror.pane(pane)) {
+            if let Some(group) = &record.conversation {
+                return ViewPane::for_conversation(pane.clone(), group.clone());
+            }
+            if let Some(canvas) = &record.canvas {
+                return ViewPane::for_canvas(pane.clone(), canvas.info.clone(), offset);
+            }
         }
         ViewPane {
             id: pane.clone(),
             canvas: None,
+            conversation: None,
             link_socket_path: self.channel(daemon, pane).map(|held| held.link_path().to_string()),
             font_size_offset: offset,
             bridge_restarts: self.bridge_restarts(window, &key),
@@ -2590,14 +2585,18 @@ impl Session {
                     |daemon| self.daemon_socket(daemon),
                     |daemon| self.remote(daemon),
                     |daemon, pane| {
-                        if let Some(canvas) =
-                            mirrors.get(daemon).and_then(|m| m.pane(pane)?.canvas.as_ref())
-                        {
-                            return ViewPane::for_canvas(pane.clone(), canvas.info.clone(), 0);
+                        if let Some(record) = mirrors.get(daemon).and_then(|m| m.pane(pane)) {
+                            if let Some(group) = &record.conversation {
+                                return ViewPane::for_conversation(pane.clone(), group.clone());
+                            }
+                            if let Some(canvas) = &record.canvas {
+                                return ViewPane::for_canvas(pane.clone(), canvas.info.clone(), 0);
+                            }
                         }
                         ViewPane {
                             id: pane.clone(),
                             canvas: None,
+                            conversation: None,
                             link_socket_path: None,
                             font_size_offset: 0,
                             bridge_restarts: 0,
@@ -6026,7 +6025,7 @@ fn publish(cause: &str) {
     // the two are settled together rather than left to drift. `noticed` is the panes that were
     // waiting to be noticed and have now been - re-announced below, after the shell has been
     // handed the arrangement they appear in.
-    let (published, noticed, focus) = {
+    let (published, noticed, focus, visible_conversations) = {
         let mut guard = poison::lock(&SESSION, "session");
         let session = &mut *guard;
         // Before the view is built, and over every daemon rather than whichever one prompted
@@ -6084,6 +6083,10 @@ fn publish(cause: &str) {
         let keyboard = session.keyboard_key(front);
         let told = session.pane_focus.keyboard(keyboard);
         let focus = session.focus_reports(told);
+        let visible_conversations = built
+            .iter()
+            .map(|(window, _, roster, _)| (*window, conversation::visible_in(roster)))
+            .collect();
         // The typeable watch is settled against what any window shows, and for a reason of its
         // own: what it says is that a pane renders and swallows what is typed into it, and a pane
         // no region is drawing renders nothing - so a socket bound for one is owed no bridge until
@@ -6116,7 +6119,7 @@ fn publish(cause: &str) {
                 }
             })
             .collect();
-        (published, noticed, focus)
+        (published, noticed, focus, visible_conversations)
     };
 
     if published
@@ -6128,7 +6131,11 @@ fn publish(cause: &str) {
     for window in published {
         window.emit(cause);
     }
+    // A follow thread can publish immediately after sync. The shell needs the new leaves first.
+    let conversations =
+        conversation::sync(&mut poison::lock(&SESSION, "session"), visible_conversations);
     drop(publishing);
+    conversations.publish();
     // Every change to an arrangement ends in a publish, including one to a tab no window shows,
     // so a watcher drawing the layout hears of each. Many publishes change nothing it draws;
     // telling it which would mean reading every daemon's sizes here.

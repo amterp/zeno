@@ -233,16 +233,17 @@ pub enum Verb {
         group: String,
     },
 
-    /// Show a group's conversation in the window, in place of its panes, and print the
-    /// window's name. Asks the window, not the daemon
+    /// Open or focus a group's conversation pane and print its callsign
     #[command(name = OPEN)]
     Open {
         #[arg(long, value_name = "GROUP")]
         group: String,
+        /// Where to create the pane. The default splits to the right
+        #[arg(long, value_parser = ["left", "right", "up", "down", "tab"])]
+        placement: Option<String>,
     },
 
-    /// Return the window from the conversation it shows to its panes, as Esc does. Asks the
-    /// window, not the daemon
+    /// Close the focused conversation pane, as Esc does
     #[command(name = CLOSE)]
     Close,
 }

@@ -1577,6 +1577,12 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
                                 title: canvas.title.clone(),
                             }
                         }),
+                        conversation: record.and_then(|record| record.conversation.as_ref()).map(
+                            |target| muster_proto::ConversationTarget {
+                                daemon_id: target.daemon_id.clone(),
+                                group: target.group.clone(),
+                            },
+                        ),
                         pane_id: pane,
                         ..muster_proto::RosterPane::default()
                     }
@@ -1615,7 +1621,7 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
         panes: snapshot
             .panes
             .iter()
-            .filter(|pane| pane.canvas.is_none())
+            .filter(|pane| pane.canvas.is_none() && pane.conversation.is_none())
             .map(|pane| pane_state(&machine, pane))
             .collect(),
         daemons: vec![muster_proto::Machine {
@@ -1727,6 +1733,7 @@ fn core_node(node: &daemon_proto::Node, machine: &DaemonId) -> Option<ViewTree> 
             pane: ViewPane {
                 id: PaneId::new(pane),
                 canvas: None,
+                conversation: None,
                 link_socket_path: None,
                 font_size_offset: 0,
                 bridge_restarts: 0,
@@ -1920,6 +1927,12 @@ pub fn follow(
                 let name = pane.callsign.as_deref().or(pane.label.as_deref()).unwrap_or(named);
                 return Err(Trouble::Refused(canvas::terminal_refusal(name)));
             }
+            if pane.conversation.is_some() {
+                let name = pane.callsign.as_deref().or(pane.label.as_deref()).unwrap_or(named);
+                return Err(Trouble::Refused(format!(
+                    "pane {name} is a conversation and has no terminal"
+                )));
+            }
         }
         Some(pane_ids.into_iter().collect())
     };
@@ -1996,7 +2009,9 @@ impl Watching {
     }
 
     fn watches(&self, pane: &daemon_proto::Pane) -> bool {
-        pane.canvas.is_none() && self.panes.as_ref().is_none_or(|panes| panes.contains(&pane.pane))
+        pane.canvas.is_none()
+            && pane.conversation.is_none()
+            && self.panes.as_ref().is_none_or(|panes| panes.contains(&pane.pane))
     }
 
     fn arrived(&self, pane: &daemon_proto::Pane) -> bool {

@@ -1,7 +1,5 @@
 //! A group's conversation, as the app keeps it (mip/0009-group-conversation.md, sections 1-4 and
-//! 7): which window shows which group in place of its panes, one copy of each shown group's log
-//! fetched and followed as the human and shared by every window showing it, and each window's
-//! message box with where a post from it stands.
+//! 7): one followed log per visible group and a view and message box for each conversation pane.
 //!
 //! The rules - what folds, where the unread line goes, whom a draft addresses - are the core's
 //! (`muster_core::conversation`). This asks the daemons, keeps what they answered, and tells the
@@ -20,9 +18,10 @@ use muster_core::conversation::{
 };
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
-use muster_core::intent::Refusal;
+use muster_core::intent::{BackendIntent, Refusal};
 use muster_core::mirror::backend::PaneId;
 use muster_core::posting::{self, Sent};
+use muster_core::roster::Roster;
 use muster_daemon_client::control::Control;
 use muster_daemon_client::convert::messaging;
 use muster_daemon_proto::msg_answer;
@@ -49,8 +48,12 @@ const DRAFT_QUIET: Duration = Duration::from_secs(1);
 /// One window's view of the conversation it shows.
 #[derive(Debug, Clone)]
 pub(crate) struct Showing {
-    pub(crate) group: GroupKey,
+    group: GroupKey,
+    pane: PaneKey,
     view: ThreadView,
+    thread_sent: Option<proto::ConversationChanged>,
+    members_sent: Option<proto::ConversationMembersChanged>,
+    box_sent: Option<proto::MessageBoxChanged>,
     /// The window's last post here that was kept, and whom it woke, said under it.
     posted: Option<(u64, String)>,
 }
@@ -116,7 +119,10 @@ impl Session {
         let front = &self.windows[self.front];
         front.is_open()
             && self.attention.focused()
-            && front.conversation.as_ref().is_some_and(|shown| &shown.group == group)
+            && front
+                .conversations
+                .get(group)
+                .is_some_and(|shown| self.keyboard_key(self.front).as_ref() == Some(&shown.pane))
             && self.conversations.get(group).is_some_and(|shared| shared.loaded)
     }
 
@@ -124,10 +130,7 @@ impl Session {
     fn showing(&self, group: &GroupKey) -> Vec<WindowId> {
         self.windows
             .iter()
-            .filter(|(_, window)| {
-                window.is_open()
-                    && window.conversation.as_ref().is_some_and(|shown| &shown.group == group)
-            })
+            .filter(|(_, window)| window.is_open() && window.conversations.contains_key(group))
             .map(|(id, _)| id)
             .collect()
     }
@@ -143,7 +146,7 @@ impl Session {
         let opening = draft::opening(&shared.group);
         for &id in windows {
             let window = &mut self.windows[id];
-            let shows = window.conversation.as_ref().is_some_and(|shown| &shown.group == group);
+            let shows = window.conversations.contains_key(group);
             if shows && window.drafts.get(group).is_none_or(Draft::untouched) {
                 window.drafts.insert(group.clone(), opening.clone());
             }
@@ -151,9 +154,7 @@ impl Session {
     }
 }
 
-/// Shows `group`'s conversation in place of `window`'s panes. An empty daemon is the first one on
-/// this machine.
-pub(crate) fn show(window: WindowId, daemon: &str, group: &str) -> Response {
+pub(crate) fn show(window: WindowId, daemon: &str, group: &str, placement: &str) -> Response {
     if group.is_empty() {
         return Response::failure(
             "no group was named, so no conversation was shown: `muster msg open --group G`",
@@ -171,8 +172,8 @@ pub(crate) fn show(window: WindowId, daemon: &str, group: &str) -> Response {
         },
         named => DaemonId::new(named),
     };
-    let (key, name, start) = {
-        let mut session = poison::lock(&SESSION, "session");
+    let key = {
+        let session = poison::lock(&SESSION, "session");
         let Some(backend) = session.backends.get(&daemon) else {
             return Response::failure(format!(
                 "this window is attached to no daemon called {daemon}, so {group}'s conversation \
@@ -192,47 +193,43 @@ pub(crate) fn show(window: WindowId, daemon: &str, group: &str) -> Response {
                 ));
             }
         };
-        let notice = mirror.human_notice(&group).cloned();
-        drop(mirror);
-        let key = GroupKey { daemon, group };
-        // Where the unread messages begin, taken before showing it reads them.
-        let unread_from =
-            notice.filter(|notice| notice.count > 0 && notice.first > 0).map(|notice| notice.first);
-        let shows = session.windows[window].conversation.as_ref().map(|shown| shown.group.clone());
-        if shows.as_ref() != Some(&key) {
-            session.windows[window].conversation = Some(Showing {
-                group: key.clone(),
-                view: ThreadView { unread_from, ..ThreadView::default() },
-                posted: None,
-            });
-            if let Some(left) = shows {
-                forget_unless_shown(&mut session, &left);
-            }
-        }
-        let following = session.conversations.get(&key).is_some_and(|shared| !shared.ended);
-        let start = (!following).then(|| {
-            static GENERATIONS: AtomicU64 = AtomicU64::new(0);
-            let generation = GENERATIONS.fetch_add(1, Ordering::Relaxed);
-            session.conversations.insert(key.clone(), Shared { generation, ..Shared::default() });
-            Following { group: key.clone(), generation }
-        });
-        session.refresh_openings(&key, &[window]);
-        let name = session.windows[window].name.to_string();
-        (key, name, start)
+        GroupKey { daemon, group }
     };
-    log::info(
-        "conversation.shown",
-        fields! { "daemon" => key.daemon.to_string(), "group" => &key.group, "window" => &name },
-    );
-    if let Some(following) = start {
-        follow(&following);
+    static OPENING: Mutex<()> = Mutex::new(());
+    let _opening = poison::lock(&OPENING, "conversation-open");
+    let existing = {
+        let session = poison::lock(&SESSION, "session");
+        session.backends.iter().find_map(|(daemon, backend)| {
+            let mirror = poison::lock(&backend.mirror, "mirror");
+            let pane = mirror.panes().find(|pane| pane.conversation.as_ref() == Some(&key))?;
+            Some((PaneKey::new(daemon, &pane.id), pane.callsign.clone().unwrap_or_default()))
+        })
+    };
+    if let Some((pane, callsign)) = existing {
+        if let Err(refusal) = super::focus(window, &pane.daemon, &pane.pane) {
+            return crate::handler::relayed(Err(refusal));
+        }
+        let holder = {
+            let session = poison::lock(&SESSION, "session");
+            session.locate(&pane.pane).and_then(|(_, tab)| session.window_holding(&tab))
+        };
+        return opened(holder.unwrap_or(window), pane.pane.to_string(), callsign);
     }
-    super::publish("conversation");
-    // Read for the human if they are reading it now, which also takes its banner and its ask
-    // down.
-    super::human_noticed(&key.daemon, &key.group);
-    announce(&[window]);
-    Response { payload: Some(response::Payload::Opened(proto::Opened { window: name })) }
+    let response = crate::handler::open_conversation_pane(window, key, placement);
+    match response.payload {
+        Some(response::Payload::Made(made)) => opened(window, made.pane_id, made.callsign),
+        _ => response,
+    }
+}
+
+fn opened(window: WindowId, pane_id: String, callsign: String) -> Response {
+    Response {
+        payload: Some(response::Payload::Opened(proto::Opened {
+            window: super::window_name(window),
+            pane_id,
+            callsign,
+        })),
+    }
 }
 
 fn unknown_group(group: &str, daemon: &DaemonId, known: &[String]) -> Response {
@@ -246,36 +243,119 @@ fn unknown_group(group: &str, daemon: &DaemonId, known: &[String]) -> Response {
     ))
 }
 
-/// Returns `window` to its panes, with the keyboard where it was. Says whether it was showing a
-/// conversation.
-pub(crate) fn leave(window: WindowId) -> bool {
-    let left = {
-        let mut session = poison::lock(&SESSION, "session");
-        let left = session.windows[window].conversation.take();
-        if let Some(shown) = &left {
-            forget_unless_shown(&mut session, &shown.group);
+pub(crate) fn leave(window: WindowId, daemon: &str, pane: &str) -> Response {
+    let target = {
+        let session = poison::lock(&SESSION, "session");
+        let held = &session.windows[window];
+        if pane.is_empty() {
+            session
+                .keyboard_key(window)
+                .filter(|key| held.conversations.values().any(|shown| &shown.pane == key))
+        } else {
+            held.conversations
+                .values()
+                .find(|shown| {
+                    shown.pane.daemon.as_str() == daemon && shown.pane.pane.as_str() == pane
+                })
+                .map(|shown| shown.pane.clone())
         }
-        left
     };
-    let Some(left) = left else { return false };
-    log::info(
-        "conversation.left",
-        fields! { "daemon" => left.group.daemon.to_string(), "group" => left.group.group },
-    );
-    super::publish("conversation");
-    announce(&[window]);
-    true
+    let Some(target) = target else {
+        return Response::noted("no conversation pane to close");
+    };
+    let intent = BackendIntent::ClosePane { pane: target.pane, by: None };
+    crate::handler::relayed(
+        super::submit(window, &target.daemon, &intent, super::Keyboard::Follows)
+            .map(|_| Response::ok()),
+    )
 }
 
-/// Lets go of a group's log once no window shows it. The thread following it sees that and ends.
-fn forget_unless_shown(session: &mut Session, group: &GroupKey) {
-    if session.showing(group).is_empty() {
-        session.conversations.remove(group);
+pub(super) struct VisibilityChanges {
+    windows: Vec<WindowId>,
+    starts: Vec<Following>,
+}
+
+impl VisibilityChanges {
+    pub(super) fn publish(self) {
+        announce(&self.windows);
+        for following in &self.starts {
+            follow(following);
+        }
     }
 }
 
-/// Fetches `group`'s log and follows it, off the caller's thread, for as long as a window shows
-/// it.
+pub(super) fn visible_in(roster: &Roster) -> BTreeMap<GroupKey, PaneKey> {
+    roster
+        .panes()
+        .filter(|pane| pane.on_screen)
+        .filter_map(|pane| Some((pane.conversation.clone()?, pane.key.clone())))
+        .collect()
+}
+
+/// Derive conversations from the panes the window draws, including restored panes.
+pub(super) fn sync(
+    session: &mut Session,
+    visible: BTreeMap<WindowId, BTreeMap<GroupKey, PaneKey>>,
+) -> VisibilityChanges {
+    let mut windows = Vec::new();
+    let mut all_groups = BTreeSet::new();
+    let mut open = BTreeSet::new();
+    for (id, mut next) in visible {
+        open.insert(id);
+        all_groups.extend(next.keys().cloned());
+        let held = &mut session.windows[id].conversations;
+        let before = held.len();
+        held.retain(|group, shown| {
+            if next.get(group) == Some(&shown.pane) {
+                next.remove(group);
+                true
+            } else {
+                false
+            }
+        });
+        if before != held.len() || !next.is_empty() {
+            windows.push(id);
+        }
+        for (group, pane) in next {
+            let unread_from = session
+                .attention
+                .human_notice(&group)
+                .filter(|notice| notice.count > 0 && notice.first > 0)
+                .map(|notice| notice.first);
+            held.insert(
+                group.clone(),
+                Showing {
+                    group,
+                    pane,
+                    view: ThreadView { unread_from, ..ThreadView::default() },
+                    posted: None,
+                    thread_sent: None,
+                    members_sent: None,
+                    box_sent: None,
+                },
+            );
+        }
+    }
+    for id in session.windows.ids() {
+        if !open.contains(&id) {
+            session.windows[id].conversations.clear();
+        }
+    }
+    session.conversations.retain(|group, _| all_groups.contains(group));
+    let mut starts = Vec::new();
+    static GENERATIONS: AtomicU64 = AtomicU64::new(0);
+    for group in all_groups {
+        if session.conversations.contains_key(&group) {
+            session.refresh_openings(&group, &windows);
+            continue;
+        }
+        let generation = GENERATIONS.fetch_add(1, Ordering::Relaxed);
+        session.conversations.insert(group.clone(), Shared { generation, ..Shared::default() });
+        starts.push(Following { group, generation });
+    }
+    VisibilityChanges { windows, starts }
+}
+
 fn follow(following: &Following) {
     let spawned = std::thread::Builder::new().name("muster-conversation".into()).spawn({
         let following = following.clone();
@@ -379,7 +459,6 @@ fn connect(group: &GroupKey) -> Result<Control, String> {
 /// let go once none does, including once the last window showing it closed.
 fn shown(following: &Following) -> bool {
     let mut session = poison::lock(&SESSION, "session");
-    forget_unless_shown(&mut session, &following.group);
     following.shared(&mut session).is_some()
 }
 
@@ -589,7 +668,7 @@ fn settle(session: &mut Session, group: &GroupKey) -> Vec<WindowId> {
             },
         );
         clear_if_unchanged(window, group, &sent, &opening);
-        if let Some(shown) = window.conversation.as_mut().filter(|shown| &shown.group == group) {
+        if let Some(shown) = window.conversations.get_mut(group) {
             shown.posted = Some((seq, said));
         }
         settled.push(id);
@@ -810,8 +889,8 @@ fn viewing(
     let key = GroupKey { daemon: DaemonId::new(daemon), group: group.to_string() };
     {
         let mut session = poison::lock(&SESSION, "session");
-        match session.windows[window].conversation.as_mut() {
-            Some(shown) if shown.group == key => change(&mut shown.view),
+        match session.windows[window].conversations.get_mut(&key) {
+            Some(shown) => change(&mut shown.view),
             _ => {
                 return Response::failure(format!(
                     "this window is not showing {group}'s conversation, so nothing in it was \
@@ -833,6 +912,9 @@ pub(crate) fn save_draft(window: WindowId, daemon: &str, group: &str, edit: Edit
     let (answer, told) = {
         let mut session = poison::lock(&SESSION, "session");
         let Session { conversations, windows, .. } = &mut *session;
+        if !windows[window].conversations.contains_key(&key) {
+            return Response::failure("that conversation pane is no longer in this view");
+        }
         let unheard = Group::default();
         let group = conversations.get(&key).map_or(&unheard, |shared| &shared.group);
         let before =
@@ -886,10 +968,9 @@ fn shown_box(
     cleared: bool,
     answer: &proto::MessageBoxDraft,
 ) -> Option<(String, proto::MessageBoxChanged)> {
-    if window.conversation.as_ref().is_none_or(|shown| &shown.group != key) {
-        return None;
-    }
-    window.message_box_sent = Some(message_box(window, group));
+    let current = message_box(window, key, group);
+    let shown = window.conversations.get_mut(key)?;
+    shown.box_sent = Some(current);
     cleared.then(|| {
         let told = proto::MessageBoxChanged {
             daemon_id: key.daemon.to_string(),
@@ -921,6 +1002,9 @@ pub(crate) fn pick(
     let (answered, told) = {
         let mut session = poison::lock(&SESSION, "session");
         let Session { conversations, windows, .. } = &mut *session;
+        if !windows[window].conversations.contains_key(&key) {
+            return Response::failure("that conversation pane is no longer in this view");
+        }
         let unheard = Group::default();
         let group = conversations.get(&key).map_or(&unheard, |shared| &shared.group);
         let before =
@@ -949,6 +1033,9 @@ pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
         let mut session = poison::lock(&SESSION, "session");
         let after = session.conversations.get(&key).map_or(0, |shared| shared.group.log.head());
         let held = &mut session.windows[window];
+        if !held.conversations.contains_key(&key) {
+            return Response::failure("that conversation pane is no longer in this view");
+        }
         let Some(draft) = held.drafts.get(&key).filter(|draft| draft.sends()) else {
             return Response::failure(
                 "the message box is empty and no answer is picked, so nothing was posted",
@@ -997,7 +1084,7 @@ pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
         let held = &mut windows[window];
         if let Sent::Posted { seq, said, .. } = &sent {
             clear_if_unchanged(held, &key, &draft, &draft::opening(group));
-            if let Some(shown) = held.conversation.as_mut().filter(|shown| shown.group == key) {
+            if let Some(shown) = held.conversations.get_mut(&key) {
                 shown.posted = Some((*seq, said.clone()));
             }
         }
@@ -1098,71 +1185,65 @@ impl Parts {
 /// Tells the shell what changed of every window showing `group`.
 fn announce_group(group: &GroupKey, parts: Parts) {
     let windows = poison::lock(&SESSION, "session").showing(group);
-    announce_parts(&windows, parts);
+    announce_parts(&windows, parts, Some(group));
 }
 
 /// Tells the shell what each of these windows' conversation, members and message box are, where
 /// they changed since it was last told.
 pub(crate) fn announce(windows: &[WindowId]) {
-    announce_parts(windows, Parts::ALL);
+    announce_parts(windows, Parts::ALL, None);
 }
 
 /// Settled and sent under one lock of its own, as the banners are: the handler's thread and each
 /// group's following thread call this, and one that settled first and sent second would leave the
 /// shell drawing an older thread.
-fn announce_parts(windows: &[WindowId], parts: Parts) {
+fn announce_parts(windows: &[WindowId], parts: Parts, only: Option<&GroupKey>) {
     let _telling = poison::lock(&TELLING, "conversation");
     let mut events = Vec::new();
     {
         let mut session = poison::lock(&SESSION, "session");
         let partners: BTreeMap<GroupKey, String> = windows
             .iter()
-            .filter_map(|&id| session.windows[id].conversation.as_ref())
-            .filter_map(|shown| {
-                Some((shown.group.clone(), partner_called(&session, &shown.group)?))
-            })
+            .flat_map(|&id| session.windows[id].conversations.keys())
+            .filter(|group| only.is_none_or(|only| *group == only))
+            .filter_map(|group| Some((group.clone(), partner_called(&session, group)?)))
             .collect();
         let Session { conversations, windows: held, .. } = &mut *session;
         let unheard = Shared::default();
         for &id in windows {
             let window = &mut held[id];
             let name = window.name.to_string();
-            let shown = window
-                .conversation
-                .as_ref()
-                .map(|shown| (shown, conversations.get(&shown.group).unwrap_or(&unheard)));
-            if parts.thread {
-                let thread =
-                    shown.map_or_else(proto::ConversationChanged::default, |(shown, shared)| {
-                        conversation(shown, shared, partners.get(&shown.group).map(String::as_str))
-                    });
-                if window.conversation_sent.as_ref() != Some(&thread) {
-                    window.conversation_sent = Some(thread.clone());
-                    events.push(
-                        Event::new(event::Payload::ConversationChanged(thread)).for_window(&name),
-                    );
+            for key in window.conversations.keys().cloned().collect::<Vec<_>>() {
+                if only.is_some_and(|only| only != &key) {
+                    continue;
                 }
-            }
-            if parts.members {
-                let members = shown.map_or_else(
-                    proto::ConversationMembersChanged::default,
-                    |(shown, shared)| {
-                        convert::conversation_members(&shown.group, &members::rows(&shared.group))
-                    },
-                );
-                if window.members_sent.as_ref() != Some(&members) {
-                    window.members_sent = Some(members.clone());
-                    events.push(
-                        Event::new(event::Payload::ConversationMembersChanged(members))
-                            .for_window(&name),
-                    );
+                let shared = conversations.get(&key).unwrap_or(&unheard);
+                let told = parts.message_box.then(|| message_box(window, &key, &shared.group));
+                let shown = window.conversations.get_mut(&key).expect("a visible conversation");
+                if parts.thread {
+                    let thread =
+                        conversation(shown, shared, partners.get(&key).map(String::as_str));
+                    if shown.thread_sent.as_ref() != Some(&thread) {
+                        shown.thread_sent = Some(thread.clone());
+                        events.push(
+                            Event::new(event::Payload::ConversationChanged(thread))
+                                .for_window(&name),
+                        );
+                    }
                 }
-            }
-            if parts.message_box {
-                let group = shown.map_or(&unheard.group, |(_, shared)| &shared.group);
-                let told = message_box(window, group);
-                if window.message_box_sent.as_ref() != Some(&told) {
-                    window.message_box_sent = Some(told.clone());
+                if parts.members {
+                    let members =
+                        convert::conversation_members(&key, &members::rows(&shared.group));
+                    if shown.members_sent.as_ref() != Some(&members) {
+                        shown.members_sent = Some(members.clone());
+                        events.push(
+                            Event::new(event::Payload::ConversationMembersChanged(members))
+                                .for_window(&name),
+                        );
+                    }
+                }
+                if let Some(told) = told.filter(|told| shown.box_sent.as_ref() != Some(told)) {
+                    shown.box_sent = Some(told.clone());
                     events.push(
                         Event::new(event::Payload::MessageBoxChanged(told)).for_window(&name),
                     );
@@ -1195,9 +1276,7 @@ fn conversation(
     changed
 }
 
-fn message_box(window: &super::Window, group: &Group) -> proto::MessageBoxChanged {
-    let Some(shown) = &window.conversation else { return proto::MessageBoxChanged::default() };
-    let key = &shown.group;
+fn message_box(window: &super::Window, key: &GroupKey, group: &Group) -> proto::MessageBoxChanged {
     proto::MessageBoxChanged {
         daemon_id: key.daemon.to_string(),
         group: key.group.clone(),

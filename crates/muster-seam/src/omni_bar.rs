@@ -96,7 +96,7 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
 /// The word a pane header paints. A pane no daemon has described yet reads `unknown`, as it
 /// does in `muster window`. A canvas has no agent and so no state, and says none.
 fn state_word(pane: &RosterPane, state: Option<AgentState>) -> String {
-    if pane.canvas.is_some() {
+    if pane.canvas.is_some() || pane.conversation.is_some() {
         return String::new();
     }
     state.unwrap_or(AgentState::Unknown).as_str().to_owned()

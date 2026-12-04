@@ -1,0 +1,21 @@
+id = "conversation-pane-target"
+question = "Where does Muster keep the group a conversation pane shows?"
+tags = ["daemon", "messages", "panes"]
+paths = ["crates/muster-daemon/src/session.rs", "crates/muster-daemon/src/persist.rs", "crates/muster-seam/src/session/conversation.rs", "proto/muster_daemon.proto"]
+
+[[revisions]]
+id = "b4b66wv0"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The daemon that owns the pane saves a conversation target with its pane record. The target names the
+messaging daemon and the group as that daemon knows it. The GUI follows the group's existing message
+log through the messaging daemon. A conversation transmits no PTY descriptors during handoff.'''
+why = '''
+Placement and message routing can change independently. Storing the target on the pane restores it
+with the rest of the layout. The message log remains in its existing store, so a conversation can
+split beside a pane on another machine without copying the log or starting a process.'''
+review = "Overnight design decision for morning review"

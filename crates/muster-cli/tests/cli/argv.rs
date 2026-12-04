@@ -254,6 +254,7 @@ fn described_conversation(payload: &request::Payload) -> Option<Value> {
         "show_conversation": fields([
             ("daemon_id", said(&open.daemon_id)),
             ("group", said(&open.group)),
+            ("placement", said(&open.placement)),
         ])
     }))
 }

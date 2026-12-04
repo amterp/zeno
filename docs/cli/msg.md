@@ -643,15 +643,17 @@ which wakes it as any post does (Being woken, above) in its own session, so that
 the question and the answer both. Which way an agent should use is for your own skills to say,
 since Muster imposes no workflow.
 
-`open` and `close` are the msg verbs that ask the window rather than the daemon, since only a
-window shows a group's conversation. `open` shows the conversation in place of the window's panes
-and prints the window's name, and `close` returns the window to its panes, as Esc does; with no
-window open either exits 3. While the conversation is in the window in
-front and that window is focused, the group is read for the human, each message as it arrives,
-and `muster window --json` names the group under `conversation`. While it shows, the window's
-list marks the panes of the group's members. It is kept by this machine's daemon, which follows a
-group kept on a devenv as `review@devenv`. A pane running `log --follow` is an ordinary pane, and
-reads nothing for the human.
+`muster msg open --group G` opens the conversation in a pane to the right of the focused pane.
+If there is no pane to split, it opens a tab. Pass `--placement left`, `right`, `up`, `down`, or
+`tab` to choose where a new conversation goes. Opening a group again focuses its pane, including
+when it is hidden. The command prints the callsign. With `--json`, it prints the `pane`, `callsign`,
+and `window`. Move, resize, hide, or reopen the conversation through the usual pane commands.
+`muster msg close` and Esc close the focused conversation pane. Both verbs need an open window.
+
+Muster reads messages for the human once the conversation pane has the keyboard in the focused
+window and its first page has arrived. The agent list marks the members of the focused conversation.
+This machine's daemon follows a group kept on a devenv as `review@devenv`. A pane running
+`log --follow` is an ordinary terminal and reads nothing for the human.
 
 The human posts from a conversation's message box, or with `muster msg post` from any shell of
 their own, which sends the same request. A question in the conversation draws its answers as
@@ -704,8 +706,8 @@ the human's alone: an agent running it is refused, since it reads its own with `
 | `pause G` | holds a group's wakes: its posts wake nobody but the human |
 | `resume G` | wakes each member once for what it has unread, and lets posts wake again |
 | `group delete G` | deletes a group and its log, letting every member go |
-| `open --group G` | shows the group's conversation in the window, as its notification does |
-| `close` | returns the window from its conversation to its panes, as Esc does |
+| `open --group G [--placement SIDE]` | opens or focuses the group's conversation pane |
+| `close` | closes the focused conversation pane, as Esc does |
 
 A post's flags may come before or after its text: `post --to otter "Ready?" --option Yes --option
 No` offers two answers, and `post --to otter "Ready?" --help` prints help and posts nothing. A word

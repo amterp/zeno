@@ -149,9 +149,13 @@ public final class MusterWindow: NSObject {
   /// The banners for messages to the human, drawn over the panes while this is the main window.
   let banners = BannerHost()
 
-  /// A group's conversation, drawn in place of the panes while the view names one.
-  private(set) lazy var conversation = ConversationHost(
-    requests: .core(window: { [weak self] in self?.name ?? "" }))
+  private var focusedConversation: ConversationPaneView? {
+    keyboardChrome()?.content as? ConversationPaneView
+  }
+
+  private var visibleConversations: [ConversationPaneView] {
+    tabView.onScreen.compactMap { tabView.chrome(for: $0)?.content as? ConversationPaneView }
+  }
 
   /// Where the window is when it is not full-screen, which is the only rectangle worth writing
   /// down. macOS reports a full-screen window's frame as the whole display, so a window that
@@ -215,7 +219,7 @@ public final class MusterWindow: NSObject {
     // and before any view of it sees them; with no conversation shown it takes nothing.
     keyboard.onKeyDown = { [weak self] event in
       guard let self else { return false }
-      return speaking { conversation.handles(event) }
+      return speaking { focusedConversation?.host.handles(event) ?? false }
     }
     keyboard.onHistoryButton = { [weak self] forward in
       Core.debug(
@@ -266,10 +270,6 @@ public final class MusterWindow: NSObject {
       keyboardChrome()?.content.focus(in: window)
     }
     BannerBoard.shared.take(bindings: bindings)
-    conversation.take(bindings: bindings)
-    conversation.onLink = { [weak self] url, group in
-      self?.open(messageLink: url, daemon: group.daemon, group: group.group)
-    }
     surfaces.window(key: window.isKeyWindow)
     // Named rather than left to the default, because `show` toggles into full-screen for a
     // window that quit from it and a default is a thing that can move.
@@ -451,7 +451,7 @@ public final class MusterWindow: NSObject {
 
     keyboardPane = contents.keyboard?.pane
     keyboardKey = contents.keyboard
-    apply(conversation: contents.conversation)
+    applyConversationMembers()
     sidebar.apply(roster: roster, agents: agents, keyboard: keyboardKey)
     zoomed = contents.zoomed
     empty.apply(showing: contents.tab != nil)
@@ -459,6 +459,16 @@ public final class MusterWindow: NSObject {
   }
 
   private func makeContent(for pane: PaneTree.Leaf) -> any PaneContent {
+    if let group = pane.conversation {
+      let view = ConversationPaneView(
+        group: group, requests: .core(window: { [weak self] in self?.name ?? "" }, pane: pane.key))
+      view.host.take(bindings: bindings)
+      view.host.mayTakeKeyboard = { [weak self] in self?.keyboardKey == pane.key }
+      view.host.onLink = { [weak self] url, group in
+        self?.open(messageLink: url, daemon: group.daemon, group: group.group)
+      }
+      return view
+    }
     guard let info = pane.canvas else { return SurfaceView(frame: .zero) }
     let canvas = CanvasView(
       pane: pane.key, revision: info.revision, title: info.title, source: canvasPages,
@@ -469,30 +479,12 @@ public final class MusterWindow: NSObject {
     return canvas
   }
 
-  /// Draws a group's conversation in place of the panes, or takes it down. The tab applied just
-  /// before this hid its panes and left the keyboard for it, or put the keyboard back.
-  private func apply(conversation group: ConversationGroup?) {
-    let before = conversation.shown
-    guard group != before else { return }
-    // The hidden pane keeps the keyboard until the message box takes it, a moment later; nothing
-    // typed in between may reach a pane nobody can see.
-    if group != nil, let responder = window.firstResponder as? NSView,
-      responder.isDescendant(of: tabView)
-    {
-      window.makeFirstResponder(nil)
-    }
-    conversation.show(group) { split.attach(conversation: $0) }
-    if let group {
-      Core.info("conversation.shown", ["daemon": group.daemon, "group": group.group])
-    } else if let before {
-      Core.info("conversation.left", ["daemon": before.daemon, "group": before.group])
-    }
-  }
-
   public func apply(pane: PaneKey, agent: PaneAgent) {
     let rangBefore = agents[pane]?.rang ?? false
     agents[pane] = agent
-    conversation.members.apply(pane: pane, agent: agent)
+    for conversation in visibleConversations {
+      conversation.host.members.apply(pane: pane, agent: agent)
+    }
     banners.refreshAuthors()
     // Whether or not it is on screen. A pane parked off screen keeps its header drawn, so the
     // tab somebody switches back to is right on its first frame rather than on the agent's next
@@ -527,7 +519,7 @@ public final class MusterWindow: NSObject {
     sidebar.apply(roster: roster, agents: agents, keyboard: keyboardKey)
     headers.apply(roster: roster, agents: agents)
     banners.refreshAuthors()
-    conversation.members.apply(roster: roster)
+    for conversation in visibleConversations { conversation.host.members.apply(roster: roster) }
     applyBadges()
   }
 
@@ -672,7 +664,9 @@ public final class MusterWindow: NSObject {
     // Rebinding the nine onto another modifier moves which release ends a two-stage chord, and
     // a stale answer here is a gesture that either never ends or ends on the wrong key.
     chordModifiers = NumberedChord.modifiers(bindings)
-    conversation.take(bindings: bindings)
+    for chrome in surfaces.chromes {
+      (chrome.content as? ConversationPaneView)?.host.take(bindings: bindings)
+    }
   }
 
   /// Every divider on screen.
@@ -947,22 +941,19 @@ extension MusterWindow: NSMenuItemValidation {
     }
     return Self.isAvailable(
       item.action, keyboard: keyboard,
-      replying: banners.holdsKeyboard || conversation.holdsKeyboard,
-      covered: conversation.shown != nil)
+      replying: banners.holdsKeyboard || focusedConversation?.host.holdsKeyboard == true,
+      conversationFocused: focusedConversation != nil)
   }
 
   /// `keyboard` is the roster's row for the pane the keyboard is on, if the roster has one.
-  /// `covered` is a conversation drawn in place of the panes.
   static func isAvailable(
     _ action: Selector?, keyboard: Roster.Pane? = nil, replying: Bool = false,
-    covered: Bool = false
+    conversationFocused: Bool = false
   ) -> Bool {
-    // The pane they would act on is out of sight under the conversation, and closing, clearing or
-    // restarting something nobody can see is not a thing to do by accident (mine).
-    if covered, let action, aboutTheKeyboardsPane.contains(action) { return false }
+    if conversationFocused, let action, terminalActions.contains(action) { return false }
     return switch action {
     case #selector(sendMessage(_:)): replying
-    case #selector(leaveConversation(_:)): covered
+    case #selector(leaveConversation(_:)): conversationFocused
     case #selector(focusPaneAsking(_:)): Core.anythingAsking
     case #selector(compactAgent(_:)): keyboard?.compactable ?? false
     case #selector(clearAgent(_:)): keyboard?.clearable ?? false
@@ -973,15 +964,9 @@ extension MusterWindow: NSMenuItemValidation {
 }
 
 extension MusterWindow {
-  /// The actions that act on the pane the keyboard is on, rather than choosing where to look or
-  /// making something new.
-  static let aboutTheKeyboardsPane: Set<Selector> = [
-    #selector(renamePane(_:)), #selector(compactAgent(_:)), #selector(clearAgent(_:)),
-    #selector(restartAgent(_:)),
-    #selector(movePaneToNewTab(_:)), #selector(hidePane(_:)), #selector(quietPane(_:)),
-    #selector(closePane(_:)), #selector(resizePaneLeft(_:)), #selector(resizePaneRight(_:)),
-    #selector(resizePaneUp(_:)), #selector(resizePaneDown(_:)), #selector(zoomPane(_:)),
-    #selector(equalizePanes(_:)), #selector(find(_:)), #selector(findNext(_:)),
+  static let terminalActions: Set<Selector> = [
+    #selector(compactAgent(_:)), #selector(clearAgent(_:)), #selector(restartAgent(_:)),
+    #selector(find(_:)), #selector(findNext(_:)),
     #selector(findPrevious(_:)), #selector(scrollToTop(_:)), #selector(scrollToBottom(_:)),
     #selector(scrollPageUp(_:)), #selector(scrollPageDown(_:)),
     #selector(jumpToPreviousPrompt(_:)), #selector(jumpToNextPrompt(_:)),
@@ -991,22 +976,27 @@ extension MusterWindow {
 }
 
 extension MusterWindow: ConversationWindow {
+  private func conversationHost(daemon: String, group: String) -> ConversationHost? {
+    visibleConversations.first { $0.group == ConversationGroup(daemon: daemon, group: group) }?.host
+  }
+
   func apply(conversation changed: Muster_ConversationChanged) {
-    conversation.thread.apply(changed)
+    conversationHost(daemon: changed.daemonID, group: changed.group)?.thread.apply(changed)
   }
 
   func apply(conversationMembers changed: Muster_ConversationMembersChanged) {
-    conversation.members.apply(changed, agents: agents, roster: roster)
-    // The sidebar marks the members' panes while the conversation shows (MIP-9, section 1).
-    // Sent empty when the window leaves it, which takes the marks down.
-    let panes = conversation.members.panes
-    guard panes != sidebar.conversationMembers else { return }
-    sidebar.conversationMembers = panes
+    conversationHost(daemon: changed.daemonID, group: changed.group)?.members
+      .apply(changed, agents: agents, roster: roster)
+    applyConversationMembers()
     sidebar.apply(roster: roster, agents: agents, keyboard: keyboardKey)
   }
 
+  private func applyConversationMembers() {
+    sidebar.conversationMembers = focusedConversation?.host.members.panes ?? []
+  }
+
   func apply(messageBox changed: Muster_MessageBoxChanged) {
-    conversation.box.apply(changed)
+    conversationHost(daemon: changed.daemonID, group: changed.group)?.box.apply(changed)
   }
 }
 
@@ -1370,8 +1360,8 @@ extension MusterWindow {
   /// Sends the reply in the banner whose field holds the keyboard. The field matches the chord
   /// itself; this is the menu item, for somebody who picks it with the pointer.
   @objc public func sendMessage(_ sender: Any?) {
-    if conversation.holdsKeyboard {
-      conversation.box.send()
+    if let host = focusedConversation?.host, host.holdsKeyboard {
+      host.box.send()
     } else {
       banners.sendFocused()
     }
@@ -1940,20 +1930,6 @@ final class WindowLayout: NSView {
       banners.topAnchor.constraint(equalTo: strip.topAnchor, constant: inset),
       banners.trailingAnchor.constraint(equalTo: strip.trailingAnchor, constant: -inset),
       banners.bottomAnchor.constraint(lessThanOrEqualTo: strip.bottomAnchor, constant: -inset),
-    ])
-  }
-
-  /// A group's conversation, in place of the panes: over the whole of the tab's frame, and under
-  /// the banners, which still stand over it for other groups.
-  func attach(conversation: NSView) {
-    guard let strip else { return }
-    conversation.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(conversation, positioned: .below, relativeTo: banners)
-    NSLayoutConstraint.activate([
-      conversation.topAnchor.constraint(equalTo: strip.topAnchor),
-      conversation.bottomAnchor.constraint(equalTo: strip.bottomAnchor),
-      conversation.leadingAnchor.constraint(equalTo: strip.leadingAnchor),
-      conversation.trailingAnchor.constraint(equalTo: strip.trailingAnchor),
     ])
   }
 

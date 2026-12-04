@@ -383,9 +383,15 @@ fn built(
         if let Some(canvas) = mirror(daemon).and_then(|mirror| mirror.pane(pane)?.canvas.as_ref()) {
             return ViewPane::for_canvas(pane.clone(), canvas.info.clone(), offset);
         }
+        if let Some(group) =
+            mirror(daemon).and_then(|mirror| mirror.pane(pane)?.conversation.as_ref())
+        {
+            return ViewPane::for_conversation(pane.clone(), group.clone());
+        }
         ViewPane {
             id: pane.clone(),
             canvas: None,
+            conversation: None,
             link_socket_path: attached
                 .contains(&pane.to_string())
                 .then(|| format!("/tmp/{daemon}-{pane}.sock")),
@@ -427,6 +433,9 @@ fn describe_view_of(view: &View) -> Vec<String> {
     if let Some(zoomed) = &view.zoomed {
         let _ = write!(described, " zoomed={}", zoomed.pane);
     }
+    if let Some(group) = &view.conversation {
+        let _ = write!(described, " reading={group}");
+    }
     vec![described]
 }
 
@@ -464,6 +473,9 @@ fn tree_line(tree: &ViewTree, spans: bool) -> String {
                     " canvas({:?}, {}, {})",
                     canvas.kind, canvas.revision, canvas.title
                 );
+            }
+            if let Some(group) = &pane.conversation {
+                let _ = write!(line, " conversation({group})");
             }
             if pane.font_size_offset != 0 {
                 let _ = write!(line, "{:+}", pane.font_size_offset);

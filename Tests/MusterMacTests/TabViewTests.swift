@@ -142,27 +142,32 @@ struct TabViewTests {
   }
 
   @MainActor
-  @Test("a conversation hides the tab and leaves its panes where they are")
-  func aConversationCoversTheTab() {
-    // Covered, not parked: the panes stay in the tab with their surfaces, so the conversation
-    // going away puts back exactly what was there, starting nothing.
-    let (view, started) = tabView()
-    let tree = leaf("w1:p1", socket: "/tmp/a.sock")
-    view.apply(contents(tree, keyboard: "w1:p1"))
-    let before = view.chrome(for: local("w1:p1"))
+  @Test("a conversation is a split alongside an existing terminal")
+  func aConversationSharesTheTab() {
+    let started = Started()
+    let parking = NSView()
+    let group = ConversationGroup(daemon: "local", group: "review")
+    let surfaces = PaneSurfaces(
+      parkedIn: parking,
+      makeContent: { leaf in
+        if let group = leaf.conversation {
+          return ConversationPaneView(group: group, requests: ConversationRecorder().requests)
+        }
+        return SurfaceView(frame: .zero)
+      },
+      startPane: { _, _, leaf in started.panes.append(leaf.paneID) })
+    let view = TabView(frame: NSRect(x: 0, y: 0, width: 800, height: 400), surfaces: surfaces)
+    let terminal = leaf("p1", socket: "/tmp/a.sock")
+    view.apply(contents(terminal, keyboard: "p1"))
+    let before = view.chrome(for: local("p1"))
+    let conversation = PaneTree.pane(.init(paneID: "p2", linkSocketPath: nil, conversation: group))
+    let split = PaneTree.split(axis: .columns, ratio: 0.5, first: terminal, second: conversation)
+    view.apply(contents(split, keyboard: "p2"))
 
-    view.apply(
-      WindowContents(
-        tab: "w1:t1", tree: tree, keyboard: local("w1:p1"),
-        machines: ["local": .init(socket: "/tmp/a.sock")],
-        conversation: ConversationGroup(daemon: "local", group: "review")))
-    #expect(view.isHidden && view.covered)
-    #expect(view.chrome(for: local("w1:p1")) === before, "a covered pane lost its surface")
-
-    view.apply(contents(tree, keyboard: "w1:p1"))
-    #expect(!view.isHidden && !view.covered)
-    #expect(view.chrome(for: local("w1:p1")) === before)
-    #expect(started.panes == ["local:w1:p1@/tmp/a.sock"], "a pane started twice")
+    #expect(!view.isHidden)
+    #expect(view.chrome(for: local("p1")) === before)
+    #expect((view.chrome(for: local("p2"))?.content as? ConversationPaneView)?.group == group)
+    #expect(started.panes == ["p1"])
   }
 
   @MainActor

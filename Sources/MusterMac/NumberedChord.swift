@@ -93,7 +93,7 @@ public final class KeyboardWindow: NSWindow {
     {
       return
     }
-    if takeCanvasClick(event) { return }
+    if takeDocumentClick(event) { return }
     guard let forward = Self.historyDirection(for: event) else {
       super.sendEvent(event)
       return
@@ -103,17 +103,23 @@ public final class KeyboardWindow: NSWindow {
     }
   }
 
-  private func takeCanvasClick(_ event: NSEvent) -> Bool {
+  private func takeDocumentClick(_ event: NSEvent) -> Bool {
     guard event.type == .leftMouseDown || event.type == .rightMouseDown, let root = contentView
     else { return false }
     let point = root.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
-    guard let canvas = Self.canvas(containing: root.hitTest(point)) else { return false }
-    canvas.onClick?()
-    guard event.type == .rightMouseDown || event.modifierFlags.contains(.control) else {
-      return false
+    var current = root.hitTest(point)
+    while let view = current {
+      if view is CanvasView || view is ConversationPaneView, let content = view as? PaneContent {
+        content.onClick?()
+        guard event.type == .rightMouseDown || event.modifierFlags.contains(.control) else {
+          return false
+        }
+        if let menu = content.onMenu?() { NSMenu.popUpContextMenu(menu, with: event, for: view) }
+        return true
+      }
+      current = view.superview
     }
-    if let menu = canvas.onMenu?() { NSMenu.popUpContextMenu(menu, with: event, for: canvas) }
-    return true
+    return false
   }
 
   private static func canvas(containing view: NSView?) -> CanvasView? {

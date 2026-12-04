@@ -84,6 +84,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   private var shown: SidebarModel.Row?
   private var focused = false
   private var canvasTitle: String?
+  private var documentKind = "Canvas"
   private var hovering = false
   private(set) var dragging = false
 
@@ -151,6 +152,13 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     draw()
   }
 
+  func showConversation(title: String) {
+    documentKind = "Conversation"
+    canvasIcon.image = NSImage(
+      systemSymbolName: "bubble.left.and.bubble.right", accessibilityDescription: documentKind)
+    showCanvas(title: title)
+  }
+
   func apply(focused: Bool) {
     self.focused = focused
     if PaneAppearance.configured.colors.header.raised != nil { recolor() }
@@ -193,8 +201,10 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       canvasIcon.contentTintColor = accent.color
       addSubview(canvasIcon)
       name.textColor = palette.text.color
-      name.stringValue = canvasTitle
-      var label = canvasTitle.isEmpty ? "Canvas" : "Canvas, \(canvasTitle)"
+      let given = shown?.givenName ?? ""
+      let title = documentKind == "Conversation" && !given.isEmpty ? given : canvasTitle
+      name.stringValue = title
+      var label = title.isEmpty ? documentKind : "\(documentKind), \(title)"
       if let row = shown, showChip(for: row, on: background, chrome: chrome) {
         label = "\(row.callsign), \(label)"
       }

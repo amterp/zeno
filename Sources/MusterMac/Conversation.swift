@@ -21,6 +21,10 @@ public struct ConversationGroup: Equatable, Hashable, Sendable {
     self.daemon = daemon
     self.group = group
   }
+
+  init(_ target: Muster_ConversationTarget) {
+    self.init(daemon: target.daemonID, group: target.group)
+  }
 }
 
 /// The message box as the person left it, for the core to take in.
@@ -50,9 +54,11 @@ struct ConversationRequests {
   var focus: @MainActor (PaneKey) -> Void
 
   /// Through the core, each naming the window `window` says, which need not be the one in front.
-  static func core(window: @escaping @MainActor () -> String) -> ConversationRequests {
+  static func core(
+    window: @escaping @MainActor () -> String, pane: PaneKey? = nil
+  ) -> ConversationRequests {
     ConversationRequests(
-      leave: { Core.speaking(for: window()) { Core.leaveConversation() } },
+      leave: { Core.speaking(for: window()) { Core.leaveConversation(pane: pane) } },
       openFold: { group, first in
         Core.speaking(for: window()) { Core.openFold(group, first: first) }
       },
@@ -431,9 +437,6 @@ func identified(_ rows: [Muster_ConversationRow]) -> [(id: String, row: Muster_C
   }
 }
 
-/// The conversation over one window's panes, and the only thing outside this file that knows one
-/// exists. Built the first time the window shows a conversation, so a window that never shows one
-/// does no conversation work.
 @MainActor
 final class ConversationHost {
   let thread = ConversationThread()
@@ -448,6 +451,7 @@ final class ConversationHost {
   private var leaveChord: Core.Binding?
   /// Opens a link in a message, by the window's link policy.
   var onLink: (URL, ConversationGroup) -> Void = { _, _ in }
+  var mayTakeKeyboard: () -> Bool = { true }
 
   init(requests: ConversationRequests) {
     self.requests = requests
@@ -469,7 +473,7 @@ final class ConversationHost {
 
   /// Shows `group`'s conversation over the panes, or takes it down for nil. Building the view
   /// the first time needs somewhere to put it, which `attach` is.
-  func show(_ group: ConversationGroup?, attach: (NSView) -> Void) {
+  func show(_ group: ConversationGroup?, takeFocus: Bool = true, attach: (NSView) -> Void) {
     let before = shown
     shown = group
     guard let group else {
@@ -478,7 +482,7 @@ final class ConversationHost {
     }
     let view = hosting ?? build(attach: attach)
     view.isHidden = false
-    if before != group { takeKeyboard() }
+    if takeFocus && before != group { takeKeyboard() }
   }
 
   private func build(attach: (NSView) -> Void) -> NSHostingView<ConversationView> {
@@ -496,7 +500,8 @@ final class ConversationHost {
   /// view shown this turn has none yet.
   func takeKeyboard(attempts: Int = 5) {
     DispatchQueue.main.async { [weak self] in
-      guard let self, shown != nil, let hosting, let window = hosting.window else { return }
+      guard let self, shown != nil, mayTakeKeyboard(), let hosting, let window = hosting.window
+      else { return }
       guard let field = Self.field(in: hosting) else {
         if attempts > 1 { takeKeyboard(attempts: attempts - 1) }
         return
@@ -517,7 +522,8 @@ final class ConversationHost {
   /// Whether the message box holds the keyboard.
   var holdsKeyboard: Bool {
     guard shown != nil, let hosting else { return false }
-    return hosting.window?.firstResponder is MessageBoxTextView
+    guard let field = hosting.window?.firstResponder as? MessageBoxTextView else { return false }
+    return field.isDescendant(of: hosting)
   }
 
   /// Takes a key press the conversation means something by, before any view sees it: while the
@@ -553,6 +559,43 @@ final class ConversationHost {
     thread.answerFocus = AnswerFocus(question: question, index: 0)
     return true
   }
+}
+
+@MainActor
+final class ConversationPaneView: NSView, PaneContent {
+  let group: ConversationGroup
+  let host: ConversationHost
+  var view: NSView { self }
+  var onClick: (@MainActor () -> Void)?
+  var onMenu: (@MainActor () -> NSMenu?)?
+
+  init(group: ConversationGroup, requests: ConversationRequests) {
+    self.group = group
+    host = ConversationHost(requests: requests)
+    super.init(frame: .zero)
+    host.show(group, takeFocus: false) { content in
+      content.frame = bounds
+      content.autoresizingMask = [.width, .height]
+      addSubview(content)
+    }
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("muster builds its views in code")
+  }
+
+  func focus(in window: NSWindow) {
+    if let responder = window.firstResponder as? NSView, responder.isDescendant(of: self) { return }
+    host.takeKeyboard()
+  }
+
+  func apply(windowIsKey: Bool) {}
+  func apply(windowIsVisible: Bool) {}
+  func apply(parked: Bool) {}
+  func apply(covered: Bool) {}
+  func matchBackingScale() {}
+  func setFontSizeOffset(_ points: Int32) -> [String] { [] }
+  func tearDown() {}
 }
 
 // MARK: - Drawing
@@ -625,8 +668,8 @@ struct ConversationHeader: View {
             header.paused
               ? "Let posts here wake their members again" : "Have posts here wake nobody for now")
         }
-        Button("Back to Panes") { requests()?.leave() }
-          .help("Return to the panes (\(BannerReplyField.chord(leaveChord())))")
+        Button("Close") { requests()?.leave() }
+          .help("Close this conversation pane (\(BannerReplyField.chord(leaveChord())))")
       }
       if !header.behind.isEmpty {
         Text(

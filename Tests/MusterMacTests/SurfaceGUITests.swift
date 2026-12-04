@@ -746,34 +746,48 @@ extension SurfaceGUITests {
 
 /// A window showing one banner from `otter` in `g`, offering `answers`, its requests recorded.
 extension SurfaceGUITests {
-  /// A group's conversation in a real window, over a real tab: the tab's panes go out of sight
-  /// and the keyboard into the message box, Escape asks to leave, and the view that follows puts
-  /// the keyboard back on the pane it was on. The window's own order is followed - the tab
-  /// applies, then the conversation shows or goes - as `MusterWindow.apply` does.
   @MainActor
-  @Test("a conversation is drawn in place of the panes, and Escape gives the pane its keyboard")
-  func aConversationCoversThePanesAndEscapeLeaves() async throws {
-    let (window, tab, host, recorder) = conversationWindow()
-    let pane = PaneKey(daemon: "local", pane: "p1")
-    let tree = PaneTree.pane(.init(daemon: "local", paneID: "p1", linkSocketPath: nil))
-    tab.apply(WindowContents(tab: "t1", tree: tree, keyboard: pane))
-    let surface = try #require(tab.chrome(for: pane)?.terminal)
-    #expect(window.firstResponder === surface)
-
+  @Test("Escape closes the conversation split and focus returns to the terminal")
+  func escapeClosesTheConversationSplit() async throws {
+    let (window, _, _, recorder) = conversationWindow()
+    let parking = NSView()
+    let surfaces = PaneSurfaces(
+      parkedIn: parking,
+      makeContent: { leaf in
+        if let group = leaf.conversation {
+          return ConversationPaneView(group: group, requests: recorder.requests)
+        }
+        return SurfaceView(frame: .zero)
+      },
+      startPane: { _, _, _ in })
+    let tab = TabView(frame: window.contentView?.bounds ?? .zero, surfaces: surfaces)
+    window.contentView?.addSubview(tab)
+    let terminal = PaneKey(daemon: "local", pane: "p1")
+    let conversation = PaneKey(daemon: "local", pane: "p2")
+    let tree = PaneTree.pane(.init(paneID: terminal.pane, linkSocketPath: nil))
     let review = ConversationGroup(daemon: "local", group: "review")
-    tab.apply(WindowContents(tab: "t1", tree: tree, keyboard: pane, conversation: review))
-    host.show(review) { window.contentView?.addSubview($0) }
-    host.hosting?.frame = window.contentView?.bounds ?? .zero
-    try await answered("the message box to take the keyboard") { host.holdsKeyboard }
-    #expect(tab.isHidden, "the panes are still drawn under the conversation")
+    let split = PaneTree.split(
+      axis: .columns, ratio: 0.5, first: tree,
+      second: .pane(.init(paneID: conversation.pane, linkSocketPath: nil, conversation: review)))
+    tab.apply(WindowContents(tab: "t1", tree: split, keyboard: conversation))
+    let pane = try #require(tab.chrome(for: conversation)?.content as? ConversationPaneView)
+    let surface = try #require(tab.chrome(for: terminal)?.terminal)
+    pane.host.take(bindings: [
+      Core.Binding(action: "leave_conversation", key: "Escape", modifiers: [], inTextField: true)
+    ])
+    var changed = Muster_MessageBoxChanged()
+    changed.daemonID = "local"
+    changed.group = "review"
+    pane.host.box.apply(changed)
+    window.onKeyDown = { pane.host.handles($0) }
+    try await answered("the message box to take the keyboard") { pane.host.holdsKeyboard }
+    #expect(!tab.isHidden)
+    #expect(surface.superview != nil)
 
     window.sendEvent(press("\u{1B}", keyCode: 0x35, flags: [], in: window))
-    #expect(recorder.sent == ["leave"], "Escape did not ask to leave")
-
-    tab.apply(WindowContents(tab: "t1", tree: tree, keyboard: pane))
-    host.show(nil) { _ in }
-    #expect(!tab.isHidden)
-    #expect(window.firstResponder === surface, "the keyboard is not back on the pane it was on")
+    #expect(recorder.sent == ["leave"])
+    tab.apply(WindowContents(tab: "t1", tree: tree, keyboard: terminal))
+    #expect(window.firstResponder === surface)
   }
 
   /// The message box takes the keyboard, and the core's `send_message` chord posts from it.

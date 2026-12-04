@@ -293,6 +293,40 @@ fn the_layout_is_the_daemons_trees(here: &Here) {
     assert!(drawn.contains('┬') && drawn.contains(&p3), "three panes side by side:\n{drawn}");
 }
 
+#[test]
+fn window_reports_a_conversation_in_the_daemons_split_tree() {
+    let here = Here::new(Daemon::start_built());
+    let mut control = here.daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    use proto::pane_request::{CreateConversation, Request};
+    expect(
+        &mut control,
+        pane(Request::CreateConversation(CreateConversation {
+            pane: "review-pane".into(),
+            placement: Some(beside("p1", proto::Side::Right)),
+            conversation: Some(proto::Conversation {
+                daemon_id: "local".into(),
+                group: "review".into(),
+            }),
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+    let json: Value =
+        serde_json::from_str(&ok(&here.muster(&["--json", "window", "--layout"]))).unwrap();
+    let pane = json["panes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|pane| pane["pane"] == "review-pane")
+        .expect("the conversation is in the window report");
+    assert_eq!(pane["conversation"], json!({ "daemon": "local", "group": "review" }));
+    assert_eq!(pane["state"], "conversation");
+    assert_eq!(pane["frame"]["width"], 0.5);
+    let drawn = ok(&here.muster(&["window", "--layout"]));
+    assert!(drawn.contains("conversation") && drawn.contains("review"), "{drawn}");
+}
+
 /// A wait for a state the pane is already in ends at once; one for a state it reaches later ends
 /// when it does, naming the pane; and `idle` is met by the `done` a finish leaves.
 fn a_wait_ends_when_the_agent_gets_there(here: &Here) {

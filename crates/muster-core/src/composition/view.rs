@@ -48,9 +48,7 @@ pub struct View {
     /// panes' bridges dial, in the order its regions sit.
     pub machines: Vec<ViewMachine>,
     zoom: Zoom,
-    /// The group whose conversation the window shows in place of its panes (MIP-9, section 7).
-    /// The tab stays as it was underneath, with the keyboard where it was, so leaving puts both
-    /// back; but while it is shown, no pane is on screen.
+    /// The group of the conversation pane with the keyboard.
     pub conversation: Option<GroupKey>,
     /// Every pane this window has on screen, named by its daemon.
     ///
@@ -171,6 +169,7 @@ impl std::fmt::Display for ViewTree {
 pub struct ViewPane {
     pub id: PaneId,
     pub canvas: Option<crate::canvas::CanvasInfo>,
+    pub conversation: Option<GroupKey>,
     /// The socket this pane's bridge reports on, once the core has bound one.
     ///
     /// `None` means none is bound yet, and a surface built from it would have a bridge the
@@ -208,8 +207,20 @@ impl ViewPane {
         Self {
             id,
             canvas: Some(canvas),
+            conversation: None,
             link_socket_path: None,
             font_size_offset,
+            bridge_restarts: 0,
+        }
+    }
+
+    pub fn for_conversation(id: PaneId, conversation: GroupKey) -> Self {
+        Self {
+            id,
+            canvas: None,
+            conversation: Some(conversation),
+            link_socket_path: None,
+            font_size_offset: 0,
             bridge_restarts: 0,
         }
     }
@@ -337,22 +348,10 @@ impl View {
                 });
             }
         }
-        View { tab: Some(tab), tree, zoomed, keyboard, machines, zoom, conversation: None, showing }
-    }
-
-    /// This view with a group's conversation shown in place of its panes, or as it is for
-    /// `None`.
-    ///
-    /// Covered panes are not on screen, which is all attention needs to count them unseen: an
-    /// agent that finishes under a conversation is announced and keeps its done. Had only the
-    /// shell hidden them, the core would count them seen, and the finish would go unannounced.
-    #[must_use]
-    pub fn covered_by(mut self, conversation: Option<GroupKey>) -> View {
-        if conversation.is_some() {
-            self.showing.clear();
-        }
-        self.conversation = conversation;
-        self
+        let conversation = keyboard
+            .as_ref()
+            .and_then(|key| mirror(&key.daemon)?.pane(&key.pane)?.conversation.clone());
+        View { tab: Some(tab), tree, zoomed, keyboard, machines, zoom, conversation, showing }
     }
 
     /// Every pane this window has on screen, named by its daemon.

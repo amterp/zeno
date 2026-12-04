@@ -816,6 +816,7 @@ fn show_conversation(daemon: &str) -> request::Payload {
     request::Payload::ShowConversation(muster::proto::ShowConversation {
         daemon_id: daemon.to_string(),
         group: "g".to_string(),
+        ..Default::default()
     })
 }
 

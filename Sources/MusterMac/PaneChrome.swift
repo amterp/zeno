@@ -310,6 +310,8 @@ public final class PaneChrome: NSView {
     if let canvas = content as? CanvasView {
       header.showCanvas(title: canvas.title)
       canvas.onTitleChanged = { [weak self] title in self?.header.showCanvas(title: title) }
+    } else if let conversation = content as? ConversationPaneView {
+      header.showConversation(title: conversation.group.group)
     }
     // After the surface, so it composites over libghostty's own layer rather than under it.
     addSubview(badge)

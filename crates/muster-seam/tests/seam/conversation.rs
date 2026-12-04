@@ -1,8 +1,4 @@
-//! A group's conversation shown in a window, through a real daemon
-//! (mip/0009-group-conversation.md, sections 1-4 and 7): the window shows no panes while it is
-//! up, it reads the group only in the window in front, it follows the group's log, choosing where
-//! to look leaves it, and the message box keeps a draft and posts it with each of a send's
-//! outcomes.
+//! Conversation panes through a real daemon, including focus-gated reads and draft recovery.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -13,11 +9,10 @@ use crate::group_messages::{
     entries, group_of_three, in_pane, log, msg, named, post, posted, the_human, unread,
 };
 use muster::proto::{
-    ConversationChanged, ConversationMembersChanged, CreateTab, Event, FocusPane,
-    LeaveConversation, LoadEarlier, MessageBoxChanged, OpenWindow, PauseGroup,
-    PickConversationAnswer, PostFromConversation, Quitting, Request, Response, SaveDraft,
-    ShowConversation, Startup, ViewChanged, WindowFocus, conversation_row, event, post_outcome,
-    request, response,
+    ConversationChanged, ConversationMembersChanged, Event, FocusPane, LeaveConversation,
+    LoadEarlier, MessageBoxChanged, OpenWindow, PauseGroup, PickConversationAnswer,
+    PostFromConversation, Quitting, Request, Response, SaveDraft, ShowConversation, Startup,
+    ViewChanged, WindowFocus, conversation_row, event, post_outcome, request, response,
 };
 use muster_daemon_proto as daemon_proto;
 use muster_daemon_proto::msg_answer::{Answer, entry::What};
@@ -28,29 +23,32 @@ use muster_harness::{Control, Daemon, Relay, until};
 use prost::Message;
 
 #[test]
-fn a_pane_that_finishes_under_a_conversation_is_announced_and_keeps_its_done() {
-    let open = Open::detecting();
+fn a_conversation_is_a_real_split_and_the_terminal_stays_on_screen() {
+    let mut open = Open::detecting();
     assert_ok(&answer(focus(true)));
-    show("window-1");
-    until(
-        "the view to say the window shows the conversation",
-        || view("window-1").conversation_group == "g",
-        || format!("the view is {:?}", view("window-1")),
-    );
-
-    open.daemon.set_agent_state("p1", daemon_proto::AgentState::Working);
-    until_state("p1", "working");
-    open.daemon.set_agent_state("p1", daemon_proto::AgentState::Idle);
-    until_state("p1", "done");
-
-    assert!(answer(leave()).payload.is_some());
-    until_state("p1", "idle");
-    let back = view("window-1");
-    assert_eq!(
-        (back.conversation_group.as_str(), back.keyboard_pane_id.as_str()),
-        ("", "p1"),
-        "leaving puts the panes back with the keyboard where it was"
-    );
+    let conversation = open_group("window-1", "g");
+    until_shown("window-1", "g");
+    let split = view("window-1").tree.expect("a tab tree");
+    let Some(muster::proto::view_tree::Node::Split(split)) = split.node else {
+        panic!("opening a conversation did not split the existing pane: {split:?}");
+    };
+    for (node, expected) in [(split.first, "p1"), (split.second, &conversation.pane_id)] {
+        let Some(muster::proto::view_tree::Node::Pane(leaf)) = node.and_then(|node| node.node)
+        else {
+            panic!("a split leaf was missing");
+        };
+        let pane = leaf.pane.expect("pane record");
+        assert_eq!(pane.pane_id, expected);
+        if expected == conversation.pane_id {
+            assert_eq!(pane.conversation.expect("group target").group, "g");
+            assert!(pane.link_socket_path.is_empty());
+        }
+    }
+    assert_eq!(view("window-1").keyboard_pane_id, conversation.pane_id);
+    assert_ok(&answer(leave()));
+    until_shown("window-1", "");
+    assert_eq!(view("window-1").keyboard_pane_id, "p1");
+    assert_eq!(snapshot(&mut open.control).panes.len(), 1);
 }
 
 #[test]
@@ -151,35 +149,15 @@ fn a_second_window_on_the_group_reads_nothing_until_it_comes_to_the_front() {
 }
 
 #[test]
-fn two_windows_on_one_group_share_one_fetch() {
-    static FETCHES: AtomicUsize = AtomicUsize::new(0);
-    let _turn = fresh();
-    let daemon = Daemon::start_built();
-    let mut control = daemon.connect();
-    make(&mut control, create("p1", in_new_tab("t1")));
-    until_text(&mut control, "p1", "$");
-    let relay = daemon.withholding_answers_where(|request| {
-        if is_a_first_page(request) {
-            FETCHES.fetch_add(1, Ordering::SeqCst);
-        }
-        false
-    });
-    start_window(&relay.muster_config(), &daemon.root().join("windows/window-1.toml"));
-    open_second_window(&daemon);
-    group_of_three(&mut control);
-    post(&mut control, "a", "@human", "ok to merge?");
+fn asking_from_another_window_focuses_the_existing_pane() {
+    let mut open = Open::built();
+    open_second_window(&open.daemon);
+    let before = open_group("window-1", "g");
+    until_loaded("window-1");
 
-    show("window-1");
-    show("window-2");
-    for window in ["window-1", "window-2"] {
-        until(
-            "both windows' conversations to load",
-            || conversation(window).rows.len() > 1,
-            || format!("{window} was told {:?}", conversation(window)),
-        );
-    }
-    assert_eq!(FETCHES.load(Ordering::SeqCst), 1, "the second window used the first one's copy");
-    drop(relay);
+    let after = open_group("window-2", "g");
+    assert_eq!(after, before);
+    assert_eq!(snapshot(&mut open.control).panes.len(), 2);
 }
 
 #[test]
@@ -238,6 +216,7 @@ fn a_group_the_human_is_not_in_is_refused_naming_those_they_are_in() {
         request::Payload::ShowConversation(ShowConversation {
             daemon_id: String::new(),
             group: "gg".to_string(),
+            ..Default::default()
         }),
     );
     let Some(response::Payload::Failure(failure)) = &refused.payload else {
@@ -274,35 +253,23 @@ fn choosing_a_pane_that_is_not_there_leaves_the_human_reading() {
 }
 
 #[test]
-fn choosing_where_to_look_leaves_the_conversation_and_a_tab_an_agent_makes_does_not() {
-    let _open = Open::built();
-    show("window-1");
-    until_shown("window-1", "g");
-
-    let socket_tab = Request::new(request::Payload::CreateTab(CreateTab {
-        take_focus: true,
-        ..CreateTab::default()
-    }));
-    let made =
-        Response::decode(muster::dispatch_from_socket(&socket_tab.encode_to_vec()).as_slice())
-            .expect("a response this build knows");
-    assert_ok(&made);
-    assert_eq!(view("window-1").conversation_group, "g", "an agent's new tab leaves it be");
-
-    assert_ok(&answer(request::Payload::CreateTab(CreateTab {
-        take_focus: true,
-        ..CreateTab::default()
-    })));
-    until_shown("window-1", "");
-
-    show("window-1");
-    until_shown("window-1", "g");
+fn another_pane_with_the_keyboard_leaves_the_conversation_visible_and_unread() {
+    let mut open = Open::built();
+    let conversation = open_group("window-1", "g");
+    until_loaded("window-1");
+    assert_ok(&answer(focus(true)));
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: "local".to_string(),
         pane_id: "p1".to_string(),
     })));
     until_shown("window-1", "");
-    assert_eq!(view("window-1").keyboard_pane_id, "p1", "and the keyboard is on what was chosen");
+    assert_eq!(view("window-1").keyboard_pane_id, "p1");
+
+    let seq = post(&mut open.control, "a", "@human", "can you read this?");
+    until_rows(|rows| rows.iter().any(|row| is_message(row, seq)));
+    assert_eq!(unread(&mut open.control), 1);
+    assert_eq!(open_group("window-1", "g"), conversation);
+    until_read(&open.daemon, "the newly focused conversation to be read");
 }
 
 #[test]
@@ -842,36 +809,48 @@ fn an_unanswered_post_settles_when_the_conversation_is_shown_again() {
 }
 
 #[test]
-fn two_windows_keep_two_drafts_and_a_draft_survives_a_relaunch() {
-    let open = Open::built();
-    open_second_window(&open.daemon);
-    show("window-1");
-    show("window-2");
-    for window in ["window-1", "window-2"] {
-        until_loaded(window);
-    }
+fn two_conversation_splits_keep_two_drafts_across_relaunch() {
+    let mut open = Open::built();
+    let join =
+        Asked::Join(msg_request::Join { group: Some("other".to_string()), ..Default::default() });
+    expect(&mut open.control, msg(&the_human(), join), daemon_proto::Outcome::Done);
+    until_listed("other");
+    let first = open_group("window-1", "g");
+    until_loaded("window-1");
     answer(save_draft("from one", 8, &[]));
-    answer_in("window-2", save_draft("from two", 8, &[]));
+    let second = open_group("window-1", "other");
+    until_shown("window-1", "other");
+    let mut other = draft_edit("from two", 8, &[]);
+    other.group = "other".to_string();
+    answer(request::Payload::SaveDraft(other));
+    assert_ne!(first.pane_id, second.pane_id);
+
     let arrangement = open.daemon.root().join("windows/window-1.toml");
     until(
-        "the first window's draft to be written down",
-        || std::fs::read_to_string(&arrangement).is_ok_and(|text| text.contains("from one")),
+        "both drafts to be written down",
+        || {
+            std::fs::read_to_string(&arrangement)
+                .is_ok_and(|text| text.contains("from one") && text.contains("from two"))
+        },
         || std::fs::read_to_string(&arrangement).unwrap_or_default(),
-    );
-    assert!(
-        !std::fs::read_to_string(&arrangement).unwrap_or_default().contains("from two"),
-        "each window's message box is its own"
     );
 
     open.turn.relaunch();
     muster::ffi::muster_set_event_callback(Some(note));
     forget_events();
     start_window(&open.daemon.muster_config(), &arrangement);
-    show("window-1");
     until(
-        "the draft to come back with the window",
-        || message_box("window-1").draft.is_some_and(|draft| draft.text == "from one"),
-        || format!("window-1 was told {:?}", message_box("window-1")),
+        "both visible panes to recover their own drafts",
+        || {
+            let events = events();
+            [("g", "from one"), ("other", "from two")].into_iter().all(|(group, text)| {
+                events.iter().any(|event| {
+                    matches!(&event.payload, Some(event::Payload::MessageBoxChanged(box_))
+                        if box_.group == group && box_.draft.as_ref().is_some_and(|draft| draft.text == text))
+                })
+            })
+        },
+        || format!("events show {:?}", events()),
     );
 }
 
@@ -988,6 +967,7 @@ fn what_the_daemon_wakes_the_human_for_is_what_the_thread_leaves_unfolded() {
         request::Payload::ShowConversation(ShowConversation {
             daemon_id: String::new(),
             group: "crew".to_string(),
+            ..Default::default()
         }),
     );
     assert!(matches!(shown.payload, Some(response::Payload::Opened(_))), "{shown:?}");
@@ -1108,21 +1088,25 @@ fn open_second_window(daemon: &Daemon) {
 }
 
 fn show(window: &str) {
+    assert_eq!(open_group(window, "g").window, window);
+}
+
+fn open_group(window: &str, group: &str) -> muster::proto::Opened {
     let shown = answer_in(
         window,
         request::Payload::ShowConversation(ShowConversation {
-            daemon_id: String::new(),
-            group: "g".to_string(),
+            group: group.to_string(),
+            ..Default::default()
         }),
     );
     match shown.payload {
-        Some(response::Payload::Opened(opened)) => assert_eq!(opened.window, window),
+        Some(response::Payload::Opened(opened)) => opened,
         other => panic!("showing the conversation answered {other:?}"),
     }
 }
 
 fn leave() -> request::Payload {
-    request::Payload::LeaveConversation(LeaveConversation {})
+    request::Payload::LeaveConversation(LeaveConversation::default())
 }
 
 fn focus(focused: bool) -> request::Payload {
@@ -1250,14 +1234,6 @@ fn until_rows(
         || format!("the rows are {:?}", conversation("window-1").rows),
     );
     conversation("window-1").rows
-}
-
-fn until_state(pane: &str, state: &str) {
-    until(
-        &format!("the window to say {pane} is {state}"),
-        || latest_state(pane).as_deref() == Some(state),
-        || format!("the window last said {:?}", latest_state(pane)),
-    );
 }
 
 fn is_message(row: &muster::proto::ConversationRow, seq: u64) -> bool {
@@ -1430,13 +1406,6 @@ fn view(window: &str) -> ViewChanged {
             _ => None,
         })
         .unwrap_or_default()
-}
-
-fn latest_state(pane: &str) -> Option<String> {
-    events().into_iter().rev().find_map(|told| match told.payload {
-        Some(event::Payload::PaneStateChanged(state)) if state.pane_id == pane => Some(state.state),
-        _ => None,
-    })
 }
 
 extern "C" fn note(bytes: *const u8, len: usize) {

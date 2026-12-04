@@ -264,6 +264,7 @@ fn roster_tab(tab: &RosterTab, numbering: Option<&Numbering>) -> proto::RosterTa
                 });
                 proto::RosterPane {
                     canvas: pane.canvas.as_ref().map(canvas_info),
+                    conversation: pane.conversation.as_ref().map(conversation_target),
                     daemon_id: pane.key.daemon.to_string(),
                     pane_id: pane.key.pane.to_string(),
                     place: u32::try_from(pane.place).unwrap_or_default(),
@@ -321,11 +322,18 @@ fn pressed(place: Option<usize>) -> u32 {
 fn pane(pane: &ViewPane) -> proto::ViewPane {
     proto::ViewPane {
         canvas: pane.canvas.as_ref().map(canvas_info),
+        conversation: pane.conversation.as_ref().map(conversation_target),
         pane_id: pane.id.to_string(),
         link_socket_path: pane.link_socket_path.clone().unwrap_or_default(),
         font_size_offset: pane.font_size_offset,
         bridge_restarts: pane.bridge_restarts,
     }
+}
+
+pub(crate) fn conversation_target(
+    group: &muster_core::attention::GroupKey,
+) -> proto::ConversationTarget {
+    proto::ConversationTarget { daemon_id: group.daemon.to_string(), group: group.group.clone() }
 }
 
 fn canvas_info(info: &muster_core::canvas::CanvasInfo) -> proto::CanvasInfo {

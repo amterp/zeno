@@ -223,6 +223,7 @@ fn view_cost() -> Cost {
                 |_, pane| ViewPane {
                     id: pane.clone(),
                     canvas: None,
+                    conversation: None,
                     link_socket_path: Some(pane.to_string()),
                     font_size_offset: 0,
                     bridge_restarts: 0,

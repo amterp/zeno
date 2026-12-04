@@ -563,6 +563,9 @@ fn pane_json(pane: &api::Pane) -> Value {
         "context_change": pane.context_change.as_ref().map(context_change_json),
         "name_from_session": pane.name_from_session,
         "canvas": pane.canvas.as_ref().map(canvas_json),
+        "conversation": pane.conversation.as_ref().map(|target| json!({
+            "daemon": target.daemon_id, "group": target.group,
+        })),
         "session_transcript": pane.session_transcript.as_ref().map(transcript_json),
     })
 }

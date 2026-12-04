@@ -207,7 +207,11 @@ public final class PaneSurfaces {
   }
 
   func apply(_ roster: Roster) {
-    let panes = roster.panes + roster.hiddenPanes.filter { $0.canvas != nil }
+    let panes =
+      roster.panes
+      + roster.hiddenPanes.filter {
+        $0.canvas != nil || $0.conversationBody != nil
+      }
     release(everythingBut: Set(panes.map(\.key)))
     for pane in panes {
       if let info = pane.canvas, let canvas = chrome(for: pane.key)?.content as? CanvasView {

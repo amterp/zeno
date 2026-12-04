@@ -154,15 +154,8 @@ fn handle(mut request: Request, origin: Origin) -> Response {
         crate::presence::used();
     }
 
-    let leaves = leaves_the_conversation(&payload, origin);
     let goes_to_a_tab = goes_to_a_tab(&payload);
     let response = route(resolved.to, payload, &request.from_pane);
-    // Choosing where to look returns a window from a conversation to its panes
-    // (mip/0009-group-conversation.md, section 1), once the choice is carried out: the keyboard
-    // is on what was chosen by then, and a choice that failed leaves the human reading.
-    if leaves && carried_out(&response) {
-        session::conversation::leave(resolved.to);
-    }
     // Somebody looking at one window went to a tab in another, so that window comes forward. A
     // request from a pane in the window it is about raises nothing: a script moving its own window's keyboard must not take
     // the screen from whatever is in front.
@@ -178,38 +171,8 @@ fn goes_to_a_tab(payload: &request::Payload) -> bool {
     matches!(payload, request::Payload::FocusTab(_) | request::Payload::FocusPane(_))
 }
 
-/// Whether a request is somebody choosing a pane or a tab to look at: going to one, stepping, a
-/// numbered chord, walking the focus history, or making one that takes the keyboard from the
-/// window itself. A tab or pane made through the command socket is a script's or an agent's, and
-/// leaves the human reading.
-fn leaves_the_conversation(payload: &request::Payload, origin: Origin) -> bool {
-    match payload {
-        request::Payload::FocusPane(_)
-        | request::Payload::FocusTab(_)
-        | request::Payload::FocusTabRelative(_)
-        | request::Payload::FocusRelative(_)
-        | request::Payload::FocusPaneAt(_)
-        | request::Payload::PressNumberedChord(_)
-        | request::Payload::FocusHistory(_) => true,
-        request::Payload::OpenCanvas(open) => open.take_focus && origin == Origin::Window,
-        request::Payload::CreateTab(made) => made.take_focus && origin == Origin::Window,
-        request::Payload::ReopenPane(reopen) => reopen.take_focus && origin == Origin::Window,
-        request::Payload::SplitPane(made) => made.take_focus && origin == Origin::Window,
-        _ => false,
-    }
-}
-
 fn is_ok(response: &Response) -> bool {
     matches!(response.payload, Some(response::Payload::Ok(_)))
-}
-
-/// Whether a request did what it asked, whatever it answered with: neither refused nor left
-/// unanswered.
-fn carried_out(response: &Response) -> bool {
-    !matches!(
-        response.payload,
-        Some(response::Payload::Failure(_) | response::Payload::Unanswered(_))
-    )
 }
 
 /// Whether a request is about the app rather than any one window, so it names none.
@@ -433,14 +396,10 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
             session::banners::pick(&pick.daemon_id, &pick.group, pick.seq, pick.answer)
         }
         request::Payload::ShowConversation(show) => {
-            session::conversation::show(window, &show.daemon_id, &show.group)
+            session::conversation::show(window, &show.daemon_id, &show.group, &show.placement)
         }
-        request::Payload::LeaveConversation(_) => {
-            if session::conversation::leave(window) {
-                Response::ok()
-            } else {
-                Response::noted("this window was showing no conversation, so nothing was closed")
-            }
+        request::Payload::LeaveConversation(close) => {
+            session::conversation::leave(window, &close.daemon_id, &close.pane_id)
         }
         request::Payload::OpenFold(fold) => {
             session::conversation::open_fold(window, &fold.daemon_id, &fold.group, fold.first)
@@ -611,7 +570,9 @@ fn terminal_pane(
         ));
     };
     if let Err(why) = session::require_terminal(&daemon, &pane) {
-        return Err(format!("{why}. Use `muster canvas read`"));
+        return Err(format!(
+            "{why}. A canvas is read with `muster canvas read`, a conversation with `muster msg read`"
+        ));
     }
     Ok((daemon, pane))
 }
@@ -1610,7 +1571,7 @@ fn placed(answer: Result<Response, Refusal>, target: &Target) -> Response {
 /// tab resolved by `holder_of`, a new tab on a machine somebody named. Those cannot have been
 /// sent to a machine that never held what they named, so the daemon's own answer is about the
 /// request rather than about the routing.
-fn relayed(answer: Result<Response, Refusal>) -> Response {
+pub(crate) fn relayed(answer: Result<Response, Refusal>) -> Response {
     match answer {
         Ok(response) => response,
         Err(Refusal::Unanswered { detail, made }) => unanswered(&detail, made.as_ref()),
@@ -2255,7 +2216,6 @@ fn focus_asking(window: WindowId) -> Response {
             if let Err(refusal) = session::focus(window, &pane.daemon, &pane.pane) {
                 return relayed(Err(refusal));
             }
-            session::conversation::leave(window);
             proto::Asking {
                 daemon_id: pane.daemon.to_string(),
                 pane_id: pane.pane.to_string(),
@@ -2264,7 +2224,7 @@ fn focus_asking(window: WindowId) -> Response {
         }
         Some(Asker::Group(group)) => {
             let daemon = group.daemon.to_string();
-            let opened = session::conversation::show(window, &daemon, &group.group);
+            let opened = session::conversation::show(window, &daemon, &group.group, "");
             if !matches!(opened.payload, Some(response::Payload::Opened(_))) {
                 return opened;
             }
@@ -2446,6 +2406,7 @@ fn opened(window: WindowId) -> Response {
     Response {
         payload: Some(response::Payload::Opened(proto::Opened {
             window: session::window_name(window),
+            ..Default::default()
         })),
     }
 }
@@ -2854,6 +2815,28 @@ fn open_canvas(window: WindowId, open: proto::OpenCanvas, from: &str) -> Respons
             make_tab(window, &at.daemon_id, &at.pane_id, keyboard, new, false)
         }
         None => Response::failure("a canvas needs a split or tab placement"),
+    }
+}
+
+pub(crate) fn open_conversation_pane(
+    window: WindowId,
+    group: muster_core::attention::GroupKey,
+    placement: &str,
+) -> Response {
+    let new = NewPane { body: NewPaneBody::Conversation(group), ..NewPane::default() };
+    if placement == "tab" || session::focused_daemon(window).is_none() {
+        return make_tab(window, "", "", Keyboard::Follows, new, false);
+    }
+    let side = match placement {
+        "" => Side::Right,
+        side => match Side::parse(side) {
+            Some(side) => side,
+            None => return Response::failure(format!("unknown conversation split side {side:?}")),
+        },
+    };
+    match target(window, "", "") {
+        Ok(target) => make_beside(window, &target, "", side, 0.0, Keyboard::Follows, new, false),
+        Err(refusal) => *refusal,
     }
 }
 

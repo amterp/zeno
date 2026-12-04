@@ -1616,14 +1616,15 @@ pub fn parse(
         // The window's verb among the daemon's: a conversation is shown in a window. No daemon
         // is named, which the core reads as this machine's: the human is homed here, and a group
         // kept elsewhere is followed here as `group@machine`.
-        What::Msg { verb: crate::messaging::Verb::Open { group }, .. } => {
+        What::Msg { verb: crate::messaging::Verb::Open { group, placement }, .. } => {
             send(request::Payload::ShowConversation(ShowConversation {
                 daemon_id: String::new(),
                 group: group.clone(),
+                placement: placement.clone().unwrap_or_default(),
             }))
         }
         What::Msg { verb: crate::messaging::Verb::Close, .. } => {
-            send(request::Payload::LeaveConversation(LeaveConversation {}))
+            send(request::Payload::LeaveConversation(LeaveConversation::default()))
         }
         What::Msg { identity, verb } => {
             Asking::Message(Box::new(crate::messaging::parse(verb, identity, environment, here)?))

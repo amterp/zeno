@@ -129,6 +129,7 @@ extension Roster.Pane {
       under: pane.under,
       helperOrder: pane.helperOrder,
       canvas: pane.hasCanvas ? CanvasInfo(pane.canvas) : nil,
+      conversationBody: pane.hasConversation ? ConversationGroup(pane.conversation) : nil,
       color: pane.color)
   }
 }
@@ -219,10 +220,12 @@ public indirect enum PaneTree: Equatable {
     /// never does, and so never takes one another window is legitimately showing.
     public let bridgeRestarts: UInt32
     public let canvas: CanvasInfo?
+    public let conversation: ConversationGroup?
 
     public init(
       daemon: String = "local", paneID: String, linkSocketPath: String?,
-      fontSizeOffset: Int32 = 0, bridgeRestarts: UInt32 = 0, canvas: CanvasInfo? = nil
+      fontSizeOffset: Int32 = 0, bridgeRestarts: UInt32 = 0, canvas: CanvasInfo? = nil,
+      conversation: ConversationGroup? = nil
     ) {
       // Defaulted so that a test describing a window on one machine does not have to say which.
       self.daemon = daemon
@@ -233,6 +236,7 @@ public indirect enum PaneTree: Equatable {
       self.fontSizeOffset = fontSizeOffset
       self.bridgeRestarts = bridgeRestarts
       self.canvas = canvas
+      self.conversation = conversation
     }
 
     public var key: PaneKey { PaneKey(daemon: daemon, pane: paneID) }
@@ -429,7 +433,8 @@ extension PaneTree {
           linkSocketPath: pane.linkSocketPath.isEmpty ? nil : pane.linkSocketPath,
           fontSizeOffset: pane.fontSizeOffset,
           bridgeRestarts: pane.bridgeRestarts,
-          canvas: pane.hasCanvas ? CanvasInfo(pane.canvas) : nil))
+          canvas: pane.hasCanvas ? CanvasInfo(pane.canvas) : nil,
+          conversation: pane.hasConversation ? ConversationGroup(pane.conversation) : nil))
     case .unreachable(let placeholder):
       self = .unreachable(Placeholder(daemon: placeholder.daemonID, paneID: placeholder.paneID))
     case .split(let split):

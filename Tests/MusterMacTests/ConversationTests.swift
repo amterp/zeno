@@ -565,16 +565,17 @@ struct ConversationTests {
       WindowContents(changed).conversation == ConversationGroup(daemon: "local", group: "review"))
   }
 
-  @Test("while a conversation covers the panes, nothing acts on the pane out of sight")
-  func coveredPanesAreLeftAlone() {
+  @Test("a conversation pane has pane actions and no terminal actions")
+  func aConversationHasPaneActions() {
     let close = #selector(MusterWindow.closePane(_:))
     let split = #selector(MusterWindow.splitRight(_:))
     let leave = #selector(MusterWindow.leaveConversation(_:))
-    #expect(MusterWindow.isAvailable(close))
-    #expect(!MusterWindow.isAvailable(close, covered: true))
-    #expect(MusterWindow.isAvailable(split, covered: true), "making a pane leaves, so it stays")
+    let find = #selector(MusterWindow.find(_:))
+    #expect(MusterWindow.isAvailable(close, conversationFocused: true))
+    #expect(MusterWindow.isAvailable(split, conversationFocused: true))
+    #expect(!MusterWindow.isAvailable(find, conversationFocused: true))
     #expect(!MusterWindow.isAvailable(leave))
-    #expect(MusterWindow.isAvailable(leave, covered: true))
+    #expect(MusterWindow.isAvailable(leave, conversationFocused: true))
   }
 
   @Test("two rows the core sent alike are still told apart")

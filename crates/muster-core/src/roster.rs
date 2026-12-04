@@ -178,6 +178,7 @@ pub struct RosterPane {
     pub color: Option<String>,
     pub key: PaneKey,
     pub canvas: Option<crate::canvas::CanvasInfo>,
+    pub conversation: Option<crate::attention::GroupKey>,
 
     /// Where this pane sits among the window's top-level pane rows, counting from one.
     ///
@@ -565,6 +566,7 @@ impl Roster {
                         let label = pane_label(pane);
                         RosterPane {
                             canvas: pane.canvas.as_ref().map(|canvas| canvas.info.clone()),
+                            conversation: pane.conversation.clone(),
                             place: 0,
                             place_in_tab: at + 1,
                             subtitle: pane_subtitle(pane, &label),
@@ -752,6 +754,7 @@ fn hidden_tabs<'a>(
                 let label = pane_label(pane);
                 tab.panes.push(RosterPane {
                     canvas: pane.canvas.as_ref().map(|canvas| canvas.info.clone()),
+                    conversation: pane.conversation.clone(),
                     key: PaneKey::new(&daemon.id, &pane.id),
                     place: 0,
                     place_in_tab: tab.panes.len() + 1,
@@ -1028,6 +1031,9 @@ pub fn pane_label(pane: &Pane) -> String {
 pub fn pane_beside_callsign(pane: &Pane) -> String {
     if let Some(name) = given_name(pane.name.as_deref()) {
         return name;
+    }
+    if let Some(group) = &pane.conversation {
+        return group.group.clone();
     }
     let harness = pane.agent.as_deref().filter(|agent| !agent.is_empty());
     // With no directory, a callsign is enough to point at the pane by, where the id it would fall

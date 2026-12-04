@@ -278,7 +278,14 @@ pub fn answer_on(response: &Response, json: bool, local: &Local) -> Result<Strin
         Some(response::Payload::Restarted(restarted)) => Ok(restarted_answer(restarted, json)),
         Some(response::Payload::Reopened(reopened)) => Ok(reopened_answer(reopened, json)),
         Some(response::Payload::ClosedPanes(closed)) => Ok(closed_panes(closed, now_ms(), json)),
-        // The window that shows a conversation now: `muster msg open`.
+        Some(response::Payload::Opened(opened)) if !opened.pane_id.is_empty() => Ok(if json {
+            json!({ "window": opened.window, "pane": opened.pane_id, "callsign": opened.callsign })
+                .to_string()
+        } else if opened.callsign.is_empty() {
+            opened.pane_id.clone()
+        } else {
+            opened.callsign.clone()
+        }),
         Some(response::Payload::Opened(opened)) => Ok(if json {
             json!({ "window": opened.window }).to_string()
         } else {
@@ -344,10 +351,11 @@ fn pane_state<'a>(
     pane: Option<&muster_proto::RosterPane>,
     agent: Option<&'a muster_proto::PaneStateChanged>,
 ) -> &'a str {
-    match (pane.and_then(|pane| pane.canvas.as_ref()), agent) {
-        (_, Some(agent)) if agent.state == "unreachable" => "unreachable",
-        (Some(_), _) => "canvas",
-        (_, agent) => agent.map_or("unknown", display_state),
+    match pane {
+        _ if agent.is_some_and(|agent| agent.state == "unreachable") => "unreachable",
+        Some(pane) if pane.conversation.is_some() => "conversation",
+        Some(pane) if pane.canvas.is_some() => "canvas",
+        _ => agent.map_or("unknown", display_state),
     }
 }
 
@@ -728,14 +736,6 @@ fn window_text(window: &Window, now_ms: i64, others: Others, drawn: bool, local:
     let rows = Rows { widths: &widths, states: &states, now_ms, say_machine, helpers: &helpers };
 
     let mut lines: Vec<String> = Vec::new();
-    // First, because it changes what everything below means: the panes listed are under it, and
-    // none of them is on screen while it is.
-    if let Some((_, group)) = conversation(window) {
-        lines.push(styled(
-            &format!("showing the conversation of {group} in place of its panes"),
-            NAME,
-        ));
-    }
     for tab in tabs(window) {
         match drawing.as_ref().and_then(|drawing| drawing.layout(&tab.tab_id)) {
             Some(layout) => {
@@ -939,6 +939,11 @@ fn pane_box(
     {
         lines.push(vec![(canvas.title.clone(), PLAIN)]);
     }
+    if let Some(group) = row.and_then(|row| {
+        row.conversation.as_ref().filter(|group| beside_callsign(row) != group.group)
+    }) {
+        lines.push(vec![(group.group.clone(), PLAIN)]);
+    }
     if say_machine && let Some(row) = row {
         lines.push(vec![(format!("on {}", row.daemon_id), QUIET)]);
     }
@@ -1087,8 +1092,10 @@ impl Rows<'_> {
         // What it waits on says more than its title while it waits, and the two would crowd a line.
         // An unreachable pane shows neither: its title is the last one its daemon had, and would
         // read as what the pane is doing now.
-        let subtitle =
-            pane.canvas.as_ref().map_or(pane.subtitle.as_str(), |canvas| canvas.title.as_str());
+        let subtitle = pane.conversation.as_ref().map_or_else(
+            || pane.canvas.as_ref().map_or(pane.subtitle.as_str(), |canvas| canvas.title.as_str()),
+            |group| if beside_callsign(pane) == group.group { "" } else { group.group.as_str() },
+        );
         let subtitle = agent
             .and_then(displayed_program)
             .and_then(|report| {
@@ -1620,6 +1627,11 @@ fn with_pane(
             "revision": canvas.revision,
         });
     }
+    if let Some(group) = &pane.conversation {
+        row["state"] = pane_state(Some(pane), agent).into();
+        row["display_state"] = row["state"].clone();
+        row["conversation"] = json!({ "daemon": group.daemon_id, "group": group.group });
+    }
     row
 }
 
@@ -1838,8 +1850,7 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
         // Which tab the window is on, named once rather than found by scanning
         // `tabs[].on_screen`, which says the same thing.
         "showing": showing(window),
-        // The group whose conversation the window shows in place of its panes, so an agent can
-        // see that the human is reading it. Null while it shows its panes.
+        // The messaging target of the pane with the keyboard, if it is a conversation.
         "conversation": conversation(window).map(|(daemon, group)| json!({ "daemon": daemon, "group": group })),
         "asking": window.asking.iter().map(|entry| json!({
             "daemon": entry.daemon_id,
@@ -1867,7 +1878,7 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
     })
 }
 
-/// The daemon and group whose conversation the window shows, if it shows one.
+/// The daemon and group of the focused conversation pane.
 fn conversation(window: &Window) -> Option<(&str, &str)> {
     window
         .view

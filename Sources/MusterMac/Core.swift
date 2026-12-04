@@ -1354,14 +1354,12 @@ public enum Core {
 
   /// Shows a group to the human: its banner's Open Conversation, the folded banners' count, the
   /// sidebar's row and the operating system's notification all come here, so what showing a
-  /// group means changes in one place. It shows the group's conversation in place of the
-  /// window's panes, as `muster msg open` does.
+  /// group means changes in one place.
   public static func openConversation(daemonID: String, group: String) {
     _ = showConversation(daemonID: daemonID, group: group)
   }
 
-  /// Shows a group's conversation in place of the window's panes, as `muster msg open` does: nil
-  /// once shown, or the core's reason.
+  /// Opens or focuses a group's conversation pane. Returns the core's reason on refusal.
   public static func showConversation(daemonID: String, group: String) -> String? {
     var show = Muster_ShowConversation()
     show.daemonID = daemonID
@@ -1476,10 +1474,13 @@ public enum Core {
     sendLater(request, queue: conversationActions) { _ in }
   }
 
-  /// Returns the window from a group's conversation to its panes, with the keyboard where it was.
-  public static func leaveConversation() {
+  /// Closes a conversation pane. With no pane named, closes the focused conversation.
+  public static func leaveConversation(pane: PaneKey? = nil) {
     var request = Muster_Request()
-    request.leaveConversation = Muster_LeaveConversation()
+    var close = Muster_LeaveConversation()
+    close.daemonID = pane?.daemon ?? ""
+    close.paneID = pane?.pane ?? ""
+    request.leaveConversation = close
     send(request)
   }
 

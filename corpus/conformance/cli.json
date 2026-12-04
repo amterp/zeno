@@ -2744,8 +2744,23 @@
       }
     },
     {
+      "name": "a conversation opens in a tab",
+      "why": "Scripts can pick the placement of a new conversation pane.",
+      "given": {
+        "argv": ["msg", "open", "--group", "review", "--placement", "tab"]
+      },
+      "expect": {
+        "request": {
+          "show_conversation": {
+            "group": "review",
+            "placement": "tab"
+          }
+        }
+      }
+    },
+    {
       "name": "a conversation is closed from a script",
-      "why": "Everything a chord does, `muster` does (AGENTS.md, Driving Muster): `muster msg close` returns the window from its conversation to its panes, the request Esc sends. It names no group, since a window shows one conversation at most.",
+      "why": "Everything a chord does, `muster` does (AGENTS.md, Driving Muster): `muster msg close` closes the focused conversation pane, the request Esc sends.",
       "given": {
         "argv": [
           "msg",
