@@ -2,7 +2,7 @@
 
 use muster_daemon_proto as proto;
 use muster_msg::{
-    Action, Call, Caught, Change, Entry, Liveness, Member, Reach, Refusal, Reply, What,
+    Action, Call, Caught, Change, Entry, Liveness, Member, MusterPost, Reach, Refusal, Reply, What,
 };
 use proto::msg_answer;
 use proto::peer_call::{self, Call as Called};
@@ -50,9 +50,15 @@ pub(super) fn call_to(call: &Call) -> Called {
         Call::Since { group, after } => Called::Since(peer_call::Since { group, after }),
         Call::Who { group } => Called::Who(peer_call::Who { group }),
         Call::Whom { name } => Called::Whom(peer_call::Whom { name }),
-        Call::Muster { group, to, body, head } => {
-            Called::Muster(peer_call::Muster { group, to, body, head })
-        }
+        Call::Muster { group, to, post, head } => Called::Muster(peer_call::Muster {
+            group,
+            to,
+            body: post.body,
+            head,
+            urgent: post.urgent,
+            answers: post.answers,
+            via_plugin: post.via_plugin,
+        }),
     }
 }
 
@@ -87,7 +93,12 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
         Called::Muster(muster) => Call::Muster {
             group: muster.group,
             to: muster.to,
-            body: muster.body,
+            post: MusterPost {
+                body: muster.body,
+                urgent: muster.urgent,
+                answers: muster.answers,
+                via_plugin: muster.via_plugin,
+            },
             head: muster.head,
         },
         Called::Replicate(_) | Called::Carried(_) | Called::Forget(_) => return None,
@@ -126,6 +137,7 @@ fn entry_from(entry: msg_answer::Entry) -> Option<Entry> {
             answering: message.answering.map(answering_from),
             via: message.via,
             operation: None,
+            via_plugin: message.via_plugin,
         },
         Said::Created(by) => What::Created { by },
         Said::Joined(who) => What::Joined { who },
@@ -670,6 +682,7 @@ mod tests {
                         answering: None,
                         via: None,
                         operation: None,
+                        via_plugin: Some("compaction".into()),
                     },
                 },
                 Entry {
@@ -689,6 +702,7 @@ mod tests {
                         }),
                         via: Some("lookout".into()),
                         operation: None,
+                        via_plugin: None,
                     },
                 },
                 Entry {

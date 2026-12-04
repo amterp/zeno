@@ -1668,6 +1668,8 @@ message MsgAnswer {
     optional string recommended = 8;
     // Since 1.16. Its author wants no reply.
     bool no_reply = 9;
+    // Since 1.20. The plugin that had Muster post it, for a message by `@muster`.
+    optional string via_plugin = 10;
   }
 
   message Members {
@@ -3468,6 +3470,11 @@ message PeerCall {
     repeated string to = 2;
     string body = 3;
     uint64 head = 4;
+    // Since 1.20. As a post's: what a plugin had Muster say carries its flags and answers, and
+    // which plugin it was.
+    bool urgent = 5;
+    repeated string answers = 6;
+    optional string via_plugin = 7;
   }
 
   message Forget {

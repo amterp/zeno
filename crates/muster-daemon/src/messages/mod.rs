@@ -15,6 +15,7 @@ mod long_blocks;
 mod makers;
 mod notices;
 pub(crate) mod peer;
+mod plugin_posts;
 mod presence;
 mod prompt;
 mod ready_lines;
@@ -66,6 +67,10 @@ pub(crate) fn declare_human_home(shared: &Shared, peer: Option<&muster_msg::Peer
 }
 
 pub(crate) use peer::Peers;
+pub(crate) use plugin_posts::{
+    Carriers, Ended as PostEnded, Post as PluginPost, Said, TellPerson, post as plugin_post,
+    tell_maker, tell_person, wake_again,
+};
 #[cfg(test)]
 pub(crate) use presence::Panes as TestPresence;
 pub(crate) use presence::agent_to_come;
@@ -1929,7 +1934,26 @@ fn delivering_caused(
     cause: Option<&Cause>,
     act: impl FnOnce(&mut Messaging<Files>) -> Result<muster_msg::Posted, Refusal>,
 ) -> Result<Delivered, Reply> {
-    let (mut posted, holding) = {
+    let (mut posted, mut rang) = storing(shared, panes, cause, act)?;
+    let elsewhere = peer::tell(shared, &posted.tell);
+    posted
+        .reached
+        .extend(elsewhere.iter().map(|reached| (reached.name.clone(), wire::reach_from(reached))));
+    rang.elsewhere.extend(elsewhere);
+    let activities = activities_of(shared, &posted.reached, panes);
+    Ok(Delivered { posted, rang, activities })
+}
+
+/// The part of [`delivering`] on this machine: runs `act` under the messaging lock and rings
+/// whoever it wakes here once the lock is let go. The other machines with members in the group
+/// are left to be told of the new entry, as `posted.tell` names them.
+fn storing(
+    shared: &Shared,
+    panes: &Panes,
+    cause: Option<&Cause>,
+    act: impl FnOnce(&mut Messaging<Files>) -> Result<muster_msg::Posted, Refusal>,
+) -> Result<(muster_msg::Posted, Rang), Reply> {
+    let (posted, holding) = {
         let mut messages = shared.messages();
         if messages.handing_over {
             return Err(refused_as("", "handing_over", HANDING_OVER));
@@ -1948,17 +1972,11 @@ fn delivering_caused(
         messages.cause = None;
         (posted, holding)
     };
-    let mut rang = ring(shared, holding);
-    let elsewhere = peer::tell(shared, &posted.tell);
-    posted
-        .reached
-        .extend(elsewhere.iter().map(|reached| (reached.name.clone(), wire::reach_from(reached))));
-    rang.elsewhere.extend(elsewhere);
+    let rang = ring(shared, holding);
     if let Some(error) = &posted.unsaved {
         kept_nothing(&Refusal::Store { error: error.clone() });
     }
-    let activities = activities_of(shared, &posted.reached, panes);
-    Ok(Delivered { posted, rang, activities })
+    Ok((posted, rang))
 }
 
 /// What each agent a post reached on this machine is doing.
@@ -2708,6 +2726,7 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
             recommended,
             answering,
             via,
+            via_plugin,
             ..
         } => Said::Message(msg_answer::Message {
             author: author.clone(),
@@ -2719,6 +2738,7 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
             recommended: recommended.clone(),
             answering: answering.as_ref().map(answering_of),
             via: via.clone(),
+            via_plugin: via_plugin.clone(),
         }),
         What::Created { by } => Said::Created(by.clone()),
         What::Joined { who } => Said::Joined(who.clone()),

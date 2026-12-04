@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
+use muster_msg::MusterPost;
 
 use super::presence::Panes;
 use super::{delivering, now_ms, told};
@@ -45,7 +46,12 @@ pub(super) fn look(shared: &Arc<Shared>) {
     for nudge in due {
         let body = body(&nudge);
         let delivered = delivering(shared, &panes, |service| {
-            service.tell_alone_as_muster(&nudge.pane, &body, &panes, now_ms())
+            service.tell_alone_as_muster(
+                &nudge.pane,
+                &MusterPost::new(body.as_str()),
+                &panes,
+                now_ms(),
+            )
         });
         match delivered {
             Ok(delivered) => {

@@ -1195,9 +1195,10 @@ impl<S: Store> Messaging<S> {
             recommended: content.recommended.map(str::to_string),
             answering: content.answering.cloned(),
             via: content.operation.map(|operation| operation.client.clone()),
-            operation: content
-                .operation
-                .map(|operation| OperationId { id: operation.id.clone(), asked: operation.asked }),
+            operation: content.operation.map(|operation| {
+                Box::new(OperationId { id: operation.id.clone(), asked: operation.asked })
+            }),
+            via_plugin: None,
         };
         let seq = self.append(group, message, now_ms)?;
         if let Some(operation) = content.operation {
@@ -1263,11 +1264,11 @@ impl<S: Store> Messaging<S> {
         &mut self,
         group: &str,
         to: Vec<String>,
-        body: &str,
+        post: &MusterPost,
         presence: &dyn Presence,
         now_ms: u64,
     ) -> Result<Posted, Refusal> {
-        check_body(body)?;
+        post.check()?;
         if !self.groups.contains_key(group) {
             return Err(Refusal::NoSuchGroup { group: group.to_string() });
         }
@@ -1275,17 +1276,18 @@ impl<S: Store> Messaging<S> {
         let message = What::Message {
             author: MUSTER.to_string(),
             to: to.clone(),
-            body: body.to_string(),
-            urgent: false,
+            body: post.body.clone(),
+            urgent: post.urgent,
             no_reply: false,
-            answers: Vec::new(),
+            answers: post.answers.clone(),
             recommended: None,
             answering: None,
             via: None,
             operation: None,
+            via_plugin: post.via_plugin.clone(),
         };
         let seq = self.append(group, message, now_ms)?;
-        Ok(self.posted(MUSTER, group, seq, to, false, None, presence, now_ms))
+        Ok(self.posted(MUSTER, group, seq, to, post.urgent, None, presence, now_ms))
     }
 
     /// Posts what Muster has to say to `to` about `about`, as [`MUSTER`]: a helper's maker told
@@ -1307,15 +1309,15 @@ impl<S: Store> Messaging<S> {
         to: &str,
         about: &str,
         called: Option<&str>,
-        body: &str,
+        post: &MusterPost,
         presence: &dyn Presence,
         now_ms: u64,
     ) -> Result<Posted, Refusal> {
-        check_body(body)?;
+        post.check()?;
         let to = self.party(to, None, presence);
         let about = self.party(about, called, presence);
         let group = self.group_of_two(&to, &about, now_ms)?;
-        self.post_as_muster(&group, vec![to], body, presence, now_ms)
+        self.post_as_muster(&group, vec![to], post, presence, now_ms)
     }
 
     /// Posts what Muster has to tell `to` alone, as [`MUSTER`]: that a wait it declared is over,
@@ -1325,11 +1327,11 @@ impl<S: Store> Messaging<S> {
     pub fn tell_alone_as_muster(
         &mut self,
         to: &str,
-        body: &str,
+        post: &MusterPost,
         presence: &dyn Presence,
         now_ms: u64,
     ) -> Result<Posted, Refusal> {
-        check_body(body)?;
+        post.check()?;
         let to = self.party(to, None, presence);
         let own = self
             .memberships(&to)
@@ -1343,7 +1345,7 @@ impl<S: Store> Messaging<S> {
             self.add_member(&group, &to, now_ms)?;
             group
         };
-        self.post_as_muster(&group, vec![to], body, presence, now_ms)
+        self.post_as_muster(&group, vec![to], post, presence, now_ms)
     }
 
     /// The participant Muster speaks to or of for `name`: the human, here or where it is homed;
@@ -1384,15 +1386,34 @@ impl<S: Store> Messaging<S> {
         to: &str,
         about: &str,
         called: Option<&str>,
-        body: &str,
+        post: &MusterPost,
         presence: &dyn Presence,
     ) -> Result<Option<Away>, Refusal> {
         let to = self.party(to, None, presence);
         let about = self.party(about, called, presence);
         match self.shared_by_two(&to, &about) {
-            Some(group) => self.route_muster(&group, &[to], body),
+            Some(group) => self.route_muster(&group, &[to], post),
             None => Ok(None),
         }
+    }
+
+    /// The member of `group` that `name` means: the member by that name, or else the one in the
+    /// pane of that id.
+    pub fn member_meant(&self, group: &str, name: &str) -> Result<String, Refusal> {
+        let Some(kept) = self.groups.get(group) else {
+            return Err(Refusal::NoSuchGroup { group: group.to_string() });
+        };
+        if kept.members.contains(name) {
+            return Ok(name.to_string());
+        }
+        self.in_pane(name)
+            .into_iter()
+            .find(|held| kept.members.contains(*held))
+            .map(str::to_string)
+            .ok_or_else(|| Refusal::AddresseeNotInGroup {
+                name: name.to_string(),
+                group: group.to_string(),
+            })
     }
 
     /// The group the two already share that [`Self::tell_as_muster`] would tell `to` about
@@ -4187,6 +4208,32 @@ pub(crate) fn check_answers(answers: &[String]) -> Result<(), Refusal> {
         }
     }
     Ok(())
+}
+
+/// What Muster says in a post of its own, as [`MUSTER`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MusterPost {
+    pub body: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub urgent: bool,
+    /// Answers it offers, which make it a question.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answers: Vec<String>,
+    /// The plugin that had Muster post it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via_plugin: Option<String>,
+}
+
+impl MusterPost {
+    pub fn new(body: impl Into<String>) -> MusterPost {
+        MusterPost { body: body.into(), ..MusterPost::default() }
+    }
+
+    /// Refuses an empty or oversized body, and answers no question could offer.
+    pub fn check(&self) -> Result<(), Refusal> {
+        check_body(&self.body)?;
+        check_answers(&self.answers)
+    }
 }
 
 pub(crate) fn check_body(body: &str) -> Result<(), Refusal> {

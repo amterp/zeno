@@ -29,7 +29,7 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::names::{Mint, Minter};
 use muster_daemon_proto as proto;
-use muster_msg::{Activity, Presence, Reach};
+use muster_msg::{Activity, MusterPost, Presence, Reach};
 
 use super::busy::{ASK_BUSY_AGAIN, Busy};
 use super::presence::Panes;
@@ -1025,7 +1025,7 @@ fn tell_maker(shared: &Arc<Shared>, panes: &Panes, tell: &Tell) -> bool {
         &tell.to,
         &tell.helper,
         None,
-        &tell.body,
+        &MusterPost::new(tell.body.as_str()),
         panes,
     );
     match routed {
@@ -1044,7 +1044,14 @@ fn tell_maker(shared: &Arc<Shared>, panes: &Panes, tell: &Tell) -> bool {
         }
     }
     let delivered = delivering(shared, panes, |service| {
-        service.tell_as_muster(&tell.to, &tell.helper, None, &tell.body, panes, now_ms())
+        service.tell_as_muster(
+            &tell.to,
+            &tell.helper,
+            None,
+            &MusterPost::new(tell.body.as_str()),
+            panes,
+            now_ms(),
+        )
     });
     match delivered {
         Ok(delivered) => {

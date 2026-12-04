@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
-use muster_msg::{Activity, Holding, PaneClosed, Peer, Presence, Ringable, Via};
+use muster_msg::{Activity, Holding, MusterPost, PaneClosed, Peer, Presence, Ringable, Via};
 
 use super::busy::ASK_BUSY_AGAIN;
 use super::doorbell::Held;
@@ -1202,8 +1202,9 @@ fn act_on(shared: &Arc<Shared>, panes: &Panes, act: Act, others: &HashMap<String
                 tell_at_home(shared, group, to, &body);
                 return;
             }
+            let post = MusterPost::new(body.as_str());
             let delivered = delivering(shared, panes, |service| {
-                service.post_as_muster(&group, to.clone(), &body, panes, now_ms())
+                service.post_as_muster(&group, to.clone(), &post, panes, now_ms())
             });
             match delivered {
                 Ok(delivered) => {
@@ -1238,7 +1239,7 @@ fn act_on(shared: &Arc<Shared>, panes: &Panes, act: Act, others: &HashMap<String
 
 /// Has the machine that keeps `group` post what whoever waits is told ([`notices`]).
 fn tell_at_home(shared: &Arc<Shared>, group: String, to: Vec<String>, body: &str) {
-    let away = match shared.messages().service.route_muster(&group, &to, body) {
+    let away = match shared.messages().service.route_muster(&group, &to, &MusterPost::new(body)) {
         Ok(Some(away)) => away,
         Ok(None) => {
             untold(&group, &to, "the group is kept here now; the next stall is told here");

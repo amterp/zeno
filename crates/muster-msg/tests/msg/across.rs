@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use muster_msg::{
     Action, Answering, Call, Caller, Caught, Draft, Entry, Found, HUMAN, Inbox, Joined, Liveness,
-    MUSTER, Member, Memory, Messaging, Operation, Participant, Peer, Policy, Posted, Presence,
-    Reach, Refusal, Reply, Route, Settled, Tell, Unread, Via, Wake, What,
+    MUSTER, Member, Memory, Messaging, MusterPost, Operation, Participant, Peer, Policy, Posted,
+    Presence, Reach, Refusal, Reply, Route, Settled, Tell, Unread, Via, Wake, What,
 };
 
 #[derive(Default)]
@@ -427,8 +427,9 @@ impl Wire {
     fn muster_tells(&mut self, side: Side, to: &str, about: &str, called: Option<&str>) -> Posted {
         let now = self.tick();
         let (service, sessions) = self.split(side);
-        let mut posted =
-            service.tell_as_muster(to, about, called, "a notice", sessions, now).unwrap();
+        let mut posted = service
+            .tell_as_muster(to, about, called, &MusterPost::new("a notice"), sessions, now)
+            .unwrap();
         self.wakes.extend(posted.wakes.iter().map(|wake| (side, wake.clone())));
         let reached = self.tell(side, &posted.tell);
         posted.reached.extend(reached);
@@ -603,7 +604,9 @@ fn a_stall_in_a_group_kept_on_another_machine_is_told_through_its_home() {
     assert_eq!(body, "critic@devenv has not read #4, from builder");
     let to = ["builder@lap".to_string()];
     let (devenv, _) = wire.split(Side::Devenv);
-    let Some(away) = devenv.route_muster("review@lap", &to, &body).unwrap() else {
+    let Some(away) =
+        devenv.route_muster("review@lap", &to, &MusterPost::new(body.clone())).unwrap()
+    else {
         panic!("a replica's notice is posted by its home");
     };
     assert_eq!(away.machine, "lap");
@@ -624,16 +627,20 @@ fn a_stall_in_a_group_kept_on_another_machine_is_told_through_its_home() {
 
     let stranger = ["stranger@lap".to_string()];
     let (devenv, _) = wire.split(Side::Devenv);
-    let outside = devenv.route_muster("review@lap", &stranger, &body);
+    let outside = devenv.route_muster("review@lap", &stranger, &MusterPost::new(body.clone()));
     assert!(matches!(outside, Err(Refusal::AddresseeNotInGroup { .. })), "{outside:?}");
     let (laptop, _) = wire.split(Side::Laptop);
-    let here = laptop.route_muster("review", &["critic@devenv".to_string()], &body);
+    let here = laptop.route_muster(
+        "review",
+        &["critic@devenv".to_string()],
+        &MusterPost::new(body.clone()),
+    );
     assert_eq!(here, Ok(None));
     // The home checks for itself whom a notice is for.
     let call = Call::Muster {
         group: "review".to_string(),
         to: vec!["stranger".to_string()],
-        body,
+        post: MusterPost::new(body),
         head: 0,
     };
     let refused = wire.send(Side::Devenv, &call);
@@ -652,7 +659,7 @@ fn musters_notice_in_a_replica_holds_nobody_up() {
     let call = Call::Muster {
         group: "review".to_string(),
         to: vec!["p2dev".to_string()],
-        body: "a notice".to_string(),
+        post: MusterPost::new("a notice"),
         head: 0,
     };
     wire.send(Side::Devenv, &call).unwrap();
@@ -1736,6 +1743,7 @@ fn entries_from_a_home_with_names_no_participant_could_have_are_refused() {
             answering: None,
             via: None,
             operation: None,
+            via_plugin: None,
         },
     };
     let caught = |group: &str, author: &str| Caught {
@@ -2551,7 +2559,13 @@ fn a_maker_on_another_machine_is_told_in_the_group_the_two_already_share() {
 
     let (devenv, sessions) = wire.split(Side::Devenv);
     let away = devenv
-        .route_tell_as_muster("p1lap@lap", "p2dev", None, "p2dev is blocked", sessions)
+        .route_tell_as_muster(
+            "p1lap@lap",
+            "p2dev",
+            None,
+            &MusterPost::new("p2dev is blocked"),
+            sessions,
+        )
         .unwrap()
         .expect("the pair's group is kept on the laptop");
     assert_eq!(away.machine, "lap");
@@ -2575,7 +2589,13 @@ fn a_maker_sharing_no_group_with_its_helper_is_told_in_one_made_here() {
     wire.pane(Side::Laptop, "p1lap");
     wire.pane(Side::Devenv, "p2dev");
     let (devenv, sessions) = wire.split(Side::Devenv);
-    let away = devenv.route_tell_as_muster("p1lap@lap", "p2dev", None, "blocked", sessions);
+    let away = devenv.route_tell_as_muster(
+        "p1lap@lap",
+        "p2dev",
+        None,
+        &MusterPost::new("blocked"),
+        sessions,
+    );
     assert_eq!(away.unwrap(), None);
 }
 

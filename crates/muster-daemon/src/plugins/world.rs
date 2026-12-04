@@ -57,6 +57,10 @@ pub(crate) fn pane(
         quiet: record.quiet,
         hidden,
         context: record.context,
+        // The date a dialog's Return or Esc left in place, so it names one block throughout.
+        block_since_ms: (record.agent_state() == proto::AgentState::Blocked)
+            .then_some(record.state_since_ms)
+            .flatten(),
         ..Pane::default()
     }
 }

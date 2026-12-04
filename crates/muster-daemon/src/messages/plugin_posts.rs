@@ -1,0 +1,399 @@
+//! The messages a plugin has Muster post, as `@muster` (`docs/lua-plugins.md`, sections 4.5 and
+//! 6.2), carried out on the `plugin-intents` thread.
+//!
+//! A post is stored and rung here, and the intent is done then. Telling the other machines with
+//! members in the group waits on each machine's link, so it is handed to a thread per machine,
+//! `plugin-carry-<machine>`, and the intents queued behind it never wait on a slow link. A post
+//! for a group kept on another machine is asked of that machine, and ends when it answers.
+//!
+//! Guards are checked under the session lock, which is let go before the messaging lock is
+//! taken: `compact_nudges.rs` records why a post stays off the session's path.
+
+use std::collections::HashMap;
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, Weak};
+
+use muster_core::diagnostics::{log, poison};
+use muster_core::fields;
+use muster_msg::{Away, HUMAN, MusterPost, Posted, Presence, Refusal, Tell, split_machine};
+
+use super::notices::post_at_home_then;
+use super::presence::Panes;
+use super::{peer, ring, storing, words};
+use crate::compaction;
+use crate::session::Shared;
+
+/// How a plugin's message came out at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Said {
+    Done,
+    /// Asked of the group's home on another machine; `ended` is called once it answers.
+    Asked,
+    Refused(&'static str),
+}
+
+/// Called once the home of a group kept elsewhere has answered: `None` when it posted, or the
+/// reason the intent was refused.
+pub(crate) type Ended = Box<dyn FnOnce(Option<&'static str>) + Send>;
+
+/// A plugin's `Post`.
+pub(crate) struct Post<'a> {
+    pub(crate) plugin: &'a str,
+    pub(crate) to: &'a [String],
+    pub(crate) group: Option<&'a str>,
+    pub(crate) body: &'a str,
+    pub(crate) urgent: bool,
+    pub(crate) alone: bool,
+    pub(crate) options: &'a [String],
+    pub(crate) guards: &'a compaction::Guards,
+}
+
+/// Posts a plugin's message: to the one recipient alone when it names no group, or in its
+/// group. Guards apply only to a post with one recipient, an agent in a pane here.
+pub(crate) fn post(
+    shared: &Arc<Shared>,
+    carriers: &Carriers,
+    post: &Post<'_>,
+    ended: Ended,
+) -> Said {
+    let said = MusterPost {
+        body: post.body.to_string(),
+        urgent: post.urgent,
+        answers: post.options.to_vec(),
+        via_plugin: Some(post.plugin.to_string()),
+    };
+    if said.check().is_err() {
+        return Said::Refused("invalid");
+    }
+    let guarded = post.guards.session.is_some() || post.guards.context.is_some();
+    let guarded = guarded || post.guards.unless_pending;
+    if post.alone && post.group.is_some() {
+        return Said::Refused("invalid");
+    }
+    let Some(group) = post.group else {
+        let [pane] = post.to else { return Said::Refused("invalid") };
+        if let Some(refused) = unreachable(shared, pane) {
+            return refused;
+        }
+        if let Err(refused) = shared.lock().post_guards_hold(pane, post.guards) {
+            return Said::Refused(refused.word);
+        }
+        let panes = Panes::of(shared);
+        return posted_here(shared, carriers, post.plugin, &panes, |service, now_ms| {
+            service.tell_alone_as_muster(pane, &said, &panes, now_ms)
+        });
+    };
+    let (to, pane) = {
+        let messages = shared.messages();
+        let to: Result<Vec<String>, Refusal> =
+            post.to.iter().map(|name| messages.service.member_meant(group, name)).collect();
+        let to = match to {
+            Ok(to) => to,
+            Err(refusal) => return refused(post.plugin, &refusal),
+        };
+        let pane = match to.as_slice() {
+            [one] => messages.service.participant(one).and_then(|held| held.pane.clone()),
+            _ => None,
+        };
+        (to, pane)
+    };
+    let panes = Panes::of(shared);
+    if guarded {
+        let Some(pane) = pane else { return Said::Refused("invalid") };
+        if let Err(refused) = shared.lock().post_guards_hold(&pane, post.guards) {
+            return Said::Refused(refused.word);
+        }
+    }
+    let routed = shared.messages().service.route_muster(group, &to, &said);
+    match routed {
+        Ok(Some(away)) => posted_at_home(shared, away, &said, ended),
+        Ok(None) => posted_here(shared, carriers, post.plugin, &panes, |service, now_ms| {
+            service.post_as_muster(group, to.clone(), &said, &panes, now_ms)
+        }),
+        Err(refusal) => refused(post.plugin, &refusal),
+    }
+}
+
+/// Tells a helper's maker, in the group the two share or one made for them.
+pub(crate) fn tell_maker(
+    shared: &Arc<Shared>,
+    carriers: &Carriers,
+    plugin: &str,
+    helper: &str,
+    body: &str,
+    ended: Ended,
+) -> Said {
+    let panes = Panes::of(shared);
+    let Some(maker) = panes.maker_of(helper).map(str::to_string) else {
+        return Said::Refused("no_pane");
+    };
+    if !panes.exists(&maker) {
+        // Finding which participant a maker on another machine is asks that machine.
+        log::info(
+            "plugin.tell_maker.elsewhere",
+            fields! { "plugin" => plugin, "helper" => helper, "maker" => maker },
+        );
+        return Said::Refused("unreachable");
+    }
+    let said = MusterPost { via_plugin: Some(plugin.to_string()), ..MusterPost::new(body) };
+    let to = shared.messages().service.in_pane(&maker).first().map_or(maker, ToString::to_string);
+    let routed = shared.messages().service.route_tell_as_muster(&to, helper, None, &said, &panes);
+    match routed {
+        Ok(Some(away)) => posted_at_home(shared, away, &said, ended),
+        Ok(None) => posted_here(shared, carriers, plugin, &panes, |service, now_ms| {
+            service.tell_as_muster(&to, helper, None, &said, &panes, now_ms)
+        }),
+        Err(refusal) => refused(plugin, &refusal),
+    }
+}
+
+/// A plugin's `TellPerson`.
+pub(crate) struct TellPerson<'a> {
+    pub(crate) plugin: &'a str,
+    pub(crate) body: &'a str,
+    pub(crate) about: Option<&'a str>,
+    pub(crate) options: &'a [String],
+    pub(crate) block: Option<u64>,
+}
+
+/// Tells the person: about an agent, in the group the two share, or in a group of the person
+/// alone. With `block`, only once for that one dialog.
+pub(crate) fn tell_person(
+    shared: &Arc<Shared>,
+    carriers: &Carriers,
+    tell: &TellPerson<'_>,
+    ended: Ended,
+) -> Said {
+    let said = MusterPost {
+        answers: tell.options.to_vec(),
+        via_plugin: Some(tell.plugin.to_string()),
+        ..MusterPost::new(tell.body)
+    };
+    if said.check().is_err() {
+        return Said::Refused("invalid");
+    }
+    let Some(pane) = tell.about else {
+        if !super::human_home_is_here(shared) {
+            return Said::Refused("unreachable");
+        }
+        let panes = Panes::of(shared);
+        return posted_here(shared, carriers, tell.plugin, &panes, |service, now_ms| {
+            service.tell_alone_as_muster(HUMAN, &said, &panes, now_ms)
+        });
+    };
+    if let Err(refused) = shared.lock().tell_person_about(pane, tell.block) {
+        return Said::Refused(refused.word);
+    }
+    let untold = {
+        let (shared, pane) = (Arc::downgrade(shared), pane.to_string());
+        let block = tell.block;
+        move || {
+            if let (Some(shared), Some(since_ms)) = (shared.upgrade(), block) {
+                shared.lock().person_not_told(&pane, since_ms);
+            }
+        }
+    };
+    let panes = Panes::of(shared);
+    let called = panes.name_of(pane);
+    let routed = shared.messages().service.route_tell_as_muster(
+        HUMAN,
+        pane,
+        called.as_deref(),
+        &said,
+        &panes,
+    );
+    let said = match routed {
+        Ok(Some(away)) => {
+            let ended: Ended = Box::new(move |reason| {
+                if reason.is_some() {
+                    untold();
+                }
+                ended(reason);
+            });
+            return posted_at_home(shared, away, &said, ended);
+        }
+        Ok(None) => posted_here(shared, carriers, tell.plugin, &panes, |service, now_ms| {
+            service.tell_as_muster(HUMAN, pane, called.as_deref(), &said, &panes, now_ms)
+        }),
+        Err(refusal) => refused(tell.plugin, &refusal),
+    };
+    if said != Said::Done {
+        untold();
+    }
+    said
+}
+
+/// Wakes `member` for `group` once more, while the first message it has not read there is still
+/// `expect_first`.
+pub(crate) fn wake_again(
+    shared: &Arc<Shared>,
+    member: &str,
+    group: &str,
+    expect_first: u64,
+) -> Said {
+    if split_machine(member).is_some() {
+        return Said::Refused("unreachable");
+    }
+    let panes = Panes::of(shared);
+    let holding = {
+        let mut messages = shared.messages();
+        let first = messages
+            .service
+            .holding()
+            .into_iter()
+            .find(|held| held.name == member && held.group == group)
+            .map(|held| held.first);
+        if first != Some(expect_first) {
+            return Said::Refused("first_changed");
+        }
+        let Some(wake) = messages.service.wake_again(member, group, &panes) else {
+            return Said::Refused("cannot");
+        };
+        messages.hold(&[wake], &[], &panes)
+    };
+    log::info("msg.group.woken_again", fields! { "group" => group, "member" => member });
+    ring(shared, holding);
+    Said::Done
+}
+
+/// Refused with `unreachable` when another machine holds `pane`: an intent is not yet carried to
+/// the machine that owns its pane.
+fn unreachable(shared: &Shared, pane: &str) -> Option<Said> {
+    let elsewhere =
+        shared.lock().intent_subject(pane).is_none() && shared.api.linked.holding(pane).is_some();
+    elsewhere.then_some(Said::Refused("unreachable"))
+}
+
+/// Stores and rings a post here, and hands telling the other machines to their threads.
+fn posted_here(
+    shared: &Arc<Shared>,
+    carriers: &Carriers,
+    plugin: &str,
+    panes: &Panes,
+    act: impl FnOnce(&mut muster_msg::Messaging<super::store::Files>, u64) -> Result<Posted, Refusal>,
+) -> Said {
+    match storing(shared, panes, None, |service| act(service, super::now_ms())) {
+        Ok((posted, _)) => {
+            log::info(
+                "msg.plugin.posted",
+                fields! { "plugin" => plugin, "group" => posted.group, "seq" => posted.seq },
+            );
+            carriers.tell(shared, posted.tell);
+            Said::Done
+        }
+        Err(reply) => {
+            log::warn(
+                "msg.plugin.unposted",
+                fields! {
+                    "plugin" => plugin,
+                    "reason" => reply.reason,
+                    "impact" => "the plugin's message was not posted, and its intent ends \
+                                 refused with cannot",
+                    "check" => "the reason: a daemon handing its panes over, or a store that \
+                                would not write",
+                },
+            );
+            Said::Refused("cannot")
+        }
+    }
+}
+
+/// Asks the home of a group kept on another machine to post Muster's message.
+fn posted_at_home(shared: &Arc<Shared>, away: Away, said: &MusterPost, ended: Ended) -> Said {
+    let plugin = said.via_plugin.clone().unwrap_or_default();
+    post_at_home_then(shared, away, "msg.plugin.posted", said.body.len(), move |settled| {
+        match settled {
+            Ok(()) => ended(None),
+            Err(why) => {
+                log::warn(
+                    "msg.plugin.unposted",
+                    fields! {
+                        "plugin" => plugin,
+                        "reason" => why,
+                        "impact" => "the plugin's message was not posted where its group is \
+                                     kept, and its intent ends refused with unreachable",
+                        "check" => "the link to the group's home, and that machine's Muster \
+                                    version",
+                    },
+                );
+                ended(Some("unreachable"));
+            }
+        }
+    });
+    Said::Asked
+}
+
+fn refused(plugin: &str, refusal: &Refusal) -> Said {
+    let reason = match refusal {
+        Refusal::Unreachable { .. } => "unreachable",
+        Refusal::AddresseeNotInGroup { .. } => "no_pane",
+        Refusal::NoSuchGroup { .. } => "no_group",
+        _ => "cannot",
+    };
+    log::info(
+        "msg.plugin.refused",
+        fields! { "plugin" => plugin, "reason" => reason, "why" => words(refusal) },
+    );
+    Said::Refused(reason)
+}
+
+/// A thread per linked machine that tells it of the entries a plugin's posts added, in order.
+#[derive(Debug, Default)]
+pub(crate) struct Carriers {
+    machines: Mutex<HashMap<String, Sender<Tell>>>,
+}
+
+impl Carriers {
+    fn tell(&self, shared: &Arc<Shared>, tells: Vec<Tell>) {
+        let mut machines = poison::lock(&self.machines, "daemon.plugins.carriers");
+        for tell in tells {
+            let machine = tell.machine.clone();
+            let sent = match machines.get(&machine) {
+                Some(carrier) => carrier.send(tell),
+                None => match Self::start(&machine, Arc::downgrade(shared)) {
+                    Some(carrier) => {
+                        let sent = carrier.send(tell);
+                        machines.insert(machine.clone(), carrier);
+                        sent
+                    }
+                    None => continue,
+                },
+            };
+            if sent.is_err() {
+                machines.remove(&machine);
+            }
+        }
+    }
+
+    fn start(machine: &str, shared: Weak<Shared>) -> Option<Sender<Tell>> {
+        let (send, take) = mpsc::channel::<Tell>();
+        let spawned =
+            std::thread::Builder::new().name(format!("plugin-carry-{machine}")).spawn(move || {
+                for tell in take {
+                    let Some(shared) = shared.upgrade() else { return };
+                    peer::tell(&shared, &[tell]);
+                }
+            });
+        match spawned {
+            Ok(_) => Some(send),
+            Err(error) => {
+                log::warn(
+                    "plugin.carry.no_thread",
+                    fields! {
+                        "machine" => machine,
+                        "error" => error,
+                        "impact" => "a plugin's message is not sent on to that machine now; it \
+                                     catches up when the link next comes back",
+                        "check" => "whether the daemon is out of threads",
+                    },
+                );
+                None
+            }
+        }
+    }
+
+    /// Lets each thread end once it has told its machine what it holds.
+    pub(crate) fn stop(&self) {
+        poison::lock(&self.machines, "daemon.plugins.carriers").clear();
+    }
+}

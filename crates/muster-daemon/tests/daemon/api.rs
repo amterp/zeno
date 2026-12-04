@@ -60,6 +60,7 @@ fn an_api_client_is_welcomed_by_its_own_version_whatever_the_internal_one_says()
         "pane.clear",
         "pane.close",
         "pane.compact",
+        "pane.guards",
         "pane.new",
         "pane.new_canvas",
         "pane.read_canvas",

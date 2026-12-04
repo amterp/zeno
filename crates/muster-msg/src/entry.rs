@@ -46,7 +46,10 @@ pub enum What {
         /// The operation id that program named the post by, kept in the post's own entry so
         /// that the log alone says a retry was posted already. Only in the group's home's log.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        operation: Option<OperationId>,
+        operation: Option<Box<OperationId>>,
+        /// The plugin that had Muster post it, for a message by [`crate::MUSTER`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        via_plugin: Option<String>,
     },
     Created {
         by: String,
@@ -176,6 +179,7 @@ mod tests {
                 answering: Some(Answering { question: 3, answer: "Skip it".to_string() }),
                 via: None,
                 operation: None,
+                via_plugin: None,
             },
         };
         let line = serde_json::to_string(&reply).expect("an entry writes");
@@ -201,6 +205,7 @@ mod tests {
                 answering: Some(Answering { question: 3, answer: String::new() }),
                 via: None,
                 operation: None,
+                via_plugin: None,
             },
         };
         let line = serde_json::to_string(&reply).expect("an entry writes");
@@ -220,7 +225,7 @@ mod tests {
         let read: Entry = serde_json::from_str(line).expect("a program's post reads");
         let What::Message { via, operation, .. } = &read.what else { panic!("{read:?}") };
         assert_eq!(via.as_deref(), Some("lookout"));
-        assert_eq!(operation, &Some(OperationId { id: "x".to_string(), asked: 9 }));
+        assert_eq!(operation.as_deref(), Some(&OperationId { id: "x".to_string(), asked: 9 }));
         assert_eq!(serde_json::to_string(&read).expect("an entry writes"), line);
     }
 }

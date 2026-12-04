@@ -24,6 +24,7 @@ use muster_lua::host::{
 
 use super::worker::ToWorker;
 use crate::compaction::{self, ExpectSession};
+use crate::messages::{self, Carriers, PluginPost, PostEnded, Said, TellPerson};
 use crate::ready_line;
 use crate::session::{Asking, Refused, Shared};
 
@@ -163,6 +164,7 @@ pub(crate) struct Intents {
     ready: Condvar,
     worker: Sender<ToWorker>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    carriers: Carriers,
 }
 
 impl Intents {
@@ -173,6 +175,7 @@ impl Intents {
             ready: Condvar::new(),
             worker,
             thread: Mutex::new(None),
+            carriers: Carriers::default(),
         }
     }
 
@@ -373,9 +376,10 @@ impl Intents {
         if let Some(thread) = poison::lock(&self.thread, "daemon.plugins.intents.thread").take() {
             let _ = thread.join();
         }
+        self.carriers.stop();
     }
 
-    fn serve(&self, shared: &Weak<Shared>) {
+    fn serve(self: &Arc<Self>, shared: &Weak<Shared>) {
         loop {
             let submitted = {
                 let mut queue = poison::lock(&self.queue, "daemon.plugins.intents.queue");
@@ -391,7 +395,7 @@ impl Intents {
                 }
             };
             let Some(shared) = shared.upgrade() else { return };
-            if let Carried::Ended { outcome, reason } = carry(&shared, &submitted) {
+            if let Carried::Ended { outcome, reason } = carry(&shared, self, &submitted) {
                 let mut table = poison::lock(&self.table, "daemon.plugins.intents");
                 Self::close(&mut table, &self.worker, submitted.id, outcome, reason);
             }
@@ -415,8 +419,23 @@ impl Carried {
     }
 }
 
-fn carry(shared: &Shared, submitted: &Submitted) -> Carried {
+fn carry(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) -> Carried {
     let Submitted { id, plugin, key, intent } = submitted;
+    if let Some(pane) = intent.pane()
+        && shared.lock().intent_subject(pane).is_none()
+        && shared.api.linked.holding(pane).is_some()
+    {
+        log::info(
+            "plugin.intent.elsewhere",
+            fields! {
+                "plugin" => plugin,
+                "id" => id,
+                "pane" => pane,
+                "why" => "an intent is not yet carried to the machine that owns its pane",
+            },
+        );
+        return Carried::refused("unreachable");
+    }
     // A line queued to type wakes the doorbell, which may be asleep with nothing else to do.
     let queued = |asked: Result<(), Refused>| match asked {
         Ok(()) => {
@@ -472,15 +491,7 @@ fn carry(shared: &Shared, submitted: &Submitted) -> Carried {
                 plugin: plugin.to_string(),
                 operation: key.op.clone(),
                 submission: *id,
-                guards: compaction::Guards {
-                    session: match &guards.expect_session {
-                        Expect::Any => None,
-                        Expect::NoSession => Some(ExpectSession::NoSession),
-                        Expect::Is(session) => Some(ExpectSession::Is(session.clone())),
-                    },
-                    context: guards.expect_context,
-                    unless_pending: guards.unless_pending,
-                },
+                guards: compaction_guards(guards),
                 give_up_at: Instant::now() + *give_up_after,
             };
             queued(shared.lock().ask_ready_line(pane, asked))
@@ -489,7 +500,80 @@ fn carry(shared: &Shared, submitted: &Submitted) -> Carried {
             Ok(()) => Carried::Ended { outcome: "done", reason: None },
             Err(reason) => Carried::refused(reason),
         },
-        _ => Carried::refused("unsupported"),
+        Intent::Post { .. }
+        | Intent::TellMaker { .. }
+        | Intent::TellPerson { .. }
+        | Intent::WakeAgain { .. } => said(carry_message(shared, intents, submitted)),
+    }
+}
+
+/// Carries out an intent that has Muster post a message or wake a member.
+fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) -> Said {
+    let Submitted { id, plugin, intent, .. } = submitted;
+    // Ends the intent once the group's home on another machine has answered.
+    let ended = || -> PostEnded {
+        let (intents, id) = (Arc::clone(intents), *id);
+        Box::new(move |reason| {
+            let outcome = if reason.is_some() { "refused" } else { "done" };
+            intents.ended(id, Step::Line, outcome, reason);
+        })
+    };
+    match intent {
+        Intent::Post { to, group, body, urgent, alone, options, guards } => {
+            let post = PluginPost {
+                plugin: plugin.as_str(),
+                to,
+                group: group.as_deref(),
+                body,
+                urgent: *urgent,
+                alone: *alone,
+                options,
+                guards: &compaction_guards(guards),
+            };
+            messages::plugin_post(shared, &intents.carriers, &post, ended())
+        }
+        Intent::TellMaker { helper, body } => {
+            messages::tell_maker(shared, &intents.carriers, plugin.as_str(), helper, body, ended())
+        }
+        Intent::TellPerson { body, about, options, key, block } => {
+            if let Some(key) = key {
+                log::info("plugin.tell_person.key", fields! { "plugin" => plugin, "key" => key });
+            }
+            let tell = TellPerson {
+                plugin: plugin.as_str(),
+                body,
+                about: about.as_deref(),
+                options,
+                block: *block,
+            };
+            messages::tell_person(shared, &intents.carriers, &tell, ended())
+        }
+        Intent::WakeAgain { member, group, expect_first } => {
+            messages::wake_again(shared, member, group, *expect_first)
+        }
+        // `carry` sends only the intents above.
+        _ => Said::Refused("unsupported"),
+    }
+}
+
+fn said(said: Said) -> Carried {
+    match said {
+        Said::Done => Carried::Ended { outcome: "done", reason: None },
+        Said::Asked => Carried::Pending,
+        Said::Refused(reason) => Carried::refused(reason),
+    }
+}
+
+/// The guards a plugin set, as the daemon checks them against a pane.
+fn compaction_guards(guards: &Guards) -> compaction::Guards {
+    compaction::Guards {
+        session: match &guards.expect_session {
+            Expect::Any => None,
+            Expect::NoSession => Some(ExpectSession::NoSession),
+            Expect::Is(session) => Some(ExpectSession::Is(session.clone())),
+        },
+        context: guards.expect_context,
+        unless_pending: guards.unless_pending,
     }
 }
 

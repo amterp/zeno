@@ -16,7 +16,8 @@ use crate::names::{
 };
 use crate::operations::Repeat;
 use crate::service::{
-    Content, Draft, Group, Operation, check_answers, check_body, check_recommended, renamed,
+    Content, Draft, Group, MusterPost, Operation, check_answers, check_body, check_recommended,
+    renamed,
 };
 use crate::{
     Action, AnsweredWait, Answering, Caller, Change, Entry, HUMAN, Joined, Left, Liveness, MUSTER,
@@ -100,6 +101,7 @@ impl Peer {
                 answering,
                 via,
                 operation,
+                via_plugin,
             } => What::Message {
                 author: self.inward(&author),
                 to: to.iter().map(|name| self.inward(name)).collect(),
@@ -111,6 +113,7 @@ impl Peer {
                 answering,
                 via,
                 operation,
+                via_plugin,
             },
             What::Created { by } => What::Created { by: self.inward(&by) },
             What::Joined { who } => What::Joined { who: self.inward(&who) },
@@ -263,11 +266,12 @@ pub enum Call {
     },
     /// Muster's notice in a group kept there, from a machine that found one of its own members
     /// holding the group up: posted as [`MUSTER`] to `to`, held to no policy and no guard, as the
-    /// home's own notices are. `body` is written in the home's names already.
+    /// home's own notices are. Its body is written in the home's names already.
     Muster {
         group: String,
         to: Vec<String>,
-        body: String,
+        #[serde(flatten)]
+        post: MusterPost,
         head: u64,
     },
 }
@@ -896,15 +900,15 @@ impl<S: Store> Messaging<S> {
 
     /// The call that has the home of `key` post Muster's notice `body` to `to`, members as this
     /// machine writes them: a stall in a replica, judged here, where its member's pane is.
-    /// Nothing for a group kept here, which [`Messaging::post_as_muster`] posts to. `body` is to
+    /// Nothing for a group kept here, which [`Messaging::post_as_muster`] posts to. Its body is to
     /// be written in the home's names.
     pub fn route_muster(
         &self,
         key: &str,
         to: &[String],
-        body: &str,
+        post: &MusterPost,
     ) -> Result<Option<Away>, Refusal> {
-        check_body(body)?;
+        post.check()?;
         let group = self.group(key)?;
         let Some(machine) = group.home.clone() else { return Ok(None) };
         if let Some(outside) = to.iter().find(|name| !group.members.contains(*name)) {
@@ -915,7 +919,7 @@ impl<S: Store> Messaging<S> {
         let call = Call::Muster {
             group: base(key),
             to: to.to_vec(),
-            body: body.to_string(),
+            post: post.clone(),
             head: self.head_of(key),
         };
         Ok(Some(Away { machine, call }))
@@ -1536,8 +1540,8 @@ impl<S: Store> Messaging<S> {
                 };
                 self.post_from(peer, post, presence, now_ms, &mut answered)
             }
-            Call::Muster { group, to, body, head } => {
-                let notice = Noticed { group, to, body, head };
+            Call::Muster { group, to, post, head } => {
+                let notice = Noticed { group, to, post, head };
                 self.muster_from(peer, notice, presence, now_ms, &mut answered)
             }
         };
@@ -1819,7 +1823,7 @@ impl<S: Store> Messaging<S> {
         now_ms: u64,
         answered: &mut Answered,
     ) -> Reply {
-        let Noticed { group, to, body, head } = notice;
+        let Noticed { group, to, post, head } = notice;
         let refused = |refusal| Reply::Refused { refusal, caught: None };
         if !self.kept_here(&group) {
             return refused(Refusal::NoSuchGroup { group });
@@ -1828,7 +1832,7 @@ impl<S: Store> Messaging<S> {
         if let Some(outside) = to.iter().find(|name| !self.groups[&group].members.contains(*name)) {
             return refused(Refusal::AddresseeNotInGroup { name: outside.clone(), group });
         }
-        match self.post_as_muster(&group, to, &body, presence, now_ms) {
+        match self.post_as_muster(&group, to, &post, presence, now_ms) {
             Ok(posted) => {
                 answered.wakes = posted.wakes;
                 answered.answered = posted.answered;
@@ -1932,7 +1936,7 @@ pub fn heard(members: &mut [Member], machine: &str, heard: &[Member]) {
 struct Noticed {
     group: String,
     to: Vec<String>,
-    body: String,
+    post: MusterPost,
     head: u64,
 }
 

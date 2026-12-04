@@ -6,9 +6,10 @@
 //! Also the notices for the person about an agent, which go in their group with it wherever that
 //! is kept.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use muster_msg::{Away, Settled};
+use muster_core::diagnostics::poison;
+use muster_msg::{Away, MusterPost, Settled};
 
 use super::presence::Panes;
 use super::{Delivered, activities_of, delivering, now_ms, peer, ring, told, words};
@@ -26,38 +27,60 @@ pub(super) fn post_at_home(
     away: Away,
     told_event: &'static str,
     bytes: usize,
-    untold: impl Fn(&str) + Send + Sync + 'static,
+    untold: impl FnOnce(&str) + Send + 'static,
+) {
+    post_at_home_then(shared, away, told_event, bytes, |settled| {
+        if let Err(why) = settled {
+            untold(&why);
+        }
+    });
+}
+
+/// [`post_at_home`], calling `settled` once the home has posted the notice, or with why not.
+pub(super) fn post_at_home_then(
+    shared: &Arc<Shared>,
+    away: Away,
+    told_event: &'static str,
+    bytes: usize,
+    settled: impl FnOnce(Result<(), String>) + Send + 'static,
 ) {
     let machine = away.machine.clone();
     let Some(link) = shared.peers.to(&machine) else {
-        untold(&format!("no link to {machine}, where the group is kept, is up"));
+        settled(Err(format!("no link to {machine}, where the group is kept, is up")));
         return;
     };
     if link.speaks.minor < MUSTER_SINCE {
         let speaks = format!("{}.{}", link.speaks.major, link.speaks.minor);
-        untold(&format!(
+        settled(Err(format!(
             "{machine}'s muster-daemon speaks protocol {speaks}, before a group's home posted \
              Muster's notice for a member elsewhere (1.{MUSTER_SINCE})"
-        ));
+        )));
         return;
     }
     let shared = Arc::clone(shared);
-    let untold = Arc::new(untold);
-    let untold_here = Arc::clone(&untold);
+    // Taken by whichever runs: the thread, or this call when no thread could be started.
+    let settled = Arc::new(Mutex::new(Some(settled)));
+    let settled_here = Arc::clone(&settled);
     let started = std::thread::Builder::new().name("muster-notice".to_string()).spawn(move || {
         let (settle, holding) = peer::call_away(&shared, &away);
         let rang = ring(&shared, holding);
-        match settle.result {
+        let result = match settle.result {
             Ok(Settled::Posted(posted)) => {
                 let activities = activities_of(&shared, &posted.reached, &Panes::of(&shared));
                 told(told_event, Some(bytes), &Delivered { posted, rang, activities });
+                Ok(())
             }
-            Ok(other) => untold(&format!("{machine} answered {other:?}")),
-            Err(refusal) => untold(&words(&refusal)),
+            Ok(other) => Err(format!("{machine} answered {other:?}")),
+            Err(refusal) => Err(words(&refusal)),
+        };
+        if let Some(settled) = poison::lock(&settled, "daemon.msg.notice").take() {
+            settled(result);
         }
     });
-    if let Err(error) = started {
-        untold_here(&format!("no thread could be started to ask the group's home: {error}"));
+    if let Err(error) = started
+        && let Some(settled) = poison::lock(&settled_here, "daemon.msg.notice").take()
+    {
+        settled(Err(format!("no thread could be started to ask the group's home: {error}")));
     }
 }
 
@@ -71,17 +94,18 @@ pub(super) fn tell_the_person(
     called: Option<&str>,
     body: &str,
     told_event: &'static str,
-    untold: impl Fn(&str) + Send + Sync + 'static,
+    untold: impl FnOnce(&str) + Send + 'static,
 ) {
     let human = muster_msg::HUMAN;
-    let routed = shared.messages().service.route_tell_as_muster(human, pane, called, body, panes);
+    let post = MusterPost::new(body);
+    let routed = shared.messages().service.route_tell_as_muster(human, pane, called, &post, panes);
     match routed {
         Ok(Some(away)) => return post_at_home(shared, away, told_event, body.len(), untold),
         Ok(None) => {}
         Err(refusal) => return untold(&words(&refusal)),
     }
     let delivered = delivering(shared, panes, |service| {
-        service.tell_as_muster(human, pane, called, body, panes, now_ms())
+        service.tell_as_muster(human, pane, called, &post, panes, now_ms())
     });
     match delivered {
         Ok(delivered) => {

@@ -361,6 +361,7 @@ mod tests {
                 answering: None,
                 via: None,
                 operation: None,
+                via_plugin: None,
             },
         }
     }

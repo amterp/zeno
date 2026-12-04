@@ -1,7 +1,9 @@
 //! What waits on a member, and what Muster may do about it: the facts a host's watch on stalled
 //! groups is built from, with no daemon.
 
-use muster_msg::{Activity, Caller, MUSTER, Memory, Messaging, Participant, Presence, Via};
+use muster_msg::{
+    Activity, Caller, MUSTER, Memory, Messaging, MusterPost, Participant, Presence, Via,
+};
 
 /// Every agent is in its pane and idle.
 struct Idle;
@@ -61,7 +63,13 @@ fn a_member_with_a_message_unread_is_held_from_the_oldest() {
 fn what_muster_says_reaches_whom_it_names_and_holds_nobody() {
     let mut messaging = crew();
     let posted = messaging
-        .post_as_muster("crew", vec!["director".to_string()], "worker has not read #4", &Idle, 20)
+        .post_as_muster(
+            "crew",
+            vec!["director".to_string()],
+            &MusterPost::new("worker has not read #4"),
+            &Idle,
+            20,
+        )
         .unwrap();
     assert_eq!(posted.author, MUSTER);
     let reached: Vec<&str> = posted.reached.iter().map(|(name, _)| name.as_str()).collect();
@@ -72,7 +80,10 @@ fn what_muster_says_reaches_whom_it_names_and_holds_nobody() {
         holding.iter().all(|held| held.name != "director"),
         "the director waits on Muster's message, which nobody stalls on: {holding:?}"
     );
-    assert!(messaging.post_as_muster("crew", vec![], " ", &Idle, 21).is_err(), "an empty body");
+    assert!(
+        messaging.post_as_muster("crew", vec![], &MusterPost::new(" "), &Idle, 21).is_err(),
+        "an empty body"
+    );
 }
 
 /// A member whose wake never landed - no longer counted woken - is woken once again, and not a

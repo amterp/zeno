@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
+use muster_msg::MusterPost;
 
 use super::presence::Panes;
 use super::{delivering, now_ms, told};
@@ -340,7 +341,7 @@ fn tell(shared: &Arc<Shared>, pane: &str, waited: &str, pid: u32) -> Result<(), 
     let panes = Panes::of(shared);
     let body = format!("Your wait on {waited} is over: process {pid} has exited.");
     let delivered = delivering(shared, &panes, |service| {
-        service.tell_alone_as_muster(pane, &body, &panes, now_ms())
+        service.tell_alone_as_muster(pane, &MusterPost::new(body.as_str()), &panes, now_ms())
     });
     let delivered = delivered.map_err(|reply| reply.reason)?;
     told("msg.wait.told", Some(body.len()), &delivered);

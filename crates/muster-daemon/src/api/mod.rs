@@ -119,6 +119,8 @@ pub(crate) fn features() -> api::Features {
             "pane.facts.context_tokens".into(),
             "pane.idle_since_ms".into(),
             "pane.last_input_ms".into(),
+            "pane.context".into(),
+            "msg.post.via_plugin".into(),
         ],
     }
 }

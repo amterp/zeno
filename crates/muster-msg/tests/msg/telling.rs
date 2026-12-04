@@ -3,7 +3,8 @@
 //! lands in, who it reaches, and whether a helper has posted to its maker.
 
 use muster_msg::{
-    Caller, Draft, HUMAN, MUSTER, Memory, Messaging, Participant, Presence, Refusal, What,
+    Caller, Draft, HUMAN, MUSTER, Memory, Messaging, MusterPost, Participant, Presence, Refusal,
+    What,
 };
 
 /// `p1` is the integrator and `p2` its helper maple, each with an agent in it; `p3` is critic.
@@ -58,7 +59,9 @@ fn members(messaging: &Messaging<Memory>, group: &str) -> Vec<String> {
 #[test]
 fn a_maker_is_told_in_a_group_made_for_the_two_when_they_share_none() {
     let mut messaging = Messaging::new(Memory::default());
-    let posted = messaging.tell_as_muster("p1", "p2", None, "maple is blocked", &Open, 10).unwrap();
+    let posted = messaging
+        .tell_as_muster("p1", "p2", None, &MusterPost::new("maple is blocked"), &Open, 10)
+        .unwrap();
     assert_eq!(posted.author, MUSTER);
     assert_eq!(posted.group, "integrator+maple");
     assert_eq!(members(&messaging, "integrator+maple"), ["p1", "p2"]);
@@ -75,7 +78,10 @@ fn a_notice_goes_to_the_twos_own_group_then_the_one_they_share_then_a_new_pair()
         join(&mut messaging, pane, "crew");
     }
     let told = |messaging: &mut Messaging<Memory>| {
-        messaging.tell_as_muster("p1", "p2", None, "maple is blocked", &Open, 20).unwrap().group
+        messaging
+            .tell_as_muster("p1", "p2", None, &MusterPost::new("maple is blocked"), &Open, 20)
+            .unwrap()
+            .group
     };
     assert_eq!(told(&mut messaging), "crew", "the one group the two share");
 
@@ -94,7 +100,9 @@ fn an_agent_told_alone_is_told_in_a_group_of_its_own() {
     join(&mut messaging, "p1", "crew");
     join(&mut messaging, "p2", "crew");
     let told = |messaging: &mut Messaging<Memory>, now| {
-        messaging.tell_alone_as_muster("p2", "the wait is over", &Open, now).unwrap()
+        messaging
+            .tell_alone_as_muster("p2", &MusterPost::new("the wait is over"), &Open, now)
+            .unwrap()
     };
     let posted = told(&mut messaging, 40);
     assert_eq!((posted.author.as_str(), posted.group.as_str()), (MUSTER, "maple"));
@@ -109,8 +117,9 @@ fn an_agent_told_alone_is_told_in_a_group_of_its_own() {
 fn the_human_is_told_about_a_closed_pane_by_what_it_was_called() {
     let mut messaging = Messaging::new(Memory::default());
     let body = "integrator closed; 2 of its helpers are still running";
-    let posted =
-        messaging.tell_as_muster(HUMAN, "p9", Some("integrator"), body, &Open, 30).unwrap();
+    let posted = messaging
+        .tell_as_muster(HUMAN, "p9", Some("integrator"), &MusterPost::new(body), &Open, 30)
+        .unwrap();
     assert_eq!(posted.group, "@human+integrator");
     assert_eq!(posted.wakes.len(), 1, "the human is woken: {:?}", posted.wakes);
     let log = messaging.log("@human+integrator", 0).unwrap();
@@ -140,7 +149,9 @@ fn a_message_for_the_helper_asks_it_for_work_and_its_own_or_musters_do_not() {
     messaging.post(&in_pane("p2"), Some("crew"), &to("integrator"), "report", &Open, 50).unwrap();
     assert!(!messaging.asked_since("p2", 0), "its own post");
 
-    messaging.tell_as_muster("p2", "p1", Some("integrator"), "a notice", &Open, 60).unwrap();
+    messaging
+        .tell_as_muster("p2", "p1", Some("integrator"), &MusterPost::new("a notice"), &Open, 60)
+        .unwrap();
     assert!(!messaging.asked_since("p2", 0), "Muster's notice");
 
     messaging.read(&in_pane("p1"), None, &Open).ok();
@@ -179,11 +190,15 @@ fn a_message_wanting_no_reply_asks_for_no_work() {
 #[test]
 fn a_notice_to_the_maker_holds_no_post_of_the_helpers_and_one_to_the_helper_does() {
     let mut messaging = Messaging::new(Memory::default());
-    let told = messaging.tell_as_muster("p1", "p2", None, "maple is blocked", &Open, 10).unwrap();
+    let told = messaging
+        .tell_as_muster("p1", "p2", None, &MusterPost::new("maple is blocked"), &Open, 10)
+        .unwrap();
     let to_maker = vec!["p1".to_string()];
     messaging.post(&in_pane("p2"), Some(&told.group), &to_maker, "my report", &Open, 20).unwrap();
 
-    messaging.tell_as_muster("p2", "p1", None, "integrator is waiting", &Open, 30).unwrap();
+    messaging
+        .tell_as_muster("p2", "p1", None, &MusterPost::new("integrator is waiting"), &Open, 30)
+        .unwrap();
     let refused = messaging.post(&in_pane("p2"), Some(&told.group), &to_maker, "again", &Open, 40);
     assert_eq!(refused.unwrap_err(), Refusal::Unread { group: told.group, count: 1 });
 }

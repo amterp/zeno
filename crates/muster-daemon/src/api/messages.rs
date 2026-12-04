@@ -387,6 +387,7 @@ fn entry_of(entry: &Entry, answered_by: Option<u64>) -> api::Entry {
             recommended,
             answering,
             via,
+            via_plugin,
             ..
         } => Is::Post(api::Post {
             author: author.clone(),
@@ -402,6 +403,7 @@ fn entry_of(entry: &Entry, answered_by: Option<u64>) -> api::Entry {
             answered_by,
             via: via.clone(),
             recommended: recommended.clone().unwrap_or_default(),
+            via_plugin: via_plugin.clone(),
         }),
         What::Created { by } => Is::Made(api::Made { by: by.clone() }),
         What::Joined { who } => Is::Joined(api::Joined { who: who.clone() }),

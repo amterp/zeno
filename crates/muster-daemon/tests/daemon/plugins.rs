@@ -331,6 +331,22 @@ muster.on("msg.posted", function(ev)
     pane:type_when_ready("too late", { op = op, give_up_after = "1s" })
   elseif verb == "close" then
     pane:close_orphan{ op = op }
+  elseif verb == "post" then
+    muster.post{ to = pane, op = op, urgent = true, body = "from a plugin, to its agent" }
+  elseif verb == "post-stale" then
+    muster.post{ to = pane, op = op, expect_context = 99, body = "never posted" }
+  elseif verb == "post-group" then
+    muster.post{ group = "g", to = { "b" }, op = op, options = { "Yes", "No" },
+      body = "from a plugin, to b" }
+  elseif verb == "post-stranger" then
+    muster.post{ group = "g", to = { "stranger" }, op = op, body = "never posted" }
+  elseif verb == "maker" then
+    pane:tell_maker{ op = op, body = "your helper needs you" }
+  elseif verb == "person" then
+    muster.tell_person{ about = pane, block = pane.block_since_ms or 1, op = op,
+      body = "an agent is at a dialog" }
+  elseif verb == "wake" then
+    muster.wake_again{ member = "b", group = "g", expect_first = 1, op = op }
   end
 end)
 muster.on("intent.done", function(ev)
@@ -475,4 +491,72 @@ fn a_plugin_closes_only_a_helper_whose_maker_has_closed() {
         closed.iter().any(|closed| closed.pane == "h1" && closed.closed_with_maker),
         "{closed:?}"
     );
+}
+
+/// Every message in `group` by Muster, as `body [via plugin]`.
+fn musters_in(control: &mut Control, group: &str) -> Vec<String> {
+    use proto::msg_answer::entry::What;
+    crate::claude_code_inbox::entries_of(control, group)
+        .into_iter()
+        .filter_map(|entry| match entry.what {
+            Some(What::Message(message)) if message.author == "@muster" => {
+                Some(format!("{} [{}]", message.body, message.via_plugin.unwrap_or_default()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_plugins_post_is_muster_saying_it_for_the_plugin_while_its_guards_hold() {
+    let (daemon, mut control) = with_an_asker();
+    tell_asker(&mut control, "post-stale p1 stale");
+    assert_eq!(asker_heard(&daemon, 1), ["stale:line:refused:context_changed"]);
+    tell_asker(&mut control, "post p1 alone");
+    assert_eq!(asker_heard(&daemon, 2)[1], "alone:line:done:");
+    tell_asker(&mut control, "post-group p1 grouped");
+    assert_eq!(asker_heard(&daemon, 3)[2], "grouped:line:done:");
+    tell_asker(&mut control, "post-stranger p1 stranger");
+    assert_eq!(asker_heard(&daemon, 4)[3], "stranger:line:refused:no_pane");
+
+    assert_eq!(musters_in(&mut control, "g"), ["from a plugin, to b [asker]"]);
+    let questions: Vec<Vec<String>> = crate::claude_code_inbox::entries_of(&mut control, "g")
+        .into_iter()
+        .filter_map(|entry| match entry.what {
+            Some(proto::msg_answer::entry::What::Message(message)) => Some(message.answers),
+            _ => None,
+        })
+        .filter(|answers| !answers.is_empty())
+        .collect();
+    assert_eq!(questions, [["Yes", "No"]]);
+    // A group of the agent alone is named for its callsign.
+    let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1").unwrap();
+    let alone = p1.callsign.unwrap();
+    assert_eq!(musters_in(&mut control, &alone), ["from a plugin, to its agent [asker]"]);
+}
+
+#[test]
+fn a_plugin_tells_a_helpers_maker_and_the_person_once_per_dialog() {
+    let (daemon, mut control) = with_an_asker();
+    make(&mut control, helper("h1", "p1", in_new_tab("t2")));
+    daemon.run_agent("h1");
+    tell_asker(&mut control, "maker p1 no-maker");
+    assert_eq!(asker_heard(&daemon, 1), ["no-maker:line:refused:no_pane"]);
+    tell_asker(&mut control, "maker h1 told");
+    assert_eq!(asker_heard(&daemon, 2)[1], "told:line:done:");
+
+    tell_asker(&mut control, "person h1 idle");
+    assert_eq!(asker_heard(&daemon, 3)[2], "idle:line:refused:block_changed");
+    daemon.set_agent_state("h1", proto::AgentState::Blocked);
+    until_some("the helper to read blocked", || {
+        let h1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "h1")?;
+        (h1.agent_state() == proto::AgentState::Blocked).then_some(())
+    });
+    tell_asker(&mut control, "person h1 first");
+    assert_eq!(asker_heard(&daemon, 4)[3], "first:line:done:");
+    tell_asker(&mut control, "person h1 second");
+    assert_eq!(asker_heard(&daemon, 5)[4], "second:line:refused:already_told");
+
+    tell_asker(&mut control, "wake p1 stale");
+    assert_eq!(asker_heard(&daemon, 6)[5], "stale:line:refused:first_changed");
 }

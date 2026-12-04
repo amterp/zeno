@@ -1335,6 +1335,9 @@ message Post {
   string recommended = 9;
   // Since 0.5. Its author wanted no reply (NewPost's `no_reply`).
   bool no_reply = 10;
+  // Since 0.8. The plugin that had Muster post it, for a message by `@muster`: "Muster via
+  // compaction".
+  optional string via_plugin = 11;
 }
 
 message Answering {

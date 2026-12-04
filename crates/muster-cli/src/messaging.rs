@@ -1381,8 +1381,9 @@ fn entries_text(
                         format!(", answering #{}", answering.question)
                     });
                     let author = shown.name(&message.author);
-                    // The program that posted it for its author, as MIP-10 decided it is shown.
-                    let author = match &message.via {
+                    // The program that posted it for its author, as MIP-10 decided it is shown, or
+                    // the plugin that had Muster post it.
+                    let author = match message.via.as_ref().or(message.via_plugin.as_ref()) {
                         Some(via) => format!("{author} via {via}"),
                         None => author,
                     };
@@ -1508,6 +1509,9 @@ fn entry_json(entry: &msg_answer::Entry) -> serde_json::Value {
             }
             if let Some(via) = &message.via {
                 value["via"] = via.clone().into();
+            }
+            if let Some(plugin) = &message.via_plugin {
+                value["via_plugin"] = plugin.clone().into();
             }
         }
         Some(What::Created(by)) => value["created"] = by.clone().into(),
@@ -1943,6 +1947,33 @@ mod tests {
              --- end review #3 | Alex (@human) via lookout ---"
         );
         assert_eq!(entry_json(&entry)["via"], "lookout");
+    }
+
+    /// Muster's post for a plugin names the plugin beside Muster, and `--json` says it.
+    #[test]
+    fn a_plugins_post_shows_the_plugin_beside_muster() {
+        let message = msg_answer::Message {
+            author: "@muster".to_string(),
+            to: vec!["builder".to_string()],
+            body: "Your context is 80% full.".to_string(),
+            via_plugin: Some("compaction".to_string()),
+            ..Default::default()
+        };
+        let entry = msg_answer::Entry { seq: 3, at_ms: 0, what: Some(What::Message(message)) };
+        let entries = msg_answer::Entries {
+            groups: vec![msg_answer::GroupEntries {
+                group: "builder".to_string(),
+                entries: vec![entry.clone()],
+                behind: None,
+                earlier: false,
+            }],
+        };
+        let text = entries_text(&entries, true, false, &Shown::default());
+        assert!(
+            text.starts_with("--- builder #3 | @muster via compaction -> builder ---"),
+            "{text}"
+        );
+        assert_eq!(entry_json(&entry)["via_plugin"], "compaction");
     }
 
     /// The human is shown by the name the app set, beside the address an agent writes in `--to`,

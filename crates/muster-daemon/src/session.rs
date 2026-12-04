@@ -6344,7 +6344,8 @@ impl Session {
             return Err(Refused::said(
                 "cannot",
                 format!(
-                    "{agent}'s manifest cannot read its prompt, so Muster cannot tell when                          to type into pane {pane}"
+                    "{agent}'s manifest cannot read its prompt, so Muster cannot tell when to type \
+                     into pane {pane}"
                 ),
             ));
         }
@@ -6361,6 +6362,69 @@ impl Session {
         }
         log::info("plugin.line.asked", fields! { "pane" => pane, "agent" => agent });
         Ok(())
+    }
+
+    /// Whether a plugin's post may go to the agent in `pane`, as `guards` ask of it.
+    pub(crate) fn post_guards_hold(&self, pane: &str, guards: &Guards) -> Result<(), Refused> {
+        let index = self.terminal_index(pane).map_err(|reply| Refused::of("no_pane", reply))?;
+        let pane_here = &self.panes[index];
+        guards_hold(&pane_here.record, guards.session.as_ref(), guards.context)?;
+        let terminal = pane_here.body.terminal().expect("request checked terminal");
+        if guards.unless_pending
+            && (terminal.compaction.pending() != Pending::Nothing || terminal.ready.holds())
+        {
+            return Err(Refused::said(
+                "pending",
+                format!("pending: pane {pane} has a compaction or a line waiting to be typed"),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Takes a plugin's notice to the person about `pane` as told, when it may be: not about a
+    /// quiet pane unless that is a helper, and with `block`, only while the pane is still at the
+    /// dialog it reached then and nobody has told the person of that dialog yet.
+    pub(crate) fn tell_person_about(
+        &mut self,
+        pane: &str,
+        block: Option<u64>,
+    ) -> Result<(), Refused> {
+        let index = self.terminal_index(pane).map_err(|reply| Refused::of("no_pane", reply))?;
+        let record = &self.panes[index].record;
+        if record.quiet && record.maker.is_none() {
+            return Err(Refused::said(
+                "quiet",
+                format!("quiet: pane {pane} is quiet, so nothing about it interrupts the person"),
+            ));
+        }
+        let Some(since_ms) = block else { return Ok(()) };
+        let blocked = record.agent_state() == proto::AgentState::Blocked;
+        if !blocked || record.state_since_ms != Some(since_ms) {
+            return Err(Refused::said(
+                "block_changed",
+                format!("block_changed: pane {pane} is no longer at the dialog it reached then"),
+            ));
+        }
+        let terminal = self.panes[index].body.terminal_mut().expect("request checked terminal");
+        if terminal.block.is_some_and(|told| told.since_ms == since_ms && told.person_told) {
+            return Err(Refused::said(
+                "already_told",
+                format!("already_told: the person was told of pane {pane}'s dialog already"),
+            ));
+        }
+        terminal.block = Some(Block { since_ms, person_told: true });
+        Ok(())
+    }
+
+    /// A notice [`Self::tell_person_about`] took as told for the dialog `pane` reached at
+    /// `since_ms` was not posted after all.
+    pub(crate) fn person_not_told(&mut self, pane: &str, since_ms: u64) {
+        if let Some(terminal) = self.terminal_mut(pane)
+            && let Some(block) = &mut terminal.block
+            && block.since_ms == since_ms
+        {
+            block.person_told = false;
+        }
     }
 
     /// The ready line numbered `serial` was typed into `pane`'s agent and taken.
