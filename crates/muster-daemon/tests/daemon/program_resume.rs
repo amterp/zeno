@@ -277,14 +277,25 @@ fn malformed_resume_toml_warns_and_denies_and_config_toml_is_ignored() {
         "resume.toml",
         "[[rules]]\ncommand = \"resume-probe\"\n[rules.flags]\n\"--session\" = { actoin = \"keep\", value = true }\n",
     )]);
+    let log_count = |needle: &str| {
+        let log = fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
+        log.lines().filter(|line| line.contains(needle)).count()
+    };
+    let wait_log = |what: &str, needle: &str, min: usize| {
+        until(
+            what,
+            || log_count(needle) >= min,
+            || fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default(),
+        );
+    };
+    let warn_needle = "\"level\":\"warn\"";
+    let invalid_needle = "\"event\":\"daemon.program_resume.invalid_rules\"";
+    let denied_needle = "\"event\":\"daemon.program_resume.denied\"";
     until(
         "daemon startup warning for malformed resume.toml",
         || {
             let log = fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
-            log.lines().any(|line| {
-                line.contains("\"event\":\"daemon.program_resume.invalid_rules\"")
-                    && line.contains("\"level\":\"warn\"")
-            })
+            log.lines().any(|line| line.contains(invalid_needle) && line.contains(warn_needle))
         },
         || fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default(),
     );
@@ -295,19 +306,34 @@ fn malformed_resume_toml_warns_and_denies_and_config_toml_is_ignored() {
     fs::write(&program, "#!/bin/sh\nprintf '%s\\n' \"$@\" > resumed-arguments\n").unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
 
-    // Malformed resume.toml denies registration.
+    // Malformed resume.toml warns again and denies registration.
+    let warns_before = log_count(invalid_needle);
     let frame = reporter.frame(
         reporter.pid,
         &reporter.token,
         &[program.to_str().unwrap(), "--session", "blocked-by-malformed"],
     );
-    reporter.emit(&daemon, "p1", format!("{frame}\nmalformed checked\n").as_bytes());
-    until_text(&mut control, "p1", "malformed checked");
-    assert!(!state(&daemon).contains("program_resume"));
+    reporter.emit(&daemon, "p1", frame.as_bytes());
+    wait_log("malformed resume.toml denial", denied_needle, 1);
+    assert!(log_count(invalid_needle) > warns_before);
+
+    // A dangling resume.toml symlink warns and denies registration rather than acting absent.
+    let muster_dir = daemon.root().join("home/.muster");
+    let rules_path = muster_dir.join("resume.toml");
+    fs::remove_file(&rules_path).unwrap();
+    std::os::unix::fs::symlink(muster_dir.join("missing-target.toml"), &rules_path).unwrap();
+    let warns_before = log_count(invalid_needle);
+    let frame = reporter.frame(
+        reporter.pid,
+        &reporter.token,
+        &[program.to_str().unwrap(), "--session", "blocked-by-dangling"],
+    );
+    reporter.emit(&daemon, "p1", frame.as_bytes());
+    wait_log("dangling symlink denial", denied_needle, 2);
+    assert!(log_count(invalid_needle) > warns_before);
 
     // Rules placed only in config.toml are never read (no fallback).
-    let muster_dir = daemon.root().join("home/.muster");
-    fs::remove_file(muster_dir.join("resume.toml")).unwrap();
+    fs::remove_file(&rules_path).unwrap();
     fs::write(
         muster_dir.join("config.toml"),
         format!(
@@ -324,11 +350,10 @@ fn malformed_resume_toml_warns_and_denies_and_config_toml_is_ignored() {
         &reporter.token,
         &[program.to_str().unwrap(), "--session", "config-toml-ignored"],
     );
-    reporter.emit(&daemon, "p1", format!("{frame}\nconfig checked\n").as_bytes());
-    until_text(&mut control, "p1", "config checked");
-    assert!(!state(&daemon).contains("program_resume"));
+    reporter.emit(&daemon, "p1", frame.as_bytes());
+    wait_log("config.toml non-fallback denial", denied_needle, 3);
 
-    // Fixing resume.toml allows registration.
+    // Fixing resume.toml allows registration and only the allowed session is saved.
     trusted(&daemon, &reporter.directory, program.to_str().unwrap());
     let frame = reporter.frame(
         reporter.pid,
@@ -336,5 +361,9 @@ fn malformed_resume_toml_warns_and_denies_and_config_toml_is_ignored() {
         &[program.to_str().unwrap(), "--session", "allowed-now"],
     );
     reporter.emit(&daemon, "p1", frame.as_bytes());
-    until_saved(&daemon, "program_resume");
+    until_saved(&daemon, "allowed-now");
+    let saved = state(&daemon);
+    assert!(!saved.contains("blocked-by-malformed"), "{saved}");
+    assert!(!saved.contains("blocked-by-dangling"), "{saved}");
+    assert!(!saved.contains("config-toml-ignored"), "{saved}");
 }

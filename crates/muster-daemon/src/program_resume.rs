@@ -455,7 +455,12 @@ impl Policy {
         let path = self.config.as_ref()?;
         let source = match std::fs::read_to_string(path) {
             Ok(source) => source,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
+            Err(error)
+                if error.kind() == io::ErrorKind::NotFound
+                    && std::fs::symlink_metadata(path).is_err() =>
+            {
+                return None;
+            }
             Err(error) => {
                 log::warn(
                     "daemon.program_resume.invalid_rules",

@@ -687,8 +687,9 @@ pub fn parse_with_theme(
             .to_string()
     })?;
     if root.contains_key("resume") {
-        return Err("OSC 7577 resume rules live in `resume.toml` beside `config.toml`, not in \
-             `config.toml`. Move them to `resume.toml` under `[[rules]]`."
+        return Err("OSC 7577 resume rules live in the owning daemon's `~/.muster/resume.toml` \
+             (`$MUSTER_HOME/resume.toml` if set), not in `config.toml`. Move them to \
+             `resume.toml` under `[[rules]]`."
             .to_string());
     }
     known_keys(root.keys(), &ROOT_KEYS, "the config file")?;
