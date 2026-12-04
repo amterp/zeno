@@ -37,7 +37,10 @@ oldest version it still serves, and a newer minor too, saying its own version in
 client then checks that it can read that daemon. Every change to the schema raises the minor.
 Until Muster's 1.0 the API is 0.x and a minor may break clients; the release notes say when one
 does. `Welcome.machine.features` lists the requests, topics, and request options this daemon
-serves. Since 0.7, `features.fields` lists optional response data the daemon can provide.
+serves. Since 0.7, `features.fields` lists response fields and read-side capabilities added in a
+later minor whose absence or zero value would otherwise be ambiguous between an older daemon and
+unset data (one entry per cohesive capability; fields already implied by `requests` or `topics`, or
+self-describing when present like `Pane.conversation`, do not take an entry).
 
 ## A first session
 
@@ -262,11 +265,11 @@ and whether it is hidden or quiet. An event when a pane appears, when anything a
 it changes, and its id when it closes. A client replaces what it holds of a pane with each event's.
 The feed carries pane records. A title change arrives with the next pane update.
 
-Since 0.8, a pane includes `state_source` alongside its agent state. To draw a pane, use
-`display_state` and `display_state_source`. When OSC 7501 supplies the display, look up
-`display_program_status_id` in `program_status`. An empty id selects the root record.
-Records carry the pane's program-reported state, message, title, app, progress and provenance.
-An OSC report can set the display to `ERROR`. Use `state` to follow agent detection and
+Since 0.8, a pane includes `state_source` alongside its agent state (`pane.program_status` in
+`features.fields`). To draw a pane, use `display_state` and `display_state_source`. When OSC 7501
+supplies the display, look up `display_program_status_id` in `program_status`. An empty id selects
+the root record. Records carry the pane's program-reported state, message, title, app, progress and
+provenance. An OSC report can set the display to `ERROR`. Use `state` to follow agent detection and
 `since_ms` to time that state. A program record carries its own `since_ms`.
 
 Since 0.6, a canvas's `Pane.canvas` holds the revision, kind, title, byte count, and optional

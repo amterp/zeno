@@ -121,6 +121,7 @@ pub(crate) fn features() -> api::Features {
             "pane.last_input_ms".into(),
             "pane.context".into(),
             "msg.post.via_plugin".into(),
+            "pane.program_status".into(),
         ],
     }
 }
