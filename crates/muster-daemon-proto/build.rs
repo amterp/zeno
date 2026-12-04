@@ -63,6 +63,11 @@ fn main() {
         ".muster.daemon.ControlMessage.message",
         "#[allow(clippy::large_enum_variant, reason = \"read and taken apart at once\")]",
     );
+    // So is a call between linked daemons, whose carried request is its largest variant.
+    config.enum_attribute(
+        ".muster.daemon.PeerCall.call",
+        "#[allow(clippy::large_enum_variant, reason = \"read and taken apart at once\")]",
+    );
     config.message_attribute(
         ".muster.daemon.Pane",
         "#[expect(clippy::struct_excessive_bools, reason = \"independent facts, one each\")]",
