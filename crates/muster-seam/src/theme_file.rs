@@ -2,7 +2,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use muster_core::config::{ThemeFile, built_in_theme};
+use muster_core::config::ThemeFile;
 
 pub(crate) fn load(name: &str, config: &Path) -> Result<ThemeFile, String> {
     let muster_home = muster_daemon_proto::install::muster_home(|name| std::env::var(name).ok());
@@ -29,21 +29,9 @@ fn resolve(
         return read(&directory.join(path));
     }
 
-    let filename = format!("{name}.toml");
-    if let Some(muster_home) = muster_home
-        && let Some(user_theme) = optional(&muster_home.join("themes").join(&filename))?
-    {
-        return Ok(user_theme);
-    }
-    if let Some(theme) = built_in_theme(name) {
-        return Ok(theme);
-    }
-    if let Some(muster_home) = muster_home
-        && let Some(package_theme) = package(&muster_home.join("packages"), &filename)?
-    {
-        return Ok(package_theme);
-    }
-    Err(format!("No theme named {name:?}. Check the theme name or give the path to its TOML file."))
+    muster_core::config::find_theme(name, muster_home)?.ok_or_else(|| {
+        format!("No theme named {name:?}. Check the theme name or give the path to its TOML file.")
+    })
 }
 
 fn read(path: &Path) -> Result<ThemeFile, String> {
@@ -56,37 +44,6 @@ fn optional(path: &Path) -> Result<Option<ThemeFile>, String> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(format!("Could not read theme file {}: {error}.", path.display())),
     }
-}
-
-fn package(directory: &Path, filename: &str) -> Result<Option<ThemeFile>, String> {
-    let describe = |error| format!("Could not list themes in {}: {error}.", directory.display());
-    let packages = match fs::read_dir(directory) {
-        Ok(packages) => packages,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(describe(error)),
-    };
-    let mut matches = Vec::new();
-    for entry in packages {
-        let entry = entry.map_err(describe)?;
-        if entry.path().is_dir() {
-            let path = entry.path().join("themes").join(filename);
-            if path
-                .try_exists()
-                .map_err(|error| format!("Could not read {}: {error}.", path.display()))?
-            {
-                matches.push(path);
-            }
-        }
-    }
-    if matches.len() > 1 {
-        matches.sort();
-        let paths = matches.iter().map(|path| path.display().to_string()).collect::<Vec<_>>();
-        return Err(format!(
-            "More than one package provides {filename:?}: {}. Set `theme` to the file path.",
-            paths.join(", ")
-        ));
-    }
-    matches.pop().as_deref().map(read).transpose()
 }
 
 #[cfg(test)]
@@ -106,7 +63,19 @@ mod tests {
             fs::write(path, format!("[colors]\nforeground = {foreground:?}\n")).unwrap();
         };
         install(".muster/themes/tokyo-night.toml", "#123456");
+        let package = |name: &str| {
+            let record = muster_core::packages::Record {
+                name: name.into(),
+                source: "/src".into(),
+                commit: "0123456789abcdef0123456789abcdef01234567".into(),
+            };
+            let path = muster_home.join("packages").join(name).join(muster_core::packages::RECORD);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, record.to_toml()).unwrap();
+        };
+        package("example");
         install(".muster/packages/example/themes/custom.toml", "#234567");
+        install(".muster/packages/example/themes/gruvbox-dark.toml", "#abcdef");
         install("custom.toml", "#345678");
         install("upper.TOML", "#56789a");
 
@@ -118,6 +87,7 @@ mod tests {
         for (selection, expected) in [
             ("tokyo-night", "#123456"),
             ("catppuccin-latte", "#4c4f69"),
+            ("gruvbox-dark", "#abcdef"),
             ("custom", "#234567"),
             ("custom.toml", "#345678"),
             ("upper.TOML", "#56789a"),
@@ -128,10 +98,14 @@ mod tests {
             assert_eq!(config.appearance.colors.foreground.unwrap().to_string(), expected);
         }
 
+        package("other");
         install(".muster/packages/other/themes/custom.toml", "#456789");
         let error = load_config("custom").unwrap_err();
         assert!(
             error.contains("example") && error.contains("other") && error.contains("file path")
         );
+        install(".muster/themes/custom.toml", "#56789b");
+        let local = load_config("custom").unwrap();
+        assert_eq!(local.appearance.colors.foreground.unwrap().to_string(), "#56789b");
     }
 }

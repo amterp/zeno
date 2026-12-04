@@ -35,7 +35,10 @@ use crate::composition::{Daemon, DaemonId, Endpoint};
 mod resume;
 mod theme;
 pub use resume::{ResumeAction, ResumeFlag, ResumeRule, parse_resume_rules};
-pub use theme::{ChromeColors, ChromeSurface, ThemeFile, built_in_theme};
+pub use theme::{
+    BUILT_IN_THEMES, ChromeColors, ChromeSurface, ThemeFile, ThemeOffer, ThemeSource,
+    built_in_theme, find_theme, theme_offers,
+};
 
 /// Everything a config file says.
 ///

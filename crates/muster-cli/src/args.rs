@@ -101,6 +101,7 @@ pub enum Asking {
     /// A Lua plugin's files, read from this machine's disk and answered here.
     Plugin(PluginTask),
     Package(PackageTask),
+    ListThemes,
     Forward(crate::forward::Command),
     OpenForward(Box<Request>),
     Copy {
@@ -461,6 +462,12 @@ enum What {
         doing: WithPackage,
     },
 
+    /// List the themes config.toml can name, where each comes from and what it shadows
+    Theme {
+        #[command(subcommand)]
+        doing: WithTheme,
+    },
+
     /// Print a completion script for a shell
     Completions {
         /// The shell to write for
@@ -543,6 +550,12 @@ enum WithPackage {
         name: String,
     },
     /// Every package config.toml names or this machine has installed, and what each holds
+    List,
+}
+
+#[derive(Debug, Subcommand)]
+enum WithTheme {
+    /// Every theme by name: built in, from a package, or from ~/.muster/themes/
     List,
 }
 
@@ -1863,6 +1876,7 @@ pub fn parse(
         What::Docs { topic, schema } => Asking::Print(documentation(topic.as_deref(), *schema)?),
         What::Plugin { doing } => Asking::Plugin(plugin_task(doing)),
         What::Package { doing } => Asking::Package(package_task(doing)),
+        What::Theme { doing: WithTheme::List } => Asking::ListThemes,
         What::Completions { shell } => Asking::Print(completions(*shell)),
     };
 
@@ -2063,6 +2077,7 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         Asking::Print(_)
         | Asking::Plugin(_)
         | Asking::Package(_)
+        | Asking::ListThemes
         | Asking::Forward(_)
         | Asking::Copy { .. }
         | Asking::CloseWindow(_)

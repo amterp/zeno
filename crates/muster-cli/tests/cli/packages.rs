@@ -378,3 +378,52 @@ fn add_refuses_a_repository_with_nothing_to_use() {
     assert_eq!(scratch.config_text(), "");
     assert!(!scratch.installed("empty").exists());
 }
+
+/// An installed package's themes sit over Muster's own and under `~/.muster/themes/`, and
+/// `muster theme list` says which is in use and what each shadows.
+#[test]
+fn theme_list_layers_a_package_s_themes_between_muster_s_and_yours() {
+    let scratch = Scratch::new();
+    let repo = scratch.repo(
+        "paint",
+        &[
+            ("muster-package.toml", "name = \"paint\"\n"),
+            ("themes/gruvbox-dark.toml", THEME),
+            ("themes/evening.toml", THEME),
+        ],
+    );
+    assert_eq!(scratch.muster(&["add", &repo.source()]).0, 0);
+    let local = scratch.muster_home().join("themes/evening.toml");
+    std::fs::create_dir_all(local.parent().unwrap()).unwrap();
+    std::fs::write(&local, THEME).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_muster"))
+        .args(["--json", "theme", "list"])
+        .env_clear()
+        .env("HOME", scratch.home())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let listed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let theme = |name: &str| {
+        listed["themes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|theme| theme["name"] == name)
+            .unwrap()
+            .clone()
+    };
+    let label = format!("paint@{}", &repo.head()[..12]);
+    let gruvbox = theme("gruvbox-dark");
+    assert_eq!(
+        (gruvbox["source"].as_str(), gruvbox["package"].as_str()),
+        (Some("package"), Some(label.as_str()))
+    );
+    assert_eq!(gruvbox["shadowed"][0]["source"], "built-in");
+    let evening = theme("evening");
+    assert_eq!(evening["source"], "local");
+    assert_eq!(evening["shadowed"][0]["package"], label.as_str());
+    assert_eq!(theme("tokyo-night")["source"], "built-in");
+}

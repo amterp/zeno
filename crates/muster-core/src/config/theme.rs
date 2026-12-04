@@ -1,3 +1,6 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
 use super::{COLOR_KEYS, Colors, Rgb, block, block_in, color, known_keys, read_colors, string};
 
 const SURFACES: [&str; 3] = ["sidebar", "header", "surface"];
@@ -84,6 +87,113 @@ impl ThemeFile {
         let chrome = read_chrome(&root, &source)?;
         Ok((colors, chrome))
     }
+}
+
+/// The themes Muster ships, by name.
+pub const BUILT_IN_THEMES: [&str; 5] =
+    ["muster-default", "tokyo-night", "catppuccin-mocha", "gruvbox-dark", "catppuccin-latte"];
+
+/// Where a theme found by name came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ThemeSource {
+    BuiltIn,
+    /// An installed package's `themes/`, by the package's label: `widgets@0123456789ab`.
+    Package(String),
+    /// `~/.muster/themes/`.
+    Local,
+}
+
+/// One theme a name could reach, and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThemeOffer {
+    pub source: ThemeSource,
+    /// The file, for every source but a built-in one.
+    pub path: Option<PathBuf>,
+}
+
+/// Every name a theme can be chosen by, each with what it reaches, lowest layer first:
+/// built in, then each installed package's, then `~/.muster/themes/`. The last offer is the one
+/// in use, except where two packages offer a name and nothing above them does, which
+/// [`find_theme`] refuses.
+pub fn theme_offers(
+    muster_home: Option<&Path>,
+) -> Result<BTreeMap<String, Vec<ThemeOffer>>, String> {
+    let mut offers: BTreeMap<String, Vec<ThemeOffer>> = BTreeMap::new();
+    for name in BUILT_IN_THEMES {
+        offers
+            .entry(name.to_string())
+            .or_default()
+            .push(ThemeOffer { source: ThemeSource::BuiltIn, path: None });
+    }
+    let Some(home) = muster_home else { return Ok(offers) };
+    for package in crate::packages::installed(&crate::packages::root(home)) {
+        for (name, path) in theme_files(&package.kind(crate::packages::THEMES))? {
+            let source = ThemeSource::Package(package.record.label());
+            offers.entry(name).or_default().push(ThemeOffer { source, path: Some(path) });
+        }
+    }
+    for (name, path) in theme_files(&home.join("themes"))? {
+        offers
+            .entry(name)
+            .or_default()
+            .push(ThemeOffer { source: ThemeSource::Local, path: Some(path) });
+    }
+    Ok(offers)
+}
+
+/// The theme `name` reaches, or none when no layer offers it.
+pub fn find_theme(name: &str, muster_home: Option<&Path>) -> Result<Option<ThemeFile>, String> {
+    let offers = theme_offers(muster_home)?;
+    let Some(in_use) = offers.get(name).and_then(|offered| offered.last()) else { return Ok(None) };
+    let offered = &offers[name];
+    let packages: Vec<&ThemeOffer> =
+        offered.iter().filter(|offer| matches!(offer.source, ThemeSource::Package(_))).collect();
+    if in_use.source != ThemeSource::Local && packages.len() > 1 {
+        let paths: Vec<String> = packages
+            .iter()
+            .filter_map(|offer| offer.path.as_ref())
+            .map(|path| path.display().to_string())
+            .collect();
+        return Err(format!(
+            "More than one package provides {:?}: {}. Set `theme` to the file path.",
+            format!("{name}.toml"),
+            paths.join(", ")
+        ));
+    }
+    match &in_use.path {
+        None => Ok(built_in_theme(name)),
+        Some(path) => {
+            let text = std::fs::read_to_string(path).map_err(|error| {
+                format!("Could not read theme file {}: {error}.", path.display())
+            })?;
+            Ok(Some(ThemeFile::new(path.display().to_string(), text)))
+        }
+    }
+}
+
+/// The `<name>.toml` files in `directory`, by name, or none when it is not there.
+fn theme_files(directory: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+    let describe = |error| format!("Could not list themes in {}: {error}.", directory.display());
+    let found = match std::fs::read_dir(directory) {
+        Ok(found) => found,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(describe(error)),
+    };
+    let mut files = Vec::new();
+    for entry in found {
+        let path = entry.map_err(describe)?.path();
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_suffix(".toml"));
+        if let Some(name) = name.filter(|name| !name.starts_with('.'))
+            && path.is_file()
+        {
+            files.push((name.to_string(), path.clone()));
+        }
+    }
+    files.sort();
+    Ok(files)
 }
 
 pub fn built_in_theme(name: &str) -> Option<ThemeFile> {

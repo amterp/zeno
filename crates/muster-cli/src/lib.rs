@@ -38,6 +38,7 @@ mod plugins;
 mod redraw;
 pub mod render;
 mod starting;
+mod themes;
 pub mod windowless;
 
 /// Why a run ended without an answer.
@@ -181,6 +182,9 @@ fn run_command<W: Write>(
         }
         args::Asking::Package(task) => {
             return package::run(&task, environment, here, json, out, errors);
+        }
+        args::Asking::ListThemes => {
+            return finish(themes::list(environment, json), json, out, errors);
         }
         args::Asking::Forward(task) => {
             let rendered = forward::run(task, environment, json);
