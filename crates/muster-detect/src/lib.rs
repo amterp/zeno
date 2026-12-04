@@ -27,7 +27,7 @@ pub use identify::{
     server_of,
 };
 pub use manifest::{Detection, ENGINE_VERSION, Input, Manifest, Prompt, Server, Version};
-pub use manifests::{Manifests, Source, Warning};
+pub use manifests::{Listed, Manifests, Source, Warning, is_override_file, read_override};
 pub use osc::{Progress, title};
 pub use process::{Job, Placed, Process, Processes, System};
 pub use resume::{Resume, without_gone_files};

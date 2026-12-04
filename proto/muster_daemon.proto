@@ -190,6 +190,9 @@ message SessionRequest {
     // Since 1.20. Stops the far daemon through this daemon's SSH forward and suppresses its
     // automatic restart until a new configuration is accepted.
     StopLinkedDaemon stop_linked_daemon = 27;
+    // Since 1.20. Which agents the daemon detects, where each one's manifest came from, and the
+    // manifests it ignored. A read: it changes nothing and produces no event.
+    ReadHarnesses read_harnesses = 28;
   }
 
   // The callsigns the asker's other machines hold, which the daemon passes over for every pane
@@ -217,6 +220,9 @@ message SessionRequest {
     // The new daemon's `--data`. Absent: the directory it finds for itself.
     optional string data = 2;
   }
+
+  // Answered with Harnesses.
+  message ReadHarnesses {}
 
   // Answered with Grids. A pane's size is the one its program last saw: what the last bridge to
   // draw it asked for, or the size it was made at. A pane nothing is drawing keeps that size,
@@ -1625,6 +1631,8 @@ message Answer {
     // Since 1.17.
     CanvasRead canvas_read = 20;
     MachineLinkInfo machine_link = 25;
+    // Since 1.20.
+    Harnesses harnesses = 26;
   }
 }
 
@@ -1742,6 +1750,49 @@ message Restarted {
   bool killed = 2;
   // The line typed at the pane's shell.
   string typed = 3;
+}
+
+// The detection manifests a daemon has in use, and the ones it was offered and ignored.
+message Harnesses {
+  // False until the daemon's first load of its manifests lands; then nothing else is filled, and
+  // asking again shortly gets the answer.
+  bool loaded = 1;
+  // The detection engine this daemon runs, which a manifest's `min_engine_version` must not pass.
+  uint32 engine = 2;
+  // The directory a person's overrides are read from, empty for a daemon with no home.
+  string overrides = 3;
+  // One per agent the daemon detects, by id.
+  repeated LoadedManifest manifests = 4;
+  repeated IgnoredManifest ignored = 5;
+}
+
+enum ManifestSource {
+  MANIFEST_SOURCE_UNSPECIFIED = 0;
+  // Compiled into the daemon.
+  MANIFEST_SOURCE_BUILT_IN = 1;
+  // Sent by the app when it connected.
+  MANIFEST_SOURCE_APP = 2;
+  // A file in the override directory.
+  MANIFEST_SOURCE_OVERRIDE = 3;
+}
+
+message LoadedManifest {
+  string id = 1;
+  ManifestSource source = 2;
+  // The override's path, or the name the app sent the manifest under; empty for a built-in one.
+  string origin = 3;
+  // The manifest's own version, empty when it has none.
+  string version = 4;
+  optional uint32 min_engine_version = 5;
+  repeated string aliases = 6;
+}
+
+message IgnoredManifest {
+  ManifestSource source = 1;
+  // As LoadedManifest's. For an override directory that could not be read, the directory.
+  string origin = 2;
+  // Why it was ignored, in the words the daemon's log uses.
+  string problem = 3;
 }
 
 // Every pane's size, by the pane's name.

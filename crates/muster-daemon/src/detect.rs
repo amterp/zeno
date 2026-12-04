@@ -14,7 +14,7 @@ use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_detect::{
     Agent, Carried, CarriedReport, Detector, Drift, Manifests, Pane, Progress, Publication, State,
-    System,
+    System, Warning,
 };
 
 use crate::pane::PaneIo;
@@ -30,10 +30,11 @@ pub(crate) struct Detecting {
     overrides: Option<PathBuf>,
 }
 
-/// The manifests in use, and the override directory they were read from.
+/// The manifests in use, what their load ignored, and the override directory they were read from.
 #[derive(Debug)]
 struct InUse {
     manifests: Arc<Manifests>,
+    ignored: Arc<[Warning]>,
     overrides: Option<Fingerprint>,
 }
 
@@ -42,12 +43,17 @@ struct InUse {
 #[derive(Debug)]
 pub(crate) struct Loaded {
     manifests: Manifests,
+    ignored: Vec<Warning>,
     overrides: Option<Fingerprint>,
 }
 
 impl From<Loaded> for InUse {
     fn from(loaded: Loaded) -> InUse {
-        InUse { manifests: Arc::new(loaded.manifests), overrides: loaded.overrides }
+        InUse {
+            manifests: Arc::new(loaded.manifests),
+            ignored: loaded.ignored.into(),
+            overrides: loaded.overrides,
+        }
     }
 }
 
@@ -85,6 +91,18 @@ impl Detecting {
         in_use.as_ref().map(|in_use| Arc::clone(&in_use.manifests))
     }
 
+    /// The manifests in use and what the load that put them in use ignored; none until the first
+    /// load lands.
+    pub(crate) fn listing(&self) -> Option<(Arc<Manifests>, Arc<[Warning]>)> {
+        let in_use = poison::lock(&self.in_use, "daemon.detect.manifests");
+        in_use.as_ref().map(|in_use| (Arc::clone(&in_use.manifests), Arc::clone(&in_use.ignored)))
+    }
+
+    /// Where a person's overrides are read from, when this daemon has a home to read them from.
+    pub(crate) fn overrides_directory(&self) -> Option<&std::path::Path> {
+        self.overrides.as_deref()
+    }
+
     /// [`Detecting::manifests`], waiting up to `patience` for the first load. For a reader whose
     /// answer is wrong rather than late without them: a report taken before they land is
     /// attributed to nothing, which a pane with no agent detected yet accepts.
@@ -106,24 +124,18 @@ impl Detecting {
 
     /// Puts manifests from [`Detecting::load`] in use, and returns the agents whose manifest
     /// changed: only their panes need detecting afresh.
+    ///
+    /// Put in use even when no manifest's text changed, since where each came from and what the
+    /// load ignored may have: an override saved with the very text it replaces is in use as the
+    /// override from then on.
     pub(crate) fn adopt(&self, loaded: Loaded) -> Vec<Agent> {
         let mut in_use = poison::lock(&self.in_use, "daemon.detect.manifests");
-        let changed = match in_use.as_mut() {
+        let changed = match in_use.as_ref() {
             // Before the first load, nothing has been detected by anything.
-            None => {
-                *in_use = Some(loaded.into());
-                Vec::new()
-            }
-            Some(current) => {
-                let changed = loaded.manifests.changed_since(&current.manifests);
-                if !changed.is_empty() {
-                    current.manifests = Arc::new(loaded.manifests);
-                }
-                // Unchanged manifests were read from this directory as much as from the last.
-                current.overrides = loaded.overrides;
-                changed
-            }
+            None => Vec::new(),
+            Some(current) => loaded.manifests.changed_since(&current.manifests),
         };
+        *in_use = Some(loaded.into());
         self.loaded.notify_all();
         changed
     }
@@ -139,6 +151,60 @@ impl Detecting {
         let now = fingerprint(overrides);
         let in_use = poison::lock(&self.in_use, "daemon.detect.manifests");
         in_use.as_ref().is_some_and(|in_use| in_use.overrides.as_ref() != Some(&now))
+    }
+}
+
+impl Detecting {
+    /// What `ReadHarnesses` answers: the manifests in use, by id, and what their load ignored.
+    pub(crate) fn harnesses(&self) -> proto::Harnesses {
+        let overrides =
+            self.overrides_directory().map(|dir| dir.display().to_string()).unwrap_or_default();
+        let Some((manifests, ignored)) = self.listing() else {
+            return proto::Harnesses { loaded: false, overrides, ..Default::default() };
+        };
+        let manifests = manifests
+            .listing()
+            .into_iter()
+            .map(|listed| {
+                let (source, origin) = source_of(&listed.source);
+                proto::LoadedManifest {
+                    id: listed.agent.id().to_string(),
+                    source: source.into(),
+                    origin,
+                    version: listed.version.unwrap_or_default(),
+                    min_engine_version: listed.min_engine,
+                    aliases: listed.aliases,
+                }
+            })
+            .collect();
+        let ignored = ignored
+            .iter()
+            .map(|warning| {
+                let (source, origin) = source_of(&warning.source);
+                proto::IgnoredManifest {
+                    source: source.into(),
+                    origin,
+                    problem: warning.problem.clone(),
+                }
+            })
+            .collect();
+        proto::Harnesses {
+            loaded: true,
+            engine: muster_detect::ENGINE_VERSION,
+            overrides,
+            manifests,
+            ignored,
+        }
+    }
+}
+
+fn source_of(source: &muster_detect::Source) -> (proto::ManifestSource, String) {
+    match source {
+        muster_detect::Source::BuiltIn => (proto::ManifestSource::BuiltIn, String::new()),
+        muster_detect::Source::App(name) => (proto::ManifestSource::App, name.clone()),
+        muster_detect::Source::Override(path) => {
+            (proto::ManifestSource::Override, path.display().to_string())
+        }
     }
 }
 
@@ -261,7 +327,7 @@ fn load(app: &[(String, String)], overrides: Option<&std::path::Path>) -> Loaded
             "ms" => started.elapsed().as_millis(),
         },
     );
-    Loaded { manifests, overrides: seen }
+    Loaded { manifests, ignored: warnings, overrides: seen }
 }
 
 /// One pane's detection, owned by its reader.
@@ -666,8 +732,43 @@ contains = ["probe-state:working"]
         assert!(!detecting.overrides_moved(), "the reload read the directory as it is now");
 
         // A load the directory changed during says nothing of what it read.
-        detecting.adopt(Loaded { manifests: Manifests::built_in(), overrides: None });
+        detecting.adopt(Loaded {
+            manifests: Manifests::built_in(),
+            ignored: Vec::new(),
+            overrides: None,
+        });
         assert!(detecting.overrides_moved());
+        let _ = std::fs::remove_dir_all(&overrides);
+    }
+
+    /// A reload that changes only where a manifest came from, or what was ignored, starts no
+    /// pane's detection over and is still what the daemon says it has.
+    #[test]
+    fn a_reload_that_changes_only_sources_and_ignored_files_is_put_in_use() {
+        let overrides =
+            std::env::temp_dir().join(format!("muster-detect-sources-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&overrides);
+        std::fs::create_dir_all(&overrides).unwrap();
+        std::fs::write(overrides.join("broken.toml"), "id = ").unwrap();
+        let detecting = Detecting::start(Some(overrides.clone()));
+        detecting.manifests_within(Duration::from_secs(30)).expect("the first load");
+        let (_, ignored) = detecting.listing().unwrap();
+        assert_eq!(ignored.len(), 1, "the broken file is kept as ignored");
+
+        let claude = Manifests::built_in_sources()
+            .find(|(file, _)| *file == "claude.toml")
+            .map(|(_, text)| text)
+            .unwrap();
+        std::fs::write(overrides.join("claude.toml"), claude).unwrap();
+        std::fs::remove_file(overrides.join("broken.toml")).unwrap();
+        let changed = detecting.adopt(detecting.load(&[]));
+        assert_eq!(changed, [], "the same text detects the same way");
+        let (manifests, ignored) = detecting.listing().unwrap();
+        assert_eq!(
+            manifests.source(&Agent::new("claude")),
+            Some(&muster_detect::Source::Override(overrides.join("claude.toml")))
+        );
+        assert!(ignored.is_empty(), "the file that was ignored is gone: {ignored:?}");
         let _ = std::fs::remove_dir_all(&overrides);
     }
 }

@@ -727,7 +727,13 @@ fn changes_anything(service: &Service) -> bool {
     !matches!(
         service,
         Service::Session(proto::SessionRequest {
-            request: Some(S::Snapshot(_) | S::Subscribe(_) | S::FollowLog(_) | S::ReadGrids(_))
+            request: Some(
+                S::Snapshot(_)
+                    | S::Subscribe(_)
+                    | S::FollowLog(_)
+                    | S::ReadGrids(_)
+                    | S::ReadHarnesses(_)
+            )
         }) | Service::Pane(proto::PaneRequest { request: Some(P::Read(_)) })
     )
 }
@@ -1561,6 +1567,10 @@ impl Session {
                     Reply::unsupported()
                 }
                 S::ReadGrids(_) => self.grids(),
+                S::ReadHarnesses(_) => Reply {
+                    detail: Some(Box::new(Detail::Harnesses(self.detecting.harnesses()))),
+                    ..Reply::done()
+                },
                 S::FollowLog(follow) => self.follow_log(asker, follow.after),
                 S::Replace(replace) => return self.replace(replace),
                 S::Stop(_) => {

@@ -323,3 +323,45 @@ fn a_claude_suggestion_notice_leaves_its_idle_prompt_readable() {
         assert_eq!(manifests.prompt(&claude, input, &shown), Some(Prompt::Empty), "{title}");
     }
 }
+
+/// An override written exactly as the manifest it replaces is still the override in use: what
+/// `muster harness list` says of where a manifest came from must not depend on its text.
+#[test]
+fn an_override_equal_to_the_built_in_is_the_override() {
+    let claude = BUNDLED.iter().find(|harness| harness.id == "claude").unwrap().manifest;
+    let overrides = Overrides::new("equal", &[("claude.toml", claude)]);
+    let (manifests, warnings) = Manifests::load(&[], Some(&overrides.0));
+    assert_eq!(warnings, []);
+    let path = overrides.0.join("claude.toml");
+    assert_eq!(manifests.source(&Agent::new("claude")), Some(&Source::Override(path.clone())));
+    let listed = manifests.listing();
+    let claude = listed.iter().find(|listed| listed.agent.id() == "claude").unwrap();
+    assert_eq!(claude.source, Source::Override(path));
+    assert!(listed.windows(2).all(|pair| pair[0].agent.id() < pair[1].agent.id()), "by id");
+}
+
+/// Reading one override file says exactly what loading its directory says of it, for every way
+/// the loader ignores one, since `muster harness check` relies on it.
+#[test]
+fn reading_one_override_says_what_loading_says() {
+    let newer =
+        "id = \"codex\"\nmin_engine_version = 99\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
+    for (name, file, text) in [
+        ("parse", "codex.toml", "id = "),
+        ("misnamed", "claude.toml", codex("1", "blocked", "x").as_str()),
+        ("engine", "codex.toml", newer),
+    ] {
+        let overrides = Overrides::new(&format!("read-{name}"), &[(file, text)]);
+        let (_, warnings) = Manifests::load(&[], Some(&overrides.0));
+        assert_eq!(warnings.len(), 1, "{name}");
+        let problem = read_override(&overrides.0.join(file)).expect_err(name);
+        assert_eq!(problem, warnings[0].problem, "{name}");
+    }
+}
+
+#[test]
+fn only_toml_files_are_overrides() {
+    assert!(is_override_file(Path::new("/x/claude.toml")));
+    assert!(!is_override_file(Path::new("/x/README.md")));
+    assert!(!is_override_file(Path::new("/x/claude.toml.bak")));
+}

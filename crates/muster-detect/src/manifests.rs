@@ -75,6 +75,17 @@ impl fmt::Display for Warning {
     }
 }
 
+/// One agent a [`Manifests`] recognises, as `muster harness list` shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub agent: Agent,
+    pub source: Source,
+    pub version: Option<String>,
+    /// The detection engine the manifest says it needs, when it says.
+    pub min_engine: Option<u32>,
+    pub aliases: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 struct Entry {
     agent: Agent,
@@ -138,15 +149,14 @@ impl Manifests {
         }
 
         if let Some(dir) = overrides {
-            for (path, read) in override_files(dir, &mut warnings) {
-                let source = Source::Override(path.clone());
-                let placed = read.and_then(|text| {
-                    let manifest = override_manifest(&path, &text)?;
-                    Ok((manifest, text))
-                });
-                match placed {
-                    Ok((manifest, text)) => place(&mut entries, manifest, source, &text),
-                    Err(problem) => warnings.push(Warning { source, problem }),
+            for path in override_files(dir, &mut warnings) {
+                match read_override(&path) {
+                    Ok((manifest, text)) => {
+                        place(&mut entries, manifest, Source::Override(path), &text);
+                    }
+                    Err(problem) => {
+                        warnings.push(Warning { source: Source::Override(path), problem });
+                    }
                 }
             }
         }
@@ -177,6 +187,23 @@ impl Manifests {
     /// Every agent, in no particular order.
     pub fn agents(&self) -> impl Iterator<Item = &Agent> {
         self.entries.iter().map(|entry| &entry.agent)
+    }
+
+    /// Every agent with where its manifest in use came from, by id.
+    pub fn listing(&self) -> Vec<Listed> {
+        let mut listed: Vec<Listed> = self
+            .entries
+            .iter()
+            .map(|entry| Listed {
+                agent: entry.agent.clone(),
+                source: entry.source.clone(),
+                version: entry.manifest.version().map(ToString::to_string),
+                min_engine: Manifest::required_engine(&entry.text),
+                aliases: entry.manifest.aliases().to_vec(),
+            })
+            .collect();
+        listed.sort_by(|a, b| a.agent.id().cmp(b.agent.id()));
+        listed
     }
 
     /// The agents whose manifest in use differs from the one `before` used: added, removed, or
@@ -400,6 +427,21 @@ fn app_manifest(text: &str, entries: &[Entry]) -> Result<Manifest, String> {
     Ok(manifest)
 }
 
+/// Whether the loader reads `path` from an override directory. Only `.toml` files are manifests
+/// there; anything else, a README beside them say, is passed over without a warning.
+pub fn is_override_file(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension == "toml")
+}
+
+/// An override file as the loader reads it: its manifest and text, or the problem the loader
+/// reports when it ignores the file. `muster harness check` calls this too, so that what it says
+/// of a file is what the daemon would.
+pub fn read_override(path: &Path) -> Result<(Manifest, String), String> {
+    let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let manifest = override_manifest(path, &text)?;
+    Ok((manifest, text))
+}
+
 fn override_manifest(path: &Path, text: &str) -> Result<Manifest, String> {
     gate_engine(text)?;
     let manifest = Manifest::parse(text)?;
@@ -417,12 +459,8 @@ fn override_manifest(path: &Path, text: &str) -> Result<Manifest, String> {
     Ok(manifest)
 }
 
-/// Every `.toml` in the directory, by name so the order is stable, with its contents or why
-/// they could not be read.
-fn override_files(
-    dir: &Path,
-    warnings: &mut Vec<Warning>,
-) -> Vec<(PathBuf, Result<String, String>)> {
+/// Every override file in the directory, by name so the order is stable.
+fn override_files(dir: &Path, warnings: &mut Vec<Warning>) -> Vec<PathBuf> {
     let listing = match std::fs::read_dir(dir) {
         Ok(listing) => listing,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
@@ -436,16 +474,10 @@ fn override_files(
     };
     let mut paths: Vec<PathBuf> = listing
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|extension| extension == "toml"))
+        .filter(|path| is_override_file(path))
         .collect();
     paths.sort();
     paths
-        .into_iter()
-        .map(|path| {
-            let text = std::fs::read_to_string(&path).map_err(|error| error.to_string());
-            (path, text)
-        })
-        .collect()
 }
 
 /// herdr's `normalized_agent_lookup_name`: trimmed, lowercased, and without the one suffix an
