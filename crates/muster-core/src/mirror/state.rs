@@ -333,7 +333,7 @@ impl Mirror {
                 arrangement_moved(before, &tab)
             }
         };
-        let named: Vec<PaneId> = tab.root.panes().into_iter().cloned().collect();
+        let named: Vec<PaneId> = tab.local_members().into_iter().cloned().collect();
         self.tabs.insert(id.clone(), tab);
         // Panes this tree names, placed before the tree is reported, so that nothing hears of
         // an arrangement holding a pane it has not been told exists. A pane already held
@@ -357,7 +357,7 @@ impl Mirror {
     fn placements(&self) -> BTreeMap<PaneId, TabId> {
         let mut placed = BTreeMap::new();
         for tab in self.tabs.values() {
-            for pane in tab.root.panes() {
+            for pane in tab.local_members() {
                 placed.insert(pane.clone(), tab.id.clone());
             }
         }
@@ -419,7 +419,7 @@ impl Mirror {
 
     /// How a tab arranges its panes, if the mirror holds the tab.
     pub fn tree(&self, tab: &TabId) -> Option<&LayoutNode> {
-        self.tabs.get(tab).map(|tab| &tab.root)
+        self.tabs.get(tab)?.root.as_ref()
     }
 
     /// What a pane's program last said of its progress, if it is still saying anything.
@@ -555,4 +555,5 @@ fn arrangement_moved(before: &Tab, now: &Tab) -> bool {
         || before.copy != now.copy
         || before.copy_zoomed != now.copy_zoomed
         || before.layout_generation != now.layout_generation
+        || before.local_float_revision != now.local_float_revision
 }

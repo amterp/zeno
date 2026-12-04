@@ -902,7 +902,38 @@ impl<'a> Drawing<'a> {
         if !behind.is_empty() {
             lines.push(styled(&format!("behind the zoom: {}", behind.join(", ")), QUIET));
         }
+        for float in &layout.floating {
+            let Some((id, daemon)) = float_leaf(float) else { continue };
+            let Some(placement) = float.placement.as_ref() else { continue };
+            let Some(bounds) = placement.bounds.as_ref() else { continue };
+            let pane = tab.panes.iter().find(|pane| pane.pane_id == id);
+            let name = pane.map_or(id, callsign_or_id);
+            let state = if placement.minimized {
+                " · minimized"
+            } else if pane.is_none() {
+                " · unreachable"
+            } else {
+                ""
+            };
+            lines.push(format!(
+                "floating {name} on {daemon} · {:.0}% × {:.0}% at {:.0}%, {:.0}%{state}",
+                bounds.width_fraction * 100.0,
+                bounds.height_fraction * 100.0,
+                bounds.x_fraction * 100.0,
+                bounds.y_fraction * 100.0,
+            ));
+        }
         lines
+    }
+}
+
+fn float_leaf(float: &muster_proto::ViewFloat) -> Option<(&str, &str)> {
+    match float.leaf.as_ref()?.node.as_ref()? {
+        muster_proto::view_tree::Node::Pane(leaf) => {
+            Some((&leaf.pane.as_ref()?.pane_id, &leaf.daemon_id))
+        }
+        muster_proto::view_tree::Node::Unreachable(leaf) => Some((&leaf.pane_id, &leaf.daemon_id)),
+        muster_proto::view_tree::Node::Split(_) => None,
     }
 }
 
@@ -1587,6 +1618,7 @@ fn since_json(since_ms: i64) -> Value {
 fn unplaced_tab_json(
     tab: &muster_proto::RosterTab,
     states: &BTreeMap<&str, &muster_proto::PaneStateChanged>,
+    hidden: bool,
 ) -> Value {
     json!({
         "tab": tab.tab_id,
@@ -1602,6 +1634,7 @@ fn unplaced_tab_json(
             "label": pane.label,
             "quiet": pane.quiet,
             "maker": maker_json(pane),
+            "placement": if hidden { "hidden" } else { "tiled" },
         }), pane, states.get(pane.pane_id.as_str()).copied())).collect::<Vec<Value>>(),
     })
 }
@@ -1617,6 +1650,17 @@ fn with_pane(
     agent: Option<&muster_proto::PaneStateChanged>,
 ) -> Value {
     let mut row = with_agent(row, agent);
+    if let Some(float) = &pane.floating {
+        row["placement"] = "floating".into();
+        row["floating"] = json!({
+            "bounds": float.bounds.as_ref().map(|bounds| json!({
+                "x_fraction": bounds.x_fraction, "y_fraction": bounds.y_fraction,
+                "width_fraction": bounds.width_fraction, "height_fraction": bounds.height_fraction,
+            })),
+            "stack_index": float.stack_index,
+            "minimized": float.minimized,
+        });
+    }
     row["color"] = json!((!pane.color.is_empty()).then_some(&pane.color));
     if let Some(canvas) = &pane.canvas {
         row["state"] = pane_state(Some(pane), agent).into();
@@ -1810,6 +1854,7 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
                 // finds an agent's helpers wherever each is held.
                 "maker": maker_json(pane),
                 "on_screen": pane.on_screen,
+                "placement": "tiled",
                 "keyboard": keyboard.as_deref() == Some(pane.pane_id.as_str()),
                 // Null rather than zeroes for a pane the window is not drawing, so this and
                 // `on_screen` above cannot say different things: a rectangle of no size is a
@@ -1835,7 +1880,7 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
             json!({
                 "window": other.name,
                 "pid": if other.pid == 0 { Value::Null } else { json!(other.pid) },
-                "tabs": other.tabs.iter().map(|tab| unplaced_tab_json(tab, &states)).collect::<Vec<Value>>(),
+                "tabs": other.tabs.iter().map(|tab| unplaced_tab_json(tab, &states, false)).collect::<Vec<Value>>(),
             })
         })
         .collect();
@@ -1843,7 +1888,7 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
     // In the shape other windows' tabs take, and for the same reason: nothing here places or
     // draws them.
     let hidden: Vec<Value> =
-        hidden_tabs(window).map(|tab| unplaced_tab_json(tab, &states)).collect();
+        hidden_tabs(window).map(|tab| unplaced_tab_json(tab, &states, true)).collect();
 
     json!({
         "name": window.name,

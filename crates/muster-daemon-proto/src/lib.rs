@@ -13,6 +13,7 @@
 pub mod canvas;
 pub mod compaction;
 pub mod connection;
+pub mod floating;
 pub mod install;
 pub mod launch;
 pub mod making;

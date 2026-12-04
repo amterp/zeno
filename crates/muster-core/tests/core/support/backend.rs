@@ -122,11 +122,14 @@ pub(crate) fn read_tab(given: &Value) -> Tab {
             generation: given.get("colorGeneration").and_then(Value::as_u64).unwrap_or_default(),
             value: optional(given, "color"),
         },
-        copy: optional(given, "copy").map_or_else(|| CopyNode::of(&root), |copy| read_copy(&copy)),
-        root,
+        copy: muster_core::mirror::backend::CopyLayout::tiled(
+            optional(given, "copy").map_or_else(|| CopyNode::of(&root), |copy| read_copy(&copy)),
+        ),
+        root: Some(root),
         copy_zoomed: optional(given, "copyZoomed").map(PaneId::new).or_else(|| zoomed.clone()),
         zoomed,
         hidden: given.get("hidden").and_then(Value::as_bool).unwrap_or_default(),
+        local_float_revision: 0,
         layout_generation: given
             .get("layoutGeneration")
             .and_then(Value::as_u64)

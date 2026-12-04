@@ -483,12 +483,13 @@ fn full_window(panes: usize) -> (Composition, Mirror) {
             label: Some("t1".to_string()),
             generation: 1,
             color: muster_core::color::TabColor::default(),
-            copy: CopyNode::of(&nested(&ids)),
+            copy: muster_core::mirror::backend::CopyLayout::tiled(CopyNode::of(&nested(&ids))),
             copy_zoomed: None,
-            root: nested(&ids),
+            root: Some(nested(&ids)),
             zoomed: None,
             hidden: false,
             layout_generation: 0,
+            local_float_revision: 0,
         }],
         panes: ids.iter().map(|id| agent_pane(id, &tab)).collect(),
         restored_from_file: false,
@@ -601,17 +602,19 @@ fn window_at_work(mirror: &Mirror) -> Vec<BackendEvent> {
         working.facts.cost_usd = Some(0.97);
         events.push(BackendEvent::PaneChanged(working));
     }
-    if let (Some(tab), Some(beside)) = (tabs.first(), panes.last()) {
+    if let (Some(tab), Some(beside)) = (tabs.first(), panes.last())
+        && let Some(root) = &tab.root
+    {
         let extra = PaneId::new("p-extra");
         let mut opened = beside.clone();
         opened.id = extra.clone();
         let mut split = tab.clone();
-        split.root = LayoutNode::Split {
+        split.root = Some(LayoutNode::Split {
             axis: SplitAxis::Rows,
             ratio: 0.5,
-            first: Box::new(tab.root.clone()),
+            first: Box::new(root.clone()),
             second: Box::new(LayoutNode::Pane(extra.clone())),
-        };
+        });
         events.push(BackendEvent::PaneOpened(opened));
         events.push(BackendEvent::TabChanged(split));
         events.push(BackendEvent::PaneClosed(extra, None));

@@ -182,7 +182,7 @@ fn human(mirror: &Mirror) -> Option<Value> {
 fn layouts(mirror: &Mirror) -> Value {
     let mut map = Map::new();
     for tab in mirror.tabs() {
-        let mut described = tab.root.to_string();
+        let mut described = tab.root.as_ref().expect("a tiled fixture").to_string();
         if let Some(zoomed) = &tab.zoomed {
             described = format!("{described} zoomed={zoomed}");
         }

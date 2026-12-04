@@ -252,6 +252,8 @@ pub(crate) struct Tab {
     /// How many times a window has written this tab's tree (`proto::Tab::layout_generation`).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) layout_generation: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) local_float_revision: u64,
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes a field by reference")]
@@ -1143,6 +1145,7 @@ mod tests {
                 hidden: false,
                 helpers_of: None,
                 layout_generation: 0,
+                local_float_revision: 0,
             }],
             panes: vec![Pane { label: Some("A".to_string()), ..pane("p1") }, pane("p2")],
             released_callsigns: vec!["otter".to_string()],
@@ -1422,6 +1425,7 @@ mod tests {
                     hidden: false,
                     helpers_of: None,
                     layout_generation: 0,
+                    local_float_revision: 0,
                 },
                 Tab {
                     name: "t2".to_string(),
@@ -1435,6 +1439,7 @@ mod tests {
                     hidden: false,
                     helpers_of: None,
                     layout_generation: 0,
+                    local_float_revision: 0,
                 },
             ],
             panes: vec![

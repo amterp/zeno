@@ -348,6 +348,8 @@ message TabRequest {
     // Since 1.20. Present in a complete layout, even if there are no floats. A layout with no
     // tiled panes omits root.
     FloatingPanes floating = 6;
+    // This part's local floating revision when the window read its layout.
+    uint64 based_on_local_float_revision = 7;
   }
 }
 
@@ -916,6 +918,8 @@ message Placement {
     TabColor color = 7;
     // Since 1.20. Same presence rules as SetTree.floating.
     FloatingPanes floating = 8;
+    // This part's local floating revision, or zero for a new part.
+    uint64 based_on_local_float_revision = 9;
   }
 }
 
@@ -2713,6 +2717,8 @@ message Tab {
   TabColor color = 7;
   // Since 1.20. Floating panes over root, which is absent in a float-only tab.
   FloatingPanes floating = 8;
+  // Advances for targeted local float edits. Independent of the replicated layout generation.
+  uint64 local_float_revision = 9;
 }
 
 message FloatingPanes {

@@ -143,6 +143,31 @@ pub(crate) fn view(view: &View) -> proto::ViewChanged {
     proto::ViewChanged {
         tab_id: view.tab.as_ref().map(ToString::to_string).unwrap_or_default(),
         tree: view.tree.as_ref().map(tree),
+        floating: view
+            .floating
+            .iter()
+            .enumerate()
+            .map(|(stack_index, float)| {
+                let leaf = match &float.pane {
+                    Some(pane) => proto::view_tree::Node::Pane(proto::ViewTreePane {
+                        daemon_id: float.key.daemon.to_string(),
+                        pane: Some(self::pane(pane)),
+                    }),
+                    None => proto::view_tree::Node::Unreachable(proto::ViewTreeUnreachable {
+                        daemon_id: float.key.daemon.to_string(),
+                        pane_id: float.key.pane.to_string(),
+                    }),
+                };
+                proto::ViewFloat {
+                    leaf: Some(proto::ViewTree { node: Some(leaf) }),
+                    placement: Some(float_placement(muster_core::floating::Placement {
+                        bounds: float.bounds,
+                        minimized: float.minimized,
+                        stack_index,
+                    })),
+                }
+            })
+            .collect(),
         zoomed_pane_id: view
             .zoomed
             .as_ref()
@@ -172,6 +197,21 @@ pub(crate) fn view(view: &View) -> proto::ViewChanged {
             .as_ref()
             .map(|group| group.group.clone())
             .unwrap_or_default(),
+    }
+}
+
+fn float_placement(placed: muster_core::floating::Placement) -> proto::FloatPlacement {
+    let muster_core::floating::Bounds { x_fraction, y_fraction, width_fraction, height_fraction } =
+        placed.bounds;
+    proto::FloatPlacement {
+        bounds: Some(proto::FloatBounds {
+            x_fraction,
+            y_fraction,
+            width_fraction,
+            height_fraction,
+        }),
+        minimized: placed.minimized,
+        stack_index: u32::try_from(placed.stack_index).unwrap_or(u32::MAX),
     }
 }
 
@@ -265,6 +305,7 @@ fn roster_tab(tab: &RosterTab, numbering: Option<&Numbering>) -> proto::RosterTa
                 proto::RosterPane {
                     canvas: pane.canvas.as_ref().map(canvas_info),
                     conversation: pane.conversation.as_ref().map(conversation_target),
+                    floating: pane.floating.map(float_placement),
                     daemon_id: pane.key.daemon.to_string(),
                     pane_id: pane.key.pane.to_string(),
                     place: u32::try_from(pane.place).unwrap_or_default(),

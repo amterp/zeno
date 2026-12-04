@@ -109,12 +109,13 @@ pub enum MoveDestination {
 #[derive(Debug, Clone, PartialEq)]
 pub struct InTree {
     pub tab: TabId,
-    pub root: crate::mirror::backend::CopyNode,
+    pub layout: crate::mirror::backend::CopyLayout,
     /// The tab's layout generation afterwards.
     pub generation: u64,
     /// The generation of the copy the tree was worked out from, 0 when this machine holds no
     /// part of the tab yet.
     pub based_on: u64,
+    pub based_on_local_float_revision: u64,
     /// Whether the tab is hidden, which a part this makes has to say too: every part of a tab
     /// says the same.
     pub hidden: bool,
@@ -168,6 +169,10 @@ pub enum PanePlacement {
     JoinTab {
         tab: TabId,
         hidden: bool,
+    },
+    Floating {
+        tab: TabId,
+        anchor: Option<PaneId>,
     },
     /// The window names the new pane in the tab's whole tree before asking.
     InTree {
@@ -392,12 +397,19 @@ pub enum BackendIntent {
     /// than it holds, or one that would lose or invent a pane of its own.
     SetTabTree {
         tab: TabId,
-        root: crate::mirror::backend::CopyNode,
+        layout: crate::mirror::backend::CopyLayout,
         zoomed: Option<PaneId>,
         /// The tab's layout generation afterwards.
         generation: u64,
         /// The generation of the copy the tree was worked out from.
         based_on: u64,
+        based_on_local_float_revision: u64,
+    },
+
+    SetFloating {
+        pane: PaneId,
+        tab: TabId,
+        change: crate::floating::Change,
     },
 
     /// Hides a tab from every window, or brings it back, its panes arranged as they were: how a
@@ -456,6 +468,9 @@ impl BackendIntent {
                     PanePlacement::NewTab { tab, hidden }
                     | PanePlacement::JoinTab { tab, hidden } => {
                         format!("tab: {tab}, hidden: {hidden}")
+                    }
+                    PanePlacement::Floating { tab, anchor } => {
+                        format!("floating over tab {tab}, anchor: {anchor:?}")
                     }
                     PanePlacement::InTree { pane, at } => format!(
                         "pane: {pane}, tab: {}, generation: {}, based_on: {}, hidden: {}",

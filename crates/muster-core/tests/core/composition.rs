@@ -94,7 +94,8 @@ fn composition_conformance() {
                                 spanning::parts_of(tab, mirror, |_| true, |_| false);
                             spanning::merge(&parts, &settled)
                         })
-                        .map_or(Value::Null, |merged| json!(merged.tree.to_string()))
+                        .and_then(|merged| merged.tree)
+                        .map_or(Value::Null, |tree| json!(tree.to_string()))
                 }),
             ),
             // Only where a case names a tab: how that tab is arranged whether or not it is on

@@ -39,6 +39,8 @@ pub struct View {
     /// has alone, where a shell told "no panes" would tear down surfaces that are about to be
     /// described.
     pub tree: Option<ViewTree>,
+    /// The tab's floats in back-to-front order. Minimized panes keep their placement.
+    pub floating: Vec<ViewFloat>,
     /// The pane filling the tab, when it is zoomed: the one the keyboard is on, wherever in the
     /// tab it runs, which is how a window draws a zoom.
     pub zoomed: Option<PaneKey>,
@@ -62,6 +64,29 @@ pub struct View {
     /// A zoom is the one thing that hides a pane without closing its tab, so a zoomed tab
     /// contributes the one pane filling it.
     showing: BTreeSet<PaneKey>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ViewFloat {
+    pub key: PaneKey,
+    pub pane: Option<ViewPane>,
+    pub bounds: crate::floating::Bounds,
+    pub minimized: bool,
+}
+
+impl ViewFloat {
+    fn of<Machine>(
+        float: &crate::floating::FloatingPane<Machine>,
+        daemon: &DaemonId,
+        pane: Option<ViewPane>,
+    ) -> Self {
+        Self {
+            key: PaneKey::new(daemon, &float.pane),
+            pane,
+            bounds: float.bounds,
+            minimized: float.minimized,
+        }
+    }
 }
 
 /// A machine a tab's panes run on, as a window's bridges reach it.
@@ -260,6 +285,7 @@ impl View {
             None => View {
                 tab: None,
                 tree: None,
+                floating: Vec::new(),
                 zoomed: None,
                 keyboard: None,
                 machines: Vec::new(),
@@ -310,7 +336,7 @@ impl View {
         let keyboard = held
             .focused_region()
             .and_then(|region| Some(PaneKey::new(&region.daemon, region.pane.as_ref()?)));
-        let (tree, zoomed) = if spanning::spans(held, &mirror) {
+        let (tree, zoomed, floating) = if spanning::spans(held, &mirror) {
             spanning_tree(held, &mirror, &attaching, keyboard.as_ref(), &pane)
         } else {
             let one = held.regions().next();
@@ -318,15 +344,30 @@ impl View {
             let zoomed = layout.and_then(|(region, layout)| {
                 Some(PaneKey::new(&region.daemon, &zoom_filling(region, Some(layout))?))
             });
-            let tree =
-                layout.map(|(region, layout)| ViewTree::own(&layout.root, &region.daemon, &pane));
-            (tree, zoomed)
+            let tree = layout.and_then(|(region, layout)| {
+                Some(ViewTree::own(layout.root.as_ref()?, &region.daemon, &pane))
+            });
+            let floating = layout
+                .into_iter()
+                .flat_map(|(region, layout)| {
+                    layout.copy.floating.iter().filter(|float| float.daemon.is_none()).map(
+                        |float| {
+                            ViewFloat::of(
+                                float,
+                                &region.daemon,
+                                Some(pane(&region.daemon, &float.pane)),
+                            )
+                        },
+                    )
+                })
+                .collect::<Vec<_>>();
+            (tree, zoomed, floating)
         };
         // What the tab has on screen, which is the panes it holds rather than the tree it was
         // last told about. The tree decides the arrangement and a zoom decides what is covered;
         // neither absence puts a pane away, and reading this off the tree is what once made four
         // panes painting frames report themselves hidden.
-        let showing = match zoomed.as_ref().filter(|_| zoom == Zoom::Resolved) {
+        let mut showing = match zoomed.as_ref().filter(|_| zoom == Zoom::Resolved) {
             Some(filling) => BTreeSet::from([filling.clone()]),
             None => held
                 .regions()
@@ -336,6 +377,14 @@ impl View {
                 })
                 .collect(),
         };
+        for float in &floating {
+            if float.minimized || float.pane.is_none() {
+                showing.remove(&float.key);
+            } else {
+                showing.insert(float.key.clone());
+            }
+        }
+        let keyboard = keyboard.filter(|key| showing.contains(key));
         let mut machines: Vec<ViewMachine> = Vec::new();
         for region in held.regions() {
             if mirror(&region.daemon).is_some()
@@ -351,7 +400,17 @@ impl View {
         let conversation = keyboard
             .as_ref()
             .and_then(|key| mirror(&key.daemon)?.pane(&key.pane)?.conversation.clone());
-        View { tab: Some(tab), tree, zoomed, keyboard, machines, zoom, conversation, showing }
+        View {
+            tab: Some(tab),
+            tree,
+            floating,
+            zoomed,
+            keyboard,
+            machines,
+            zoom,
+            conversation,
+            showing,
+        }
     }
 
     /// Every pane this window has on screen, named by its daemon.
@@ -466,10 +525,27 @@ impl View {
     /// a second walk of the same tree that could disagree with what the keyboard does.
     pub fn places(&self) -> Vec<(PaneKey, Rect)> {
         let whole = Rect { x: 0.0, y: 0.0, width: 1.0, height: 1.0 };
-        match (self.zoom, &self.zoomed) {
+        let mut places = match (self.zoom, &self.zoomed) {
             (Zoom::Resolved, Some(filling)) => vec![(filling.clone(), whole)],
             _ => self.tree.as_ref().map(|tree| places_in(tree, whole)).unwrap_or_default(),
-        }
+        };
+        places.extend(
+            self.floating.iter().filter(|float| !float.minimized && float.pane.is_some()).map(
+                |float| {
+                    let bounds = float.bounds;
+                    (
+                        float.key.clone(),
+                        Rect {
+                            x: bounds.x_fraction,
+                            y: bounds.y_fraction,
+                            width: bounds.width_fraction,
+                            height: bounds.height_fraction,
+                        },
+                    )
+                },
+            ),
+        );
+        places
     }
 }
 
@@ -483,12 +559,14 @@ fn spanning_tree<'a>(
     attaching: &impl Fn(&DaemonId) -> bool,
     keyboard: Option<&PaneKey>,
     pane: &impl Fn(&DaemonId, &PaneId) -> ViewPane,
-) -> (Option<ViewTree>, Option<PaneKey>) {
+) -> (Option<ViewTree>, Option<PaneKey>, Vec<ViewFloat>) {
     let (parts, settled) = spanning::parts_of(held, mirror, |_| false, attaching);
-    let Some(merged) = spanning::merge(&parts, &settled) else { return (None, None) };
+    let Some(merged) = spanning::merge(&parts, &settled) else { return (None, None, Vec::new()) };
     let ran = |pane: &PaneId| spanning::held(&parts, pane);
-    let drawable = spanning::drawable(&merged.tree, &parts, &settled);
-    let drawn = spanning::drawn(&merged.tree, &|pane| drawable.contains(pane));
+    let drawn = merged.tree.as_ref().and_then(|tree| {
+        let drawable = spanning::drawable(tree, &parts, &settled);
+        spanning::drawn(tree, &|pane| drawable.contains(pane))
+    });
     let in_tree = |key: &PaneKey| {
         ran(&key.pane)
             && drawn.as_ref().is_some_and(|drawn| {
@@ -504,7 +582,7 @@ fn spanning_tree<'a>(
         merged.zoomed.as_ref().and_then(|zoomed| {
             keyboard.cloned().filter(in_tree).or_else(|| {
                 let (pane, daemon) =
-                    merged.tree.leaves().into_iter().find(|(pane, _)| *pane == zoomed)?;
+                    merged.tree.as_ref()?.leaves().into_iter().find(|(pane, _)| *pane == zoomed)?;
                 Some(PaneKey::new(daemon, pane))
             })
         })
@@ -515,7 +593,23 @@ fn spanning_tree<'a>(
         })
     };
     let zoomed = zoomed.filter(in_tree);
-    (drawn.map(|drawn| ViewTree::of(&drawn, &ran, pane)), zoomed)
+    let floating = merged
+        .floating
+        .iter()
+        .filter_map(|float| {
+            let held = ran(&float.pane);
+            if held || settled.contains_key(&float.daemon) {
+                Some(ViewFloat::of(
+                    float,
+                    &float.daemon,
+                    held.then(|| pane(&float.daemon, &float.pane)),
+                ))
+            } else {
+                None
+            }
+        })
+        .collect();
+    (drawn.map(|drawn| ViewTree::of(&drawn, &ran, pane)), zoomed, floating)
 }
 
 /// Whether a zoomed tab is placed as the one pane filling it, or kept as its whole tree.
@@ -704,7 +798,12 @@ impl Step {
 pub fn zoom_filling(region: &Region, layout: Option<&Tab>) -> Option<PaneId> {
     let layout = layout?;
     layout.zoomed.as_ref()?;
-    region.pane.clone().or_else(|| layout.zoomed.clone())
+    region
+        .pane
+        .as_ref()
+        .filter(|pane| layout.root.as_ref().is_some_and(|root| root.panes().contains(pane)))
+        .cloned()
+        .or_else(|| layout.zoomed.clone())
 }
 
 /// Whether a tab's tree describes the panes that tab actually holds.
@@ -720,7 +819,7 @@ pub fn zoom_filling(region: &Region, layout: Option<&Tab>) -> Option<PaneId> {
 /// right answer to: it leaves what it is showing alone, and the real tree arrives on its own
 /// event a moment later.
 fn arranges(mirror: &Mirror, tab: &TabId, layout: &Tab) -> bool {
-    let mut arranged: Vec<&PaneId> = layout.root.panes();
+    let mut arranged = layout.local_members();
     arranged.sort_unstable();
     let mut held: Vec<&PaneId> = mirror.panes_in_tab(tab).map(|pane| &pane.id).collect();
     held.sort_unstable();

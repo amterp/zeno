@@ -57,8 +57,9 @@ fn spanning_conformance() {
             merged
                 .as_ref()
                 .and_then(|merged| {
-                    let drawable = spanning::drawable(&merged.tree, &parts, &settled);
-                    spanning::drawn(&merged.tree, &|pane| drawable.contains(pane))
+                    let tree = merged.tree.as_ref()?;
+                    let drawable = spanning::drawable(tree, &parts, &settled);
+                    spanning::drawn(tree, &|pane| drawable.contains(pane))
                 })
                 .map_or(Value::Null, |drawn| json!(drawn_line(&drawn, &parts)))
         });
@@ -66,7 +67,12 @@ fn spanning_conformance() {
             ("drawn", drawn),
             (
                 "tree",
-                Some(merged.as_ref().map_or(Value::Null, |merged| json!(merged.tree.to_string()))),
+                Some(
+                    merged
+                        .as_ref()
+                        .and_then(|merged| merged.tree.as_ref())
+                        .map_or(Value::Null, |tree| json!(tree.to_string())),
+                ),
             ),
             (
                 "zoomed",
@@ -94,6 +100,66 @@ fn spanning_conformance() {
     assert!(ran > 0);
 }
 
+#[test]
+fn a_float_only_part_rejoins_the_tab_and_catches_up() {
+    use muster_core::floating::{Bounds, FloatingPane};
+    let first = DaemonId::new("laptop");
+    let second = DaemonId::new("devenv");
+    let tiled = PaneId::new("a");
+    let floating = PaneId::new("b");
+    let on_laptop = FloatingPane {
+        pane: floating.clone(),
+        daemon: Some(second.to_string()),
+        bounds: Bounds::CENTERED,
+        minimized: true,
+        tiled: None,
+    };
+    let laptop = Part {
+        daemon: first.clone(),
+        copy: muster_core::mirror::backend::CopyLayout {
+            root: Some(muster_core::mirror::backend::CopyNode::Own(tiled.clone())),
+            floating: vec![on_laptop.clone()],
+        },
+        zoomed: Some(tiled),
+        generation: 3,
+        local_float_revision: 0,
+        holds: BTreeSet::from([PaneId::new("a")]),
+        weight: 1.0,
+        writable: true,
+    };
+    let mut old = on_laptop.with_daemon(None);
+    old.minimized = false;
+    let devenv = Part {
+        daemon: second.clone(),
+        copy: muster_core::mirror::backend::CopyLayout {
+            root: Some(muster_core::mirror::backend::CopyNode::Foreign {
+                pane: PaneId::new("a"),
+                daemon: first.to_string(),
+            }),
+            floating: vec![old],
+        },
+        zoomed: None,
+        generation: 2,
+        local_float_revision: 0,
+        holds: BTreeSet::from([floating]),
+        weight: 1.0,
+        writable: true,
+    };
+    assert!(!spanning::departed(&devenv, std::slice::from_ref(&laptop)));
+    let down = BTreeMap::from([(first.clone(), true), (second.clone(), false)]);
+    let while_down = spanning::merge(std::slice::from_ref(&laptop), &down).unwrap();
+    assert_eq!(while_down.floating, [on_laptop.with_daemon(second.clone())]);
+    let up = BTreeMap::from([(first, true), (second.clone(), true)]);
+    let rejoined = spanning::merge(&[laptop, devenv], &up).unwrap();
+    assert_eq!(rejoined.tree, while_down.tree);
+    assert_eq!(rejoined.floating, while_down.floating);
+    assert_eq!(rejoined.writes.len(), 1);
+    let catch_up = &rejoined.writes[0];
+    assert_eq!(catch_up.daemon, second);
+    assert_eq!(catch_up.generation, 3);
+    assert_eq!(catch_up.layout.floating, [on_laptop.with_daemon(None)]);
+}
+
 /// A tree as a window draws it, spelled as [`SpanNode`] is, with a pane no part runs - drawn
 /// unreachable in its place - marked `?`.
 fn drawn_line(tree: &SpanNode, parts: &[Part]) -> String {
@@ -115,8 +181,9 @@ fn drawn_line(tree: &SpanNode, parts: &[Part]) -> String {
 fn part(given: &Value) -> Part {
     Part {
         daemon: DaemonId::new(text(given, "daemon")),
-        copy: read_copy(&text(given, "copy")),
+        copy: muster_core::mirror::backend::CopyLayout::tiled(read_copy(&text(given, "copy"))),
         zoomed: given.get("zoomed").and_then(Value::as_str).map(PaneId::new),
+        local_float_revision: 0,
         generation: given.get("generation").and_then(Value::as_u64).unwrap_or_default(),
         holds: given
             .get("holds")
@@ -137,7 +204,13 @@ fn part(given: &Value) -> Part {
 fn described(write: &Write) -> String {
     let zoomed =
         write.zoomed.as_ref().map(|zoomed| format!(" zoomed {zoomed}")).unwrap_or_default();
-    format!("{} {}<-{} {}{zoomed}", write.daemon, write.generation, write.based_on, write.root)
+    format!(
+        "{} {}<-{} {}{zoomed}",
+        write.daemon,
+        write.generation,
+        write.based_on,
+        write.layout.root.as_ref().expect("a tiled fixture")
+    )
 }
 
 /// A change as the cases spell one: `ratio <turns> <ratio>`, with the turns `first,second` from the

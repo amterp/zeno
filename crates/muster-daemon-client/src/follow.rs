@@ -100,6 +100,7 @@ pub struct Following {
 pub struct Connection {
     old_messaging_reported: AtomicBool,
     control: Mutex<Option<Arc<Control>>>,
+    last_protocol: Mutex<Option<proto::Version>>,
     /// A control connection still being set up, which is published as `control` by its own
     /// reader once its snapshot is in the mirror. Held so that letting go of the daemon can hang
     /// it up.
@@ -141,6 +142,11 @@ impl Connection {
     /// The control connection, while one is open.
     pub fn control(&self) -> Option<Arc<Control>> {
         lock(&self.control).clone()
+    }
+
+    /// The protocol heard with the last complete snapshot, also while its mirror is stale.
+    pub fn last_protocol(&self) -> Option<proto::Version> {
+        *lock(&self.last_protocol)
     }
 
     /// Queues an input event, or says why it was not: nothing is queued for a daemon that is
@@ -592,6 +598,7 @@ fn delivery(
                     if let Some(connecting) = lock(&connection.connecting_input).take() {
                         *input = Some(connecting);
                     }
+                    *lock(&connection.last_protocol) = control.welcome().protocol;
                     *lock(&connection.control) = Some(control);
                 }
             }

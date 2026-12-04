@@ -268,6 +268,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::Wheel(wheel) => wheel_over(&wheel),
         request::Payload::Mouse(mouse) => mouse_over(&mouse),
         request::Payload::SplitPane(split) => split_pane(window, &split),
+        request::Payload::SetFloatingPane(set) => set_floating_pane(window, &set),
         request::Payload::OpenCanvas(open) => open_canvas(window, open, from_pane),
         request::Payload::WriteCanvas(write) => write_canvas(window, write, from_pane),
         request::Payload::ReadCanvas(read) => read_canvas(window, &read, from_pane),
@@ -2568,6 +2569,7 @@ fn laid_out(now: &session::WindowNow) -> (Vec<proto::TabLayout>, Vec<proto::Pane
                 tab_id: described.tab_id,
                 places: places(view),
                 tree: described.tree,
+                floating: described.floating,
                 zoomed_pane_id: described.zoomed_pane_id,
                 keyboard_pane_id: described.keyboard_pane_id,
             }
@@ -2686,6 +2688,12 @@ fn split_pane(window: WindowId, split: &proto::SplitPane) -> Response {
         Ok(target) => target,
         Err(refusal) => return *refusal,
     };
+    if split.floating {
+        if split.hidden {
+            return Response::failure("a new pane cannot be both floating and hidden");
+        }
+        return make_float(window, &target, &split.new_pane_daemon_id, keyboard, new);
+    }
     make_beside(
         window,
         &target,
@@ -2696,6 +2704,76 @@ fn split_pane(window: WindowId, split: &proto::SplitPane) -> Response {
         new,
         split.hidden,
     )
+}
+
+fn set_floating_pane(window: WindowId, set: &proto::SetFloatingPane) -> Response {
+    use muster_core::floating::{Bounds, Change};
+    use proto::set_floating_pane::Change as Asked;
+
+    let target = match target(window, &set.daemon_id, &set.pane_id) {
+        Ok(target) => target,
+        Err(refusal) => return *refusal,
+    };
+    let Some(pane) = target.pane else { return Response::failure("there is no pane to arrange") };
+    let change = match &set.change {
+        Some(Asked::Float(_)) => Change::Float(Bounds::CENTERED),
+        Some(Asked::Tile(_)) => Change::Tile,
+        Some(Asked::Bounds(bounds)) => Change::Bounds(Bounds {
+            x_fraction: bounds.x_fraction,
+            y_fraction: bounds.y_fraction,
+            width_fraction: bounds.width_fraction,
+            height_fraction: bounds.height_fraction,
+        }),
+        Some(Asked::Minimized(minimized)) => Change::Minimized(*minimized),
+        Some(Asked::Front(front)) => Change::Front(*front),
+        None => return Response::failure("the request carries no floating change"),
+    };
+    let tab = (!set.tab_id.is_empty()).then(|| TabId::new(&set.tab_id));
+    relayed(
+        session::set_floating(window, &PaneKey::new(&target.daemon, &pane), tab.as_ref(), change)
+            .map(|()| Response::ok()),
+    )
+}
+
+fn make_float(
+    window: WindowId,
+    target: &Target,
+    onto: &str,
+    keyboard: Keyboard,
+    new: NewPane,
+) -> Response {
+    let daemon = if onto.is_empty() { target.daemon.clone() } else { DaemonId::new(onto) };
+    if !session::is_following(&daemon) {
+        return no_such_daemon(window, &daemon);
+    }
+    let tab = match target.pane.as_ref() {
+        Some(anchor) => {
+            let Some(tab) = session::tab_of(&target.daemon, anchor) else {
+                return Response::failure("the pane to float over is gone");
+            };
+            match session::floating_tab(window, &tab, &daemon) {
+                Ok(true) => {
+                    let spot = spanning::Spot::Floating(muster_core::floating::Bounds::CENTERED);
+                    let from = session::Beside {
+                        pane: PaneKey::new(&target.daemon, anchor),
+                        side: Side::Right,
+                    };
+                    let arriving = session::Arriving::Made { new, keyboard, split: Some(&from) };
+                    return relayed(
+                        session::arrive(window, &daemon, &tab, spot, &arriving).map(made_or_ok),
+                    );
+                }
+                Ok(false) => tab,
+                Err(why) => return relayed(Err(why)),
+            }
+        }
+        None => session::mint_tab(),
+    };
+    let intent = BackendIntent::CreatePane {
+        placement: PanePlacement::Floating { tab, anchor: target.pane.clone() },
+        new,
+    };
+    placed(submit(window, &daemon, &intent, keyboard), target)
 }
 
 #[expect(clippy::too_many_arguments, reason = "one split placement for both pane kinds")]

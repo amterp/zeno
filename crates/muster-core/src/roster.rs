@@ -36,7 +36,7 @@ use crate::mirror::backend::{CopyNode, Health, Pane, PaneId, TabId};
 use crate::spanning;
 
 /// Everything the attached daemons hold, in the order to show it.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Roster {
     /// The window's tabs, in the order it walks them.
     pub tabs: Vec<RosterTab>,
@@ -115,7 +115,7 @@ fn fnv1a(bytes: &[u8]) -> u32 {
 }
 
 /// One tab, as something to list and something to go to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RosterTab {
     pub color: Option<String>,
     pub id: TabId,
@@ -172,13 +172,14 @@ impl RosterTab {
 }
 
 /// One pane, as something to list rather than something to render.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[expect(clippy::struct_excessive_bools, reason = "independent facts about a pane, one each")]
 pub struct RosterPane {
     pub color: Option<String>,
     pub key: PaneKey,
     pub canvas: Option<crate::canvas::CanvasInfo>,
     pub conversation: Option<crate::attention::GroupKey>,
+    pub floating: Option<crate::floating::Placement>,
 
     /// Where this pane sits among the window's top-level pane rows, counting from one.
     ///
@@ -469,7 +470,7 @@ impl Chord {
 /// The second half is why this is not just a pane: reaching a tab has to leave the numbering
 /// somewhere different from where it found it, and only whatever resolved the chord knows
 /// that.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Landing<'a> {
     /// This pane, and the numbering stays where it was.
     Pane(&'a RosterPane),
@@ -567,6 +568,18 @@ impl Roster {
                         RosterPane {
                             canvas: pane.canvas.as_ref().map(|canvas| canvas.info.clone()),
                             conversation: pane.conversation.clone(),
+                            floating: mirror(&daemon)
+                                .and_then(|held| held.tab(&pane.tab))
+                                .and_then(|tab| {
+                                    tab.copy.floating.iter().enumerate().find(|(_, float)| {
+                                        float.daemon.is_none() && float.pane == pane.id
+                                    })
+                                })
+                                .map(|(stack_index, float)| crate::floating::Placement {
+                                    bounds: float.bounds,
+                                    minimized: float.minimized,
+                                    stack_index,
+                                }),
                             place: 0,
                             place_in_tab: at + 1,
                             subtitle: pane_subtitle(pane, &label),
@@ -755,6 +768,7 @@ fn hidden_tabs<'a>(
                 tab.panes.push(RosterPane {
                     canvas: pane.canvas.as_ref().map(|canvas| canvas.info.clone()),
                     conversation: pane.conversation.clone(),
+                    floating: None,
                     key: PaneKey::new(&daemon.id, &pane.id),
                     place: 0,
                     place_in_tab: tab.panes.len() + 1,
@@ -893,7 +907,10 @@ fn is_helpers_tab<'a>(
                     held.health() == Health::Connected && !held.restoring() && !held.stopping()
                 })
                 .and_then(|held| held.tab(&tab.id))
-                .is_some_and(|part| copy_is_listed(&part.copy, &listed))
+                .is_some_and(|part| {
+                    part.copy.root.as_ref().is_none_or(|root| copy_is_listed(root, &listed))
+                        && part.copy.floating.iter().all(|float| listed(&float.pane))
+                })
         })
 }
 
@@ -953,8 +970,9 @@ fn tab_panes<'a>(
     let Some(merged) = spanning::merge(&parts, &settled) else { return by_region().collect() };
     let mut panes: Vec<(DaemonId, &'a Pane)> = merged
         .tree
-        .leaves()
-        .into_iter()
+        .iter()
+        .flat_map(spanning::SpanNode::leaves)
+        .chain(merged.floating.iter().map(|float| (&float.pane, &float.daemon)))
         .filter_map(|(pane, daemon)| {
             let held = shown(daemon)?.pane(pane).filter(|held| held.tab == tab.id)?;
             Some((daemon.clone(), held))
@@ -978,7 +996,7 @@ fn tab_panes<'a>(
 fn ordered_panes<'a>(mirror: &'a Mirror, tab: &TabId) -> Vec<&'a Pane> {
     let held: Vec<&Pane> = mirror.panes_in_tab(tab).collect();
     let Some(layout) = mirror.tab(tab) else { return held };
-    let arranged: Vec<&PaneId> = layout.root.panes();
+    let arranged = layout.local_members();
     if arranged.len() != held.len() {
         return held;
     }

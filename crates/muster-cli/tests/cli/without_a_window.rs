@@ -336,6 +336,42 @@ fn the_layout_is_the_daemons_trees(here: &Here) {
 }
 
 #[test]
+fn a_windowless_float_keeps_its_tab_and_leaves_the_split_tree_alone() {
+    let here = Here::new(Daemon::start_built());
+    let mut control = here.daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", beside("p1", proto::Side::Right)));
+    let listing = || -> Value {
+        serde_json::from_str(&ok(&here.muster(&["--json", "window", "--layout"]))).unwrap()
+    };
+    let original = listing()["tabs"][0]["layout"].clone();
+    let float = ok(&here.muster(&["pane", "new", "--floating", "--pane", "p1"]));
+    ok(&here.muster(&["pane", "bounds", "--pane", &float, "0.25", "0.125", "0.5", "0.75"]));
+    ok(&here.muster(&["pane", "minimize", "--pane", &float]));
+    let minimized = listing();
+    let row = minimized["panes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|pane| pane["callsign"] == float)
+        .unwrap();
+    assert_eq!(row["tab"], "t1", "{minimized}");
+    assert_eq!(row["placement"], "floating", "{minimized}");
+    assert_eq!(row["floating"]["minimized"], true, "{minimized}");
+    assert_eq!(row["floating"]["bounds"]["x_fraction"], 0.25, "{minimized}");
+    assert_eq!(minimized["tabs"][0]["layout"], original, "{minimized}");
+    ok(&here.muster(&["pane", "restore", "--pane", &float]));
+    ok(&here.muster(&["pane", "tile", "--pane", &float]));
+    let tiled = listing();
+    assert!(
+        tiled["panes"].as_array().unwrap().iter().any(|pane| {
+            pane["callsign"] == float && pane["tab"] == "t1" && pane["placement"] == "tiled"
+        }),
+        "{tiled}"
+    );
+}
+
+#[test]
 fn window_reports_a_conversation_in_the_daemons_split_tree() {
     use proto::pane_request::{CreateConversation, Request};
 

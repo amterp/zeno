@@ -2,6 +2,53 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::intent::Side;
+use crate::mirror::backend::PaneId;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TileLocation {
+    pub neighbours: Vec<PaneId>,
+    pub side: Side,
+    pub ratio: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FloatingPane<Machine> {
+    pub pane: PaneId,
+    pub daemon: Machine,
+    pub bounds: Bounds,
+    pub minimized: bool,
+    pub tiled: Option<TileLocation>,
+}
+
+impl<Machine> FloatingPane<Machine> {
+    pub fn with_daemon<Other>(&self, daemon: Other) -> FloatingPane<Other> {
+        FloatingPane {
+            pane: self.pane.clone(),
+            daemon,
+            bounds: self.bounds,
+            minimized: self.minimized,
+            tiled: self.tiled.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Change {
+    Float(Bounds),
+    Tile,
+    Bounds(Bounds),
+    Minimized(bool),
+    Front(bool),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placement {
+    pub bounds: Bounds,
+    pub minimized: bool,
+    pub stack_index: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Bounds {
     pub x_fraction: f32,

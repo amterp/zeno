@@ -344,7 +344,7 @@ pub struct Tab {
     /// every part, and the highest generation is the current one.
     pub generation: u64,
     pub color: crate::color::TabColor,
-    pub root: LayoutNode,
+    pub root: Option<LayoutNode>,
     pub zoomed: Option<PaneId>,
     /// No window shows it: its panes are hidden, listed apart and brought back from there. The
     /// daemon's fact, set when the tab is made.
@@ -352,13 +352,54 @@ pub struct Tab {
     /// The daemon's whole tree for the tab, other machines' panes included (MIP-8). `root` is
     /// this tree with only this machine's panes left in it, which is what a region draws; this
     /// is what a window merges across the machines a tab spans (`crate::spanning`).
-    pub copy: CopyNode,
+    pub copy: CopyLayout,
     /// The pane `copy` has zoomed, which can be on another machine. `zoomed` is the same pane
     /// only when it is this machine's, since a region fills itself with nothing else.
     pub copy_zoomed: Option<PaneId>,
     /// How many times a window has written `copy`, which is how the newest of a tab's copies on
     /// its machines is told apart.
     pub layout_generation: u64,
+    pub local_float_revision: u64,
+}
+
+impl Tab {
+    pub fn local_members(&self) -> Vec<&PaneId> {
+        let mut panes = self.root.as_ref().map_or_else(Vec::new, LayoutNode::panes);
+        panes.extend(
+            self.copy
+                .floating
+                .iter()
+                .filter(|float| float.daemon.is_none())
+                .map(|float| &float.pane),
+        );
+        panes
+    }
+
+    pub fn float(&self, pane: &PaneId) -> Option<&crate::floating::FloatingPane<Option<String>>> {
+        self.copy.floating.iter().find(|float| float.daemon.is_none() && &float.pane == pane)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CopyLayout {
+    pub root: Option<CopyNode>,
+    pub floating: Vec<crate::floating::FloatingPane<Option<String>>>,
+}
+
+impl CopyLayout {
+    pub fn tiled(root: CopyNode) -> Self {
+        Self { root: Some(root), floating: Vec::new() }
+    }
+
+    pub fn has_foreign(&self) -> bool {
+        self.root.as_ref().is_some_and(CopyNode::has_foreign)
+            || self.floating.iter().any(|float| float.daemon.is_some())
+    }
+
+    pub fn keeps_foreign(&self, pane: &PaneId) -> bool {
+        self.root.as_ref().is_some_and(|root| root.keeps_foreign(pane))
+            || self.floating.iter().any(|float| float.daemon.is_some() && &float.pane == pane)
+    }
 }
 
 /// A daemon's whole tree for a tab: its own panes, and the panes on other machines it keeps in

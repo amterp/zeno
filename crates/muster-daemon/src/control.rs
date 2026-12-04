@@ -84,6 +84,7 @@ pub(crate) struct Farewell {
 #[derive(Debug, Clone)]
 pub(crate) struct Outbox {
     pub(crate) id: u64,
+    pub(crate) protocol_minor: u32,
     sender: SyncSender<Outbound>,
     stream: Arc<UnixStream>,
     budget: Budget,
@@ -180,7 +181,18 @@ impl Outbox {
                 let _ = writing.shutdown(Shutdown::Both);
             }
         })?;
-        Ok(Outbox { id, sender, stream: Arc::new(stream.try_clone()?), budget, queued })
+        Ok(Outbox {
+            id,
+            protocol_minor: proto::version::PROTOCOL.minor,
+            sender,
+            stream: Arc::new(stream.try_clone()?),
+            budget,
+            queued,
+        })
+    }
+
+    pub(crate) fn disconnect(&self) {
+        let _ = self.stream.shutdown(Shutdown::Both);
     }
 
     /// Queues a frame. False when the connection is gone or has fallen too far behind, in which
@@ -319,9 +331,17 @@ impl Answered {
 
 /// Serves requests on a connection that has already been welcomed, until it hangs up.
 #[expect(clippy::too_many_lines, reason = "one arm per way a request is answered")]
-pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) {
+pub(crate) fn serve(
+    mut stream: UnixStream,
+    shared: &Arc<Shared>,
+    client: &str,
+    protocol_minor: u32,
+) {
     let outbox = match Outbox::open(&stream) {
-        Ok(outbox) => outbox,
+        Ok(mut outbox) => {
+            outbox.protocol_minor = protocol_minor;
+            outbox
+        }
         Err(error) => {
             log::error(
                 "daemon.connection.not_served",

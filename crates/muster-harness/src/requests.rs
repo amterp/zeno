@@ -236,6 +236,7 @@ pub fn set_zoomed_tree_request(
 ) -> Service {
     self::tab(tab_request::Request::SetTree(tab_request::SetTree {
         floating: None,
+        based_on_local_float_revision: 0,
         tab: tab.to_string(),
         root: Some(tree(text)),
         zoomed: zoomed.map(str::to_string),
@@ -249,6 +250,7 @@ pub fn in_tree(tab: &str, text: &str, generation: u64, based_on: u64) -> proto::
     proto::Placement {
         r#where: Some(placement::Where::InTree(placement::InTree {
             floating: None,
+            based_on_local_float_revision: 0,
             tab: tab.to_string(),
             root: Some(tree(text)),
             generation,

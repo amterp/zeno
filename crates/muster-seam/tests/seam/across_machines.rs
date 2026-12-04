@@ -19,8 +19,8 @@ use std::sync::Mutex;
 use muster::proto::{
     AdjustFontSize, ArrangePane, ClosePane, CreateTab, EqualizePanes, Event, FocusPane, OpenWindow,
     PaneText, ReadPane, ReadWindow, RemoveFromTab, RenamePane, RenameTab, Request, ResizePane,
-    Response, RosterChanged, SendToPane, SetPaneColor, SetSplitRatio, SetTabColor, SplitPane,
-    Startup, ZoomPane, event, request, response,
+    Response, RosterChanged, SendToPane, SetFloatingPane, SetPaneColor, SetSplitRatio, SetTabColor,
+    SplitPane, Startup, ZoomPane, event, request, response, set_floating_pane, view_tree,
 };
 use muster_daemon_proto as daemon_proto;
 use muster_harness::requests::{
@@ -2487,6 +2487,71 @@ fn a_machine_restarted_under_a_tab_spanning_machines_needs_nothing_written_back(
     );
     assert_eq!(spanning_copy(&machines.devenv), Some(("[~A@laptop|X 0.50]".to_string(), 1)));
     assert_eq!(spanning_copy(&machines.laptop), Some(("[A|~X@devenv 0.50]".to_string(), 1)));
+}
+
+#[test]
+fn a_float_only_part_keeps_its_place_while_the_other_machine_changes_the_tab() {
+    let _turn = muster::testing::fresh_session();
+    let mut machines =
+        a_tab_spanning_two_machines(&["A"], ("[A|~X@devenv 0.50]", 1), ("[~A@laptop|X 0.50]", 1));
+    put_the_keyboard_on(SPAN_A);
+    assert_ok(&answer(request::Payload::SetFloatingPane(SetFloatingPane {
+        pane_id: SPAN_X.to_string(),
+        tab_id: SPANNING_TAB.to_string(),
+        change: Some(set_floating_pane::Change::Float(Default::default())),
+        ..SetFloatingPane::default()
+    })));
+    let floats =
+        || VIEW.lock().unwrap().as_ref().map(|view| view.floating.clone()).unwrap_or_default();
+    until("one float above the tab", || floats().len() == 1, || format!("{:?}", floats()));
+    let placement = floats()[0].placement;
+    expect(
+        &mut machines.devenv.connect(),
+        muster_harness::requests::session(daemon_proto::session_request::Request::Stop(
+            daemon_proto::session_request::Stop {},
+        )),
+        daemon_proto::Outcome::Done,
+    );
+    machines.devenv.wait_for_exit();
+    until(
+        "the remote float's unreachable placeholder",
+        || {
+            floats().first().is_some_and(|float| {
+                float.placement == placement
+                    && matches!(&float.leaf, Some(leaf) if matches!(&leaf.node,
+                        Some(view_tree::Node::Unreachable(pane)) if pane.pane_id == SPAN_X))
+            })
+        },
+        || format!("the view draws {:?}", floats()),
+    );
+    assert_ok(&answer(request::Payload::SplitPane(SplitPane {
+        pane_id: SPAN_A.to_string(),
+        floating: true,
+        ..SplitPane::default()
+    })));
+    machines.devenv.restart();
+    until(
+        "the original float back in front of the split tree and below the new one",
+        || {
+            let floats = floats();
+            floats.len() == 2
+                && floats[0].placement == placement
+                && matches!(&floats[0].leaf, Some(leaf) if matches!(&leaf.node,
+                    Some(view_tree::Node::Pane(pane)) if pane.daemon_id == "devenv"))
+        },
+        || format!("the view draws {:?}", floats()),
+    );
+    assert_eq!(drawn(SPANNING_TAB).as_deref(), Some("A@laptop"));
+    until(
+        "the remote copy to catch up",
+        || {
+            snapshot(&machines.devenv).tabs.iter().any(|tab| {
+                tab.tab == SPANNING_TAB
+                    && tab.floating.as_ref().is_some_and(|floats| floats.panes.len() == 2)
+            })
+        },
+        || format!("the devenv holds {:?}", snapshot(&machines.devenv).tabs),
+    );
 }
 
 /// A daemon told to stop closes every pane it holds, saying first that it is stopping, and its

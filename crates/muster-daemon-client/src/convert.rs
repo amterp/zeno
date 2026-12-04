@@ -272,21 +272,119 @@ fn canvas_metadata(record: proto::Canvas) -> muster_core::canvas::CanvasMetadata
 pub fn tab(record: proto::Tab) -> Option<Tab> {
     let label = record.label.unwrap_or_default();
     let color = record.color.unwrap_or_default();
-    let copy = copy(record.root?)?;
-    let root = copy.own()?;
+    let root = record.root.map(copy).map_or(Some(None), |root| root.map(Some))?;
+    let floating = record
+        .floating
+        .unwrap_or_default()
+        .panes
+        .into_iter()
+        .map(floating_pane)
+        .collect::<Option<Vec<_>>>()?;
+    let own = root.as_ref().and_then(CopyNode::own);
+    if own.is_none() && floating.iter().all(|float| float.daemon.is_some()) {
+        return None;
+    }
+    let copy = muster_core::mirror::backend::CopyLayout { root, floating };
     let copy_zoomed = record.zoomed.map(PaneId::new);
     Some(Tab {
         id: TabId::new(record.tab),
         label: label.text.filter(|text| !text.is_empty()),
         generation: label.generation,
         color: muster_core::color::TabColor { generation: color.generation, value: color.value },
-        zoomed: copy_zoomed.clone().filter(|zoomed| root.panes().contains(&zoomed)),
-        root,
+        zoomed: copy_zoomed
+            .clone()
+            .filter(|zoomed| own.as_ref().is_some_and(|root| root.panes().contains(&zoomed))),
+        root: own,
         hidden: record.hidden,
         copy,
         copy_zoomed,
         layout_generation: record.layout_generation,
+        local_float_revision: record.local_float_revision,
     })
+}
+
+pub(crate) fn floating_pane(
+    record: proto::FloatingPane,
+) -> Option<muster_core::floating::FloatingPane<Option<String>>> {
+    use muster_core::floating::{FloatingPane, TileLocation};
+    use proto::floating_pane::Member;
+
+    let (pane, daemon) = match record.member? {
+        Member::Pane(pane) => (pane, None),
+        Member::Foreign(foreign) => (foreign.pane, Some(foreign.daemon)),
+    };
+    let bounds = floating_bounds(record.bounds?)?;
+    let tiled = match record.tiled {
+        Some(tiled) => Some(TileLocation {
+            side: floating_side(tiled.side())?,
+            neighbours: tiled.leaves.into_iter().map(PaneId::new).collect(),
+            ratio: tiled.ratio,
+        }),
+        None => None,
+    };
+    Some(FloatingPane {
+        pane: PaneId::new(pane),
+        daemon,
+        bounds,
+        minimized: record.minimized,
+        tiled,
+    })
+}
+
+pub fn floating_bounds(record: proto::FloatingBounds) -> Option<muster_core::floating::Bounds> {
+    let proto::FloatingBounds { x_fraction, y_fraction, width_fraction, height_fraction } = record;
+    let bounds =
+        muster_core::floating::Bounds { x_fraction, y_fraction, width_fraction, height_fraction };
+    bounds.is_inside_tab().then_some(bounds)
+}
+
+fn floating_side(side: proto::Side) -> Option<Side> {
+    match side {
+        proto::Side::Left => Some(Side::Left),
+        proto::Side::Right => Some(Side::Right),
+        proto::Side::Up => Some(Side::Up),
+        proto::Side::Down => Some(Side::Down),
+        proto::Side::Unspecified => None,
+    }
+}
+
+pub fn floating_record(
+    panes: &[muster_core::floating::FloatingPane<Option<String>>],
+) -> proto::FloatingPanes {
+    use proto::floating_pane::Member;
+
+    let panes = panes
+        .iter()
+        .map(|float| {
+            let member = float.daemon.as_ref().map_or_else(
+                || Member::Pane(float.pane.to_string()),
+                |daemon| {
+                    Member::Foreign(proto::Foreign {
+                        pane: float.pane.to_string(),
+                        daemon: daemon.clone(),
+                    })
+                },
+            );
+            let tiled = float.tiled.as_ref().map(|tiled| proto::TileLocation {
+                leaves: tiled.neighbours.iter().map(ToString::to_string).collect(),
+                side: match tiled.side {
+                    Side::Left => proto::Side::Left,
+                    Side::Right => proto::Side::Right,
+                    Side::Up => proto::Side::Up,
+                    Side::Down => proto::Side::Down,
+                }
+                .into(),
+                ratio: tiled.ratio,
+            });
+            proto::FloatingPane {
+                member: Some(member),
+                bounds: Some(proto::floating::bounds_record(float.bounds)),
+                minimized: float.minimized,
+                tiled,
+            }
+        })
+        .collect();
+    proto::FloatingPanes { panes }
 }
 
 /// A tree a window worked out, as the daemon's protocol spells it.
@@ -539,8 +637,11 @@ mod tests {
             ..proto::Tab::default()
         };
         let tab = tab(record).expect("the tab reads");
-        assert_eq!(tab.root.to_string(), "columns(a, b@0.5)");
-        assert_eq!(tab.copy.to_string(), "columns(columns(a, ~x@devenv@0.5), b@0.5)");
+        assert_eq!(tab.root.unwrap().to_string(), "columns(a, b@0.5)");
+        assert_eq!(
+            tab.copy.root.as_ref().unwrap().to_string(),
+            "columns(columns(a, ~x@devenv@0.5), b@0.5)"
+        );
         assert_eq!(tab.zoomed, None, "a zoom on another machine's pane fills no region here");
         assert_eq!(tab.copy_zoomed, Some(PaneId::new("x")), "the merge still reads that zoom");
     }

@@ -196,11 +196,20 @@ impl DaemonBackend {
             PanePlacement::JoinTab { tab, hidden } => {
                 (self.mint_pane(), new_tab(&tab, hidden), None)
             }
+            PanePlacement::Floating { tab, anchor } => {
+                self.speaks_since(proto::version::FLOATING_PANES, "make a floating pane")?;
+                let placed = proto::floating::floating_placement(
+                    tab.as_str(),
+                    anchor.as_ref().map(PaneId::as_str),
+                );
+                (self.mint_pane(), placed, anchor.is_none().then_some(tab))
+            }
             PanePlacement::InTree { pane, at } => {
                 self.speaks_since(
                     proto::version::SPANNING,
                     "make a pane beside another machine's",
                 )?;
+                self.can_write_layout(&at.layout)?;
                 (pane, in_tree(&at), None)
             }
         };
@@ -303,6 +312,16 @@ impl DaemonBackend {
         }
     }
 
+    fn can_write_layout(
+        &self,
+        layout: &muster_core::mirror::backend::CopyLayout,
+    ) -> Result<(), Refusal> {
+        if !layout.floating.is_empty() || layout.root.is_none() {
+            self.speaks_since(proto::version::FLOATING_PANES, "hold floating panes")?;
+        }
+        Ok(())
+    }
+
     fn is_quiet(&self, pane: &PaneId) -> bool {
         let mirror = self.mirror.lock().unwrap_or_else(PoisonError::into_inner);
         mirror.pane(pane).is_some_and(|held| held.quiet)
@@ -331,11 +350,12 @@ fn new_tab(tab: &TabId, hidden: bool) -> placement::Where {
 /// [`new_tab`]'s does.
 fn in_tree(at: &InTree) -> placement::Where {
     placement::Where::InTree(placement::InTree {
-        floating: None,
+        floating: Some(convert::floating_record(&at.layout.floating)),
         tab: at.tab.to_string(),
-        root: Some(convert::copy_record(&at.root)),
+        root: at.layout.root.as_ref().map(convert::copy_record),
         generation: at.generation,
         based_on: at.based_on,
+        based_on_local_float_revision: at.based_on_local_float_revision,
         label: Some(proto::Label::default()),
         hidden: at.hidden,
         color: at.color.as_ref().map(|color| proto::TabColor {
@@ -410,11 +430,12 @@ impl BackendChannel for DaemonBackend {
                 if matches!(to, MoveDestination::NewTab { hidden: true, .. }) {
                     self.hides_and_quiets("hide a pane")?;
                 }
-                if matches!(to, MoveDestination::InTree(_)) {
+                if let MoveDestination::InTree(at) = &to {
                     self.speaks_since(
                         muster_daemon_proto::version::SPANNING,
                         "move a pane beside another machine's",
                     )?;
+                    self.can_write_layout(&at.layout)?;
                 }
                 let (placement, created_tab) = self.destination(to);
                 self.pane_request(pane_request::Request::Move(pane_request::Move {
@@ -569,19 +590,37 @@ impl BackendChannel for DaemonBackend {
                 }))?;
                 done
             }
-            BackendIntent::SetTabTree { tab, root, zoomed, generation, based_on } => {
+            BackendIntent::SetTabTree {
+                tab,
+                layout,
+                zoomed,
+                generation,
+                based_on,
+                based_on_local_float_revision,
+            } => {
                 self.speaks_since(
                     muster_daemon_proto::version::SPANNING,
                     "hold a tab spanning machines",
                 )?;
+                self.can_write_layout(&layout)?;
                 self.tab_request(tab_request::Request::SetTree(tab_request::SetTree {
-                    floating: None,
+                    floating: Some(convert::floating_record(&layout.floating)),
                     tab: tab.to_string(),
-                    root: Some(convert::copy_record(&root)),
+                    root: layout.root.as_ref().map(convert::copy_record),
                     zoomed: zoomed.map(|pane| pane.to_string()),
                     generation,
                     based_on,
+                    based_on_local_float_revision,
                 }))?;
+                done
+            }
+            BackendIntent::SetFloating { pane, tab, change } => {
+                self.speaks_since(proto::version::FLOATING_PANES, "change floating placement")?;
+                self.pane_request(proto::floating::floating_request(
+                    pane.to_string(),
+                    Some(tab.to_string()),
+                    change,
+                ))?;
                 done
             }
             BackendIntent::SetTabHidden { tab, hidden, name } => {

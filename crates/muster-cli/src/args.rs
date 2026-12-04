@@ -799,6 +799,10 @@ enum Doing {
         #[arg(long, conflicts_with_all = ["left", "right", "up", "down", "focus"])]
         hidden: bool,
 
+        /// Open over the tab's splits
+        #[arg(long, conflicts_with_all = ["side", "hidden", "helping"])]
+        floating: bool,
+
         /// Make it a helper of the pane this runs in: an agent you start for your own work,
         /// listed under you, hidden in a tab your helpers share unless --shown, and quiet unless
         /// --notify, since you are told when it needs somebody
@@ -819,6 +823,49 @@ enum Doing {
         notify: bool,
     },
 
+    /// Float an existing pane over its tab
+    Float {
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+    },
+    /// Return a floating pane to the split tree
+    Tile {
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+    },
+    /// Put a float away in its tab
+    Minimize {
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+    },
+    /// Show a minimized float
+    Restore {
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+    },
+    /// Bring a float to the front
+    Raise {
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+    },
+    /// Send a float to the back
+    Lower {
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+    },
+    /// Move or resize a float using fractions of the tab, measured from its top left
+    Bounds {
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+        #[arg(value_name = "X_FRACTION")]
+        x_fraction: f32,
+        #[arg(value_name = "Y_FRACTION")]
+        y_fraction: f32,
+        #[arg(value_name = "WIDTH_FRACTION")]
+        width_fraction: f32,
+        #[arg(value_name = "HEIGHT_FRACTION")]
+        height_fraction: f32,
+    },
     /// Call a pane something. An empty name takes the name away again
     Rename {
         /// The pane to rename, or the one this is running in
@@ -1893,6 +1940,7 @@ fn pane(
             focus,
             quiet,
             hidden,
+            floating,
             helper,
             helper_of,
             shown,
@@ -1928,8 +1976,40 @@ fn pane(
                 take_focus: *focus,
                 quiet,
                 hidden,
+                floating: *floating,
                 maker: maker.unwrap_or_default(),
                 ..SplitPane::default()
+            }))
+        }
+        Doing::Float { pane }
+        | Doing::Tile { pane }
+        | Doing::Minimize { pane }
+        | Doing::Restore { pane }
+        | Doing::Raise { pane }
+        | Doing::Lower { pane }
+        | Doing::Bounds { pane, .. } => {
+            use muster_proto::set_floating_pane::{Change, Float, Tile};
+            let change = match doing {
+                Doing::Float { .. } => Change::Float(Float {}),
+                Doing::Tile { .. } => Change::Tile(Tile {}),
+                Doing::Minimize { .. } => Change::Minimized(true),
+                Doing::Restore { .. } => Change::Minimized(false),
+                Doing::Raise { .. } => Change::Front(true),
+                Doing::Lower { .. } => Change::Front(false),
+                Doing::Bounds {
+                    x_fraction, y_fraction, width_fraction, height_fraction, ..
+                } => Change::Bounds(muster_proto::FloatBounds {
+                    x_fraction: *x_fraction,
+                    y_fraction: *y_fraction,
+                    width_fraction: *width_fraction,
+                    height_fraction: *height_fraction,
+                }),
+                _ => unreachable!("these commands edit floating panes"),
+            };
+            send(request::Payload::SetFloatingPane(muster_proto::SetFloatingPane {
+                pane_id: pane_ref(pane.as_ref(), environment),
+                change: Some(change),
+                ..Default::default()
             }))
         }
         Doing::Hide { helpers_of: Some(maker), .. } => {

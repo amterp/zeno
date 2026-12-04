@@ -82,6 +82,11 @@ attached; each says `(helper of <maker>)`.
 
     muster window --json | jq -r '.panes[] | select(.state == "blocked") | .pane'
 
+Each pane's `placement` says `tiled`, `floating`, or `hidden`. A floating pane reports its
+fractional `bounds`, `stack_index` (zero is at the back), and `minimized` in `floating`. A
+minimized pane keeps its tab and has neither an on-screen rectangle nor the keyboard.
+`muster window --layout` lists the floats separately from the tab's splits.
+
 `asking[]` is who wants somebody, in the order `muster focus --asking` takes them, and it spans every
 window: a pane held by another window is in it. Each entry has `daemon`, `alert` (`blocked`, `stuck`,
 `message`, `notified` or `done`), `since_ms` and `preview`, and either `pane` or `group`. A pane's entry

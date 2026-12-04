@@ -129,6 +129,7 @@ message Request {
     SetPaneColor set_pane_color = 120;
     SearchOmniBar search_omni_bar = 121;
     CapturePane capture_pane = 122;
+    SetFloatingPane set_floating_pane = 123;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -1294,6 +1295,9 @@ message SplitPane {
   // helper goes into the hidden tab its maker's helpers share rather than a tab of its own, and
   // the first of them names that tab for the maker. Refused when no machine holds the maker.
   string maker = 12;
+
+  // Open over the current tab or open a float-only tab when there is no anchor.
+  bool floating = 13;
 }
 
 enum CanvasKind {
@@ -2381,6 +2385,7 @@ message TabLayout {
 
   // The pane the keyboard feeds while this tab is on screen.
   string keyboard_pane_id = 7;
+  repeated ViewFloat floating = 8;
 }
 
 // A pane's size in cells: the size its program last saw. For a pane on screen that is what it
@@ -3795,6 +3800,7 @@ message RosterPane {
   // has zero. The order stays the same as tabs move into or out of a window or are hidden.
   uint32 helper_order = 24;
   ConversationTarget conversation = 25;
+  FloatPlacement floating = 26;
 }
 
 // Everything this window is showing, as one message.
@@ -3834,10 +3840,48 @@ message ViewChanged {
   // Every machine holding a part of the tab on screen, with where its panes' bridges dial: the
   // daemon a leaf of `tree` names is one of these.
   repeated ViewMachine machines = 7;
+  // Back to front, including minimized panes.
+  repeated ViewFloat floating = 8;
 
   // The group of the conversation pane with the keyboard, empty otherwise.
   string conversation_daemon_id = 20;
   string conversation_group = 21;
+}
+
+message FloatBounds {
+  float x_fraction = 1;
+  float y_fraction = 2;
+  float width_fraction = 3;
+  float height_fraction = 4;
+}
+
+message SetFloatingPane {
+  string pane_id = 1;
+  string daemon_id = 2;
+  // A gesture names the tab it began in, so a move cancels it.
+  string tab_id = 3;
+  oneof change {
+    Float float = 4;
+    Tile tile = 5;
+    FloatBounds bounds = 6;
+    bool minimized = 7;
+    bool front = 8;
+  }
+  message Float {}
+  message Tile {}
+}
+
+message FloatPlacement {
+  FloatBounds bounds = 1;
+  bool minimized = 2;
+  // Zero is the back of the stack.
+  uint32 stack_index = 3;
+}
+
+message ViewFloat {
+  // A pane or unreachable leaf.
+  ViewTree leaf = 1;
+  FloatPlacement placement = 2;
 }
 
 // A machine a tab's panes run on, as this window's bridges reach it.

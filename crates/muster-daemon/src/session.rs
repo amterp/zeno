@@ -32,6 +32,7 @@ use muster_core::compaction::{Placed, Rules, Setting, Thresholds, Withheld};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::helpers::MakerHearing;
+use muster_daemon_proto::version::FLOATING_PANES;
 use muster_daemon_proto::{self as proto, compaction as thresholds, making};
 use prost::Message;
 use proto::answer::Detail;
@@ -625,6 +626,7 @@ impl Tab {
             zoomed: self.zoomed.clone(),
             hidden: self.hidden,
             layout_generation: self.layout_generation,
+            local_float_revision: self.local_float_revision,
         }
     }
 }
@@ -1631,6 +1633,7 @@ enum Target {
         complete: bool,
         generation: u64,
         based_on: u64,
+        based_on_local_float_revision: u64,
         makes: bool,
         label: proto::Label,
         color: Option<proto::TabColor>,
@@ -1669,6 +1672,11 @@ impl Session {
         use tab_request::Request as T;
         if self.replacing != Replacing::No && changes_anything(&service) {
             return Handled::Reply(Reply::refused(HANDING_OVER));
+        }
+        if asker.protocol_minor < FLOATING_PANES && self.requires_floating_layout(&service) {
+            return Handled::Reply(Reply::refused(
+                "this client cannot see the daemon's floating panes; use a current Muster",
+            ));
         }
         let reply = match service {
             Service::Session(proto::SessionRequest { request: Some(request) }) => match request {
@@ -1739,6 +1747,24 @@ impl Session {
             _ => Reply::unsupported(),
         };
         Handled::Reply(reply)
+    }
+
+    fn requires_floating_layout(&self, service: &Service) -> bool {
+        use session_request::Request as S;
+        use tab_request::Request as T;
+        let has_floats = |tab: &Tab| !tab.layout.floating.is_empty();
+        match service {
+            Service::Session(proto::SessionRequest {
+                request: Some(S::Snapshot(_) | S::Subscribe(_)),
+            }) => self.tabs.iter().any(has_floats),
+            Service::Tab(proto::TabRequest { request: Some(T::Close(close)) }) => {
+                self.tab_index(&close.tab).is_some_and(|index| has_floats(&self.tabs[index]))
+            }
+            Service::Tab(proto::TabRequest { request: Some(T::SetHidden(set)) }) => {
+                self.tab_index(&set.tab).is_some_and(|index| has_floats(&self.tabs[index]))
+            }
+            _ => false,
+        }
     }
 
     fn handle_pane(&mut self, request: pane_request::Request) -> Handled {
@@ -2099,6 +2125,18 @@ impl Session {
             _ => None,
         };
         let attention = crate::api::attention_event(&payload);
+        if let Payload::TabOpened(proto::TabOpened { tab: Some(tab) })
+        | Payload::TabChanged(proto::TabChanged { tab: Some(tab) }) = &payload
+            && tab.floating.is_some()
+        {
+            self.subscribers.retain(|subscriber| {
+                if subscriber.protocol_minor >= FLOATING_PANES {
+                    return true;
+                }
+                subscriber.disconnect();
+                false
+            });
+        }
         let closed_by = match &payload {
             Payload::PaneClosed(_) => self.closed_by.take(),
             _ => None,
@@ -2489,8 +2527,11 @@ impl Session {
                 }
                 None
             }
-            Target::InTree { tab, layout, complete, generation, based_on, .. } => self
-                .check_layout(tab, layout, *complete, (*generation, *based_on), Some(pane))
+            Target::InTree {
+                tab, layout, complete, generation, based_on, based_on_local_float_revision, ..
+            } => self.check_layout(
+                tab, layout, *complete, (*generation, *based_on, *based_on_local_float_revision), Some(pane),
+            )
                 .err()
                 .map(|refused| {
                     Reply::refused(format!(
@@ -2876,6 +2917,7 @@ impl Session {
         }
         self.closed.retain(|closed| closed.pane.name != record.pane);
         let index = self.pane_index(&record.pane).expect("the pane just opened");
+        self.panes[index].hidden_from.clone_from(&saved.hidden_from);
         self.panes[index].quiet_before_orphaned = quiet_before_orphaned;
         self.panes[index].kept_after_maker_closed = kept && record.maker_closed;
         if let Some(resume) = &reopening.resume {
@@ -2954,6 +2996,7 @@ impl Session {
             hidden: closed.hidden,
             helpers_of: closed.helpers_of.clone(),
             layout_generation: 0,
+            local_float_revision: 0,
         };
         let record = tab.record();
         self.tabs.push(tab);
@@ -3142,7 +3185,7 @@ impl Session {
                     &in_tree.tab,
                     &layout,
                     complete,
-                    (in_tree.generation, in_tree.based_on),
+                    (in_tree.generation, in_tree.based_on, in_tree.based_on_local_float_revision),
                     Some(moving),
                 )?;
                 let new_part = self.tab_index(&in_tree.tab).is_none();
@@ -3158,6 +3201,7 @@ impl Session {
                     complete,
                     generation: in_tree.generation,
                     based_on: in_tree.based_on,
+                    based_on_local_float_revision: in_tree.based_on_local_float_revision,
                     makes: new_part,
                     label: in_tree.label.unwrap_or_default(),
                     color,
@@ -3180,7 +3224,7 @@ impl Session {
         tab: &str,
         layout: &Layout,
         complete: bool,
-        (generation, based_on): (u64, u64),
+        (generation, based_on, based_on_local_float_revision): (u64, u64, u64),
         joining: Option<&str>,
     ) -> Result<(), Reply> {
         layout.validate_floating().map_err(Reply::refused)?;
@@ -3200,6 +3244,11 @@ impl Session {
                 return Err(Reply::refused(
                     "a layout write must account for the tab's floating panes",
                 ));
+            }
+            if complete && based_on_local_float_revision != held.local_float_revision {
+                return Err(Reply::refused(format!(
+                    "the floating panes in tab {tab} changed after this layout was read"
+                )));
             }
             if based_on < held.layout_generation {
                 return Err(Reply::refused(format!(
@@ -3327,6 +3376,7 @@ impl Session {
                     hidden,
                     helpers_of: None,
                     layout_generation: 0,
+                    local_float_revision: 0,
                 };
                 let record = tab.record();
                 self.tabs.push(tab);
@@ -3365,6 +3415,7 @@ impl Session {
                         hidden,
                         helpers_of: None,
                         layout_generation: generation,
+                        local_float_revision: 0,
                     };
                     let record = tab.record();
                     self.tabs.push(tab);
@@ -5266,6 +5317,7 @@ impl Session {
                 }
             }
         }
+        tab.local_float_revision += 1;
         let record = tab.record();
         self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
         Reply::done()
@@ -5297,6 +5349,16 @@ impl Session {
             Ok(target) => target,
             Err(reply) => return reply,
         };
+        if let Target::Over { pane: anchor, bounds } = &target
+            && self.tab_of(anchor) == Some(source)
+        {
+            use pane_request::set_floating::Change;
+            return self.set_floating(&pane_request::SetFloating {
+                pane: moved.pane,
+                tab: None,
+                change: Some(Change::Float(proto::floating::bounds_record(*bounds))),
+            });
+        }
         let source_name = self.tabs[source].name.clone();
         if matches!(&target, Target::InTree { tab, .. } if *tab == source_name) {
             // The tree already says where the pane goes in the tab it is in, and lifting it
@@ -5305,7 +5367,7 @@ impl Session {
             log::info("daemon.pane.moved", fields! { "pane" => moved.pane, "from" => source_name });
             return Reply::done();
         }
-        let staying = matches!(&target, Target::Beside { pane, .. } | Target::Over { pane, .. }
+        let staying = matches!(&target, Target::Beside { pane, .. }
             if self.tab_of(pane) == Some(source));
         let hiding = matches!(&target, Target::NewTab { hidden: true, .. });
         let hidden_from = (hiding && !self.tabs[source].hidden)
@@ -5439,7 +5501,7 @@ impl Session {
     /// tab holds more than that pane, the pane was hidden as it was made, or the tab it left
     /// cannot take it back. In the last case a float still gets its bounds in the current tab.
     fn show_where_hidden_from(&mut self, index: usize) -> Option<Reply> {
-        let pane = match self.tabs[index].layout.local_members().as_slice() {
+        let pane = match self.tabs[index].layout.members().as_slice() {
             [pane] => (*pane).to_string(),
             _ => return None,
         };
@@ -5574,9 +5636,13 @@ impl Session {
         {
             return Reply::already();
         }
-        if let Err(refused) =
-            self.check_layout(&set.tab, &layout, complete, (set.generation, set.based_on), None)
-        {
+        if let Err(refused) = self.check_layout(
+            &set.tab,
+            &layout,
+            complete,
+            (set.generation, set.based_on, set.based_on_local_float_revision),
+            None,
+        ) {
             return refused;
         }
         if let Some(zoomed) = &set.zoomed
@@ -8491,6 +8557,7 @@ mod tests {
             hidden: false,
             helpers_of: None,
             layout_generation: 0,
+            local_float_revision: 0,
         };
         let tabs = [tab("t1", ["p1", "p2"]), tab("t2", ["p3", "p4"])];
         assert_eq!(in_no_tab(["p1", "p4"].into_iter(), &tabs), None);

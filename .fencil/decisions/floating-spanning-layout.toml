@@ -1,0 +1,26 @@
+id = "floating-spanning-layout"
+question = "How do spanning tabs reconcile floating panes?"
+tags = ["daemon", "panes", "layout"]
+paths = ["crates/muster-core/src/spanning.rs", "crates/muster-seam/src/session.rs", "proto/muster_daemon.proto"]
+
+[[revisions]]
+id = "zq55jksi"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A spanning part keeps the split tree and floating list together. The newest copy decides where
+each pane goes, and membership from each owning part supplies panes absent from that copy.
+Pane IDs identify the owners before the window uses machine names. Complete layout writes use
+the spanning generation and the target daemon's local floating revision. A local floating
+request changes that revision without rewriting splits or advancing the spanning generation.
+'''
+why = '''
+The window can preserve a remote float while its owning daemon is disconnected and restore its
+stack position when it returns. A complete write based on an older read cannot erase an
+acknowledged local edit. The receiving window displays an unreachable pane in the same bounds
+when its surface is unavailable.
+'''
+review = "Overnight design decision for morning review"

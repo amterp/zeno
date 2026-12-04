@@ -1,6 +1,7 @@
 use crate::persistence::{state_file, stop, until_restored, until_saved};
 use crate::reopen::reopened;
 use crate::support::*;
+use muster_daemon_proto::connection;
 use proto::pane_request::{self, set_floating::Change};
 use proto::{placement, tab_request};
 
@@ -34,6 +35,8 @@ fn floating_from_a_split_and_returning_keeps_its_neighbours_and_ratio() {
     let floating = floated.floating.as_ref().unwrap();
     assert_eq!(floating.panes[0].bounds, Some(bounds(0.2)));
     assert_eq!(floating.panes[0].tiled.as_ref().unwrap().leaves, ["a", "c"]);
+    let split = create_request(create("cannot-split", beside("b", proto::Side::Down)));
+    expect(&mut control, split, proto::Outcome::Refused);
 
     expect(&mut control, set("b", Change::Bounds(bounds(0.1))), proto::Outcome::Done);
     expect(&mut control, set("b", Change::Minimized(true)), proto::Outcome::Done);
@@ -51,7 +54,11 @@ fn floating_from_a_split_and_returning_keeps_its_neighbours_and_ratio() {
         set("b", Change::Tile(pane_request::set_floating::Tile {})),
         proto::Outcome::Done,
     );
-    assert_eq!(layout(&mut control, "work"), original);
+    let tiled = layout(&mut control, "work");
+    assert_eq!(tiled.root, original.root);
+    assert_eq!(tiled.layout_generation, original.layout_generation);
+    assert!(tiled.floating.is_none());
+    assert!(tiled.local_float_revision > original.local_float_revision);
 }
 
 #[test]
@@ -102,7 +109,13 @@ fn a_float_only_tab_survives_restart_handoff_and_close_then_reopen() {
     expect(&mut control, close_request("a"), proto::Outcome::Done);
     expect(&mut control, close_request("b"), proto::Outcome::Done);
     assert!(snapshot(&mut control).tabs.is_empty());
-    assert!(written(&state_file(&daemon)).contains("\"version\": 5"));
+    stop(&mut daemon, &mut control);
+    let saved: serde_json::Value = serde_json::from_str(&written(&state_file(&daemon))).unwrap();
+    assert_eq!(saved["version"], 5);
+    assert!(saved["tabs"].as_array().unwrap().is_empty());
+    assert_eq!(saved["closed_panes"].as_array().unwrap().len(), 2);
+    daemon.restart();
+    let mut control = daemon.connect();
     let back = reopened(&mut control, "a", "reopened");
     let reopened = layout(&mut control, &back.tab);
     assert!(reopened.root.is_none());
@@ -116,7 +129,7 @@ fn a_spanning_write_cannot_drop_a_float_or_count_it_twice() {
     make(&mut control, create("a", in_new_tab("work")));
     expect(&mut control, set("a", Change::Float(bounds(0.2))), proto::Outcome::Done);
     let original = layout(&mut control, "work");
-    let set_layout = |floating, root, generation, based_on| {
+    let set_layout = |floating, root, generation, based_on, based_on_local_float_revision| {
         tab(tab_request::Request::SetTree(tab_request::SetTree {
             tab: "work".to_string(),
             root,
@@ -124,22 +137,62 @@ fn a_spanning_write_cannot_drop_a_float_or_count_it_twice() {
             floating,
             generation,
             based_on,
+            based_on_local_float_revision,
         }))
     };
-    let old = set_layout(None, Some(tree("a")), 1, 0);
-    let duplicate = set_layout(original.floating.clone(), Some(tree("a")), 1, 0);
+    let old = set_layout(None, Some(tree("a")), 1, 0, 0);
+    let duplicate =
+        set_layout(original.floating.clone(), Some(tree("a")), 1, 0, original.local_float_revision);
+    let stale = set_layout(
+        Some(proto::FloatingPanes::default()),
+        Some(tree("[a|~b@devenv 0.50]")),
+        1,
+        0,
+        0,
+    );
     expect(&mut control, old, proto::Outcome::Refused);
     expect(&mut control, duplicate, proto::Outcome::Refused);
+    expect(&mut control, stale, proto::Outcome::Refused);
     assert_eq!(layout(&mut control, "work"), original);
 
     let foreign = Some(tree("~b@devenv"));
     expect(
         &mut control,
-        set_layout(original.floating.clone(), foreign.clone(), 1, 0),
+        set_layout(original.floating.clone(), foreign.clone(), 1, 0, original.local_float_revision),
         proto::Outcome::Done,
     );
     expect(&mut control, set("a", Change::Minimized(true)), proto::Outcome::Refused);
     assert_eq!(layout(&mut control, "work").root, foreign);
+}
+
+#[test]
+fn a_client_without_floating_support_cannot_close_a_tab_that_holds_floats() {
+    use std::os::unix::net::UnixStream;
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("a", in_new_tab("work")));
+    make(&mut control, create("b", beside("a", proto::Side::Down)));
+    let mut old = UnixStream::connect(daemon.socket_path()).unwrap();
+    let hello = proto::Hello {
+        protocol: Some(proto::Version { major: 1, minor: 19 }),
+        kind: proto::ConnectionKind::Control.into(),
+        client: "previous release".to_string(),
+    };
+    connection::send(&mut old, &hello).unwrap();
+    let answer = connection::receive::<proto::HelloAnswer>(&mut old).unwrap().unwrap();
+    assert!(matches!(answer.answer, Some(proto::hello_answer::Answer::Welcome(_))));
+    expect(&mut control, set("b", Change::Float(bounds(0.2))), proto::Outcome::Done);
+    let close = tab(tab_request::Request::Close(tab_request::Close { tab: "work".to_string() }));
+    for service in [close, subscribe_request()] {
+        connection::send(&mut old, &proto::Request { id: 1, service: Some(service) }).unwrap();
+        let reply = connection::receive::<proto::ControlMessage>(&mut old).unwrap().unwrap();
+        let Some(proto::control_message::Message::Answer(answer)) = reply.message else {
+            panic!("expected an answer, got {reply:?}");
+        };
+        assert_eq!(answer.outcome(), proto::Outcome::Refused);
+        assert!(answer.reason.contains("cannot see"));
+    }
+    assert_eq!(snapshot(&mut control).panes.len(), 2);
 }
 
 #[test]
@@ -170,4 +223,41 @@ fn a_hidden_float_keeps_its_bounds_if_its_old_tab_has_closed() {
     assert!(!shown.hidden);
     assert!(shown.root.is_none());
     assert_eq!(shown.floating.unwrap().panes[0].bounds, Some(bounds(0.2)));
+}
+
+#[test]
+fn reopening_a_hidden_float_preserves_its_return_to_the_original_tab() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("a", in_new_tab("work")));
+    make(&mut control, create("b", beside("a", proto::Side::Right)));
+    expect(&mut control, set("b", Change::Float(bounds(0.2))), proto::Outcome::Done);
+    expect(&mut control, set("b", Change::Minimized(true)), proto::Outcome::Done);
+    let parked =
+        placement::NewTab { tab: "parked".to_string(), hidden: true, ..Default::default() };
+    expect(
+        &mut control,
+        pane(pane_request::Request::Move(pane_request::Move {
+            pane: "b".to_string(),
+            placement: Some(proto::Placement { r#where: Some(placement::Where::NewTab(parked)) }),
+        })),
+        proto::Outcome::Done,
+    );
+    expect(&mut control, close_request("b"), proto::Outcome::Done);
+    let back = reopened(&mut control, "b", "return");
+    assert!(layout(&mut control, &back.tab).hidden);
+    expect(
+        &mut control,
+        tab(tab_request::Request::SetHidden(tab_request::SetHidden {
+            tab: back.tab,
+            hidden: false,
+            label: None,
+        })),
+        proto::Outcome::Done,
+    );
+    let shown = layout(&mut control, "work");
+    assert_eq!(shown.root, Some(tree("a")));
+    let floating = shown.floating.unwrap();
+    assert_eq!(floating.panes[0].bounds, Some(bounds(0.2)));
+    assert!(!floating.panes[0].minimized);
 }

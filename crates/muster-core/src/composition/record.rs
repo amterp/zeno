@@ -818,8 +818,7 @@ impl Composition {
 fn panes_of(mirror: &Mirror, tab: &TabId) -> Vec<PaneId> {
     let ordered: Vec<PaneId> = match mirror.tab(tab) {
         Some(layout) => layout
-            .root
-            .panes()
+            .local_members()
             .into_iter()
             .filter(|id| mirror.pane(id).is_some())
             .cloned()

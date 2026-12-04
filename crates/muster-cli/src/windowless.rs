@@ -61,6 +61,7 @@ pub fn can_answer(request: &Request) -> bool {
                     | request::Payload::RestartAgent(_)
                     | request::Payload::HidePane(_)
                     | request::Payload::ShowPane(_)
+                    | request::Payload::SetFloatingPane(_)
                     | request::Payload::ShowHelpers(_)
                     | request::Payload::HideHelpers(_)
                     | request::Payload::QuietPane(_)
@@ -148,6 +149,7 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
                 Err(refusal) => failure(refusal),
             })
         }
+        Some(request::Payload::SetFloatingPane(set)) => respond(set_floating(&socket, set)?),
         Some(request::Payload::SendToPane(send)) => {
             let pane = named(&send.pane_id, "sent")?;
             respond(send_to_pane(&socket, pane, send))
@@ -235,6 +237,35 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
                 .to_string(),
         )),
     }
+}
+
+fn set_floating(socket: &Path, set: &muster_proto::SetFloatingPane) -> Result<Response, Trouble> {
+    use muster_core::floating::{Bounds, Change};
+    use muster_proto::set_floating_pane::Change as Asked;
+
+    let pane = named(&set.pane_id, "arranged")?;
+    let change = match &set.change {
+        Some(Asked::Float(_)) => Change::Float(Bounds::CENTERED),
+        Some(Asked::Tile(_)) => Change::Tile,
+        Some(Asked::Bounds(bounds)) => Change::Bounds(Bounds {
+            x_fraction: bounds.x_fraction,
+            y_fraction: bounds.y_fraction,
+            width_fraction: bounds.width_fraction,
+            height_fraction: bounds.height_fraction,
+        }),
+        Some(Asked::Minimized(minimized)) => Change::Minimized(*minimized),
+        Some(Asked::Front(front)) => Change::Front(*front),
+        None => return Ok(failure("the request carries no floating change".to_string())),
+    };
+    let tab = (!set.tab_id.is_empty()).then(|| set.tab_id.clone());
+    let request = daemon_proto::floating::floating_request(pane.to_string(), tab, change);
+    asked_of_one_since(
+        socket,
+        pane_service(request),
+        daemon_proto::version::FLOATING_PANES,
+        "arrange floating panes",
+    )
+    .map(changed)
 }
 
 /// Puts each pane's id in place of a name or callsign typed for it (`otter`), among the panes this daemon
@@ -1095,13 +1126,25 @@ fn make_pane(
     let mut drawn = Minter::new(Mint::Drawn);
     let minted = making::Minted { pane: drawn.pane().to_string(), tab: drawn.tab().to_string() };
     let made = minted.pane.clone();
-    let create = match making::create(new, lookup, minted) {
+    let tab = minted.tab.clone();
+    let mut create = match making::create(new, lookup, minted) {
         Ok(create) => create,
         Err(making::Unmade::NotHeld(pane)) => return Ok(not_held(socket, &pane, "made")),
         Err(making::Unmade::Lookup(trouble)) => return Err(trouble),
     };
+    if split.floating {
+        create.placement = Some(daemon_proto::Placement {
+            r#where: Some(daemon_proto::floating::floating_placement(&tab, beside.as_deref())),
+        });
+    }
     let create = pane_service(daemon_proto::pane_request::Request::Create(create));
     let answer = match (split.hidden, split.quiet) {
+        _ if split.floating => asked_of_one_since(
+            socket,
+            create,
+            daemon_proto::version::FLOATING_PANES,
+            "make a floating pane",
+        ),
         _ if !split.maker.is_empty() => {
             asked_of_one_since(socket, create, daemon_proto::version::HELPERS, "make a helper")
         }
@@ -1542,6 +1585,8 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
     let roster_tab = |tab: &daemon_proto::Tab| {
         let mut panes = Vec::new();
         panes_of(tab.root.as_ref(), &mut panes);
+        let floating = local_floats(tab);
+        panes.extend(floating.iter().map(|(pane, _)| (*pane).to_string()));
         muster_proto::RosterTab {
             daemon_ids: vec![machine.clone()],
             tab_id: tab.tab.clone(),
@@ -1581,6 +1626,10 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
                         conversation: record
                             .and_then(|record| record.conversation.as_ref())
                             .map(roster_conversation),
+                        floating: (!tab.hidden)
+                            .then(|| floating.iter().find(|(id, _)| *id == pane))
+                            .flatten()
+                            .map(|(_, placement)| placement.clone()),
                         pane_id: pane,
                         ..muster_proto::RosterPane::default()
                     }
@@ -1634,6 +1683,33 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
     }
 }
 
+fn local_floats(tab: &daemon_proto::Tab) -> Vec<(&str, muster_proto::FloatPlacement)> {
+    tab.floating
+        .iter()
+        .flat_map(|floating| floating.panes.iter())
+        .enumerate()
+        .filter_map(|(index, float)| {
+            let daemon_proto::floating_pane::Member::Pane(pane) = float.member.as_ref()? else {
+                return None;
+            };
+            let bounds = float.bounds.as_ref()?;
+            Some((
+                pane.as_str(),
+                muster_proto::FloatPlacement {
+                    bounds: Some(muster_proto::FloatBounds {
+                        x_fraction: bounds.x_fraction,
+                        y_fraction: bounds.y_fraction,
+                        width_fraction: bounds.width_fraction,
+                        height_fraction: bounds.height_fraction,
+                    }),
+                    minimized: float.minimized,
+                    stack_index: u32::try_from(index).unwrap_or(u32::MAX),
+                },
+            ))
+        })
+        .collect()
+}
+
 fn roster_conversation(target: &daemon_proto::Conversation) -> muster_proto::ConversationTarget {
     muster_proto::ConversationTarget {
         daemon_id: target.daemon_id.clone(),
@@ -1666,6 +1742,23 @@ fn lay_out(window: &mut muster_proto::Window, snapshot: &daemon_proto::Snapshot,
             tab_id: tab.tab.clone(),
             tree: own.as_ref().and_then(|own| view_tree(own, &machine)),
             zoomed_pane_id: zoomed.unwrap_or_default(),
+            floating: local_floats(tab)
+                .into_iter()
+                .map(|(pane, placement)| muster_proto::ViewFloat {
+                    leaf: Some(muster_proto::ViewTree {
+                        node: Some(muster_proto::view_tree::Node::Pane(
+                            muster_proto::ViewTreePane {
+                                daemon_id: machine.clone(),
+                                pane: Some(muster_proto::ViewPane {
+                                    pane_id: pane.to_string(),
+                                    ..Default::default()
+                                }),
+                            },
+                        )),
+                    }),
+                    placement: Some(placement),
+                })
+                .collect(),
             places: own
                 .as_ref()
                 .and_then(|own| core_node(own, &DaemonId::new(&machine)))

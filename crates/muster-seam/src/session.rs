@@ -1586,15 +1586,23 @@ impl Session {
                     let Some(layout) = arriving.tab(&tab.id).filter(|layout| !layout.hidden) else {
                         continue;
                     };
-                    let Some(own) = layout.copy.own() else { continue };
+                    let own = layout.root.clone();
+                    let floating: Vec<_> = layout
+                        .copy
+                        .floating
+                        .iter()
+                        .filter(|float| float.daemon.is_none())
+                        .cloned()
+                        .collect();
                     let holds: BTreeSet<PaneId> =
                         arriving.panes_in_tab(&tab.id).map(|pane| pane.id.clone()).collect();
-                    let departure = |own: LayoutNode, rest_rejoins: bool| Departure {
+                    let departure = |own, floating, rest_rejoins: bool| Departure {
                         window: id,
                         daemon: daemon.clone(),
                         tab: tab.id.clone(),
                         label: layout.label.clone(),
                         own,
+                        floating,
                         rest_rejoins,
                     };
                     // A part already in the tab - a region the saved arrangement reopened - is
@@ -1605,13 +1613,14 @@ impl Session {
                             copy: layout.copy.clone(),
                             zoomed: layout.copy_zoomed.clone(),
                             generation: layout.layout_generation,
+                            local_float_revision: layout.local_float_revision,
                             holds: holds.clone(),
                             weight: 1.0,
                             writable: true,
                         };
                         let (others, _) = spanning::parts_of(tab, mirror, |_| true, |_| false);
                         if spanning::departed(&part, &others) {
-                            found.push(departure(own, false));
+                            found.push(departure(own, floating, false));
                             continue;
                         }
                     }
@@ -1619,8 +1628,13 @@ impl Session {
                         .into_iter()
                         .filter(|pane| window.removed.contains(&(tab.id.clone(), pane.clone())))
                         .collect();
-                    if let Some(own) = only(&own, &removed) {
-                        found.push(departure(own, true));
+                    let own = own.as_ref().and_then(|own| only(own, &removed));
+                    let floating: Vec<_> = floating
+                        .into_iter()
+                        .filter(|float| removed.contains(&float.pane))
+                        .collect();
+                    if own.is_some() || !floating.is_empty() {
+                        found.push(departure(own, floating, true));
                     }
                 }
             }
@@ -1778,9 +1792,25 @@ impl Session {
                         .regions()
                         .filter(|region| &region.daemon == daemon)
                         .filter_map(|region| Some((region, mirror.tab(showing.as_ref()?)?)))
-                        .flat_map(|(region, layout)| match zoom_filling(region, Some(layout)) {
-                            Some(filling) => vec![filling],
-                            None => layout.root.panes().into_iter().cloned().collect(),
+                        .flat_map(|(region, layout)| {
+                            let mut shown = match zoom_filling(region, Some(layout)) {
+                                Some(filling) => vec![filling],
+                                None => layout
+                                    .root
+                                    .iter()
+                                    .flat_map(LayoutNode::panes)
+                                    .cloned()
+                                    .collect(),
+                            };
+                            shown.extend(
+                                layout
+                                    .copy
+                                    .floating
+                                    .iter()
+                                    .filter(|float| float.daemon.is_none() && !float.minimized)
+                                    .map(|float| float.pane.clone()),
+                            );
+                            shown
                         })
                         .filter(|pane| {
                             !attached.contains_key(pane)
@@ -2310,6 +2340,22 @@ impl Session {
                     )
                     .is_none()
                 })
+    }
+
+    fn supports_floats(&self, machine: &DaemonId) -> bool {
+        let protocol = self
+            .backends
+            .get(machine)
+            .and_then(|backend| backend.follower.connection().last_protocol());
+        muster_daemon_proto::version::too_old(
+            machine.as_str(),
+            protocol.as_ref(),
+            muster_daemon_proto::version::FLOATING_PANES,
+            "arrange floating panes",
+            "used",
+        )
+        .is_none()
+            && protocol.is_some()
     }
 
     /// Why a pane `carrier` runs cannot be put into `tab` as a place in its one tree, or `None`
@@ -3005,7 +3051,14 @@ pub(crate) fn submit_from(
                 Some(PaneKey::new(daemon, pane))
             }
             BackendIntent::CreatePane {
-                placement: PanePlacement::NewTab { .. } | PanePlacement::JoinTab { .. },
+                placement: PanePlacement::Floating { anchor: Some(pane), .. },
+                ..
+            } => Some(PaneKey::new(daemon, pane)),
+            BackendIntent::CreatePane {
+                placement:
+                    PanePlacement::NewTab { .. }
+                    | PanePlacement::JoinTab { .. }
+                    | PanePlacement::Floating { anchor: None, .. },
                 ..
             } => session.keyboard_key(window),
             _ => None,
@@ -3022,6 +3075,7 @@ pub(crate) fn submit_from(
                 placement:
                     PanePlacement::NewTab { .. }
                     | PanePlacement::JoinTab { .. }
+                    | PanePlacement::Floating { .. }
                     | PanePlacement::InTree { .. },
                 ..
             }
@@ -3036,6 +3090,7 @@ pub(crate) fn submit_from(
             | BackendIntent::RenameTab { .. }
             | BackendIntent::SetTabColor { .. }
             | BackendIntent::SetTabTree { .. }
+            | BackendIntent::SetFloating { .. }
             | BackendIntent::SetTabHidden { .. }
             | BackendIntent::MakerClosed { .. }
             | BackendIntent::SwapPanes { .. }
@@ -3171,6 +3226,9 @@ pub(crate) fn submit_from(
             BackendIntent::CreatePane { placement: PanePlacement::InTree { at, .. }, .. } => {
                 composition.region_of(daemon, &at.tab)
             }
+            BackendIntent::CreatePane {
+                placement: PanePlacement::Floating { tab, .. }, ..
+            } => composition.region_of(daemon, tab),
             _ => None,
         });
         if let (Some(region), Keyboard::Follows) = (region, keyboard) {
@@ -3542,6 +3600,34 @@ pub(crate) fn focus(asked: WindowId, daemon: &DaemonId, pane: &PaneId) -> Result
         let holder = tab.as_ref().and_then(|tab| session.window_holding(tab));
         (tab, holder.unwrap_or(asked))
     };
+    let key = PaneKey::new(daemon, pane);
+    let (minimized, raise_float) = {
+        let session = poison::lock(&SESSION, "session");
+        let view = session.view(window);
+        let active = view.floating.iter().position(|float| float.key == key);
+        if let Some(active) = active {
+            let float = &view.floating[active];
+            (float.minimized, view.floating[active + 1..].iter().any(|above| !above.minimized))
+        } else {
+            let parked = session.backends.get(daemon).and_then(|backend| {
+                let mirror = poison::lock(&backend.mirror, "mirror");
+                let tab = mirror.tab(tab.as_ref()?)?;
+                tab.float(pane).map(|float| {
+                    (
+                        float.minimized,
+                        tab.copy.floating.last().is_some_and(|last| last.pane != *pane),
+                    )
+                })
+            });
+            parked.unwrap_or_default()
+        }
+    };
+    if minimized {
+        set_floating(window, &key, tab.as_ref(), muster_core::floating::Change::Minimized(false))?;
+    }
+    if raise_float {
+        set_floating(window, &key, tab.as_ref(), muster_core::floating::Change::Front(true))?;
+    }
     if let Some(tab) = tab
         && reopened_for(window, &tab, pane.as_str())
     {
@@ -4207,7 +4293,7 @@ fn helpers_tabs(maker: &PaneId) -> Vec<HelpersTab> {
                 tab: tab.id.clone(),
                 hidden: tab.hidden,
                 only_helpers: panes.iter().all(helper),
-                first: tab.root.panes().first().map(|pane| (*pane).clone()),
+                first: tab.local_members().first().map(|pane| (*pane).clone()),
             });
         }
     }
@@ -4437,11 +4523,19 @@ pub(crate) fn move_pane_to_tab(
         let held = session.windows[window].composition.tab(tab);
         let already_in =
             mirror(daemon).and_then(|held| held.pane(pane)).is_some_and(|held| held.tab == *tab);
-        let spanning = held.is_some_and(|held| {
-            spanning::spans(held, mirror) || !held.daemons().any(|machine| machine == daemon)
+        let without_tiles = mirror(daemon)
+            .and_then(|held| held.tab(tab))
+            .is_some_and(|layout| layout.copy.root.is_none());
+        if already_in && without_tiles {
+            return Ok(());
+        }
+        let use_tree = held.is_some_and(|held| {
+            without_tiles
+                || spanning::spans(held, mirror)
+                || !held.daemons().any(|machine| machine == daemon)
         });
         drop(mirrors);
-        !already_in && spanning && session.tree_cannot_place(window, tab, daemon).is_none()
+        !already_in && use_tree && session.tree_cannot_place(window, tab, daemon).is_none()
     };
     if through_tree {
         let moved = Arriving::Moved { pane: pane.clone() };
@@ -6269,7 +6363,8 @@ struct Departure {
     tab: TabId,
     label: Option<String>,
     /// The panes to move, arranged as the part's copy has them.
-    own: LayoutNode,
+    own: Option<LayoutNode>,
+    floating: Vec<muster_core::floating::FloatingPane<Option<String>>>,
     /// Whether the part's other panes go back into the tab once these have left it: only some of
     /// its panes were removed.
     rest_rejoins: bool,
@@ -6282,17 +6377,39 @@ impl Departure {
     /// some panes in each tab, every one still running; it is logged, and nothing is retried.
     fn move_into_a_tab_of_its_own(self) {
         let into = mint_tab();
-        let panes = self.own.panes();
-        let Some(first) = panes.first() else { return };
-        let mut asked = vec![BackendIntent::MovePane {
-            pane: (*first).clone(),
-            to: MoveDestination::NewTab {
+        use muster_core::mirror::backend::{CopyLayout, CopyNode};
+        let mut asked = Vec::new();
+        let mut layout = CopyLayout::default();
+        if let Some(root) = &self.own {
+            let panes = root.panes();
+            asked.push(BackendIntent::MovePane {
+                pane: panes[0].clone(),
+                to: MoveDestination::NewTab {
+                    tab: into.clone(),
+                    name: self.label.clone(),
+                    hidden: false,
+                },
+            });
+            rebuilt(root, &into, &mut Vec::new(), &mut asked);
+            layout.root = Some(CopyNode::of(root));
+        }
+        for (index, float) in self.floating.iter().enumerate() {
+            layout.floating.push(float.clone());
+            let based_on = u64::try_from(index).expect("number of floats fits in u64");
+            let at = InTree {
                 tab: into.clone(),
-                name: self.label.clone(),
+                layout: layout.clone(),
+                generation: based_on + 1,
+                based_on,
+                based_on_local_float_revision: 0,
                 hidden: false,
-            },
-        }];
-        rebuilt(&self.own, &into, &mut Vec::new(), &mut asked);
+                color: None,
+            };
+            asked.push(BackendIntent::MovePane {
+                pane: float.pane.clone(),
+                to: MoveDestination::InTree(at),
+            });
+        }
         // Stops at the first refusal; the panes moved by then stay in the new tab.
         for intent in &asked {
             if let Err(refusal) = submit(self.window, &self.daemon, intent, Keyboard::StaysPut) {
@@ -6304,7 +6421,12 @@ impl Departure {
         let window = &mut session.windows[self.window];
         // Forgotten even when a move was refused, so the panes rejoin the tab rather than the next
         // reconcile asking again, which would ask again for as long as the refusal lasts.
-        for pane in self.own.panes() {
+        for pane in self
+            .own
+            .iter()
+            .flat_map(LayoutNode::panes)
+            .chain(self.floating.iter().map(|float| &float.pane))
+        {
             window.removed.remove(&(self.tab.clone(), pane.clone()));
         }
         if self.rest_rejoins {
@@ -7058,6 +7180,10 @@ fn catch_up_tab_trees(daemon: &DaemonId) {
                     merged
                         .writes
                         .into_iter()
+                        .filter(|write| {
+                            write.layout.floating.is_empty()
+                                || session.supports_floats(&write.daemon)
+                        })
                         .map(|write| TabTreeCatchUp::new(&session, tab.id.clone(), write)),
                 );
             }
@@ -7086,10 +7212,11 @@ impl TabTreeCatchUp {
         let machine = write.daemon.clone();
         let intent = BackendIntent::SetTabTree {
             tab: tab.clone(),
-            root: write.root,
+            layout: write.layout,
             zoomed: write.zoomed,
             generation: write.generation,
             based_on: write.based_on,
+            based_on_local_float_revision: write.based_on_local_float_revision,
         };
         if let Err(refusal) = submit_on(channel.as_ref(), &intent) {
             log::warn(
@@ -7204,6 +7331,96 @@ fn rearranged_as_tree(
 ///
 /// Done once some part has taken the write: a part that refused it had moved on, and the
 /// accepted write's own `TabChanged` runs the merge that catches it up.
+pub(crate) fn floating_tab(
+    window: WindowId,
+    tab: &TabId,
+    carrier: &DaemonId,
+) -> Result<bool, Refusal> {
+    let session = poison::lock(&SESSION, "session");
+    let Some(tab) = session.windows[window].composition.tab(tab) else {
+        return Err(Refusal::NotThere(format!("the window holds no tab {}", tab.as_str())));
+    };
+    let mirrors = session.mirrors();
+    let mirror = |machine: &DaemonId| mirrors.get(machine).map(|held| &**held);
+    let parts = tab.daemons().cloned().collect::<BTreeSet<_>>();
+    let participants = parts.iter().cloned().chain(std::iter::once(carrier.clone())).chain(
+        parts
+            .iter()
+            .filter_map(|daemon| mirror(daemon)?.tab(&tab.id))
+            .flat_map(|layout| spanning::foreign_panes(&layout.copy))
+            .map(|(pane, alias)| {
+                mirrors
+                    .iter()
+                    .find(|(_, mirror)| mirror.pane(pane).is_some_and(|pane| pane.tab == tab.id))
+                    .map_or(alias, |(machine, _)| (*machine).clone())
+            }),
+    );
+    if let Some(machine) =
+        participants.into_iter().find(|machine| !session.supports_floats(machine))
+    {
+        return Err(Refusal::Declined(format!(
+            "cannot confirm that {machine} supports floating panes; connect to a current daemon first"
+        )));
+    }
+    Ok(!parts.contains(carrier) || spanning::spans(tab, mirror))
+}
+
+pub(crate) fn set_floating(
+    window: WindowId,
+    key: &PaneKey,
+    expected_tab: Option<&TabId>,
+    change: muster_core::floating::Change,
+) -> Result<(), Refusal> {
+    use muster_core::floating::Change;
+    let Some(tab) = tab_of(&key.daemon, &key.pane) else {
+        return Err(Refusal::NotThere(format!("no pane {} on {}", key.pane, key.daemon)));
+    };
+    if expected_tab.is_some_and(|expected| expected != &tab) {
+        return Err(Refusal::Declined("the pane has moved to another tab".into()));
+    }
+    if tab_is_hidden(&tab) {
+        return Err(Refusal::Declined(
+            "show the hidden pane before changing its floating placement".into(),
+        ));
+    }
+    let keyboard_follows = matches!(change, Change::Minimized(true) | Change::Front(false))
+        && poison::lock(&SESSION, "session").keyboard_key(window).as_ref() == Some(key);
+    if floating_tab(window, &tab, &key.daemon)? {
+        if let Some(result) =
+            rearrange(window, &tab, &spanning::Change::Floating { pane: key.pane.clone(), change })
+        {
+            result?;
+        } else {
+            return Err(Refusal::Declined(
+                "the tab changed while its floating placement was being arranged".into(),
+            ));
+        }
+    } else {
+        let intent = BackendIntent::SetFloating { pane: key.pane.clone(), tab, change };
+        submit(window, &key.daemon, &intent, Keyboard::StaysPut)?;
+    }
+    if keyboard_follows {
+        let mut session = poison::lock(&SESSION, "session");
+        let view = session.view(window);
+        let above = view
+            .floating
+            .iter()
+            .rev()
+            .find(|float| !float.minimized && float.pane.is_some() && &float.key != key)
+            .map(|float| float.key.clone());
+        let next = above.or_else(|| match change {
+            Change::Minimized(true) => view.step(Step::Next),
+            _ => None,
+        });
+        if let Some(next) = next {
+            session.point_keyboard_at(window, &next.daemon, &next.pane)?;
+            drop(session);
+            publish("focus");
+        }
+    }
+    Ok(())
+}
+
 fn rearrange(
     window: WindowId,
     tab: &TabId,
@@ -7238,7 +7455,7 @@ fn rearrange(
 
 /// What a part of a tab had said when a change was worked out: its generation and the panes it
 /// holds, which are what a part checks a write against.
-type Read = Vec<(DaemonId, u64, BTreeSet<PaneId>)>;
+type Read = Vec<(DaemonId, u64, u64, BTreeSet<PaneId>)>;
 
 /// `change` worked out on `tab`'s whole tree as the mirrors hold it now, with what each part had
 /// said; `None` when the tab is not written as one tree ([`rearrange`]).
@@ -7273,7 +7490,9 @@ fn worked_out(
     }
     let read = parts
         .iter()
-        .map(|part| (part.daemon.clone(), part.generation, part.holds.clone()))
+        .map(|part| {
+            (part.daemon.clone(), part.generation, part.local_float_revision, part.holds.clone())
+        })
         .collect();
     Some(match spanning::rearrange(&parts, &settled, change) {
         Ok(merged) => Ok((merged.writes, read)),
@@ -7297,10 +7516,11 @@ fn write_trees(
     for write in writes {
         let intent = BackendIntent::SetTabTree {
             tab: tab.clone(),
-            root: write.root,
+            layout: write.layout,
             zoomed: write.zoomed,
             generation: write.generation,
             based_on: write.based_on,
+            based_on_local_float_revision: write.based_on_local_float_revision,
         };
         let refused_by_test =
             poison::lock(&SESSION, "session").refusing_tree_writes.remove(&write.daemon);
@@ -7434,7 +7654,14 @@ fn arrival(
         }
         let read: Read = parts
             .iter()
-            .map(|part| (part.daemon.clone(), part.generation, part.holds.clone()))
+            .map(|part| {
+                (
+                    part.daemon.clone(),
+                    part.generation,
+                    part.local_float_revision,
+                    part.holds.clone(),
+                )
+            })
             .collect();
         let change =
             spanning::Change::Place { pane: pane.clone(), daemon: daemon.clone(), at: spot };
@@ -7470,9 +7697,10 @@ fn arrival(
     let own = writes.remove(own);
     let at = InTree {
         tab: tab.clone(),
-        root: own.root,
+        layout: own.layout,
         generation: own.generation,
         based_on: own.based_on,
+        based_on_local_float_revision: own.based_on_local_float_revision,
         hidden,
         color,
     };
@@ -8488,10 +8716,13 @@ mod tests {
                 TabId::new("t1"),
                 spanning::Write {
                     daemon: DaemonId::new("local"),
-                    root: CopyNode::Own(PaneId::new("p1")),
+                    layout: muster_core::mirror::backend::CopyLayout::tiled(CopyNode::Own(
+                        PaneId::new("p1"),
+                    )),
                     zoomed: Some(PaneId::new("p1")),
                     generation: 1,
                     based_on: 0,
+                    based_on_local_float_revision: 0,
                 },
             )
         };
