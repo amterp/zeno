@@ -627,7 +627,7 @@ fn violations(repo: &Path, names: &Names) -> Vec<String> {
         if test_files.contains(file) || allowed.contains(path.as_str()) {
             continue;
         }
-        let under_src = path.split_once("/src/").map(|(_, rest)| rest).unwrap_or(&path);
+        let under_src = path.split_once("/src/").map_or(path.as_str(), |(_, rest)| rest);
         for segment in under_src.trim_end_matches(".rs").split('/') {
             if let Some(word) = identifier_names_one(names, segment) {
                 found.push(format!("{path}: the file's path holds `{word}`"));
@@ -645,10 +645,10 @@ fn violations(repo: &Path, names: &Names) -> Vec<String> {
         }
         let Ok(text) = std::fs::read_to_string(&file) else { continue };
         for (k, line) in text.lines().enumerate() {
-            let named = line
+            let naming = line
                 .split(|c: char| !(c.is_alphanumeric() || c == '_'))
                 .find_map(|token| identifier_names_one(names, token));
-            if let Some(word) = named {
+            if let Some(word) = naming {
                 found.push(format!("{path}:{}: compiled into Muster and names `{word}`", k + 1));
             }
         }

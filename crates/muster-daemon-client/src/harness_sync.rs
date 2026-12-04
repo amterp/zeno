@@ -430,7 +430,7 @@ mod tests {
     struct PathFirst(PathBuf);
 
     impl Far for PathFirst {
-        fn host(&self) -> &str {
+        fn host(&self) -> &'static str {
             "here"
         }
 
