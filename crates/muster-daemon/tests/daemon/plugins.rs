@@ -232,7 +232,7 @@ muster.every("100ms", function()
   local pane = subject and muster.pane(subject)
   if not pane then return end
   ticks = ticks + 1
-  pane:close_orphan{ op = "tick" .. ticks }
+  muster.post{ to = pane, op = "tick" .. ticks, body = "tick " .. ticks }
 end)
 "#;
 
@@ -322,6 +322,14 @@ fn intents_submitted_while_a_handoff_exports_are_carried_out_once_it_fails() {
             .then_some(records)
     });
     assert!(submissions(&records, "plugin.intent.dropped").is_empty(), "{records:?}");
+    // Carried out once the daemon takes messages again, not refused as the handoff's.
+    let frozen = submitted_while_frozen(&records);
+    let ended: Vec<&Value> = records
+        .iter()
+        .filter(|record| record["event"] == "plugin.intent.done")
+        .filter(|record| frozen.contains(&submission(record)))
+        .collect();
+    assert!(ended.iter().all(|record| record["outcome"] == "done"), "{ended:?}");
 }
 
 #[test]

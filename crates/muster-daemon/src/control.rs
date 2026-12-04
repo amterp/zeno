@@ -860,6 +860,9 @@ fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> (Reply, Option<
         return (reply, Some(Stop::HandedOff));
     }
     shared.messages().handing_over(false);
+    // Plugins only once messages and the session take changes again, or the intents they held
+    // frozen would be refused as a handoff's.
+    shared.plugins.resume();
     crate::machine_links::MachineLinks::start(shared);
     shared.doorbell.nudge();
     (reply, None)

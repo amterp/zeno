@@ -64,7 +64,7 @@ const FLUSH: Duration = Duration::from_secs(1);
 /// Test-only faults, a comma-separated list read by both daemons, each acting on its own: the
 /// daemon taking over `refuse`, `exit-before-ready`, `exit-after-commit`, `pause-after-accept`,
 /// `pause-before-ready` and `pause-before-serving`, and the daemon handing over
-/// `pause-before-hold`, `pause-plugins-frozen`, `pause-after-serving`, `report-before-settle`, which queues a report just before it waits
+/// `pause-plugins-frozen`, `pause-before-hold`, `pause-after-serving`, `report-before-settle`, which queues a report just before it waits
 /// for the reports, as a reader does that reports as it parks, `short-launch`, which gives
 /// the successor one second rather than [`LAUNCH`] to answer `--version`, and `slow-detach`,
 /// which makes a stream's writer wait before writing a bridge's detach, as a loaded machine can.
@@ -246,7 +246,6 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
             // A new daemon that died after committing had pointed it at itself.
             shared.point_link();
             handing.persister.resume();
-            shared.plugins.resume();
             if let Some(log) = &handing.log {
                 log.write_file();
                 let records = log.take_in_handed_over();
@@ -323,6 +322,11 @@ fn handed(
     }
     check_document_protocol(&handing.state, protocol)?;
 
+    // Plugins' intents stop before anything is captured, so none acts on a pane after its
+    // record was taken: a pane closed or typed into then would be in neither daemon's state.
+    shared.plugins.freeze()?;
+    Faults::read().pause("plugins-frozen", &shared.socket.path);
+
     Faults::read().pause("before-hold", &shared.socket.path);
     // Every reader held first, and what they reported applied, before anything is captured:
     // a title or directory that changed after the capture would reach the replay but not the
@@ -346,10 +350,7 @@ fn handed(
     }
 
     // Every plugin stopped, with its state taken from memory, once nothing else changes: a
-    // handler that ran after would change what the new daemon is not sent. Their intents stop
-    // first, so none acts on a pane after its record was captured.
-    shared.plugins.freeze()?;
-    Faults::read().pause("plugins-frozen", &shared.socket.path);
+    // handler that ran after would change what the new daemon is not sent.
     let plugin_states = shared.plugins.quiesce()?;
     let plugin_states = if protocol.minor >= PLUGINS { plugin_states } else { Vec::new() };
 
