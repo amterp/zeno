@@ -5,18 +5,19 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "done",
   "created_at_millis": 1796352607153,
   "creator": "Alexander Terp",
   "description": "Approved by the owner on 2026-12-03 (Fencil: chrome-colors@r2).\n\n## Format and layering\n\n- Muster TOML theme files ONLY (no foreign Ghostty theme parser; agents convert other formats cleanly).\n- Loaded from built-in themes, installed packages ([packages] themes/), and ~/.muster/themes/\u003cname\u003e.toml.\n- Selected with theme = '\u003cname or path\u003e' in config.toml.\n- Theme schema: optional [meta] (name, author, appearance = 'dark' | 'light'), [colors] (same keys as config.toml: background, foreground, cursor, cursor_text, selection_*, bold, palette[16], divider, focus_ring, context_empty, context_full, agent_*), and optional [chrome] surfaces ([chrome.sidebar], [chrome.header], [chrome.surface], each with optional background, raised, text, dim_text, accent).\n- Layering: theme provides base -\u003e explicit [colors] or [chrome] keys in config.toml win over the theme -\u003e any chrome key left unset derives automatically via ChromePalette from terminal colors with WCAG 4.5 contrast enforcement.\n\n## Shipped themes (~5)\n\nShip about five curated themes: Muster Default (derived chrome), plus four well-known dark/light options (e.g. Tokyo Night, Catppuccin Mocha, Gruvbox Dark, Catppuccin Latte).\n\n## Done when\n\nSelecting a shipped or local TOML theme recolors both terminal surfaces and Muster chrome live on reload, config.toml overrides take precedence, unset chrome keys still derive with contrast tests green, and docs/configuration.md documents the format.",
   "id": "a_3B7OVggaa",
-  "position": "Zt",
+  "position": "Ysp",
   "provenance": "approved",
   "title": "Themes: shareable Muster TOML theme files setting terminal and chrome colors, with ~5 shipped",
   "type": "feature",
-  "updated_at_millis": 1796358274355,
+  "updated_at_millis": 1796365686684,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796352607153},
-    {"field":"column","value":"next","at":1796358241777}
+    {"field":"column","value":"next","at":1796358241777},
+    {"field":"column","value":"done","at":1796365686684}
   ]
 }

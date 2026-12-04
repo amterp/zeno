@@ -7,6 +7,14 @@
     "backend"
   ],
   "column": "next",
+  "comments": [
+    {
+      "id": "c_3BCsmidcw",
+      "body": "2026-12-04: macOS 26.4 deployment floor landed in 827ea010. Canvas page JavaScript activation stays open: second review (Codex) identified a credible speculative-connection path outside content rules under WebKit .lockdown, with no verified public WebKit control to deny it. Keeping canvas scripts disabled pending owner review.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796365687248
+    }
+  ],
   "created_at_millis": 1796358146854,
   "creator": "Alexander Terp",
   "description": "Ruled by the owner on 2026-12-03 (Fencil: macos-minimum-version, canvas-scripts-off@r2).\n\nMuster no longer targets macOS 14. Raising the deployment target to macOS 26.4+ lets canvas web views enable page JavaScript by default under WKWebpagePreferences.securityRestrictionMode = .lockdown (which blocks WebRTC network leaks alongside content rules and non-persistent data stores).\n\n## Build\n\n- Bump the macOS deployment target to 26.4 in Package.swift, dev (Info.plist LSMinimumSystemVersion), packaging/homebrew/muster.rb, and any related checks/docs.\n- Update the core canvas policy and WKCanvasBrowser.swift so page JavaScript is enabled by default under WebKit lockdown mode, while keeping remote resource loads, navigation, and WebRTC blocked.\n- Add an opt-out setting in config.toml (and/or canvas flag) so a user who wants scripts disabled can still turn them off.\n- Update docs/cli/canvas.md and docs/cli/limits.md to match.\n\n## Done when\n\nThe gate passes on macOS 26.4+, interactive JS works in a canvas while network/WebRTC isolation tests still pass under lockdown mode, and the opt-out disables page scripts cleanly.",
@@ -15,7 +23,7 @@
   "provenance": "approved",
   "title": "Raise macOS minimum to 26.4+ and enable canvas JavaScript by default under WebKit lockdown mode",
   "type": "feature",
-  "updated_at_millis": 1796358274009,
+  "updated_at_millis": 1796365687248,
   "history": [
     {"field":"column","value":"next","at":1796358146854}
   ]
