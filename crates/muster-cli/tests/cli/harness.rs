@@ -935,6 +935,96 @@ fn a_refresh_leaves_a_turned_off_plugin_and_codexs_config_alone() {
     assert_eq!(std::fs::read_to_string(&config).unwrap(), turned_off);
 }
 
+/// A plugin turned off in any spelling Codex accepts stays alone, and so does one that
+/// config.toml mentions in a form the refresh does not read, rather than being turned back on.
+#[test]
+fn a_refresh_reads_a_turned_off_plugin_in_any_spelling() {
+    for (case, config, says) in [
+        ("single-quoted", "[plugins.'muster-codex@muster']\nenabled = false\n", "is turned off"),
+        ("dotted", "[plugins]\n\"muster-codex@muster\".enabled = false\n", "is turned off"),
+        (
+            "inline",
+            "plugins = { \"muster-codex@muster\" = { enabled = false } }\n",
+            "may be turned off",
+        ),
+    ] {
+        let home = Home::new(&format!("refresh-off-{case}"));
+        home.copied_plugin();
+        std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
+        home.refresh_codex(&Home::listing(&home.codex_directory().canonicalize().unwrap()));
+        std::fs::write(home.0.join("home/.codex/config.toml"), config).unwrap();
+        let ran = home.refresh();
+        assert_eq!(ran.status.code(), Some(0), "{case}: {}", text(&ran.stderr));
+        assert!(text(&ran.stdout).contains(says), "{case}: {}", text(&ran.stdout));
+        assert!(home.asked("codex").is_empty(), "{case}: {:?}", home.asked("codex"));
+    }
+}
+
+/// Updating Muster in place leaves Codex's `muster` marketplace at the `extras` Muster registered
+/// before Codex's adapter was a harness directory, which no longer holds a marketplace, so Codex
+/// cannot even list its marketplaces. The copy counts as differing until a refresh replaces the
+/// registration from what config.toml records.
+#[test]
+fn a_registration_an_in_place_update_broke_is_replaced_by_a_refresh() {
+    let home = Home::new("refresh-broken-registration");
+    home.copied_plugin();
+    home.refresh_codex(&Home::listing(&home.codex_directory()));
+    let codex = home.0.join("bin/codex");
+    let script = std::fs::read_to_string(&codex).unwrap().replacen(
+        "exit 0 ;;",
+        "echo 'marketplace root does not contain a supported manifest' >&2; exit 1 ;;",
+        1,
+    );
+    let config = home.0.join("home/.codex/config.toml");
+    // As Codex does, adding a marketplace records its root.
+    let script = format!(
+        "{script}if [ \"$1 $2 $3\" = 'plugin marketplace add' ]; then\n\
+         printf '[marketplaces.muster]\\nsource = \"%s\"\\n' \"$4\" > '{}'\nfi\n",
+        config.display()
+    );
+    std::fs::write(&codex, script).unwrap();
+    std::fs::write(
+        &config,
+        format!(
+            "[marketplaces.muster]\nsource_type = \"local\"\nsource = \"{}\"\n\n\
+             [plugins.\"muster-codex@muster\"]\nenabled = true\n",
+            home.extras().display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(home.codex_differs(None), Some(10), "an unchanged copy from a stale registration");
+
+    let ran = home.refresh();
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    assert_eq!(
+        home.asked("codex"),
+        [
+            "plugin marketplace list --json".to_string(),
+            "plugin marketplace remove muster".to_string(),
+            format!("plugin marketplace add {}", home.codex_directory().display()),
+            "plugin add muster-codex@muster".to_string(),
+        ]
+    );
+}
+
+/// The files Codex reads to install the plugin, which no `adapter.toml` path names, ship with it:
+/// the marketplace, the plugin it offers, and the plugin's hooks.
+#[test]
+fn codexs_marketplace_offers_the_plugin_it_ships() {
+    let directory = Path::new(EXTRAS).join("harnesses/codex");
+    let marketplace: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(directory.join(".agents/plugins/marketplace.json")).unwrap(),
+    )
+    .unwrap();
+    let plugin = &marketplace["plugins"][0];
+    assert_eq!(plugin["name"], "muster-codex");
+    let source = directory.join(plugin["source"].as_str().unwrap());
+    for file in [".codex-plugin/plugin.json", "hooks/hooks.json", "messaging-hooks.json"] {
+        assert!(source.join(file).is_file(), "{} is missing", source.join(file).display());
+    }
+    assert!(directory.join("helpers/codex_plugin.py").is_file());
+}
+
 impl Home {
     /// What Codex's `differs` helper answers about the copy in this home, run as Muster runs it.
     fn codex_differs(&self, codex_home: Option<&Path>) -> Option<i32> {

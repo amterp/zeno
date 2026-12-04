@@ -10,8 +10,8 @@ import sys
 sys.dont_write_bytecode = True
 
 from codex_plugin import (
-    LISTING, Steps, Trouble, codex_home, copy_now, differs, is_ours, is_stale,
-    plugin_commands, plugin_disabled, registered, say_stopped,
+    Steps, Trouble, codex_home, copy_now, is_ours, is_stale, muster_marketplace,
+    out_of_date, plugin_commands, plugin_enabled, say_stopped,
 )
 
 # Ten seconds a command, as many as fit in the minute Muster gives a refresh helper.
@@ -30,9 +30,14 @@ if copy is None:
     sys.exit(3)
 # Adding the plugin turns it on (Codex 0.173), and Codex has no command to turn it off again;
 # Muster does not edit a harness's config.
-if plugin_disabled(home):
+enabled = plugin_enabled(home)
+if enabled is not True:
+    why = (
+        "is turned off" if enabled is False
+        else "may be turned off: config.toml mentions it in a form Muster does not read"
+    )
     left_alone(
-        "Codex's Muster plugin is turned off, so its copy was left alone. Turn it on and run "
+        f"Codex's Muster plugin {why}, so its copy was left alone. Turn it on and run "
         "`muster harness refresh codex`, or run `muster harness install codex`, which turns it on."
     )
 try:
@@ -46,10 +51,10 @@ try:
     if copy is None:
         print("Codex plugin not installed; nothing to refresh.")
         sys.exit(3)
-    if not differs(copy):
+    if not out_of_date(home, copy):
         print("Codex plugin matches this Muster; another launch refreshed it.")
         sys.exit(0)
-    root = registered(STEPS.require(LISTING))
+    root = muster_marketplace(STEPS, home)
     if root is None:
         left_alone("Codex's muster marketplace is not registered; nothing was installed.")
     replace = is_stale(root)

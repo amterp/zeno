@@ -136,6 +136,14 @@ def differs(copy):
     return False
 
 
+def out_of_date(home, copy):
+    """Whether a refresh has work to do: `copy` differs, or the `muster` marketplace Codex records
+    is one an earlier Muster left. Updating Muster in place can leave that marketplace without the
+    manifest Codex needs to list it, whatever the copy holds, and only a refresh replaces it."""
+    root = configured_root(home)
+    return differs(copy) or (root is not None and is_stale(root))
+
+
 def registered(listing):
     """The root Codex records for its `muster` marketplace in `listing`, None when it has none.
     Raises StepFailed for a listing this cannot read."""
@@ -195,32 +203,150 @@ def plugin_commands(replace):
     return commands
 
 
-TABLE = f'[plugins."{PLUGIN_ID}"]'
+def muster_marketplace(steps, home):
+    """The root Codex has registered for its `muster` marketplace, None when it has none. When
+    Codex cannot list its marketplaces because that root is one an earlier Muster left and no
+    longer holds a marketplace, as after updating Muster in place, the root Codex's config.toml
+    records for it. Raises StepFailed when the listing fails for any other reason."""
+    status, out, err = steps.run(LISTING)
+    if status == 0:
+        return registered(out)
+    root = configured_root(home)
+    if root is not None and is_stale(root):
+        return root
+    said = err.decode(errors="replace").strip()
+    raise StepFailed(LISTING, f"exit status: {status}: {said}")
 
 
-def plugin_disabled(home):
-    """Whether Codex's config.toml turns Muster's plugin off."""
+def configured_root(home):
+    """The `source` Codex's config.toml records for the `muster` marketplace, None without one."""
+    for path, value in config_entries(home) or []:
+        if path == ("marketplaces", MARKETPLACE, "source") and isinstance(value, str):
+            return Path(value)
+    return None
+
+
+def plugin_enabled(home):
+    """Whether Codex's config.toml leaves Muster's plugin on: True or False, or None when the file
+    mentions the plugin in a form this cannot read, such as an inline table."""
+    entries = config_entries(home)
+    if entries is None:
+        return True
+    setting = ("plugins", PLUGIN_ID, "enabled")
+    for path, value in entries:
+        if path == setting and isinstance(value, bool):
+            return value
+    for path, value in entries:
+        if path is None and PLUGIN_ID in value:
+            return None
+        if path is not None and value is not HEADER and setting[: len(path)] == path:
+            return None
+    return True
+
+
+UNREAD = object()
+HEADER = object()
+
+
+def config_entries(home):
+    """Codex's config.toml as (key path, value) for each line, None when there is no such file. A
+    key path takes in its table's header, so `[plugins.'a']` then `enabled = false` and
+    `plugins."a".enabled = false` give the same one. Reads single-line strings and booleans with
+    bare, quoted or dotted keys; a value in any other form is UNREAD, and a line this cannot read
+    at all comes back with no path and its text as the value. Not TOML at large."""
+    if home is None:
+        return None
     try:
         text = (home / "config.toml").read_text()
     except OSError:
-        return False
-    return enabled(text.splitlines()) is False
-
-
-def enabled(lines):
-    """What the plugin's table in `lines` says `enabled` is, or None when it says nothing. Reads
-    the one table Codex writes for a plugin, not TOML at large."""
-    inside = False
-    for line in lines:
+        return None
+    table = ()
+    entries = []
+    for line in text.splitlines():
         stripped = line.strip()
-        if stripped.startswith("["):
-            inside = stripped == TABLE
+        if not stripped or stripped.startswith("#"):
             continue
-        key, _, value = stripped.partition("=")
-        if inside and key.strip() == "enabled":
-            value = value.split("#")[0].strip()
-            return {"true": True, "false": False}.get(value)
-    return None
+        if stripped.startswith("["):
+            header = None if stripped.startswith("[[") else scan_key(stripped, 1)
+            if header is not None and stripped[header[1]:].startswith("]"):
+                table = tuple(header[0])
+                entries.append((table, HEADER))
+            else:
+                table = None
+                entries.append((None, line))
+            continue
+        key = scan_key(stripped, 0)
+        if table is None or key is None or not stripped[key[1]:].startswith("="):
+            entries.append((None, line))
+            continue
+        entries.append((table + tuple(key[0]), value_of(stripped[key[1] + 1:].strip())))
+    return entries
+
+
+def scan_key(text, at):
+    """The parts of the dotted key starting at `at` in `text`, and where it ends after any space;
+    None when there is no key there."""
+    parts = []
+    while True:
+        while at < len(text) and text[at] in " \t":
+            at += 1
+        if at >= len(text):
+            return None
+        if text[at] == '"':
+            end = closing_quote(text, at)
+            if end < 0:
+                return None
+            try:
+                parts.append(json.loads(text[at:end + 1]))
+            except ValueError:
+                return None
+            at = end + 1
+        elif text[at] == "'":
+            end = text.find("'", at + 1)
+            if end < 0:
+                return None
+            parts.append(text[at + 1:end])
+            at = end + 1
+        else:
+            start = at
+            while at < len(text) and (text[at].isalnum() or text[at] in "_-"):
+                at += 1
+            if at == start:
+                return None
+            parts.append(text[start:at])
+        while at < len(text) and text[at] in " \t":
+            at += 1
+        if at < len(text) and text[at] == ".":
+            at += 1
+            continue
+        return parts, at
+
+
+def closing_quote(text, start):
+    at = start + 1
+    while at < len(text):
+        if text[at] == "\\":
+            at += 2
+            continue
+        if text[at] == '"':
+            return at
+        at += 1
+    return -1
+
+
+def value_of(text):
+    if text.startswith(('"""', "'''")):
+        return UNREAD
+    if text.startswith('"'):
+        end = closing_quote(text, 0)
+        try:
+            return json.loads(text[:end + 1]) if end > 0 else UNREAD
+        except ValueError:
+            return UNREAD
+    if text.startswith("'"):
+        end = text.find("'", 1)
+        return text[1:end] if end > 0 else UNREAD
+    return {"true": True, "false": False}.get(text.split("#")[0].strip(), UNREAD)
 
 
 def say_stopped(trouble):
