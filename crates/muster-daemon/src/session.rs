@@ -3820,6 +3820,8 @@ impl Session {
         let new_session =
             self.context_session(index, &agent, cleared, report.context_session.take());
         let context_used = report.context_used;
+        let measured =
+            Measured { used: context_used.is_some(), tokens: report.context_tokens.is_some() };
         let accepted = report.accepted_prompt.take();
         let accepted = accepted.is_some_and(|prompt| self.prompt_accepted(index, &agent, prompt));
         let from_adapter = own_state.is_some()
@@ -3869,7 +3871,7 @@ impl Session {
             cleared || new_session || context_changed,
             session_before.as_deref(),
         ) {
-            self.context_started_over(index, context_used.is_some());
+            self.context_started_over(index, measured);
         }
         self.refresh_compaction(index);
         let compacting = self.past_compact_at(index, cleared, context_used);
@@ -3980,9 +3982,9 @@ impl Session {
     }
 
     /// Starts pane `index`'s next context generation ([`new_context`]) and publishes it.
-    fn context_started_over(&mut self, index: usize, reported_used: bool) {
+    fn context_started_over(&mut self, index: usize, measured: Measured) {
         let pane = &mut self.panes[index];
-        new_context(&mut pane.record, reported_used);
+        new_context(&mut pane.record, measured);
         let record = live_record(pane);
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         // A line queued for the context that ended is not typed into the next.
@@ -4967,7 +4969,7 @@ impl Session {
                 record.agent_compacts = agent_compacts(manifests.as_deref(), agent.as_deref());
                 record.agent_clears = agent_clears(manifests.as_deref(), agent.as_deref());
                 if record.agent != agent {
-                    new_context(record, false);
+                    new_context(record, Measured::default());
                 }
                 record.trust_osc_7501 =
                     agent_trusts_osc_7501(manifests.as_deref(), agent.as_deref());
@@ -6042,7 +6044,10 @@ impl Session {
     /// Asks for the agent in a pane to be compacted, at its next idle, empty prompt.
     fn compact(&mut self, compact: &pane_request::Compact) -> Reply {
         let asked = Asking::Compact(compact);
-        self.ask_compaction(&asked, None).map_or_else(|refused| refused.reply, |()| Reply::done())
+        self.ask_compaction(&asked, None).map_or_else(
+            |refused| refused.reply,
+            |changed| if changed { Reply::done() } else { Reply::already() },
+        )
     }
 
     /// Asks for the agent in a pane to have its context cleared, at its next idle, empty prompt.
@@ -6050,17 +6055,21 @@ impl Session {
     /// later ask is the one its asker means.
     fn clear(&mut self, clear: &pane_request::Clear) -> Reply {
         let asked = Asking::Clear(clear);
-        self.ask_compaction(&asked, None).map_or_else(|refused| refused.reply, |()| Reply::done())
+        self.ask_compaction(&asked, None).map_or_else(
+            |refused| refused.reply,
+            |changed| if changed { Reply::done() } else { Reply::already() },
+        )
     }
 
     /// Queues a compaction or a clear, or with `cancel` takes back the work queued under its
     /// operation, for a person or, with `plugin`, for that plugin's submission. Every guard the
     /// request carries is checked here, under the session lock, against the pane as it is now.
+    /// False when a cancel found nothing to take back.
     pub(crate) fn ask_compaction(
         &mut self,
         asked: &Asking<'_>,
         plugin: Option<(&str, u64)>,
-    ) -> Result<(), Refused> {
+    ) -> Result<bool, Refused> {
         let guarded = asked.guarded();
         let pane = asked.pane();
         let index = self.terminal_index(pane).map_err(|reply| Refused::of("no_pane", reply))?;
@@ -6079,7 +6088,7 @@ impl Session {
                 fields! { "pane" => pane, "operation" => operation, "found" => cancelled },
             );
             self.compaction_changed(index);
-            return Ok(());
+            return Ok(cancelled);
         }
         let what = asked.what();
         let Some(agent) = self.panes[index].record.agent.clone() else {
@@ -6134,7 +6143,7 @@ impl Session {
             },
         );
         self.compaction_changed(index);
-        Ok(())
+        Ok(true)
     }
 
     /// The line the agent's manifest types to compact or clear it, and the prompt to follow.
@@ -8474,14 +8483,25 @@ fn live_record(pane: &Pane) -> proto::Pane {
     record
 }
 
-/// Raises `record`'s context generation, which a plugin guards an intent with, and forgets how
-/// full the context was unless the report that began it said so: a plugin judging the new
-/// generation must not see the old context's percentage under it and compact an agent that has
-/// just been compacted.
-fn new_context(record: &mut proto::Pane, reported_used: bool) {
+/// Which measures of how full its context is a report carried.
+#[derive(Debug, Clone, Copy, Default)]
+struct Measured {
+    used: bool,
+    tokens: bool,
+}
+
+/// Raises `record`'s context generation, which a plugin guards an intent with, and forgets each
+/// measure of how full the context was that the report beginning it did not give: a plugin
+/// judging the new generation must not see the old context's numbers under it and compact an
+/// agent that has just been compacted.
+fn new_context(record: &mut proto::Pane, measured: Measured) {
     record.context += 1;
-    if !reported_used && let Some(facts) = record.facts.as_mut() {
-        (facts.context_used, facts.context_tokens) = (None, None);
+    let Some(facts) = record.facts.as_mut() else { return };
+    if !measured.used {
+        facts.context_used = None;
+    }
+    if !measured.tokens {
+        facts.context_tokens = None;
     }
 }
 
@@ -8725,6 +8745,35 @@ mod tests {
         let mut on_process = Turns::default();
         carry_through_musters_turn(&waiting(Some(4242)), &mut on_process, &io);
         assert_eq!(on_process, Turns::default());
+    }
+
+    #[test]
+    fn a_new_context_keeps_only_the_measures_its_report_gave() {
+        let full = |used, tokens| proto::Pane {
+            facts: Some(proto::AgentFacts {
+                context_used: used,
+                context_tokens: tokens,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let measures = |record: &proto::Pane| {
+            let facts = record.facts.as_ref().unwrap();
+            (facts.context_used, facts.context_tokens)
+        };
+
+        let mut tokens_only = full(Some(0.9), Some(4_000));
+        new_context(&mut tokens_only, Measured { used: false, tokens: true });
+        assert_eq!(measures(&tokens_only), (None, Some(4_000)));
+        assert_eq!(tokens_only.context, 1);
+
+        let mut used_only = full(Some(0.05), Some(180_000));
+        new_context(&mut used_only, Measured { used: true, tokens: false });
+        assert_eq!(measures(&used_only), (Some(0.05), None));
+
+        let mut neither = full(Some(0.9), Some(180_000));
+        new_context(&mut neither, Measured::default());
+        assert_eq!(measures(&neither), (None, None));
     }
 
     #[test]

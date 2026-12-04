@@ -24,7 +24,7 @@ use muster_lua::host::{
 
 use super::worker::ToWorker;
 use crate::compaction::{self, ExpectSession};
-use crate::messages::{self, Carriers, PluginPost, PostEnded, Said, TellPerson};
+use crate::messages::{self, Answered, Carriers, PluginPost, PostEnded, Said, TellPerson};
 use crate::ready_line;
 use crate::session::{Asking, Refused, Shared};
 
@@ -80,8 +80,8 @@ struct Open {
     subjected: Subjected,
     /// Whether it ends with a `then` step after its `line` step.
     follows: bool,
-    /// Set once its `line` step has been sent.
-    line_ended: bool,
+    /// Its `line` step's `intent.done`, once sent, which a retry sends again with the last.
+    line_done: Option<Observation>,
     at: Instant,
 }
 
@@ -89,7 +89,8 @@ struct Open {
 #[derive(Debug)]
 struct Remembered {
     plugin: PluginId,
-    done: Observation,
+    /// Each step's `intent.done`, in order.
+    done: Vec<Observation>,
     at: Instant,
 }
 
@@ -235,7 +236,7 @@ impl Intents {
                 pane: intent.pane().map(str::to_string),
                 subjected,
                 follows: follows(&intent),
-                line_ended: false,
+                line_done: None,
                 at: now,
             },
         );
@@ -273,7 +274,9 @@ impl Intents {
         }
         match table.remembered.get(&id) {
             Some(remembered) if remembered.plugin == *plugin => {
-                let _ = self.worker.send(ToWorker::Completed(remembered.done.clone()));
+                for done in &remembered.done {
+                    let _ = self.worker.send(ToWorker::Completed(done.clone()));
+                }
                 Ok(())
             }
             _ => Err(Declined::because("unknown_submission")),
@@ -286,8 +289,8 @@ impl Intents {
         let Some(open) = table.open.get_mut(&id) else { return };
         let last = step == Step::Then || !open.follows;
         if !last {
-            open.line_ended = true;
             let done = completion(id, open, step, outcome, reason);
+            open.line_done = Some(done.clone());
             let _ = self.worker.send(ToWorker::Completed(done));
             return;
         }
@@ -303,10 +306,10 @@ impl Intents {
         reason: Option<&str>,
     ) {
         let Some(open) = table.open.get_mut(&id) else { return };
-        if open.follows && !open.line_ended {
-            open.line_ended = true;
-            let _ =
-                worker.send(ToWorker::Completed(completion(id, open, Step::Line, outcome, reason)));
+        if open.follows && open.line_done.is_none() {
+            let done = completion(id, open, Step::Line, outcome, reason);
+            open.line_done = Some(done.clone());
+            let _ = worker.send(ToWorker::Completed(done));
         }
         let step = if open.follows { Step::Then } else { Step::Line };
         Self::finish(table, worker, id, step, outcome, reason);
@@ -337,9 +340,8 @@ impl Intents {
         );
         let now = Instant::now();
         table.forget_old(now);
-        table
-            .remembered
-            .insert(id, Remembered { plugin: open.plugin, done: done.clone(), at: now });
+        let steps = open.line_done.into_iter().chain([done.clone()]).collect();
+        table.remembered.insert(id, Remembered { plugin: open.plugin, done: steps, at: now });
         let _ = worker.send(ToWorker::Completed(done));
     }
 
@@ -437,8 +439,8 @@ fn carry(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) ->
         return Carried::refused("unreachable");
     }
     // A line queued to type wakes the doorbell, which may be asleep with nothing else to do.
-    let queued = |asked: Result<(), Refused>| match asked {
-        Ok(()) => {
+    let queued = |asked: Result<bool, Refused>| match asked {
+        Ok(_) => {
             shared.doorbell.nudge();
             Carried::Pending
         }
@@ -494,7 +496,7 @@ fn carry(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) ->
                 guards: compaction_guards(guards),
                 give_up_at: Instant::now() + *give_up_after,
             };
-            queued(shared.lock().ask_ready_line(pane, asked))
+            queued(shared.lock().ask_ready_line(pane, asked).map(|()| true))
         }
         Intent::CloseOrphan { pane } => match shared.lock().close_with_maker(pane) {
             Ok(()) => Carried::Ended { outcome: "done", reason: None },
@@ -513,8 +515,12 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
     // Ends the intent once the group's home on another machine has answered.
     let ended = || -> PostEnded {
         let (intents, id) = (Arc::clone(intents), *id);
-        Box::new(move |reason| {
-            let outcome = if reason.is_some() { "refused" } else { "done" };
+        Box::new(move |answered| {
+            let (outcome, reason) = match answered {
+                Answered::Posted => ("done", None),
+                Answered::Refused(reason) => ("refused", Some(reason)),
+                Answered::Lost => ("lost", None),
+            };
             intents.ended(id, Step::Line, outcome, reason);
         })
     };
@@ -701,11 +707,11 @@ mod tests {
                 .contains_key(&(plugin(), key("threshold")))
         );
         intents.ended(1, Step::Then, "done", None);
-        assert_eq!(
-            sent(&done),
-            vec![("line".into(), "done".into()), ("then".into(), "done".into())]
-        );
+        let both = vec![("line".into(), "done".into()), ("then".into(), "done".into())];
+        assert_eq!(sent(&done), both);
         assert!(poison::lock(&intents.table, "test").in_flight.is_empty());
+        intents.retry(&plugin(), 1).unwrap();
+        assert_eq!(sent(&done), both, "a retry answers both steps again");
     }
 
     #[test]
@@ -737,7 +743,7 @@ mod tests {
                     pane: None,
                     subjected: Subjected::default(),
                     follows: false,
-                    line_ended: false,
+                    line_done: None,
                     at: Instant::now(),
                 },
             );

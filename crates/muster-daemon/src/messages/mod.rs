@@ -68,8 +68,8 @@ pub(crate) fn declare_human_home(shared: &Shared, peer: Option<&muster_msg::Peer
 
 pub(crate) use peer::Peers;
 pub(crate) use plugin_posts::{
-    Carriers, Ended as PostEnded, Post as PluginPost, Said, TellPerson, post as plugin_post,
-    tell_maker, tell_person, wake_again,
+    Answered, Carriers, Ended as PostEnded, Post as PluginPost, Said, TellPerson,
+    post as plugin_post, tell_maker, tell_person, wake_again,
 };
 #[cfg(test)]
 pub(crate) use presence::Panes as TestPresence;

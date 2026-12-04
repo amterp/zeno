@@ -559,6 +559,9 @@ fn a_compaction_queued_says_what_it_waits_for(here: &Here) {
     let elsewhere = here.muster(&["pane", "clear", "p3", "--expect-session", "s-none"]);
     let refused = refused_with(&elsewhere, 1);
     assert!(refused.contains("session_changed"), "{refused}");
+    let nothing =
+        ok(&here.muster(&["pane", "compact", "--pane", "p3", "--operation", "never", "--cancel"]));
+    assert_eq!(nothing, "(nothing was queued under that operation)");
 
     here.daemon.set_agent_state("p3", proto::AgentState::Idle);
     let heard = here.daemon.root().join("home/fake-agent-heard");

@@ -743,7 +743,7 @@ fn queued_at_prompt(
     intent: &BackendIntent,
 ) -> Response {
     let answer = placed(submit(window, &target.daemon, intent, Keyboard::StaysPut), target);
-    if !matches!(answer.payload, Some(response::Payload::Ok(_))) {
+    if !matches!(answer.payload, Some(response::Payload::Ok(_))) || cancels(intent) {
         return answer;
     }
     let key = PaneKey::new(&target.daemon, pane);
@@ -752,6 +752,16 @@ fn queued_at_prompt(
     match agent.and_then(|agent| agent.state.queued_note(agent.facts.subagents)) {
         Some(note) => Response::noted(note),
         None => answer,
+    }
+}
+
+/// Whether `intent` takes back a queued line rather than queuing one, which waits on nothing.
+fn cancels(intent: &BackendIntent) -> bool {
+    match intent {
+        BackendIntent::CompactPane { guards, .. } | BackendIntent::ClearPane { guards, .. } => {
+            guards.cancel
+        }
+        _ => false,
     }
 }
 

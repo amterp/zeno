@@ -20,6 +20,8 @@ use muster_msg::{Away, HUMAN, MusterPost, Posted, Presence, Refusal, Tell, split
 use super::notices::post_at_home_then;
 use super::presence::Panes;
 use super::{peer, ring, storing, words};
+use muster_daemon_proto::version;
+
 use crate::compaction;
 use crate::session::Shared;
 
@@ -32,9 +34,17 @@ pub(crate) enum Said {
     Refused(&'static str),
 }
 
-/// Called once the home of a group kept elsewhere has answered: `None` when it posted, or the
-/// reason the intent was refused.
-pub(crate) type Ended = Box<dyn FnOnce(Option<&'static str>) + Send>;
+/// How the home of a group kept elsewhere answered a plugin's message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Answered {
+    Posted,
+    Refused(&'static str),
+    /// Its answer never came: it may have posted the message all the same.
+    Lost,
+}
+
+/// Called once the home of a group kept elsewhere has answered.
+pub(crate) type Ended = Box<dyn FnOnce(Answered) + Send>;
 
 /// A plugin's `Post`.
 pub(crate) struct Post<'a> {
@@ -204,11 +214,12 @@ pub(crate) fn tell_person(
     );
     let said = match routed {
         Ok(Some(away)) => {
-            let ended: Ended = Box::new(move |reason| {
-                if reason.is_some() {
+            let ended: Ended = Box::new(move |answered| {
+                // A lost answer may have told the person: the dialog stays marked told.
+                if let Answered::Refused(_) = answered {
                     untold();
                 }
-                ended(reason);
+                ended(answered);
             });
             return posted_at_home(shared, away, &said, ended);
         }
@@ -301,23 +312,34 @@ fn posted_here(
 /// Asks the home of a group kept on another machine to post Muster's message.
 fn posted_at_home(shared: &Arc<Shared>, away: Away, said: &MusterPost, ended: Ended) -> Said {
     let plugin = said.via_plugin.clone().unwrap_or_default();
-    post_at_home_then(shared, away, "msg.plugin.posted", said.body.len(), move |settled| {
-        match settled {
-            Ok(()) => ended(None),
-            Err(why) => {
-                log::warn(
-                    "msg.plugin.unposted",
-                    fields! {
-                        "plugin" => plugin,
-                        "reason" => why,
-                        "impact" => "the plugin's message was not posted where its group is \
-                                     kept, and its intent ends refused with unreachable",
-                        "check" => "the link to the group's home, and that machine's Muster \
-                                    version",
-                    },
-                );
-                ended(Some("unreachable"));
-            }
+    let (since, event, bytes) = (version::PLUGINS, "msg.plugin.posted", said.body.len());
+    post_at_home_then(shared, away, since, event, bytes, move |settled| match settled {
+        Ok(()) => ended(Answered::Posted),
+        Err(unposted) if unposted.lost => {
+            log::warn(
+                "msg.plugin.unanswered",
+                fields! {
+                    "plugin" => plugin,
+                    "reason" => unposted.why,
+                    "impact" => "the group's home may or may not have posted the plugin's \
+                                 message, and its intent ends lost",
+                    "check" => "the link to the group's home; the plugin may retry",
+                },
+            );
+            ended(Answered::Lost);
+        }
+        Err(unposted) => {
+            log::warn(
+                "msg.plugin.unposted",
+                fields! {
+                    "plugin" => plugin,
+                    "reason" => unposted.why,
+                    "impact" => "the plugin's message was not posted where its group is kept, \
+                                 and its intent ends refused with unreachable",
+                    "check" => "the link to the group's home, and that machine's Muster version",
+                },
+            );
+            ended(Answered::Refused("unreachable"));
         }
     });
     Said::Asked

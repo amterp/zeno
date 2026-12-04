@@ -29,32 +29,51 @@ pub(super) fn post_at_home(
     bytes: usize,
     untold: impl FnOnce(&str) + Send + 'static,
 ) {
-    post_at_home_then(shared, away, told_event, bytes, |settled| {
-        if let Err(why) = settled {
-            untold(&why);
+    post_at_home_then(shared, away, MUSTER_SINCE, told_event, bytes, |settled| {
+        if let Err(unposted) = settled {
+            untold(&unposted.why);
         }
     });
 }
 
-/// [`post_at_home`], calling `settled` once the home has posted the notice, or with why not.
+/// Why a group's home did not post Muster's notice.
+#[derive(Debug)]
+pub(super) struct Unposted {
+    pub(super) why: String,
+    /// The home was asked and its answer never came: it may have posted the notice all the same.
+    pub(super) lost: bool,
+}
+
+impl Unposted {
+    fn because(why: String) -> Self {
+        Self { why, lost: false }
+    }
+}
+
+/// [`post_at_home`], calling `settled` once the home has posted the notice, or with why not. A
+/// home speaking a protocol before 1.`since_minor` is not asked: it would drop what the notice
+/// carries that it does not know.
 pub(super) fn post_at_home_then(
     shared: &Arc<Shared>,
     away: Away,
+    since_minor: u32,
     told_event: &'static str,
     bytes: usize,
-    settled: impl FnOnce(Result<(), String>) + Send + 'static,
+    settled: impl FnOnce(Result<(), Unposted>) + Send + 'static,
 ) {
     let machine = away.machine.clone();
     let Some(link) = shared.peers.to(&machine) else {
-        settled(Err(format!("no link to {machine}, where the group is kept, is up")));
+        settled(Err(Unposted::because(format!(
+            "no link to {machine}, where the group is kept, is up"
+        ))));
         return;
     };
-    if link.speaks.minor < MUSTER_SINCE {
+    if link.speaks.minor < since_minor {
         let speaks = format!("{}.{}", link.speaks.major, link.speaks.minor);
-        settled(Err(format!(
-            "{machine}'s muster-daemon speaks protocol {speaks}, before a group's home posted \
-             Muster's notice for a member elsewhere (1.{MUSTER_SINCE})"
-        )));
+        settled(Err(Unposted::because(format!(
+            "{machine}'s muster-daemon speaks protocol {speaks}, before 1.{since_minor}, which \
+             this notice needs its group's home to speak"
+        ))));
         return;
     }
     let shared = Arc::clone(shared);
@@ -70,8 +89,11 @@ pub(super) fn post_at_home_then(
                 told(told_event, Some(bytes), &Delivered { posted, rang, activities });
                 Ok(())
             }
-            Ok(other) => Err(format!("{machine} answered {other:?}")),
-            Err(refusal) => Err(words(&refusal)),
+            Ok(other) => Err(Unposted::because(format!("{machine} answered {other:?}"))),
+            Err(refusal) => Err(Unposted {
+                why: words(&refusal),
+                lost: matches!(refusal, muster_msg::Refusal::Unanswered { .. }),
+            }),
         };
         if let Some(settled) = poison::lock(&settled, "daemon.msg.notice").take() {
             settled(result);
@@ -80,7 +102,9 @@ pub(super) fn post_at_home_then(
     if let Err(error) = started
         && let Some(settled) = poison::lock(&settled_here, "daemon.msg.notice").take()
     {
-        settled(Err(format!("no thread could be started to ask the group's home: {error}")));
+        settled(Err(Unposted::because(format!(
+            "no thread could be started to ask the group's home: {error}"
+        ))));
     }
 }
 

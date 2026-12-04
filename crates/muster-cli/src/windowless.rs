@@ -662,6 +662,9 @@ fn compact_pane(
         daemon_proto::pane_request::Compact { pane: pane.to_string(), focus, then, guards },
     ));
     let answer = asked_of_one_since(socket, service, since, what)?;
+    if compact.guards.as_ref().is_some_and(|guards| guards.cancel) {
+        return Ok(cancelled(answer));
+    }
     queued_at_prompt(socket, pane, answer, "compacted")
 }
 
@@ -681,7 +684,21 @@ fn clear_pane(
         daemon_proto::pane_request::Clear { pane: pane.to_string(), then, guards },
     ));
     let answer = asked_of_one_since(socket, service, since, what)?;
+    if clear.guards.as_ref().is_some_and(|guards| guards.cancel) {
+        return Ok(cancelled(answer));
+    }
     queued_at_prompt(socket, pane, answer, "cleared")
+}
+
+/// What taking back a queued compaction or clear answers: it waits on nothing, and says so when
+/// nothing was queued under the operation.
+fn cancelled(answer: daemon_proto::Answer) -> Response {
+    match answer.outcome() {
+        daemon_proto::Outcome::AlreadySo => {
+            Response::noted("(nothing was queued under that operation)".to_string())
+        }
+        _ => changed(answer),
+    }
 }
 
 /// The daemon's form of a compaction's guards, which the window's schema spells the same way.

@@ -803,6 +803,40 @@ fn a_clears_prompt_is_typed_after_its_harness_reports_the_new_session() {
     p1.until_heard_line("read brief.md");
 }
 
+/// A clear guarded by the context it was asked in is not refused by the new context it began
+/// itself, though the harness reports that context before the typist looks again.
+#[test]
+fn a_guarded_clears_prompt_is_typed_after_the_context_it_began() {
+    let mut p1 = Pane::with_an_agent();
+    let context = until_some("the agent's context to be numbered", || {
+        Some(p1.record().context).filter(|context| *context > 0)
+    });
+    let clear = proto::pane_request::Clear {
+        pane: "p1".to_string(),
+        then: Some("read brief.md".to_string()),
+        guards: Some(proto::pane_request::Guards {
+            expect_context: Some(context),
+            ..Default::default()
+        }),
+    };
+    let asked = p1.control.ask(pane(proto::pane_request::Request::Clear(clear)));
+    assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+    p1.until_heard_line("/clear");
+    let began = proto::pane_request::Report {
+        pane: "p1".to_string(),
+        agent: "claude".to_string(),
+        clear: true,
+        ..Default::default()
+    };
+    expect(
+        &mut p1.control,
+        pane(proto::pane_request::Request::Report(began)),
+        proto::Outcome::Done,
+    );
+    assert_eq!(p1.record().context, context + 1);
+    p1.until_heard_line("read brief.md");
+}
+
 /// A request decided on facts a moment old says what it assumed, and the daemon refuses it when
 /// the pane has moved on, naming the guard that failed.
 #[test]
