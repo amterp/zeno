@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "delegated-attachment",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796390885715,
+  "creator": "Alexander Terp",
+  "description": "MUSTER_PANE_TOKEN's contract lives in docs/cli/limits.md, msg.md and architecture.md, but not docs/cli/harnesses.md where a harness author looks, and no shipped harness mints a token - including OpenCode, whose serve/attach split motivated it. Document it in harnesses.md and wire OpenCode.\n\nagent-approved: finishes something the owner asked for (a_3B65EiQj3).\n\nFrom the 2026-12-04 design review of the overnight run (reviewer report kept at /Users/amterp/.gemini/antigravity-cli/brain/d2fd2cfa-f3e4-4a78-aa1b-f76b144e6b90/scratch/design-review; findings summarized here so the card stands alone).",
+  "id": "a_3BNSJHKWC",
+  "position": "b2G",
+  "provenance": "agent-approved",
+  "title": "Delegated attachment tokens are documented for harness authors and used by OpenCode",
+  "type": "feature",
+  "updated_at_millis": 1796390885715,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796390885715}
+  ]
+}

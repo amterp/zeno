@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "harness-sync",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796390886309,
+  "creator": "Alexander Terp",
+  "description": "SSH sync moves the current directory aside and then moves the new one in: the watcher can see no synced layer in between, and a failed second move leaves the old copy aside despite the message saying it was kept. Publish through one atomic replacement and test an interrupted one. For authors: pane detect --manifest checks a draft variant against the invoking CLI's base, not the pane's machine's, and prefers the pane's published agent so a new id can match and still say it did not; harness check can show no adapter where the daemon keeps a lower layer's. Use a foreground-only probe, report the resolved base and origin, share adapter selection with check, and document capture format fields. Publish one complete third-party harness (manifest, hook, expected check/detect/report output) in docs/cli/harnesses.md, kept runnable in a test, and settle \"harness directory\" vs \"installed adapter\" in the glossary.\n\nagent-approved: fixes defects and finishes the harness-catalog work the owner asked for.\n\nFrom the 2026-12-04 design review of the overnight run (reviewer report kept at /Users/amterp/.gemini/antigravity-cli/brain/d2fd2cfa-f3e4-4a78-aa1b-f76b144e6b90/scratch/design-review; findings summarized here so the card stands alone).",
+  "id": "a_3BNSKEVHf",
+  "position": "b2I",
+  "provenance": "agent-approved",
+  "title": "Harness sync replaces a machine's copy atomically, and harness authors get a runnable guide",
+  "type": "bug",
+  "updated_at_millis": 1796390886309,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796390886309}
+  ]
+}

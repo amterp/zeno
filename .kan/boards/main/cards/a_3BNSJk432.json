@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-wake-counts-as",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796390886008,
+  "creator": "Alexander Terp",
+  "description": "Claude Code's adapter reports --accepted-prompt from UserPromptSubmit, but another prompt hook can still reject that prompt, and docs/cli/msg.md says it counts as read anyway. That contradicts the reason for Fencil wake-carried-read, which names rejection as a case the read cursor must survive. Require a report that establishes acceptance, and fall back to an ordinary wake plus msg read where a harness cannot give one. Add a contract test for a prompt rejected after Muster's hook saw it, and correct the decision's example.\n\nagent-approved: fixes a defect against a recorded decision.\n\nFrom the 2026-12-04 design review of the overnight run (reviewer report kept at /Users/amterp/.gemini/antigravity-cli/brain/d2fd2cfa-f3e4-4a78-aa1b-f76b144e6b90/scratch/design-review; findings summarized here so the card stands alone).",
+  "id": "a_3BNSJk432",
+  "position": "b2H",
+  "provenance": "agent-approved",
+  "title": "A wake counts as read only once the harness has actually accepted the prompt",
+  "type": "bug",
+  "updated_at_millis": 1796390886008,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796390886008}
+  ]
+}

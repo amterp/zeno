@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "handoff-and",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796390885427,
+  "creator": "Alexander Terp",
+  "description": "Handoff.Pane.program_resume.live/framing/pending carry serde JSON of internal Rust structs across a version boundary: renaming a field breaks adoption silently and the protocol check cannot see it. Define them as proto messages, or apply persist.rs's alias-and-frozen-fixture rule. Layout.float_edits and Tab.local_float_revision are persisted: confirm a restart needs them, given every part resyncs on reconnect, else keep them in memory and handoff. Conversation drafts still adopt old drafts from the window arrangement's draft table (conversation.rs open_box): a compatibility shim the no-shims practice forbids before 1.0 - drop it and the field, and the sentence in Fencil conversation-pane-drafts.\n\nagent-approved: upkeep and practice compliance; nothing a user sees.\n\nFrom the 2026-12-04 design review of the overnight run (reviewer report kept at /Users/amterp/.gemini/antigravity-cli/brain/d2fd2cfa-f3e4-4a78-aa1b-f76b144e6b90/scratch/design-review; findings summarized here so the card stands alone).",
+  "id": "a_3BNSIoy6s",
+  "position": "b2F",
+  "provenance": "agent-approved",
+  "title": "Handoff and persistence hygiene: schema for resume state, float bookkeeping, no draft migration",
+  "type": "chore",
+  "updated_at_millis": 1796390885427,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796390885427}
+  ]
+}

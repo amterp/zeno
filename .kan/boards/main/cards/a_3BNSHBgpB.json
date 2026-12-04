@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "muster-events-json-is",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796390884511,
+  "creator": "Alexander Terp",
+  "description": "`muster events --json` projects `muster.api.Pane` to JSON by hand (crates/muster-cli/src/events.rs pane_json), and already lacks `state_source`, `display_state`, `display_state_source`, `display_program_status_id` and `program_status`, which landed 35 minutes after it; it also renames `Conversation.daemon_id` to `daemon`. Its docs promise the full record. Generate the JSON from the schema (prost-reflect or pbjson with proto names), or add a test walking the Pane descriptor that fails on any unmapped field. Also: no api-*.json corpus case covers an OSC 7501 report, PANE_STATE_ERROR, programStatus, a conversation pane, or idleSinceMs from a real transition; and say in the API header when a field earns an entry in Features.fields.\n\nagent-approved: fixes a defect (the output breaks its documented contract).\n\nFrom the 2026-12-04 design review of the overnight run (reviewer report kept at /Users/amterp/.gemini/antigravity-cli/brain/d2fd2cfa-f3e4-4a78-aa1b-f76b144e6b90/scratch/design-review; findings summarized here so the card stands alone).",
+  "id": "a_3BNSHBgpB",
+  "position": "b2C",
+  "provenance": "agent-approved",
+  "title": "muster events --json is generated from the API schema, and the API corpus covers 0.8's additions",
+  "type": "bug",
+  "updated_at_millis": 1796390884511,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796390884511}
+  ]
+}
