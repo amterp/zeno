@@ -138,15 +138,22 @@ impl Capture {
     /// one the probe found the agent as, and is absent when the probe found another or none.
     pub fn identify(&self, manifests: &Manifests) -> Option<Identified> {
         let named = self.agent.as_deref().and_then(|agent| manifests.agent_named(agent));
-        let Some(foreground) = &self.foreground else {
-            return named.map(|agent| Identified { agent, process: None, by_hint: false });
-        };
-        let Probe { agent: probed, pid, process_name, .. } =
-            probe(foreground.shell, Some(foreground.group), foreground, manifests);
-        let agent = named.or_else(|| probed.clone())?;
-        if probed.as_ref() != Some(&agent) {
-            return Some(Identified { agent, process: None, by_hint: false });
+        let probed = self.identify_in_foreground(manifests);
+        let agent = named.or_else(|| probed.as_ref().map(|found| found.agent.clone()))?;
+        match probed {
+            Some(found) if found.agent == agent => Some(found),
+            _ => Some(Identified { agent, process: None, by_hint: false }),
         }
+    }
+
+    /// The agent `manifests` find in the recorded foreground alone, as a pane's detection probes
+    /// it, whatever agent the capture names: whether a manifest's names pick out this program,
+    /// which is what somebody writing one asks.
+    pub fn identify_in_foreground(&self, manifests: &Manifests) -> Option<Identified> {
+        let foreground = self.foreground.as_ref()?;
+        let Probe { agent, pid, process_name, .. } =
+            probe(foreground.shell, Some(foreground.group), foreground, manifests);
+        let agent = agent?;
         let by_hint = pid.is_some_and(|pid| {
             foreground.agent_hint(pid).and_then(|hint| manifests.agent_named(&hint)).as_ref()
                 == Some(&agent)
@@ -328,6 +335,30 @@ prompt = '^> '
 
         let unknown = Capture { agent: Some("nope".to_string()), ..probed };
         assert_eq!(unknown.identify(&manifests).unwrap().agent, Agent::new("tally"));
+    }
+
+    /// A manifest being written asks whether its names pick out the program running, so the
+    /// agent the pane published does not answer for the foreground.
+    #[test]
+    fn the_foreground_alone_answers_whatever_agent_is_named() {
+        let manifests = manifests();
+        let named_otherwise = Capture {
+            agent: Some("nope".to_string()),
+            foreground: Some(foreground(vec![process(20, "tally-tui", None)])),
+            ..Capture::parse(r#"{"screen": ""}"#).unwrap()
+        };
+        let found = named_otherwise.identify_in_foreground(&manifests).unwrap();
+        assert_eq!(found.agent, Agent::new("tally"));
+        assert_eq!(found.process, Some((20, "tally-tui".to_string())));
+
+        let named_but_absent = Capture {
+            agent: Some("tally".to_string()),
+            foreground: Some(foreground(vec![process(20, "vim", None)])),
+            ..named_otherwise.clone()
+        };
+        assert_eq!(named_but_absent.identify_in_foreground(&manifests), None);
+        let screen_only = Capture { foreground: None, ..named_but_absent };
+        assert_eq!(screen_only.identify_in_foreground(&manifests), None);
     }
 
     #[test]

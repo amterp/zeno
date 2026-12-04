@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use muster_daemon_proto as daemon_proto;
 use muster_detect::{
     Agent, CAPTURE_FORMAT, Capture, Draft, Explanation, Foreground, Identified, Manifest,
-    Manifests, Pass, Prompt, RecordedProcess, Sources,
+    Manifests, Pass, Prompt, RecordedProcess, Sources, Written,
 };
 use prost::Message;
 use serde_json::{Value, json};
@@ -23,7 +23,7 @@ use crate::Trouble;
 /// What `pane detect` reads a screen with: a manifest file named on the command line, or else
 /// whatever is in use.
 pub(crate) struct Judging<'a> {
-    pub(crate) manifest: Option<&'a Path>,
+    pub(crate) manifest: Option<&'a DraftFile>,
     /// Where a person's overrides live, for a saved screen judged with what is in use.
     pub(crate) overrides: Option<PathBuf>,
     /// The harness directories, likewise.
@@ -40,6 +40,57 @@ impl Judging<'_> {
             ..Sources::default()
         }
     }
+}
+
+/// A manifest file somebody is writing, named by `--manifest`, read once and as the override it
+/// would become, so a file the daemon would ignore is refused with the daemon's reason.
+pub(crate) struct DraftFile {
+    path: PathBuf,
+    written: Written,
+    text: String,
+}
+
+impl DraftFile {
+    pub(crate) fn read(path: &Path) -> Result<DraftFile, Trouble> {
+        let (written, text) =
+            muster_detect::read_override(path).map_err(|problem| refused_draft(path, &problem))?;
+        Ok(DraftFile { path: path.to_path_buf(), written, text })
+    }
+
+    /// The harness it extends, whose manifest in use on the pane's machine a live pane's capture
+    /// is asked to carry.
+    pub(crate) fn base(&self) -> Option<&str> {
+        self.written.extends()
+    }
+}
+
+fn refused_draft(path: &Path, problem: &str) -> Trouble {
+    Trouble::Refused(format!("{} is not a manifest Muster can use: {problem}", path.display()))
+}
+
+/// Asks a capture to carry the manifest that `draft` extends, as the pane's machine has it.
+pub(crate) fn ask_for_base(request: &mut muster_proto::Request, draft: &DraftFile) {
+    if let (Some(muster_proto::request::Payload::CapturePane(capture)), Some(base)) =
+        (&mut request.payload, draft.base())
+    {
+        capture.base = base.to_string();
+    }
+}
+
+/// Where a manifest being written finds the manifest it extends.
+enum BaseFrom<'a> {
+    /// A live pane's daemon sent the one in use on its machine.
+    Pane(&'a daemon_proto::PaneCapture),
+    /// A saved screen is replayed here, against this machine's manifests.
+    Here,
+}
+
+/// The base a manifest being written was laid over: its name, where that manifest came from, and
+/// which machine has it in use.
+struct Based {
+    id: String,
+    source: String,
+    here: bool,
 }
 
 /// The daemon's capture, out of the response that relayed it.
@@ -178,8 +229,8 @@ pub(crate) fn explain_live(
             })
             .collect(),
     };
-    let (judge, identified) = if let Some(path) = judging.manifest {
-        tried(path, &saved, judging)?
+    let (judge, identified) = if let Some(draft) = judging.manifest {
+        tried(draft, &saved, judging, BaseFrom::Pane(capture))?
     } else {
         let manifest = (!capture.manifest.is_empty())
             .then(|| Manifest::parse(&capture.manifest))
@@ -201,6 +252,7 @@ pub(crate) fn explain_live(
                 manifest,
                 source: capture.manifest_source.clone(),
                 tried: false,
+                base: None,
             }),
             found,
         )
@@ -233,8 +285,8 @@ pub(crate) fn explain_saved(
             path.display()
         ))
     })?;
-    let (judge, identified) = if let Some(manifest) = judging.manifest {
-        tried(manifest, &capture, judging)?
+    let (judge, identified) = if let Some(draft) = judging.manifest {
+        tried(draft, &capture, judging, BaseFrom::Here)?
     } else {
         let manifests = in_use(judging);
         let identified = capture.identify(&manifests);
@@ -244,6 +296,7 @@ pub(crate) fn explain_saved(
                 manifest: Manifest::parse(text).ok()?,
                 source: manifests.source(&found.agent)?.to_string(),
                 tried: false,
+                base: None,
             })
         });
         (judge, identified)
@@ -258,25 +311,64 @@ fn in_use(judging: &Judging<'_>) -> Manifests {
     Manifests::load(&judging.sources()).0
 }
 
-/// A manifest file somebody is writing, read as the override it would become, and who it says
-/// the capture's foreground is.
+/// A manifest file somebody is writing, as it would be in use, and what its names find in the
+/// capture's foreground.
+///
+/// A manifest that extends another is laid over the base in use where the screen is judged: a
+/// live pane's machine, which may be another than this one and have its own base, or this one for
+/// a saved screen. Whether its names identify the program is asked of the foreground alone, since
+/// the agent the pane published is whatever it was before this manifest existed.
 fn tried(
-    path: &Path,
+    draft: &DraftFile,
     capture: &Capture,
     judging: &Judging<'_>,
+    base_from: BaseFrom<'_>,
 ) -> Result<(Option<Judge>, Option<Identified>), Trouble> {
-    let refused = |problem: &str| {
-        Trouble::Refused(format!("{} is not a manifest Muster can use: {problem}", path.display()))
+    let refused = |problem: &str| refused_draft(&draft.path, problem);
+    // The base the pane's machine sent goes in with this machine's manifests, below them, so the
+    // draft is in the set even where this machine has no manifest for its base, and its names can
+    // be looked for in the foreground.
+    let sent: Vec<(String, String)> = match (&base_from, draft.base()) {
+        (BaseFrom::Pane(capture), Some(named)) if !capture.base_manifest.is_empty() => {
+            vec![(named.to_string(), capture.base_manifest.clone())]
+        }
+        _ => Vec::new(),
     };
-    let (written, text) = muster_detect::read_override(path).map_err(|error| refused(&error))?;
-    let draft = Draft { manifest: written.clone(), text: &text, path };
-    let (manifests, _) = Manifests::load_with_draft(&judging.sources(), draft);
-    // Judged as the file would be in use, whichever override of its id is read after it: a
-    // manifest that extends another is laid over the base in use, since alone it is not one.
-    let (manifest, _) = manifests.resolve_written(&written).map_err(|problem| refused(&problem))?;
-    let identified = capture.identify(&manifests);
-    let source = format!("{} (not yet in use)", path.display());
-    Ok((Some(Judge { manifest, source, tried: true }), identified))
+    let loading = Draft { manifest: draft.written.clone(), text: &draft.text, path: &draft.path };
+    let sources = Sources { app: &sent, ..judging.sources() };
+    let (manifests, _) = Manifests::load_with_draft(&sources, loading);
+    let (manifest, base) = match (draft.base(), base_from) {
+        (None, _) => {
+            let (manifest, _) =
+                manifests.resolve_written(&draft.written).map_err(|problem| refused(&problem))?;
+            (manifest, None)
+        }
+        (Some(named), BaseFrom::Pane(capture)) => {
+            if capture.base_manifest.is_empty() {
+                return Err(refused(&format!(
+                    "it extends {named}, and the pane's machine has no manifest for {named} that                      could be used, so it cannot be judged as that machine would use it. `muster                      harness list` there says which harnesses it has; a daemon older than this                      CLI sends no base at all, and a newer Muster there fixes that."
+                )));
+            }
+            let manifest = draft
+                .written
+                .resolve_over(&capture.base_manifest)
+                .map_err(|problem| refused(&problem))?;
+            let source = capture.base_source.clone();
+            (manifest, Some(Based { id: named.to_string(), source, here: false }))
+        }
+        (Some(named), BaseFrom::Here) => {
+            let (manifest, _) =
+                manifests.resolve_written(&draft.written).map_err(|problem| refused(&problem))?;
+            let source = manifests
+                .agent_named(named)
+                .and_then(|agent| manifests.source(&agent).map(ToString::to_string))
+                .unwrap_or_default();
+            (manifest, Some(Based { id: named.to_string(), source, here: true }))
+        }
+    };
+    let identified = capture.identify_in_foreground(&manifests);
+    let source = format!("{} (not yet in use)", draft.path.display());
+    Ok((Some(Judge { manifest, source, tried: true, base }), identified))
 }
 
 /// What the pane's record publishes, for a live pane.
@@ -294,6 +386,8 @@ struct Judge {
     source: String,
     /// A manifest named on the command line rather than the one in use.
     tried: bool,
+    /// For a manifest named on the command line that extends another, the base it was laid over.
+    base: Option<Based>,
 }
 
 struct Report<'a> {
@@ -355,6 +449,13 @@ fn as_json(report: &Report<'_>, explanation: Option<&Explanation>) -> Value {
     });
     if let Some(judge) = report.judge.as_ref().filter(|judge| judge.tried) {
         answer["identifies"] = json!(identifies(report, judge));
+        if let Some(base) = &judge.base {
+            answer["base"] = json!({
+                "id": base.id,
+                "source": base.source,
+                "machine": if base.here { "here" } else { "pane" },
+            });
+        }
     }
     if let Some(published) = &report.published {
         answer["published"] = json!({
@@ -435,6 +536,10 @@ fn as_text(report: &Report<'_>, explanation: Option<&Explanation>) -> String {
             );
         }
         field("manifest", source);
+        if let Some(base) = &judge.base {
+            let machine = if base.here { "this machine" } else { "the pane's machine" };
+            field("extends", format!("{}, as {machine} has it: {}", base.id, base.source));
+        }
     }
     if let Some(published) = &report.published {
         let agent = published.agent.as_deref().unwrap_or("no agent");

@@ -28,6 +28,9 @@ pub(crate) struct Capturing {
     pub(crate) agent_state: proto::AgentState,
     pub(crate) state_source: proto::StateSource,
     pub(crate) program_status: Vec<proto::ProgramStatus>,
+    /// A harness whose manifest in use here goes with the capture, for a manifest being written
+    /// that extends it.
+    pub(crate) base: Option<String>,
 }
 
 impl Capturing {
@@ -86,6 +89,14 @@ impl Capturing {
                 Some((manifests.text(agent)?.to_string(), manifests.source(agent)?.to_string()))
             })
             .unwrap_or_default();
+        let (base_manifest, base_source) = manifests
+            .as_deref()
+            .zip(self.base.as_deref())
+            .and_then(|(manifests, base)| {
+                let agent = manifests.agent_named(base)?;
+                Some((manifests.text(&agent)?.to_string(), manifests.source(&agent)?.to_string()))
+            })
+            .unwrap_or_default();
         log::info(
             "daemon.pane.captured",
             fields! {
@@ -115,6 +126,8 @@ impl Capturing {
             program_status: self.program_status.clone(),
             manifest,
             manifest_source,
+            base_manifest,
+            base_source,
         };
         Reply { detail: Some(Box::new(Detail::Capture(capture))), ..Reply::done() }
     }

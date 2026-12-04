@@ -39,11 +39,16 @@ impl Cog {
     }
 
     fn muster(&self, arguments: &[&str]) -> Output {
+        self.muster_in(&self.daemon.root().join("home/.muster"), arguments)
+    }
+
+    /// The CLI with `muster_home` as its own, which may hold other harnesses than the daemon's.
+    fn muster_in(&self, muster_home: &std::path::Path, arguments: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_muster"))
             .args(arguments)
             .env_clear()
             .env("HOME", &self.home)
-            .env("MUSTER_HOME", self.daemon.root().join("home/.muster"))
+            .env("MUSTER_HOME", muster_home)
             .env("MUSTER_SOCKET", self.daemon.root().join("no-window.sock"))
             .env("MUSTER_DAEMON_SOCKET", self.daemon.socket_path())
             .stdin(Stdio::null())
@@ -232,4 +237,44 @@ fn a_report_from_another_agent_is_refused_whole() {
     assert_eq!((facts.model, facts.waiting), (None, None), "none of it is taken");
     cog.taken(&format!("--agent {ID} --model Sonnet"));
     assert_eq!(cog.record().facts.unwrap_or_default().model.as_deref(), Some("Sonnet"));
+}
+
+/// A manifest being written that extends a harness is laid over the base the pane's machine has
+/// in use, not over whatever this CLI's machine has, and says so; and whether its names find the
+/// program is asked of the foreground alone, while the pane still publishes the agent it ran as.
+#[test]
+fn a_draft_is_judged_against_the_pane_s_machine_and_found_by_the_foreground_alone() {
+    let mut cog = Cog::running();
+    until("p1 to run as cog", || cog.record().agent.as_deref() == Some(ID), ());
+    let elsewhere = cog.home.join("elsewhere/.muster");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let draft = cog.home.join("widget.toml");
+    std::fs::write(
+        &draft,
+        format!(
+            "id = \"widget\"\nextends = \"{BASE}\"\nmin_engine_version = 23\n\
+             aliases = [\"{ID}\"]\n"
+        ),
+    )
+    .unwrap();
+    let draft = draft.display().to_string();
+    let detect = ["pane", "detect", "--pane", "p1", "--manifest", draft.as_str()];
+
+    let explained = ok(&cog.muster_in(&elsewhere, &[&detect[..], &["--json"]].concat()));
+    let explained: Value = serde_json::from_str(&explained).unwrap();
+    assert_eq!(explained["identifies"], true, "{explained}");
+    assert_eq!(explained["published"]["agent"], ID, "{explained}");
+    assert_eq!(explained["base"]["id"], BASE, "{explained}");
+    assert_eq!(explained["base"]["machine"], "pane", "{explained}");
+    let source = explained["base"]["source"].as_str().unwrap();
+    assert!(source.contains(BASE), "the pane's machine's own base: {source}");
+    let text = ok(&cog.muster_in(&elsewhere, &detect));
+    assert!(text.contains(&format!("extends    {BASE}, as the pane's machine has it")), "{text}");
+
+    std::fs::write(&draft, "id = \"widget\"\nextends = \"nowhere\"\nmin_engine_version = 23\n")
+        .unwrap();
+    let refused = cog.muster_in(&elsewhere, &detect);
+    assert_ne!(refused.status.code(), Some(0));
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert!(said.contains("the pane's machine has no manifest for nowhere"), "{said}");
 }

@@ -467,6 +467,10 @@ message PaneRequest {
   message Capture {
     // The pane's id, callsign or name.
     string pane = 1;
+    // Since 1.20. A harness, by id or alias, whose manifest in use here the capture also carries
+    // (PaneCapture.base_manifest): the base a manifest being written extends, which is judged
+    // against this machine's manifests rather than those of whoever asked.
+    optional string base = 2;
   }
 
   message SetColor {
@@ -2293,6 +2297,11 @@ message PaneCapture {
   // in words. Empty when neither has one.
   string manifest = 18;
   string manifest_source = 19;
+  // Since 1.20. The manifest in use here for the harness Capture.base named, as `manifest` is
+  // given, and where it came from. Empty when none was asked for or this daemon has none by that
+  // name.
+  string base_manifest = 20;
+  string base_source = 21;
 }
 
 // A process in a pane's foreground, as the kernel described it. Since 1.20.

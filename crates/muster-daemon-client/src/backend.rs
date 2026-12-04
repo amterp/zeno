@@ -748,10 +748,11 @@ impl BackendChannel for DaemonBackend {
         }
     }
 
-    fn capture(&self, pane: &PaneId) -> Result<Vec<u8>, Refusal> {
+    fn capture(&self, pane: &PaneId, base: Option<&str>) -> Result<Vec<u8>, Refusal> {
         self.speaks_since(proto::version::CAPTURES, "capture a pane's screen")?;
         let answer = self.pane_request(pane_request::Request::Capture(pane_request::Capture {
             pane: pane.to_string(),
+            base: base.map(str::to_string),
         }))?;
         let Some(answer::Detail::Capture(capture)) = answer.detail else {
             return Err(Refusal::Declined(format!(

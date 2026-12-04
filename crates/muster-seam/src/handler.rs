@@ -590,7 +590,8 @@ fn capture_pane(window: WindowId, capture: &proto::CapturePane) -> Response {
             Ok(found) => found,
             Err(refused) => return Response::failure(refused),
         };
-    match session::capture_pane(&daemon, &pane) {
+    let base = (!capture.base.is_empty()).then_some(capture.base.as_str());
+    match session::capture_pane(&daemon, &pane, base) {
         Ok(capture) => Response {
             payload: Some(response::Payload::PaneCapture(proto::PaneCapture { capture })),
         },

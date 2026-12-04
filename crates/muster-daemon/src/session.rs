@@ -1814,7 +1814,7 @@ impl Session {
                 Ok(reading) => return Handled::Read(Box::new(reading)),
                 Err(refused) => refused,
             },
-            P::Capture(capture) => match self.capturing(&capture.pane) {
+            P::Capture(capture) => match self.capturing(&capture.pane, capture.base) {
                 Ok(capturing) => return Handled::Capture(Box::new(capturing)),
                 Err(refused) => refused,
             },
@@ -7513,7 +7513,11 @@ impl Session {
     }
 
     /// What reads the page `read` asks for, outside the lock.
-    pub(crate) fn capturing(&self, pane: &str) -> Result<crate::capture::Capturing, Reply> {
+    pub(crate) fn capturing(
+        &self,
+        pane: &str,
+        base: Option<String>,
+    ) -> Result<crate::capture::Capturing, Reply> {
         let pane = self.find_pane(pane)?;
         let terminal = Self::need_terminal(pane)?;
         Ok(crate::capture::Capturing {
@@ -7523,6 +7527,7 @@ impl Session {
             agent_state: pane.record.agent_state(),
             state_source: pane.record.state_source(),
             program_status: pane.record.program_status.clone(),
+            base,
         })
     }
 

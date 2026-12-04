@@ -701,9 +701,10 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
     fn read_canvas(&self, pane: &PaneId) -> Result<CanvasRead, Refusal>;
 
     /// A pane's screen as its agent detection reads it, as the daemon encoded it
-    /// (`muster.daemon.PaneCapture`). Relayed and never read here: like a pane's output, what
-    /// it holds never enters the core, and whoever asked for it decodes it.
-    fn capture(&self, pane: &PaneId) -> Result<Vec<u8>, Refusal>;
+    /// (`muster.daemon.PaneCapture`), with the manifest the daemon has in use for `base` when one
+    /// is named. Relayed and never read here: like a pane's output, what it holds never enters
+    /// the core, and whoever asked for it decodes it.
+    fn capture(&self, pane: &PaneId, base: Option<&str>) -> Result<Vec<u8>, Refusal>;
 
     fn listen_ports(&self, pane: &PaneId) -> Result<Vec<std::net::SocketAddr>, Refusal>;
 

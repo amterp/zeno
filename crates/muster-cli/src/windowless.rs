@@ -140,7 +140,8 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
         }
         Some(request::Payload::CapturePane(capture)) => {
             let pane = named(&capture.pane_id, "capture")?;
-            respond(match capture_pane(&socket, pane) {
+            let base = (!capture.base.is_empty()).then_some(capture.base.as_str());
+            respond(match capture_pane(&socket, pane, base) {
                 Ok(capture) => Response {
                     payload: Some(response::Payload::PaneCapture(muster_proto::PaneCapture {
                         capture,
@@ -517,12 +518,15 @@ fn read_page(
 }
 
 /// A pane's screen as the daemon captured it, encoded as the window relays it.
-fn capture_pane(socket: &Path, pane: &str) -> Result<Vec<u8>, String> {
+fn capture_pane(socket: &Path, pane: &str, base: Option<&str>) -> Result<Vec<u8>, String> {
     let answer = asked_of_one_since(
         socket,
         daemon_proto::request::Service::Pane(daemon_proto::PaneRequest {
             request: Some(daemon_proto::pane_request::Request::Capture(
-                daemon_proto::pane_request::Capture { pane: pane.to_string() },
+                daemon_proto::pane_request::Capture {
+                    pane: pane.to_string(),
+                    base: base.map(str::to_string),
+                },
             )),
         }),
         daemon_proto::version::CAPTURES,

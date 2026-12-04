@@ -8305,9 +8305,13 @@ pub(crate) fn read_pane(
 
 /// A pane's screen as its daemon captured it, encoded, and changes nothing. A round trip at the
 /// moment somebody asks, with the session let go before it, as [`read_pane`] is.
-pub(crate) fn capture_pane(daemon: &DaemonId, pane: &PaneId) -> Result<Vec<u8>, String> {
+pub(crate) fn capture_pane(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    base: Option<&str>,
+) -> Result<Vec<u8>, String> {
     channel(daemon)?
-        .capture(pane)
+        .capture(pane, base)
         .map_err(|refusal| format!("the daemon {daemon} would not capture pane {pane}: {refusal}"))
 }
 

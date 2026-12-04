@@ -1581,6 +1581,9 @@ message CapturePane {
   string daemon_id = 1;
   // Empty means the pane this window's keyboard is on.
   string pane_id = 2;
+  // A harness whose manifest in use on the pane's machine the capture also carries: the base of
+  // a manifest `muster pane detect --manifest` is judging. Empty asks for none.
+  string base = 3;
 }
 
 // A pane's screen as its daemon captured it.

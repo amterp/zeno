@@ -324,9 +324,16 @@ fn run_command<W: Write>(
                 });
             return finish(read, json, out, errors);
         }
-        args::Asking::Detect { request, manifest, screen } => {
+        args::Asking::Detect { mut request, manifest, screen } => {
+            let draft = match manifest.as_deref().map(detection::DraftFile::read).transpose() {
+                Ok(draft) => draft,
+                Err(trouble) => return finish(Err(trouble), json, out, errors),
+            };
+            if let (Some(request), Some(draft)) = (request.as_mut(), draft.as_ref()) {
+                detection::ask_for_base(request, draft);
+            }
             let judging = detection::Judging {
-                manifest: manifest.as_deref(),
+                manifest: draft.as_ref(),
                 overrides: environment::muster_home(environment)
                     .map(|home| Path::new(&home).join("agent-detection")),
                 directories: harness::detection_harness_directories(environment),

@@ -83,6 +83,16 @@ impl Written {
             Written::Derived(derived) => Some(&derived.base),
         }
     }
+
+    /// The manifest this one is laid over `base`, the text of its base's manifest as some
+    /// machine has it in use: for judging a manifest against a machine whose manifests are not
+    /// loaded here. A manifest that extends none is its own.
+    pub fn resolve_over(&self, base: &str) -> Result<Manifest, String> {
+        match self {
+            Written::Plain(manifest) => Ok((**manifest).clone()),
+            Written::Derived(derived) => derived.resolve(base).map(|(manifest, _)| manifest),
+        }
+    }
 }
 
 impl Derived {
@@ -211,6 +221,24 @@ mod tests {
 
     fn table(text: &str) -> Table {
         text.parse().unwrap()
+    }
+
+    /// A variant judged against a machine whose manifests are not loaded here is laid over the
+    /// base's text that machine sent, and keeps its own identity.
+    #[test]
+    fn a_variant_resolves_over_a_base_s_text() {
+        let base = "id = 'base'\nmin_engine_version = 5\n\
+                    [[rules]]\nid = 'one'\nstate = 'idle'\ncontains = ['1']\n";
+        let variant = Written::parse(
+            "id = 'variant'\nextends = 'base'\nmin_engine_version = 23\n\
+             [[rules]]\nid = 'two'\nstate = 'blocked'\ncontains = ['2']\n",
+        )
+        .unwrap();
+        let resolved = variant.resolve_over(base).unwrap();
+        assert_eq!(resolved.id(), "variant");
+        assert!(variant.resolve_over("id = ").unwrap_err().contains("could not be read again"));
+        let plain = Written::parse(base).unwrap();
+        assert_eq!(plain.resolve_over("ignored").unwrap().id(), "base");
     }
 
     #[test]
