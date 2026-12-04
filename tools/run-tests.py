@@ -18,8 +18,9 @@ binary's output comes out in one piece, followed by the line cargo would print, 
 failed, to rerun pass `...``, which is what tools/failed-tests.py reads. The exit status is 101,
 cargo's, when anything failed.
 
-How long each job took is kept in target/gate/test-times.json, and the next run starts the
-longest first, so the slowest binary is never the one left running alone at the end.
+The runner keeps successful job times in target/gate/test-times.json. It starts the longest
+jobs first and ends a job that exceeds three times its last good time or the deadline floor,
+whichever is longer.
 
 Usage: tools/run-tests.py [--jobs N] [--split PACKAGE:TARGET]...
 """
@@ -27,6 +28,7 @@ Usage: tools/run-tests.py [--jobs N] [--split PACKAGE:TARGET]...
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -39,6 +41,10 @@ from pathlib import Path
 
 TIMES = Path("target/gate/test-times.json")
 OWNED = str(Path(__file__).resolve().parent / "run-tests-owned")
+BINARY_FLOOR_SECONDS = 240
+SPLIT_FLOOR_SECONDS = 180
+DEADLINE_MULTIPLIER = 3
+LIBTEST_WARNING = re.compile(r"^test (.+) has been running for over \d+ seconds$")
 
 
 class Binary:
@@ -91,14 +97,16 @@ class Binary:
 class Job:
     """A binary run whole, one of its tests, or the doc tests."""
 
-    def __init__(self, key, argv, cwd, env, binary):
+    def __init__(self, key, argv, cwd, env, binary, test=None):
         self.key = key
         self.argv = argv
         self.cwd = cwd
         self.env = env
         self.binary = binary
+        self.test = test
         self.output = ""
         self.passed = False
+        self.timed_out = False
         self.started = 0.0
         self.ended = 0.0
 
@@ -136,7 +144,7 @@ def jobs_for(binaries, split):
                     continue
                 argv = [binary.executable, "--exact", test]
                 jobs.append(Job(f"{binary.key()}::{test}", argv, binary.manifest.parent,
-                                binary.environment(), binary))
+                                binary.environment(), binary, test=test))
         else:
             jobs.append(Job(binary.key(), [binary.executable], binary.manifest.parent,
                             binary.environment(), binary))
@@ -146,25 +154,54 @@ def jobs_for(binaries, split):
     return jobs
 
 
-def by_longest_known(jobs):
+def known_times():
     try:
         known = json.loads(TIMES.read_text())
     except (OSError, ValueError):
-        known = {}
+        return {}
+    if not isinstance(known, dict):
+        return {}
+    return {
+        key: seconds for key, seconds in known.items()
+        if type(seconds) in (int, float) and 0 <= seconds <= sys.float_info.max / DEADLINE_MULTIPLIER
+    }
+
+
+def save_times(times):
+    TIMES.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=TIMES.parent) as directory:
+        temporary = Path(directory) / TIMES.name
+        temporary.write_text(json.dumps(times, indent=1, sort_keys=True))
+        temporary.replace(TIMES)
+
+
+def by_longest_known(jobs, known):
     # A job never timed goes first among the whole binaries, since an unknown binary is the
     # likelier long one; one of many split tests is short either way.
     def expected(job):
         if job.key in known:
             return known[job.key]
-        return 1.0 if "::" in job.key else 1e9
+        return 1.0 if job.test is not None else 1e9
     return sorted(jobs, key=expected, reverse=True)
+
+
+def deadline_seconds(job, known):
+    floor_seconds = SPLIT_FLOOR_SECONDS if job.test is not None else BINARY_FLOOR_SECONDS
+    return max(floor_seconds, DEADLINE_MULTIPLIER * known.get(job.key, 0))
 
 
 RUNNING = set()
 RUNNING_LOCK = threading.Lock()
 
 
-def run(job):
+def kill_group(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def run(job, timeout_seconds):
     job.started = time.monotonic()
     # A file rather than a pipe, and the process waited for rather than the pipe's end: a test
     # that leaves a child behind leaves it holding whatever its output was, and a pipe would
@@ -179,12 +216,18 @@ def run(job):
                                    stderr=subprocess.STDOUT, process_group=0)
         with RUNNING_LOCK:
             RUNNING.add(process)
-        process.wait()
-        with RUNNING_LOCK:
-            RUNNING.discard(process)
+        try:
+            process.wait(timeout=timeout_seconds)
+        except subprocess.TimeoutExpired:
+            job.timed_out = True
+            kill_group(process)
+            process.wait()
+        finally:
+            with RUNNING_LOCK:
+                RUNNING.discard(process)
         output.seek(0)
         job.output = output.read().decode(errors="replace")
-    job.passed = process.returncode == 0
+    job.passed = not job.timed_out and process.returncode == 0
     job.ended = time.monotonic()
     return job
 
@@ -194,10 +237,7 @@ def stop_everything(signum, _frame):
     starts every job still queued."""
     with RUNNING_LOCK:
         for process in RUNNING:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            kill_group(process)
     os._exit(128 + signum)
 
 
@@ -217,7 +257,8 @@ def main():
 
     began = time.monotonic()
     binaries = built_binaries()
-    jobs = by_longest_known(jobs_for(binaries, set(arguments.split)))
+    known = known_times()
+    jobs = by_longest_known(jobs_for(binaries, set(arguments.split)), known)
     print(f"{len(jobs)} jobs from {len(binaries)} test binaries and the doc tests, "
           f"{arguments.jobs} at a time", flush=True)
 
@@ -227,24 +268,50 @@ def main():
         remaining[job.group()] = remaining.get(job.group(), 0) + 1
     finished = {group: [] for group in remaining}
     failed_binaries = []
-    times = {}
+    times = {job.key: known[job.key] for job in jobs if job.key in known}
     with ThreadPoolExecutor(max_workers=arguments.jobs) as pool:
-        for future in as_completed([pool.submit(run, job) for job in jobs]):
+        for future in as_completed([
+            pool.submit(run, job, deadline_seconds(job, known)) for job in jobs
+        ]):
             job = future.result()
-            times[job.key] = round(job.ended - job.started, 2)
+            if job.passed:
+                times[job.key] = round(job.ended - job.started, 2)
+            if job.timed_out:
+                tests = hung_tests(job)
+                names = f" ({', '.join(tests)})" if tests and job.test is None else ""
+                print(f"  HUNG    {job.key} after {job.ended - job.started:.1f}s{names}",
+                      flush=True)
             finished[job.group()].append(job)
             remaining[job.group()] -= 1
             if remaining[job.group()] == 0:
                 report(job.group(), finished[job.group()], failed_binaries)
 
-    TIMES.parent.mkdir(parents=True, exist_ok=True)
-    TIMES.write_text(json.dumps(times, indent=1, sort_keys=True))
+    save_times(times)
     wall = time.monotonic() - began
     if failed_binaries:
         print(f"\n{len(failed_binaries)} of {len(finished)} test binaries failed, in {wall:.1f}s: "
               + ", ".join(failed_binaries), flush=True)
         sys.exit(101)
     print(f"\nevery test binary passed, in {wall:.1f}s", flush=True)
+
+
+def hung_tests(job):
+    if job.test is not None:
+        return [job.test]
+    # In parallel libtest prints a running test's name only after its slow-test warning.
+    # In serial it prints the name before starting and appends the result when it finishes.
+    running = {}
+    for line in job.output.splitlines():
+        warning = LIBTEST_WARNING.fullmatch(line)
+        if warning:
+            running[warning[1]] = None
+        elif line.startswith("test "):
+            name, separator, result = line[5:].rpartition(" ... ")
+            if separator and result:
+                running.pop(name, None)
+            elif separator:
+                running[name] = None
+    return list(running)
 
 
 def report(key, jobs, failed_binaries):
@@ -260,6 +327,9 @@ def report(key, jobs, failed_binaries):
     failed_binaries.append(key)
     print(f"  FAILED  {key}  ({count}{len(failures)} failed, {seconds:.1f}s)\n", flush=True)
     for job in failures:
+        if job.timed_out and job.binary is not None:
+            for test in hung_tests(job):
+                print(f"---- {test} stdout ----", flush=True)
         print(job.output, flush=True)
     binary = jobs[0].binary
     if binary is not None:

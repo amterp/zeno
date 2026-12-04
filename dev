@@ -1842,6 +1842,7 @@ if lint:
 
 if test:
     announce("test")
+    $`python3 tools/run-tests-test.py`
 
     // Before the suite, because the corpus is what most of the suite asserts against. A
     // file nobody loads is checked in, never run, and indistinguishable from coverage -

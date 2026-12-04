@@ -242,6 +242,12 @@ Muster's principles, adapted to that evidence:
   105 s with the tests unchanged, because they mostly wait - sixteen at once on a ten-core Mac kept two cores busy
   on average. It is also more load than a binary at a time, so a test that reads a file the moment something else
   writes it meets that race sooner here than under `cargo test`, as the fake agent's pid file did.
+  Each job has a deadline of three times its last successful duration, with a floor of 240 s for whole
+  binaries and doc tests and 180 s for split tests. The runner keeps those times in the ignored
+  `target/gate/test-times.json`. Fresh checkouts and CI runs without the file use the floors. At the
+  deadline the runner ends the job's process group, prints `HUNG`, and fails the gate. It names the
+  exact split test or any unfinished tests libtest has named in a whole binary's output. The failure
+  report includes that output and a rerun command.
 - **A Swift test that points the seam somewhere holds it while it does.** `Core.dispatcher` is one mutable global
   for the process, so a test that swaps it is writing where every other test reads. These tests all run on the main
   actor and so are never truly concurrent - but a test that awaits gives the actor up, and another test's recorder
