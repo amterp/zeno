@@ -111,6 +111,7 @@ pub struct KeyIgnored {
 pub struct Publication {
     pub agent: Option<Agent>,
     pub state: State,
+    pub source: StateSource,
     /// The state is the agent's own report rather than the screen rules' reading.
     pub reported: bool,
     /// The screen rules have stopped reading this agent's screen ([`reporting`]).
@@ -124,17 +125,26 @@ pub struct Publication {
     pub answering: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateSource {
+    Hook,
+    Screen,
+    Process,
+}
+
 impl Publication {
     /// What the screen rules concluded, before any report of the agent's own.
     fn concluded(
         agent: Option<Agent>,
         state: State,
+        source: StateSource,
         waiting: Option<String>,
         prompt_covered_by: Option<String>,
     ) -> Publication {
         Publication {
             agent,
             state,
+            source,
             reported: false,
             unreadable: false,
             waiting,
@@ -406,6 +416,11 @@ impl Detector {
             Some(Publication::concluded(
                 emitted.agent.clone(),
                 emitted.state,
+                if emitted.source == StateSource::Hook {
+                    StateSource::Process
+                } else {
+                    emitted.source
+                },
                 emitted.waiting.clone(),
                 emitted.prompt_covered_by.clone(),
             ))
@@ -424,6 +439,13 @@ impl Detector {
         };
         Some(Publication {
             state,
+            source: if self.answered.is_some() {
+                StateSource::Screen
+            } else if reported.is_some() {
+                StateSource::Hook
+            } else {
+                concluded.source
+            },
             reported: reported.is_some() && self.answered.is_none(),
             unreadable,
             // A wait the screen shows is only what an idle agent is waiting on: one reported at
@@ -450,7 +472,11 @@ impl Detector {
             key_ignored = Some(KeyIgnored { blocked_for: answered.blocked_for });
         }
         if std::mem::take(&mut self.owed) && concluded.is_none() {
-            self.conclude(self.presence.current.clone(), self.published.state);
+            self.conclude(
+                self.presence.current.clone(),
+                self.published.state,
+                self.concluded_source(),
+            );
         }
         if self.presence.current.is_some() {
             self.reporting.output(pane.content_seq(), pane.input_at(), now);
@@ -480,6 +506,7 @@ impl Detector {
         Tick { publication, next, key_ignored }
     }
 
+    #[expect(clippy::too_many_lines, reason = "one tick weighs process, screen, and settled state")]
     fn step(
         &mut self,
         now: Instant,
@@ -573,6 +600,11 @@ impl Detector {
         self.weigh_answer(&content, detection.state, process_exited);
         let waiting = self.screen_waits(detection.waiting, now);
         let next = PublishState { state: detection.state, visible: detection.visible };
+        let source = if !process_exited && detection.rule.is_some() {
+            StateSource::Screen
+        } else {
+            StateSource::Process
+        };
         if decide_transition(
             self.published,
             next,
@@ -586,12 +618,15 @@ impl Detector {
             if process_exited {
                 self.foreground_shell_exit_reported = true;
             }
-            emitted = self.conclude(agent, next.state).or(emitted);
-        } else if next == self.published && waiting != self.waiting {
+            emitted = self.conclude(agent, next.state, source).or(emitted);
+        } else if next == self.published
+            && (waiting != self.waiting || source != self.concluded_source())
+        {
             self.waiting = waiting;
-            emitted = self.conclude(agent, next.state).or(emitted);
+            emitted = self.conclude(agent, next.state, source).or(emitted);
         } else if cover_changed {
-            emitted = self.conclude(agent, self.published.state).or(emitted);
+            emitted =
+                self.conclude(agent, self.published.state, self.concluded_source()).or(emitted);
         }
         emitted
     }
@@ -621,7 +656,7 @@ impl Detector {
     ) -> Option<Publication> {
         self.prompt_covered_by = screen_cover(manifests, agent.as_ref(), detection);
         self.pending_idle.clear();
-        self.conclude(agent, self.published.state)
+        self.conclude(agent, self.published.state, StateSource::Screen)
     }
 
     /// Probes the foreground when something suggests it changed, and acts on what it finds.
@@ -701,7 +736,7 @@ impl Detector {
                 self.startup_grace_until = Some(now + STARTUP_GRACE);
                 self.published = PublishState { state: State::Unknown, visible: false };
                 self.waiting = None;
-                foreground.emitted = self.conclude(agent, State::Unknown);
+                foreground.emitted = self.conclude(agent, State::Unknown, StateSource::Process);
             } else {
                 self.startup_grace_until = None;
             }
@@ -780,7 +815,7 @@ impl Detector {
             return None;
         }
         (self.waiting, self.waiting_since, self.waited_out) = (None, None, true);
-        self.conclude(self.presence.current.clone(), self.published.state)
+        self.conclude(self.presence.current.clone(), self.published.state, self.concluded_source())
     }
 
     /// Records what the rules concluded, returning it when it changed.
@@ -798,10 +833,20 @@ impl Detector {
         self.answered = None;
     }
 
-    fn conclude(&mut self, agent: Option<Agent>, state: State) -> Option<Publication> {
+    fn concluded_source(&self) -> StateSource {
+        self.last_concluded.as_ref().map_or(StateSource::Process, |said| said.source)
+    }
+
+    fn conclude(
+        &mut self,
+        agent: Option<Agent>,
+        state: State,
+        source: StateSource,
+    ) -> Option<Publication> {
         let publication = Publication::concluded(
             agent,
             state,
+            source,
             self.waiting.clone(),
             self.prompt_covered_by.clone(),
         );

@@ -8,6 +8,9 @@ use muster_daemon_proto as proto;
 /// `record` as a client reads it, `hidden` being whether its tab is.
 pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> api::Pane {
     let facts = record.facts.clone().unwrap_or_default();
+    let state = state(record.shown_state());
+    let display = record.display_program_status();
+    let state_source = state_source(record.state_source());
     api::Pane {
         pane: record.pane.clone(),
         source: Some(source.clone()),
@@ -16,7 +19,16 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         title: record.title.clone(),
         directory: record.cwd.clone(),
         harness: record.agent.clone().unwrap_or_default(),
-        state: state(record.shown_state()).into(),
+        state: state.into(),
+        state_source: state_source.into(),
+        display_state: display.map_or(state, |report| program_state(report.state())).into(),
+        display_state_source: display.map_or(state_source, |_| api::StateSource::Osc7501).into(),
+        display_program_status_id: display.map(|report| report.id.clone()),
+        program_status: record
+            .program_status
+            .iter()
+            .map(|report| program(record, report))
+            .collect(),
         since_ms: record.state_since_ms,
         idle_since_ms: record.idle_since_ms,
         last_input_ms: record.last_input_ms,
@@ -56,6 +68,48 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
             path: said.path.clone(),
             directory: said.directory.clone(),
         }),
+    }
+}
+
+fn program(pane: &proto::Pane, status: &proto::ProgramStatus) -> api::ProgramStatus {
+    let kind = match status.kind() {
+        proto::program_status::Kind::Unspecified => api::program_status::Kind::Unspecified,
+        proto::program_status::Kind::Permission => api::program_status::Kind::Permission,
+        proto::program_status::Kind::Question => api::program_status::Kind::Question,
+        proto::program_status::Kind::Auth => api::program_status::Kind::Auth,
+    };
+    api::ProgramStatus {
+        id: status.id.clone(),
+        state: program_state(status.state()).into(),
+        kind: kind.into(),
+        progress_percent: status.progress_percent,
+        app: pane.program_status_app(status).to_string(),
+        title: status.title.clone(),
+        message: status.message.clone(),
+        since_ms: status.since_ms,
+        source: api::StateSource::Osc7501.into(),
+    }
+}
+
+fn program_state(state: proto::program_status::State) -> api::PaneState {
+    use proto::program_status::State;
+    match state {
+        State::Unspecified => api::PaneState::Unspecified,
+        State::Idle => api::PaneState::Idle,
+        State::Working => api::PaneState::Working,
+        State::Done => api::PaneState::Done,
+        State::Blocked => api::PaneState::Blocked,
+        State::Error => api::PaneState::Error,
+    }
+}
+
+fn state_source(source: proto::StateSource) -> api::StateSource {
+    match source {
+        proto::StateSource::Unspecified => api::StateSource::Unspecified,
+        proto::StateSource::Hook => api::StateSource::Hook,
+        proto::StateSource::Screen => api::StateSource::Screen,
+        proto::StateSource::Process => api::StateSource::Process,
+        proto::StateSource::Osc7501 => api::StateSource::Osc7501,
     }
 }
 

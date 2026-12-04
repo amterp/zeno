@@ -9,6 +9,27 @@ import Testing
 
 @Suite("the sidebar lists what exists")
 struct SidebarTests {
+  @Test("program status describes a failure on a pane with no agent")
+  func programStatusOnPane() throws {
+    let terminal = pane("local", "w1:p1", callsign: "otter")
+    var changed = Muster_PaneStateChanged()
+    changed.state = "unknown"
+    changed.programStatus.displayID = ""
+    var report = Muster_ProgramStatus()
+    report.state = "error"
+    report.message = "Tests failed"
+    changed.programStatus.records = [report]
+    let agent = PaneAgent(changed)
+    let rows = SidebarModel.rows(
+      roster: roster([tab("local", panes: [terminal])]),
+      agents: [terminal.key: agent])
+    let row = try #require(rows.first { $0.isPane })
+    #expect(agent.state == "unknown")
+    #expect(row.state == "error")
+    #expect(row.stateLine == "Error · Tests failed")
+    #expect(SidebarModel.details(of: row).contains("Tests failed"))
+  }
+
   @Test("the roster keeps the core's tab fold and colors")
   func readsTabFold() {
     var tab = Muster_RosterTab()

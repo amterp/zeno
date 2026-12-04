@@ -14,7 +14,7 @@ use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_detect::{
     Agent, Carried, CarriedReport, Detector, Drift, Manifests, Pane, Progress, Publication, State,
-    System, Warning,
+    StateSource, System, Warning,
 };
 
 use crate::pane::PaneIo;
@@ -418,6 +418,14 @@ impl Detection {
                 .map_or(proto::AgentState::Unknown, |pending| agent_state(pending.state))
                 .into(),
             pending_ms_ago: pending.map_or(0, |pending| millis(pending.ago)),
+            emitted_source: carried
+                .emitted
+                .as_ref()
+                .map_or(0, |said| state_source(said.source).into()),
+            concluded_source: carried
+                .concluded
+                .as_ref()
+                .map_or(0, |said| state_source(said.source).into()),
         }
     }
 
@@ -434,6 +442,7 @@ impl Detection {
         let emitted = carried.emitted.then(|| Publication {
             agent: carried.emitted_agent.as_deref().map(Agent::new),
             state: state_of(carried.emitted_state()),
+            source: source_of(carried.emitted_source(), carried.emitted_reported),
             reported: carried.emitted_reported,
             unreadable: carried.emitted_unreadable,
             waiting: None,
@@ -443,6 +452,7 @@ impl Detection {
         let concluded = carried.concluded.then(|| Publication {
             agent: carried.concluded_agent.as_deref().map(Agent::new),
             state: state_of(carried.concluded_state()),
+            source: source_of(carried.concluded_source(), false),
             reported: false,
             unreadable: false,
             waiting: None,
@@ -537,6 +547,7 @@ impl Detection {
         io: &PaneIo,
         detecting: &Detecting,
         now: Instant,
+        foreground_group: Option<i32>,
     ) -> Option<Publication> {
         // Taken before the manifests are read, so a reset asked for by a reload runs against
         // the manifests that reload put in use, never the ones it replaced.
@@ -549,7 +560,7 @@ impl Detection {
         if reset {
             self.detector.reset();
         }
-        let mut observed = Observed { io, progress: &mut self.progress };
+        let mut observed = Observed { io, progress: &mut self.progress, foreground_group };
         let tick = self.detector.tick(now, &mut observed, &System, &manifests);
         io.set_agent_group(self.detector.agent_group());
         self.due = now + tick.next;
@@ -586,6 +597,23 @@ pub(crate) fn recorded(publication: &Publication) -> (Option<String>, proto::Age
     (publication.agent.as_ref().map(|agent| agent.id().to_string()), state)
 }
 
+pub(crate) fn state_source(source: StateSource) -> proto::StateSource {
+    match source {
+        StateSource::Hook => proto::StateSource::Hook,
+        StateSource::Screen => proto::StateSource::Screen,
+        StateSource::Process => proto::StateSource::Process,
+    }
+}
+
+fn source_of(source: proto::StateSource, reported: bool) -> StateSource {
+    match source {
+        proto::StateSource::Hook => StateSource::Hook,
+        proto::StateSource::Screen => StateSource::Screen,
+        _ if reported => StateSource::Hook,
+        _ => StateSource::Process,
+    }
+}
+
 fn agent_state(state: State) -> proto::AgentState {
     match state {
         State::Working => proto::AgentState::Working,
@@ -608,11 +636,12 @@ pub(crate) fn state_of(state: proto::AgentState) -> State {
 struct Observed<'a> {
     io: &'a PaneIo,
     progress: &'a mut Progress,
+    foreground_group: Option<i32>,
 }
 
 impl Pane for Observed<'_> {
     fn foreground_group(&self) -> Option<u32> {
-        self.io.foreground_group().and_then(|group| u32::try_from(group).ok())
+        self.foreground_group.and_then(|group| u32::try_from(group).ok())
     }
 
     fn content_seq(&self) -> u64 {
@@ -661,6 +690,7 @@ mod tests {
             emitted: true,
             emitted_agent: Some("claude".to_string()),
             emitted_state: proto::AgentState::Blocked.into(),
+            emitted_source: proto::StateSource::Hook.into(),
             grace_left_ms: Some(1200),
             idle_seen_ms_ago: Some(300),
             idle_confirmations: 2,
@@ -673,6 +703,7 @@ mod tests {
             concluded: true,
             concluded_agent: Some("claude".to_string()),
             concluded_state: proto::AgentState::Idle.into(),
+            concluded_source: proto::StateSource::Screen.into(),
             report_agent: Some("claude".to_string()),
             report_state: proto::AgentState::Working.into(),
             report_ms_ago: 500,

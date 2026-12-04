@@ -360,6 +360,10 @@ impl Manifests {
         self.entry(agent).is_some_and(|entry| entry.manifest.defers_idle_while_working())
     }
 
+    pub fn trusts_osc_7501(&self, agent: &Agent) -> bool {
+        self.entry(agent).is_some_and(|entry| entry.manifest.trusts_osc_7501())
+    }
+
     /// Whether the agent's manifest can read its prompt while it works.
     pub fn reads_prompt_at_work(&self, agent: &Agent) -> bool {
         self.entry(agent).is_some_and(|entry| entry.manifest.reads_prompt_at_work())

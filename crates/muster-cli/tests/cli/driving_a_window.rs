@@ -121,6 +121,39 @@ fn canvas_window(daemon: &Daemon) -> Vec<(&'static str, String)> {
 }
 
 #[test]
+fn window_shows_program_status_without_satisfying_a_pane_wait() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let attached = canvas_window(&daemon);
+    let pane = &attached[1].1;
+    daemon.type_into(pane, r"printf '\033]7501;state=done:id=build:msg=QnVpbGQgY29tcGxldGU=\007'");
+    let status = |environment: &[(&str, String)]| {
+        until_some("the window to list the program's result", || {
+            let shown = json_from(&run(&["window", "--json"], environment));
+            let row = shown["panes"].as_array()?.iter().find(|row| row["pane"] == *pane)?;
+            (row["display_state"] == "done").then(|| row.clone())
+        })
+    };
+    let detached = [
+        ("MUSTER_SOCKET", daemon.root().join("absent.sock").to_string_lossy().into_owned()),
+        ("MUSTER_DAEMON_SOCKET", daemon.socket_path().to_string_lossy().into_owned()),
+        ("MUSTER_HOME", daemon.root().join("absent-window-home").to_string_lossy().into_owned()),
+    ];
+    for environment in [attached.as_slice(), &detached] {
+        let row = status(environment);
+        assert_eq!(row["state"], "unknown", "{row}");
+        assert_eq!(row["display_state_source"], "osc7501", "{row}");
+        assert_eq!(row["program_status"][0]["message"], "Build complete", "{row}");
+        assert!(run(&["window"], environment).out.contains("Build complete"));
+        let wait = run(
+            &["pane", "wait", "--pane", pane, "--until", "idle", "--timeout", "1"],
+            environment,
+        );
+        assert_eq!(wait.code, 5, "wait returned early: {}\n{}", wait.out, wait.errors);
+    }
+}
+
+#[test]
 fn a_pane_can_drive_the_window_it_is_drawn_in() {
     let _turn = muster::testing::fresh_session();
     // An empty daemon: a window opening onto nothing asks its daemon for a first tab, and that

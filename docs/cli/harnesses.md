@@ -163,6 +163,10 @@ hook that ends a turn, so Muster has no compaction receipt.
   engine 15). Claude Code's names its menus, its transcript viewer and the box its feedback tool
   leaves over the prompt once it has drafted a bug report, which takes digits and holds every
   wake until a person answers it.
+- **Program status**: set the top-level `trust_osc_7501 = true` with `min_engine_version = 22`
+  or newer to let a harness's root OSC 7501 report set the pane's displayed state. An applicable
+  hook report or screen rule takes precedence. Program status identifies the pane and leaves
+  prompt safety and adapter health to agent detection.
 - **What it waits on, read off its screen**: a rule about idle may say in `waiting` what an agent
   its other rules read idle is waiting on, and the pane reads `waiting` rather than idle, as if
   the agent had said so with `report --waiting` (detection engine 16). Such a rule never decides

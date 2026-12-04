@@ -7,7 +7,8 @@
 use std::sync::{Arc, Mutex};
 
 use muster_vt::{
-    Answers, ClipboardLocation, ColorScheme, Effect, Progress, Terminal, TerminalOptions,
+    Answers, ClipboardLocation, ColorScheme, Effect, ProgramStatusKind, ProgramStatusState,
+    Progress, Terminal, TerminalOptions,
 };
 
 /// What one write produced, as owned values.
@@ -20,6 +21,16 @@ enum Seen {
     Clipboard(ClipboardLocation, Vec<(String, Vec<u8>)>),
     Notification(String, String),
     Progress(Progress),
+    ProgramStatus {
+        state: ProgramStatusState,
+        kind: Option<ProgramStatusKind>,
+        progress_percent: Option<u8>,
+        id: String,
+        app: String,
+        title: String,
+        message: String,
+    },
+    ShellBoundary,
 }
 
 fn recording(options: TerminalOptions) -> (Terminal, Arc<Mutex<Vec<Seen>>>) {
@@ -40,6 +51,16 @@ fn recording(options: TerminalOptions) -> (Terminal, Arc<Mutex<Vec<Seen>>>) {
                 Seen::Notification(title.to_string(), body.to_string())
             }
             Effect::Progress(progress) => Seen::Progress(progress),
+            Effect::ProgramStatus(report) => Seen::ProgramStatus {
+                state: report.state,
+                kind: report.kind,
+                progress_percent: report.progress_percent,
+                id: report.id.to_string(),
+                app: report.app.to_string(),
+                title: report.title.to_string(),
+                message: report.message.to_string(),
+            },
+            Effect::ShellBoundary => Seen::ShellBoundary,
         };
         sink.lock().expect("no handler panicked holding the lock").push(owned);
     });
@@ -70,6 +91,61 @@ fn grid() -> TerminalOptions {
 fn device_attributes_answer_as_ghostty_does() {
     assert_eq!(replies(grid(), b"\x1b[c"), "\x1b[?62;22;52c");
     assert_eq!(replies(grid(), b"\x1b[>c"), "\x1b[>1;10;0c");
+}
+
+#[test]
+fn program_status_query_replies_before_device_attributes() {
+    assert_eq!(
+        replies(grid(), b"\x1b]7501;?\x1b\\\x1b[c"),
+        concat!(
+            "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\",
+            "\x1b[?62;22;52c"
+        )
+    );
+}
+
+#[test]
+fn program_status_and_prompt_effects_follow_the_byte_stream() {
+    let (mut terminal, seen) = recording(grid());
+    terminal.write(b"\x1b]750");
+    terminal.write(b"1;state=blocked:kind=question:progress=25:id=build/test:app=ci");
+    terminal.write(b":title=VGVzdA:msg=V2h5Pw==");
+    assert!(seen.lock().unwrap().is_empty());
+    terminal.write(b"\x1b");
+    terminal.write(b"\\\x1b]133;A\x07\x1b]7501;state=done:msg=Cg==\x07\x1b[!p\x1bc");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            Seen::ProgramStatus {
+                state: ProgramStatusState::Blocked,
+                kind: Some(ProgramStatusKind::Question),
+                progress_percent: Some(25),
+                id: "build/test".into(),
+                app: "ci".into(),
+                title: "Test".into(),
+                message: "Why?".into(),
+            },
+            Seen::ShellBoundary,
+            Seen::Progress(Progress::Remove),
+            Seen::ProgramStatus {
+                state: ProgramStatusState::Clear,
+                kind: None,
+                progress_percent: None,
+                id: String::new(),
+                app: String::new(),
+                title: String::new(),
+                message: String::new(),
+            },
+        ]
+    );
+}
+
+#[test]
+fn an_oversized_program_status_leaves_no_record() {
+    let mut oversized = b"\x1b]7501;state=working:ignored=".to_vec();
+    oversized.extend(std::iter::repeat_n(b'x', 4096));
+    oversized.push(b'\x07');
+    assert!(after(grid(), &oversized).is_empty());
 }
 
 #[test]

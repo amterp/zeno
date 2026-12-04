@@ -16,6 +16,24 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
     public var percent: Int?
   }
 
+  public struct ProgramStatus: Equatable, Sendable {
+    public var id: String
+    public var state: String
+    public var kind: String
+    public var progressPercent: UInt32?
+    public var app: String
+    public var title: String
+    public var message: String
+    public var sinceMS: UInt64
+
+    var detail: String {
+      let label = title.isEmpty ? (id.isEmpty ? app : id) : title
+      var parts = [label, state, kind, message].filter { !$0.isEmpty }
+      if let progressPercent { parts.append("\(progressPercent)%") }
+      return parts.joined(separator: " · ")
+    }
+  }
+
   /// What the pane's program has left unread, once it has stopped reading its input.
   public struct UnreadInput: Equatable, Sendable {
     public var bytes: Int
@@ -28,6 +46,19 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
 
   /// `working`, `blocked`, `stuck`, `waiting`, `idle`, `done`, `unknown` or `unreachable`.
   public var state: String
+  public var programStatus: [ProgramStatus] = []
+  public var displayProgramStatusID: String?
+
+  var displayProgramStatus: ProgramStatus? {
+    guard state != "unreachable", let id = displayProgramStatusID else { return nil }
+    return programStatus.first { $0.id == id }
+  }
+
+  var displayState: String { displayProgramStatus?.state ?? state }
+
+  var displaySinceMS: Int64 {
+    displayProgramStatus.map { Int64(clamping: $0.sinceMS) } ?? sinceMS
+  }
   /// What it read before its machine stopped answering, while `state` is `unreachable`; empty
   /// otherwise. Everything else here is from then too.
   public var lastState = ""
@@ -77,6 +108,14 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
     rang = changed.rang
     adapter = changed.adapter
     markableUnread = changed.markableUnread
+    let programs = changed.programStatus
+    displayProgramStatusID = programs.hasDisplayID ? programs.displayID : nil
+    programStatus = programs.records.map {
+      ProgramStatus(
+        id: $0.id, state: $0.state, kind: $0.kind,
+        progressPercent: $0.hasProgressPercent ? $0.progressPercent : nil, app: $0.app,
+        title: $0.title, message: $0.message, sinceMS: $0.sinceMs)
+    }
     if changed.hasFacts {
       let facts = changed.facts
       contextUsed = facts.hasContextUsed ? facts.contextUsed : nil

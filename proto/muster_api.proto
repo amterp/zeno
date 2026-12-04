@@ -919,6 +919,44 @@ message Pane {
   // pane send, or doorbell wake), in milliseconds since the Unix epoch by that daemon's clock.
   // Absent until the pane accepts input.
   optional uint64 last_input_ms = 23;
+  // Since 0.8. What determined state. OSC reports do not change state.
+  StateSource state_source = 24;
+  // Since 0.8. The pane's program status overlay, or state when there is no overlay.
+  // Use state for automation that needs the agent's own condition.
+  PaneState display_state = 25;
+  StateSource display_state_source = 26;
+  // Empty string selects the root record. Absent when display_state follows state.
+  optional string display_program_status_id = 27;
+  repeated ProgramStatus program_status = 28;
+}
+
+enum StateSource {
+  STATE_SOURCE_UNSPECIFIED = 0;
+  STATE_SOURCE_HOOK = 1;
+  STATE_SOURCE_SCREEN = 2;
+  STATE_SOURCE_PROCESS = 3;
+  STATE_SOURCE_OSC7501 = 4;
+}
+
+message ProgramStatus {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_PERMISSION = 1;
+    KIND_QUESTION = 2;
+    KIND_AUTH = 3;
+  }
+  // The empty id names the root record.
+  string id = 1;
+  PaneState state = 2;
+  Kind kind = 3;
+  optional uint32 progress_percent = 4;
+  // Inherits from the nearest ancestor with an app when omitted by this record.
+  string app = 5;
+  string title = 6;
+  string message = 7;
+  uint64 since_ms = 8;
+  // OSC7501. A program's output identifies its pane.
+  StateSource source = 9;
 }
 
 message SessionTranscript {
@@ -973,6 +1011,8 @@ enum PaneState {
   // Since 0.8. Its machine's daemon cannot be reached, so what it is doing now is not known:
   // `last_state` says what it was last heard doing.
   PANE_STATE_UNREACHABLE = 8;
+  // Since 0.8. A program reported failure. Only used for display_state and program_status.
+  PANE_STATE_ERROR = 9;
 }
 
 // What a pane's agent says about itself. Each field is absent or empty until it says it.

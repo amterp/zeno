@@ -25,10 +25,33 @@ use crate::session::{DaemonHealth, PaneAgent};
 
 /// What one pane's agent is doing, for the shell, a read, and a watch alike.
 pub(crate) fn pane_state(agent: &PaneAgent) -> proto::PaneStateChanged {
+    let program_status = &agent.program_status;
+    let show_program =
+        agent.state != muster_core::AgentState::Unreachable && !program_status.records.is_empty();
     proto::PaneStateChanged {
         daemon_id: agent.pane.daemon.to_string(),
         pane_id: agent.pane.pane.to_string(),
         state: agent.state.as_str().to_string(),
+        state_source: proto::PaneStateSource::from_detector(agent.state_source).into(),
+        program_status: show_program.then(|| {
+            Box::new(proto::PaneProgramStatus {
+                display_id: program_status.display_id.clone(),
+                records: program_status
+                    .records
+                    .iter()
+                    .map(|report| proto::ProgramStatus {
+                        id: report.id.clone(),
+                        state: report.state.to_string(),
+                        kind: report.kind.to_string(),
+                        progress_percent: report.progress_percent,
+                        app: report.app.clone(),
+                        title: report.title.clone(),
+                        message: report.message.clone(),
+                        since_ms: report.since_ms,
+                    })
+                    .collect(),
+            })
+        }),
         last_state: agent.last_state.map(|state| state.as_str().to_string()).unwrap_or_default(),
         since_ms: agent.since_ms,
         reported: agent.reported,

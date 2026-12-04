@@ -1,7 +1,7 @@
 //! The state a pane's agent is shown in, worked out from its record one way for every reader:
 //! the daemon dating it and serving it to other programs, and the CLI answering with no window.
 
-use crate::{AgentState, Pane};
+use crate::{AgentState, Pane, ProgramStatus, StateSource, program_status};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaneState {
@@ -19,6 +19,63 @@ pub enum PaneState {
 }
 
 impl Pane {
+    /// The terminal record that provides the state shown alongside agent detection.
+    pub fn display_program_status(&self) -> Option<&ProgramStatus> {
+        use program_status::State;
+
+        if self.agent.is_some() {
+            if !self.trust_osc_7501
+                || self.state_source() != StateSource::Process
+                || self.state() == PaneState::Stuck
+            {
+                return None;
+            }
+            return self.program_status.iter().find(|record| record.id.is_empty());
+        }
+        self.program_status.iter().max_by_key(|record| match record.state() {
+            State::Blocked => 5,
+            State::Working => 4,
+            State::Error => 3,
+            State::Done => 2,
+            State::Idle => 1,
+            State::Unspecified => 0,
+        })
+    }
+
+    pub fn program_status_app<'a>(&'a self, record: &'a ProgramStatus) -> &'a str {
+        if !record.app.is_empty() || record.id.is_empty() {
+            return &record.app;
+        }
+        let parents = record.id.rmatch_indices('/').map(|(offset, _)| &record.id[..offset]);
+        parents
+            .chain(std::iter::once(""))
+            .find_map(|id| {
+                self.program_status.iter().find(|parent| parent.id == id && !parent.app.is_empty())
+            })
+            .map_or("", |parent| parent.app.as_str())
+    }
+
+    pub fn program_status_view(&self) -> muster_core::mirror::ProgramStatuses {
+        use muster_core::mirror::{ProgramStatus, ProgramStatuses};
+        ProgramStatuses {
+            display_id: self.display_program_status().map(|record| record.id.clone()),
+            records: self
+                .program_status
+                .iter()
+                .map(|record| ProgramStatus {
+                    id: record.id.clone(),
+                    state: record.state().as_str(),
+                    kind: record.kind().as_str(),
+                    progress_percent: record.progress_percent,
+                    app: self.program_status_app(record).to_string(),
+                    title: record.title.clone(),
+                    message: record.message.clone(),
+                    since_ms: record.since_ms,
+                })
+                .collect(),
+        }
+    }
+
     /// What detection read, with stuck laid over it while the pane has an agent whose program
     /// has stopped reading: the state `state_since_ms` dates. Never waiting or done.
     pub fn state(&self) -> PaneState {
@@ -54,6 +111,42 @@ impl Pane {
         match state {
             PaneState::Idle | PaneState::Unknown if self.finished_unseen => PaneState::Done,
             state => state,
+        }
+    }
+}
+
+impl StateSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unspecified => "",
+            Self::Hook => "hook",
+            Self::Screen => "screen",
+            Self::Process => "process",
+            Self::Osc7501 => "osc7501",
+        }
+    }
+}
+
+impl program_status::State {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unspecified => "",
+            Self::Idle => "idle",
+            Self::Working => "working",
+            Self::Done => "done",
+            Self::Blocked => "blocked",
+            Self::Error => "error",
+        }
+    }
+}
+
+impl program_status::Kind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unspecified => "",
+            Self::Permission => "permission",
+            Self::Question => "question",
+            Self::Auth => "auth",
         }
     }
 }

@@ -533,6 +533,8 @@ fn relabelled(before: &Pane, now: &Pane) -> bool {
 /// Whether what is known of a pane's agent beyond its state has moved.
 fn described(before: &Pane, now: &Pane) -> bool {
     before.facts != now.facts
+        || before.state_source != now.state_source
+        || before.program_status != now.program_status
         || before.reported != now.reported
         || before.unreadable != now.unreadable
         || before.prompt_covered_by != now.prompt_covered_by

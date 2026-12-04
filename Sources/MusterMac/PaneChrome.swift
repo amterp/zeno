@@ -61,6 +61,7 @@ public enum PaneAppearance {
     case "stuck": return stuckColor
     case "waiting": return NSColor.systemIndigo
     case "done": return NSColor.systemGreen
+    case "error": return NSColor.systemRed
     case "idle": return NSColor.systemGray
     default: return NSColor.tertiaryLabelColor
     }
@@ -112,6 +113,7 @@ public enum PaneAppearance {
     case "stuck": named = configured.agents.stuck
     case "waiting": named = configured.agents.waiting
     case "done": named = configured.agents.done
+    case "error": named = nil
     case "idle": named = configured.agents.idle
     case "unknown": named = configured.agents.unknown
     // Every other spelling is a state the daemon invented since this was written, and it is

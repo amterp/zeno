@@ -853,6 +853,7 @@ fn adopt_terminal(
         &replay,
         Resuming {
             detection: pane.detection.as_ref(),
+            program_status_group: pane.program_status_group,
             turns: Turns {
                 wait_declared: pane.wait_declared.unwrap_or(Turns::default().wait_declared),
                 reports_turns: pane.reports_turns,
@@ -930,10 +931,17 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane) -> Result<(), String> {
         width_px: grid.width_px.into(),
         height_px: grid.height_px.into(),
     };
+    let program_status_group = {
+        let screen = pane.io.screen();
+        let status = &screen.program_status;
+        record.program_status = status.records().to_vec();
+        status.foreground_job()
+    };
     send(
         link,
         handoff::Message::Pane(Box::new(handoff::Pane {
             record: Some(record),
+            program_status_group,
             grid: Some(grid),
             process: pane.process,
             replay_length: replay.len() as u64,

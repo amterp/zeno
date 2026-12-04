@@ -29,6 +29,7 @@ mod pane;
 mod persist;
 mod priority;
 mod process;
+mod program_status;
 mod pty;
 mod replace;
 mod report;

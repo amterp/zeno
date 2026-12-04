@@ -127,7 +127,10 @@ impl Known {
 
     /// Takes `now` as what the machine says of one of its panes, telling the hub when that is
     /// news.
-    fn take(&mut self, hub: &Api, now: api::Pane, cause: Option<&Cause>) {
+    fn take(&mut self, hub: &Api, mut now: api::Pane, cause: Option<&Cause>) {
+        if now.display_state() == api::PaneState::Unspecified {
+            now.display_state = now.state;
+        }
         let source = now.source.clone().unwrap_or_else(|| self.source());
         match self.panes.insert(now.pane.clone(), now.clone()) {
             None => hub.publish_from(&source, Feed::Linked, cause, || {
@@ -468,6 +471,11 @@ impl Linked {
             pane.last_state = pane.state;
             pane.set_state(api::PaneState::Unreachable);
             pane.idle_since_ms = None;
+            pane.set_state_source(api::StateSource::Unspecified);
+            pane.set_display_state(api::PaneState::Unreachable);
+            pane.set_display_state_source(api::StateSource::Unspecified);
+            pane.display_program_status_id = None;
+            pane.program_status.clear();
             held.take(hub, pane, None);
         }
         held.set_state(hub, api::SourceState::Unreachable, now_ms);
@@ -886,7 +894,9 @@ mod tests {
         linked.caught_up(&hub, &feeding, vec![working], None, api::SourceState::Current, 6);
         match next_event(&mut client) {
             api::event::Event::PaneAppeared(appeared) => {
-                assert_eq!(appeared.pane.unwrap().pane, "p1");
+                let shown = appeared.pane.unwrap();
+                assert_eq!(shown.pane, "p1");
+                assert_eq!(shown.display_state(), api::PaneState::Working);
             }
             other => panic!("expected the pane, got {other:?}"),
         }
@@ -900,6 +910,7 @@ mod tests {
         let (_, snapshot) = subscribed(&hub, &linked, &[api::Topic::Panes, api::Topic::Machines]);
         assert_eq!(snapshot.machines.len(), 2, "this daemon and the linked one");
         assert_eq!(snapshot.panes.len(), 1);
+        assert_eq!(snapshot.panes[0].display_state(), api::PaneState::Working);
         let far_status = snapshot
             .sources
             .iter()

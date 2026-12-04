@@ -587,6 +587,11 @@ impl Run {
 
 fn published(agent: Option<Agent>, state: State) -> Publication {
     Publication {
+        source: if agent.is_none() || state == State::Unknown {
+            StateSource::Process
+        } else {
+            StateSource::Screen
+        },
         agent,
         state,
         reported: false,
@@ -595,6 +600,10 @@ fn published(agent: Option<Agent>, state: State) -> Publication {
         prompt_covered_by: None,
         answering: false,
     }
+}
+
+fn process_state(agent: Option<Agent>, state: State) -> Publication {
+    Publication { source: StateSource::Process, ..published(agent, state) }
 }
 
 #[test]
@@ -702,9 +711,9 @@ fn a_codex_that_has_not_drawn_stays_unknown_until_its_screen_is_recognized() {
     run.paint("Trust this folder?\n› 1. Trust and continue");
     assert_eq!(run.tick_past_settling(), Some(published(codex.clone(), State::Blocked)));
     run.paint("› ");
-    assert_eq!(run.tick(), Some(published(codex, State::Idle)));
+    assert_eq!(run.tick(), Some(published(codex.clone(), State::Idle)));
     run.paint("a later screen no rule recognizes");
-    assert_eq!(run.run_for(Duration::from_secs(1), None), []);
+    assert_eq!(run.run_for(Duration::from_secs(1), None), [process_state(codex, State::Idle)]);
 }
 
 #[test]
@@ -734,7 +743,7 @@ fn an_undrawn_agent_can_report_and_exit_without_a_screen_rule() {
     run.report(State::Idle);
     assert_eq!(run.tick(), Some(reported(State::Idle)));
     run.pane.group = Some(SHELL);
-    assert_eq!(run.tick(), Some(published(Some(claude()), State::Idle)));
+    assert_eq!(run.tick(), Some(process_state(Some(claude()), State::Idle)));
     assert_eq!(run.tick(), Some(published(None, State::Unknown)));
 }
 
@@ -757,7 +766,7 @@ fn working_to_a_plain_idle_is_held_until_it_has_been_seen_four_times() {
         }
         assert_eq!(run.next, PENDING_IDLE_RECHECK, "a held idle is rechecked quickly");
     };
-    assert_eq!(publication, Some(published(Some(claude()), State::Idle)));
+    assert_eq!(publication, Some(process_state(Some(claude()), State::Idle)));
     assert_eq!(reads, 4, "seen once, then confirmed three times");
     assert!(run.now - held_from < PENDING_IDLE_CAP);
 }
@@ -814,7 +823,7 @@ fn returning_to_the_shell_publishes_idle_and_then_unknown() {
     run.until_published(Duration::from_secs(1)).unwrap();
 
     run.pane.group = Some(SHELL);
-    assert_eq!(run.tick(), Some(published(Some(claude()), State::Idle)), "the agent finished");
+    assert_eq!(run.tick(), Some(process_state(Some(claude()), State::Idle)), "the agent finished");
     assert_eq!(run.tick(), Some(published(None, State::Unknown)), "and then it is gone");
     assert_eq!(run.detector.agent(), None);
 }
@@ -1015,6 +1024,7 @@ fn reported(state: State) -> Publication {
     Publication {
         agent: Some(claude()),
         state,
+        source: StateSource::Hook,
         reported: true,
         unreadable: false,
         waiting: None,
@@ -1083,7 +1093,7 @@ fn a_working_report_goes_stale_once_the_screen_stops_moving() {
 
     assert_eq!(run.run_for(Duration::from_secs(20), Some("thinking")), []);
     let quiet = run.run_for(reporting::QUIET + Duration::from_secs(1), None);
-    assert_eq!(quiet.last(), Some(&published(Some(claude()), State::Idle)), "{quiet:?}");
+    assert_eq!(quiet.last(), Some(&process_state(Some(claude()), State::Idle)), "{quiet:?}");
 }
 
 #[test]
@@ -1595,7 +1605,7 @@ fn a_manifest_with_no_idle_rule_keeps_its_startup_fallback() {
     run.tick();
     run.paint("an ordinary prompt");
     run.start_agent();
-    assert_eq!(run.tick(), Some(published(Some(claude()), State::Idle)));
+    assert_eq!(run.tick(), Some(process_state(Some(claude()), State::Idle)));
 }
 
 /// A harness whose manifest leaves idle to the fallback, reworded so no rule reads it while it

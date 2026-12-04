@@ -1,0 +1,151 @@
+use muster_daemon_proto::ProgramStatus;
+use muster_daemon_proto::program_status::{Kind, State};
+use muster_vt::{ProgramStatusKind, ProgramStatusState};
+
+use crate::state_since;
+
+const MAX_RECORDS: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Update {
+    Set(ProgramStatus),
+    Clear(String),
+    ShellBoundary,
+}
+
+impl From<muster_vt::ProgramStatus<'_>> for Update {
+    fn from(report: muster_vt::ProgramStatus<'_>) -> Self {
+        let state = match report.state {
+            ProgramStatusState::Idle => State::Idle,
+            ProgramStatusState::Working => State::Working,
+            ProgramStatusState::Done => State::Done,
+            ProgramStatusState::Blocked => State::Blocked,
+            ProgramStatusState::Error => State::Error,
+            ProgramStatusState::Clear => return Self::Clear(report.id.to_string()),
+        };
+        let kind = match report.kind {
+            Some(ProgramStatusKind::Permission) => Kind::Permission,
+            Some(ProgramStatusKind::Question) => Kind::Question,
+            Some(ProgramStatusKind::Auth) => Kind::Auth,
+            None => Kind::Unspecified,
+        };
+        Self::Set(ProgramStatus {
+            id: report.id.to_string(),
+            app: report.app.to_string(),
+            title: display_text(report.title),
+            message: display_text(report.message),
+            state: state.into(),
+            kind: kind.into(),
+            progress_percent: report.progress_percent.map(u32::from),
+            since_ms: 0,
+        })
+    }
+}
+
+fn display_text(text: &str) -> String {
+    text.chars()
+        .filter(|&ch| {
+            !ch.is_control()
+                && !matches!(ch, '\u{061c}' | '\u{200b}' | '\u{200e}'..='\u{200f}'
+                    | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+        })
+        .collect()
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Statuses {
+    records: Vec<ProgramStatus>,
+    generation: u64,
+    foreground_job: Option<i32>,
+}
+
+impl Statuses {
+    pub(crate) fn restore(records: &[ProgramStatus], foreground_job: Option<i32>) -> Self {
+        let start = records.len().saturating_sub(MAX_RECORDS);
+        Self { records: records[start..].to_vec(), generation: 0, foreground_job }
+    }
+
+    pub(crate) fn records(&self) -> &[ProgramStatus] {
+        &self.records
+    }
+
+    pub(crate) fn foreground_job(&self) -> Option<i32> {
+        self.foreground_job
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub(crate) fn update(&mut self, update: Update) {
+        match update {
+            Update::Set(record) => self.set(record),
+            Update::Clear(id) => {
+                self.retain(|record| {
+                    !id.is_empty()
+                        && record.id != id
+                        && !record
+                            .id
+                            .strip_prefix(&id)
+                            .is_some_and(|suffix| suffix.starts_with('/'))
+                });
+            }
+            Update::ShellBoundary => self.expire(),
+        }
+    }
+
+    pub(crate) fn has_active(&self) -> bool {
+        self.records.iter().any(|record| !completed(record))
+    }
+
+    pub(crate) fn observe_foreground(
+        &mut self,
+        shell: Option<i32>,
+        foreground: Option<i32>,
+        drained: bool,
+    ) {
+        let (Some(shell), Some(foreground)) = (shell, foreground) else { return };
+        if foreground != shell {
+            self.foreground_job = Some(foreground);
+        } else if drained && self.foreground_job.is_some() {
+            self.expire();
+        }
+    }
+
+    pub(crate) fn expire(&mut self) {
+        self.foreground_job = None;
+        self.retain(completed);
+    }
+
+    fn set(&mut self, mut record: ProgramStatus) {
+        if let Some(index) = self.records.iter().position(|old| old.id == record.id) {
+            let previous = &self.records[index];
+            if previous.state == record.state {
+                record.since_ms = previous.since_ms;
+                if index + 1 == self.records.len() && *previous == record {
+                    return;
+                }
+            }
+            self.records.remove(index);
+        } else if self.records.len() == MAX_RECORDS {
+            self.records.remove(0);
+        }
+        if record.since_ms == 0 {
+            record.since_ms = state_since::now_ms();
+        }
+        self.records.push(record);
+        self.generation += 1;
+    }
+
+    fn retain(&mut self, keep: impl FnMut(&ProgramStatus) -> bool) {
+        let before = self.records.len();
+        self.records.retain(keep);
+        if self.records.len() != before {
+            self.generation += 1;
+        }
+    }
+}
+
+fn completed(record: &ProgramStatus) -> bool {
+    matches!(record.state(), State::Done | State::Error)
+}

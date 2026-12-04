@@ -637,6 +637,7 @@ fn pane_state(state: api::PaneState) -> &'static str {
         api::PaneState::Stuck => "stuck",
         api::PaneState::Done => "done",
         api::PaneState::Unreachable => "unreachable",
+        api::PaneState::Error => "error",
     }
 }
 

@@ -100,12 +100,12 @@ final class StateIcon: CAShapeLayer {
   }
 
   static let known: Set<String> = [
-    "working", "blocked", "stuck", "waiting", "done", "idle", "unknown", "unreachable",
+    "working", "blocked", "stuck", "waiting", "done", "error", "idle", "unknown", "unreachable",
   ]
 
   /// Whether a state is drawn as a solid shape rather than an outline.
   static func isFilled(state: String) -> Bool {
-    ["blocked", "stuck", "done"].contains(state)
+    ["blocked", "stuck", "done", "error"].contains(state)
   }
 
   /// A state's shape at `size` points, and the fill rule that makes its cut-outs cut out.
@@ -138,7 +138,7 @@ final class StateIcon: CAShapeLayer {
         center: CGPoint(x: 8, y: 8), radius: workingRadius, startAngle: -.pi / 2,
         endAngle: -.pi / 2 + drawn / workingRadius, clockwise: false)
       return (outline(of: arc, width: workingWidth), .nonZero)
-    case "blocked":
+    case "blocked", "error":
       let path = CGMutablePath()
       path.addEllipse(in: circle(radius: 7.5))
       path.addPath(

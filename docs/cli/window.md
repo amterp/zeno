@@ -215,6 +215,13 @@ One entry per pane every followed daemon holds, on screen or not.
 - `subtitle` - what its agent is working on, empty when there is nothing worth a second line.
 - `state` - `working`, `blocked`, `stuck`, `waiting`, `idle`, `done`, `unknown`, `canvas`, or
   `unreachable`.
+- `state_source` - where detection got the agent's state, `hook`, `screen`, or `process`.
+- `display_state` and `display_state_source` - what the pane shows, which may come from
+  `osc7501` and include `error`. `display_program_status_id` identifies the selected record
+  when OSC decides the display. The empty id selects the root.
+- `program_status` - the pane's current OSC 7501 records, oldest write first. Each carries
+  its `id`, `state`, `source`, and `since_ms`, plus any `kind`, `progress_percent`, `app`,
+  `title`, and `message` the program reported. An unset `app` inherits its nearest ancestor's.
 - `last_state` - what the pane read before its machine stopped answering, while `state` is
   `unreachable`; `null` otherwise. Such a pane leaves out `subtitle`, `facts`, `progress`,
   `unread_input`, `rang`, `reported`, `idle_since_ms` and `last_input_ms`, which would read as the
@@ -470,7 +477,7 @@ the pane - which clears it for every window - or until the agent works, waits on
 says it is waiting on its own work. A daemon that restarts forgets it, so a script should not expect a `done` to outlive one.
 
 The state column is coloured: `working` cyan, `blocked` yellow, `stuck` magenta, `done` green,
-`waiting` blue. `idle`,
+`waiting` blue and program-reported `error` red. `idle`,
 `unknown` and `unreachable` are dimmed, because the first two are the resting answer, the third is no answer the
 window can vouch for, and the row already prints the word. It is the same legend the window itself paints, where `blocked` is orange - the sixteen
 colours a terminal has hold no orange, and yellow is the nearest slot.
@@ -480,6 +487,21 @@ answer keeps the terminal's sixteen whatever that file says, so `muster window` 
 anybody's machine. What it names is a slot rather than a pixel, so repainting `[colors] palette`
 does move what you see here - that is your terminal's own vocabulary, which every program in it
 shares.
+
+## Program status
+
+Programs can use the [OSC 7501 Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)
+to show activity and a message in a pane header and sidebar. Hover the pane's row to read its
+individual records. A shell pane shows blocked work first, then working, errors, finished work,
+and idle, with the last write breaking ties. A recognized harness can opt in to displaying its
+root report when neither a hook nor a screen rule supplies its state.
+
+A shell prompt or observed foreground command exit clears active records and keeps done and
+error. A full terminal reset clears all records. Live records carry over when a new daemon takes
+over the pane. `pane wait` uses detection state, as does automation that sends input to agents.
+Shell integration supplies the command boundaries for jobs that finish before the daemon samples
+their foreground process group. In a shell without integration, a program can send `clear`,
+`done`, or `error` before it exits to make its final state explicit.
 
 ## Watching instead of reading
 

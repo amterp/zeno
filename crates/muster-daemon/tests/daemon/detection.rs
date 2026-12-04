@@ -829,6 +829,62 @@ fn state_reported(control: &mut Control) -> bool {
     snapshot(control).panes.into_iter().find(|record| record.pane == "p1").unwrap().state_reported
 }
 
+#[test]
+fn program_status_needs_manifest_opt_in_and_gives_way_to_screen_and_hook() {
+    use proto::AgentState::{Unknown, Working};
+    use proto::StateSource::{Hook, Process, Screen};
+    use proto::program_status::State::Idle;
+
+    let manifest = PROBE_MANIFEST
+        .replace("min_engine_version = 20", "min_engine_version = 22")
+        .replace("probe-state:idle", "no idle marker")
+        .replace("^PROBE-PROMPT>", "^no idle prompt>");
+    let home = Home::new("trust-program-status", &[("claude.toml", &manifest)], &["claude"]);
+    let daemon = home.daemon();
+    let mut control = daemon.connect();
+    let mut input = Input::connect(daemon.socket_path());
+    run_agent(&mut control, &mut input, "p1", &home.agent("claude"));
+    until_detected(&mut control, "p1", Some("claude"), Unknown);
+    type_line(&mut input, "p1", "program-status state=idle");
+    let held = until_some("the root OSC record", || {
+        let held = record(&mut control, "p1");
+        (!held.program_status.is_empty()).then_some(held)
+    });
+    assert_eq!((held.agent_state(), held.state_source()), (Unknown, Process));
+    assert!(held.display_program_status().is_none());
+    assert!(!held.state_reported);
+
+    for trust in [true, false, true] {
+        let override_toml = format!("trust_osc_7501 = {trust}\n{manifest}");
+        std::fs::write(home.overrides().join("claude.toml"), override_toml).unwrap();
+        let send = session(proto::session_request::Request::SendManifests(proto::SendManifests {
+            engine: 0,
+            manifests: Vec::new(),
+        }));
+        expect(&mut control, send, proto::Outcome::Done);
+        let held = record(&mut control, "p1");
+        assert_eq!((held.agent_state(), held.state_source()), (Unknown, Process));
+        assert_eq!(
+            held.display_program_status().map(proto::ProgramStatus::state),
+            trust.then_some(Idle)
+        );
+    }
+
+    type_line(&mut input, "p1", "working");
+    until_detected(&mut control, "p1", Some("claude"), Working);
+    let held = record(&mut control, "p1");
+    assert_eq!(held.state_source(), Screen);
+    assert!(held.display_program_status().is_none());
+    assert_eq!(report_state(&mut control, "claude", Working).outcome(), proto::Outcome::Done);
+    let held = until_some("the same state to come from the hook", || {
+        let held = record(&mut control, "p1");
+        (held.state_source() == Hook).then_some(held)
+    });
+    assert_eq!(held.agent_state(), Working);
+    assert!(held.display_program_status().is_none());
+    assert_eq!(held.program_status[0].state(), Idle);
+}
+
 /// A report goes with the pane: after a handoff the new daemon holds the agent at what it said,
 /// not at what the rules read, until something ends the report.
 #[test]

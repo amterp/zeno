@@ -1,0 +1,14 @@
+id = "osc-7501-display-state"
+question = "Which pane state do OSC 7501 reports change?"
+tags = ["protocols", "detection", "api"]
+paths = ["crates/muster-daemon-proto/src/pane_state.rs", "proto/muster_api.proto"]
+
+[[revisions]]
+id = "kt28nbga"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A qualifying OSC 7501 report selects the pane's displayed state. The API and CLI expose display_state and its provenance alongside the detector state. Pane waits, automatic typing, adapter health, turn accounting, notifications and stall detection keep using detector state."
+why = "The PTY tells the daemon which pane wrote a report. Every program with access to that PTY can write the same bytes. A display report can describe work without certifying an empty agent prompt or an attributed hook report."

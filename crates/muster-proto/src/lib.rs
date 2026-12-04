@@ -19,6 +19,26 @@ pub mod frame;
 
 include!(concat!(env!("OUT_DIR"), "/muster.rs"));
 
+impl PaneStateSource {
+    pub fn from_detector(source: &str) -> Self {
+        match source {
+            "hook" => Self::Hook,
+            "screen" => Self::Screen,
+            "process" => Self::Process,
+            _ => Self::Unspecified,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hook => "hook",
+            Self::Screen => "screen",
+            Self::Process => "process",
+            Self::Unspecified => "",
+        }
+    }
+}
+
 /// Whether a request only asks a question.
 ///
 /// Here rather than beside either reader, because two things decide on it and they are separate

@@ -14,6 +14,7 @@ use muster_daemon_proto as proto;
 use muster_vt::{Answers, ColorScheme, Palette, Rgb, Terminal, TerminalError, TerminalOptions};
 
 use crate::effects::Happened;
+use crate::program_status::Statuses;
 use crate::pty::Grid;
 use crate::spawn;
 use crate::stream::{Bridge, Refusal, Written};
@@ -146,6 +147,7 @@ pub(crate) enum Cleared {
 
 pub(crate) struct Screen {
     terminal: Terminal,
+    pub(crate) program_status: Statuses,
     /// Where the terminal's effect handler leaves what a write produced, for whoever wrote to
     /// take once the write returns. Only ever locked by a holder of the pane's lock.
     happened: Arc<Mutex<Vec<Happened>>>,
@@ -196,6 +198,7 @@ impl Screen {
         });
         let mut screen = Screen {
             terminal,
+            program_status: Statuses::default(),
             happened,
             offset: 0,
             content_seq: 0,
@@ -232,10 +235,20 @@ impl Screen {
             self.content_seq += 1;
         }
         let happened = std::mem::take(&mut *poison::lock(&self.happened, "daemon.pane.effects"));
-        self.title_writes +=
-            happened.iter().filter(|happening| matches!(happening, Happened::Title(_))).count()
-                as u64;
         happened
+            .into_iter()
+            .filter_map(|happened| match happened {
+                Happened::ProgramStatus(update) => {
+                    self.program_status.update(update);
+                    None
+                }
+                Happened::Title(_) => {
+                    self.title_writes += 1;
+                    Some(happened)
+                }
+                _ => Some(happened),
+            })
+            .collect()
     }
 
     pub(crate) fn content_seq(&self) -> u64 {

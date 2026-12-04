@@ -36,6 +36,8 @@ pub enum Effect<'a> {
     },
     /// OSC 9;4.
     Progress(Progress),
+    ProgramStatus(ProgramStatus<'a>),
+    ShellBoundary,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +61,34 @@ pub enum Progress {
     Error(Option<u8>),
     Indeterminate,
     Pause(Option<u8>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProgramStatus<'a> {
+    pub state: ProgramStatusState,
+    pub kind: Option<ProgramStatusKind>,
+    pub progress_percent: Option<u8>,
+    pub id: &'a str,
+    pub app: &'a str,
+    pub title: &'a str,
+    pub message: &'a str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProgramStatusState {
+    Idle,
+    Working,
+    Done,
+    Blocked,
+    Error,
+    Clear,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProgramStatusKind {
+    Permission,
+    Question,
+    Auth,
 }
 
 /// The terminal a program is told it is talking to.
@@ -134,7 +164,7 @@ pub(crate) unsafe fn register(terminal: ffi::GhosttyTerminal, effects: *mut Effe
         }};
     }
 
-    let options: [(ffi::GhosttyTerminalOption, *const c_void); 14] = [
+    let options = [
         (ffi::GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_USERDATA, effects.cast_const().cast()),
         (
             ffi::GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_WRITE_PTY,
@@ -163,6 +193,14 @@ pub(crate) unsafe fn register(terminal: ffi::GhosttyTerminal, effects: *mut Effe
         (
             ffi::GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT,
             callback!(ffi::GhosttyTerminalProgressReportFn, progress),
+        ),
+        (
+            ffi::GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS,
+            callback!(ffi::GhosttyTerminalProgramStatusFn, program_status),
+        ),
+        (
+            ffi::GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT,
+            callback!(ffi::GhosttyTerminalSemanticPromptFn, semantic_prompt),
         ),
         (
             ffi::GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_XTVERSION,
@@ -356,6 +394,71 @@ unsafe extern "C" fn progress(
     };
     // SAFETY: userdata is ours.
     unsafe { effects(userdata) }.emit(Effect::Progress(progress));
+}
+
+unsafe extern "C" fn program_status(
+    _terminal: ffi::GhosttyTerminal,
+    userdata: *mut c_void,
+    report: *const ffi::GhosttyTerminalProgramStatus,
+) {
+    use ffi::{
+        GhosttyProgramStatusKind_GHOSTTY_PROGRAM_STATUS_KIND_AUTH as AUTH,
+        GhosttyProgramStatusKind_GHOSTTY_PROGRAM_STATUS_KIND_PERMISSION as PERMISSION,
+        GhosttyProgramStatusKind_GHOSTTY_PROGRAM_STATUS_KIND_QUESTION as QUESTION,
+        GhosttyProgramStatusState_GHOSTTY_PROGRAM_STATUS_STATE_BLOCKED as BLOCKED,
+        GhosttyProgramStatusState_GHOSTTY_PROGRAM_STATUS_STATE_CLEAR as CLEAR,
+        GhosttyProgramStatusState_GHOSTTY_PROGRAM_STATUS_STATE_DONE as DONE,
+        GhosttyProgramStatusState_GHOSTTY_PROGRAM_STATUS_STATE_ERROR as ERROR,
+        GhosttyProgramStatusState_GHOSTTY_PROGRAM_STATUS_STATE_IDLE as IDLE,
+        GhosttyProgramStatusState_GHOSTTY_PROGRAM_STATUS_STATE_WORKING as WORKING,
+    };
+    // SAFETY: libghostty passes a live report for the duration of the call.
+    let Some(report) = (unsafe { report.as_ref() }) else { return };
+    let state = match report.state {
+        IDLE => ProgramStatusState::Idle,
+        WORKING => ProgramStatusState::Working,
+        DONE => ProgramStatusState::Done,
+        BLOCKED => ProgramStatusState::Blocked,
+        ERROR => ProgramStatusState::Error,
+        CLEAR => ProgramStatusState::Clear,
+        _ => return,
+    };
+    let kind = match report.kind {
+        PERMISSION => Some(ProgramStatusKind::Permission),
+        QUESTION => Some(ProgramStatusKind::Question),
+        AUTH => Some(ProgramStatusKind::Auth),
+        _ => None,
+    };
+    // SAFETY: userdata is ours and libghostty borrows the strings to this call.
+    unsafe {
+        effects(userdata).emit(Effect::ProgramStatus(ProgramStatus {
+            state,
+            kind,
+            progress_percent: u8::try_from(report.progress).ok(),
+            id: text(report.id),
+            app: text(report.app),
+            title: text(report.title),
+            message: text(report.message),
+        }));
+    }
+}
+
+unsafe extern "C" fn semantic_prompt(
+    _terminal: ffi::GhosttyTerminal,
+    userdata: *mut c_void,
+    event: *const ffi::GhosttyTerminalSemanticPrompt,
+) {
+    use ffi::{
+        GhosttySemanticPromptKind_GHOSTTY_SEMANTIC_PROMPT_COMMAND_END as COMMAND_END,
+        GhosttySemanticPromptKind_GHOSTTY_SEMANTIC_PROMPT_PROMPT_START as PROMPT_START,
+        GhosttySemanticPromptPromptKind_GHOSTTY_SEMANTIC_PROMPT_PROMPT_PRIMARY as PRIMARY,
+    };
+    // SAFETY: libghostty passes a live event for the duration of the call.
+    let Some(event) = (unsafe { event.as_ref() }) else { return };
+    if event.kind == COMMAND_END || (event.kind == PROMPT_START && event.prompt_kind == PRIMARY) {
+        // SAFETY: userdata is ours.
+        unsafe { effects(userdata) }.emit(Effect::ShellBoundary);
+    }
 }
 
 unsafe extern "C" fn xtversion(

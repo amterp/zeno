@@ -2199,6 +2199,45 @@ message Pane {
   // clock. Absent until input is accepted. Kept across a handoff, and never written to the state
   // file.
   optional uint64 last_input_ms = 37;
+  // Since 1.20. Records from the pane's terminal, oldest write first, kept through handoff.
+  repeated ProgramStatus program_status = 38;
+  StateSource state_source = 39;
+  bool trust_osc_7501 = 40;
+}
+
+enum StateSource {
+  STATE_SOURCE_UNSPECIFIED = 0;
+  STATE_SOURCE_HOOK = 1;
+  STATE_SOURCE_SCREEN = 2;
+  STATE_SOURCE_PROCESS = 3;
+  STATE_SOURCE_OSC7501 = 4;
+}
+
+message ProgramStatus {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_IDLE = 1;
+    STATE_WORKING = 2;
+    STATE_DONE = 3;
+    STATE_BLOCKED = 4;
+    STATE_ERROR = 5;
+  }
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_PERMISSION = 1;
+    KIND_QUESTION = 2;
+    KIND_AUTH = 3;
+  }
+  // An empty id is the root record.
+  string id = 1;
+  State state = 2;
+  Kind kind = 3;
+  optional uint32 progress_percent = 4;
+  // The app on this record itself. A reader inherits the nearest ancestor's app.
+  string app = 5;
+  string title = 6;
+  string message = 7;
+  uint64 since_ms = 8;
 }
 
 // What a pane's record says of the document it holds. Since 1.17.
@@ -2804,6 +2843,8 @@ message Handoff {
     // person has been told of it, so the new daemon neither starts its clock again nor tells them
     // twice. Absent: not at a dialog, or a daemon that sends none.
     optional Block block = 18;
+    // Foreground job whose departure can expire a surviving pane's active program status.
+    optional int32 program_status_group = 19;
   }
 
   message StallTold {
@@ -2895,6 +2936,8 @@ message Handoff {
     optional string pending_agent = 32;
     AgentState pending_state = 33;
     uint32 pending_ms_ago = 34;
+    StateSource emitted_source = 35;
+    StateSource concluded_source = 36;
   }
 
   message Ready {}

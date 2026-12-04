@@ -44,6 +44,7 @@ mod opencode_live;
 mod pane_names;
 mod panes;
 mod persistence;
+mod program_status;
 mod relay;
 mod reopen;
 mod restart;

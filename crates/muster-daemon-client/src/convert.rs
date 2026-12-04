@@ -173,6 +173,8 @@ pub fn pane(record: proto::Pane) -> Pane {
             nudge_withheld,
         },
     );
+    let program_status = record.program_status_view();
+    let state_source = record.state_source().as_str();
     let facts = record.facts.unwrap_or_default();
     Pane {
         id: PaneId::new(record.pane),
@@ -230,6 +232,8 @@ pub fn pane(record: proto::Pane) -> Pane {
         state_since_ms: record.state_since_ms,
         idle_since_ms: record.idle_since_ms,
         last_input_ms: record.last_input_ms,
+        state_source,
+        program_status,
     }
 }
 

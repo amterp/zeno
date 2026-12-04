@@ -388,7 +388,7 @@ public enum SidebarModel {
     public init(state: String) {
       switch state {
       case "blocked", "stuck": self = .asks
-      case "done": self = .look
+      case "done", "error": self = .look
       case "working", "waiting", "idle": self = .calm
       default: self = .absent
       }
@@ -732,7 +732,8 @@ public enum SidebarModel {
       }
     }
     func foldedPane(_ pane: Roster.Pane) -> FoldedPane {
-      FoldedPane(key: pane.key, name: name(pane), state: (agents[pane.key] ?? "unknown").state)
+      FoldedPane(
+        key: pane.key, name: name(pane), state: (agents[pane.key] ?? "unknown").displayState)
     }
     func appendHidden(_ pane: Roster.Pane, tab: String) {
       rows.append(
@@ -751,7 +752,7 @@ public enum SidebarModel {
       rows[rows.count - 1].helpers = helpers.map { helper, madeBy in
         let agent = agents[helper.pane.key] ?? "unknown"
         return HelperPill(
-          key: helper.pane.key, name: name(helper.pane), state: agent.state,
+          key: helper.pane.key, name: name(helper.pane), state: agent.displayState,
           stateLine: stateLine(for: agent, now: now), timed: showsTime(of: agent),
           directory: helper.pane.directory,
           madeBy: madeBy)
@@ -821,7 +822,7 @@ public enum SidebarModel {
     }
     let hiddenRows = roster.hiddenPanes.filter { $0.under.isEmpty }
     if !hiddenRows.isEmpty {
-      let states = hiddenRows.map { (agents[$0.key] ?? "unknown").state }
+      let states = hiddenRows.map { (agents[$0.key] ?? "unknown").displayState }
       let urgent = hiddenCollapsed ? mostUrgent(states) : nil
       rows.append(
         Row(
@@ -867,12 +868,12 @@ public enum SidebarModel {
     var row = Row(
       kind: .pane(tabPress: presses.tab, press: presses.pane), daemon: pane.key.daemon, tab: tab,
       pane: pane.key, label: pane.label, subtitle: subtitle(pane.subtitle, agent: agent),
-      givenName: pane.givenName, state: agent.state, agent: agent, onScreen: onScreen,
+      givenName: pane.givenName, state: agent.displayState, agent: agent, onScreen: onScreen,
       hasKeyboard: hasKeyboard, reservedPresses: reservedPresses, machine: machine,
       isSecondPress: isSecondPress, quiet: pane.quiet, hidden: hidden, callsign: pane.callsign,
       besideCallsign: pane.besideCallsign, depth: depth, member: member,
       directory: pane.directory, directoryName: directoryName(pane.directory),
-      tier: Tier(state: agent.state), stateLine: stateLine(for: agent, now: now))
+      tier: Tier(state: agent.displayState), stateLine: stateLine(for: agent, now: now))
     row.title = pane.subtitle
     row.paneColor = pane.color
     return row
@@ -889,7 +890,7 @@ public enum SidebarModel {
 
   /// Whether a line about this agent shows how long its state has held.
   public static func showsTime(of agent: PaneAgent) -> Bool {
-    ["blocked", "stuck", "done"].contains(agent.state) && agent.sinceMS > 0
+    ["blocked", "stuck", "done", "error"].contains(agent.displayState) && agent.displaySinceMS > 0
   }
 
   /// What a pane row's second line says before the directory, for `agent` as it is at `now`.
@@ -898,9 +899,14 @@ public enum SidebarModel {
   /// waiting agent waits on, the state in words for the two Muster cannot read, and nothing for
   /// an agent that is working or idle: there the row says only where the pane is.
   public static func stateLine(for agent: PaneAgent, now: Date) -> String {
-    let held = heldFor(sinceMS: agent.sinceMS, now: now)
+    let held = heldFor(sinceMS: agent.displaySinceMS, now: now)
     let timed = { (word: String) in held.isEmpty ? word : "\(word) \(held)" }
-    switch agent.state {
+    if let program = agent.displayProgramStatus {
+      let detail = program.message.isEmpty ? program.title : program.message
+      let state = program.state.capitalized
+      return detail.isEmpty ? state : "\(state) · \(detail)"
+    }
+    switch agent.displayState {
     case "blocked": return timed("Blocked")
     case "stuck": return timed("Stuck")
     case "done": return timed("Done")
@@ -964,7 +970,7 @@ public enum SidebarModel {
   /// then working. An idle or waiting agent asks nothing of somebody looking at a folded list, so
   /// it draws no dot there.
   public static func mostUrgent(_ states: [String]) -> String? {
-    ["blocked", "stuck", "done", "working"].first { states.contains($0) }
+    ["blocked", "stuck", "error", "done", "working"].first { states.contains($0) }
   }
 
   /// What hovering a helper's pill says: its name and state, where it is, and who made it.
@@ -1138,6 +1144,10 @@ public enum SidebarModel {
       state += ", as the agent reports"
     }
     lines.append(state)
+    if agent.state != "unreachable", !agent.programStatus.isEmpty {
+      lines.append("Program status")
+      lines.append(contentsOf: agent.programStatus.map(\.detail))
+    }
     if let unread = agent.unreadInput {
       let since = Date(timeIntervalSince1970: TimeInterval(unread.sinceMS) / 1000)
       let at = since.formatted(date: .omitted, time: .shortened)

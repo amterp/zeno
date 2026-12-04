@@ -1392,10 +1392,33 @@ pub fn state_of(pane: &daemon_proto::Pane) -> AgentState {
 fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> muster_proto::PaneStateChanged {
     let facts = pane.facts.clone().unwrap_or_default();
     let said = facts != daemon_proto::AgentFacts::default();
+    let program = pane.program_status_view();
+    let state = state_of(pane).as_str();
+    let source = pane.state_source().as_str();
     muster_proto::PaneStateChanged {
         daemon_id: daemon_id.to_string(),
         pane_id: pane.pane.clone(),
-        state: state_of(pane).as_str().to_string(),
+        state: state.to_string(),
+        state_source: muster_proto::PaneStateSource::from_detector(source).into(),
+        program_status: (!program.records.is_empty()).then(|| {
+            Box::new(muster_proto::PaneProgramStatus {
+                display_id: program.display_id,
+                records: program
+                    .records
+                    .into_iter()
+                    .map(|report| muster_proto::ProgramStatus {
+                        id: report.id,
+                        state: report.state.to_string(),
+                        kind: report.kind.to_string(),
+                        progress_percent: report.progress_percent,
+                        app: report.app,
+                        title: report.title,
+                        message: report.message,
+                        since_ms: report.since_ms,
+                    })
+                    .collect(),
+            })
+        }),
         // Read from the daemon itself, so it answered.
         last_state: String::new(),
         // Zero, which reads as no time, while the daemon did not see the state begin.

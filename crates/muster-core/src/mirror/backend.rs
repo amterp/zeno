@@ -150,6 +150,26 @@ pub struct Pane {
     /// When the pane last accepted interactive or programmatic input, in milliseconds since the
     /// Unix epoch by that daemon's clock. None until input is accepted.
     pub last_input_ms: Option<u64>,
+    pub state_source: &'static str,
+    pub program_status: ProgramStatuses,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProgramStatuses {
+    pub display_id: Option<String>,
+    pub records: Vec<ProgramStatus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramStatus {
+    pub id: String,
+    pub state: &'static str,
+    pub kind: &'static str,
+    pub progress_percent: Option<u32>,
+    pub app: String,
+    pub title: String,
+    pub message: String,
+    pub since_ms: u64,
 }
 
 /// The command that resumes a pane's agent session, as its daemon will run it.

@@ -4036,6 +4036,32 @@ message PaneStateChanged {
   // When the pane last accepted interactive or programmatic input, in milliseconds since the
   // Unix epoch by its daemon's clock. Absent until input is accepted.
   optional uint64 last_input_ms = 23;
+  PaneStateSource state_source = 24;
+  PaneProgramStatus program_status = 25;
+}
+
+enum PaneStateSource {
+  PANE_STATE_SOURCE_UNSPECIFIED = 0;
+  PANE_STATE_SOURCE_HOOK = 1;
+  PANE_STATE_SOURCE_SCREEN = 2;
+  PANE_STATE_SOURCE_PROCESS = 3;
+}
+
+message PaneProgramStatus {
+  // An empty id selects the root record. Absent while the display follows agent state.
+  optional string display_id = 1;
+  repeated ProgramStatus records = 2;
+}
+
+message ProgramStatus {
+  string id = 1;
+  string state = 2;
+  string kind = 3;
+  optional uint32 progress_percent = 4;
+  string app = 5;
+  string title = 6;
+  string message = 7;
+  uint64 since_ms = 8;
 }
 
 // The command that resumes a pane's agent session, run in the pane's directory.

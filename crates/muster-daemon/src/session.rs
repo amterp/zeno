@@ -680,6 +680,7 @@ pub(crate) struct Handing {
 #[derive(Clone, Copy)]
 pub(crate) struct Resuming<'a> {
     pub(crate) detection: Option<&'a proto::handoff::Detection>,
+    pub(crate) program_status_group: Option<i32>,
     pub(crate) turns: Turns,
     pub(crate) session_id: Option<&'a str>,
     pub(crate) resume: Option<&'a persist::Resume>,
@@ -4086,6 +4087,7 @@ impl Session {
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
     }
 
+    #[expect(clippy::too_many_lines, reason = "reports share pane lookup, dating, and publication")]
     fn apply_report(&mut self, report: Report) {
         let Some(index) = self.panes.iter().position(|pane| pane.serial == report.serial) else {
             return;
@@ -4116,6 +4118,7 @@ impl Session {
             | Reported::UnreadInput(_)
             | Reported::ImagePaste(_)
             | Reported::Input(_)
+            | Reported::ProgramStatus(_)
             | Reported::Settled(_) => {}
             Reported::Shown(effect) => {
                 self.emit(Payload::PaneEffect(proto::PaneEffect {
@@ -4129,6 +4132,7 @@ impl Session {
             Reported::Agent {
                 agent,
                 state,
+                source,
                 reported,
                 unreadable,
                 waiting: on_screen,
@@ -4175,8 +4179,11 @@ impl Session {
                 }
                 record.agent_compacts = agent_compacts(manifests.as_deref(), agent.as_deref());
                 record.agent_clears = agent_clears(manifests.as_deref(), agent.as_deref());
+                record.trust_osc_7501 =
+                    agent_trusts_osc_7501(manifests.as_deref(), agent.as_deref());
                 record.agent = agent;
                 record.set_agent_state(state);
+                record.set_state_source(source);
                 record.state_reported = reported;
                 record.screen_unreadable = unreadable;
                 record.prompt_covered_by = prompt_covered_by;
@@ -5329,7 +5336,7 @@ impl Session {
         }
         self.manifests_adopted = loading.load;
         let changed = self.detecting.adopt(loaded);
-        self.say_which_agents_compact();
+        self.refresh_manifest_capabilities();
         let unchanged = changed.is_empty() && loading.app == self.app_manifests;
         self.app_manifests = loading.app;
         if unchanged {
@@ -5350,20 +5357,21 @@ impl Session {
         Reply::done()
     }
 
-    /// Says again of every pane whether its agent compacts and clears. An override can give an
-    /// agent a compact or clear line or take one away while detection still finds the same agent,
-    /// and a pane taken over from an older daemon arrives saying nothing of it; the app sends its
-    /// manifests on every connect, which brings both here.
-    fn say_which_agents_compact(&mut self) {
+    /// A manifest can change a capability even when detection publishes the same agent state.
+    fn refresh_manifest_capabilities(&mut self) {
         let manifests = self.detecting.manifests();
         let mut changed = Vec::new();
         for pane in &mut self.panes {
             let agent = pane.record.agent.as_deref();
             let compacts = agent_compacts(manifests.as_deref(), agent);
             let clears = agent_clears(manifests.as_deref(), agent);
-            if (pane.record.agent_compacts, pane.record.agent_clears) != (compacts, clears) {
+            let trusts = agent_trusts_osc_7501(manifests.as_deref(), agent);
+            if (pane.record.agent_compacts, pane.record.agent_clears, pane.record.trust_osc_7501)
+                != (compacts, clears, trusts)
+            {
                 pane.record.agent_compacts = compacts;
                 pane.record.agent_clears = clears;
+                pane.record.trust_osc_7501 = trusts;
                 changed.push(pane.record.clone());
             }
         }
@@ -5929,6 +5937,10 @@ impl Session {
         let mut screen = Screen::new(grid, &self.settled).map_err(|error| error.to_string())?;
         drop(screen.output(replay));
         screen.replayed_from(resuming.oldest_row);
+        screen.program_status = crate::program_status::Statuses::restore(
+            &record.program_status,
+            resuming.program_status_group,
+        );
         record.prompt_covered_by = None;
         record.session_transcript = record
             .session_transcript
@@ -6569,6 +6581,12 @@ fn agent_clears(manifests: Option<&Manifests>, agent: Option<&str>) -> bool {
     })
 }
 
+fn agent_trusts_osc_7501(manifests: Option<&Manifests>, agent: Option<&str>) -> bool {
+    manifests.zip(agent).is_some_and(|(manifests, agent)| {
+        manifests.trusts_osc_7501(&muster_detect::Agent::new(agent))
+    })
+}
+
 fn turn_ended(pane: &str, agent: Option<&str>, waiting: bool) {
     log::debug(
         "daemon.agent.turn_ended",
@@ -6590,6 +6608,7 @@ fn set_reported_field(record: &mut proto::Pane, what: Reported) -> Result<bool, 
         Reported::ShiftCapture(capture) => Ok(replaced(&mut record.shift_capture, capture)),
         Reported::UnreadInput(unread) => Ok(replaced(&mut record.unread_input, unread)),
         Reported::ImagePaste(ready) => Ok(replaced(&mut record.image_paste, ready)),
+        Reported::ProgramStatus(records) => Ok(replaced(&mut record.program_status, records)),
         what => Err(what),
     }
 }
@@ -7551,6 +7570,7 @@ mod tests {
                 b"",
                 Resuming {
                     detection: None,
+                    program_status_group: None,
                     turns: Turns::default(),
                     session_id: None,
                     resume: None,

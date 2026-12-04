@@ -41,9 +41,10 @@ use region::{Definitions, RawRegion, RawRow, Region, Screen};
 /// `defer_idle_while_working`, holding idle reports behind a positive working signal. Engine 20
 /// adds `[session]` `clear`, the line that empties the session's context, and `resume_files`, the
 /// flags whose value may name a file a resume drops once it has gone. Engine 21 lets manifests
-/// define their own screen regions.
-pub const ENGINE_VERSION: u32 = 21;
+/// define their own screen regions. Engine 22 adds `trust_osc_7501`.
+pub const ENGINE_VERSION: u32 = 22;
 
+const TRUST_OSC_7501_ENGINE_VERSION: u32 = 22;
 const DEFINED_REGIONS_ENGINE_VERSION: u32 = 21;
 const DEFER_IDLE_ENGINE_VERSION: u32 = 19;
 
@@ -170,6 +171,7 @@ impl Detection {
 
 /// A manifest that parsed, validated and compiled.
 #[derive(Debug, Clone)]
+#[expect(clippy::struct_excessive_bools, reason = "independent manifest capabilities")]
 pub struct Manifest {
     id: String,
     version: Option<Version>,
@@ -179,6 +181,7 @@ pub struct Manifest {
     /// such as Codex's sandbox helper: the agent's process, but not the agent.
     helpers: Vec<String>,
     defer_idle_while_working: bool,
+    trust_osc_7501: bool,
     server: Option<Server>,
     regions: Definitions,
     rules: Vec<Rule>,
@@ -299,6 +302,10 @@ impl Manifest {
 
     pub(crate) fn defers_idle_while_working(&self) -> bool {
         self.defer_idle_while_working
+    }
+
+    pub(crate) fn trusts_osc_7501(&self) -> bool {
+        self.trust_osc_7501
     }
 
     /// How the harness's binary looks when it serves sessions other than its own, if it does.
@@ -624,6 +631,8 @@ struct RawManifest {
     helpers: Vec<String>,
     #[serde(default)]
     defer_idle_while_working: bool,
+    #[serde(default)]
+    trust_osc_7501: bool,
     server: Option<RawServer>,
     rows: Option<Vec<RawRow>>,
     regions: Option<BTreeMap<String, RawRegion>>,
@@ -757,6 +766,13 @@ fn default_region() -> String {
 }
 
 fn validate(manifest: &RawManifest, regions: &Definitions) -> Result<(), String> {
+    if manifest.trust_osc_7501
+        && manifest.min_engine_version.unwrap_or(0) < TRUST_OSC_7501_ENGINE_VERSION
+    {
+        return Err(format!(
+            "trust_osc_7501 needs min_engine_version {TRUST_OSC_7501_ENGINE_VERSION} or newer"
+        ));
+    }
     if manifest.defer_idle_while_working
         && manifest.min_engine_version.unwrap_or(0) < DEFER_IDLE_ENGINE_VERSION
     {
@@ -1341,6 +1357,7 @@ fn compile(raw: RawManifest, regions: Definitions) -> Result<Manifest, String> {
         script_paths: raw.script_paths,
         helpers: raw.helpers,
         defer_idle_while_working: raw.defer_idle_while_working,
+        trust_osc_7501: raw.trust_osc_7501,
         server: raw
             .server
             .map(|server| Server { subcommand: server.subcommand, remedy: server.remedy }),

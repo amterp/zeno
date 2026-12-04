@@ -720,11 +720,18 @@ impl PaneIo {
 
     /// Output for the pane, from its program or on its behalf: to its bridge and its terminal,
     /// then the modes it left read out for the writer.
-    fn output(&self, bytes: &[u8]) -> Vec<Happened> {
-        self.output_locked(self.screen(), bytes)
+    fn output(&self, bytes: &[u8], shell: Option<i32>) -> Vec<Happened> {
+        let mut screen = self.screen();
+        let before = screen.program_status.generation();
+        let happened = self.output_locked(&mut screen, bytes);
+        let status = &mut screen.program_status;
+        if status.generation() != before && status.has_active() {
+            status.observe_foreground(shell, self.foreground_group(), false);
+        }
+        happened
     }
 
-    fn output_locked(&self, mut screen: MutexGuard<'_, Screen>, bytes: &[u8]) -> Vec<Happened> {
+    fn output_locked(&self, screen: &mut Screen, bytes: &[u8]) -> Vec<Happened> {
         let mut happened = screen.output(bytes);
         let mut encoding = poison::lock(&self.encoding, "daemon.pane.encoding");
         if encoding.refresh(screen.terminal()) {
@@ -736,9 +743,9 @@ impl PaneIo {
     /// Resets the pane's terminal and its surface's, as Ghostty's `reset` does. The program is
     /// not told. Not while the pane is held for a handoff, as [`PaneIo::resize`] says.
     pub(crate) fn reset(&self) {
-        let screen = self.screen();
+        let mut screen = self.screen();
         if !self.deferred_while_held(Performed::Reset) {
-            drop(self.output_locked(screen, b"\x1bc"));
+            drop(self.output_locked(&mut screen, b"\x1bc"));
         }
     }
 
@@ -935,6 +942,7 @@ impl PaneIo {
                 Happened::ShiftCapture(capture) => {
                     reports.send(self.serial, Reported::ShiftCapture(capture));
                 }
+                Happened::ProgramStatus(_) => unreachable!("handled by the terminal"),
             }
         }
     }
@@ -1285,6 +1293,7 @@ impl Pane {
             detection,
             detecting: Arc::clone(watching.detecting),
             unsent: None,
+            program_status_published: 0,
             unread: if record.unread_input.is_some() {
                 Unread::stopped(unread::stuck_after(), io.foreground_group(), Instant::now())
             } else {
@@ -1520,6 +1529,7 @@ struct Reader {
     detecting: Arc<Detecting>,
     /// What detection published that the queue dropped, to send again at the next tick.
     unsent: Option<Reported>,
+    program_status_published: u64,
     /// The agent state detection last published.
     published: proto::AgentState,
     image_paste_published: Option<bool>,
@@ -1591,7 +1601,9 @@ impl Reader {
                 self.check_directory();
             }
             if now >= self.detection.due() {
-                self.detect(now);
+                let foreground = self.io.foreground_group();
+                self.detect(now, foreground);
+                self.publish_program_status(foreground, watched[0].revents == 0);
             }
             // Ridden on detection's ticks, which come at least twice a second.
             self.look_at_input(now);
@@ -1610,7 +1622,7 @@ impl Reader {
                 self.io.drew(Instant::now());
                 self.io.wait_for_room(stream::GRACE);
                 self.detection.observe(chunk);
-                let happened = self.io.output(chunk);
+                let happened = self.io.output(chunk, self.process);
                 self.io.dispatch(happened, &mut self.heard, &self.reports);
                 if !self.heard.reports_directory && due.is_none() {
                     due = Some(Instant::now() + CWD_CADENCE);
@@ -1633,25 +1645,42 @@ impl Reader {
         }
     }
 
+    fn publish_program_status(&mut self, foreground: Option<i32>, drained: bool) {
+        let mut screen = self.io.screen();
+        let status = &mut screen.program_status;
+        status.observe_foreground(self.process, foreground, drained);
+        let generation = status.generation();
+        if generation == self.program_status_published {
+            return;
+        }
+        let records = status.records().to_vec();
+        drop(screen);
+        if self.reports.send(self.io.serial, Reported::ProgramStatus(records)) {
+            self.program_status_published = generation;
+        }
+    }
+
     /// Ticks the pane's agent detection, and publishes what it says changed.
-    fn detect(&mut self, now: Instant) {
-        let published = self.detection.tick(&self.io, &self.detecting, now).map(|publication| {
-            let (agent, state) = detect::recorded(&publication);
-            let again =
-                state == proto::AgentState::Blocked && self.detection.published_after_ignored_key();
-            let (reported, unreadable) = (publication.reported, publication.unreadable);
-            let answering = publication.answering;
-            Reported::Agent {
-                agent,
-                state,
-                reported,
-                unreadable,
-                waiting: publication.waiting,
-                prompt_covered_by: publication.prompt_covered_by,
-                again,
-                answering,
-            }
-        });
+    fn detect(&mut self, now: Instant, foreground: Option<i32>) {
+        let published =
+            self.detection.tick(&self.io, &self.detecting, now, foreground).map(|publication| {
+                let (agent, state) = detect::recorded(&publication);
+                let again = state == proto::AgentState::Blocked
+                    && self.detection.published_after_ignored_key();
+                let (reported, unreadable) = (publication.reported, publication.unreadable);
+                let answering = publication.answering;
+                Reported::Agent {
+                    agent,
+                    state,
+                    source: detect::state_source(publication.source),
+                    reported,
+                    unreadable,
+                    waiting: publication.waiting,
+                    prompt_covered_by: publication.prompt_covered_by,
+                    again,
+                    answering,
+                }
+            });
         if let Some(Reported::Agent { state, .. }) = &published {
             // A turn a chore started - a rename, say - is not the agent's answer to anything,
             // and the mark of the turn before it is kept.
@@ -2087,6 +2116,7 @@ mod tests {
             agent: Some("claude".to_string()),
             state: proto::AgentState::Working,
             reported: false,
+            source: proto::StateSource::Screen,
             unreadable: false,
             prompt_covered_by: None,
             waiting: None,
@@ -2117,7 +2147,7 @@ mod tests {
         let (bridge, frames) = Bridge::for_test();
         let id = bridge.id();
         io.attach(bridge, None, false).expect("attached");
-        io.output(&vec![b'x'; usize::try_from(stream::WINDOW).unwrap()]);
+        io.output(&vec![b'x'; usize::try_from(stream::WINDOW).unwrap()], None);
         assert!(io.screen().bridge_is_full());
         (io, id, frames)
     }

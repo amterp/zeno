@@ -236,6 +236,8 @@ pub(crate) fn read_pane(given: &Value) -> Pane {
         state_since_ms: None,
         idle_since_ms: None,
         last_input_ms: None,
+        state_source: "",
+        program_status: muster_core::mirror::ProgramStatuses::default(),
     }
 }
 

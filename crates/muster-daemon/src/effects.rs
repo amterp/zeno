@@ -36,6 +36,7 @@ pub(crate) enum Happened {
     Shown(Shown),
     /// What the program now says with XTSHIFTESCAPE.
     ShiftCapture(Option<bool>),
+    ProgramStatus(crate::program_status::Update),
 }
 
 impl Happened {
@@ -52,6 +53,10 @@ impl Happened {
                 }))
             }
             Effect::Progress(progress) => Happened::Shown(Shown::Progress(progress_of(*progress))),
+            Effect::ProgramStatus(report) => Happened::ProgramStatus((*report).into()),
+            Effect::ShellBoundary => {
+                Happened::ProgramStatus(crate::program_status::Update::ShellBoundary)
+            }
             Effect::ClipboardWrite { location, contents } => {
                 // A program may offer several representations; the app writes text.
                 let text = contents
@@ -166,6 +171,7 @@ pub(crate) struct Report {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Reported {
     ImagePaste(bool),
+    ProgramStatus(Vec<proto::ProgramStatus>),
     Title(String),
     Cwd(PathBuf),
     Shown(Shown),
@@ -177,6 +183,7 @@ pub(crate) enum Reported {
     Agent {
         agent: Option<String>,
         state: proto::AgentState,
+        source: proto::StateSource,
         reported: bool,
         unreadable: bool,
         prompt_covered_by: Option<String>,

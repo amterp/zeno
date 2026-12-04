@@ -250,7 +250,14 @@ any of the three canvas requests.
 directory, harness, the agent's state and since when, what the agent reports of itself, its maker
 and whether it is hidden or quiet. An event when a pane appears, when anything a client reads of
 it changes, and its id when it closes. A client replaces what it holds of a pane with each event's.
-Output fires nothing, and neither does a title on its own.
+The feed carries pane records. A title change arrives with the next pane update.
+
+Since 0.8, a pane includes `state_source` alongside its agent state. To draw a pane, use
+`display_state` and `display_state_source`. When OSC 7501 supplies the display, look up
+`display_program_status_id` in `program_status`. An empty id selects the root record.
+Records carry the pane's program-reported state, message, title, app, progress and provenance.
+An OSC report can set the display to `ERROR`. Use `state` to follow agent detection and
+`since_ms` to time that state. A program record carries its own `since_ms`.
 
 Since 0.6, a canvas's `Pane.canvas` holds the revision, kind, title, byte count, and optional
 opener id. A successful write publishes its revision through PaneChanged before its answer.

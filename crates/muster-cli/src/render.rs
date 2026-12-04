@@ -347,8 +347,25 @@ fn pane_state<'a>(
     match (pane.and_then(|pane| pane.canvas.as_ref()), agent) {
         (_, Some(agent)) if agent.state == "unreachable" => "unreachable",
         (Some(_), _) => "canvas",
-        (_, agent) => agent.map_or("unknown", |agent| agent.state.as_str()),
+        (_, agent) => agent.map_or("unknown", display_state),
     }
+}
+
+fn display_state(agent: &muster_proto::PaneStateChanged) -> &str {
+    displayed_program(agent).map_or(&agent.state, |report| &report.state)
+}
+
+fn displayed_program(
+    agent: &muster_proto::PaneStateChanged,
+) -> Option<&muster_proto::ProgramStatus> {
+    let statuses = agent.program_status.as_ref()?;
+    let id = statuses.display_id.as_ref()?;
+    statuses.records.iter().find(|report| &report.id == id)
+}
+
+fn display_since_ms(agent: &muster_proto::PaneStateChanged) -> i64 {
+    displayed_program(agent)
+        .map_or(agent.since_ms, |report| i64::try_from(report.since_ms).unwrap_or(i64::MAX))
 }
 
 fn pane_state_answer(agent: &muster_proto::PaneStateChanged, json: bool) -> String {
@@ -1054,7 +1071,7 @@ impl Rows<'_> {
         let (widths, now_ms, say_machine) = (self.widths, self.now_ms, self.say_machine);
         let agent = self.states.get(pane.pane_id.as_str()).copied();
         let state = pane_state(Some(pane), agent);
-        let held = agent.map(|agent| held_for(agent.since_ms, now_ms)).unwrap_or_default();
+        let held = agent.map(|agent| held_for(display_since_ms(agent), now_ms)).unwrap_or_default();
         let mut line = format!(
             "  {}{}  {}  {}  {}  {}",
             if has_keyboard { styled("▸", NAME) + " " } else { "  ".to_string() },
@@ -1071,6 +1088,12 @@ impl Rows<'_> {
         // read as what the pane is doing now.
         let subtitle =
             pane.canvas.as_ref().map_or(pane.subtitle.as_str(), |canvas| canvas.title.as_str());
+        let subtitle = agent
+            .and_then(displayed_program)
+            .and_then(|report| {
+                [&report.message, &report.title].into_iter().find(|text| !text.is_empty())
+            })
+            .map_or(subtitle, String::as_str);
         match waiting.filter(|waiting| state == "waiting" && !waiting.is_empty()) {
             Some(waiting) => line.push_str(&styled(&format!(" · on {waiting}"), QUIET)),
             None if !subtitle.is_empty() && (state != "unreachable" || pane.canvas.is_some()) => {
@@ -1412,6 +1435,7 @@ fn agent_style(state: &str) -> Style {
         "blocked" => Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Yellow))),
         "stuck" => Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Magenta))),
         "done" => Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Green))),
+        "error" => Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Red))),
         "waiting" => Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Blue))),
         _ => QUIET,
     }
@@ -1476,7 +1500,8 @@ impl Widths {
             let agent = states.get(pane.pane_id.as_str());
             let state = pane_state(Some(pane), agent.copied());
             widths.state = widths.state.max(state.width());
-            let held = agent.map(|agent| held_for(agent.since_ms, now_ms)).unwrap_or_default();
+            let held =
+                agent.map(|agent| held_for(display_since_ms(agent), now_ms)).unwrap_or_default();
             widths.held = widths.held.max(held.width());
         };
         // A helper listed under its maker is a row among the window's own, so it is measured
@@ -1587,6 +1612,7 @@ fn with_pane(
     row["color"] = json!((!pane.color.is_empty()).then_some(&pane.color));
     if let Some(canvas) = &pane.canvas {
         row["state"] = pane_state(Some(pane), agent).into();
+        row["display_state"] = row["state"].clone();
         row["canvas"] = json!({
             "kind": canvas_kind(canvas.kind()),
             "title": canvas.title,
@@ -1604,8 +1630,29 @@ fn with_pane(
 /// `.facts.context_used > 80` does not find an agent that may be gone. `last_state` says what it
 /// was.
 fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) -> Value {
+    let source =
+        agent.map(|agent| agent.state_source().as_str()).filter(|source| !source.is_empty());
+    let statuses = agent.and_then(|agent| agent.program_status.as_deref());
+    let display = agent.and_then(displayed_program);
     let said = json!({
         "state": agent.map_or("unknown", |agent| agent.state.as_str()),
+        "state_source": source,
+        "display_state": agent.map_or("unknown", display_state),
+        "display_state_source": display.map_or(source, |_| Some("osc7501")),
+        "display_program_status_id": display.map(|record| &record.id),
+        "program_status": statuses.into_iter().flat_map(|status| &status.records).map(|record| {
+            json!({
+                "id": record.id,
+                "source": "osc7501",
+                "state": record.state,
+                "kind": Some(&record.kind).filter(|kind| !kind.is_empty()),
+                "app": Some(&record.app).filter(|app| !app.is_empty()),
+                "title": Some(&record.title).filter(|title| !title.is_empty()),
+                "message": Some(&record.message).filter(|message| !message.is_empty()),
+                "progress_percent": record.progress_percent,
+                "since_ms": record.since_ms,
+            })
+        }).collect::<Vec<_>>(),
         "last_state": agent.map(|agent| agent.last_state.as_str()).filter(|last| !last.is_empty()),
         "since": agent.map_or(Value::Null, |agent| since_json(agent.since_ms)),
         "idle_since_ms": agent.and_then(|agent| agent.idle_since_ms),
@@ -1654,6 +1701,10 @@ fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) ->
                 "unread_input",
                 "rang",
                 "reported",
+                "program_status",
+                "state_source",
+                "display_state_source",
+                "display_program_status_id",
                 "subtitle",
                 "prompt_covered_by",
                 "wake_held",
