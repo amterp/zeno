@@ -40,7 +40,17 @@ def check(checkout, target, mount):
 
     missing = mount / "target/missing-probe"
     refused = run(checkout, mount, missing)
-    assert refused.returncode != 0 and str(missing) in refused.stderr, refused
+    assert refused.returncode == 127 and str(missing) in refused.stderr, refused
+
+
+def make_checkout(root):
+    checkout = root / "checkout with spaces"
+    runner = checkout / "tools/linux-run"
+    runner.mkdir(parents=True)
+    (checkout / "crates").mkdir()
+    for name in ("run", "Dockerfile"):
+        shutil.copy2(RUNNER / name, runner / name)
+    return checkout
 
 
 def main():
@@ -48,13 +58,7 @@ def main():
         raise SystemExit(__doc__)
     with TemporaryDirectory(prefix="muster-linux-run-") as scratch:
         root = Path(scratch).resolve()
-        checkout = root / "checkout with spaces"
-        runner = checkout / "tools/linux-run"
-        runner.mkdir(parents=True)
-        (checkout / "crates").mkdir()
-        for name in ("run", "Dockerfile"):
-            shutil.copy2(RUNNER / name, runner / name)
-
+        checkout = make_checkout(root)
         external = root / "external target"
         external.mkdir()
         target = checkout / "target"
@@ -62,7 +66,8 @@ def main():
         check(checkout, external, checkout)
         check(checkout, external, Path("/muster-test-checkout"))
 
-        target.unlink()
+        checkout = make_checkout(root / "plain")
+        target = checkout / "target"
         target.mkdir()
         check(checkout, target, Path("/muster-test-checkout"))
 

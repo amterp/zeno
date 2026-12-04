@@ -37,11 +37,23 @@ fi
 # them resolve.
 mount=${MUSTER_LINUX_ROOT:-$root}
 
+set -- "$tag" /bin/sh -c '
+    if ! command -v "$1" >/dev/null 2>&1; then
+        printf "linux-run: cannot execute %s in the container\n" "$1" >&2
+        exit 127
+    fi
+    exec "$@"
+' linux-run "$@"
+if [ -L "$root/target" ]; then
+    target=$(cd -P "$root/target" && pwd -P)
+    set -- -v "$target:$mount/target" "$@"
+fi
+
 # --init puts a reaping init at pid 1, as a real machine has: a daemon that hands its panes
 # over exits, and whoever adopts their processes must reap them, which a test binary at pid 1
 # never would.
 set -- --rm --init --platform "$platform" --user "$(id -u):$(id -g)" \
-    -v "$root:$mount" -w "$mount${PWD#"$root"}" -e HOME=/tmp "$tag" "$@"
+    -v "$root:$mount" -w "$mount${PWD#"$root"}" -e HOME=/tmp "$@"
 for name in $(env | sed -n 's/^\(RUST_[A-Za-z0-9_]*\)=.*/\1/p') MUSTER_WAIT_LOG; do
     if [ -n "$(printenv "$name" || true)" ]; then
         set -- -e "$name" "$@"
