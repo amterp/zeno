@@ -11,6 +11,7 @@ use std::path::Path;
 
 use muster_core::diagnostics::clock;
 use muster_daemon_proto::{self as daemon_proto, ConnectionKind, ManifestSource};
+use muster_detect::DirectoryAdapter;
 use serde_json::{Value, json};
 
 use crate::render::{NAME, QUIET};
@@ -246,8 +247,9 @@ pub fn check(
     }
     let shown = path.display();
     let checked = if muster_detect::is_override_file(path) {
-        muster_detect::read_override(path)
-            .and_then(|(manifest, text)| resolves(&manifest, environment).map(|_| (manifest, text)))
+        muster_detect::read_override(path).and_then(|(manifest, text)| {
+            resolves(&manifest, environment).map(|()| (manifest, text))
+        })
     } else {
         Err("the daemon reads only files ending in .toml from its override directory, so it \
              would never read this one"
@@ -334,19 +336,16 @@ fn musters_own(environment: &BTreeMap<String, String>, id: &str) -> bool {
     own.agents().any(|agent| agent.id() == id)
 }
 
-/// For a manifest that extends another, the manifests a daemon on this machine would load and
-/// the harnesses it builds on there, nearest first, or the loader's reason it cannot be laid over
-/// its base; nothing to check for one that extends none.
+/// Nothing for a manifest that extends none, else for one that extends another the loader's
+/// reason it cannot be laid over its base on this machine, if any.
 fn resolves(
     manifest: &muster_detect::Written,
     environment: &BTreeMap<String, String>,
-) -> Result<Option<(muster_detect::Manifests, Vec<muster_detect::Agent>)>, String> {
+) -> Result<(), String> {
     if manifest.extends().is_none() {
-        return Ok(None);
+        return Ok(());
     }
-    let manifests = super::loaded(environment);
-    let (_, bases) = manifests.resolve_written(manifest)?;
-    Ok(Some((manifests, bases)))
+    super::loaded(environment).resolve_written(manifest).map(|_| ())
 }
 
 /// [`check`] for a harness directory, read with the loader's own function.
@@ -360,9 +359,10 @@ fn check_directory(
     let engine = muster_detect::ENGINE_VERSION;
     let contract = muster_adapters::directory::CONTRACT;
     let read = muster_detect::read_harness_directory(path).and_then(|harness| {
-        resolves(&harness.manifest, environment).map(|resolved| (harness, resolved))
+        let manifests = super::loaded_with_directory(environment, path, harness.clone());
+        manifests.resolve_written(&harness.manifest).map(|_| (harness, manifests))
     });
-    let (harness, resolved) = match read {
+    let (harness, manifests) = match read {
         Ok(read) => read,
         Err(problem) => {
             if json {
@@ -384,19 +384,11 @@ fn check_directory(
     let version = harness.manifest.version();
     let extends = harness.manifest.extends();
     let min_engine = muster_detect::Manifest::required_engine(&harness.text);
-    // A variant with no adapter of its own runs its base's hooks, so the daemon uses the nearest
-    // base's adapter for it.
-    let inherited = || {
-        let (manifests, bases) = resolved.as_ref()?;
-        bases.iter().find_map(|base| {
-            let adapter = manifests.adapter_for(base.id())?;
-            Some((adapter.name().to_string(), base.id().to_string()))
-        })
-    };
-    let (adapter, adapter_from) = match &harness.adapter {
-        Some(own) => (Some(own.name.clone()), None),
-        None => inherited().map_or((None, None), |(name, base)| (Some(name), Some(base))),
-    };
+    // The daemon keeps the highest layer's adapter for an id, and a variant with none runs its
+    // base's, so the one in use may be in another directory than this.
+    let adapter = manifests.adapter_for(id);
+    let adapter_directory =
+        adapter.map(|adapter| adapter.directory.as_path()).filter(|directory| *directory != path);
     let _ = if json {
         writeln!(
             out,
@@ -409,8 +401,8 @@ fn check_directory(
                 "min_engine_version": min_engine,
                 "engine": engine,
                 "extends": extends,
-                "adapter": adapter,
-                "adapter_from": adapter_from,
+                "adapter": adapter.map(DirectoryAdapter::name),
+                "adapter_directory": adapter.map(|adapter| adapter.directory.display().to_string()),
                 "contract": contract,
                 "unknown_keys": harness.unknown_keys,
                 "replaces_musters_own": replaces,
@@ -427,9 +419,11 @@ fn check_directory(
         if let Some(min_engine) = min_engine {
             about.push(format!("needs engine {min_engine}"));
         }
-        about.push(match (&adapter, &adapter_from) {
-            (Some(name), Some(base)) => format!("adapter {name}, from {base}"),
-            (Some(name), None) => format!("adapter {name}"),
+        about.push(match (adapter, adapter_directory) {
+            (Some(adapter), Some(directory)) => {
+                format!("adapter {}, from {}", adapter.name(), directory.display())
+            }
+            (Some(adapter), None) => format!("adapter {}", adapter.name()),
             (None, _) => "no adapter".to_string(),
         });
         let directory = environment::muster_home(environment).map_or_else(

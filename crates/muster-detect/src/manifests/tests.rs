@@ -586,6 +586,35 @@ fn a_harness_directory_without_an_adapter_leaves_the_one_below_in_place() {
     );
 }
 
+/// A directory read as though it were among a person's: it replaces the one there by its name,
+/// and the adapter kept is the one the loader keeps for that id, whichever layer holds it.
+#[test]
+fn a_directory_placed_among_a_person_s_is_loaded_as_one_of_them() {
+    let (shipped, mine) = both_sprockets("placed");
+    let elsewhere = Overrides::new(
+        "placed-elsewhere",
+        &[("sprocket/manifest.toml", &harness("sprocket", "9"))],
+    );
+    let placed = elsewhere.0.join("sprocket");
+    let read = read_harness_directory(&placed).unwrap();
+    let sources =
+        Sources { shipped: Some(&shipped.0), harnesses: Some(&mine.0), ..Sources::default() };
+    let (manifests, warnings) = Manifests::load_with_directory(&sources, &placed, read.clone());
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let sprocket = Agent::new("sprocket");
+    assert_eq!(manifests.source(&sprocket), Some(&Source::Directory(placed.clone())));
+    let adapter = manifests.adapter_for("sprocket").expect("the shipped adapter stays");
+    assert_eq!(
+        (adapter.name(), adapter.directory.as_path()),
+        ("Sprocket", shipped.0.join("sprocket").as_path()),
+        "the placed directory replaced the person's one by that name, adapter and all"
+    );
+
+    let (alone, _) = Manifests::load_with_directory(&Sources::default(), &placed, read);
+    assert_eq!(alone.source(&sprocket), Some(&Source::Directory(placed)));
+    assert!(alone.adapter_for("sprocket").is_none());
+}
+
 #[test]
 fn a_shipped_directory_adapter_is_found_and_a_harness_without_one_has_none() {
     let manifests = shipped_in_checkout();

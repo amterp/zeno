@@ -658,6 +658,7 @@ fn check_reads_a_harness_directory_as_the_daemon_would() {
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
     let said = text(&ran.stdout);
     assert!(said.contains("the harness opencode") && said.contains("adapter OpenCode"), "{said}");
+    assert!(!said.contains(", from "), "its own adapter: {said}");
     assert!(said.contains("would be used over Muster's own opencode"), "{said}");
 
     let later = home.0.join("later");
@@ -668,6 +669,30 @@ fn check_reads_a_harness_directory_as_the_daemon_would() {
     let ran = home.muster(&["harness", "check", &later.join("opencode").display().to_string()]);
     assert_eq!(ran.status.code(), Some(1));
     assert!(text(&ran.stderr).contains("written for contract 2"), "{}", text(&ran.stderr));
+}
+
+/// A directory with no adapter of its own, put among a person's, leaves the daemon the adapter of
+/// the layer below it, and `check` names that one and where it is.
+#[test]
+fn check_names_the_adapter_the_daemon_would_keep() {
+    let home = Home::new("check-kept-adapter");
+    let shipped = home.extras().join("harnesses/opencode");
+    let mine = home.0.join("mine/opencode");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::copy(shipped.join("manifest.toml"), mine.join("manifest.toml")).unwrap();
+    let checked = mine.display().to_string();
+
+    let ran = home.muster(&["harness", "check", &checked]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    let said = text(&ran.stdout);
+    assert!(said.contains("adapter OpenCode, from "), "the shipped adapter: {said}");
+    assert!(said.contains("harnesses/opencode."), "{said}");
+
+    let ran = home.muster(&["--json", "harness", "check", &checked]);
+    let answer: serde_json::Value = serde_json::from_slice(&ran.stdout).expect("JSON");
+    assert_eq!(answer["adapter"], "OpenCode", "{answer}");
+    let from = answer["adapter_directory"].as_str().expect("a directory");
+    assert!(from.ends_with("harnesses/opencode") && from != checked, "{answer}");
 }
 
 #[test]

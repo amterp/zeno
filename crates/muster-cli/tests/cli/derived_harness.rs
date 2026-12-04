@@ -115,7 +115,9 @@ fn the_variant_is_its_own_agent_with_its_base_s_adapter() {
     let checked =
         ok(&cog.muster(&["harness", "check", &cog.harnesses().join(ID).display().to_string()]));
     assert!(checked.contains(&format!("extends {BASE}")), "{checked}");
-    assert!(checked.contains(&format!(", from {BASE}")), "its base's adapter: {checked}");
+    let base = cog.harnesses().join(BASE);
+    let from = format!(", from {}", base.display());
+    assert!(checked.contains(&from), "its base's adapter: {checked}");
     let orphan = cog.home.join("cog.toml");
     let text = std::fs::read_to_string(cog.harnesses().join(ID).join("manifest.toml")).unwrap();
     std::fs::write(&orphan, text.replace(&format!("\"{BASE}\""), "\"nowhere\"")).unwrap();

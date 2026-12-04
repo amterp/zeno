@@ -54,6 +54,23 @@ impl Installable {
 /// machine an app runs on, a person's harness directories and override files. Not a daemon's:
 /// installing an adapter or checking a manifest is about this machine, and needs no daemon.
 pub(crate) fn loaded(environment: &BTreeMap<String, String>) -> Manifests {
+    loading(environment, Manifests::load)
+}
+
+/// [`loaded`], with the harness directory at `path` read as though a person had put it among
+/// their harness directories.
+pub(crate) fn loaded_with_directory(
+    environment: &BTreeMap<String, String>,
+    path: &Path,
+    harness: muster_detect::HarnessDirectory,
+) -> Manifests {
+    loading(environment, |sources| Manifests::load_with_directory(sources, path, harness))
+}
+
+fn loading(
+    environment: &BTreeMap<String, String>,
+    load: impl FnOnce(&Sources<'_>) -> (Manifests, Vec<muster_detect::Warning>),
+) -> Manifests {
     let shipped = extras(environment, std::env::current_exe().ok())
         .ok()
         .map(|extras| extras.join("harnesses"));
@@ -61,7 +78,7 @@ pub(crate) fn loaded(environment: &BTreeMap<String, String>) -> Manifests {
     let synced = home.as_deref().map(muster_daemon_proto::install::synced_harnesses);
     let harnesses = home.as_deref().map(|home| home.join("harnesses"));
     let overrides = home.map(|home| home.join("agent-detection"));
-    let (manifests, _) = Manifests::load(&Sources {
+    let (manifests, _) = load(&Sources {
         shipped: shipped.as_deref(),
         synced: synced.as_deref(),
         harnesses: harnesses.as_deref(),

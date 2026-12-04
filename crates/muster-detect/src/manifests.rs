@@ -299,22 +299,37 @@ impl Manifests {
     /// from a lower layer. A missing directory is nothing from that layer, and one directory or
     /// file that cannot be used is a warning that leaves the rest loading.
     pub fn load(sources: &Sources<'_>) -> (Manifests, Vec<Warning>) {
-        Manifests::loading(sources, None)
+        Manifests::loading(sources, None, None)
     }
 
     /// [`Manifests::load`], with `draft`, a manifest a person is writing, read as though it
     /// were saved in the overrides directory under its own file name, in place of any file there
     /// by that name: so it is ordered among the other overrides as it would be once saved.
     pub fn load_with_draft(sources: &Sources<'_>, draft: Draft<'_>) -> (Manifests, Vec<Warning>) {
-        Manifests::loading(sources, Some(draft))
+        Manifests::loading(sources, Some(draft), None)
     }
 
-    fn loading(sources: &Sources<'_>, mut draft: Option<Draft<'_>>) -> (Manifests, Vec<Warning>) {
+    /// [`Manifests::load`], with `harness`, the directory at `path`, read as though it were
+    /// among a person's harness directories under its own name, in place of any directory there
+    /// by that name: what a daemon would make of it once it is put there.
+    pub fn load_with_directory(
+        sources: &Sources<'_>,
+        path: &Path,
+        harness: HarnessDirectory,
+    ) -> (Manifests, Vec<Warning>) {
+        Manifests::loading(sources, None, Some((path, harness)))
+    }
+
+    fn loading(
+        sources: &Sources<'_>,
+        mut draft: Option<Draft<'_>>,
+        directory: Option<(&Path, HarnessDirectory)>,
+    ) -> (Manifests, Vec<Warning>) {
         let mut candidates = Manifests::built_in_candidates();
         let mut warnings = Vec::new();
 
         if let Some(root) = sources.shipped {
-            load_directories(root, Source::Shipped, &mut candidates, &mut warnings);
+            load_directories(Some(root), Source::Shipped, &mut candidates, &mut warnings, None);
         }
 
         for (name, text) in sources.app {
@@ -328,11 +343,12 @@ impl Manifests {
         }
 
         if let Some(root) = sources.synced {
-            load_directories(root, Source::Synced, &mut candidates, &mut warnings);
+            load_directories(Some(root), Source::Synced, &mut candidates, &mut warnings, None);
         }
 
-        if let Some(root) = sources.harnesses {
-            load_directories(root, Source::Directory, &mut candidates, &mut warnings);
+        if sources.harnesses.is_some() || directory.is_some() {
+            let root = sources.harnesses;
+            load_directories(root, Source::Directory, &mut candidates, &mut warnings, directory);
         }
 
         let overrides = sources.overrides;
@@ -1040,24 +1056,41 @@ fn over(
 
 /// Every harness directory under `root`, each placed on its own: one that cannot be used is a
 /// warning, and the others load all the same.
+/// The harness directories under `root`, by name, with `placed` read in place of the one there
+/// by its name, or among them where that name falls.
 fn load_directories(
-    root: &Path,
+    root: Option<&Path>,
     source: fn(PathBuf) -> Source,
     candidates: &mut Vec<Candidate>,
     warnings: &mut Vec<Warning>,
+    mut placed: Option<(&Path, HarnessDirectory)>,
 ) {
-    let found = match directory::directories(root) {
-        Ok(found) => found,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
-        Err(error) => {
-            let problem = format!("the directory could not be read: {error}");
-            warnings.push(Warning::ignored(source(root.to_path_buf()), problem));
-            return;
+    let mut found = Vec::new();
+    if let Some(root) = root {
+        match directory::directories(root) {
+            Ok(listed) => found = listed,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                let problem = format!("the directory could not be read: {error}");
+                warnings.push(Warning::ignored(source(root.to_path_buf()), problem));
+            }
         }
-    };
+    }
+    let placed_at = placed
+        .as_ref()
+        .and_then(|(path, _)| path.file_name())
+        .map(|name| root.map_or_else(|| PathBuf::from(name), |root| root.join(name)));
+    if let Some(at) = placed_at.as_ref().filter(|at| !found.contains(at)) {
+        found.push(at.clone());
+        found.sort();
+    }
     for path in found {
-        match read_harness_directory(&path) {
-            Ok(harness) => {
+        let read = match placed.take_if(|_| Some(&path) == placed_at.as_ref()) {
+            Some((placed, harness)) => Ok((placed.to_path_buf(), harness)),
+            None => read_harness_directory(&path).map(|harness| (path.clone(), harness)),
+        };
+        match read {
+            Ok((path, harness)) => {
                 if !harness.unknown_keys.is_empty() {
                     warnings.push(Warning {
                         source: source(path.clone()),

@@ -485,6 +485,9 @@ another agent, or a detection engine newer than the daemon's.
 reads one and says whether it would use it, giving the daemon's own reason when it would not. It
 asks no daemon, so it checks against this `muster`'s detection engine and adapter contract, which
 are the daemon's when both come from the same Muster. It exits 1 for one the daemon would ignore.
+For a directory it names the adapter the daemon would keep for that id with the directory put
+among yours, and where that adapter is: a directory with no `adapter.toml` keeps the one a lower
+layer holds for the same id, or for a variant its base's.
 
     muster harness check ~/.muster/harnesses/sprocket
     muster harness check ~/.muster/agent-detection/sprocket.toml
