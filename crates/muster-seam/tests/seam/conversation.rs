@@ -155,10 +155,11 @@ fn asking_from_another_window_focuses_the_existing_pane() {
     open_second_window(&open.daemon);
     let before = open_group("window-1", "g");
     until_loaded("window-1");
+    let pane_count = snapshot(&mut open.control).panes.len();
 
     let after = open_group("window-2", "g");
     assert_eq!(after, before);
-    assert_eq!(snapshot(&mut open.control).panes.len(), 2);
+    assert_eq!(snapshot(&mut open.control).panes.len(), pane_count);
 }
 
 #[test]
@@ -166,6 +167,7 @@ fn opening_a_conversation_reports_its_closed_window() {
     let mut open = Open::built();
     open_second_window(&open.daemon);
     let before = open_group("window-2", "g");
+    let pane_count = snapshot(&mut open.control).panes.len();
     assert_ok(&answer_in("window-2", request::Payload::CloseWindow(CloseWindow {})));
 
     assert_eq!(open_group("window-1", "g"), before);
@@ -174,7 +176,7 @@ fn opening_a_conversation_reports_its_closed_window() {
         Some(event::Payload::ReopenWindow(asked))
             if asked.name == before.window && asked.show == before.pane_id
     )));
-    assert_eq!(snapshot(&mut open.control).panes.len(), 2);
+    assert_eq!(snapshot(&mut open.control).panes.len(), pane_count);
 }
 
 #[test]
@@ -1661,6 +1663,7 @@ extern "C" fn note(bytes: *const u8, len: usize) {
                 | event::Payload::ViewChanged(_)
                 | event::Payload::PaneStateChanged(_)
                 | event::Payload::GroupsChanged(_)
+                | event::Payload::ReopenWindow(_)
         )
     );
     if kept {
