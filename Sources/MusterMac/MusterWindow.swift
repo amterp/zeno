@@ -252,6 +252,9 @@ public final class MusterWindow: NSObject {
     split.attach(sidebar: sidebar, strip: tabView)
     tabView.attach(empty: empty)
     tabView.refused = { [weak self] in self?.tell($0, $1) }
+    tabView.onFloatingBounds = { [weak self] pane, tab, bounds, then in
+      self?.speaking { Core.changeFloating(.bounds(bounds), pane: pane, tab: tab, then: then) }
+    }
     split.attach(banners: banners.hosting, room: banners.room)
     banners.show(window.isMainWindow)
     banners.onLink = { [weak self] url, daemon, group in
@@ -431,6 +434,13 @@ public final class MusterWindow: NSObject {
   /// torn down - a surface belongs to its pane, and outlives every tab that shows it
   /// (`architecture.md`, a surface belongs to its pane).
   public func apply(_ contents: WindowContents) {
+    if contents.keyboard == nil, let previous = keyboardKey,
+      let view = surfaces.chrome(for: previous)?.content.view,
+      let responder = window.firstResponder as? NSView,
+      responder === view || responder.isDescendant(of: view)
+    {
+      window.makeFirstResponder(nil)
+    }
     // Before the tab applies, so what is left over waits off screen with its bridge running,
     // which is what makes returning to a tab free rather than the half-second its machine takes
     // to open another ssh session. A tree not described yet keeps what the tab has.
@@ -441,7 +451,7 @@ public final class MusterWindow: NSObject {
     // time: the core sends the whole view, so this is idempotent by the same argument the rest
     // of this function is - and the surface itself skips a number it already has, which is what
     // stops a publish per agent transition from reflowing the window.
-    for leaf in contents.tree?.leaves ?? [] {
+    for leaf in contents.leaves {
       guard let content = tabView.chrome(for: leaf.key)?.content else { continue }
       report(content.setFontSizeOffset(leaf.fontSizeOffset))
       if let info = leaf.canvas, let canvas = content as? CanvasView { canvas.apply(canvas: info) }
@@ -454,7 +464,7 @@ public final class MusterWindow: NSObject {
     applyConversationMembers()
     sidebar.apply(roster: roster, agents: agents, keyboard: keyboardKey)
     zoomed = contents.zoomed
-    empty.apply(showing: contents.tab != nil)
+    empty.apply(showing: contents.tab != nil && (contents.tree != nil || contents.floating.isEmpty))
     applyTitle()
   }
 
@@ -939,6 +949,10 @@ extension MusterWindow: NSMenuItemValidation {
     if item.action == #selector(quietPane(_:)) {
       item.state = keyboard?.quiet == true ? .on : .off
     }
+    if item.action == #selector(toggleFloatingPane(_:)) { return tabView.topFloat != nil }
+    if item.action == #selector(restoreFloatingPane(_:)) {
+      return tabView.lastMinimizedFloat != nil
+    }
     return Self.isAvailable(
       item.action, keyboard: keyboard,
       replying: banners.holdsKeyboard || focusedConversation?.host.holdsKeyboard == true,
@@ -958,6 +972,10 @@ extension MusterWindow: NSMenuItemValidation {
     case #selector(compactAgent(_:)): keyboard?.compactable ?? false
     case #selector(clearAgent(_:)): keyboard?.clearable ?? false
     case #selector(restartAgent(_:)): !(keyboard?.resumesAs.isEmpty ?? true)
+    case #selector(floatPane(_:)): keyboard != nil && keyboard?.floatingMinimized == nil
+    case #selector(tilePane(_:)), #selector(minimizeFloatingPane(_:)),
+      #selector(raiseFloatingPane(_:)), #selector(lowerFloatingPane(_:)):
+      keyboard?.floatingMinimized == false
     default: true
     }
   }
@@ -1170,6 +1188,55 @@ private func described(_ rect: NSRect) -> String {
 extension MusterWindow {
   @objc public func splitRight(_ sender: Any?) {
     split(side: "right")
+  }
+
+  @objc public func newFloatingPane(_ sender: Any?) {
+    speaking {
+      Core.newFloating { [weak self] why in
+        if let why { self?.tell("Could not open floating pane", why) }
+      }
+    }
+  }
+
+  @objc public func toggleFloatingPane(_ sender: Any?) {
+    guard let float = tabView.topFloat else { return }
+    changeFloating(float.minimized ? .restore : .minimize, pane: float.key)
+  }
+
+  @objc public func floatPane(_ sender: Any?) {
+    if let keyboardKey { changeFloating(.float, pane: keyboardKey) }
+  }
+
+  @objc public func tilePane(_ sender: Any?) {
+    if let keyboardKey { changeFloating(.tile, pane: keyboardKey) }
+  }
+
+  @objc public func minimizeFloatingPane(_ sender: Any?) {
+    if let keyboardKey { changeFloating(.minimize, pane: keyboardKey) }
+  }
+
+  @objc public func restoreFloatingPane(_ sender: Any?) {
+    if let float = tabView.lastMinimizedFloat { changeFloating(.restore, pane: float.key) }
+  }
+
+  @objc public func raiseFloatingPane(_ sender: Any?) {
+    if let keyboardKey { changeFloating(.front, pane: keyboardKey) }
+  }
+
+  @objc public func lowerFloatingPane(_ sender: Any?) {
+    if let keyboardKey { changeFloating(.back, pane: keyboardKey) }
+  }
+
+  private func changeFloating(_ action: Core.FloatingAction, pane: PaneKey) {
+    speaking {
+      Core.changeFloating(action, pane: pane) { [weak self] why in
+        if let why {
+          self?.tell("Could not change floating pane", why)
+        } else if case .restore = action {
+          self?.speaking { Core.focus(daemonID: pane.daemon, paneID: pane.pane) }
+        }
+      }
+    }
   }
 
   @objc public func splitDown(_ sender: Any?) {
@@ -1450,6 +1517,7 @@ extension MusterWindow {
       canClear: namedPane(pane)?.clearable ?? false,
       canRestart: !(namedPane(pane)?.resumesAs.isEmpty ?? true),
       quiet: namedPane(pane)?.quiet ?? false, window: name,
+      floatingMinimized: namedPane(pane)?.floatingMinimized,
       rename: { [weak self] in self?.rename(pane: $0) },
       restart: { [weak self] in self?.confirmRestart($0) },
       close: { [weak self] in self?.close(pane: $0) },
@@ -1486,6 +1554,7 @@ extension MusterWindow {
         canMarkUnread: row.agent?.markableUnread ?? false, quiet: row.quiet,
         helpers: roster.helpers(of: pane), window: name,
         color: colorMenu(entry?.color ?? "", title: "Pane Color: \(row.label)"),
+        floatingMinimized: entry?.floatingMinimized,
         rename: { [weak self] in self?.rename(pane: $0) },
         restart: { [weak self] in self?.confirmRestart($0) },
         close: { [weak self] in self?.close(pane: $0) },

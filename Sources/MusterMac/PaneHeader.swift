@@ -399,6 +399,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
 
   override func mouseDown(with event: NSEvent) {
     onPressed?()
+    onFloatingDrag?(event, .start)
   }
 
   override func menu(for event: NSEvent) -> NSMenu? {
@@ -407,6 +408,10 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   }
 
   override func mouseDragged(with event: NSEvent) {
+    if let onFloatingDrag {
+      onFloatingDrag(event, .move)
+      return
+    }
     guard !dragging, let pane, let chrome = superview else { return }
     let item = NSPasteboardItem()
     item.setString(PaneDrop.payload(pane), forType: PaneDrop.type)
@@ -424,6 +429,12 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     // A drop nowhere ends there, as Ghostty's does, rather than sliding back to remind
     // somebody of a drag they already know they abandoned.
     session.animatesToStartingPositionsOnCancelOrFail = false
+  }
+
+  var onFloatingDrag: ((NSEvent, FloatingDragPhase) -> Void)?
+
+  override func mouseUp(with event: NSEvent) {
+    onFloatingDrag?(event, .end)
   }
 
   func draggingSession(

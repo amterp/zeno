@@ -1,0 +1,26 @@
+id = "floating-pane-controls"
+question = "How do users arrange and select floating panes?"
+tags = ["panes", "layout", "input"]
+paths = ["crates/muster-core/src/input/bindings.rs", "crates/muster-cli/src/args.rs", "Sources/MusterMac/TabView.swift", "docs/configuration.md"]
+
+[[revisions]]
+id = "v1jgnrkz"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+New floats open centered at 70 percent of the tab width and height. Drag the header to move
+and an edge or corner to resize. The pane menu and omni bar carry the placement and stack
+commands. Cmd+Option+Return opens a float and Cmd+Option+Shift+Return toggles the tab's last
+float. Focus restores and raises a float. The CLI can set bounds directly as fractions
+measured from the top left.
+'''
+why = '''
+The controls apply to terminal, canvas and conversation panes. A float keeps its bounds and
+stack position while minimized, so a user can restore it without disturbing the splits.
+Fractional bounds scale with the window and allow scripts and the pointer to edit the same
+geometry.
+'''
+review = "Overnight design decision for morning review"

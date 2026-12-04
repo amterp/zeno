@@ -74,7 +74,8 @@ public enum ContextMenuModel {
   /// list only the machine the pane is already on, and most windows never attach a second.
   public static func pane(
     machines: [String], hasSelection: Bool, canPaste: Bool, canCompact: Bool = false,
-    canClear: Bool = false, canRestart: Bool = false, quiet: Bool = false
+    canClear: Bool = false, canRestart: Bool = false, quiet: Bool = false,
+    floatingMinimized: Bool? = nil
   ) -> [ContextEntry] {
     var entries: [ContextEntry] = [
       .item(.copy, enabled: hasSelection),
@@ -92,21 +93,42 @@ public enum ContextMenuModel {
             title: title, machines.map { .item(.splitOnto(machine: $0, side: side)) }))
       }
     }
-    entries += [
-      .separator,
-      .item(.action("zoom")),
-      .item(.action("move_pane_to_new_tab")),
-      .item(.action("rename_pane")),
-      .item(.action("compact_pane"), enabled: canCompact),
-      .item(.action("clear_pane"), enabled: canClear),
-      .item(.action("restart_agent"), enabled: canRestart),
-      .item(.action("hide_pane")),
-      .toggle(.action("quiet_pane"), on: quiet),
-      .separator,
-      .item(.copyPaneID),
-      .separator,
-      .item(.action("close_pane")),
-    ]
+    entries +=
+      [
+        .separator,
+        .item(.action("zoom")),
+        .item(.action("move_pane_to_new_tab")),
+      ] + floatingChoices(floatingMinimized) + [
+        .item(.action("rename_pane")),
+        .item(.action("compact_pane"), enabled: canCompact),
+        .item(.action("clear_pane"), enabled: canClear),
+        .item(.action("restart_agent"), enabled: canRestart),
+        .item(.action("hide_pane")),
+        .toggle(.action("quiet_pane"), on: quiet),
+        .separator,
+        .item(.copyPaneID),
+        .separator,
+        .item(.action("close_pane")),
+      ]
+    return entries
+  }
+
+  private static func floatingChoices(_ minimized: Bool?) -> [ContextEntry] {
+    var entries: [ContextEntry] = [.item(.action("new_floating_pane"))]
+    if let minimized {
+      entries.append(.item(.action("tile_pane")))
+      if minimized {
+        entries.append(.item(.action("restore_floating_pane")))
+      } else {
+        entries += [
+          .item(.action("minimize_floating_pane")),
+          .item(.action("raise_floating_pane")),
+          .item(.action("lower_floating_pane")),
+        ]
+      }
+    } else {
+      entries.append(.item(.action("float_pane")))
+    }
     return entries
   }
 
@@ -158,25 +180,31 @@ public enum ContextMenuModel {
   public static func agentRow(
     onScreen: Bool, canCompact: Bool = false, canClear: Bool = false, canRestart: Bool = false,
     canMarkUnread: Bool = false, quiet: Bool = false, helpers: Helpers? = nil,
-    color: ContextEntry? = nil
+    color: ContextEntry? = nil, floatingMinimized: Bool? = nil
   ) -> [ContextEntry] {
-    [
+    var entries: [ContextEntry] = [
       .item(.markUnread, enabled: canMarkUnread),
       .separator,
       .item(.action("rename_pane")),
-    ] + [color].compactMap { $0 } + [
+    ]
+    if let color { entries.append(color) }
+    entries += [
       .item(.action("compact_pane"), enabled: canCompact),
       .item(.action("clear_pane"), enabled: canClear),
       .item(.action("restart_agent"), enabled: canRestart),
       .item(.action("move_pane_to_new_tab")),
       .item(.action("hide_pane")),
-    ] + (helpers?.entries ?? []) + [
+    ]
+    entries += floatingChoices(floatingMinimized)
+    entries += helpers?.entries ?? []
+    entries += [
       .toggle(.action("quiet_pane"), on: quiet),
       .separator,
       .item(.copyPaneID),
       .separator,
       .item(.action("close_pane"), enabled: onScreen),
     ]
+    return entries
   }
 
   /// A hidden pane's row. Close is offered although nothing shows the pane: the rule that greys
@@ -410,6 +438,7 @@ public enum ContextMenus {
   public static func pane(
     _ pane: PaneKey, surface: SurfaceView?, machines: [String], canCompact: Bool = false,
     canClear: Bool = false, canRestart: Bool = false, quiet: Bool = false, window: String = "",
+    floatingMinimized: Bool? = nil,
     rename: @escaping @MainActor (PaneKey) -> Void,
     restart: @escaping @MainActor (PaneKey) -> Void = { _ in },
     close: (@MainActor (PaneKey) -> Void)? = nil,
@@ -419,7 +448,7 @@ public enum ContextMenus {
     let entries = ContextMenuModel.pane(
       machines: machines, hasSelection: surface?.hasSelection ?? false,
       canPaste: surface?.canPaste ?? false, canCompact: canCompact, canClear: canClear,
-      canRestart: canRestart, quiet: quiet)
+      canRestart: canRestart, quiet: quiet, floatingMinimized: floatingMinimized)
     return ContextMenu.build(entries, subject: subject(pane), window: window) { choice in
       switch choice {
       case .copy: surface?.copy(nil)
@@ -461,7 +490,7 @@ public enum ContextMenus {
     _ pane: PaneKey, onScreen: Bool, canCompact: Bool = false, canClear: Bool = false,
     canRestart: Bool = false, canMarkUnread: Bool = false, quiet: Bool = false,
     helpers: ContextMenuModel.Helpers? = nil, pasteboard: NSPasteboard = .general,
-    window: String = "", color: ColorMenu? = nil,
+    window: String = "", color: ColorMenu? = nil, floatingMinimized: Bool? = nil,
     rename: @escaping @MainActor (PaneKey) -> Void,
     restart: @escaping @MainActor (PaneKey) -> Void = { _ in },
     close: (@MainActor (PaneKey) -> Void)? = nil,
@@ -470,7 +499,8 @@ public enum ContextMenus {
     ContextMenu.build(
       ContextMenuModel.agentRow(
         onScreen: onScreen, canCompact: canCompact, canClear: canClear, canRestart: canRestart,
-        canMarkUnread: canMarkUnread, quiet: quiet, helpers: helpers, color: color?.entry),
+        canMarkUnread: canMarkUnread, quiet: quiet, helpers: helpers, color: color?.entry,
+        floatingMinimized: floatingMinimized),
       subject: subject(pane), window: window
     ) { choice in
       if case .action("restart_agent") = choice {
@@ -598,6 +628,18 @@ public enum ContextMenus {
       }
     case .action("zoom"):
       if !Core.zoom(daemonID: pane.daemon, paneID: pane.pane) { NSSound.beep() }
+    case .action("new_floating_pane"):
+      Core.newFloating(pane: pane) { why in
+        if let why { refused("Could not open floating pane", why) }
+      }
+    case .action("restore_floating_pane"):
+      Core.focus(daemonID: pane.daemon, paneID: pane.pane)
+    case .action(let name) where floatingAction(name) != nil:
+      if let action = floatingAction(name) {
+        Core.changeFloating(action, pane: pane) { why in
+          if let why { refused("Could not change floating pane", why) }
+        }
+      }
     case .action("move_pane_to_new_tab"):
       if let why = Core.movePaneToNewTab(pane) { refused(PaneRefusal.moveToNewTab, why) }
     case .action("rename_pane"): rename(pane)
@@ -647,6 +689,17 @@ public enum ContextMenus {
       }
     case .copyPaneID: copy(pane.pane, "pane", to: pasteboard)
     default: unhandled(choice, menu: "pane")
+    }
+  }
+
+  private static func floatingAction(_ name: String) -> Core.FloatingAction? {
+    switch name {
+    case "float_pane": .float
+    case "tile_pane": .tile
+    case "minimize_floating_pane": .minimize
+    case "raise_floating_pane": .front
+    case "lower_floating_pane": .back
+    default: nil
     }
   }
 

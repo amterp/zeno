@@ -23,6 +23,13 @@ public final class TabView: NSView {
   /// One per pane drawn unreachable, by pane, so a placeholder that stays is not rebuilt.
   private var placeholders: [PaneKey: PlaceholderView] = [:]
   private var tree: PaneTree?
+  private var floating: [FloatingPane] = []
+  private(set) var topFloat: FloatingPane?
+  private(set) var lastMinimizedFloat: FloatingPane?
+  private let floatingLayer = FloatingLayer(frame: .zero)
+  private var floatingDrag: FloatingDrag?
+  var onFloatingBounds:
+    ((PaneKey, String, CGRect, @escaping @MainActor @Sendable (String?) -> Void) -> Void)?
 
   /// What a placeholder's refused Remove from Tab shows the person.
   public var refused: ContextMenus.Refused = { _, _ in }
@@ -43,6 +50,7 @@ public final class TabView: NSView {
     self.surfaces = surfaces
     super.init(frame: frame)
     wantsLayer = true
+    addSubview(floatingLayer)
   }
 
   required init?(coder: NSCoder) {
@@ -61,7 +69,7 @@ public final class TabView: NSView {
   }
 
   /// The panes this tab is showing, in reading order.
-  public var panes: [PaneKey] { tree?.leaves.map(\.key) ?? [] }
+  public var panes: [PaneKey] { (tree?.leaves.map(\.key) ?? []) + floating.map(\.key) }
 
   /// The panes with a surface here right now, which is not always the same list. A tree that
   /// named a pane the daemon had not described yet gets no chrome until it does.
@@ -85,18 +93,38 @@ public final class TabView: NSView {
   public func apply(_ contents: WindowContents) {
     let sameTab = contents.tab == tab
     tab = contents.tab
-    guard let tree = contents.tree else {
+    topFloat = contents.floating.last
+    lastMinimizedFloat = contents.floating.last(where: \.minimized)
+    if !sameTab
+      || !contents.floating.contains(where: { $0.key == floatingDrag?.pane && !$0.minimized })
+    {
+      floatingDrag = nil
+    }
+    guard contents.tree != nil || !contents.floating.isEmpty else {
       if !sameTab {
         self.tree = nil
+        floating = []
         showing = []
-        takePlaceholders([])
+        takePlaceholders([], floats: [])
         needsLayout = true
       }
       return
     }
-    self.tree = tree
-    takePlaceholders(tree.placeholders)
-    let fresh = takePanes(tree.leaves, machines: contents.machines)
+    tree = contents.tree
+    floating = contents.floating.filter { !$0.minimized }
+    let floats = Set(floating.map(\.key))
+    let missing = (tree?.placeholders ?? []) + floating.flatMap { $0.leaf.placeholders }
+    takePlaceholders(missing, floats: floats)
+    let fresh = takePanes(contents.leaves, machines: contents.machines, floats: floats)
+    let overlays: [NSView] = floating.compactMap { float in
+      if let chrome = chrome(for: float.key) { return chrome }
+      return placeholders[float.key]
+    }
+    if floatingLayer.subviews.map(ObjectIdentifier.init) != overlays.map(ObjectIdentifier.init) {
+      for overlay in overlays {
+        floatingLayer.addSubview(overlay, positioned: .above, relativeTo: nil)
+      }
+    }
     // Laid out before the surfaces are made, so each one is handed a view that already has
     // the size it will keep.
     needsLayout = true
@@ -114,7 +142,7 @@ public final class TabView: NSView {
   /// already still reorders it, and a surface reordered every publish is a flicker on every
   /// agent transition.
   private func takePanes(
-    _ leaves: [PaneTree.Leaf], machines: [String: WindowContents.Machine]
+    _ leaves: [PaneTree.Leaf], machines: [String: WindowContents.Machine], floats: Set<PaneKey>
   ) -> [PaneTree.Leaf] {
     var fresh: [PaneTree.Leaf] = []
     showing = leaves.map(\.key)
@@ -124,9 +152,30 @@ public final class TabView: NSView {
         daemonID: daemon, daemonSocket: machines[daemon]?.socket, leaf: leaf,
         focus: { paneID in Core.focus(daemonID: daemon, paneID: paneID) },
         pointer: { paneID, pointer in Core.pointer(daemonID: daemon, paneID: paneID, pointer) })
-      if taken.chrome.superview !== self {
+      let floating = floats.contains(leaf.key)
+      let parent: NSView = floating ? floatingLayer : self
+      let moved = taken.chrome.superview !== parent
+      if moved {
         taken.chrome.frame = bounds
-        addSubview(taken.chrome)
+        if floating {
+          parent.addSubview(taken.chrome)
+        } else {
+          addSubview(taken.chrome, positioned: .below, relativeTo: floatingLayer)
+        }
+      }
+      if moved || taken.chrome.isFloating != floating {
+        taken.chrome.isFloating = floating
+        if floating {
+          taken.chrome.header.onFloatingDrag = { [weak self] event, phase in
+            self?.trackFloating(pane: leaf.key, event: event, phase: phase, edges: [])
+          }
+          taken.chrome.onFloatingResize = { [weak self] event, phase, edges in
+            self?.trackFloating(pane: leaf.key, event: event, phase: phase, edges: edges)
+          }
+        } else {
+          taken.chrome.header.onFloatingDrag = nil
+          taken.chrome.onFloatingResize = nil
+        }
       }
       if taken.isNew { fresh.append(leaf) }
     }
@@ -135,7 +184,7 @@ public final class TabView: NSView {
 
   /// Keeps a placeholder for each pane drawn unreachable, and lets go of the rest: one whose
   /// machine answered is a pane now, with a surface where it stood.
-  private func takePlaceholders(_ wanted: [PaneTree.Placeholder]) {
+  private func takePlaceholders(_ wanted: [PaneTree.Placeholder], floats: Set<PaneKey>) {
     let keys = Set(wanted.map(\.key))
     for (key, view) in placeholders where !keys.contains(key) {
       view.removeFromSuperview()
@@ -143,14 +192,16 @@ public final class TabView: NSView {
     }
     var added = false
     for placeholder in wanted {
-      if let view = placeholders[placeholder.key] {
-        view.show(placeholder)
-      } else {
-        let view = PlaceholderView(placeholder)
+      let view = placeholders[placeholder.key] ?? PlaceholderView(placeholder)
+      if placeholders[placeholder.key] == nil {
         view.refused = { [weak self] heading, reason in self?.refused(heading, reason) }
-        addSubview(view, positioned: .below, relativeTo: nil)
         placeholders[placeholder.key] = view
         added = true
+      }
+      view.show(placeholder)
+      let parent: NSView = floats.contains(placeholder.key) ? floatingLayer : self
+      if view.superview !== parent {
+        parent.addSubview(view, positioned: .below, relativeTo: nil)
       }
     }
     // Behind the placeholders as it is behind the panes, so a placeholder drawn over it hides it.
@@ -174,6 +225,14 @@ public final class TabView: NSView {
   public override func layout() {
     super.layout()
     empty?.frame = bounds
+    floatingLayer.frame = bounds
+    for float in floating {
+      let view: NSView? = chrome(for: float.key) ?? placeholders[float.key]
+      view?.frame =
+        floatingDrag.flatMap { $0.pane == float.key ? $0.preview : nil }
+        ?? float.frame(in: floatingLayer.bounds)
+      view?.needsLayout = true
+    }
     guard let tree, let tab else {
       while let divider = dividers.popLast() { divider.removeFromSuperview() }
       return
@@ -182,7 +241,7 @@ public final class TabView: NSView {
 
     while dividers.count < frames.dividers.count {
       let divider = DividerView(frame: .zero)
-      addSubview(divider)
+      addSubview(divider, positioned: .below, relativeTo: floatingLayer)
       dividers.append(divider)
     }
     while dividers.count > frames.dividers.count {
@@ -212,5 +271,123 @@ public final class TabView: NSView {
       // moved shows the wrong resize cursor - or none - until this is asked for.
       window?.invalidateCursorRects(for: divider)
     }
+  }
+
+  private func trackFloating(
+    pane: PaneKey, event: NSEvent, phase: FloatingDragPhase, edges: FloatEdges
+  ) {
+    let at = floatingLayer.convert(event.locationInWindow, from: nil)
+    let area = floatingLayer.bounds
+    guard let tab, area.width > 0, area.height > 0 else { return }
+    if phase == .start {
+      guard let float = floating.first(where: { $0.key == pane }) else { return }
+      let frame = float.frame(in: area)
+      floatingDrag = FloatingDrag(
+        pane: pane, tab: tab, area: area, start: at, frame: frame, preview: frame)
+      return
+    }
+    guard var drag = floatingDrag, !drag.committing, drag.pane == pane, drag.tab == tab else {
+      return
+    }
+    guard drag.area == area else {
+      floatingDrag = nil
+      needsLayout = true
+      return
+    }
+    drag.preview = edges.adjusted(
+      drag.frame, dx: at.x - drag.start.x, dy: at.y - drag.start.y, in: area)
+    floatingDrag = drag
+    needsLayout = true
+    if phase == .end {
+      guard drag.preview != drag.frame, let onFloatingBounds else {
+        floatingDrag = nil
+        return
+      }
+      drag.committing = true
+      floatingDrag = drag
+      let id = drag.id
+      let rect = drag.preview
+      let normalized = CGRect(
+        x: (rect.minX - area.minX) / area.width, y: (rect.minY - area.minY) / area.height,
+        width: rect.width / area.width, height: rect.height / area.height)
+      onFloatingBounds(pane, tab, normalized) { [weak self] why in
+        guard let self, self.floatingDrag?.id == id else { return }
+        self.floatingDrag = nil
+        self.needsLayout = true
+        if let why { self.refused("Could not move floating pane", why) }
+      }
+    }
+  }
+}
+
+enum FloatingDragPhase: Equatable {
+  case start, move, end
+}
+
+private struct FloatingDrag {
+  let id = UUID()
+  let pane: PaneKey
+  let tab: String
+  let area: CGRect
+  let start: CGPoint
+  let frame: CGRect
+  var preview: CGRect
+  var committing = false
+}
+
+struct FloatEdges: OptionSet {
+  let rawValue: UInt8
+
+  static let left = FloatEdges(rawValue: 1)
+  static let right = FloatEdges(rawValue: 2)
+  static let top = FloatEdges(rawValue: 4)
+  static let bottom = FloatEdges(rawValue: 8)
+
+  static func hit(_ point: CGPoint, in bounds: CGRect, flipped: Bool) -> FloatEdges {
+    guard bounds.contains(point) else { return [] }
+    let grab = min(6, bounds.width / 4, bounds.height / 4)
+    var edges: FloatEdges = []
+    if point.x - bounds.minX < grab { edges.insert(.left) }
+    if bounds.maxX - point.x < grab { edges.insert(.right) }
+    if point.y - bounds.minY < grab { edges.insert(flipped ? .top : .bottom) }
+    if bounds.maxY - point.y < grab { edges.insert(flipped ? .bottom : .top) }
+    return edges
+  }
+
+  func adjusted(_ frame: CGRect, dx: CGFloat, dy: CGFloat, in area: CGRect) -> CGRect {
+    func clamp(_ value: CGFloat, _ lower: CGFloat, _ upper: CGFloat) -> CGFloat {
+      min(max(value, lower), upper)
+    }
+    if isEmpty {
+      return CGRect(
+        x: clamp(frame.minX + dx, area.minX, area.maxX - frame.width),
+        y: clamp(frame.minY + dy, area.minY, area.maxY - frame.height),
+        width: frame.width, height: frame.height)
+    }
+    let minWidth = min(120, frame.width)
+    let minHeight = min(80, frame.height)
+    let left =
+      contains(.left)
+      ? clamp(frame.minX + dx, area.minX, frame.maxX - minWidth) : frame.minX
+    let right =
+      contains(.right)
+      ? clamp(frame.maxX + dx, left + minWidth, area.maxX) : frame.maxX
+    let top =
+      contains(.top)
+      ? clamp(frame.minY + dy, area.minY, frame.maxY - minHeight) : frame.minY
+    let bottom =
+      contains(.bottom)
+      ? clamp(frame.maxY + dy, top + minHeight, area.maxY) : frame.maxY
+    return CGRect(x: left, y: top, width: right - left, height: bottom - top)
+  }
+}
+
+@MainActor
+private final class FloatingLayer: NSView {
+  override var isFlipped: Bool { true }
+
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    let hit = super.hitTest(point)
+    return hit === self ? nil : hit
   }
 }

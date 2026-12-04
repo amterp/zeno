@@ -584,6 +584,55 @@ public enum Core {
     sendLater(request, queue: creationQueue) { then(refusal($0)) }
   }
 
+  enum FloatingAction: Sendable {
+    case float, tile, minimize, restore, front, back
+    case bounds(CGRect)
+  }
+
+  @MainActor
+  static func newFloating(
+    pane: PaneKey? = nil, then: @escaping @MainActor @Sendable (String?) -> Void
+  ) {
+    var split = Muster_SplitPane()
+    split.paneID = pane?.pane ?? ""
+    split.daemonID = pane?.daemon ?? ""
+    split.side = "right"
+    split.floating = true
+    split.takeFocus = true
+    var request = Muster_Request()
+    request.splitPane = split
+    sendLater(request, queue: creationQueue) { then(refusal($0)) }
+  }
+
+  @MainActor
+  static func changeFloating(
+    _ action: FloatingAction, pane: PaneKey, tab: String = "",
+    then: @escaping @MainActor @Sendable (String?) -> Void
+  ) {
+    var set = Muster_SetFloatingPane()
+    set.paneID = pane.pane
+    set.daemonID = pane.daemon
+    set.tabID = tab
+    switch action {
+    case .float: set.float = .init()
+    case .tile: set.tile = .init()
+    case .minimize: set.minimized = true
+    case .restore: set.minimized = false
+    case .front: set.front = true
+    case .back: set.front = false
+    case .bounds(let rect):
+      var bounds = Muster_FloatBounds()
+      bounds.xFraction = Float(rect.minX)
+      bounds.yFraction = Float(rect.minY)
+      bounds.widthFraction = min(Float(rect.width), 1 - bounds.xFraction)
+      bounds.heightFraction = min(Float(rect.height), 1 - bounds.yFraction)
+      set.bounds = bounds
+    }
+    var request = Muster_Request()
+    request.setFloatingPane = set
+    sendLater(request, queue: creationQueue) { then(refusal($0)) }
+  }
+
   /// Makes a tab beside a pane, with one pane in it, and shows it.
   ///
   /// An empty cwd means that pane's own directory, which is what somebody pressing the key
@@ -1951,6 +2000,7 @@ public enum Core {
     case .wheel: return "wheel"
     case .mouse: return "mouse"
     case .splitPane: return "split_pane"
+    case .setFloatingPane: return "set_floating_pane"
     case .closePane: return "close_pane"
     case .reattachPane: return "reattach_pane"
     case .focusPane: return "focus_pane"

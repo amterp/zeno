@@ -946,6 +946,17 @@ leaves a divider to grab (MIP-8, section 9).
 rather than being refused - a list of panes that cannot be reached is a display, not routing. The tab it left keeps
 the pane its keyboard was on, so switching away and back lands where it was left; and switching costs no bridge, because a surface belongs to its pane and is parked rather than torn down.
 
+**A tab can hold panes outside its split tree.** Its layout has an optional tiled root and a
+back-to-front list of floating panes. Bounds are fractions of the tab content area. The daemon
+persists the two collections together and counts members of both, including minimized floats.
+Local float requests edit a pane under the session lock. Complete writes to a spanning tab carry
+both collections, the usual layout generation, and the local floating revision the window read.
+If a local edit intervened, the daemon rejects the stale write and the window recomputes it.
+
+The core draws missing foreign floats in place while their machine reconnects. The macOS shell
+reuses the same pane view in the split tree and above it, and parks it while minimized. Dragging
+previews bounds in that window and commits the final position through the core.
+
 ## Input precedence
 
 A keystroke resolves in fixed order: first the Muster keymap - if the chord is bound to an action, dispatch it and

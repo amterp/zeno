@@ -266,6 +266,19 @@ public final class PaneChrome: NSView {
   /// What says which agent this is and what it is doing, and what the pane is dragged by.
   let header = PaneHeaderView(frame: .zero)
 
+  var onFloatingResize: ((NSEvent, FloatingDragPhase, FloatEdges) -> Void)?
+  private var resizing: FloatEdges = []
+  var isFloating = false {
+    didSet {
+      guard isFloating != oldValue else { return }
+      layer?.shadowOpacity = isFloating ? 0.45 : 0
+      layer?.shadowRadius = isFloating ? 9 : 0
+      layer?.shadowOffset = CGSize(width: 0, height: -3)
+      layer?.shadowColor = NSColor.black.cgColor
+      applyAppearance()
+    }
+  }
+
   /// What lights the side a dragged pane would land on.
   private let dropOverlay = PaneDropOverlay(frame: .zero)
 
@@ -330,6 +343,36 @@ public final class PaneChrome: NSView {
     }
     registerForDraggedTypes([PaneDrop.type])
     applyAppearance()
+  }
+
+  public override func hitTest(_ point: NSPoint) -> NSView? {
+    let local = convert(point, from: superview)
+    if isFloating, !FloatEdges.hit(local, in: bounds, flipped: isFlipped).isEmpty {
+      return self
+    }
+    return super.hitTest(point)
+  }
+
+  public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { isFloating }
+
+  public override func mouseDown(with event: NSEvent) {
+    guard isFloating else { return super.mouseDown(with: event) }
+    resizing = FloatEdges.hit(
+      convert(event.locationInWindow, from: nil), in: bounds, flipped: isFlipped)
+    guard !resizing.isEmpty else { return super.mouseDown(with: event) }
+    if let paneID { onFocusRequested?(paneID) }
+    onFloatingResize?(event, .start, resizing)
+  }
+
+  public override func mouseDragged(with event: NSEvent) {
+    guard !resizing.isEmpty else { return super.mouseDragged(with: event) }
+    onFloatingResize?(event, .move, resizing)
+  }
+
+  public override func mouseUp(with event: NSEvent) {
+    guard !resizing.isEmpty else { return super.mouseUp(with: event) }
+    onFloatingResize?(event, .end, resizing)
+    resizing = []
   }
 
   required init?(coder: NSCoder) {
@@ -492,8 +535,10 @@ public final class PaneChrome: NSView {
   }
 
   private func applyAppearance() {
-    layer?.borderWidth = isFocused ? PaneAppearance.focusWidth : 0
-    layer?.borderColor = PaneAppearance.focusColor.cgColor
+    layer?.borderWidth = isFocused ? PaneAppearance.focusWidth : (isFloating ? 1 : 0)
+    layer?.borderColor =
+      isFocused
+      ? PaneAppearance.focusColor.cgColor : NSColor.separatorColor.cgColor
     needsLayout = true
   }
 }

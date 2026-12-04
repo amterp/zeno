@@ -79,6 +79,52 @@ private func contents(
 @Suite("a tab view renders a tree", .ownsTheSeam)
 struct TabViewTests {
   @MainActor
+  @Test("floats stack over an unchanged tile and keep their surface through minimize and restore")
+  func floatingPlacementKeepsSurfaces() throws {
+    let (view, started, store) = tabViewAndStore()
+    let tiled = leaf("tile")
+    let tile = local("tile")
+    let one = local("one")
+    let two = local("two")
+    func float(_ key: PaneKey, _ x: CGFloat, minimized: Bool = false) -> FloatingPane {
+      FloatingPane(
+        key: key, leaf: leaf(key.pane), bounds: CGRect(x: x, y: 0.25, width: 0.5, height: 0.5),
+        minimized: minimized)
+    }
+    func showing(_ floats: [FloatingPane]) -> WindowContents {
+      WindowContents(tab: "w1:t1", tree: tiled, keyboard: tile, floating: floats)
+    }
+    show(view, showing([]), in: store)
+    let tileFrame = try #require(view.chrome(for: tile)).frame
+    show(view, showing([float(one, 0.125), float(two, 0.25)]), in: store)
+    let first = try #require(view.chrome(for: one))
+    let second = try #require(view.chrome(for: two))
+    #expect(first.frame == CGRect(x: 100, y: 150, width: 400, height: 300))
+    #expect(first.superview?.subviews.last === second)
+    #expect(view.chrome(for: tile)?.frame == tileFrame)
+
+    show(view, showing([float(two, 0.25), float(one, 0.125)]), in: store)
+    #expect(first.superview?.subviews.last === first)
+    show(view, showing([float(two, 0.25), float(one, 0.125, minimized: true)]), in: store)
+    #expect(view.chrome(for: one) == nil)
+    show(view, showing([float(two, 0.25), float(one, 0.125)]), in: store)
+    #expect(view.chrome(for: one) === first)
+    #expect(view.chrome(for: tile)?.frame == tileFrame)
+    #expect(started.panes.count == 3)
+  }
+
+  @Test("floating resize handles leave the center clickable even in a small frame")
+  func floatingResizeHandles() {
+    let area = CGRect(x: 0, y: 0, width: 32, height: 24)
+    let frame = CGRect(x: 4, y: 3, width: 20, height: 16)
+    #expect(FloatEdges.hit(CGPoint(x: 5, y: 4), in: frame, flipped: true) == [.left, .top])
+    #expect(FloatEdges.hit(CGPoint(x: 5, y: 4), in: frame, flipped: false) == [.left, .bottom])
+    #expect(FloatEdges.hit(CGPoint(x: 14, y: 11), in: frame, flipped: true).isEmpty)
+    #expect(FloatEdges([.left, .top]).adjusted(frame, dx: 100, dy: 100, in: area) == frame)
+    #expect(FloatEdges().adjusted(frame, dx: 100, dy: 100, in: area).maxX == area.maxX)
+  }
+
+  @MainActor
   @Test("a pane without a terminal can take focus, park, and close without starting a bridge")
   func aPaneCanHoldOtherContent() throws {
     let window = NSWindow(

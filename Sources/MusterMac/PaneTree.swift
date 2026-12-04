@@ -36,6 +36,7 @@ public struct WindowContents: Equatable {
   /// different answer from a tab with no panes: a window told nil leaves its surfaces alone,
   /// where one told "no panes" would tear down surfaces that are about to be described.
   public let tree: PaneTree?
+  public let floating: [FloatingPane]
 
   /// Whether `tree` is one pane filling the tab rather than its whole tree, which the chrome
   /// says: a zoomed tab and a tab with one pane are otherwise the same on screen.
@@ -54,7 +55,8 @@ public struct WindowContents: Equatable {
 
   public init(
     tab: String?, tree: PaneTree?, zoomed: Bool = false, keyboard: PaneKey?,
-    machines: [String: Machine] = [:], conversation: ConversationGroup? = nil
+    machines: [String: Machine] = [:], conversation: ConversationGroup? = nil,
+    floating: [FloatingPane] = []
   ) {
     self.tab = tab
     self.tree = tree
@@ -62,6 +64,11 @@ public struct WindowContents: Equatable {
     self.keyboard = keyboard
     self.machines = machines
     self.conversation = conversation
+    self.floating = floating
+  }
+
+  public var leaves: [PaneTree.Leaf] {
+    (tree?.leaves ?? []) + floating.filter { !$0.minimized }.flatMap { $0.leaf.leaves }
   }
 
   /// The panes this window will be showing once it has applied.
@@ -69,7 +76,27 @@ public struct WindowContents: Equatable {
   /// Nil when no machine has said how the tab is arranged, on the same terms as `tree`: nil here
   /// means "whatever it already had" rather than "none".
   public var panes: Set<PaneKey>? {
-    tree.map { Set($0.leaves.map(\.key)) }
+    tree == nil && floating.isEmpty ? nil : Set(leaves.map(\.key))
+  }
+}
+
+public struct FloatingPane: Equatable {
+  public let key: PaneKey
+  public let leaf: PaneTree
+  public let bounds: CGRect
+  public let minimized: Bool
+
+  public init(key: PaneKey, leaf: PaneTree, bounds: CGRect, minimized: Bool) {
+    self.key = key
+    self.leaf = leaf
+    self.bounds = bounds
+    self.minimized = minimized
+  }
+
+  public func frame(in area: CGRect) -> CGRect {
+    CGRect(
+      x: area.minX + bounds.minX * area.width, y: area.minY + bounds.minY * area.height,
+      width: bounds.width * area.width, height: bounds.height * area.height)
   }
 }
 
@@ -130,7 +157,8 @@ extension Roster.Pane {
       helperOrder: pane.helperOrder,
       canvas: pane.hasCanvas ? CanvasInfo(pane.canvas) : nil,
       conversationBody: pane.hasConversation ? ConversationGroup(pane.conversation) : nil,
-      color: pane.color)
+      color: pane.color,
+      floatingMinimized: pane.hasFloating ? pane.floating.minimized : nil)
   }
 }
 
@@ -389,13 +417,16 @@ extension PaneTree {
 extension WindowContents {
   init(_ changed: Muster_ViewChanged) {
     let whole = changed.hasTree ? PaneTree(changed.tree) : nil
+    let floating = changed.floating.compactMap(FloatingPane.init)
     // Resolved here, so a window that draws `tree` paints the one pane filling a zoomed tab. A
     // zoom on a pane the tree does not hold fills nothing, and the whole tree is drawn.
     let filling =
       changed.zoomedPaneID.isEmpty
       ? nil : whole?.leaves.first { $0.paneID == changed.zoomedPaneID }
     // Pane ids are unique across machines, so the keyboard's machine is the leaf's.
-    let keyboard = whole?.leaves.first { $0.paneID == changed.keyboardPaneID }
+    let keyboard =
+      ((whole?.leaves ?? []) + floating.filter { !$0.minimized }.flatMap { $0.leaf.leaves })
+      .first { $0.paneID == changed.keyboardPaneID }
     self.init(
       tab: changed.tabID.isEmpty ? nil : changed.tabID,
       tree: filling.map(PaneTree.pane) ?? whole,
@@ -413,7 +444,28 @@ extension WindowContents {
         uniquingKeysWith: { first, _ in first }),
       conversation: changed.conversationGroup.isEmpty
         ? nil
-        : ConversationGroup(daemon: changed.conversationDaemonID, group: changed.conversationGroup))
+        : ConversationGroup(daemon: changed.conversationDaemonID, group: changed.conversationGroup),
+      floating: floating)
+  }
+}
+
+extension FloatingPane {
+  init?(_ float: Muster_ViewFloat) {
+    guard float.hasLeaf, float.hasPlacement, float.placement.hasBounds else { return nil }
+    let leaf = PaneTree(float.leaf)
+    let key: PaneKey
+    switch leaf {
+    case .pane(let pane): key = pane.key
+    case .unreachable(let pane): key = pane.key
+    case .split: return nil
+    }
+    let bounds = float.placement.bounds
+    self.init(
+      key: key, leaf: leaf,
+      bounds: CGRect(
+        x: CGFloat(bounds.xFraction), y: CGFloat(bounds.yFraction),
+        width: CGFloat(bounds.widthFraction), height: CGFloat(bounds.heightFraction)),
+      minimized: float.placement.minimized)
   }
 }
 

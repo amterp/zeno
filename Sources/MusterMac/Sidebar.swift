@@ -79,6 +79,7 @@ public struct Roster: Equatable {
     public let helperOrder: UInt32
     public let canvas: CanvasInfo?
     public let conversationBody: ConversationGroup?
+    public let floatingMinimized: Bool?
     public let color: String
 
     public init(
@@ -88,7 +89,8 @@ public struct Roster: Equatable {
       callsign: String = "",
       besideCallsign: String? = nil, directory: String = "",
       maker: String = "", under: String = "", helperOrder: UInt32 = 0, canvas: CanvasInfo? = nil,
-      conversationBody: ConversationGroup? = nil, color: String = ""
+      conversationBody: ConversationGroup? = nil, color: String = "",
+      floatingMinimized: Bool? = nil
     ) {
       self.key = key
       self.place = place
@@ -112,6 +114,7 @@ public struct Roster: Equatable {
       self.canvas = canvas
       self.conversationBody = conversationBody
       self.color = color
+      self.floatingMinimized = floatingMinimized
     }
   }
 

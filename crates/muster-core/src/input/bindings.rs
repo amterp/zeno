@@ -76,6 +76,14 @@ pub enum Action {
     NextTab,
     PreviousTab,
     SplitRight,
+    NewFloatingPane,
+    ToggleFloatingPane,
+    FloatPane,
+    TilePane,
+    MinimizeFloatingPane,
+    RestoreFloatingPane,
+    RaiseFloatingPane,
+    LowerFloatingPane,
     SplitDown,
     SplitLeft,
     SplitUp,
@@ -231,7 +239,7 @@ impl Action {
     /// Deliberately not alphabetical: a menu is read top to bottom, and the order here is what
     /// somebody scanning it expects - making something, then arranging it, then moving around
     /// it. A shell that sorted these would produce a menu nobody can find anything in.
-    pub const ALL: [Action; 69] = [
+    pub const ALL: [Action; 77] = [
         Action::NewWindow,
         Action::ReopenWindow,
         Action::CloseWindow,
@@ -245,6 +253,14 @@ impl Action {
         Action::SplitDown,
         Action::SplitLeft,
         Action::SplitUp,
+        Action::NewFloatingPane,
+        Action::ToggleFloatingPane,
+        Action::FloatPane,
+        Action::TilePane,
+        Action::MinimizeFloatingPane,
+        Action::RestoreFloatingPane,
+        Action::RaiseFloatingPane,
+        Action::LowerFloatingPane,
         Action::RenamePane,
         Action::CompactPane,
         Action::ClearPane,
@@ -331,6 +347,14 @@ impl Action {
             Action::SplitDown => "split_down",
             Action::SplitLeft => "split_left",
             Action::SplitUp => "split_up",
+            Action::NewFloatingPane => "new_floating_pane",
+            Action::ToggleFloatingPane => "toggle_floating_pane",
+            Action::FloatPane => "float_pane",
+            Action::TilePane => "tile_pane",
+            Action::MinimizeFloatingPane => "minimize_floating_pane",
+            Action::RestoreFloatingPane => "restore_floating_pane",
+            Action::RaiseFloatingPane => "raise_floating_pane",
+            Action::LowerFloatingPane => "lower_floating_pane",
             Action::RenamePane => "rename_pane",
             Action::CompactPane => "compact_pane",
             Action::ClearPane => "clear_pane",
@@ -428,6 +452,16 @@ impl Action {
             Action::PreviousTab => Some(Chord::new(Key::BracketLeft, shifted)),
             Action::SplitRight => Some(Chord::new(Key::KeyD, command)),
             Action::SplitDown => Some(Chord::new(Key::KeyD, shifted)),
+            Action::NewFloatingPane => Some(Chord::new(Key::Enter, optioned)),
+            Action::ToggleFloatingPane => {
+                Some(Chord::new(Key::Enter, Modifiers(optioned.0 | Modifiers::SHIFT.0)))
+            }
+            Action::FloatPane
+            | Action::TilePane
+            | Action::MinimizeFloatingPane
+            | Action::RestoreFloatingPane
+            | Action::RaiseFloatingPane
+            | Action::LowerFloatingPane => None,
             // Unbound, each for its own reason. The two splits are Ghostty parity - it ships
             // `new_split:left` and `new_split:up` with no chord, so Muster invents none
             // either. Pulling a pane into a tab of its own, compacting an agent and restarting

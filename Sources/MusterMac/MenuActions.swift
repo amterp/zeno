@@ -101,6 +101,27 @@ public enum MenuActions {
       title: "Split Left", selector: #selector(MusterWindow.splitLeft(_:)), group: .pane),
     "split_up": Described(
       title: "Split Up", selector: #selector(MusterWindow.splitUp(_:)), group: .pane),
+    "new_floating_pane": Described(
+      title: "New Floating Pane", selector: #selector(MusterWindow.newFloatingPane(_:)),
+      group: .pane),
+    "toggle_floating_pane": Described(
+      title: "Toggle Floating Pane", selector: #selector(MusterWindow.toggleFloatingPane(_:)),
+      group: .pane),
+    "float_pane": Described(
+      title: "Float Pane", selector: #selector(MusterWindow.floatPane(_:)), group: .pane),
+    "tile_pane": Described(
+      title: "Return to Splits", selector: #selector(MusterWindow.tilePane(_:)), group: .pane),
+    "minimize_floating_pane": Described(
+      title: "Minimize Floating Pane", selector: #selector(MusterWindow.minimizeFloatingPane(_:)),
+      group: .pane),
+    "restore_floating_pane": Described(
+      title: "Restore Floating Pane", selector: #selector(MusterWindow.restoreFloatingPane(_:)),
+      group: .pane),
+    "raise_floating_pane": Described(
+      title: "Bring to Front", selector: #selector(MusterWindow.raiseFloatingPane(_:)), group: .pane
+    ),
+    "lower_floating_pane": Described(
+      title: "Send to Back", selector: #selector(MusterWindow.lowerFloatingPane(_:)), group: .pane),
     "rename_pane": Described(
       title: "Rename Pane…", selector: #selector(MusterWindow.renamePane(_:)), group: .pane),
     // No ellipsis: it asks nothing first. What to keep is the CLI's to say.
