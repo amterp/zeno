@@ -333,6 +333,10 @@ muster.on("msg.posted", function(ev)
     pane:close_orphan{ op = op }
   elseif verb == "post" then
     muster.post{ to = pane, op = op, urgent = true, body = "from a plugin, to its agent" }
+  elseif verb == "nudge" then
+    for _, each in ipairs({ pane, muster.pane(words[4] or "") }) do
+      muster.post{ to = each, op = op, unless_pending = true, body = "nudged" }
+    end
   elseif verb == "post-stale" then
     muster.post{ to = pane, op = op, expect_context = 99, body = "never posted" }
   elseif verb == "post-group" then
@@ -353,6 +357,9 @@ muster.on("intent.done", function(ev)
   local done = muster.store:get("done") or {}
   done[#done + 1] = ev.op .. ":" .. ev.step .. ":" .. ev.outcome .. ":" .. (ev.reason or "")
   muster.store:set("done", done)
+  local about = muster.store:get("about") or {}
+  about[#about + 1] = ev.op .. ":" .. (ev.pane or "")
+  muster.store:set("about", about)
 end)
 "#;
 
@@ -533,6 +540,30 @@ fn a_plugins_post_is_muster_saying_it_for_the_plugin_while_its_guards_hold() {
     let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1").unwrap();
     let alone = p1.callsign.unwrap();
     assert_eq!(musters_in(&mut control, &alone), ["from a plugin, to its agent [asker]"]);
+}
+
+#[test]
+fn two_panes_nudged_in_one_handler_under_one_op_are_each_posted_and_end_for_their_own_pane() {
+    let (daemon, mut control) = with_an_asker();
+    make(&mut control, create("p2", in_new_tab("t2")));
+    daemon.run_agent("p2");
+    tell_asker(&mut control, "nudge p1 nudge p2");
+    assert_eq!(asker_heard(&daemon, 2), ["nudge:line:done:", "nudge:line:done:"]);
+    let saved = saved_when(&daemon, "asker", "the asker to note both panes", |saved| {
+        saved["global"]["about"].as_array().is_some_and(|about| about.len() >= 2)
+    });
+    let mut about: Vec<String> = serde_json::from_value(saved["global"]["about"].clone()).unwrap();
+    about.sort();
+    assert_eq!(about, ["nudge:p1", "nudge:p2"]);
+    for pane in ["p1", "p2"] {
+        let callsign = snapshot(&mut control)
+            .panes
+            .into_iter()
+            .find(|each| each.pane == pane)
+            .and_then(|each| each.callsign)
+            .unwrap();
+        assert_eq!(musters_in(&mut control, &callsign), ["nudged [asker]"], "{pane}");
+    }
 }
 
 #[test]

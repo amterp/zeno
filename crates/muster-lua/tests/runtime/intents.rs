@@ -124,6 +124,41 @@ fn an_operation_still_in_flight_is_not_submitted_twice() {
 }
 
 #[test]
+fn two_panes_nudged_under_one_op_are_two_submissions_each_ending_for_its_own_pane() {
+    let mut bench = Bench::running(
+        "muster.on('pane.facts', function(ev) \
+           print(muster.post{ to = ev.pane, op = 'nudge', unless_pending = true, body = 'soon' }) end) \
+         muster.on('intent.done', function(ev) print(ev.op, ev.id, ev.pane, ev.outcome) end)",
+    );
+    let (otter, heron) = (bench.pane("otter"), bench.pane("heron"));
+    bench.facts(&otter, json!({}));
+    bench.facts(&heron, json!({}));
+    bench.facts(&otter, json!({}));
+    let about: Vec<Option<String>> =
+        asked(&bench).into_iter().map(|intent| intent.pane().map(str::to_string)).collect();
+    assert_eq!(about, [Some("id-otter".to_string()), Some("id-heron".to_string())]);
+
+    let finish = |bench: &mut Bench, id: u64| {
+        let done = {
+            let mut recorded = bench.host.recorded();
+            recorded.finish(id, "done", None);
+            recorded.completions.pop_front().unwrap()
+        };
+        bench.runtime.deliver(done);
+    };
+    finish(&mut bench, 2);
+    bench.facts(&heron, json!({}));
+    // The first nudge ends after a second went out for the other pane under the same op.
+    finish(&mut bench, 1);
+    assert_eq!(
+        bench.printed(),
+        ["1", "2", "1", "nudge\t2\tid-heron\tdone", "3", "nudge\t1\tid-otter\tdone"],
+        "{:?}",
+        bench.logged("plugin.handler.error")
+    );
+}
+
+#[test]
 fn a_refusal_is_returned_as_nil_and_its_reason() {
     let mut bench = Bench::running(
         "muster.on('pane.opened', function(ev) \

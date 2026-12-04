@@ -4,8 +4,11 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
 none yet, and a daemon reads no plugin of yours yet: `~/.muster/plugins/` and `init.lua` come in
 a later release. A plugin can listen, read panes and groups, keep a store and run timers, and ask
 the daemon to compact or clear a pane, type a line at an idle agent, close an orphaned helper, or
-post as Muster, and it hears how each ended in `intent.done`. What it asks about a pane on
-another machine ends `refused` with `unreachable` for now. `docs/lua-plugins.md` in the repository
+post as Muster, and it hears how each ended in `intent.done`. Each of those calls returns the
+submission's id, which `intent.done` carries as `id`, or `nil` and the reason it was refused. A
+call whose `op` is still in flight for the same pane returns that submission's id and asks for
+nothing again. What it asks about a pane on another machine ends `refused` with `unreachable` for
+now. `docs/lua-plugins.md` in the repository
 is the design, and its section 11 is the whole Lua API.
 
     muster plugin list
@@ -148,7 +151,7 @@ and what it was told cannot disagree.
 | `t.expect_intent{...}` | The next thing the plugin asked for must have these fields. Returns all of its fields. |
 | `t.expect_no_intent()` | The plugin asked for nothing since the last assertion. |
 | `t.intents()` | Everything it asked for since the last assertion, which counts as asserting on it. |
-| `t.finish(op, outcome, [reason])` | Answer an intent, which delivers `intent.done`. |
+| `t.finish(op or id, outcome, [reason])` | Answer an intent, which delivers `intent.done`. An `op` answers the oldest submission still in flight under it, and an id, as the plugin's call returned it, answers that one. A compaction or clear with `then_prompt` ends twice, for its `line` and then its `then`, as a daemon's does. |
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.emitted()`, `t.logged()` | What the plugin posted, published, drew, emitted and logged. |
 | `t.restart()` | Load the plugin again over the same store and clock, as a daemon restart does. |
 | `t.handoff()`, `t.handoff_refused()` | Hand the plugin's state to a newer daemon, or have that refused. |
