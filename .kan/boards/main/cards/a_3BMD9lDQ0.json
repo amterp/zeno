@@ -6,6 +6,14 @@
     "backend"
   ],
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3BOgOZ7Dz",
+      "body": "More seen at load 18.6 on 2026-12-04, each passing alone (26 of 26 in a rerun): daemon arranging::a_hidden_tab_is_shown_and_hidden_again_whole (an extra pane_changed:b before tab_changed:t2 - the test assumes no other pane event arrives in its window), arranging::swapping_exchanges_two_panes_in_one_tab, arranging::a_pane_moves_into_a_hidden_tab_and_out_again, arranging::making_a_pane_quiet_announces_its_record, and relay::a_withheld_answer_never_arrives_while_the_work_and_its_events_do (\"the withheld answer arrived\"). The arranging ones look like one cause: an unrelated pane event landing inside the expected sequence.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796393810354
+    }
+  ],
   "created_at_millis": 1796387919936,
   "creator": "Alexander Terp",
   "description": "In a full `./dev` run at load 14 on 2026-12-04, two tests failed that each passed twice alone:\n\n- `api_corpus::subscribing` (muster-daemon): `/conversation/4/heard/1/event/paneAppeared` expected, nothing heard, and the same at conversation/6. A case waiting a fixed time for an event that arrives later under load is the likely cause.\n- `foreign_master::a_master_without_the_forward_is_ended_and_replaced` (muster-ssh fake_ssh).\n\nAgent-approved: fixes defects (flakes are bugs), changes no decision, adds no interface, nothing outside the repo.",
@@ -14,7 +22,7 @@
   "provenance": "agent-approved",
   "title": "Flaky under load: api_corpus::subscribing misses a paneAppeared, fake_ssh foreign_master ends too late",
   "type": "bug",
-  "updated_at_millis": 1796387919936,
+  "updated_at_millis": 1796393810354,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796387919936}
   ]
