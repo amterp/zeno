@@ -19,6 +19,48 @@ pub fn daemon() -> Daemon {
     Daemon::start(env!("CARGO_BIN_EXE_muster-daemon"))
 }
 
+/// Waits until the plugins have handled everything queued for them so far: the worker answers a
+/// plugin's status only once it has delivered every observation queued before the question.
+/// What a handler then asked for may still be on its way to being carried out.
+pub fn plugins_settled(control: &mut Control, plugin: &str) {
+    let status =
+        proto::session_request::Request::PluginStatus(proto::session_request::PluginStatus {
+            name: plugin.to_string(),
+        });
+    let asked = control.ask(session(status));
+    assert_eq!(
+        asked.outcome(),
+        proto::Outcome::Done,
+        "the `{plugin}` plugin's status was refused: {}",
+        asked.answer.reason
+    );
+}
+
+/// The files of the built-in plugin `name` as this checkout ships it, in `plugins/<name>/`, for
+/// [`Daemon::start_with_plugins`] and its siblings.
+pub fn shipped_plugin(name: &str) -> Vec<(String, String)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins").join(name);
+    let mut files = Vec::new();
+    let mut directories = vec![root.clone()];
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(&directory)
+            .unwrap_or_else(|error| panic!("{} could not be read: {error}", directory.display()))
+        {
+            let path = entry.expect("the plugin's directory lists").path();
+            if path.is_dir() {
+                directories.push(path);
+            } else {
+                let relative = path.strip_prefix(&root).expect("under the plugin");
+                let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
+                    panic!("{} could not be read: {error}", path.display())
+                });
+                files.push((relative.display().to_string(), text));
+            }
+        }
+    }
+    files
+}
+
 pub fn daemon_with(environment: &[(&str, &str)]) -> Daemon {
     Daemon::start_with(env!("CARGO_BIN_EXE_muster-daemon"), environment)
 }

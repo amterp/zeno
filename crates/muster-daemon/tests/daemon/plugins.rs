@@ -332,14 +332,26 @@ fn intents_submitted_while_a_handoff_exports_are_carried_out_once_it_fails() {
     assert!(ended.iter().all(|record| record["outcome"] == "done"), "{ended:?}");
 }
 
+/// A data directory of its own with no plugins in it: the default data ships the built-in ones.
 #[test]
 fn a_daemon_whose_data_holds_no_plugins_says_so_and_runs_none() {
-    let daemon = daemon();
+    let daemon = Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[]);
     let mut control = daemon.connect();
     let plugins = listed(&mut control);
     assert!(plugins.running);
     assert!(plugins.plugins.is_empty(), "{plugins:?}");
     assert!(plugins.builtin.ends_with("/plugins"), "{}", plugins.builtin);
+}
+
+/// The daemon's own data ships the built-in plugins, so a daemon started on it runs them.
+#[test]
+fn the_default_data_runs_the_compaction_plugin() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let plugins = listed(&mut control);
+    let names: Vec<&str> = plugins.plugins.iter().map(|plugin| plugin.name.as_str()).collect();
+    assert_eq!(names, ["compaction"], "{plugins:?}");
+    assert_eq!(plugins.plugins[0].health(), proto::PluginHealth::Running, "{plugins:?}");
 }
 
 #[test]

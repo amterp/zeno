@@ -1728,7 +1728,8 @@ its crates, the Lua API, the wire formats and the test harness.
   (sandboxed via `mlua` with memory and instruction budgets), so plugins survive the app quitting or another machine
   disconnecting. Listeners default to local-owned subjects (`scope = "local"`) with opt-in `scope = "all"` on linked
   daemons. Muster's own agent automations (compaction first, then helpers, stall notices, and messaging behaviors)
-  are built as shipped Lua plugins using only user-facing primitives. Rust keeps per-byte work, readiness-gated
+  are built as shipped Lua plugins using only user-facing primitives; compaction is one already
+  (`plugins/compaction/`, copied into the daemon's data as `plugins/`). Rust keeps per-byte work, readiness-gated
   typing (the doorbell), delivery guarantees, attribution, and durability; Lua decides what to do and when. For
   harnesses split into a thin terminal client in the pane and a detached worker outside its process group, the
   daemon also supports delegated attachment tokens (`MUSTER_PANE_TOKEN`, minted via `muster-daemon delegate mint`

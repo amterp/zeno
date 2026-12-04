@@ -2161,7 +2161,7 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    `msg.read`, `resync` and `daemon.started` are sent. The pane's `context` generation and
    `MemberHolding` came with step 3.
    `Host::submit` refuses every intent with `unsupported`, and records and decorations reach no
-   client. `./dev` copies no `plugins/` into the data directory, since none exists yet.
+   client.
 3. **Intents.** `Compact`, `Clear` and their guards on the request and the API, `Post`,
    `TellMaker`, `TellPerson`, `WakeAgain`, `CloseOrphan`, `TypeWhenReady`, `Cancel`, `intent.done`,
    the threads that carry them, and `MemberHolding` between machines.
@@ -2204,6 +2204,19 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
 4. **Settings and pushed code.** `[plugins]`, `[lua]`, scoped resolution, `SetPlugins`, the cache,
    `init.lua`, reload, `muster plugin set`, the version checks.
 5. **The compaction port** (`a_3B7OSXCYB`). Needs 1 to 4 and the pane facts card.
+   **Built** before step 4, as `plugins/compaction/`, which `./dev` copies into the data directory
+   as section 10.1 says. It differs from the sections above in these ways. The plugin's settings
+   are not `[plugins.compaction]`: the daemon hands it the `compact_at` and `compact_nudge_at` it
+   already resolves for each pane, as `compact_at` and `nudge_at`, with `"none"` for off, and reads
+   them again whenever a pane's applied thresholds change (`plugins/settings.rs`). Step 4's
+   settings replace that, and section 13's key move with them. `pane.can` gains `compact_focus`,
+   whether the compact line takes what to keep, which the nudge's wording needs. The decision is
+   made on the plugins thread after the report is answered rather than inside it, and a change of
+   threshold is judged at once rather than at the agent's next report. `nudged` crosses a
+   handoff in the plugin's store, so the daemon protocol's `Pane.nudged` is gone, and it now
+   survives a restart too. The gate checks and tests every plugin in `plugins/` through a Rust
+   test in `crates/muster-lua` rather than with `muster plugin check`, so a shipped plugin with
+   no tests of its own fails it.
 6. **Records, events and actions on the API** (`a_3B7OTP69P`), with `muster action`.
 7. **Plugin CLI commands.**
 8. **Decorations**: daemon, API, seam, then the shell.

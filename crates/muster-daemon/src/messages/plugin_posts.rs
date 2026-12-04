@@ -7,7 +7,8 @@
 //! for a group kept on another machine is asked of that machine, and ends when it answers.
 //!
 //! Guards are checked under the session lock, which is let go before the messaging lock is
-//! taken: `compact_nudges.rs` records why a post stays off the session's path.
+//! taken: a post takes the messaging lock, and an agent's report is handled under the session's,
+//! so a post made while the session is held would order the two locks both ways.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Sender};

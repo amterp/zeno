@@ -650,6 +650,12 @@ no compact command (today OpenCode), or when the nudge's percent is not
 below the `compact_at` that applies to the same pane, since it would arrive with the compaction.
 `muster pane compaction` says which of these holds for a pane.
 
+Neither key is acted on by the daemon's own code. The built-in `compaction` plugin, Lua that ships
+with the daemon (`plugins/compaction/`, `muster docs plugins`), reads the two thresholds that apply
+to each pane as its settings and decides when to compact and when to nudge; the daemon types what
+it asks for. It judges a pane again whenever the thresholds that apply to it change, so lowering
+one under a context already reported acts at once rather than at the agent's next report.
+
 Both keys can be set for one harness and for one directory, and a value is a whole percent from 1
 to 100 or `"none"`, which turns the key off there:
 

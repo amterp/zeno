@@ -8,7 +8,6 @@
 mod busy;
 mod carry;
 mod command;
-mod compact_nudges;
 mod compacts;
 mod doorbell;
 mod holding;
@@ -28,7 +27,6 @@ mod typist;
 mod waits;
 mod wire;
 
-pub(crate) use compact_nudges::Due as NudgeDue;
 pub(crate) use doorbell::{Doorbell, read_accepted};
 pub(crate) use makers::Need;
 

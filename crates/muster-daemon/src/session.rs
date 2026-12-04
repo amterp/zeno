@@ -746,8 +746,6 @@ pub(crate) struct Resuming<'a> {
     /// Who typed what started the agent's turn, and when it started.
     pub(crate) turn: (Option<TypedBy>, Option<std::time::Instant>),
     pub(crate) quiet_before_orphaned: Option<bool>,
-    /// Whether the agent has had its nudge for the crossing its context is past.
-    pub(crate) nudged: bool,
     pub(crate) kept_after_maker_closed: bool,
     pub(crate) hidden_from: Option<&'a persist::ClosedTab>,
     pub(crate) delegations: &'a [proto::handoff::DelegatedAttachment],
@@ -767,7 +765,6 @@ pub(crate) struct HandedPane {
     pub(crate) maker_told: Option<Need>,
     pub(crate) stalls_told: Vec<StallTold>,
     pub(crate) block: Option<Block>,
-    pub(crate) nudged: bool,
     pub(crate) delegations: Vec<proto::handoff::DelegatedAttachment>,
 }
 
@@ -3897,8 +3894,9 @@ impl Session {
             self.context_started_over(index, measured);
         }
         self.refresh_compaction(index);
-        let compacting = self.past_compact_at(index, cleared, context_used);
-        self.past_nudge_at(index, context_used);
+        if cleared && let Some(terminal) = self.panes[index].body.terminal_mut() {
+            terminal.compaction.session_began();
+        }
         self.compaction_changed(index);
         heard_of_waiting(&mut self.panes[index], says_waiting, speaks_of_waiting, kept);
         // Detection decides what the state comes to, and publishes it as any other change.
@@ -3906,8 +3904,7 @@ impl Session {
             self.agent_reported_state(index, agent, state);
             return Reply::done();
         }
-        let session_changed =
-            renamed || identified || compacting || harness_compacts || prompt_reported;
+        let session_changed = renamed || identified || harness_compacts || prompt_reported;
         // Said again, a wait outlasts one more turn, which is a change even in the same words.
         if facts_changed || heard || says_waiting || session_changed {
             Reply::done()
@@ -4148,104 +4145,6 @@ impl Session {
             terminal.compaction.session_began();
         }
         switched
-    }
-
-    /// What a report of the context says against the pane's `compact_at` ([`crate::compaction`]); true when
-    /// it crossed it and a compaction is now to be typed, which the doorbell is told of.
-    fn past_compact_at(&mut self, index: usize, cleared: bool, context_used: Option<f32>) -> bool {
-        let manifests = self.detecting.manifests();
-        let pane = &mut self.panes[index];
-        let Some(terminal) = pane.body.terminal_mut() else { return false };
-        let threshold = applied_percent(&pane.record, |applied| applied.compact_at.as_ref());
-        if cleared {
-            terminal.compaction.session_began();
-        }
-        let Some(used) = context_used else { return false };
-        if !terminal.compaction.reported(used, threshold) {
-            return false;
-        }
-        let agent = pane.record.agent.clone().unwrap_or_default();
-        let line = manifests.and_then(|manifests| {
-            manifests.session_compact(&muster_detect::Agent::new(&agent), None)?.ok()
-        });
-        let Some(line) = line else {
-            log::debug(
-                "daemon.compact.cannot",
-                fields! {
-                    "pane" => pane.record.pane,
-                    "agent" => agent,
-                    "why" => "its manifest says no way to compact it",
-                },
-            );
-            return false;
-        };
-        log::info(
-            "daemon.compact.past_threshold",
-            fields! { "pane" => pane.record.pane, "agent" => agent, "context_used" => used },
-        );
-        terminal.compaction.crossed(line);
-        terminal.compaction.wanted().is_some()
-    }
-
-    /// What a report of the context says against the pane's `nudge_at`, after
-    /// [`Session::past_compact_at`] has queued any compaction the same report asks for.
-    fn past_nudge_at(&mut self, index: usize, context_used: Option<f32>) {
-        let Some(used) = context_used else { return };
-        let pane = &mut self.panes[index];
-        let Some(terminal) = pane.body.terminal_mut() else { return };
-        let applied = pane.record.compaction.clone().unwrap_or_default();
-        let percent = |threshold: Option<proto::AppliedThreshold>| {
-            threshold.and_then(|threshold| u8::try_from(threshold.percent?).ok())
-        };
-        let withheld = applied.nudge_withheld() != proto::NudgeWithheld::None;
-        let nudge_at =
-            percent(applied.nudge_at).filter(|_| !withheld && pane.record.agent.is_some());
-        terminal.compaction.nudge_reported(used, nudge_at, percent(applied.compact_at));
-    }
-
-    /// The nudges owed to agents here, for the doorbell's thread to post
-    /// (`messages/compact_nudges.rs`).
-    pub(crate) fn nudges_due(&self) -> Vec<crate::messages::NudgeDue> {
-        let manifests = self.detecting.manifests();
-        self.panes
-            .iter()
-            .filter_map(|pane| {
-                let terminal = pane.body.terminal()?;
-                let nudge = terminal.compaction.nudge_due()?;
-                let source = pane.record.compaction.as_ref()?.nudge_at.as_ref()?.source();
-                let agent = pane.record.agent.clone().unwrap_or_default();
-                Some(crate::messages::NudgeDue {
-                    pane: pane.record.pane.clone(),
-                    takes_focus: manifests.as_deref().is_some_and(|manifests| {
-                        manifests.compaction_takes_focus(&muster_detect::Agent::new(&agent))
-                    }),
-                    agent,
-                    used: nudge.used,
-                    nudge_at: nudge.at,
-                    source: match source {
-                        proto::ThresholdSource::Unset => "unset",
-                        proto::ThresholdSource::Root => "root",
-                        proto::ThresholdSource::Harness => "harness",
-                        proto::ThresholdSource::Directory => "directory",
-                        proto::ThresholdSource::Pane => "pane",
-                    },
-                    compact_at: nudge.compact_at,
-                })
-            })
-            .collect()
-    }
-
-    /// The nudge owed to `pane`'s agent was posted.
-    pub(crate) fn nudged(&mut self, pane: &str) {
-        if let Some(terminal) = self.terminal_mut(pane) {
-            terminal.compaction.nudge_posted();
-        }
-    }
-
-    /// The nudge owed to `pane`'s agent could not be posted; true the first time for this
-    /// crossing, when it is worth saying.
-    pub(crate) fn nudge_not_posted(&mut self, pane: &str) -> bool {
-        self.terminal_mut(pane).is_some_and(|terminal| terminal.compaction.nudge_not_posted())
     }
 
     /// Every wait an agent here declared and holds, for the watch that ends one whose process
@@ -6055,13 +5954,13 @@ impl Session {
 
     fn refresh_compaction_under(&mut self, rules: &Placed, index: usize) {
         let pane = &mut self.panes[index];
-        let Some(terminal) = pane.body.terminal_mut() else { return };
+        // Only a terminal holds an agent to compact.
+        if pane.body.terminal().is_none() {
+            return;
+        }
         let record = &mut pane.record;
         let (effective, withheld) = applying(rules, record);
         let applied = Some(thresholds::applied(&effective, withheld));
-        terminal.compaction.threshold_is(effective.compact_at.percent.map(f32::from));
-        let nudged = record.agent.is_some() && withheld.is_none();
-        terminal.compaction.nudge_threshold_is(effective.nudge_at.percent.filter(|_| nudged));
         if record.compaction != applied {
             if let Some(why) = withheld {
                 log::info(
@@ -7172,7 +7071,6 @@ impl Session {
                         maker_told: terminal.maker_told,
                         stalls_told: terminal.stalls_told.clone(),
                         block: terminal.block,
-                        nudged: terminal.compaction.nudged(),
                         delegations: self.delegations.export_pane(&pane.record.pane),
                     })
                 })
@@ -7204,14 +7102,12 @@ impl Session {
     /// the state, and one made since was never held.
     pub(crate) fn recapture(&self, handing: &mut Handing) -> Result<(), String> {
         for handed in &mut handing.panes {
-            let Some((pane, terminal)) = self.panes.iter().find_map(|pane| {
-                let terminal = pane.body.terminal()?;
-                Arc::ptr_eq(&terminal.io, &handed.io).then_some((pane, terminal))
+            let Some(pane) = self.panes.iter().find(|pane| {
+                pane.body.terminal().is_some_and(|terminal| Arc::ptr_eq(&terminal.io, &handed.io))
             }) else {
                 return Err(format!("pane {} ended during the handoff", handed.record.pane));
             };
             handed.record = live_record(pane);
-            handed.nudged = terminal.compaction.nudged();
             handed.delegations = self.delegations.export_pane(&pane.record.pane);
         }
         for handed in &mut handing.canvases {
@@ -7377,7 +7273,6 @@ impl Session {
         }
         terminal.maker_told = resuming.maker_told;
         pane.quiet_before_orphaned = resuming.quiet_before_orphaned;
-        terminal.compaction.carry_nudged(resuming.nudged);
         pane.kept_after_maker_closed = resuming.kept_after_maker_closed;
         pane.hidden_from = resuming.hidden_from.cloned();
         let (by, at) = resuming.turn;
@@ -7970,15 +7865,6 @@ fn whole_percent(percent: f32) -> Setting {
 fn own_thresholds(own: Option<&proto::CompactionThresholds>) -> Thresholds {
     // Refused before they were kept, so they read.
     thresholds::read_thresholds(own).unwrap_or_default()
-}
-
-/// One of the percents applying to a pane, as its record holds it.
-fn applied_percent(
-    record: &proto::Pane,
-    which: impl Fn(&proto::AppliedCompaction) -> Option<&proto::AppliedThreshold>,
-) -> Option<f32> {
-    let percent = which(record.compaction.as_ref()?)?.percent?;
-    u8::try_from(percent).ok().map(f32::from)
 }
 
 /// Whether `agent` can be compacted from its prompt, by the manifests in use.
@@ -9083,7 +8969,6 @@ mod tests {
         assert!(presence.get("canvas").is_none());
         let mut session = shared.lock();
         assert!(session.declared_waits().is_empty());
-        assert!(session.nudges_due().is_empty());
         assert!(!session.wants_typing());
         let state = session.persisted();
         assert_eq!(state.tabs[0].layout.local_members(), ["terminal", "canvas"]);
@@ -9208,7 +9093,6 @@ mod tests {
                     block: None,
                     turn: (None, None),
                     quiet_before_orphaned: None,
-                    nudged: false,
                     kept_after_maker_closed: false,
                     hidden_from: None,
                     delegations: &[],

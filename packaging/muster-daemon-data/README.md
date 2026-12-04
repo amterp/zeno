@@ -6,7 +6,11 @@ own executable, or from `--data`. Muster sends it with the daemon when it instal
 machine.
 
 Everything here is copied unchanged from Ghostty, at the commit Muster pins, except `bin/ghostty`,
-`bin/muster` and `bin/muster-open`, which are Muster's. None of it is compiled into the daemon.
+`bin/muster`, `bin/muster-open` and `plugins/`, which are Muster's. None of it is compiled into the
+daemon.
+
+`plugins/` holds the built-in Lua plugins, copied from the repository's `plugins/`: each one a
+directory the daemon loads at start (`docs/lua-plugins.md`, section 10.1).
 
 `bin/ghostty` is what Ghostty's shell integration calls for its `ssh-terminfo` and `ssh-env`
 features, `ghostty +ssh`, which installs the terminfo entry on the host a pane sshes to. It hands
@@ -26,6 +30,7 @@ Debian's `/etc/profile` does.
 | `bin/ghostty` | Apache-2.0, Muster's own |
 | `bin/muster` | Apache-2.0, Muster's own |
 | `bin/muster-open` | Apache-2.0, Muster's own |
+| `plugins/` | Apache-2.0, Muster's own |
 | `shell-integration/fish/` | MIT, `LICENSE-ghostty` |
 | `shell-integration/bash/bash-preexec.sh` | MIT, as its upstream licenses it (the file carries no header): bash-preexec by Ryan Caloras, https://github.com/rcaloras/bash-preexec |
 | `shell-integration/bash/ghostty.bash` | GPL-3.0-or-later, `GPL-3.0.txt`; based on kitty's bash integration |

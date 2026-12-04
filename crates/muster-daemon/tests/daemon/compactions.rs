@@ -113,6 +113,13 @@ impl Pane {
         self.record().compaction.unwrap_or_default().nudge_withheld()
     }
 
+    /// Waits until the compaction plugin has judged everything reported so far, so that what it
+    /// did not ask for is known not to come: it decides on its own thread, after the report
+    /// has been answered.
+    fn settled(&mut self) {
+        plugins_settled(&mut self.control, "compaction");
+    }
+
     fn queued(&mut self) -> bool {
         self.record().pending_compaction() == proto::PendingCompaction::Queued
     }
@@ -323,6 +330,7 @@ fn a_pane_is_compacted_at_the_most_specific_threshold_set_for_it() {
         "\"none\" for claude beats the root"
     );
     p1.reports(99.0);
+    p1.settled();
     assert!(!p1.queued(), "claude is exempt");
 
     let here = p1.record().cwd;
@@ -334,17 +342,19 @@ fn a_pane_is_compacted_at_the_most_specific_threshold_set_for_it() {
     p1.rules(proto::CompactionRules { root, harnesses: vec![claude_exempt], directories });
     assert_eq!(p1.applied(), [(Some(50), Source::Directory), unset], "the longest directory");
     p1.reports(60.0);
-    assert!(p1.queued(), "past the directory's 50");
+    p1.until_pending(proto::PendingCompaction::Queued);
 
     p1.own(off(), None);
     assert_eq!(p1.applied(), [(None, Source::Pane), unset]);
-    assert!(!p1.queued(), "the threshold that queued it no longer applies");
+    // The plugin takes back what the threshold queued once it hears the threshold went.
+    p1.until_pending(proto::PendingCompaction::None);
 
     p1.own(at(70), None);
     p1.reports(60.0);
+    p1.settled();
     assert!(!p1.queued(), "60 is under the pane's own 70");
     p1.reports(75.0);
-    assert!(p1.queued());
+    p1.until_pending(proto::PendingCompaction::Queued);
 
     let clear = proto::pane_request::SetCompaction {
         pane: "p1".to_string(),
@@ -416,7 +426,7 @@ fn an_agent_about_to_be_compacted_is_not_nudged() {
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     p1.rules(proto::CompactionRules { root: thresholds(at(85), at(60)), ..Default::default() });
     p1.reports(90.0);
-    assert!(p1.queued());
+    p1.until_pending(proto::PendingCompaction::Queued);
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
     p1.until_heard(1);
     std::thread::sleep(WOULD_HAVE_TYPED);
@@ -435,7 +445,6 @@ fn a_nudge_that_would_do_no_good_is_withheld_and_the_record_says_why() {
     p1.own(None, at(85));
     assert_eq!(p1.withheld(), proto::NudgeWithheld::AtOrAboveCompactAt);
     p1.reports(84.0);
-    p1.own(None, at(60));
 
     let override_file = p1.daemon.root().join("home/.muster/agent-detection/claude.toml");
     let without: String = std::fs::read_to_string(&override_file)
@@ -447,6 +456,10 @@ fn a_nudge_that_would_do_no_good_is_withheld_and_the_record_says_why() {
     std::fs::write(&override_file, &without).expect("the override is rewritten");
     p1.send_manifests();
     p1.until_record_compacts(false);
+    // Lowered only now: the compaction plugin judges a pane again when its thresholds change, so
+    // a nudge_at lowered under the 84% already reported, while the harness could still compact,
+    // would be a nudge that does good, told at once.
+    p1.own(None, at(60));
     assert_eq!(p1.withheld(), proto::NudgeWithheld::HarnessCannotCompact);
     p1.reports(84.5);
 

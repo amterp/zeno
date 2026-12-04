@@ -1,5 +1,6 @@
-//! An agent's context compacted (MIP-5, section 10): asked for by `muster pane compact`, or by
-//! this daemon once its agent reports a context past `compact_at`.
+//! An agent's context compacted (MIP-5, section 10): asked for by `muster pane compact`, or by a
+//! plugin, as the shipped `compaction` plugin does once its agent reports a context past
+//! `compact_at` (`plugins/compaction/init.lua`).
 //!
 //! Either way it is a line to type, the one the agent's manifest gives in `[session] compact`,
 //! and the doorbell's thread types it at the agent's idle, empty prompt
@@ -11,17 +12,9 @@
 //! typed the same way, at the agent's next idle, empty prompt after the compaction was taken,
 //! which is after the compaction has run: a harness compacting reads as working.
 //!
-//! The threshold compacts once per crossing. Reports arrive every few seconds while the context
-//! stays past it, and a compaction that did not bring it back under must not be typed again on
-//! each of them: the context has to fall below the threshold before it can cross it again.
-//!
 //! A clear (`muster pane clear`) is queued here too, as a line its manifest's `[session] clear`
 //! gives in place of the compaction's: both are typed at the idle, empty prompt, may carry a
 //! prompt to follow, and a later ask of either replaces the one not yet typed.
-//!
-//! A second threshold, lower, has the agent told to compact itself instead: a nudge, posted as a
-//! message (`messages/compact_nudges.rs`). Once per crossing too, and counted apart from the
-//! compaction's, since an agent can be past one and not the other.
 //!
 //! A request may name who asked for it (a [`Ticket`]) and what must still hold when it is typed
 //! (its [`Guards`]): a plugin acts on facts a moment old, and a person's script can too. Every
@@ -34,38 +27,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// asked for while it typed.
 static SERIALS: AtomicU64 = AtomicU64::new(1);
 
-/// One pane's compaction, still to be typed, and where its context stands against the threshold.
-#[derive(Debug, Default, Clone, PartialEq)]
+/// One pane's compaction or clear, and the prompt to follow it, still to be typed.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Compaction {
     wanted: Option<Wanted>,
     /// The prompt a compaction taken was asked to be followed by, still to be typed.
     follow_up: Option<FollowUp>,
-    /// Its agent's context has crossed the threshold since it was last below it, so the
-    /// threshold has had its one compaction for this crossing.
-    crossed: bool,
-    /// How full its agent last said its context was.
-    used: Option<f32>,
-    /// A nudge still to be posted.
-    nudge: Option<Nudge>,
-    /// The agent has been posted its nudge since its context was last below the nudge's
-    /// threshold.
-    nudged: bool,
-    /// Posting the nudge for this crossing has failed and been said to have.
-    nudge_refused: bool,
     /// How requests that named who asked ended, not yet handed on.
     ended: Vec<Ended>,
 }
 
-/// A nudge owed to a pane's agent: how full it said its context was, the percent that is past,
-/// and the percent it is compacted at, if it is.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Nudge {
-    pub(crate) used: f32,
-    pub(crate) at: u8,
-    pub(crate) compact_at: Option<u8>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct FollowUp {
     prompt: String,
     serial: u64,
@@ -76,11 +48,10 @@ struct FollowUp {
     dispatched: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Wanted {
     line: String,
     serial: u64,
-    by: By,
     then: Option<String>,
     /// It clears the context rather than compacting it, beginning a new session.
     clears: bool,
@@ -209,12 +180,6 @@ pub(crate) enum Pending {
     FollowUp,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum By {
-    Asked,
-    Threshold,
-}
-
 /// A number no other line queued by this daemon has, the ready lines' included.
 pub(crate) fn serial() -> u64 {
     SERIALS.fetch_add(1, Ordering::Relaxed)
@@ -249,11 +214,9 @@ impl Compaction {
     /// person's and it is a plugin's.
     pub(crate) fn ask(&mut self, asked: Asked) -> Result<(), NotQueued> {
         let from_plugin = asked.ticket.as_ref().is_some_and(|ticket| !ticket.is_a_persons());
-        let a_persons_queued = self
-            .wanted
-            .as_ref()
-            .is_some_and(|wanted| wanted.by == By::Asked && persons(wanted.ticket.as_ref()))
-            || self.follow_up.as_ref().is_some_and(|then| persons(then.ticket.as_ref()));
+        let a_persons_queued =
+            self.wanted.as_ref().is_some_and(|wanted| persons(wanted.ticket.as_ref()))
+                || self.follow_up.as_ref().is_some_and(|then| persons(then.ticket.as_ref()));
         if (asked.guards.unless_pending && self.pending() != Pending::Nothing)
             || (from_plugin && a_persons_queued)
         {
@@ -268,15 +231,12 @@ impl Compaction {
         self.wanted = Some(Wanted {
             line: asked.line,
             serial: serial(),
-            by: By::Asked,
             then: asked.then,
             clears: asked.clears,
             ticket: asked.ticket,
             guards: asked.guards,
             dispatched: false,
         });
-        // The agent is about to be compacted, so a nudge not yet posted would have it do it twice.
-        self.nudge = None;
         Ok(())
     }
 
@@ -318,113 +278,6 @@ impl Compaction {
         let Some(why) = wanted.guards.broken(session, context) else { return };
         let wanted = self.wanted.take().expect("just matched");
         self.end_wanted(wanted, Outcome::Refused(why), Outcome::Refused(why));
-    }
-
-    /// The agent reported its context `used` percent full, against `threshold`. True when this
-    /// report crossed it, and the threshold's compaction should be asked for now.
-    pub(crate) fn reported(&mut self, used: f32, threshold: Option<f32>) -> bool {
-        self.used = Some(used);
-        let past = threshold.is_some_and(|threshold| used >= threshold);
-        let crossing = past && !self.crossed;
-        self.crossed = past;
-        crossing
-    }
-
-    /// The threshold's compaction, typed as `line`. An ask already waiting is left alone: it
-    /// compacts the agent all the same, and keeps what its asker wanted kept.
-    pub(crate) fn crossed(&mut self, line: String) {
-        if self.wanted.is_none() {
-            self.wanted = Some(Wanted {
-                line,
-                serial: serial(),
-                by: By::Threshold,
-                then: None,
-                clears: false,
-                ticket: None,
-                guards: Guards::default(),
-                dispatched: false,
-            });
-        }
-    }
-
-    /// Nothing compacts past a threshold any more: a compaction it asked for and nobody typed
-    /// yet goes, and one somebody asked for stays.
-    pub(crate) fn threshold_off(&mut self) {
-        if self.wanted.as_ref().is_some_and(|wanted| wanted.by == By::Threshold) {
-            self.wanted = None;
-        }
-        self.crossed = false;
-    }
-    /// The agent reported its context `used` percent full, against the percent it is nudged
-    /// `at`, none when it is not to be nudged. A nudge is owed when that is past and this
-    /// crossing has had none, unless a compaction waits to be typed: the agent is about to be
-    /// compacted, and told to compact itself it would do it twice.
-    pub(crate) fn nudge_reported(&mut self, used: f32, at: Option<u8>, compact_at: Option<u8>) {
-        let Some(at) = at.filter(|at| used >= f32::from(*at)) else {
-            self.nudge = None;
-            self.nudged = false;
-            self.nudge_refused = false;
-            return;
-        };
-        self.nudge =
-            (!self.nudged && self.wanted.is_none()).then_some(Nudge { used, at, compact_at });
-    }
-
-    pub(crate) fn nudge_due(&self) -> Option<Nudge> {
-        self.nudge
-    }
-
-    /// The pane is nudged `at` this percent now, none when it is not to be. A context known to
-    /// be under the new line has not crossed it: a nudge owed for the old one goes, and the agent
-    /// can be nudged when it does cross. One still owed past the new line names the new percent.
-    /// While no context has been reported, as in a pane just taken over, nothing is known to
-    /// have changed, and what a handover carried stands.
-    pub(crate) fn nudge_threshold_is(&mut self, at: Option<u8>) {
-        let past = match (at, self.used) {
-            (Some(at), Some(used)) => used >= f32::from(at),
-            (Some(_), None) => return,
-            (None, _) => false,
-        };
-        if !past {
-            self.nudge = None;
-            self.nudged = false;
-            self.nudge_refused = false;
-        } else if let (Some(nudge), Some(at)) = (&mut self.nudge, at) {
-            nudge.at = at;
-        }
-    }
-
-    /// The nudge owed was posted.
-    pub(crate) fn nudge_posted(&mut self) {
-        self.nudge = None;
-        self.nudged = true;
-    }
-
-    /// The nudge owed could not be posted, and is owed again at the next report. True the first
-    /// time for this crossing.
-    pub(crate) fn nudge_not_posted(&mut self) -> bool {
-        self.nudge = None;
-        !std::mem::replace(&mut self.nudge_refused, true)
-    }
-
-    /// Whether the agent has had its nudge for the crossing its context is past, which a
-    /// handover carries.
-    pub(crate) fn nudged(&self) -> bool {
-        self.nudged
-    }
-
-    /// As a pane handed over arrives: nudged already, or not.
-    pub(crate) fn carry_nudged(&mut self, nudged: bool) {
-        self.nudged = nudged;
-    }
-
-    /// The pane's threshold is `threshold` now. A compaction the old one asked for and nobody
-    /// typed yet goes when the context is not past the new one, as when there is none.
-    pub(crate) fn threshold_is(&mut self, threshold: Option<f32>) {
-        let past = threshold.zip(self.used).is_some_and(|(threshold, used)| used >= threshold);
-        if !past {
-            self.threshold_off();
-        }
     }
 
     /// Whether the line numbered `serial` is still the one wanted, and so may be typed.
@@ -608,119 +461,16 @@ mod tests {
         assert_eq!(compacted.pending(), Pending::Nothing, "a compaction's prompt is not owed");
     }
 
+    /// A person's ask waiting for its turn is never cancelled by a plugin, and replaces a plugin's
+    /// compaction not yet typed; the other line typed meanwhile is told apart from it.
     #[test]
-    fn a_nudge_is_owed_once_per_crossing() {
+    fn a_persons_ask_outranks_a_plugins_and_stays_through_its_cancel() {
         let mut compaction = Compaction::default();
-        compaction.nudge_reported(50.0, Some(60), Some(85));
-        assert_eq!(compaction.nudge_due(), None, "under the line");
-        compaction.nudge_reported(62.0, Some(60), Some(85));
-        let owed = Nudge { used: 62.0, at: 60, compact_at: Some(85) };
-        assert_eq!(compaction.nudge_due(), Some(owed));
-        compaction.nudge_posted();
-        compaction.nudge_reported(70.0, Some(60), Some(85));
-        assert_eq!(compaction.nudge_due(), None, "nudged for this crossing already");
-        compaction.nudge_reported(30.0, Some(60), Some(85));
-        compaction.nudge_reported(61.0, Some(60), Some(85));
-        assert!(compaction.nudge_due().is_some(), "it fell below and crossed again");
-    }
-
-    #[test]
-    fn a_nudge_that_could_not_be_posted_is_owed_again_and_said_once() {
-        let mut compaction = Compaction::default();
-        compaction.nudge_reported(62.0, Some(60), None);
-        assert!(compaction.nudge_not_posted(), "said the first time");
-        assert_eq!(compaction.nudge_due(), None);
-        compaction.nudge_reported(63.0, Some(60), None);
-        assert!(compaction.nudge_due().is_some(), "owed again at the next report");
-        assert!(!compaction.nudge_not_posted(), "and not said again");
-    }
-
-    #[test]
-    fn no_nudge_is_owed_while_a_compaction_waits_or_with_no_threshold() {
-        let mut compaction = Compaction::default();
-        compaction.crossed("/compact".to_string());
-        compaction.nudge_reported(90.0, Some(60), Some(85));
-        assert_eq!(compaction.nudge_due(), None, "about to be compacted");
-        take(&mut compaction);
-        compaction.nudge_reported(90.0, Some(60), Some(85));
-        assert!(compaction.nudge_due().is_some(), "still past it once the compaction was typed");
-        compaction.nudge_reported(90.0, None, Some(85));
-        assert_eq!(compaction.nudge_due(), None, "the threshold went");
-    }
-
-    #[test]
-    fn a_threshold_raised_past_the_context_can_be_crossed_and_nudged_again() {
-        let mut compaction = Compaction::default();
-        compaction.reported(65.0, None);
-        compaction.nudge_reported(65.0, Some(60), None);
-        compaction.nudge_posted();
-        compaction.nudge_threshold_is(Some(80));
-        compaction.nudge_reported(85.0, Some(80), None);
-        assert!(compaction.nudge_due().is_some(), "65 had not crossed 80");
-
-        compaction.reported(85.0, None);
-        compaction.nudge_threshold_is(Some(70));
-        assert_eq!(compaction.nudge_due().map(|nudge| nudge.at), Some(70), "still past it");
-        compaction.nudge_threshold_is(None);
-        assert_eq!(compaction.nudge_due(), None, "the threshold went before it was posted");
-    }
-
-    #[test]
-    fn a_compaction_asked_for_takes_back_a_nudge_not_yet_posted() {
-        let mut compaction = Compaction::default();
-        compaction.nudge_reported(62.0, Some(60), None);
-        compaction.ask(compact("/compact", None)).unwrap();
-        assert_eq!(compaction.nudge_due(), None);
-    }
-
-    #[test]
-    fn a_new_session_of_the_context_can_be_nudged_again() {
-        let mut compaction = Compaction::default();
-        compaction.nudge_reported(62.0, Some(60), None);
-        compaction.nudge_posted();
-        compaction.agent_left();
-        compaction.nudge_reported(61.0, Some(60), None);
-        assert!(compaction.nudge_due().is_some());
-    }
-
-    #[test]
-    fn a_handover_carries_that_the_agent_was_nudged() {
-        let mut old = Compaction::default();
-        old.nudge_reported(62.0, Some(60), None);
-        old.nudge_posted();
-        let mut new = Compaction::default();
-        new.carry_nudged(old.nudged());
-        // As a report is handled: the thresholds are worked out again before the context it
-        // carries is noted, so the first one after a handover is judged with none known.
-        new.nudge_threshold_is(Some(60));
-        new.reported(63.0, None);
-        new.nudge_reported(63.0, Some(60), None);
-        assert_eq!(new.nudge_due(), None);
-        new.nudge_threshold_is(Some(60));
-        assert!(new.nudged(), "a refresh with the context known and still past it");
-    }
-
-    #[test]
-    fn the_threshold_compacts_once_per_crossing() {
-        let mut compaction = Compaction::default();
-        assert!(!compaction.reported(70.0, Some(80.0)));
-        assert!(compaction.reported(80.0, Some(80.0)), "at the threshold is past it");
-        assert!(!compaction.reported(95.0, Some(80.0)), "still past it is the same crossing");
-        assert!(!compaction.reported(30.0, Some(80.0)));
-        assert!(compaction.reported(85.0, Some(80.0)), "below and back is a new crossing");
-        assert!(!compaction.reported(99.0, None), "no threshold crosses nothing");
-        assert!(compaction.reported(99.0, Some(80.0)), "and turning one on starts afresh");
-    }
-
-    #[test]
-    fn an_ask_outranks_the_threshold_and_survives_it_being_turned_off() {
-        let mut compaction = Compaction::default();
-        compaction.crossed("/compact".to_string());
+        compaction.ask(plugins("threshold", 1, compact("/compact", None))).unwrap();
         let thresholds = serial_of(&compaction);
         compaction.ask(compact("/compact keep the notes", None)).unwrap();
-        compaction.crossed("/compact".to_string());
         assert_eq!(line(&compaction), Some("/compact keep the notes".to_string()));
-        compaction.threshold_off();
+        assert!(!compaction.cancel(Some("compaction"), "threshold"));
         assert_eq!(line(&compaction), Some("/compact keep the notes".to_string()));
 
         compaction.taken(thresholds);
@@ -731,10 +481,6 @@ mod tests {
         );
         take(&mut compaction);
         assert_eq!(compaction.wanted(), None);
-
-        compaction.crossed("/compact".to_string());
-        compaction.threshold_off();
-        assert_eq!(compaction.wanted(), None, "the threshold's own goes with it");
     }
 
     fn line(compaction: &Compaction) -> Option<String> {
@@ -825,7 +571,7 @@ mod tests {
     #[test]
     fn unless_pending_leaves_whatever_is_queued() {
         let mut compaction = Compaction::default();
-        compaction.crossed("/compact".to_string());
+        compaction.ask(compact("/compact", None)).unwrap();
         let mut asked = plugins("threshold", 1, compact("/compact", None));
         asked.guards.unless_pending = true;
         assert_eq!(compaction.ask(asked.clone()), Err(NotQueued::Pending));

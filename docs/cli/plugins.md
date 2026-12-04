@@ -1,8 +1,10 @@
 # Lua plugins
 
 Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/`. Muster ships
-none yet, and a daemon reads no plugin of yours yet: `~/.muster/plugins/` and `init.lua` come in
-a later release. A plugin can listen, read panes and groups, keep a store and run timers, and ask
+one, `compaction`, which compacts an agent past `compact_at` and tells it to compact itself past
+`compact_nudge_at` (`muster docs agents`), with the thresholds that apply to each pane as its
+settings. A daemon reads no plugin of yours yet: `~/.muster/plugins/` and `init.lua` come in a
+later release. A plugin can listen, read panes and groups, keep a store and run timers, and ask
 the daemon to compact or clear a pane, type a line at an idle agent, close an orphaned helper, or
 post as Muster, and it hears how each ended in `intent.done`. Each of those calls returns the
 submission's id, which `intent.done` carries as `id`, or `nil` and the reason it was refused. A

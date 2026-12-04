@@ -973,7 +973,6 @@ fn adopt_terminal(
             block,
             turn,
             quiet_before_orphaned,
-            nudged: pane.nudged,
             kept_after_maker_closed,
             hidden_from,
             delegations: &pane.delegations,
@@ -1093,7 +1092,6 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> 
             }),
             wait_started_ms: pane.turns.wait_started_ms,
             wait_noticed: pane.turns.wait_noticed,
-            nudged: pane.nudged,
             delegations: pane.delegations.clone(),
         })),
     )?;

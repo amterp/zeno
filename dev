@@ -1636,6 +1636,8 @@ fn assemble_daemon_data():
     quiet $`cp {GHOSTTY_DIR}/LICENSE {staged}/LICENSE-ghostty`
     quiet $`cp licenses/GPL-3.0.txt {staged}/GPL-3.0.txt`
     quiet $`cp packaging/muster-daemon-data/README.md {staged}/README.md`
+    // The built-in Lua plugins, which travel with the daemon wherever its data goes.
+    quiet $`cp -R plugins {staged}/plugins`
     // mktemp makes the directory 0700, and the daemon's panes read it as whoever they run as.
     quiet $`chmod 755 {staged}`
 
