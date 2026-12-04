@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "muster-window-compares",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796398895671,
+  "creator": "Alexander Terp",
+  "description": "An ordinary `muster window` can recursively hash every regular file of each adapter copy it marks as matching, on every read. Have the daemon's reload publish each effective adapter's identity and a content revision, and let the roster compare that with the cached copy check, so a window read does no directory walking. Settle which file changes invalidate a check: the directory digest includes Markdown, which the old compiled Codex check ignored. Needs a field in what the daemon sends (ask the integrator for its number).\n\nFrom the 2026-12-04 design review (harness contract, P2), deferred by the Codex directory move.\n\nagent-approved: fixes a defect (needless file I/O on every window read); nothing a user sees changes.",
+  "id": "a_3BQogPMtM",
+  "position": "b2Q",
+  "provenance": "agent-approved",
+  "title": "muster window compares a cached adapter check with the daemon's published adapter revision instead of re-hashing copies",
+  "type": "bug",
+  "updated_at_millis": 1796398895671,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796398895671}
+  ]
+}
