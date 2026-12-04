@@ -1367,10 +1367,9 @@ extension MusterWindow {
     }
   }
 
-  /// Returns this window from a group's conversation to its panes. The conversation matches the
-  /// chord itself; this is the menu item.
   @objc public func leaveConversation(_ sender: Any?) {
-    speaking { Core.leaveConversation() }
+    guard focusedConversation != nil, let pane = keyboardKey else { return }
+    speaking { Core.leaveConversation(pane: pane) }
   }
 
   @objc public func findNext(_ sender: Any?) {

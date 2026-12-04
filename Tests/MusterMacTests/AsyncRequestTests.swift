@@ -6,6 +6,39 @@ import Testing
 @Suite("daemon waits leave the main thread", .ownsTheSeam)
 @MainActor
 struct AsyncRequestTests {
+  @Test(
+    "opening and closing a conversation pane leave the main actor free", arguments: [false, true])
+  func changingConversationPaneDoesNotBlock(closing: Bool) async {
+    let pane = PaneKey(daemon: "remote", pane: "conversation")
+    let dispatcher = HoldingDispatcher { request in
+      switch request.payload {
+      case .showConversation: return !closing
+      case .leaveConversation: return closing
+      default: return false
+      }
+    }
+    _ = seam(dispatcher)
+    defer { dispatcher.release() }
+    Core.speaking(for: "conversation-window") {
+      if closing {
+        Core.leaveConversation(pane: pane)
+      } else {
+        Core.openConversation(daemonID: pane.daemon, group: "review")
+      }
+    }
+    await until("the held conversation pane request") { dispatcher.requests.count == 1 }
+    #expect(dispatcher.finished.isEmpty)
+    let sent = dispatcher.requests.first
+    #expect(sent?.window == "conversation-window")
+    if closing {
+      #expect(sent?.leaveConversation.paneID == pane.pane)
+    } else {
+      #expect(sent?.showConversation.group == "review")
+    }
+    dispatcher.release()
+    await until("the conversation pane worker returning") { dispatcher.finished.count == 1 }
+  }
+
   @Test("a conversation clears queued state without a published outcome", arguments: Reply.allCases)
   func conversationCompletionReleasesQueuedState(reply: Reply) async {
     let dispatcher = ReplyDispatcher(reply)

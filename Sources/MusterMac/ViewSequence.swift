@@ -10,25 +10,31 @@ import os
 /// once for every number, each new bridge taking the pane from the last, and freed a surface at
 /// the moment that hung it (docs/observations/libghostty-9f9b8d1d.md, section 15).
 ///
-/// Numbered as they arrive, on the core's thread, and asked on the main actor, so a lock rather
-/// than either one's isolation.
+/// A conversation update needs the preceding view to mount its pane, so a later view can only
+/// replace it before such an update arrives.
 ///
 /// Counted per window. A window's view says nothing about another's, so a view for one window
 /// arriving behind a view for another replaces nothing.
 final class ViewSequence: Sendable {
-  private let issued = OSAllocatedUnfairLock(initialState: [String: UInt64]())
+  final class View: Sendable {
+    private let replaced = OSAllocatedUnfairLock(initialState: false)
 
-  /// Numbers a view for `window` that has just arrived.
-  func next(for window: String) -> UInt64 {
-    issued.withLock {
-      let next = $0[window, default: 0] + 1
-      $0[window] = next
-      return next
+    var shouldApply: Bool { replaced.withLock { !$0 } }
+
+    fileprivate func replace() {
+      replaced.withLock { $0 = true }
     }
   }
 
-  /// Whether no view for the same window has arrived since this one.
-  func isLatest(_ view: UInt64, for window: String) -> Bool {
-    issued.withLock { $0[window] == view }
+  private let replaceable = OSAllocatedUnfairLock(initialState: [String: View]())
+
+  func next(for window: String) -> View {
+    let view = View()
+    replaceable.withLock { $0.updateValue(view, forKey: window)?.replace() }
+    return view
+  }
+
+  func preserve(for window: String) {
+    replaceable.withLock { _ = $0.removeValue(forKey: window) }
   }
 }

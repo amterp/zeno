@@ -19,6 +19,8 @@ public enum Core {
     label: "muster.paneCreation", qos: .userInitiated)
   private static let conversationActions = DispatchQueue(
     label: "muster.conversationActions", qos: .userInitiated)
+  private static let conversationPaneActions = DispatchQueue(
+    label: "muster.conversationPaneActions", qos: .userInitiated)
   /// Swapped for a recorder in tests. Background requests capture it before leaving the main
   /// thread, so changing it cannot redirect an in-flight request or its diagnostic records.
   nonisolated(unsafe) public static var dispatcher: Dispatcher = CoreDispatcher()
@@ -1355,18 +1357,14 @@ public enum Core {
   /// Shows a group to the human: its banner's Open Conversation, the folded banners' count, the
   /// sidebar's row and the operating system's notification all come here, so what showing a
   /// group means changes in one place.
+  @MainActor
   public static func openConversation(daemonID: String, group: String) {
-    _ = showConversation(daemonID: daemonID, group: group)
-  }
-
-  /// Opens or focuses a group's conversation pane. Returns the core's reason on refusal.
-  public static func showConversation(daemonID: String, group: String) -> String? {
     var show = Muster_ShowConversation()
     show.daemonID = daemonID
     show.group = group
     var request = Muster_Request()
     request.showConversation = show
-    return refusal(send(request))
+    sendLater(request, queue: conversationPaneActions) { _ in }
   }
 
   static func openFold(_ group: ConversationGroup, first: UInt64) {
@@ -1474,14 +1472,14 @@ public enum Core {
     sendLater(request, queue: conversationActions) { _ in }
   }
 
-  /// Closes a conversation pane. With no pane named, closes the focused conversation.
-  public static func leaveConversation(pane: PaneKey? = nil) {
+  @MainActor
+  static func leaveConversation(pane: PaneKey) {
     var request = Muster_Request()
     var close = Muster_LeaveConversation()
-    close.daemonID = pane?.daemon ?? ""
-    close.paneID = pane?.pane ?? ""
+    close.daemonID = pane.daemon
+    close.paneID = pane.pane
     request.leaveConversation = close
-    send(request)
+    sendLater(request, queue: conversationPaneActions) { _ in }
   }
 
   /// Upgrades the app, as `muster upgrade` does: nil once the upgrade's tab is open, or the
@@ -2353,6 +2351,11 @@ private func coreEventArrived(_ bytes: UnsafePointer<UInt8>?, _ length: Int) {
   let copied = Data(bytes: bytes, count: length)
   guard let event = try? Muster_Event(serializedBytes: copied) else { return }
   guard case .viewChanged = event.payload else {
+    switch event.payload {
+    case .conversationChanged, .conversationMembersChanged, .messageBoxChanged:
+      views.preserve(for: event.window)
+    default: break
+    }
     DispatchQueue.main.async { Core.deliver(event) }
     return
   }
@@ -2360,7 +2363,7 @@ private func coreEventArrived(_ bytes: UnsafePointer<UInt8>?, _ length: Int) {
   // place between the views it arrived between.
   let view = views.next(for: event.window)
   DispatchQueue.main.async {
-    guard views.isLatest(view, for: event.window) else {
+    guard view.shouldApply else {
       Core.debug("view.skipped", ["why": "a newer view arrived before this one was applied"])
       return
     }

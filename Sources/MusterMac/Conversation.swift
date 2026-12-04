@@ -1,8 +1,7 @@
 import AppKit
 import SwiftUI
 
-// A group's conversation, drawn in place of a window's panes (mip/0009-group-conversation.md,
-// sections 1, 3 and 7). Everything it shows is the core's: the header and the thread's rows
+// A group's conversation, drawn inside a pane. The core sends the header and the thread's rows
 // (`ConversationChanged`), the members column (`ConversationMembersChanged`), and the message
 // box's draft and where a post from it stands (`MessageBoxChanged`). This file draws their last
 // word and says what the person did. Each event has a model of its own, so that typing in the
@@ -58,7 +57,10 @@ struct ConversationRequests {
     window: @escaping @MainActor () -> String, pane: PaneKey? = nil
   ) -> ConversationRequests {
     ConversationRequests(
-      leave: { Core.speaking(for: window()) { Core.leaveConversation(pane: pane) } },
+      leave: {
+        guard let pane else { return }
+        Core.speaking(for: window()) { Core.leaveConversation(pane: pane) }
+      },
       openFold: { group, first in
         Core.speaking(for: window()) { Core.openFold(group, first: first) }
       },
