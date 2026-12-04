@@ -640,12 +640,10 @@ pub(crate) fn take_over(
     }
     send(&mut link, handoff::Message::Ready(handoff::Ready {}))?;
 
-    match receive(&mut link, "commit") {
-        Ok(handoff::Message::Commit(_)) => {}
-        Ok(other) => return Err(unexpected("commit", &other)),
-        Err(why) => {
-            return Err(format!("{why}; every pane stays with the daemon handing over"));
-        }
+    let commit = receive(&mut link, "commit")
+        .map_err(|why| format!("{why}; every pane stays with the daemon handing over"))?;
+    if !matches!(commit, handoff::Message::Commit(_)) {
+        return Err(unexpected("commit", &commit));
     }
     if let Some(log) = shared.lock().log() {
         log.write_file();

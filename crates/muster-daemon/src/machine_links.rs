@@ -58,7 +58,7 @@ impl PendingForward {
         let result = self
             .finished
             .wait_while(result, |result| result.is_none())
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         result.clone().expect("SSH forward setup finished")
     }
 }
