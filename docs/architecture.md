@@ -1705,15 +1705,15 @@ and logs a warning while denying all resumes if the file is malformed. A live re
 token and replay checks along with the existing PTY. A restore or reopen starts a new PTY with a
 new token and passes the approved arguments to the program without evaluating them as shell text.
 
-## Extensibility: harness adapters and Lua plugins
+## Extensibility: harness directories and Lua plugins
 
 Muster separates two extension mechanisms that answer two different questions (Fencil: `harness-catalog`,
 `lua-agent-plugins`, `lua-runtime-placement-and-scope`, `lua-ui-and-cli-surfaces`, `config-toml-and-init-lua`,
 `package-fetching-and-pinning`). [`lua-plugins.md`](lua-plugins.md) is the design the plugin runtime is built from:
 its crates, the Lua API, the wire formats and the test harness.
 
-- **A harness adapter teaches Muster about a program running inside a pane.** Each adapter - bundled (Claude Code,
-  Codex, Antigravity, OpenCode) and user-supplied alike - is a directory holding `manifest.toml`, an optional
+- **A harness directory teaches Muster about a program running inside a pane.** Each one - bundled (Claude Code,
+  Codex, Antigravity, OpenCode) and user-supplied alike - holds `manifest.toml`, an optional
   `adapter.toml`, the hook or plugin files the harness itself runs, and optional bounded helpers invoked only on
   explicit install, refresh, or stale-copy checks. Loading is strictly passive data (zero code runs on load or per
   terminal redraw), and Rust implements no specific harness: it holds only the generic screen, attribution, inbox,
@@ -1746,7 +1746,7 @@ WebKit lockdown mode on macOS 26.4+; Fencil: `macos-minimum-version`, `canvas-sc
 namespaced records and events on the daemon API and declare typed CLI subcommands (such as `muster wake`), while core
 structural CLI verbs remain in Rust and always take precedence.
 
-Third-party harness adapters, Lua plugins, and TOML themes share one package manager (`muster package` backed by
+Third-party harness directories, Lua plugins, and TOML themes share one package manager (`muster package` backed by
 `[packages]` in `config.toml`), pinned to a commit SHA, never auto-updated unless opted in per source, validated
 before replacing loaded state, and synced to SSH machines over the daemon link rather than cloned remotely.
 

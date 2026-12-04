@@ -259,7 +259,7 @@ To see why a pane reads the state it does, ask detection rather than its output:
 
 That names the agent found in the pane and the manifest that read its screen, shows each rule
 that matched and the one that decided, and says what the pane publishes and where that came from.
-`muster pane capture` saves the screen to a file to judge later. `muster docs harnesses` covers
+`muster pane capture` saves the screen to a file to judge later. `muster docs adapters` covers
 both, and writing a manifest with them.
 
 ## Compacting an agent

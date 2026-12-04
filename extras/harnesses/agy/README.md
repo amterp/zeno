@@ -15,7 +15,7 @@ process to load it. By hand, that is:
 
 agy keeps its own copy of the plugin. `muster window` says when that copy differs from this
 Muster's, and `muster harness refresh agy` installs it again, keeping whether it is enabled: the
-helpers in `helpers/` do the checking and the reinstalling (`muster docs harnesses`).
+helpers in `helpers/` do the checking and the reinstalling (`muster docs adapters`).
 
 Set `statusLine` through your configuration manager or in agy's settings. For a one-session test,
 put the object below in a separate JSON file and pass that file with `agy --settings`.

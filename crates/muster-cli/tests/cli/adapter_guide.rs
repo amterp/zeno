@@ -1,0 +1,317 @@
+//! The harness `muster docs adapters` builds, Sprocket, run as the guide says to run it.
+//!
+//! Every file is read out of the guide itself, from the indented block after a line ending in
+//! its path, and every answer the guide shows is compared with what this Muster prints, so the
+//! guide cannot drift from what works. Sprocket needs Python 3 and nothing from any vendor.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use muster_daemon_proto as proto;
+use muster_harness::requests::{create, in_new_tab, make, snapshot, until_text};
+use muster_harness::{Daemon, until};
+
+const GUIDE: &str = include_str!("../../../../docs/cli/adapters.md");
+
+/// The guide's lines, its code blocks' four spaces of indent kept.
+fn lines() -> Vec<&'static str> {
+    GUIDE.lines().collect()
+}
+
+/// The indented block starting at or after `from`: its lines unindented, up to the next line of
+/// prose, with blank lines inside it kept and those after it dropped.
+fn block_at(lines: &[&str], from: usize) -> (String, usize) {
+    let start = (from..lines.len())
+        .find(|&at| lines[at].starts_with("    "))
+        .expect("an indented block follows");
+    let mut end = start;
+    while end < lines.len() && (lines[end].starts_with("    ") || lines[end].is_empty()) {
+        end += 1;
+    }
+    while lines[end - 1].is_empty() {
+        end -= 1;
+    }
+    let text: Vec<&str> =
+        lines[start..end].iter().map(|line| line.get(4..).unwrap_or("")).collect();
+    (text.join("\n") + "\n", end)
+}
+
+/// Every file the guide writes, by its path under the home: each a line ending in the path, in
+/// backquotes and starting `~/`, and a colon, before the block holding it.
+fn files() -> Vec<(String, String)> {
+    let lines = lines();
+    let mut found = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let Some(head) = line.strip_suffix("`:") else { continue };
+        let Some((_, path)) = head.rsplit_once('`') else { continue };
+        let Some(path) = path.strip_prefix("~/") else { continue };
+        found.push((path.to_string(), block_at(&lines, at + 1).0));
+    }
+    found
+}
+
+/// What the guide shows `command` printing: the block after the prose that follows the line
+/// running it.
+fn answer_to(command: &str) -> String {
+    let lines = lines();
+    let ran = lines
+        .iter()
+        .position(|line| line.strip_prefix("    ") == Some(command))
+        .unwrap_or_else(|| panic!("the guide runs `{command}`"));
+    let (_, end) = block_at(&lines, ran);
+    block_at(&lines, end).0
+}
+
+/// Sprocket's directories written into a daemon's home, as the guide has them, with the files its
+/// `chmod` names made executable.
+struct Guide {
+    daemon: Daemon,
+}
+
+impl Guide {
+    fn laid_out() -> Guide {
+        let files = files();
+        let daemon = Daemon::start_with_home(&|home| {
+            for (path, text) in &files {
+                let file = home.join(path);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(&file, text).unwrap();
+                let executable = path == "bin/sprocket"
+                    || path.contains("sprocket/hooks/")
+                    || path.contains("sprocket/helpers/");
+                if executable {
+                    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755))
+                        .unwrap();
+                }
+            }
+        });
+        Guide { daemon }
+    }
+
+    fn home(&self) -> PathBuf {
+        self.daemon.root().join("home")
+    }
+
+    /// The real `muster` outside every pane, as the person following the guide, with no window
+    /// to answer: the daemon does.
+    fn muster(&self, arguments: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_muster"))
+            .args(arguments)
+            .env_clear()
+            .env("HOME", self.home())
+            .env("PATH", "/usr/bin:/bin")
+            .env("MUSTER_SOCKET", self.daemon.root().join("no-window.sock"))
+            .env("MUSTER_DAEMON_SOCKET", self.daemon.socket_path())
+            .stdin(Stdio::null())
+            .output()
+            .expect("the muster binary runs")
+    }
+
+    /// `output`'s stdout, which must have succeeded, as the guide would show it: the home as
+    /// `~`, and the detection engine's version as whatever the guide's says.
+    fn shown(&self, output: &Output) -> String {
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stderr).trim_end()
+        );
+        let home = self.home().display().to_string();
+        as_shown(&String::from_utf8_lossy(&output.stdout).replace(&home, "~"))
+    }
+}
+
+/// `text` with the numbers that differ from one run or one Muster to the next read as N: the
+/// detection engine's version, which the guide states as it was written, and a process id.
+fn as_shown(text: &str) -> String {
+    let mut shown = text.to_string();
+    for before in ["detection engine ", "found as process "] {
+        let mut rest = shown.as_str();
+        let mut out = String::new();
+        while let Some(at) = rest.find(before) {
+            let after = at + before.len();
+            out.push_str(&rest[..after]);
+            rest = rest[after..].trim_start_matches(|c: char| c.is_ascii_digit());
+            out.push('N');
+        }
+        shown = out + rest;
+    }
+    shown
+}
+
+#[test]
+fn the_guide_s_harness_is_checked_installed_and_detected_as_it_says() {
+    let guide = Guide::laid_out();
+
+    let directory = guide.home().join(".muster/harnesses/sprocket");
+    let checked = guide.muster(&["harness", "check", &directory.display().to_string()]);
+    assert_eq!(
+        guide.shown(&checked),
+        as_shown(&answer_to("muster harness check ~/.muster/harnesses/sprocket"))
+    );
+
+    let installed = guide.muster(&["harness", "install", "sprocket"]);
+    assert_eq!(guide.shown(&installed), answer_to("muster harness install sprocket"));
+    assert!(guide.home().join(".sprocket/hooks/muster").is_file(), "the hook was copied");
+
+    let mut control = guide.daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    until_text(&mut control, "p1", "$");
+    guide.daemon.type_into("p1", "~/bin/sprocket");
+    until_text(&mut control, "p1", "sprocket>");
+    let state = |control: &mut muster_harness::Control| {
+        snapshot(control)
+            .panes
+            .into_iter()
+            .find(|pane| pane.pane == "p1")
+            .map(|pane| (pane.agent.clone(), pane.agent_state()))
+    };
+    let mut wanted = |want: proto::AgentState| {
+        until(
+            &format!("p1 to read sprocket {want:?}"),
+            || state(&mut control) == Some((Some("sprocket".to_string()), want)),
+            || format!("{:?}", state(&mut guide.daemon.connect())),
+        );
+    };
+    wanted(proto::AgentState::Idle);
+    guide.daemon.type_into("p1", "hello");
+    wanted(proto::AgentState::Working);
+    wanted(proto::AgentState::Idle);
+
+    let detected = guide.shown(&guide.muster(&["pane", "detect", "--pane", "p1"]));
+    let guide_s = as_shown(&answer_to("muster pane detect --pane otter")).replace("otter", "p1");
+    assert_eq!(detected, guide_s);
+}
+
+/// A message written to Sprocket's socket in the form its `[inbox]` declares is printed, so the
+/// declaration and the program agree.
+#[test]
+fn the_guide_s_inbox_declaration_reaches_its_program() {
+    let root = std::env::temp_dir().join(format!("muster-adapter-guide-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let program = root.join("sprocket");
+    let files = files();
+    let text = |wanted: &str| {
+        files.iter().find(|(path, _)| path == wanted).map(|(_, text)| text.clone()).unwrap()
+    };
+    std::fs::write(&program, text("bin/sprocket")).unwrap();
+    let adapter: toml::Value =
+        toml::from_str(&text(".muster/harnesses/sprocket/adapter.toml")).unwrap();
+    let wake = adapter["inbox"]["wake"].as_str().unwrap();
+
+    let mut sprocket = Command::new("python3")
+        .arg(&program)
+        .env("SPROCKET_HOME", root.join("no-hooks"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("python3 runs");
+    let socket = PathBuf::from(format!("/tmp/sprocket-{}.sock", sprocket.id()));
+    until("Sprocket to listen on its inbox", || socket.exists(), || "no socket".to_string());
+    let message = "hello from the guide's test";
+    let line = wake.replace("{text:json}", &serde_json::to_string(message).unwrap());
+    let mut connection = std::os::unix::net::UnixStream::connect(&socket).unwrap();
+    writeln!(connection, "{line}").unwrap();
+    drop(connection);
+
+    let mut out = BufReader::new(sprocket.stdout.take().unwrap());
+    let mut printed = String::new();
+    let wanted = format!("[message] {message}");
+    while !printed.contains(&wanted) {
+        let mut line = String::new();
+        assert_ne!(out.read_line(&mut line).unwrap(), 0, "Sprocket printed: {printed}");
+        printed.push_str(&line);
+    }
+    let _ = sprocket.kill();
+    let _ = sprocket.wait();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Every word the guide writes as code: in backquotes, in an indented block or in a fenced one.
+fn code_words() -> std::collections::HashSet<String> {
+    let mut code = Vec::new();
+    let mut fenced = false;
+    for line in GUIDE.lines() {
+        if line.starts_with("```") {
+            fenced = !fenced;
+        } else if fenced || line.starts_with("    ") {
+            code.push(line.to_string());
+        } else {
+            code.extend(line.split('`').skip(1).step_by(2).map(str::to_string));
+        }
+    }
+    code.iter()
+        .flat_map(|code| code.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-')))
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The names serde lists after "expected" when `refused` was refused for an unknown key.
+fn expected_keys(refused: Result<impl std::fmt::Debug, String>) -> Vec<String> {
+    let said = refused.expect_err("an unknown key is refused");
+    let (_, expected) = said.split_once("expected").expect("serde lists the keys it knows");
+    expected.split('`').skip(1).step_by(2).map(str::to_string).collect()
+}
+
+/// A key a manifest, a capture, a shipped `adapter.toml` or `report` takes that the guide never
+/// names is one a harness author cannot find, so each is held to appearing in it.
+#[test]
+fn the_guide_names_every_key_and_flag_an_adapter_can_use() {
+    use muster_detect::{Capture, Manifest};
+    let manifest = |text: &str| expected_keys(Manifest::parse(&format!("id = \"x\"\n{text}")));
+    let regions = "min_engine_version = 21\n";
+    let mut keys = [
+        manifest("zzz = 1"),
+        manifest("[[rules]]\nid = \"r\"\nzzz = 1"),
+        manifest("[session]\nzzz = 1"),
+        manifest("[server]\nzzz = 1"),
+        manifest(&format!("{regions}[[rows]]\nid = \"r\"\nregex = 'a'\nzzz = 1")),
+        manifest(&format!("{regions}[regions.a]\nzzz = 1")),
+        manifest(&format!("{regions}[regions.a]\nstart = {{ row = \"r\", zzz = 1 }}")),
+        expected_keys(Capture::parse(r#"{"screen": "", "zzz": 1}"#)),
+        expected_keys(Capture::parse(r#"{"screen": "", "foreground": {"zzz": 1}}"#)),
+        expected_keys(Capture::parse(
+            r#"{"screen": "", "foreground": {"shell": 1, "group": 1, "processes": [{"zzz": 1}]}}"#,
+        )),
+    ]
+    .concat();
+
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses");
+    for harness in std::fs::read_dir(shipped).unwrap() {
+        let Ok(text) = std::fs::read_to_string(harness.unwrap().path().join("adapter.toml")) else {
+            continue;
+        };
+        let adapter: toml::Table = toml::from_str(&text).unwrap();
+        for (key, value) in adapter {
+            if let toml::Value::Table(table) = &value {
+                keys.extend(table.keys().cloned());
+            }
+            keys.push(key);
+        }
+    }
+
+    let usage = Command::new(muster_harness::built_daemon())
+        .args(["report", "--help"])
+        .output()
+        .expect("muster-daemon runs");
+    let usage = String::from_utf8_lossy(&usage.stdout);
+    let synopsis = usage.split("\n\n").next().unwrap();
+    keys.extend(
+        synopsis
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+            .filter(|word| word.starts_with("--"))
+            .map(str::to_string),
+    );
+
+    for sample in ["if_missing", "foreground", "inbox", "--from-sum"] {
+        assert!(keys.iter().any(|key| key == sample), "{sample} was not gathered: {keys:?}");
+    }
+    let named = code_words();
+    let missing: std::collections::BTreeSet<&String> =
+        keys.iter().filter(|key| !named.contains(*key)).collect();
+    assert!(missing.is_empty(), "`muster docs adapters` never names {missing:?}");
+}

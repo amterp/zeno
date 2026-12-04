@@ -14,7 +14,7 @@ reopening it:
 | `lua-runtime-placement-and-scope` | Lua runs in each pane's owning daemon. Listeners are `scope = "local"` unless they ask for `"all"`. Built-in plugins ship in the daemon data archive, user code is pushed over the daemon protocol and cached. State sits behind a `PluginStore` trait over atomic JSON files. Timers run on the daemon's clock. |
 | `lua-ui-and-cli-surfaces` | Three UI slots (omni bar prompts, the banner, keyed pane decorations), custom API records and events, named actions, and plugin-declared CLI subcommands. Core CLI verbs stay in Rust and win. |
 | `config-toml-and-init-lua` | Settings stay in `config.toml`, including `[plugins.<name>]`. `init.lua` holds code. Lua reads settings and never writes them. |
-| `package-fetching-and-pinning` | One package manager fetches harness adapters, plugins and themes. This document says only where a package's plugins enter the runtime. |
+| `package-fetching-and-pinning` | One package manager fetches harness directories, plugins and themes. This document says only where a package's plugins enter the runtime. |
 
 A sixth, `osc-7501-and-7577-adoption`, settles that every status event carries its source and how
 the sources rank: hook report, then screen manifest, then OSC 7501.
@@ -491,7 +491,7 @@ compact_at = { type = "percent", optional = true }
 nudge_at = { type = "percent", optional = true }
 ```
 
-`plugin.toml` is data, like a harness adapter's `manifest.toml`: `muster plugin list`, the version
+`plugin.toml` is data, like a harness directory's `manifest.toml`: `muster plugin list`, the version
 check and the settings check all read it without starting a VM. `[settings]` is what lets
 `config.toml` keep refusing unknown keys inside `[plugins.<name>]` (section 13).
 

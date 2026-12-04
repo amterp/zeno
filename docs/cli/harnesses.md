@@ -192,7 +192,7 @@ keeps it and gives it to the session, and a pane without one takes the session's
 direction sets off the other.
 
 A harness whose adapter declares an inbox, as Claude Code's does, can also be reached through
-its session's own socket (`muster docs msg`, and "A harness of your own" below). A harness Muster cannot ring, and that has no hooks fetching, is not woken by
+its session's own socket (`muster docs msg`, and `muster docs adapters`). A harness Muster cannot ring, and that has no hooks fetching, is not woken by
 a post: the post says its prompt cannot be read, and exits 6 when nobody else heard it.
 
 ## Installing an adapter
@@ -280,170 +280,9 @@ For other harnesses, Muster reads the screen for state.
 ## A harness of your own
 
 A directory in `~/.muster/harnesses/`, named for the harness's id, makes a harness Muster has never
-heard of as much a harness as one it ships, or replaces one it ships:
-
-    ~/.muster/harnesses/sprocket/
-      manifest.toml     how it looks on screen: a detection manifest (docs/configuration.md)
-      adapter.toml      optional: how to install its adapter
-      plugin.js         whatever else the adapter needs
-
-`adapter.toml` is data. Loading it runs nothing; only `muster harness install sprocket` runs its
-commands, each written as the words of one command, with `{dir}` for the directory:
-
-    contract = 1
-    name = "Sprocket"
-
-    [install]
-    run = [["sprocket", "plugin", "add", "{dir}/plugin.js"]]
-    then = ["Restart Sprocket to load the plugin."]
-
-`then` is printed after the commands run, with `{dir}` as one shell word, for what no command of
-the harness's can do. Inside a JSON snippet, such as a settings line to paste, write `{dir:json}`:
-the same shell word escaped for a JSON string, so the line stays JSON whatever the directory is
-called and the command in it still finds the directory:
-
-    then = ["  \"statusLine\": {\"command\": \"{dir:json}/statusline.sh\"}"]
-
-`on_failure`, also under `[install]`, is one line printed after the reason when a command fails:
-what usually causes it and how to clear it. A harness with an adapter reads `silent` in `muster
-window` when it ends a turn without reporting, as Claude Code does without its hooks, and one
-without reads `none`.
-
-A harness whose sessions listen on a socket of their own, so that one outside any pane can still be
-told about a message, declares that inbox:
-
-    [inbox]
-    transport = "unix-line"
-    environment = "SPROCKET_INBOX"
-    wake = '{"type":"message","text":{text:json}}'
-
-`environment` is the variable a session gives the commands it runs, holding its socket's path: a
-`muster msg` command run with it set is that session, and is woken there. `wake` is the one line
-that wakes it, with `{text:json}` where the wake's text goes as a JSON string. `unix-line` is the one
-transport there is: Muster connects to the socket within a second, writes the line and a line
-break within a second, and closes the connection; it takes a session to be there while its socket
-accepts a connection, and a socket to be the same one while its path and its inode are. Claude
-Code's inbox is declared this way.
-
-A session is woken with the `wake` its adapter declared when the session first ran a `muster msg`
-command, for as long as its socket stays the same one, so editing `wake` changes nothing for a
-session already running: sessions that start once the daemon has loaded the edit get the new line.
-
-A session started inside another's has both sessions' variables set when the two harnesses each
-declare an inbox. `muster msg` hands the daemon every variable holding an absolute path, without
-looking at the files, and the daemon looks only at the ones an adapter in use declares. It takes
-the inbox of the harness `muster msg --harness <id>` names, which a harness's hooks pass for that
-reason; else the only declared socket; else the only one that accepts a connection, since a
-session that has ended leaves its variable behind in what it started; else the inbox of the agent
-detected in the command's pane. That agent also decides between two harnesses that declare the
-same variable with different wakes. When none of these says, the command has no inbox, rather than
-the outer session's, and the daemon's log says why under `msg.inbox.unchosen`.
-
-The daemon reads the directory when it starts and looks at it every couple of seconds, as it does
-`~/.muster/agent-detection/`. It ignores a directory, saying why in `muster harness list`, when:
-
-- its `manifest.toml` is missing, does not parse, needs a newer detection engine, or has an id
-  and aliases none of which is the directory's name;
-- its `manifest.toml` or `adapter.toml` is not a regular file once links are followed, such as a
-  named pipe, which would otherwise hold the loader until something wrote to it, or is larger
-  than 1 MiB;
-- its `adapter.toml` is for a contract other than 1, or has an `[inbox]` missing a key, naming
-  another transport, or with a `wake` that has no `{text:json}` or spans lines;
-- a path written `{dir}/<path>` does not exist, or leads outside the directory once links are
-  followed;
-- a command in `install.run` has `{dir:json}`, which is for printed lines;
-- a helper (below) is not written `{dir}/<path>`, is not a file, or cannot be executed;
-- it has both `install.run` and `helpers.install`, or only one of `helpers.differs` and
-  `helpers.refresh`.
-
-One ignored directory leaves the others loading. A key in `adapter.toml` that this Muster does not
-read is listed and left, so a file can serve a newer Muster too.
-
-Where two places define one id, the manifest in use is, from the highest: a file in
-`~/.muster/agent-detection/`, then a directory in `~/.muster/harnesses/`, then one synced from
-another machine into `~/.muster/synced/harnesses/`, then what the app sent when it connected, then
-Muster's own. The adapter is the one from the highest of those directories that has an
-`adapter.toml`, else Muster's. `muster harness list` shows which manifest each one shadows.
-
-### A variant of a harness Muster knows
-
-A fork or wrapper of a harness Muster knows needs a manifest only for what it does differently.
-`extends` names the harness it is a variant of, by id, and needs detection engine 23:
-
-    id = "myclaude"
-    extends = "claude"
-    min_engine_version = 23
-    aliases = ["my-claude"]
-
-    [[rules]]
-    id = "permission_prompt"
-    state = "blocked"
-    contains = ["Allow this?"]
-
-The daemon lays it over the manifest in use for `claude`, whichever layer that came from:
-
-- A key the variant sets replaces the base's. `[[rules]]` and `[[rows]]` are matched by `id`: a
-  variant's rule takes the place of the base's rule with its id, and one with a new id goes after
-  the base's, so where two rules tie on priority the base's comes first. `[regions]` is matched by
-  name and `[session]` key by key; `[server]` is replaced whole.
-- The variant's identity is its own: its `id`, `aliases`, `script_paths` and `version`. It never
-  answers to the base's names, so it cannot take a pane running the stock harness, and it is
-  found only by names its own manifest gives it.
-- With no `adapter.toml` of its own, it has its base's adapter, since it runs that harness's
-  hooks. Those hooks report under the base's name, and a report naming the base is taken for a
-  pane running the variant. A report naming any other agent than the pane's, or a harness its
-  manifest extends, is refused whole.
-- A change to the base's manifest reaches the variant's panes when the daemon next reads its
-  directories, as a change to its own does.
-
-A variant may extend another variant, up to eight deep. The daemon ignores a variant, saying why,
-whose base it has no manifest for, whose chain of bases leads back to it, or which does not make a
-valid manifest once laid over its base; the manifest below it for that id, if any, stays in use. A
-manifest cannot extend its own id. `muster harness check` resolves a variant against the
-manifests on this machine and says which harness it extends and whose adapter it has, and `muster
-pane detect --manifest` explains a screen with the variant as resolved.
-
-### Helpers, for what a list of commands cannot say
-
-A harness that keeps its own copy of the adapter, as Antigravity copies its plugin when it is
-installed, needs Muster to ask whether that copy is still this Muster's, and to replace it when it
-is not. A list of commands cannot answer that, so `adapter.toml` may name executables in the
-directory instead:
-
-    [helpers]
-    install = "{dir}/helpers/install"    # instead of install.run
-    differs = "{dir}/helpers/differs"    # does the harness's copy differ from this directory's?
-    refresh = "{dir}/helpers/refresh"    # replace a copy that differs
-
-Muster runs each with no arguments, except `--dry-run` for `install`, in the directory, with stdin
-closed and the CLI's environment plus `MUSTER_HARNESS` (the id), `MUSTER_HARNESS_DIR` (the
-directory's absolute path) and `MUSTER_HOME`. Their exit statuses mean:
-
-| Helper | 0 | 3 | 4 | 10 | Time limit |
-|---|---|---|---|---|---|
-| `install` | installed | | | | 5 minutes |
-| `differs` | the copy matches | no copy is installed | | the copy differs | 10 seconds |
-| `refresh` | refreshed | nothing is installed | left alone on purpose | | 1 minute |
-
-Any other status, or a signal, is a failure, so a helper that crashes with 1 is not taken for an
-answer, and the helper's stderr is the reason Muster gives. A helper still running at its limit is
-stopped with everything it started. `install --dry-run` changes nothing and runs no command of the
-harness's: it prints the commands it would run, one a line, and a line starting `#` is a note
-printed with the `then` lines.
-
-`muster harness refresh <id>` runs `differs`, then `refresh` only when the copy differs, then
-`differs` again, and fails if the copy still differs. `muster harness refresh --all` does that for
-every harness that can refresh, and exits non-zero if any failed. `muster harness install` runs
-`differs` after a real install. Each run writes down what `differs` said, in
-`~/.muster/state/adapter-copies/<id>.json`, and that is all `muster window` reads: it says a copy
-differs, or that the directory has changed since a check found the copy matching, without running
-anything. `muster harness list` says when a refresh last changed a copy, since sessions started
-before then still run the old one until they restart.
-
-A helper runs only when a person runs `install` or `refresh` on that machine, or at the app's
-launch when that machine's `config.toml` sets `refresh_adapters_at_launch = true`
-(`docs/configuration.md`). That includes a helper synced from another machine (below): it runs
-with the trust `install.run` already has, and a sync never sets that key.
+heard of as much a harness as one it ships, or replaces one it ships. `muster docs adapters` is how
+to write one: its manifest, its `adapter.toml`, its hooks and what they report, with a small
+complete harness to start from, and how to check each part.
 
 ## Your harness directories on an SSH machine
 
@@ -481,63 +320,6 @@ another agent, or a detection engine newer than the daemon's.
     muster harness list
     muster harness list --json
 
-`muster harness check <path>` reads a harness directory, or a manifest file, the way the daemon
-reads one and says whether it would use it, giving the daemon's own reason when it would not. It
-asks no daemon, so it checks against this `muster`'s detection engine and adapter contract, which
-are the daemon's when both come from the same Muster. It exits 1 for one the daemon would ignore.
-For a directory it names the adapter the daemon would keep for that id with the directory put
-among yours, and where that adapter is: a directory with no `adapter.toml` keeps the one a lower
-layer holds for the same id, or for a variant its base's.
-
-    muster harness check ~/.muster/harnesses/sprocket
-    muster harness check ~/.muster/agent-detection/sprocket.toml
-
-## Writing a manifest for a program Muster does not know
-
-`muster pane detect` says what detection makes of a pane's screen: which agent it found in the
-pane's foreground and by what name, which manifest it read the screen with, the state each rule
-reads, which rule decided, what the prompt holds, and the text of every region a rule reads. For
-a live pane it also says what the pane publishes and where that state came from: the agent's hook
-report, the screen, its process, or OSC 7501.
-
-Detection reads the screen without its title or progress first, and a rule with
-`skip_state_update` that matches there decides alone. The answer says when that happened
-(`titleRead` is false in `--json`), and each rule's match is then of the screen alone.
-
-    muster pane detect --pane otter
-    muster pane detect --pane otter --json
-
-`--manifest <file>` reads the screen with a manifest you have not saved yet, as the override it
-would become, so a file the daemon would ignore is refused with the daemon's reason. The answer
-says whether the manifest's names identify the pane's foreground (`identifies` in `--json`), and
-reads its rules either way, since a new manifest often does not identify its program yet.
-
-    muster pane detect --pane otter --manifest tally.toml
-
-`muster pane capture` saves a pane's screen to a file, and `--screen` judges a saved one with no
-window or daemon, so a folder of screens replays in a script:
-
-    muster pane capture --pane otter screens/counting.json
-    muster pane capture --pane otter screens/ready.json
-    for screen in screens/*.json; do
-      printf '%s ' "$screen"
-      muster pane detect --screen "$screen" --manifest tally.toml --json |
-        jq -r '.state + " " + (.rule // "(no rule)")'
-    done
-
-Without `--manifest`, a saved screen is read with the built-in manifests, the harness directories
-Muster ships, those synced from another machine, those in `~/.muster/harnesses/` and the overrides
-in `~/.muster/agent-detection/`, as a daemon on this machine would read it.
-
-A capture is JSON holding what detection reads: `screen`, the active screen's rows; `typed`, the
-same rows with faint text blanked, which is what a prompt is read from; `title`; `progress`, the
-last OSC 9 payload; `agent`, the agent the pane published, which a replay reads the screen as
-when a manifest knows it; and `foreground`, the processes in the pane's foreground with the
-`MUSTER_AGENT` each was started with, which a replay finds the agent in otherwise. Only `screen` is
-required, so a screen written by hand works too. The keys match the cases in Muster's conformance
-corpus, so a capture can become one.
-
-A screen holds whatever was printed or typed in the pane, and a command line can hold a secret.
-Muster captures only when you run `muster pane capture` or `muster pane detect`, never in the
-background, and writes the file readable by you alone. `-` prints it instead of writing a file.
-Read a capture before you share it.
+`muster harness check <path>` says whether the daemon would use a harness directory or manifest
+file, and `muster pane detect` and `muster pane capture` say how detection reads a pane's screen
+(`muster docs adapters`).

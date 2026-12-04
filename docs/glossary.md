@@ -63,10 +63,11 @@ One name per concept; docs and code use these terms. Alphabetical.
   no override: read, then post.
 - **harness** - the program an agent runs in: Claude Code, Codex, Gemini. Named by its detection manifest's id
   (`claude`, `codex`).
-- **harness adapter** - the self-contained directory that supplies a harness's capabilities: its `manifest.toml`,
-  optional `adapter.toml`, harness-side hooks and plugin files, and optional bounded install/refresh helpers
-  (Fencil: `harness-catalog`, superseding MIP-5's narrow Rust exception). Passive data on load, not compiled Rust
-  code per harness and not a daemon Lua **plugin**; not the backend's **adapter** above.
+- **harness directory** - the self-contained directory Muster loads for one harness, named for its id: its
+  `manifest.toml`, optional `adapter.toml`, the hook or plugin files the harness runs, and optional bounded
+  install/refresh helpers (Fencil: `harness-catalog`, superseding MIP-5's narrow Rust exception). Muster's are in
+  `<extras>/harnesses/`, a person's in `~/.muster/harnesses/`. Passive data on load, not compiled Rust per harness
+  and not a daemon Lua **plugin**. Older text calls it a harness adapter. `muster docs adapters` is how to write one.
 - **helper** - a pane an agent started for its own work with `pane new --helper`, recorded on the pane as its
   **maker**'s (MIP-7). Made hidden and quiet, into the hidden tab its maker's helpers share, listed under its maker,
   brought forward and put away with the others (`pane show --helpers-of`), and telling its maker when it blocks, gets
@@ -75,6 +76,10 @@ One name per concept; docs and code use these terms. Alphabetical.
   tab of its own. Not the same as **off screen**.
 - **hold** - which window a tab belongs to. Every tab is held by exactly one window, open or closed, and a window
   lists only the tabs it holds; the record is `~/.muster/state/<install>/holding/tabs.toml`, which the app keeps.
+- **installed adapter** - what runs inside the harness to report to Muster: its hooks, plugin or statusline, as the
+  harness's own install command put them where it reads them, from a harness directory. Muster never edits a
+  harness's files; `muster harness install` and `refresh` run the harness directory's commands or helpers, and
+  `muster window` says when an installed copy differs from the directory's. Not the backend's **adapter** above.
 - **intent** - a requested mutation sent to a daemon (split, close, resize, zoom, input, spawn). Muster never
   mutates; it requests. A **plugin** sends its own, each with the conditions it must still meet when the daemon
   carries it out, and hears the outcome as an `intent.done` **observation** (`lua-plugins.md`, section 6.2).
@@ -111,7 +116,7 @@ One name per concept; docs and code use these terms. Alphabetical.
   the log of every group it has joined. Another machine's participant is `name@machine` there.
 - **plugin** - a unit of standard Lua 5.4 code (built-in or user-supplied) running inside `muster-daemon` that
   registers **listeners**, **actions**, **timers**, CLI **commands**, and custom API **records** or **events**
-  (Fencil: `lua-agent-plugins`). Separate from a **harness adapter**.
+  (Fencil: `lua-agent-plugins`). Separate from a **harness directory**.
 - **policy** - a group's four rules, enforced by the group's home daemon: whom an unaddressed post wakes (`ring`), whom each
   author may address (`allow`), who may change the group (`membership`), and whether it is `paused`, holding every
   wake but the human's (MIP-4, section 8).

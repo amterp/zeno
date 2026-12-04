@@ -234,6 +234,12 @@ impl Daemon {
         })
     }
 
+    /// The built daemon, with its home (`HOME`, holding `.muster/`) prepared by `prepare` before
+    /// it starts: for files a test needs written its own way, executable ones say.
+    pub fn start_with_home(prepare: &dyn Fn(&Path)) -> Daemon {
+        Daemon::launch(built_daemon(), &[], &[], None, prepare)
+    }
+
     /// The daemon at `binary`, with `plugins` as its built-in Lua plugins: each a name and its
     /// files, in a data directory of its own that holds everything else the harness's does.
     pub fn start_with_plugins(

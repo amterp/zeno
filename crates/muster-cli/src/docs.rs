@@ -57,6 +57,11 @@ pub const TOPICS: &[Topic] = &[
         text: include_str!("../../../docs/cli/harnesses.md"),
     },
     Topic {
+        name: "adapters",
+        about: "writing a harness of your own: its directory, adapter, hooks and reports",
+        text: include_str!("../../../docs/cli/adapters.md"),
+    },
+    Topic {
         name: "ssh",
         about: "forward ports and sockets or copy a file over an SSH link",
         text: include_str!("../../../docs/cli/ssh.md"),

@@ -42,7 +42,7 @@ as it is, copy included; turn it on before refreshing, or install again.
 
 This directory is the `muster` marketplace: `.agents/plugins/marketplace.json` offers Codex one
 plugin, `plugin/`, which is what Codex copies. `adapter.toml` says how Muster installs it, and the
-install, refresh and copy-check programs in `helpers/` need Python 3 (`muster docs harnesses`).
+install, refresh and copy-check programs in `helpers/` need Python 3 (`muster docs adapters`).
 
 ## What the hooks report
 

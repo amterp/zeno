@@ -812,59 +812,15 @@ Muster never knew. A file named for a different agent than its `id`, or needing 
 detection engine than the daemon has, is ignored, and `muster harness list` and the daemon's log
 say why; `muster harness check <file>` says it before you save the file. A harness directory in
 `~/.muster/harnesses/<id>/` adds a harness the same way, with an adapter beside its manifest, and a
-file here beats it (`muster docs harnesses`). The daemon reads
+file here beats it (`muster docs adapters`). The daemon reads
 the directory when it starts, looks at it every couple of seconds while it runs, and reads it again
 when the app sends manifests on connecting, so a file saved here applies within a few seconds and
 ends nothing; only panes running an agent whose manifest changed start their detection over, so
 neither an edit nor a reconnect makes a working agent flash idle.
 
-Detection engine 23 lets a manifest say `extends = "<id>"` and write only what differs from that
-harness's manifest: a variant, such as a fork of a harness Muster knows. Its identity stays its
-own, and a change to its base reaches it as a change to it does (`muster docs harnesses`).
-
-Detection engine 21 lets a manifest define screen regions with `[[rows]]` and `[regions.<name>]`.
-A rule can name one in `region` or `prompt_region`. For example, if a prompt starts with `>` and
-ends just above a status line, the region can include the composer and leave out the status line.
-
-```toml
-min_engine_version = 21
-
-[[rows]]
-id = "prompt"
-regex = '^> '
-
-[[rows]]
-id = "status"
-regex = '^Status:'
-take = "first"
-start = { row = "prompt", offset = 1 }
-
-[regions.composer]
-start = { row = "prompt" }
-end = { row = "status", if_missing = "bottom" }
-```
-
-A row selector uses a regex against one drawn line at a time. By default it takes the last
-match. Set `take = "first"` to search from the start, or use `nth` to take a later match in the
-search order. With `take = "run_start"`, it takes the first row in the run of matching lines
-that reaches the end of the search. `reject_after` discards the selected row if another regex
-matches a later line in the search.
-
-The search and region span the screen unless constrained. A selector can refer to rows declared
-above it. A boundary names a row and can apply a signed `offset` to a match. The start is inclusive
-and the end exclusive. If the row is missing, the boundary fails unless it specifies
-`if_missing = "top"` or `"bottom"`. A region whose boundary fails returns empty text by default.
-Set `otherwise = "whole_recent"` to use the whole screen. Use `line = "row_id"` in place of both
-boundaries to read one line without its final newline.
-
-Muster locates these rows on the drawn screen and reads typed text from the same rows. Standard
-region names from older engines still work in overrides.
-
-**`MUSTER_AGENT` names the agent a process is, whatever its executable is called.** Set it in
-the environment a wrapper script starts its agent with - `MUSTER_AGENT=claude` - and the daemon
-reads it off that process and matches it against the manifests' names. macOS does not show the
-environment of its own binaries (`/bin/sh`, `/bin/sleep`), so the variable has to be on the agent
-process itself rather than on a system shell that runs it.
+The manifest's keys, the regions a manifest can define (detection engine 21), a variant that
+extends another harness's manifest (engine 23), and `MUSTER_AGENT`, which names the agent a
+wrapper starts, are in `muster docs adapters`.
 
 **`MUSTER_RESUME` names the command that resumes a wrapper's agent.** A wrapper that sets up what
 its agent needs - a settings file it deletes once the agent has read it, a proxy in the
@@ -874,15 +830,15 @@ passed, so it exports its own way back, with `{session}` where the session's id 
     export MUSTER_RESUME="mywrapper --resume {session}"
     exec claude --settings "$settings" "$@"
 
-The daemon reads it off the agent's process, as it reads `MUSTER_AGENT`, when the agent reports
-its session, and runs it in place of the manifest's resume. It is words separated by spaces, with
-no quoting, so a wrapper whose path holds a space is named through `PATH`; `{session}` is a word of
-its own, exactly once, and `{args}`, if it is there, takes the flags that would have gone along.
-One that breaks those rules is set aside for the manifest's resume, and the daemon's log says why
-in `session.resume.named_unusable`. It applies to an agent whose manifest says how to resume it,
-which is Claude Code so far. Without it, a resume leaves out a `--settings` or `--mcp-config`
-whose file has gone, so the agent at least comes back, without what the file set up; the log says
-which in `session.resume.file_gone`.
+The daemon reads it off the agent's process, as it reads `MUSTER_AGENT` (`muster docs adapters`),
+when the agent reports its session, and runs it in place of the manifest's resume. It is words
+separated by spaces, with no quoting, so a wrapper whose path holds a space is named through `PATH`;
+`{session}` is a word of its own, exactly once, and `{args}`, if it is there, takes the flags that
+would have gone along. One that breaks those rules is set aside for the manifest's resume, and the
+daemon's log says why in `session.resume.named_unusable`. It applies to an agent whose manifest says
+how to resume it, which is Claude Code so far. Without it, a resume leaves out a `--settings` or
+`--mcp-config` whose file has gone, so the agent at least comes back, without what the file set up;
+the log says which in `session.resume.file_gone`.
 
 `refresh_adapters_at_launch = true` has the app run `muster harness refresh --all` once each
 time it launches, so that a harness which keeps its own copy of Muster's adapter, as Antigravity
