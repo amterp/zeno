@@ -122,7 +122,7 @@ fn canvas_window(daemon: &Daemon) -> Vec<(&'static str, String)> {
 }
 
 #[test]
-fn window_shows_program_status_without_satisfying_a_pane_wait() {
+fn window_shows_program_status_and_pane_wait_follows_it_with_no_agent() {
     let _turn = muster::testing::fresh_session();
     let daemon = Daemon::start_built();
     let attached = canvas_window(&daemon);
@@ -146,11 +146,13 @@ fn window_shows_program_status_without_satisfying_a_pane_wait() {
         assert_eq!(row["display_state_source"], "osc7501", "{row}");
         assert_eq!(row["program_status"][0]["message"], "Build complete", "{row}");
         assert!(run(&["window"], environment).out.contains("Build complete"));
+        // With no agent in the pane, the program's own report is the only state it has, so a
+        // wait follows it: its `done` counts as idle.
         let wait = run(
-            &["pane", "wait", "--pane", pane, "--until", "idle", "--timeout", "1"],
+            &["pane", "wait", "--pane", pane, "--until", "idle", "--timeout", "5"],
             environment,
         );
-        assert_eq!(wait.code, 5, "wait returned early: {}\n{}", wait.out, wait.errors);
+        assert_eq!(wait.code, 0, "wait did not follow the program: {}\n{}", wait.out, wait.errors);
     }
 }
 
