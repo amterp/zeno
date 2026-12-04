@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "claude-code-s",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796401618605,
+  "creator": "Alexander Terp",
+  "description": "The shipped hooks skip a sub-agent's event with a shell `case` matching `\"agent_id\":` anywhere in the hook's JSON input. A tool call whose own arguments contain that text (a grep for it, a file being edited that holds it) makes the session's own PostToolUse or PreCompact report skipped. A review of the new PreToolUse hook found this, and that hook dropped the filter; the two older hooks still have it. Match the top-level key only (a small `--from`-style check in `report`, or a JSON-aware test), with a contract test where a tool's input contains `\"agent_id\":`.\n\nFound 2026-12-04 by a reviewer of the carried-read acceptance work.\n\nagent-approved: fixes a defect.",
+  "id": "a_3BRxWLtHU",
+  "position": "b2R",
+  "provenance": "agent-approved",
+  "title": "Claude Code's PostToolUse and PreCompact hooks stop skipping the session's own events when a tool's input mentions agent_id",
+  "type": "bug",
+  "updated_at_millis": 1796401618605,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796401618605}
+  ]
+}
