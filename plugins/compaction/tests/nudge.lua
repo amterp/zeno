@@ -130,6 +130,22 @@ t.case("an agent nudged before a restart is nudged again", function()
   t.expect_intent{ intent = "post", op = "nudge" }
 end)
 
+-- A daemon that stops closes its panes before its plugins hear the last answers, so a nudge's
+-- answer can find its pane gone and leave the nudge marked in flight in the store a restart
+-- brings back.
+t.case("a nudge answered after its pane closed is posted again once the pane comes back", function()
+  t.config{ nudge_at = 60 }
+  local otter = agent()
+  t.facts(otter, { context_used = 62 })
+  t.expect_intent{ intent = "post", op = "nudge" }
+  t.close(otter)
+  t.finish("nudge", "done")
+  t.restart()
+  local back = agent{ id = otter.id, context = otter.context + 1 }
+  t.facts(back, { context_used = 63 })
+  t.expect_intent{ intent = "post", op = "nudge" }
+end)
+
 t.case("a harness that cannot compact is not nudged", function()
   t.config{ nudge_at = 60 }
   local otter = agent{ can = { compact = false } }

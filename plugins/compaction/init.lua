@@ -8,7 +8,9 @@
 --
 -- A flag is set when the daemon says what became of a request, never when it is submitted: a
 -- request a restart or a handoff dropped leaves no flag, and is asked again. While one is in
--- flight nothing else is asked for the pane, since reports keep coming before it ends.
+-- flight nothing else is asked for the pane, since reports keep coming before it ends. Being in
+-- flight is about one context too: the answer can arrive after its pane closed, where it cannot
+-- reach the pane's store, and the pane can come back with that store.
 
 local function percent(value)
   if type(value) == "number" then return value end
@@ -46,6 +48,10 @@ local function judge(pane, used, context)
     s:delete("crossed")
     s:delete("nudged")
     s:delete("nudge_said")
+    -- A request still in flight for the old context is refused for the change, and its answer
+    -- fails the context check in `intent.done`.
+    s:delete("asking")
+    s:delete("nudging")
   end
   -- Turned off for this pane, by a directory or a harness: a pane's own events no longer come,
   -- but a change of settings or a restart still judges every pane.
@@ -97,6 +103,15 @@ end)
 muster.on("pane.session", function(ev) judge(muster.pane(ev.pane), nil, ev.context) end)
 muster.on("pane.agent", function(ev) judge(muster.pane(ev.pane), nil, ev.context) end)
 muster.on("pane.moved", function(ev) from_pane(muster.pane(ev.pane)) end)
+muster.on("pane.opened", function(ev)
+  -- Nothing asked for a pane survives its closing, but its store comes back with whatever was in
+  -- flight then.
+  local pane = muster.pane(ev.pane)
+  if not pane then return end
+  pane:store():delete("asking")
+  pane:store():delete("nudging")
+  from_pane(pane)
+end)
 muster.on("config.changed", everyone)
 muster.on("resync", everyone)
 muster.on("daemon.started", function()
