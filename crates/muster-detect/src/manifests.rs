@@ -765,6 +765,11 @@ fn candidate(written: Written, source: Source, text: &str) -> Candidate {
 /// that came from, and one whose base cannot be found or used is a warning that leaves the
 /// candidate below it in use. Also the adapter each agent's harness directory holds, a higher
 /// layer's over a lower one's.
+///
+/// Each id is resolved from scratch, its bases with it, and nothing is kept between ids: whether
+/// a candidate can be used then depends on it and its bases alone, never on which id was offered
+/// first, and a base reached partway along another variant's chain is judged as it is on its own.
+/// Chains are short, so resolving one again costs a few parses.
 fn resolve(
     candidates: Vec<Candidate>,
     warnings: &mut Vec<Warning>,
@@ -778,13 +783,16 @@ fn resolve(
         }
         offered.entry(id).or_default().push(candidate);
     }
-    let mut resolving =
-        Resolving { offered: &offered, done: HashMap::new(), unused: HashSet::new() };
+    let mut entries = Vec::new();
+    let mut unused = HashSet::new();
     for id in &ids {
-        resolving.resolve(id, &mut Vec::new(), warnings);
+        let resolved = resolve_id(&offered, id, &mut Vec::new());
+        for (at, problem) in resolved.refused {
+            unused.insert((id.clone(), at));
+            warnings.push(Warning::ignored(offered[id][at].source.clone(), problem));
+        }
+        entries.extend(resolved.entry);
     }
-    let Resolving { mut done, unused, .. } = resolving;
-    let entries = ids.iter().filter_map(|id| done.remove(id).flatten()).collect();
     let mut adapters = HashMap::new();
     for id in &ids {
         for (at, candidate) in offered[id].iter().enumerate() {
@@ -798,108 +806,97 @@ fn resolve(
     (entries, adapters)
 }
 
-/// [`resolve`]'s work so far.
-struct Resolving<'a> {
-    offered: &'a HashMap<String, Vec<Candidate>>,
-    /// Each id resolved, to its entry, or to none when no candidate for it could be used.
-    done: HashMap<String, Option<Entry>>,
-    /// The candidates, by id and place, that extend a base and could not be laid over it.
-    unused: HashSet<(String, usize)>,
+/// One id's resolution: the entry in use, if any candidate can be used, and why each candidate
+/// above it, by its place among the id's candidates, could not be.
+struct Resolved {
+    entry: Option<Entry>,
+    refused: Vec<(usize, String)>,
 }
 
-impl Resolving<'_> {
-    /// The entry in use for `id`, resolving it and the bases it needs first. `chain` holds the
-    /// ids being resolved on the way here, for a base that would be its own base.
-    fn resolve(
-        &mut self,
-        id: &str,
-        chain: &mut Vec<String>,
-        warnings: &mut Vec<Warning>,
-    ) -> Option<Entry> {
-        if let Some(done) = self.done.get(id) {
-            return done.clone();
-        }
-        let offered = self.offered.get(id)?;
-        chain.push(id.to_string());
-        let mut found = None;
-        for (at, candidate) in offered.iter().enumerate().rev() {
-            let shadowed = || offered[..at].iter().map(|below| below.source.clone()).collect();
-            let derived = match &candidate.written {
-                Written::Plain(manifest) => {
-                    found = Some(Entry {
-                        agent: Agent::new(manifest.id()),
-                        manifest: (**manifest).clone(),
-                        source: candidate.source.clone(),
-                        text: Arc::clone(&candidate.text),
-                        shadowed: shadowed(),
-                        bases: Vec::new(),
-                    });
-                    break;
-                }
-                Written::Derived(derived) => derived,
-            };
-            match self.over_base(derived, chain, warnings) {
-                Ok((manifest, text, bases)) => {
-                    found = Some(Entry {
-                        agent: Agent::new(manifest.id()),
-                        manifest,
-                        source: candidate.source.clone(),
-                        text: Arc::from(text),
-                        shadowed: shadowed(),
-                        bases,
-                    });
-                    break;
-                }
-                Err(problem) => {
-                    self.unused.insert((id.to_string(), at));
-                    warnings.push(Warning::ignored(candidate.source.clone(), problem));
-                }
-            }
-        }
-        chain.pop();
-        self.done.insert(id.to_string(), found.clone());
-        found
+impl Resolved {
+    /// Why no candidate could be used, for a variant of this id to say.
+    fn why_none(&self) -> String {
+        self.refused.first().map_or_else(String::new, |(_, problem)| problem.clone())
     }
+}
 
-    /// `derived` laid over the manifest in use for its base, with its text and its chain of
-    /// bases, or why it cannot be.
-    fn over_base(
-        &mut self,
-        derived: &Derived,
-        chain: &mut Vec<String>,
-        warnings: &mut Vec<Warning>,
-    ) -> Result<(Manifest, String, Vec<Agent>), String> {
-        let base = derived.base();
-        let key = lookup_name(base);
-        if chain.contains(&key) {
-            return Err(format!(
-                "it extends {base}, which extends it in turn, through {}",
-                chain.join(" and ")
-            ));
-        }
-        if chain.len() >= extends::MAX_CHAIN {
-            return Err(format!(
-                "it extends {base} at the end of a chain of {} bases, more than the {} a \
-                 manifest may build on",
-                chain.len(),
-                extends::MAX_CHAIN
-            ));
-        }
-        if !self.offered.contains_key(&key) {
-            return Err(format!(
-                "it extends {base}, and no manifest Muster has loaded is for {base}"
-            ));
-        }
-        let Some(entry) = self.resolve(&key, chain, warnings) else {
-            return Err(format!(
-                "it extends {base}, and no manifest for {base} could be used; see what was said of \
-                 {base}'s"
-            ));
+/// The entry in use for `id`, its bases resolved first. `chain` holds the ids being resolved on
+/// the way here, for a base that would be its own base.
+fn resolve_id(
+    offered: &HashMap<String, Vec<Candidate>>,
+    id: &str,
+    chain: &mut Vec<String>,
+) -> Resolved {
+    let mut resolved = Resolved { entry: None, refused: Vec::new() };
+    let Some(candidates) = offered.get(id) else { return resolved };
+    chain.push(id.to_string());
+    for (at, candidate) in candidates.iter().enumerate().rev() {
+        let shadowed = || candidates[..at].iter().map(|below| below.source.clone()).collect();
+        let derived = match &candidate.written {
+            Written::Plain(manifest) => {
+                resolved.entry = Some(Entry {
+                    agent: Agent::new(manifest.id()),
+                    manifest: (**manifest).clone(),
+                    source: candidate.source.clone(),
+                    text: Arc::clone(&candidate.text),
+                    shadowed: shadowed(),
+                    bases: Vec::new(),
+                });
+                break;
+            }
+            Written::Derived(derived) => derived,
         };
-        let (manifest, text) = derived.resolve(&entry.text)?;
-        let bases = std::iter::once(entry.agent).chain(entry.bases).collect();
-        Ok((manifest, text, bases))
+        match over_base(offered, derived, chain) {
+            Ok((manifest, text, bases)) => {
+                resolved.entry = Some(Entry {
+                    agent: Agent::new(manifest.id()),
+                    manifest,
+                    source: candidate.source.clone(),
+                    text: Arc::from(text),
+                    shadowed: shadowed(),
+                    bases,
+                });
+                break;
+            }
+            Err(problem) => resolved.refused.push((at, problem)),
+        }
     }
+    chain.pop();
+    resolved
+}
+
+/// `derived` laid over the manifest in use for its base, with its text and its chain of bases,
+/// nearest first, or why it cannot be.
+fn over_base(
+    offered: &HashMap<String, Vec<Candidate>>,
+    derived: &Derived,
+    chain: &mut Vec<String>,
+) -> Result<(Manifest, String, Vec<Agent>), String> {
+    let base = derived.base();
+    let key = lookup_name(base);
+    if chain.contains(&key) {
+        return Err(format!("it extends {base}, which extends it in turn"));
+    }
+    if !offered.contains_key(&key) {
+        return Err(format!("it extends {base}, and no manifest Muster has loaded is for {base}"));
+    }
+    let below = resolve_id(offered, &key, chain);
+    let Some(entry) = below.entry else {
+        return Err(format!(
+            "it extends {base}, and no manifest for {base} could be used: {}",
+            below.why_none()
+        ));
+    };
+    if entry.bases.len() + 1 > extends::MAX_CHAIN {
+        return Err(format!(
+            "it extends {base}, which builds on {} more, and a manifest may build on {} at most",
+            entry.bases.len(),
+            extends::MAX_CHAIN
+        ));
+    }
+    let (manifest, text) = derived.resolve(&entry.text)?;
+    let bases = std::iter::once(entry.agent).chain(entry.bases).collect();
+    Ok((manifest, text, bases))
 }
 
 /// Every harness directory under `root`, each placed on its own: one that cannot be used is a

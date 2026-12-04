@@ -895,3 +895,61 @@ fn a_draft_variant_is_resolved_as_it_would_be_once_saved() {
     assert_eq!(detect(&manifests, "cog", "cog drafts").state, State::Blocked);
     assert_eq!(manifests.source(&Agent::new("cog")), Some(&Source::Override(path)));
 }
+
+/// `names[0]` extends `names[1]`, and so on to the last, which is whole: harness directories,
+/// whose order on disk is their names'.
+fn chain_of(scratch: &str, names: &[&str]) -> Overrides {
+    let files: Vec<(String, String)> = names
+        .iter()
+        .enumerate()
+        .map(|(at, name)| {
+            let text = match names.get(at + 1) {
+                Some(base) => variant(name, base, &format!("{name} waits"))
+                    .replace("\"extra\"", &format!("\"{name}_extra\"")),
+                None => harness(name, "1"),
+            };
+            (format!("{name}/manifest.toml"), text)
+        })
+        .collect();
+    let files: Vec<(&str, &str)> =
+        files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+    Overrides::new(scratch, &files)
+}
+
+#[test]
+fn a_chain_of_eight_bases_loads_and_a_ninth_is_refused_in_whichever_order_they_are_read() {
+    // Read top first, and bottom first: the result must not depend on it.
+    for (test, names) in [
+        ("chain-down", ["a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9"]),
+        ("chain-up", ["z9", "z8", "z7", "z6", "z5", "z4", "z3", "z2", "z1", "z0"]),
+    ] {
+        let dir = chain_of(test, &names);
+        let (manifests, warnings) = harnesses(&dir.0);
+        let loaded = |name: &str| manifests.source(&Agent::new(name)).is_some();
+        assert!(!loaded(names[0]), "{test}: nine bases are refused");
+        assert_eq!(warnings.len(), 1, "{test}: {warnings:?}");
+        assert!(warnings[0].problem.contains("at most"), "{warnings:?}");
+        assert_eq!(manifests.bases(&Agent::new(names[1])).len(), 8, "{test}");
+        for name in &names[1..] {
+            assert!(loaded(name), "{test}: {name} is dropped");
+        }
+    }
+}
+
+#[test]
+fn a_cycle_refuses_the_manifest_that_closes_it_whichever_is_read_first() {
+    // An override of codex extends v, and v extends codex: v over the built-in codex is a
+    // manifest; the override is the one that makes the loop.
+    let dir = Overrides::new("cycle-v", &[("v/manifest.toml", &variant("v", "codex", "v waits"))]);
+    let overrides = Overrides::new("cycle-codex", &[("codex.toml", &variant("codex", "v", "x"))]);
+    let (manifests, warnings) = Manifests::load(&Sources {
+        harnesses: Some(&dir.0),
+        overrides: Some(&overrides.0),
+        ..Sources::default()
+    });
+    assert_eq!(manifests.source(&Agent::new("codex")), Some(&Source::BuiltIn));
+    assert_eq!(manifests.bases(&Agent::new("v")), [Agent::new("codex")]);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].source, Source::Override(overrides.0.join("codex.toml")));
+    assert!(warnings[0].problem.contains("extends it in turn"), "{warnings:?}");
+}
