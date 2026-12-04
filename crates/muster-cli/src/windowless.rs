@@ -1577,12 +1577,9 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
                                 title: canvas.title.clone(),
                             }
                         }),
-                        conversation: record.and_then(|record| record.conversation.as_ref()).map(
-                            |target| muster_proto::ConversationTarget {
-                                daemon_id: target.daemon_id.clone(),
-                                group: target.group.clone(),
-                            },
-                        ),
+                        conversation: record
+                            .and_then(|record| record.conversation.as_ref())
+                            .map(roster_conversation),
                         pane_id: pane,
                         ..muster_proto::RosterPane::default()
                     }
@@ -1633,6 +1630,13 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
             ..muster_proto::Machine::default()
         }],
         ..muster_proto::Window::default()
+    }
+}
+
+fn roster_conversation(target: &daemon_proto::Conversation) -> muster_proto::ConversationTarget {
+    muster_proto::ConversationTarget {
+        daemon_id: target.daemon_id.clone(),
+        group: target.group.clone(),
     }
 }
 
