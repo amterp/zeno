@@ -8,18 +8,19 @@
   "blocked_by": [
     "a_3B65P4c4I"
   ],
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796349489159,
   "creator": "Alexander Terp",
   "description": "Approved by the owner on 2026-12-03, sequenced after typed pane bodies (a_3B65P4c4I).\n\nUnify pane placement across Muster into three modes: tiled (in a tab's split tree), floating (fractional bounds, z-order, minimized state over a tab's splits without reflowing them), and hidden (no window placement, as hidden panes and helper tabs use today).\n\nMust persist cleanly in the daemon's tab state across restarts and define clear behavior for tabs spanning two machines.",
   "id": "a_3B65OepZR",
-  "position": "ZK",
+  "position": "YsY",
   "provenance": "approved",
   "title": "Floating panes over a tab's splits (unified tiled, floating, and hidden placement)",
   "type": "feature",
-  "updated_at_millis": 1796358277647,
+  "updated_at_millis": 1796388773882,
   "history": [
     {"field":"column","value":"uncommitted","at":1796349489159},
-    {"field":"column","value":"backlog-hi","at":1796358243044}
+    {"field":"column","value":"backlog-hi","at":1796358243044},
+    {"field":"column","value":"done","at":1796388773882}
   ]
 }
