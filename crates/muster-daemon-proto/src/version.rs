@@ -25,6 +25,11 @@ pub const HARNESS_LIST: u32 = 20;
 /// (`PaneRequest.Capture`). An older one refuses the request as unknown.
 pub const CAPTURES: u32 = 20;
 
+/// The first minor whose daemon runs Lua plugins and answers for them (`ListPlugins`,
+/// `PluginStatus`, `DisablePlugin`, `EnablePlugin`, `ForgetPlugin`), and whose handoff carries
+/// each plugin's state. An older one refuses the requests as unknown.
+pub const PLUGINS: u32 = 20;
+
 /// The first minor that holds SSH links on its own and declares the human's home to peers.
 pub const MACHINE_LINKS: u32 = 20;
 

@@ -1,0 +1,320 @@
+//! The daemon's Lua plugins (`docs/lua-plugins.md`, section 4): one thread, `plugins`, runs
+//! every plugin's handlers in a [`muster_lua::Runtime`], fed by what the session and the
+//! messaging service accept.
+//!
+//! Two rules keep it from deadlocking. The worker holds no lock while Lua runs: reading the
+//! world takes a lock, copies and lets go. And no thread waits on the worker while holding the
+//! session or the messages lock: a request that needs the worker's answer is carried out once
+//! the session is let go ([`crate::session::Handled::Plugin`]).
+
+mod host;
+mod observe;
+mod store;
+mod worker;
+mod world;
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, Weak};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use muster_core::diagnostics::{log, poison};
+use muster_core::fields;
+use muster_lua::host::{Kind, Observation, PluginId, Wanted};
+
+pub(crate) use observe::{MessageObserver, PaneObserver};
+pub(crate) use world::{group as plugin_group, pane as plugin_pane};
+
+use crate::session::{Reply, Shared};
+use worker::ToWorker;
+
+/// How many observations wait for the worker before one more is dropped (section 4.4).
+const QUEUE: usize = 4096;
+
+/// How long a request waits for the worker's answer. A handler runs to its own budget, so this
+/// is reached only by a worker stuck in native code or a long queue of timers.
+const ASKING: Duration = Duration::from_secs(30);
+
+/// How long a handoff waits for the worker to stop and hand over every plugin's state.
+const QUIESCING: Duration = Duration::from_secs(5);
+
+/// How long a stopping daemon waits for the worker to save every store.
+const STOPPING: Duration = Duration::from_secs(5);
+
+/// How a daemon came to be serving, which `daemon.started` tells every plugin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Started {
+    /// With nothing saved.
+    Fresh,
+    /// With the tabs a previous run saved coming back.
+    Restored,
+    /// With the panes another daemon handed over.
+    Handoff,
+}
+
+impl Started {
+    fn as_str(self) -> &'static str {
+        match self {
+            Started::Fresh => "fresh",
+            Started::Restored => "restored",
+            Started::Handoff => "handoff",
+        }
+    }
+}
+
+/// What a request asks of the plugins (`SessionRequest.ListPlugins` and the rest).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Asked {
+    List,
+    Status(String),
+    Disable { name: String, all_user: bool },
+    Enable(String),
+    Forget(String),
+}
+
+impl Asked {
+    /// The question a session request puts to the plugins, if it puts one.
+    pub(crate) fn of(request: muster_daemon_proto::session_request::Request) -> Option<Asked> {
+        use muster_daemon_proto::session_request::Request as S;
+        Some(match request {
+            S::ListPlugins(_) => Asked::List,
+            S::PluginStatus(asked) => Asked::Status(asked.name),
+            S::DisablePlugin(asked) => {
+                Asked::Disable { name: asked.name, all_user: asked.all_user }
+            }
+            S::EnablePlugin(asked) => Asked::Enable(asked.name),
+            S::ForgetPlugin(asked) => Asked::Forget(asked.name),
+            _ => return None,
+        })
+    }
+}
+
+/// The observations waiting for the worker, and which kinds any plugin wants. Shared by the
+/// session and the messaging service, which push under their own locks: a push takes this lock
+/// only to append, and never waits on Lua.
+#[derive(Debug)]
+pub(crate) struct Feed {
+    wanted: AtomicU64,
+    queue: Mutex<VecDeque<Observation>>,
+    /// Set when an observation was dropped, until the worker has told every plugin to judge
+    /// again.
+    gap: AtomicBool,
+    dropped: AtomicU64,
+    wake: Sender<ToWorker>,
+}
+
+impl Feed {
+    #[cfg(test)]
+    pub(crate) fn new() -> Feed {
+        Feed::waking(mpsc::channel().0)
+    }
+
+    fn waking(wake: Sender<ToWorker>) -> Feed {
+        Feed {
+            wanted: AtomicU64::new(0),
+            queue: Mutex::new(VecDeque::new()),
+            gap: AtomicBool::new(false),
+            dropped: AtomicU64::new(0),
+            wake,
+        }
+    }
+
+    pub(crate) fn wants(&self, kind: Kind) -> bool {
+        Wanted::from_bits(self.wanted.load(Ordering::Relaxed)).wants(kind)
+    }
+
+    pub(crate) fn set_wanted(&self, wanted: Wanted) {
+        self.wanted.store(wanted.bits(), Ordering::Relaxed);
+    }
+
+    /// Queues an observation some plugin wants. A full queue drops it, and the worker tells every
+    /// plugin to judge again once it has caught up.
+    pub(crate) fn push(&self, observation: Observation) {
+        if !self.wants(observation.kind) {
+            return;
+        }
+        let mut queue = poison::lock(&self.queue, "daemon.plugins.queue");
+        if queue.len() >= QUEUE {
+            drop(queue);
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+            if !self.gap.swap(true, Ordering::AcqRel) {
+                log::warn(
+                    "plugin.observations.dropped",
+                    fields! {
+                        "queued" => QUEUE,
+                        "impact" => "plugins miss what changed until they are told to judge \
+                                     every pane and group again, which follows once they catch \
+                                     up",
+                        "check" => "plugin.handler.timeout records just before this: a slow \
+                                    handler is what lets the queue fill",
+                    },
+                );
+            }
+            return;
+        }
+        let woke = queue.is_empty();
+        queue.push_back(observation);
+        drop(queue);
+        if woke {
+            let _ = self.wake.send(ToWorker::Wake);
+        }
+    }
+
+    /// Up to `most` of the observations waiting, oldest first.
+    fn take(&self, most: usize) -> Vec<Observation> {
+        let mut queue = poison::lock(&self.queue, "daemon.plugins.queue");
+        let count = most.min(queue.len());
+        queue.drain(..count).collect()
+    }
+
+    /// When an observation was dropped: how many, with the gap closed.
+    fn closed_gap(&self) -> Option<u64> {
+        self.gap.swap(false, Ordering::AcqRel).then(|| self.dropped.swap(0, Ordering::Relaxed))
+    }
+
+    fn queued(&self) -> usize {
+        poison::lock(&self.queue, "daemon.plugins.queue").len()
+    }
+}
+
+/// What [`Shared`] holds of the plugins: the feed, and the worker once it has started.
+#[derive(Debug)]
+pub(crate) struct Plugins {
+    feed: Arc<Feed>,
+    sender: Sender<ToWorker>,
+    receiver: Mutex<Option<Receiver<ToWorker>>>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+    /// Where each plugin's store is kept.
+    state: PathBuf,
+    /// Where the built-in plugins are read from.
+    builtin: PathBuf,
+}
+
+impl Plugins {
+    /// The plugins of the daemon on `socket`, reading built-in plugins from `builtin`. Nothing
+    /// runs until [`Plugins::start`].
+    pub(crate) fn new(socket: &Path, builtin: PathBuf) -> Plugins {
+        let (sender, receiver) = mpsc::channel();
+        Plugins {
+            feed: Arc::new(Feed::waking(sender.clone())),
+            sender,
+            receiver: Mutex::new(Some(receiver)),
+            worker: Mutex::new(None),
+            state: socket.with_extension("plugins").join("state"),
+            builtin,
+        }
+    }
+
+    pub(crate) fn feed(&self) -> Arc<Feed> {
+        Arc::clone(&self.feed)
+    }
+
+    /// Starts the worker, which writes `carried` over the store files, loads the built-in
+    /// plugins and tells them how the daemon started. Called once, when the daemon serves; a
+    /// second call does nothing.
+    pub(crate) fn start(
+        &self,
+        shared: Weak<Shared>,
+        how: Started,
+        carried: Vec<(PluginId, Vec<u8>)>,
+    ) {
+        let Some(receiver) = poison::lock(&self.receiver, "daemon.plugins.receiver").take() else {
+            return;
+        };
+        let starting = worker::Starting {
+            shared,
+            feed: Arc::clone(&self.feed),
+            state: self.state.clone(),
+            builtin: self.builtin.clone(),
+            how,
+            carried,
+        };
+        let spawned = std::thread::Builder::new()
+            .name("plugins".to_string())
+            .spawn(move || worker::run(&receiver, starting));
+        match spawned {
+            Ok(handle) => *poison::lock(&self.worker, "daemon.plugins.worker") = Some(handle),
+            Err(error) => log::error(
+                "plugin.worker.no_thread",
+                fields! {
+                    "error" => error,
+                    "impact" => "no plugin runs on this daemon; panes and messaging work as \
+                                 they do without plugins",
+                    "check" => "whether the daemon is out of threads",
+                },
+            ),
+        }
+    }
+
+    fn started(&self) -> bool {
+        poison::lock(&self.worker, "daemon.plugins.worker").is_some()
+    }
+
+    /// Asks the worker and waits for its answer. Never called with the session or messages lock
+    /// held.
+    pub(crate) fn ask(&self, asked: Asked) -> Reply {
+        if !self.started() {
+            return worker::not_running(&asked, &self.builtin);
+        }
+        let (reply, answer) = mpsc::channel();
+        if self.sender.send(ToWorker::Ask { asked, reply }).is_err() {
+            return Reply::refused("this daemon's plugins have stopped");
+        }
+        answer.recv_timeout(ASKING).unwrap_or_else(|_| {
+            Reply::refused(
+                "this daemon's plugins did not answer within 30 s; a handler may be stuck. The \
+                 request is still queued, and its outcome is in the daemon's log",
+            )
+        })
+    }
+
+    /// Stops every handler and timer, saves every store and answers with every plugin's state
+    /// as held in memory, for a handoff. What arrives meanwhile waits for [`Plugins::resume`].
+    pub(crate) fn quiesce(&self) -> Result<Vec<(PluginId, Vec<u8>)>, String> {
+        if !self.started() {
+            return Ok(Vec::new());
+        }
+        let (reply, answer) = mpsc::channel();
+        self.sender
+            .send(ToWorker::Quiesce { reply })
+            .map_err(|_| "this daemon's plugins have stopped".to_string())?;
+        answer.recv_timeout(QUIESCING).map_err(|_| {
+            format!(
+                "this daemon's plugins did not stop within {} s to hand their state over",
+                QUIESCING.as_secs()
+            )
+        })
+    }
+
+    /// Runs handlers and timers again after a handoff that failed.
+    pub(crate) fn resume(&self) {
+        let _ = self.sender.send(ToWorker::Resume);
+    }
+
+    /// Ends the worker. `save` says whether it writes every store first: not when another
+    /// daemon has been handed the files.
+    pub(crate) fn stop(&self, save: bool) {
+        let Some(worker) = poison::lock(&self.worker, "daemon.plugins.worker").take() else {
+            return;
+        };
+        let _ = self.sender.send(ToWorker::Stop { save });
+        let deadline = std::time::Instant::now() + STOPPING;
+        while !worker.is_finished() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if worker.is_finished() {
+            let _ = worker.join();
+        } else {
+            log::warn(
+                "plugin.worker.unstopped",
+                fields! {
+                    "impact" => "what a plugin wrote in its last second may not be saved",
+                    "check" => "plugin.handler.timeout records just before this",
+                },
+            );
+        }
+    }
+}

@@ -2093,6 +2093,17 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
 2. **The daemon hosts it.** The worker, observations from `Session::emit` and messaging, the pane
    and messaging facts, `state_source`, the file-backed store and its handoff, built-in plugins in
    the data directory, `muster plugin list`, `status`, `disable`, the run log events. Protocol 1.21.
+   **Built**, in `crates/muster-daemon/src/plugins/`, on protocol 1.20, which has not shipped. It
+   differs from the sections above in these ways. The requests are `ListPlugins`,
+   `PluginStatus`, `DisablePlugin`, `EnablePlugin` and `ForgetPlugin`, each its own field, in
+   place of `ControlPlugins`; `muster plugin enable` and `forget` exist already. Observations are
+   worked out by comparing each pane's record with the one last told, so `pane.facts` comes on
+   a change of facts rather than on every report, and only `pane.opened`, `.closed`,
+   `.forgotten`, `.state`, `.facts`, `.agent`, `.session`, `.unread`, `.moved`, `msg.posted`,
+   `msg.read`, `resync` and `daemon.started` are sent. The pane's `context` generation and
+   `MemberHolding` wait for step 3, so `context` reads 0 and `muster.holding()` is empty.
+   `Host::submit` refuses every intent with `unsupported`, and records and decorations reach no
+   client. `./dev` copies no `plugins/` into the data directory, since none exists yet.
 3. **Intents.** `Compact`, `Clear` and their guards on the request and the API, `Post`,
    `TellMaker`, `TellPerson`, `WakeAgain`, `CloseOrphan`, `TypeWhenReady`, `Cancel`, `intent.done`,
    the threads that carry them, and `MemberHolding` between machines.

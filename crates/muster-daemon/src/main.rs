@@ -30,6 +30,7 @@ mod messages;
 mod operations;
 mod pane;
 mod persist;
+mod plugins;
 mod priority;
 mod process;
 mod program_resume;
@@ -246,6 +247,9 @@ fn run(
     // Before the restore, which brings the saved panes back on a thread of its own and is not
     // waited for: until it ends, a wake for a pane not yet back is held for it.
     shared.start_doorbell();
+    // Before the restore too, so that a plugin is told of each pane as it comes back.
+    let how = if state.is_some() { plugins::Started::Restored } else { plugins::Started::Fresh };
+    shared.plugins.start(Arc::downgrade(&shared), how, Vec::new());
     // Before serving, so it is the first record a client's connection can follow.
     let descriptors = descriptors.unwrap_or_else(|error| {
         log::warn(
@@ -374,6 +378,7 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
         }
     }
     shared.machine_links.pause();
+    shared.plugins.stop(true);
     // Closing every pane ended every API connection, saying why; this lets that be read.
     shared.api.flush(API_FLUSH);
     persister.wait_until_stopped(LAST_WRITE);

@@ -52,6 +52,11 @@ pub(crate) struct Data {
 }
 
 impl Data {
+    /// Where the built-in Lua plugins are, one directory each. May hold none, or be missing.
+    pub(crate) fn plugins(&self) -> PathBuf {
+        self.dir.join("plugins")
+    }
+
     /// The directory `--data` named, or the one [`unnamed`] says. Absolute, since shells
     /// in every other directory are pointed at it. An error is worded to be printed as it
     /// stands.

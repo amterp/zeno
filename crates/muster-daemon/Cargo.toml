@@ -19,6 +19,7 @@ muster-core.workspace = true
 muster-daemon-client.workspace = true
 muster-daemon-proto = { workspace = true, features = ["serde"] }
 muster-detect.workspace = true
+muster-lua.workspace = true
 muster-msg.workspace = true
 muster-ssh.workspace = true
 muster-frame.workspace = true

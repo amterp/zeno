@@ -1,13 +1,42 @@
-# Checking and testing a Lua plugin
+# Lua plugins
+
+Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/`. Muster ships
+none yet, and a daemon reads no plugin of yours yet: `~/.muster/plugins/` and `init.lua` come in
+a later release. A plugin can listen, read panes and groups, keep a store and run timers. What
+it asks the daemon to do, such as compact a pane or post a message, is refused for now with
+`unsupported`. `docs/lua-plugins.md` in the repository is the design, and its section 11 is the
+whole Lua API.
+
+    muster plugin list
+    muster plugin status compaction
+    muster plugin disable compaction
+    muster plugin check ~/.muster/plugins/standup
+    muster plugin test ~/.muster/plugins/standup --json
+
+## What the daemons run
+
+These ask every daemon the window is attached to, so a laptop and a devenv answer together;
+with no window, this machine's daemon answers. Each takes `--json`, which prints `plugins`, one
+entry per plugin with the `machine` and `daemon` it is on, and `failed`, the daemons that could
+not answer.
+
+| Command | |
+|---|---|
+| `muster plugin list` | Each plugin's version, source and health: `running`, `degraded` (a handler was stopped), `stopped` (for memory), `failed`, `not loaded`, `disabled` or `shadowed`. |
+| `muster plugin status [name]` | The same, with counts of listeners, timers, actions and commands, memory, store size, and each stopped handler with its last error. |
+| `muster plugin disable <name>` | Turns a plugin off until its daemon restarts. Its store is saved and kept. |
+| `muster plugin disable --all-user` | Turns off every plugin that is not built in, and every one loaded later, for a broken `init.lua`. Built-in plugins keep running. |
+| `muster plugin enable <name>` | Turns a disabled plugin back on and loads it. |
+| `muster plugin forget <name>` | Deletes the store of a plugin the daemon no longer has. Refused while it has it. |
+
+A plugin's store is `~/.muster/daemon/<install>.plugins/state/<plugin>.json`, saved within a
+second of a write and whenever its daemon stops. A daemon handing its panes to a newer one hands
+over each plugin's state as held in memory, so nothing waits on a save.
+
+## Checking and testing a plugin
 
 `muster plugin check` and `muster plugin test` run a plugin's code on this machine, in the
-runtime a daemon will load it into, with no daemon and no window. No daemon loads plugins yet:
-these two commands are what there is to run one with. `docs/lua-plugins.md` in the repository
-is the design, and its section 11 is the whole Lua API.
-
-    muster plugin check ~/.muster/plugins/standup
-    muster plugin test ~/.muster/plugins/standup
-    muster plugin test ~/.muster/plugins/standup --json
+runtime a daemon loads it into, with no daemon and no window.
 
 ## What a plugin is
 

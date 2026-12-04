@@ -129,8 +129,10 @@ Settings live in `config.toml` (including `[plugins.<name>]` tuning tables, `[pa
 optional `init.lua` beside it for Lua plugin code (`docs/architecture.md`, Fencil: `config-toml-and-init-lua`,
 `lua-agent-plugins`, `package-fetching-and-pinning`).
 
-No daemon loads a plugin yet. `crates/muster-lua` is the runtime, the first step of `docs/lua-plugins.md`, and
-`muster plugin check` and `muster plugin test` run a plugin in it with no daemon (`muster docs plugins`).
+`crates/muster-lua` is the runtime and `crates/muster-daemon/src/plugins/` hosts it: each daemon loads the
+built-in plugins in its data directory's `plugins/`, and `muster plugin list`, `status`, `disable`, `enable` and
+`forget` ask it about them. No user plugin is loaded and no intent is carried out yet (`docs/lua-plugins.md`,
+section 20.1). `muster plugin check` and `muster plugin test` run a plugin with no daemon (`muster docs plugins`).
 
 ## Driving Muster
 

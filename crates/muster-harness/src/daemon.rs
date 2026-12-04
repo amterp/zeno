@@ -130,6 +130,8 @@ pub struct Daemon {
     environment: Vec<(String, String)>,
     /// Arguments beyond the socket and the data directory, which a restart passes again.
     arguments: Vec<String>,
+    /// What `--data` names, here and to a successor.
+    data: PathBuf,
     process: Option<Child>,
     /// The daemon a handoff started, which serves the socket once `process` has exited. Not the
     /// harness's child, so it is known by its pid.
@@ -232,11 +234,57 @@ impl Daemon {
         })
     }
 
+    /// The daemon at `binary`, with `plugins` as its built-in Lua plugins: each a name and its
+    /// files, in a data directory of its own that holds everything else the harness's does.
+    pub fn start_with_plugins(
+        binary: impl AsRef<Path>,
+        plugins: &[(&str, &[(&str, &str)])],
+    ) -> Daemon {
+        let mut daemon = Daemon::prepare(binary, &[], &[], &|_| {});
+        daemon.data = daemon.root.join("data");
+        std::fs::create_dir_all(&daemon.data).expect("the test root is writable");
+        for entry in std::fs::read_dir(DAEMON_DATA).unwrap_or_else(|error| {
+            panic!("{DAEMON_DATA} could not be read: {error}. Run ./dev -d, which assembles it.")
+        }) {
+            let entry = entry.expect("the data directory lists");
+            std::os::unix::fs::symlink(entry.path(), daemon.data.join(entry.file_name()))
+                .expect("the test root is writable");
+        }
+        let _ = std::fs::remove_file(daemon.data.join("plugins"));
+        for (name, files) in plugins {
+            for (path, text) in *files {
+                let file = daemon.data.join("plugins").join(name).join(path);
+                std::fs::create_dir_all(file.parent().expect("a file is in a directory"))
+                    .expect("the test root is writable");
+                std::fs::write(&file, text).expect("a plugin's file is written");
+            }
+        }
+        daemon.spawn_and_wait(None);
+        daemon
+    }
+
+    /// The data directory the daemon was started with.
+    pub fn data(&self) -> &Path {
+        &self.data
+    }
+
     fn launch(
         binary: impl AsRef<Path>,
         environment: &[(&str, &str)],
         arguments: &[&str],
         held: Option<i32>,
+        prepare_home: &dyn Fn(&Path),
+    ) -> Daemon {
+        let mut daemon = Daemon::prepare(binary, environment, arguments, prepare_home);
+        daemon.spawn_and_wait(held);
+        daemon
+    }
+
+    /// A daemon on a fresh root, not yet started.
+    fn prepare(
+        binary: impl AsRef<Path>,
+        environment: &[(&str, &str)],
+        arguments: &[&str],
         prepare_home: &dyn Fn(&Path),
     ) -> Daemon {
         let root = PathBuf::from(ROOT).join(format!(
@@ -253,7 +301,7 @@ impl Daemon {
             panic!("could not write the harness home's .profile under {}: {error}", root.display())
         });
         prepare_home(&root.join("home"));
-        let mut daemon = Daemon {
+        Daemon {
             binary: binary.as_ref().to_path_buf(),
             socket_path: root.join("daemon.sock"),
             root,
@@ -262,14 +310,13 @@ impl Daemon {
                 .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
                 .collect(),
             arguments: arguments.iter().map(ToString::to_string).collect(),
+            data: PathBuf::from(DAEMON_DATA),
             process: None,
             successor: None,
             paused: None,
             started_in: Duration::ZERO,
             fake_agent: crate::agents::DEFAULT_AGENT.to_string(),
-        };
-        daemon.spawn_and_wait(held);
-        daemon
+        }
     }
 
     /// Starts another daemon process on this daemon's socket, and hands it back unwaited: the
@@ -321,7 +368,7 @@ impl Daemon {
             .arg("--socket")
             .arg(&self.socket_path)
             .arg("--data")
-            .arg(DAEMON_DATA)
+            .arg(&self.data)
             .arg("--extras")
             .arg(EXTRAS)
             .args(&self.arguments)
@@ -497,7 +544,7 @@ impl Daemon {
         let program = program.unwrap_or(&self.binary).display().to_string();
         let replace = session_request::Replace {
             program: Some(program),
-            data: Some(DAEMON_DATA.to_string()),
+            data: Some(self.data.display().to_string()),
         };
         let mut control = self.connect();
         Replacing(std::thread::spawn(move || {

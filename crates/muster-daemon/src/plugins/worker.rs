@@ -1,0 +1,446 @@
+//! The `plugins` thread: the one place any plugin's Lua runs (`docs/lua-plugins.md`, section
+//! 4.3).
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
+
+use muster_core::diagnostics::log;
+use muster_core::fields;
+use muster_daemon_proto as proto;
+use muster_lua::host::{
+    Kind, Machine, Observation, PluginId, PluginStore, Settings, Subject, SystemClock,
+};
+use muster_lua::loader::{Layer, PluginSource};
+use muster_lua::runtime::{Health, PluginStatus};
+use muster_lua::{Limits, Runtime};
+
+use super::host::DaemonHost;
+use super::store::FilePluginStore;
+use super::{Asked, Feed, Started};
+use crate::session::{Reply, Shared};
+
+/// How many observations are delivered between looks at the requests waiting, which go first.
+const BATCH: usize = 64;
+
+/// How often closed panes past their time are let go, which tells the plugins `pane.forgotten`.
+const SWEEP: Duration = Duration::from_mins(1);
+
+pub(crate) enum ToWorker {
+    /// An observation was queued on an empty feed.
+    Wake,
+    Ask {
+        asked: Asked,
+        reply: Sender<Reply>,
+    },
+    Quiesce {
+        reply: Sender<Vec<(PluginId, Vec<u8>)>>,
+    },
+    Resume,
+    Stop {
+        save: bool,
+    },
+}
+
+impl std::fmt::Debug for ToWorker {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            ToWorker::Wake => "Wake",
+            ToWorker::Ask { .. } => "Ask",
+            ToWorker::Quiesce { .. } => "Quiesce",
+            ToWorker::Resume => "Resume",
+            ToWorker::Stop { .. } => "Stop",
+        })
+    }
+}
+
+pub(super) struct Starting {
+    pub(super) shared: Weak<Shared>,
+    pub(super) feed: Arc<Feed>,
+    pub(super) state: PathBuf,
+    pub(super) builtin: PathBuf,
+    pub(super) how: Started,
+    pub(super) carried: Vec<(PluginId, Vec<u8>)>,
+}
+
+struct Worker {
+    runtime: Runtime,
+    feed: Arc<Feed>,
+    shared: Weak<Shared>,
+    builtin: PathBuf,
+    /// Built-in plugins whose directory could not be read, with why.
+    unreadable: Vec<(String, String)>,
+    quiesced: bool,
+    user_disabled: bool,
+    stopping: bool,
+}
+
+pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
+    let Starting { shared, feed, state, builtin, how, carried } = starting;
+    if !carried.is_empty() {
+        let plugins = carried.len();
+        if let Err(error) = FilePluginStore::in_directory(state.clone()).import(carried) {
+            log::warn(
+                "plugin.store.write_failed",
+                fields! {
+                    "path" => state.display(),
+                    "error" => error,
+                    "plugins" => plugins,
+                    "impact" => "a plugin whose state the handing daemon held unsaved starts \
+                                 from what its file last held",
+                    "check" => "the disk the daemon's state is on: is it full or read-only?",
+                },
+            );
+        }
+    }
+    let host = DaemonHost { shared: shared.clone(), machine: machine_of(&shared) };
+    let runtime = Runtime::new(
+        Box::new(host),
+        Arc::new(SystemClock::new()),
+        Box::new(FilePluginStore::in_directory(state)),
+        Limits::default(),
+    );
+    let mut worker = Worker {
+        runtime,
+        feed,
+        shared,
+        builtin,
+        unreadable: Vec::new(),
+        quiesced: false,
+        user_disabled: false,
+        stopping: false,
+    };
+    worker.load();
+    let now_ms = crate::state_since::now_ms();
+    worker.runtime.deliver(
+        Observation::new(Kind::DaemonStarted, Subject::None, now_ms).with("how", how.as_str()),
+    );
+    worker.serve(receiver);
+}
+
+fn machine_of(shared: &Weak<Shared>) -> Machine {
+    let Some(shared) = shared.upgrade() else { return Machine::default() };
+    Machine {
+        id: shared.api.source().daemon,
+        name: shared.api.machine().name,
+        home: std::env::var("HOME").unwrap_or_default(),
+    }
+}
+
+/// The built-in plugins: each directory in `builtin`, in name order. A directory that cannot be
+/// read is answered for by name.
+fn builtin_sources(builtin: &Path) -> (Vec<PluginSource>, Vec<(String, String)>) {
+    let Ok(entries) = std::fs::read_dir(builtin) else { return (Vec::new(), Vec::new()) };
+    let mut directories: Vec<PathBuf> =
+        entries.flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
+    directories.sort();
+    let mut sources = Vec::new();
+    let mut unreadable = Vec::new();
+    for directory in directories {
+        match PluginSource::from_dir(&directory, Layer::Builtin) {
+            Ok(source) => sources.push(source),
+            Err(error) => {
+                let name = directory.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                log::error(
+                    "plugin.load_failed",
+                    fields! {
+                        "plugin" => name,
+                        "source" => Layer::Builtin.as_str(),
+                        "error" => error,
+                        "impact" => "this built-in plugin does not run on this machine",
+                        "check" => "the daemon's data directory; it ships with the daemon, so a \
+                                    broken one is a broken install",
+                    },
+                );
+                unreadable.push((name, error.to_string()));
+            }
+        }
+    }
+    (sources, unreadable)
+}
+
+impl Worker {
+    fn load(&mut self) {
+        let (sources, unreadable) = builtin_sources(&self.builtin);
+        self.unreadable = unreadable;
+        self.runtime.load(&sources, &Settings::default());
+        self.listened();
+    }
+
+    /// Tells the session and the messaging service which kinds to build, and has them take what
+    /// they hold now as what the plugins know.
+    fn listened(&self) {
+        self.feed.set_wanted(self.runtime.wanted());
+        if let Some(shared) = self.shared.upgrade() {
+            shared.lock().seed_plugins();
+            shared.messages().seed_plugins();
+        }
+    }
+
+    fn serve(&mut self, receiver: &Receiver<ToWorker>) {
+        let mut sleep = self.runtime.run_timers();
+        let mut sweep_at = Instant::now() + SWEEP;
+        while !self.stopping {
+            let until_sweep = sweep_at.saturating_duration_since(Instant::now());
+            let wait = sleep.map_or(until_sweep, |sleep| sleep.min(until_sweep));
+            match receiver.recv_timeout(wait) {
+                Ok(message) => self.handle(message),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    self.runtime.flush();
+                    return;
+                }
+            }
+            self.handle_waiting(receiver);
+            self.deliver_queued(receiver);
+            if Instant::now() >= sweep_at {
+                if let Some(shared) = self.shared.upgrade() {
+                    shared.lock().forget_expired_closed();
+                }
+                sweep_at = Instant::now() + SWEEP;
+            }
+            if !self.stopping {
+                sleep = self.runtime.run_timers();
+            }
+        }
+    }
+
+    fn handle_waiting(&mut self, receiver: &Receiver<ToWorker>) {
+        while !self.stopping {
+            let Ok(message) = receiver.try_recv() else { return };
+            self.handle(message);
+        }
+    }
+
+    /// Delivers what the feed holds, a batch at a time with requests between. After a gap, what
+    /// was queued at that moment goes first, then `resync`, so that a feed kept full cannot put
+    /// `resync` off.
+    fn deliver_queued(&mut self, receiver: &Receiver<ToWorker>) {
+        while !self.quiesced && !self.stopping {
+            if let Some(dropped) = self.feed.closed_gap() {
+                for observation in self.feed.take(usize::MAX) {
+                    self.runtime.deliver(observation);
+                }
+                self.resync(dropped);
+            }
+            let batch = self.feed.take(BATCH);
+            if batch.is_empty() {
+                return;
+            }
+            for observation in batch {
+                self.runtime.deliver(observation);
+            }
+            self.handle_waiting(receiver);
+        }
+    }
+
+    fn resync(&mut self, dropped: u64) {
+        if dropped > 0 {
+            log::warn(
+                "plugin.resync",
+                fields! {
+                    "dropped" => dropped,
+                    "queued" => self.feed.queued(),
+                    "impact" => "every plugin judges every pane and group again from how they \
+                                 stand, rather than from what changed",
+                    "check" => "plugin.observations.dropped just before this, and what slowed \
+                                the plugins down",
+                },
+            );
+        }
+        let now_ms = crate::state_since::now_ms();
+        self.runtime.deliver(
+            Observation::new(Kind::Resync, Subject::None, now_ms).with("dropped", dropped),
+        );
+    }
+
+    fn handle(&mut self, message: ToWorker) {
+        match message {
+            ToWorker::Wake => {}
+            ToWorker::Ask { asked, reply } => {
+                let answer = self.answer(asked);
+                let _ = reply.send(answer);
+            }
+            ToWorker::Quiesce { reply } => {
+                self.runtime.quiesce();
+                self.quiesced = true;
+                let _ = reply.send(self.runtime.export());
+            }
+            ToWorker::Resume => {
+                if self.quiesced {
+                    self.quiesced = false;
+                    self.runtime.resume();
+                    self.resync(0);
+                }
+            }
+            ToWorker::Stop { save } => {
+                if save {
+                    self.runtime.flush();
+                }
+                self.stopping = true;
+            }
+        }
+    }
+
+    fn answer(&mut self, asked: Asked) -> Reply {
+        let named = |name: &str| PluginId::new(name).map_err(Reply::refused);
+        match asked {
+            Asked::List => self.plugins(),
+            Asked::Status(name) => {
+                let reports = self.reports();
+                match reports.into_iter().rev().find(|report| report.name == name) {
+                    Some(report) => Reply {
+                        detail: Some(Box::new(proto::answer::Detail::PluginStatus(report))),
+                        ..Reply::done()
+                    },
+                    None => no_plugin(&name),
+                }
+            }
+            Asked::Disable { all_user: true, .. } => {
+                self.runtime.disable_all_user();
+                self.user_disabled = true;
+                self.feed.set_wanted(self.runtime.wanted());
+                self.plugins()
+            }
+            Asked::Disable { name, all_user: false } => {
+                let id = match named(&name) {
+                    Ok(id) => id,
+                    Err(refused) => return refused,
+                };
+                if self.runtime.disable(&id).is_none() {
+                    return no_plugin(&name);
+                }
+                self.feed.set_wanted(self.runtime.wanted());
+                self.plugins()
+            }
+            Asked::Enable(name) => {
+                let id = match named(&name) {
+                    Ok(id) => id,
+                    Err(refused) => return refused,
+                };
+                if self.runtime.enable(&id).is_none() {
+                    return no_plugin(&name);
+                }
+                self.listened();
+                self.plugins()
+            }
+            Asked::Forget(name) => {
+                let id = match named(&name) {
+                    Ok(id) => id,
+                    Err(refused) => return refused,
+                };
+                match self.runtime.forget(&id) {
+                    Ok(()) => Reply::done(),
+                    Err(why) => Reply::refused(why),
+                }
+            }
+        }
+    }
+
+    fn plugins(&self) -> Reply {
+        let plugins = proto::Plugins {
+            running: true,
+            plugins: self.reports(),
+            builtin: self.builtin.display().to_string(),
+            user_disabled: self.user_disabled,
+        };
+        Reply { detail: Some(Box::new(proto::answer::Detail::Plugins(plugins))), ..Reply::done() }
+    }
+
+    /// Every plugin the runtime holds or passed over, and every built-in one it could not read.
+    fn reports(&self) -> Vec<proto::PluginReport> {
+        let statuses = self.runtime.status();
+        let mut reports: Vec<proto::PluginReport> = statuses
+            .iter()
+            .enumerate()
+            .map(|(index, status)| {
+                // The runtime lists the copies a later layer replaced before the one that runs.
+                let replaced =
+                    statuses[index + 1..].iter().any(|later| later.plugin == status.plugin);
+                report(status, replaced)
+            })
+            .collect();
+        reports.extend(self.unreadable.iter().map(|(name, error)| proto::PluginReport {
+            name: name.clone(),
+            source: proto::PluginSourceKind::Builtin.into(),
+            health: proto::PluginHealth::Failed.into(),
+            problem: format!("It could not be read: {error}"),
+            ..proto::PluginReport::default()
+        }));
+        reports
+    }
+}
+
+fn no_plugin(name: &str) -> Reply {
+    Reply::not_there(format!(
+        "this daemon has no plugin `{name}`; `muster plugin list` names every plugin it found"
+    ))
+}
+
+/// What the daemon answers before its plugins have started.
+pub(super) fn not_running(asked: &Asked, builtin: &Path) -> Reply {
+    match asked {
+        Asked::List => Reply {
+            detail: Some(Box::new(proto::answer::Detail::Plugins(proto::Plugins {
+                running: false,
+                builtin: builtin.display().to_string(),
+                ..proto::Plugins::default()
+            }))),
+            ..Reply::done()
+        },
+        _ => Reply::refused(
+            "this daemon has not started its plugins yet, which it does as it begins to serve; \
+             ask again in a moment",
+        ),
+    }
+}
+
+fn source_kind(layer: Layer) -> proto::PluginSourceKind {
+    match layer {
+        Layer::Builtin => proto::PluginSourceKind::Builtin,
+        Layer::Package => proto::PluginSourceKind::Package,
+        Layer::Local => proto::PluginSourceKind::Local,
+        Layer::User => proto::PluginSourceKind::User,
+    }
+}
+
+fn count(registered: usize) -> u32 {
+    u32::try_from(registered).unwrap_or(u32::MAX)
+}
+
+fn report(status: &PluginStatus, replaced: bool) -> proto::PluginReport {
+    let health = match status.health {
+        _ if replaced => proto::PluginHealth::Shadowed,
+        Health::Ok => proto::PluginHealth::Running,
+        Health::Degraded => proto::PluginHealth::Degraded,
+        Health::Stopped => proto::PluginHealth::Stopped,
+        Health::Failed => proto::PluginHealth::Failed,
+        Health::NotLoaded => proto::PluginHealth::NotLoaded,
+        Health::Disabled => proto::PluginHealth::Disabled,
+    };
+    proto::PluginReport {
+        name: status.plugin.to_string(),
+        version: status.version.clone(),
+        source: source_kind(status.layer).into(),
+        health: health.into(),
+        problem: status.problem.clone().unwrap_or_default(),
+        listeners: count(status.listeners.len()),
+        timers: count(status.timers.len()),
+        actions: count(status.actions.len()),
+        commands: count(status.commands.len()),
+        memory_bytes: status.memory_bytes as u64,
+        shadows: status.shadows.map_or(proto::PluginSourceKind::Unspecified, source_kind).into(),
+        store_bytes: status.store_bytes as u64,
+        disabled: status
+            .disabled
+            .iter()
+            .map(|handler| proto::PluginHandler {
+                handler: handler.handler.clone(),
+                at: handler.at.clone(),
+                failures: handler.failures,
+                last_error: handler.last_error.clone(),
+            })
+            .collect(),
+    }
+}

@@ -1,7 +1,7 @@
 //! The runtime: every loaded plugin's state, in layering order, and what runs their handlers
 //! (`docs/lua-plugins.md`, sections 4.2, 4.3, 5.3, 7 and 8).
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -60,6 +60,8 @@ pub enum NotLoaded {
     Disabled,
     /// Its stored state was written by a newer build.
     StoreNewer,
+    /// `muster plugin disable` turned it off until the daemon restarts.
+    TurnedOff,
 }
 
 impl NotLoaded {
@@ -69,6 +71,7 @@ impl NotLoaded {
             NotLoaded::Shadowed => "shadowed",
             NotLoaded::Disabled => "disabled",
             NotLoaded::StoreNewer => "store_newer",
+            NotLoaded::TurnedOff => "turned_off",
         }
     }
 }
@@ -82,6 +85,8 @@ pub enum Health {
     Stopped,
     Failed,
     NotLoaded,
+    /// Turned off in `config.toml`, or until the daemon restarts.
+    Disabled,
 }
 
 impl Health {
@@ -92,6 +97,7 @@ impl Health {
             Health::Stopped => "stopped",
             Health::Failed => "failed",
             Health::NotLoaded => "not_loaded",
+            Health::Disabled => "disabled",
         }
     }
 }
@@ -280,6 +286,12 @@ pub struct Runtime {
     emitted: VecDeque<(PluginId, String, Json)>,
     /// What a plugin held when it was unloaded and its save failed, for its next load.
     unsaved: HashMap<PluginId, Stored>,
+    /// Plugins [`Runtime::disable`] turned off, which no load runs until [`Runtime::enable`].
+    turned_off: BTreeSet<PluginId>,
+    /// Set by [`Runtime::disable_all_user`]: every plugin that is not built in stays off, save
+    /// those [`Runtime::enable`] named since.
+    user_off: bool,
+    user_kept_on: BTreeSet<PluginId>,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -336,6 +348,9 @@ impl Runtime {
             held: VecDeque::new(),
             emitted: VecDeque::new(),
             unsaved: HashMap::new(),
+            turned_off: BTreeSet::new(),
+            user_off: false,
+            user_kept_on: BTreeSet::new(),
         }
     }
 
@@ -412,6 +427,80 @@ impl Runtime {
             (self.slots[index].source.clone(), self.slots[index].report.shadows);
         self.slots[index] = self.load_one(source, shadows);
         Some(self.slots[index].report.clone())
+    }
+
+    /// Turns a plugin off until this runtime ends: it is unloaded, its store saved, and no load
+    /// or reload runs it until [`Runtime::enable`]. None when no plugin has the name.
+    pub fn disable(&mut self, plugin: &PluginId) -> Option<LoadReport> {
+        let index = self.slots.iter().position(|slot| slot.source.id() == plugin)?;
+        self.turned_off.insert(plugin.clone());
+        self.user_kept_on.remove(plugin);
+        Some(self.turn_off(index))
+    }
+
+    /// Turns off every plugin that is not built in, as [`Runtime::disable`] does, and every one
+    /// a later load brings: what keeps a broken `init.lua` out of the way while the shipped
+    /// behavior goes on.
+    pub fn disable_all_user(&mut self) -> Vec<LoadReport> {
+        self.user_off = true;
+        self.user_kept_on.clear();
+        let users: Vec<usize> = (0..self.slots.len())
+            .filter(|index| self.slots[*index].source.layer != Layer::Builtin)
+            .collect();
+        users.into_iter().map(|index| self.turn_off(index)).collect()
+    }
+
+    /// Turns a plugin back on and loads it. None when no plugin has the name.
+    pub fn enable(&mut self, plugin: &PluginId) -> Option<LoadReport> {
+        let index = self.slots.iter().position(|slot| slot.source.id() == plugin)?;
+        self.turned_off.remove(plugin);
+        if self.user_off && self.slots[index].source.layer != Layer::Builtin {
+            self.user_kept_on.insert(plugin.clone());
+        }
+        if self.slots[index].loaded.is_none() {
+            let (source, shadows) =
+                (self.slots[index].source.clone(), self.slots[index].report.shadows);
+            self.slots[index] = self.load_one(source, shadows);
+        }
+        Some(self.slots[index].report.clone())
+    }
+
+    /// Deletes the stored state of a plugin this runtime does not hold, as a person does once
+    /// they have removed the plugin for good.
+    pub fn forget(&mut self, plugin: &PluginId) -> Result<(), String> {
+        if self.slots.iter().any(|slot| slot.source.id() == plugin) {
+            return Err(format!(
+                "the plugin `{plugin}` is installed, and its state is what it runs on; remove \
+                 the plugin first, or turn it off with `muster plugin disable {plugin}`"
+            ));
+        }
+        self.unsaved.remove(plugin);
+        self.store.remove(plugin).map_err(|error| error.to_string())
+    }
+
+    fn is_turned_off(&self, source: &PluginSource) -> bool {
+        let id = source.id();
+        self.turned_off.contains(id)
+            || (self.user_off && source.layer != Layer::Builtin && !self.user_kept_on.contains(id))
+    }
+
+    fn turn_off(&mut self, index: usize) -> LoadReport {
+        let running = self.slots[index].loaded.is_some();
+        self.unload(index);
+        let slot = &mut self.slots[index];
+        slot.report.outcome = LoadOutcome::NotLoaded(NotLoaded::TurnedOff);
+        if running {
+            self.env.log(
+                LogLevel::Info,
+                "plugin.unloaded",
+                fields([
+                    ("plugin", slot.source.id().to_string()),
+                    ("source", slot.source.layer.as_str().to_string()),
+                    ("why", "disabled".to_string()),
+                ]),
+            );
+        }
+        slot.report.clone()
     }
 
     /// Takes new settings. A plugin whose settings changed is told with `config.changed` if it
@@ -524,24 +613,13 @@ impl Runtime {
                 (counts, Some(loaded))
             }
             Err(LoadOutcome::NotLoaded(reason)) => {
-                let (impact, check) = match reason {
-                    NotLoaded::NeedsApi => (
-                        "nothing this plugin does happens on this machine",
-                        format!(
-                            "it needs plugin API {} and this Muster has {PLUGIN_API}: update Muster here",
-                            source.manifest.api
-                        ),
-                    ),
-                    NotLoaded::StoreNewer => (
-                        "nothing this plugin does happens on this machine",
-                        "a newer Muster wrote its stored state, which this one leaves alone: update Muster here".to_string(),
-                    ),
-                    NotLoaded::Disabled | NotLoaded::Shadowed => {
-                        ("the plugin does not run", "it is turned off in config.toml".to_string())
-                    }
-                };
+                let (impact, check) = not_loaded_because(reason, &source);
                 self.env.log(
-                    if reason == NotLoaded::Disabled { LogLevel::Info } else { LogLevel::Warn },
+                    if matches!(reason, NotLoaded::Disabled | NotLoaded::TurnedOff) {
+                        LogLevel::Info
+                    } else {
+                        LogLevel::Warn
+                    },
                     "plugin.not_loaded",
                     fields([
                         ("plugin", id.to_string()),
@@ -585,6 +663,9 @@ impl Runtime {
     fn try_load(&mut self, source: &PluginSource) -> Result<Loaded, LoadOutcome> {
         let failed = |error: String| LoadOutcome::Failed { error };
         let id = source.id();
+        if self.is_turned_off(source) {
+            return Err(LoadOutcome::NotLoaded(NotLoaded::TurnedOff));
+        }
         let settled = settle(source, &self.settings).map_err(failed)?;
         if !settled.enabled_for(None) {
             return Err(LoadOutcome::NotLoaded(NotLoaded::Disabled));
@@ -1614,6 +1695,32 @@ impl Runtime {
     }
 }
 
+/// What a plugin not loaded costs the person, and what to check, for its log record.
+fn not_loaded_because(reason: NotLoaded, source: &PluginSource) -> (&'static str, String) {
+    match reason {
+        NotLoaded::NeedsApi => (
+            "nothing this plugin does happens on this machine",
+            format!(
+                "it needs plugin API {} and this Muster has {PLUGIN_API}: update Muster here",
+                source.manifest.api
+            ),
+        ),
+        NotLoaded::StoreNewer => (
+            "nothing this plugin does happens on this machine",
+            "a newer Muster wrote its stored state, which this one leaves alone: update Muster \
+             here"
+                .to_string(),
+        ),
+        NotLoaded::Disabled | NotLoaded::Shadowed => {
+            ("the plugin does not run", "it is turned off in config.toml".to_string())
+        }
+        NotLoaded::TurnedOff => (
+            "the plugin does not run until the daemon restarts",
+            format!("`muster plugin enable {}` turns it back on", source.id()),
+        ),
+    }
+}
+
 /// The status of a plugin that is not running, from why it is not.
 fn not_running(report: &LoadReport) -> PluginStatus {
     PluginStatus {
@@ -1622,6 +1729,7 @@ fn not_running(report: &LoadReport) -> PluginStatus {
         version: report.version.clone(),
         health: match report.outcome {
             LoadOutcome::Failed { .. } => Health::Failed,
+            LoadOutcome::NotLoaded(NotLoaded::Disabled | NotLoaded::TurnedOff) => Health::Disabled,
             _ => Health::NotLoaded,
         },
         problem: match &report.outcome {
@@ -1638,6 +1746,11 @@ fn not_running(report: &LoadReport) -> PluginStatus {
                     "A newer Muster wrote its stored state, and this one leaves it alone."
                         .to_string()
                 }
+                NotLoaded::TurnedOff => format!(
+                    "It is turned off until the daemon restarts. `muster plugin enable {}` turns \
+                     it back on.",
+                    report.plugin
+                ),
             }),
             LoadOutcome::Loaded { .. } => None,
         },

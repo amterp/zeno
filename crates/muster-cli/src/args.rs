@@ -425,7 +425,7 @@ enum What {
         schema: bool,
     },
 
-    /// Check a Lua plugin or run its tests, with no daemon and no window
+    /// List, inspect, turn off and on, and check Lua plugins
     Plugin {
         #[command(subcommand)]
         doing: WithPlugin,
@@ -440,23 +440,68 @@ enum What {
 
 #[derive(Debug, Subcommand)]
 enum WithPlugin {
-    /// Compile a plugin's files, run its init.lua, and list what it registers
+    /// Every plugin on every daemon the window is attached to: version, source and health
+    List,
+    /// Health, handlers, memory and store of every plugin, or of one
+    Status {
+        /// The plugin; omit for every one
+        name: Option<String>,
+    },
+    /// Turn a plugin off until its daemon restarts
+    #[command(group = clap::ArgGroup::new("which").required(true).args(["name", "all_user"]))]
+    Disable {
+        /// The plugin
+        name: Option<String>,
+        /// Every plugin that is not built in, init.lua's included
+        #[arg(long)]
+        all_user: bool,
+    },
+    /// Turn a plugin that `disable` turned off back on
+    Enable {
+        /// The plugin
+        name: String,
+    },
+    /// Delete the stored state of a plugin you removed
+    Forget {
+        /// The plugin
+        name: String,
+    },
+    /// Compile a plugin's files, run its init.lua, and list what it registers, with no daemon
     Check {
         /// The plugin's directory, or an init.lua
         path: PathBuf,
     },
-    /// Run the plugin's tests/*.lua against a fake clock, store and daemon
+    /// Run the plugin's tests/*.lua against a fake clock, store and daemon, with no daemon
     Test {
         /// The plugin's directory
         path: PathBuf,
     },
 }
 
-/// What `muster plugin` was asked to do with the files at a path.
+/// What `muster plugin` was asked to do: of the daemons, or with the files at a path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginTask {
+    List,
+    Status(Option<String>),
+    Disable { name: Option<String>, all_user: bool },
+    Enable(String),
+    Forget(String),
     Check(PathBuf),
     Test(PathBuf),
+}
+
+fn plugin_task(doing: &WithPlugin) -> PluginTask {
+    match doing {
+        WithPlugin::List => PluginTask::List,
+        WithPlugin::Status { name } => PluginTask::Status(name.clone()),
+        WithPlugin::Disable { name, all_user } => {
+            PluginTask::Disable { name: name.clone(), all_user: *all_user }
+        }
+        WithPlugin::Enable { name } => PluginTask::Enable(name.clone()),
+        WithPlugin::Forget { name } => PluginTask::Forget(name.clone()),
+        WithPlugin::Check { path } => PluginTask::Check(path.clone()),
+        WithPlugin::Test { path } => PluginTask::Test(path.clone()),
+    }
 }
 
 fn installing(verb: &HarnessVerb, here: Option<&Path>) -> Result<Asking, Failure> {
@@ -1631,10 +1676,7 @@ pub fn parse(
         })),
         What::Harness { verb } => installing(verb, here)?,
         What::Docs { topic, schema } => Asking::Print(documentation(topic.as_deref(), *schema)?),
-        What::Plugin { doing } => Asking::Plugin(match doing {
-            WithPlugin::Check { path } => PluginTask::Check(path.clone()),
-            WithPlugin::Test { path } => PluginTask::Test(path.clone()),
-        }),
+        What::Plugin { doing } => Asking::Plugin(plugin_task(doing)),
         What::Completions { shell } => Asking::Print(completions(*shell)),
     };
 

@@ -126,3 +126,59 @@ fn ten_failures_in_ten_minutes_stop_a_handler_that_sometimes_succeeds() {
     bench.facts(&otter, json!({ "fail": true }));
     assert_eq!(bench.status("subject").health, Health::Degraded);
 }
+
+#[test]
+fn a_disabled_plugin_stays_off_through_a_load_until_it_is_enabled_and_keeps_its_store() {
+    let mut bench = Bench::new();
+    let id = PluginId::new("subject").unwrap();
+    let source = [plugin(
+        "subject",
+        "muster.store:set('loads', (muster.store:get('loads') or 0) + 1) \
+         print(muster.store:get('loads'))",
+    )];
+    bench.load(&source);
+
+    let report = bench.runtime.disable(&id).unwrap();
+    assert_eq!(report.outcome, LoadOutcome::NotLoaded(NotLoaded::TurnedOff));
+    assert_eq!(bench.status("subject").health, Health::Disabled);
+    assert_eq!(bench.logged("plugin.unloaded")[0]["why"], "disabled");
+    bench.load(&source);
+    assert_eq!(bench.printed(), ["1"], "a disabled plugin ran again at a load");
+
+    bench.runtime.enable(&id);
+    assert_eq!(bench.printed(), ["1", "2"], "the store did not survive the disable");
+    assert_eq!(bench.status("subject").health, Health::Ok);
+}
+
+#[test]
+fn disabling_every_user_plugin_leaves_built_in_ones_running_and_lets_one_back_on() {
+    let mut bench = Bench::new();
+    let sources = [
+        plugin_in(Layer::Builtin, "shipped", "print('shipped')"),
+        plugin_in(Layer::Local, "mine", "print('mine')"),
+    ];
+    bench.load(&sources);
+    bench.runtime.disable_all_user();
+    bench.load(&sources);
+    assert_eq!(bench.printed(), ["shipped", "mine", "shipped"]);
+    assert_eq!(bench.status("mine").health, Health::Disabled);
+
+    bench.runtime.enable(&PluginId::new("mine").unwrap());
+    bench.load(&sources);
+    assert_eq!(bench.printed(), ["shipped", "mine", "shipped", "mine", "shipped", "mine"]);
+}
+
+#[test]
+fn forgetting_removes_the_state_of_a_plugin_that_is_gone_and_refuses_one_that_is_installed() {
+    let mut bench = Bench::new();
+    let id = PluginId::new("subject").unwrap();
+    bench.load(&[plugin("subject", "muster.store:set('kept', true)")]);
+    bench.runtime.flush();
+    assert!(bench.store.file(&id).is_some());
+
+    let refused = bench.runtime.forget(&id).unwrap_err();
+    assert!(refused.contains("is installed"), "{refused}");
+    bench.load(&[]);
+    bench.runtime.forget(&id).unwrap();
+    assert_eq!(bench.store.file(&id), None);
+}

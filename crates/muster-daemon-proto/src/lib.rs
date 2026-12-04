@@ -85,6 +85,11 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::GetMachineLink(_)) => "session.get_machine_link",
             Some(session_request::Request::StopLinkedDaemon(_)) => "session.stop_linked_daemon",
             Some(session_request::Request::ReadHarnesses(_)) => "session.read_harnesses",
+            Some(session_request::Request::ListPlugins(_)) => "session.list_plugins",
+            Some(session_request::Request::PluginStatus(_)) => "session.plugin_status",
+            Some(session_request::Request::DisablePlugin(_)) => "session.disable_plugin",
+            Some(session_request::Request::EnablePlugin(_)) => "session.enable_plugin",
+            Some(session_request::Request::ForgetPlugin(_)) => "session.forget_plugin",
             None => "session",
         },
         Service::Tab(asked) => match &asked.request {

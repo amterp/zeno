@@ -1,36 +1,380 @@
-//! `muster plugin check` and `muster plugin test`: a plugin's files read from this machine's
-//! disk and judged here, by the runtime a daemon would load them into. Neither needs a daemon
-//! or a window.
+//! `muster plugin`: the plugins each daemon runs, asked of the daemons themselves, and a plugin's
+//! files checked or tested here, by the runtime a daemon would load them into.
+//!
+//! The daemons asked are every one the window this runs in is attached to, so a laptop and a
+//! devenv answer together. With no window, this machine's daemon answers alone.
 
+use std::collections::BTreeMap;
 use std::io::Write;
+use std::path::PathBuf;
+use std::time::Duration;
 
+use muster_daemon_proto::{self as daemon_proto, ConnectionKind};
 use muster_lua::loader::PluginSource;
+use serde_json::{Value, json};
 
-use crate::Trouble;
 use crate::args::PluginTask;
+use crate::render::{NAME, QUIET};
+use crate::{Trouble, daemon, dial, windowless};
 
-/// Exits 0 when the plugin loads, or its tests pass, and 1 otherwise.
+/// How long the window gets to say which daemons it is attached to before this machine's daemon
+/// is asked alone.
+const WINDOW_PATIENCE: Duration = Duration::from_secs(5);
+
+/// Exits 0 when the plugin loads, its tests pass, or the daemons answered, and 1 otherwise.
 pub(crate) fn run(
     task: &PluginTask,
+    environment: &BTreeMap<String, String>,
     json: bool,
     out: &mut impl Write,
     errors: &mut impl Write,
 ) -> i32 {
-    let (PluginTask::Check(path) | PluginTask::Test(path)) = task;
+    let path = match task {
+        PluginTask::Check(path) | PluginTask::Test(path) => path,
+        asked => {
+            return match of_daemons(asked, environment, json, out) {
+                Ok(()) => 0,
+                Err(trouble) => crate::report(&trouble, json, errors),
+            };
+        }
+    };
     let source = match PluginSource::from_path(path) {
         Ok(source) => source,
         Err(error) => return crate::report(&Trouble::Refused(error.to_string()), json, errors),
     };
-    let (passed, text, document) = match task {
-        PluginTask::Check(_) => {
-            let checked = muster_lua::check::check(&source);
-            (checked.ok(), checked.render(), checked.to_json())
-        }
-        PluginTask::Test(_) => {
-            let report = muster_lua::testing::run(&source);
-            (report.passed(), report.render(), report.to_json())
-        }
+    let (passed, text, document) = if matches!(task, PluginTask::Check(_)) {
+        let checked = muster_lua::check::check(&source);
+        (checked.ok(), checked.render(), checked.to_json())
+    } else {
+        let report = muster_lua::testing::run(&source);
+        (report.passed(), report.render(), report.to_json())
     };
     let _ = if json { writeln!(out, "{document}") } else { write!(out, "{text}") };
     i32::from(!passed)
+}
+
+/// A daemon to ask, and what to call its machine.
+struct Target {
+    machine: String,
+    socket: PathBuf,
+}
+
+/// The daemons the window this runs in is attached to, or this machine's when no window says.
+fn targets(environment: &BTreeMap<String, String>) -> Result<Vec<Target>, Trouble> {
+    use muster_proto::response::Payload;
+    let window = dial::ask_within(&crate::read_window(), None, environment, WINDOW_PATIENCE);
+    if let Ok(muster_proto::Response { payload: Some(Payload::Window(window)) }) = window {
+        let targets: Vec<Target> = window
+            .daemons
+            .iter()
+            .filter(|machine| !machine.socket.is_empty())
+            .map(|machine| Target {
+                machine: if machine.host.is_empty() {
+                    "this machine".to_string()
+                } else {
+                    machine.host.clone()
+                },
+                socket: PathBuf::from(&machine.socket),
+            })
+            .collect();
+        if !targets.is_empty() {
+            return Ok(targets);
+        }
+    }
+    let socket = daemon::socket_or_refusal(environment)?;
+    Ok(vec![Target { machine: "this machine".to_string(), socket }])
+}
+
+fn ask(
+    target: &Target,
+    request: daemon_proto::session_request::Request,
+) -> Result<daemon_proto::Answer, Trouble> {
+    let (stream, welcome) = daemon::connect_welcomed(&target.socket, ConnectionKind::Control)?;
+    let named = format!("the muster-daemon on {}", target.machine);
+    if let Some(refused) = daemon_proto::version::too_old(
+        &named,
+        welcome.protocol.as_ref(),
+        daemon_proto::version::PLUGINS,
+        "run plugins",
+        "asked",
+    ) {
+        return Err(Trouble::Refused(refused));
+    }
+    let service = daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
+        request: Some(request),
+    });
+    windowless::answered(stream, &target.socket, service)
+}
+
+fn request_of(task: &PluginTask) -> daemon_proto::session_request::Request {
+    use daemon_proto::session_request::{self as asked, Request as S};
+    match task {
+        PluginTask::List | PluginTask::Status(None) => S::ListPlugins(asked::ListPlugins {}),
+        PluginTask::Status(Some(name)) => {
+            S::PluginStatus(asked::PluginStatus { name: name.clone() })
+        }
+        PluginTask::Disable { name, all_user } => S::DisablePlugin(asked::DisablePlugin {
+            name: name.clone().unwrap_or_default(),
+            all_user: *all_user,
+        }),
+        PluginTask::Enable(name) => S::EnablePlugin(asked::EnablePlugin { name: name.clone() }),
+        PluginTask::Forget(name) => S::ForgetPlugin(asked::ForgetPlugin { name: name.clone() }),
+        PluginTask::Check(_) | PluginTask::Test(_) => unreachable!("answered with no daemon"),
+    }
+}
+
+/// One daemon's answer: the plugins it reported, or why it could not.
+struct Answered {
+    target: Target,
+    reports: Result<Vec<daemon_proto::PluginReport>, Trouble>,
+}
+
+fn of_daemons(
+    task: &PluginTask,
+    environment: &BTreeMap<String, String>,
+    json: bool,
+    out: &mut impl Write,
+) -> Result<(), Trouble> {
+    let request = request_of(task);
+    let answers: Vec<Answered> = targets(environment)?
+        .into_iter()
+        .map(|target| {
+            let reports = ask(&target, request.clone()).and_then(|answer| reports_in(task, answer));
+            Answered { target, reports }
+        })
+        .collect();
+    // A plugin named is on some daemons and not others; nowhere at all is the failure.
+    if answers.iter().all(|answered| answered.reports.is_err()) {
+        return Err(all_failed(answers));
+    }
+    let text = if json { said_json(task, &answers).to_string() } else { said(task, &answers) };
+    let _ = writeln!(out, "{}", text.trim_end());
+    Ok(())
+}
+
+fn reports_in(
+    task: &PluginTask,
+    answer: daemon_proto::Answer,
+) -> Result<Vec<daemon_proto::PluginReport>, Trouble> {
+    use daemon_proto::answer::Detail;
+    match answer.outcome() {
+        daemon_proto::Outcome::Done | daemon_proto::Outcome::AlreadySo => {}
+        _ => return Err(Trouble::Refused(answer.reason)),
+    }
+    match answer.detail {
+        Some(Detail::Plugins(plugins)) if !plugins.running => Err(Trouble::Unanswered(
+            "the daemon has not started its plugins yet, which it does as it begins to serve. \
+             Ask again in a moment."
+                .to_string(),
+        )),
+        Some(Detail::Plugins(plugins)) => Ok(plugins.plugins),
+        Some(Detail::PluginStatus(report)) => Ok(vec![report]),
+        _ if matches!(task, PluginTask::Forget(_)) => Ok(Vec::new()),
+        other => Err(Trouble::Refused(format!(
+            "the daemon answered with {other:?} rather than its plugins. That is a bug in the \
+             daemon."
+        ))),
+    }
+}
+
+/// Why no daemon answered, each named when there were several.
+fn all_failed(mut answers: Vec<Answered>) -> Trouble {
+    if answers.len() == 1 {
+        let only = answers.remove(0);
+        return only.reports.err().unwrap_or_else(|| Trouble::Refused(String::new()));
+    }
+    let said: Vec<String> = answers
+        .iter()
+        .filter_map(|answered| {
+            let trouble = answered.reports.as_ref().err()?;
+            Some(format!("{}: {}", answered.target.machine, trouble.detail()))
+        })
+        .collect();
+    Trouble::Refused(said.join("\n"))
+}
+
+fn source(report: &daemon_proto::PluginReport) -> &'static str {
+    match report.source() {
+        daemon_proto::PluginSourceKind::Builtin => "built in",
+        daemon_proto::PluginSourceKind::Package => "from a package",
+        daemon_proto::PluginSourceKind::Local => "local",
+        daemon_proto::PluginSourceKind::User => "init.lua",
+        daemon_proto::PluginSourceKind::Unspecified => "from a newer Muster",
+    }
+}
+
+fn health(report: &daemon_proto::PluginReport) -> &'static str {
+    match report.health() {
+        daemon_proto::PluginHealth::Running => "running",
+        daemon_proto::PluginHealth::Degraded => "degraded",
+        daemon_proto::PluginHealth::Stopped => "stopped",
+        daemon_proto::PluginHealth::Failed => "failed",
+        daemon_proto::PluginHealth::NotLoaded => "not loaded",
+        daemon_proto::PluginHealth::Disabled => "disabled",
+        daemon_proto::PluginHealth::Shadowed => "shadowed",
+        daemon_proto::PluginHealth::Unspecified => "unknown",
+    }
+}
+
+fn bytes(count: u64) -> String {
+    #[allow(clippy::cast_precision_loss)]
+    let count_f = count as f64;
+    match count {
+        0..1024 => format!("{count} B"),
+        1024..1_048_576 => format!("{:.1} KiB", count_f / 1024.0),
+        _ => format!("{:.1} MiB", count_f / 1_048_576.0),
+    }
+}
+
+fn plural(count: u32, one: &str) -> String {
+    format!("{count} {one}{}", if count == 1 { "" } else { "s" })
+}
+
+fn said(task: &PluginTask, answers: &[Answered]) -> String {
+    let headed = answers.len() > 1;
+    let mut lines = Vec::new();
+    for answered in answers {
+        if headed {
+            lines.push(format!(
+                "{}{}{}",
+                NAME.render(),
+                answered.target.machine,
+                NAME.render_reset()
+            ));
+        }
+        let indent = if headed { "  " } else { "" };
+        let reports = match &answered.reports {
+            Ok(reports) => reports,
+            Err(trouble) => {
+                lines.push(format!("{indent}{}", trouble.detail()));
+                continue;
+            }
+        };
+        match task {
+            PluginTask::Forget(name) => lines.push(format!("{indent}Forgot what `{name}` stored.")),
+            PluginTask::List | PluginTask::Disable { .. } | PluginTask::Enable(_) => {
+                if reports.is_empty() {
+                    lines.push(format!("{indent}No plugins."));
+                }
+                let width = reports.iter().map(|report| report.name.len()).max().unwrap_or(0);
+                for report in reports {
+                    lines.push(format!("{indent}{}", listed(report, width)));
+                }
+            }
+            PluginTask::Status(_) => {
+                if reports.is_empty() {
+                    lines.push(format!("{indent}No plugins."));
+                }
+                for report in reports {
+                    for line in detailed(report) {
+                        lines.push(format!("{indent}{line}"));
+                    }
+                }
+            }
+            PluginTask::Check(_) | PluginTask::Test(_) => {}
+        }
+    }
+    lines.join("\n")
+}
+
+fn listed(report: &daemon_proto::PluginReport, width: usize) -> String {
+    let mut said = vec![source(report).to_string(), health(report).to_string()];
+    if !report.version.is_empty() {
+        said.insert(0, report.version.clone());
+    }
+    if report.shadows() != daemon_proto::PluginSourceKind::Unspecified {
+        said.push(format!("replaces the {} copy", source_kind_word(report.shadows())));
+    }
+    let problem = if report.problem.is_empty() {
+        String::new()
+    } else {
+        format!("\n  {}{}{}", QUIET.render(), report.problem, QUIET.render_reset())
+    };
+    let (name, reset) = (NAME.render(), NAME.render_reset());
+    format!("{name}{:width$}{reset}  {}{problem}", report.name, said.join(" · "))
+}
+
+fn source_kind_word(kind: daemon_proto::PluginSourceKind) -> &'static str {
+    match kind {
+        daemon_proto::PluginSourceKind::Builtin => "built-in",
+        daemon_proto::PluginSourceKind::Package => "package",
+        daemon_proto::PluginSourceKind::Local => "local",
+        daemon_proto::PluginSourceKind::User => "init.lua",
+        daemon_proto::PluginSourceKind::Unspecified => "other",
+    }
+}
+
+fn detailed(report: &daemon_proto::PluginReport) -> Vec<String> {
+    let mut lines = vec![listed(report, 0)];
+    let loaded = matches!(
+        report.health(),
+        daemon_proto::PluginHealth::Running | daemon_proto::PluginHealth::Degraded
+    );
+    if loaded {
+        lines.push(format!(
+            "  {}, {}, {}, {} · {} of memory · {} stored",
+            plural(report.listeners, "listener"),
+            plural(report.timers, "timer"),
+            plural(report.actions, "action"),
+            plural(report.commands, "command"),
+            bytes(report.memory_bytes),
+            bytes(report.store_bytes),
+        ));
+    }
+    for handler in &report.disabled {
+        lines.push(format!(
+            "  stopped: {} at {}, after {} failures. Last error: {}",
+            handler.handler, handler.at, handler.failures, handler.last_error
+        ));
+    }
+    lines
+}
+
+fn said_json(task: &PluginTask, answers: &[Answered]) -> Value {
+    let mut plugins = Vec::new();
+    let mut failed = Vec::new();
+    for answered in answers {
+        let (machine, socket) =
+            (&answered.target.machine, answered.target.socket.display().to_string());
+        match &answered.reports {
+            Ok(reports) => {
+                plugins.extend(reports.iter().map(|report| report_json(report, machine, &socket)));
+            }
+            Err(trouble) => failed.push(json!({
+                "machine": machine, "daemon": socket, "error": trouble.detail(),
+            })),
+        }
+    }
+    let mut document = json!({ "plugins": plugins, "failed": failed });
+    if let PluginTask::Forget(name) = task {
+        document = json!({ "forgot": name, "failed": failed });
+    }
+    document
+}
+
+fn report_json(report: &daemon_proto::PluginReport, machine: &str, socket: &str) -> Value {
+    let shadows = report.shadows();
+    json!({
+        "machine": machine,
+        "daemon": socket,
+        "name": report.name,
+        "version": report.version,
+        "source": source_kind_word(report.source()),
+        "health": health(report),
+        "problem": (!report.problem.is_empty()).then_some(&report.problem),
+        "shadows": (shadows != daemon_proto::PluginSourceKind::Unspecified)
+            .then(|| source_kind_word(shadows)),
+        "listeners": report.listeners,
+        "timers": report.timers,
+        "actions": report.actions,
+        "commands": report.commands,
+        "memory_bytes": report.memory_bytes,
+        "store_bytes": report.store_bytes,
+        "disabled": report.disabled.iter().map(|handler| json!({
+            "handler": handler.handler,
+            "at": handler.at,
+            "failures": handler.failures,
+            "last_error": handler.last_error,
+        })).collect::<Vec<_>>(),
+    })
 }

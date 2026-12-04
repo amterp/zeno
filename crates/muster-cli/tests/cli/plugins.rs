@@ -160,3 +160,125 @@ fn a_plugin_with_no_test_cases_has_not_passed() {
         "{out}"
     );
 }
+
+#[test]
+fn list_status_disable_enable_and_forget_ask_the_daemon() {
+    let manifest = "name = \"fixture\"\nversion = \"1.2.0\"\napi = 1\n";
+    let init = "muster.on('pane.opened', function() end)";
+    let files: &[(&str, &str)] = &[("plugin.toml", manifest), ("init.lua", init)];
+    let daemon =
+        muster_harness::Daemon::start_with_plugins(muster_harness::built_daemon(), &[("fixture", files)]);
+    let home = daemon.root().join("home");
+    let muster = |arguments: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_muster"))
+            .args(arguments)
+            .env_clear()
+            .env("HOME", &home)
+            .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+            .stdin(Stdio::null())
+            .output()
+            .expect("the muster binary runs");
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        (output.status.code().unwrap_or(-1), text(&output.stdout), text(&output.stderr))
+    };
+
+    let (code, out, errors) = muster(&["--json", "plugin", "list"]);
+    assert_eq!(code, 0, "{errors}");
+    let said: serde_json::Value = serde_json::from_str(&out).expect("JSON");
+    let fixture = &said["plugins"][0];
+    assert_eq!(
+        (&fixture["name"], &fixture["version"], &fixture["source"], &fixture["health"]),
+        (&"fixture".into(), &"1.2.0".into(), &"built-in".into(), &"running".into())
+    );
+    assert_eq!(fixture["machine"], "this machine");
+
+    let (code, out, errors) = muster(&["plugin", "status", "fixture"]);
+    assert_eq!(code, 0, "{errors}");
+    assert!(out.contains("1 listener, 0 timers, 0 actions, 0 commands"), "{out}");
+
+    let (code, out, errors) = muster(&["plugin", "disable", "fixture"]);
+    assert_eq!(code, 0, "{errors}");
+    assert!(out.contains("disabled") && out.contains("muster plugin enable fixture"), "{out}");
+    let (code, out, errors) = muster(&["plugin", "enable", "fixture"]);
+    assert_eq!(code, 0, "{errors}");
+    assert!(out.contains("running"), "{out}");
+
+    let (code, _, errors) = muster(&["plugin", "forget", "fixture"]);
+    assert_eq!(code, 1, "forgetting an installed plugin's state was not refused");
+    assert!(errors.contains("is installed"), "{errors}");
+    let (code, _, errors) = muster(&["plugin", "status", "nope"]);
+    assert_ne!(code, 0);
+    assert!(errors.contains("no plugin `nope`"), "{errors}");
+
+    let (code, _, errors) = muster(&["plugin", "disable"]);
+    assert_eq!(code, 2, "disable with neither a name nor --all-user was taken: {errors}");
+}
+
+/// A window attached to two daemons lists the plugins of both, each under its machine.
+#[test]
+fn list_asks_every_daemon_the_window_is_attached_to() {
+    use muster_proto::{Machine, Response, Window, frame, response};
+    use prost::Message;
+
+    let plugin = |name: &str| {
+        let manifest = format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = 1\n");
+        (name.to_string(), manifest)
+    };
+    let (laptop_name, laptop_manifest) = plugin("laptop_side");
+    let (devenv_name, devenv_manifest) = plugin("devenv_side");
+    let laptop_files: &[(&str, &str)] = &[("plugin.toml", &laptop_manifest), ("init.lua", "")];
+    let devenv_files: &[(&str, &str)] = &[("plugin.toml", &devenv_manifest), ("init.lua", "")];
+    let laptop = muster_harness::Daemon::start_with_plugins(
+        muster_harness::built_daemon(),
+        &[(laptop_name.as_str(), laptop_files)],
+    );
+    let devenv = muster_harness::Daemon::start_with_plugins(
+        muster_harness::built_daemon(),
+        &[(devenv_name.as_str(), devenv_files)],
+    );
+
+    let app = laptop.root().join("app.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&app).expect("the test root is writable");
+    let window = Window {
+        name: "window-1".to_string(),
+        install: muster_daemon_proto::install::INSTALL.to_string(),
+        daemons: vec![
+            Machine { socket: laptop.socket_path().display().to_string(), ..Machine::default() },
+            Machine {
+                host: "devenv".to_string(),
+                socket: devenv.socket_path().display().to_string(),
+                ..Machine::default()
+            },
+        ],
+        ..Window::default()
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            if frame::read_frame(&mut stream, frame::LARGEST_MESSAGE).is_err() {
+                continue;
+            }
+            let answer = Response { payload: Some(response::Payload::Window(window.clone())) };
+            let _ = frame::write_frame(&mut stream, &answer.encode_to_vec());
+        }
+    });
+
+    let output = Command::new(env!("CARGO_BIN_EXE_muster"))
+        .args(["--json", "plugin", "list"])
+        .env_clear()
+        .env("HOME", laptop.root().join("home"))
+        .env("MUSTER_SOCKET", &app)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the muster binary runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{errors}");
+    let said: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    let listed: Vec<(&str, &str)> = said["plugins"]
+        .as_array()
+        .expect("a list of plugins")
+        .iter()
+        .map(|plugin| (plugin["machine"].as_str().unwrap(), plugin["name"].as_str().unwrap()))
+        .collect();
+    assert_eq!(listed, [("this machine", "laptop_side"), ("devenv", "devenv_side")]);
+}

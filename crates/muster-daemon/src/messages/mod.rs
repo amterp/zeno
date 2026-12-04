@@ -174,6 +174,8 @@ pub(crate) struct Messages {
     /// The API's subscribers, and what they were last told of the messages.
     api: Arc<Api>,
     published: Published,
+    /// What the Lua plugins were last told of the messages, once the daemon has plugins.
+    plugins: Option<crate::plugins::MessageObserver>,
 }
 
 /// The participants who took names for themselves, by name, as the session reads them.
@@ -229,6 +231,7 @@ impl Messages {
             telling: Vec::new(),
             joined,
             published: Published::new(&api),
+            plugins: None,
             api,
             cause: None,
         }
@@ -319,6 +322,27 @@ impl Messages {
             let _ = follow.send(());
         }
         self.published.publish(&self.service, &self.api, self.cause.as_ref());
+        if let Some(plugins) = &mut self.plugins {
+            plugins.observe(&self.service);
+        }
+    }
+
+    /// Tells the plugins what the messages change from here on.
+    pub(crate) fn tell_plugins(&mut self, observer: crate::plugins::MessageObserver) {
+        self.plugins = Some(observer);
+    }
+
+    /// Has the plugins take the messages as they stand now as what they know, once one listens.
+    pub(crate) fn seed_plugins(&mut self) {
+        if let Some(plugins) = &mut self.plugins {
+            plugins.seed(&self.service);
+        }
+    }
+
+    /// Every group this daemon keeps or copies, as a plugin reads it; `here` is this daemon's id.
+    pub(crate) fn plugin_groups(&self, here: &str) -> Vec<muster_lua::host::Group> {
+        let summaries = self.service.groups();
+        summaries.iter().map(|summary| crate::plugins::plugin_group(summary, here)).collect()
     }
 
     /// What the API's subscribers have been told of the messages, brought up to date.

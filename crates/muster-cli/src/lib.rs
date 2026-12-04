@@ -173,7 +173,9 @@ fn run_command<W: Write>(
             let _ = writeln!(out, "{}", text.trim_end());
             return 0;
         }
-        args::Asking::Plugin(task) => return plugins::run(&task, json, out, errors),
+        args::Asking::Plugin(task) => {
+            return plugins::run(&task, environment, json, out, errors);
+        }
         args::Asking::Install { harness: name, dry_run } => {
             return match harness::install(&name, dry_run, json, environment, out, errors) {
                 Ok(()) => 0,
@@ -997,7 +999,7 @@ fn asks_around(
 /// Built here as well as in `args` because two commands that name no window still have to ask
 /// one something: listing windows asks every window this, and making one asks a window that has
 /// only just appeared whether it is ready to be handed to a caller.
-fn read_window() -> muster_proto::Request {
+pub(crate) fn read_window() -> muster_proto::Request {
     muster_proto::Request::new(muster_proto::request::Payload::ReadWindow(
         muster_proto::ReadWindow::default(),
     ))

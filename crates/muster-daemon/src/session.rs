@@ -132,6 +132,8 @@ pub(crate) struct Shared {
     /// Every API connection and its subscription, which code holding either lock above publishes
     /// to (MIP-10).
     pub(crate) api: Arc<Api>,
+    /// The Lua plugins, which both locks above tell what they accepted.
+    pub(crate) plugins: crate::plugins::Plugins,
 }
 
 impl Shared {
@@ -147,6 +149,7 @@ impl Shared {
         let Places { home, detection, config, reachable, executable, data, log } = places;
         let resume_policy = program_resume::Policy::new(config, home.clone());
         let Saved { persister, settings, pane_operations, closed_panes, restoring } = saved;
+        let plugins = crate::plugins::Plugins::new(&socket.path, data.plugins());
         let built = Arc::new_cyclic(|shared: &Weak<Shared>| {
             let (reports, received) = Reports::channel();
             let publishing = shared.clone();
@@ -181,7 +184,8 @@ impl Shared {
             });
             let detecting = Detecting::start(detection);
             let api = crate::api::of_daemon(&socket.path, instance);
-            let messages = Messages::load(&socket.path, Arc::clone(&api));
+            let mut messages = Messages::load(&socket.path, Arc::clone(&api));
+            messages.tell_plugins(crate::plugins::MessageObserver::new(plugins.feed()));
             let human = messages.human();
             let joined = messages.joined();
             Shared {
@@ -248,11 +252,13 @@ impl Shared {
                     cause: None,
                     pane_operations: Operations::from_saved(pane_operations),
                     delegations: crate::delegation::Delegations::default(),
+                    plugins: crate::plugins::PaneObserver::new(plugins.feed()),
                 }),
                 stopping,
                 instance,
                 socket,
                 api,
+                plugins,
             }
         });
         // Not from inside `new_cyclic`: until it returns, the weak handle cannot be upgraded, and
@@ -566,6 +572,8 @@ pub(crate) struct Session {
     stop_deferred: bool,
     /// Active delegated attachment tokens (`MUSTER_PANE_TOKEN`), bound to live terminal clients.
     delegations: crate::delegation::Delegations,
+    /// What the Lua plugins were last told of each pane.
+    plugins: crate::plugins::PaneObserver,
 }
 
 /// What a stop asked for does, given where a handoff stands.
@@ -687,6 +695,9 @@ pub(crate) enum Handled {
     Replace(Box<Replacement>),
     /// A restart to run with the session unlocked, and answered when it is done.
     Restart(Box<Restarting>),
+    /// A question for the plugins' thread, asked with the session unlocked: Lua never runs
+    /// under this lock.
+    Plugin(crate::plugins::Asked),
 }
 
 /// A `replace` that has been checked: the daemon to hand every pane to.
@@ -768,6 +779,8 @@ fn changes_anything(service: &Service) -> bool {
                     | S::FollowLog(_)
                     | S::ReadGrids(_)
                     | S::ReadHarnesses(_)
+                    | S::ListPlugins(_)
+                    | S::PluginStatus(_)
             )
         }) | Service::Pane(proto::PaneRequest { request: Some(P::Read(_)) })
     )
@@ -1671,6 +1684,14 @@ impl Session {
                     detail: Some(Box::new(Detail::Harnesses(self.detecting.harnesses()))),
                     ..Reply::done()
                 },
+                request @ (S::ListPlugins(_)
+                | S::PluginStatus(_)
+                | S::DisablePlugin(_)
+                | S::EnablePlugin(_)
+                | S::ForgetPlugin(_)) => {
+                    return crate::plugins::Asked::of(request)
+                        .map_or_else(|| Handled::Reply(Reply::unsupported()), Handled::Plugin);
+                }
                 S::FollowLog(follow) => self.follow_log(asker, follow.after),
                 S::Replace(replace) => return self.replace(replace),
                 S::Stop(_) => {
@@ -2050,6 +2071,13 @@ impl Session {
             _ => None,
         };
         let attention = crate::api::attention_event(&payload);
+        let closed_by = match (&payload, &self.closing_by) {
+            (Payload::PaneClosed(closed), Some((pane, by))) if *pane == closed.pane => {
+                Some(by.as_str())
+            }
+            _ => None,
+        };
+        self.plugins.observe(&payload, self.seq + 1, closed_by);
         self.seq += 1;
         let message = proto::ControlMessage {
             message: Some(proto::control_message::Message::Event(proto::Event {
@@ -2403,7 +2431,7 @@ impl Session {
         }
         valid_name("tab", &reopen.tab).map_err(Reply::refused)?;
         let now_ms = state_since::now_ms();
-        self.closed.retain(|closed| closed.reopening || closed.until_ms > now_ms);
+        self.forget_expired_closed();
         let asked = reopen.pane.as_str();
         let Some(index) = self.closed.iter().rposition(|closed| {
             closed.until_ms > now_ms
@@ -4355,11 +4383,67 @@ impl Session {
             reopening: false,
             with_maker,
         };
-        self.closed.retain(|kept| kept.until_ms > closed_at_ms && kept.pane.name != pane);
+        self.forget_expired_closed();
+        self.closed.retain(|kept| kept.pane.name != pane);
         self.closed.push(closed);
         let excess = self.closed.len().saturating_sub(muster_daemon_proto::CLOSED_PANES_KEPT);
-        self.closed.drain(..excess);
+        let forgotten: Vec<persist::ClosedPane> = self.closed.drain(..excess).collect();
+        for gone in forgotten {
+            self.plugins.forgotten(&gone.pane.name);
+        }
         log::info("daemon.pane.remembered", fields! { "pane" => pane, "minutes" => minutes });
+    }
+
+    /// Lets go of the closed panes past their time, telling the plugins each can no longer be
+    /// reopened.
+    pub(crate) fn forget_expired_closed(&mut self) {
+        let now_ms = state_since::now_ms();
+        let (kept, expired) = std::mem::take(&mut self.closed)
+            .into_iter()
+            .partition(|closed| closed.reopening || closed.until_ms > now_ms);
+        self.closed = kept;
+        for gone in expired {
+            self.plugins.forgotten(&gone.pane.name);
+        }
+    }
+
+    /// Has the plugins take every pane as it stands now as what they know, once one listens.
+    pub(crate) fn seed_plugins(&mut self) {
+        self.plugins.seed(self.panes.iter().map(|pane| &pane.record));
+    }
+
+    /// Every pane this daemon runs, and every closed one it can still reopen, as a plugin reads
+    /// them; `machine` is this daemon's id.
+    pub(crate) fn plugin_world(&self, machine: &str) -> muster_lua::host::World {
+        let now_ms = state_since::now_ms();
+        let panes = self
+            .panes
+            .iter()
+            .map(|pane| {
+                let record = &pane.record;
+                let hidden = self.tab_of(&record.pane).is_some_and(|tab| self.tabs[tab].hidden);
+                let helpers = self
+                    .panes
+                    .iter()
+                    .filter(|other| {
+                        other.record.maker.as_ref().is_some_and(|maker| {
+                            *maker == record.pane || Some(maker) == record.callsign.as_ref()
+                        })
+                    })
+                    .map(|other| {
+                        other.record.callsign.clone().unwrap_or_else(|| other.record.pane.clone())
+                    })
+                    .collect();
+                crate::plugins::plugin_pane(record, machine, hidden, helpers)
+            })
+            .collect();
+        let closed = self
+            .closed
+            .iter()
+            .filter(|closed| closed.until_ms > now_ms)
+            .map(|closed| closed.pane.name.clone())
+            .collect();
+        muster_lua::host::World { panes, closed, ..muster_lua::host::World::default() }
     }
 
     /// The panes closed since this was last asked, oldest first.

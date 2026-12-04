@@ -193,6 +193,45 @@ message SessionRequest {
     // Since 1.20. Which agents the daemon detects, where each one's manifest came from, and the
     // manifests it ignored. A read: it changes nothing and produces no event.
     ReadHarnesses read_harnesses = 28;
+    // Since 1.20. Every plugin the daemon found, with its health (docs/lua-plugins.md, section
+    // 19). A read: it changes nothing and produces no event.
+    ListPlugins list_plugins = 29;
+    // Since 1.20. One plugin's health, handlers, memory and store. A read.
+    PluginStatus plugin_status = 30;
+    // Since 1.20. Turns a plugin off until the daemon restarts.
+    DisablePlugin disable_plugin = 31;
+    // Since 1.20. Turns a plugin that DisablePlugin turned off on again, and loads it.
+    EnablePlugin enable_plugin = 32;
+    // Since 1.20. Deletes the stored state of a plugin the daemon no longer has.
+    ForgetPlugin forget_plugin = 33;
+  }
+
+  // Answered with Plugins.
+  message ListPlugins {}
+
+  // Answered with PluginReport, or NOT_THERE when the daemon has no plugin of that name.
+  message PluginStatus {
+    string name = 1;
+  }
+
+  // Answered with Plugins, as they stand after. NOT_THERE when there is no plugin of that name.
+  message DisablePlugin {
+    // Empty with all_user.
+    string name = 1;
+    // Every plugin that is not built in, and every one a later load brings: a broken init.lua
+    // put out of the way while the built-in plugins go on.
+    bool all_user = 2;
+  }
+
+  // Answered with Plugins, as they stand after. NOT_THERE when there is no plugin of that name.
+  message EnablePlugin {
+    string name = 1;
+  }
+
+  // DONE once the state is gone, or was never there. REFUSED while the daemon has the plugin,
+  // whose state is what it runs on.
+  message ForgetPlugin {
+    string name = 1;
   }
 
   // The callsigns the asker's other machines hold, which the daemon passes over for every pane
@@ -1689,6 +1728,10 @@ message Answer {
     Delegated delegated = 27;
     // Since 1.20.
     PaneCapture capture = 28;
+    // Since 1.20.
+    Plugins plugins = 29;
+    // Since 1.20.
+    PluginReport plugin_status = 30;
   }
 }
 
@@ -1697,6 +1740,78 @@ message Delegated {
   string token = 1;
   // The canonical pane id the token is bound to.
   string pane = 2;
+}
+
+// What a daemon's plugin runtime holds (docs/lua-plugins.md, sections 5 and 19).
+message Plugins {
+  // False until the daemon has loaded its plugins, which it does once it serves; then nothing
+  // else is filled, and asking again shortly gets the answer.
+  bool running = 1;
+  // Every plugin found, the ones a later source replaced included.
+  repeated PluginReport plugins = 2;
+  // The directory the daemon reads its built-in plugins from, which may hold none.
+  string builtin = 3;
+  // DisablePlugin with all_user is in force.
+  bool user_disabled = 4;
+}
+
+enum PluginSourceKind {
+  PLUGIN_SOURCE_KIND_UNSPECIFIED = 0;
+  // In the daemon's data directory.
+  PLUGIN_SOURCE_KIND_BUILTIN = 1;
+  // In an installed package.
+  PLUGIN_SOURCE_KIND_PACKAGE = 2;
+  // In ~/.muster/plugins/ on the machine the app runs on.
+  PLUGIN_SOURCE_KIND_LOCAL = 3;
+  // The init.lua beside config.toml.
+  PLUGIN_SOURCE_KIND_USER = 4;
+}
+
+enum PluginHealth {
+  PLUGIN_HEALTH_UNSPECIFIED = 0;
+  PLUGIN_HEALTH_RUNNING = 1;
+  // Running, with a handler the circuit breaker stopped.
+  PLUGIN_HEALTH_DEGRADED = 2;
+  // Stopped while running, for memory.
+  PLUGIN_HEALTH_STOPPED = 3;
+  // Its init.lua or its manifest failed to load.
+  PLUGIN_HEALTH_FAILED = 4;
+  // Not loaded for a reason `problem` gives: an API too new, or state a newer Muster wrote.
+  PLUGIN_HEALTH_NOT_LOADED = 5;
+  // Turned off in config.toml, or by DisablePlugin.
+  PLUGIN_HEALTH_DISABLED = 6;
+  // A later source has a plugin of the same name, which runs instead.
+  PLUGIN_HEALTH_SHADOWED = 7;
+}
+
+message PluginReport {
+  string name = 1;
+  string version = 2;
+  PluginSourceKind source = 3;
+  PluginHealth health = 4;
+  // What is wrong, in one sentence a person can act on. Empty while RUNNING.
+  string problem = 5;
+  uint32 listeners = 6;
+  uint32 timers = 7;
+  uint32 actions = 8;
+  uint32 commands = 9;
+  // What its Lua state holds.
+  uint64 memory_bytes = 10;
+  // The source of the plugin of the same name this one replaced, when it replaced one.
+  PluginSourceKind shadows = 11;
+  // The size its store file would have.
+  uint64 store_bytes = 12;
+  // The handlers the circuit breaker stopped.
+  repeated PluginHandler disabled = 13;
+}
+
+message PluginHandler {
+  // As the plugin registered it: `on("pane.state")`, `action "name"`.
+  string handler = 1;
+  // Where it was registered: `init.lua:41`.
+  string at = 2;
+  uint64 failures = 3;
+  string last_error = 4;
 }
 
 message SetMachineLinks {
@@ -2902,6 +3017,15 @@ message Handoff {
     Ready ready = 7;
     Commit commit = 8;
     Serving serving = 9;
+    // Since 1.20. One plugin's state, sent after Session as many times as it says.
+    PluginState plugin_state = 10;
+  }
+
+  // A plugin's state as the handing daemon held it in memory, encoded as its store file is, so
+  // that what a failed save left out of the file still reaches the new daemon.
+  message PluginState {
+    string plugin = 1;
+    bytes json = 2;
   }
 
   message Offer {
@@ -2930,6 +3054,8 @@ message Handoff {
     // could not read or move aside, or one whose unrestored tabs it could not keep a copy of. The
     // new daemon writes nothing to it either.
     bool saving_stopped = 3;
+    // Since 1.20. How many PluginState messages follow this one.
+    uint32 plugin_states = 4;
   }
 
   message Pane {

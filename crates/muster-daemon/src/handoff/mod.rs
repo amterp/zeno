@@ -23,8 +23,9 @@ use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
-use muster_daemon_proto::version::{CANVASES, PROGRAM_RESUME, PROTOCOL, compatible};
+use muster_daemon_proto::version::{CANVASES, PLUGINS, PROGRAM_RESUME, PROTOCOL, compatible};
 use muster_daemon_proto::{self as proto, connection, handoff};
+use muster_lua::host::PluginId;
 
 use crate::daemon_log::DaemonLog;
 use crate::data::Data;
@@ -131,6 +132,7 @@ fn unexpected(awaited: &str, came: &handoff::Message) -> String {
         handoff::Message::Ready(_) => "ready",
         handoff::Message::Commit(_) => "commit",
         handoff::Message::Serving(_) => "serving",
+        handoff::Message::PluginState(_) => "a plugin's state",
     };
     format!("{came} came where {awaited} belonged")
 }
@@ -183,6 +185,8 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
     match handed(shared, replacement, &mut handing, &mut successor) {
         Ok(accepted) => {
             let pid = successor.as_ref().map_or(0, Child::id);
+            // The new daemon has the plugins' files now; this one writes none of them again.
+            shared.plugins.stop(false);
             let subscribers = shared.lock().replaced(pid, accepted.daemon_version.clone());
             shared.api.end_all(muster_api::ended::Reason::Replaced);
             faults.pause("after-serving", &shared.socket.path);
@@ -239,6 +243,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
             // A new daemon that died after committing had pointed it at itself.
             shared.point_link();
             handing.persister.resume();
+            shared.plugins.resume();
             if let Some(log) = &handing.log {
                 log.write_file();
                 let records = log.take_in_handed_over();
@@ -335,6 +340,11 @@ fn handed(
         return Err(format!("canvas {} must be read back before handoff", canvas.record.pane));
     }
 
+    // Every plugin stopped, with its state taken from memory, once nothing else changes: a
+    // handler that ran after would change what the new daemon is not sent.
+    let plugin_states = shared.plugins.quiesce()?;
+    let plugin_states = if protocol.minor >= PLUGINS { plugin_states } else { Vec::new() };
+
     let state = serde_json::to_vec(&handing.state).map_err(|error| error.to_string())?;
     let socket = &shared.socket;
     fds::send(&link, &[socket.listener.as_fd(), socket.lock.as_fd()])
@@ -345,10 +355,8 @@ fn handed(
         .map(|(agent, toml)| proto::Manifest { agent: agent.clone(), toml: toml.clone() })
         .collect();
     let saving_stopped = !handing.persister.saving();
-    send(
-        &mut link,
-        handoff::Message::Session(handoff::Session { state, app_manifests, saving_stopped }),
-    )?;
+    let session = handoff::Session { state, app_manifests, saving_stopped, plugin_states: 0 };
+    send_session(&mut link, session, plugin_states)?;
 
     for pane in &handing.panes {
         send_pane(&mut link, pane, protocol.minor >= PROGRAM_RESUME)?;
@@ -385,6 +393,22 @@ fn handed(
         }
         other => Err(unexpected("serving", &other)),
     }
+}
+
+/// Sends the session, then each plugin's state in a message of its own, so that no frame grows
+/// with the number of plugins.
+fn send_session(
+    link: &mut UnixStream,
+    session: handoff::Session,
+    plugin_states: Vec<(PluginId, Vec<u8>)>,
+) -> Result<(), String> {
+    let count = u32::try_from(plugin_states.len()).map_err(|error| error.to_string())?;
+    send(link, handoff::Message::Session(handoff::Session { plugin_states: count, ..session }))?;
+    for (plugin, json) in plugin_states {
+        let state = handoff::PluginState { plugin: plugin.to_string(), json };
+        send(link, handoff::Message::PluginState(state))?;
+    }
+    Ok(())
 }
 
 fn check_canvas_protocol(state: &persist::State, protocol: proto::Version) -> Result<(), String> {
@@ -568,7 +592,7 @@ pub(crate) fn take_over(
     send(&mut link, handoff::Message::Accept(accept))?;
     faults.pause("after-accept", socket);
 
-    let Built { shared, stopping, stop, persister, tabs, saved, app_manifests } =
+    let Built { shared, stopping, stop, persister, tabs, saved, app_manifests, plugin_states } =
         build(&mut link, socket, data, log)?;
     if !app_manifests.is_empty() {
         shared.adopt_manifests(app_manifests);
@@ -626,6 +650,9 @@ pub(crate) fn take_over(
     persister.arm();
     persister.changed();
     shared.start_doorbell();
+    // Here too: until Serving the daemon handing over may resume, and the plugins' files are
+    // still its own.
+    shared.plugins.start(Arc::downgrade(&shared), crate::plugins::Started::Handoff, plugin_states);
     shared.socket.accepting.release();
     crate::daemon_log::lifecycle(
         "daemon.handoff.serving",
@@ -685,6 +712,8 @@ struct Built {
     /// again, and what the protocol's pane does not carry.
     saved: Vec<persist::Pane>,
     app_manifests: Vec<proto::Manifest>,
+    /// Each plugin's state as the daemon handing over held it, written once this one serves.
+    plugin_states: Vec<(PluginId, Vec<u8>)>,
 }
 
 fn build(
@@ -703,6 +732,17 @@ fn build(
         handoff::Message::Session(session) => session,
         other => return Err(unexpected("the session", &other)),
     };
+    let mut plugin_states = Vec::new();
+    for _ in 0..session.plugin_states {
+        let state = match receive(link, "a plugin's state")? {
+            handoff::Message::PluginState(state) => state,
+            other => return Err(unexpected("a plugin's state", &other)),
+        };
+        match PluginId::new(&state.plugin) {
+            Ok(plugin) => plugin_states.push((plugin, state.json)),
+            Err(why) => return refuse(link, format!("a plugin's state was sent under {why}")),
+        }
+    }
     let state = match persist::parse(&session.state) {
         persist::Loaded::State(state) => *state,
         persist::Loaded::Newer(version) => {
@@ -761,6 +801,7 @@ fn build(
         tabs: state.tabs,
         saved: state.panes,
         app_manifests: session.app_manifests,
+        plugin_states,
     })
 }
 

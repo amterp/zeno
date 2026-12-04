@@ -563,6 +563,7 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
             }
             Handled::Read(reading) => reading.read(),
             Handled::Capture(capturing) => capturing.capture(),
+            Handled::Plugin(asked) => shared.plugins.ask(asked),
             // Outside the lock too: compiling reads the override directory, which can hang.
             Handled::Manifests(loading) => {
                 let loaded = loading.load();
