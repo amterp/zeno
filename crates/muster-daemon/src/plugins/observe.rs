@@ -34,6 +34,8 @@ const POSTED_BODY_BYTES: usize = 4 * 1024;
 struct Seen {
     agent: Option<String>,
     session: Option<String>,
+    /// When the context last changed, which can happen within one session.
+    context_at_ms: Option<u64>,
     state: PaneState,
     source: StateSource,
     facts: JsonMap,
@@ -47,6 +49,7 @@ impl Seen {
         Seen {
             agent: record.agent.clone(),
             session: record.session_id.clone(),
+            context_at_ms: record.context_change.as_ref().map(|change| change.at_ms),
             state,
             source,
             facts: agent_facts(record),
@@ -75,11 +78,15 @@ pub(crate) struct PaneObserver {
     seen: HashMap<String, Seen>,
     /// Set while `seen` holds every pane, which it does only while some plugin listens.
     seeded: bool,
+    /// Set while the daemon takes in one report, whose changes are told as one.
+    holding: bool,
+    /// Each pane's newest record and event number while holding.
+    held: Vec<(proto::Pane, u64)>,
 }
 
 impl PaneObserver {
     pub(crate) fn new(feed: Arc<Feed>) -> PaneObserver {
-        PaneObserver { feed, seen: HashMap::new(), seeded: false }
+        PaneObserver { feed, seen: HashMap::new(), seeded: false, holding: false, held: Vec::new() }
     }
 
     fn listening(&mut self) -> bool {
@@ -103,6 +110,40 @@ impl PaneObserver {
         self.seeded = true;
     }
 
+    /// Holds back what changes until [`PaneObserver::release`], so that a report changing a
+    /// pane's session and its facts is told with the facts under the new session.
+    pub(crate) fn hold(&mut self) {
+        self.holding = true;
+    }
+
+    /// Tells what changed since [`PaneObserver::hold`].
+    pub(crate) fn release(&mut self) {
+        self.holding = false;
+        let now_ms = crate::state_since::now_ms();
+        for (record, rev) in std::mem::take(&mut self.held) {
+            self.changed(&record, rev, now_ms);
+        }
+    }
+
+    fn release_pane(&mut self, pane: &str, now_ms: u64) {
+        if let Some(index) = self.held.iter().position(|(record, _)| record.pane == pane) {
+            let (record, rev) = self.held.remove(index);
+            self.changed(&record, rev, now_ms);
+        }
+    }
+
+    fn changed(&mut self, record: &proto::Pane, rev: u64, now_ms: u64) {
+        let now = Seen::of(record);
+        let Some(before) = self.seen.insert(record.pane.clone(), now.clone()) else {
+            // Opened before anyone listened, and changed before the seed reached it: known from
+            // here on.
+            return;
+        };
+        for observation in changes(&before, &now, record, rev, now_ms) {
+            self.feed.push(observation);
+        }
+    }
+
     /// What `payload` changed, sent to the plugins in the order section 4.4 gives. `rev` is the
     /// event's number, which orders a pane's observations; `closed_by` is who asked for a pane
     /// that closes.
@@ -122,18 +163,17 @@ impl PaneObserver {
                 self.seen.insert(record.pane.clone(), Seen::of(record));
                 self.feed.push(about(Kind::PaneOpened, record, rev, now_ms));
             }
-            Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) => {
-                let now = Seen::of(record);
-                let Some(before) = self.seen.insert(record.pane.clone(), now.clone()) else {
-                    // Opened before anyone listened, and changed before the seed reached it:
-                    // known from here on.
-                    return;
-                };
-                for observation in changes(&before, &now, record, rev, now_ms) {
-                    self.feed.push(observation);
+            Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) if self.holding => {
+                match self.held.iter_mut().find(|(held, _)| held.pane == record.pane) {
+                    Some(held) => *held = (record.clone(), rev),
+                    None => self.held.push((record.clone(), rev)),
                 }
             }
+            Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) => {
+                self.changed(record, rev, now_ms);
+            }
             Payload::PaneClosed(closed) => {
+                self.release_pane(&closed.pane, now_ms);
                 self.seen.remove(&closed.pane);
                 let reason = match closed.reason() {
                     proto::CloseReason::Exited => "exited",
@@ -193,8 +233,11 @@ fn changes(
                 .with("to", word(now.agent.as_ref())),
         );
     }
-    let context = record.context_change.as_ref().map(proto::ContextChange::kind);
-    if before.session != now.session {
+    // A context changed by this record says how the session changed; one from before does not.
+    let context = (now.context_at_ms.is_some() && now.context_at_ms != before.context_at_ms)
+        .then(|| record.context_change.as_ref().map(proto::ContextChange::kind))
+        .flatten();
+    if before.session != now.session || context.is_some() {
         let change = match context {
             Some(proto::ContextChangeKind::Cleared) => "cleared",
             Some(proto::ContextChangeKind::Compacted) => "compacted",
@@ -405,6 +448,50 @@ mod tests {
             (Some("idle"), Some("working"))
         );
         assert_eq!(told[1].rev, 7);
+    }
+
+    #[test]
+    fn a_held_report_tells_its_new_facts_under_the_session_it_names() {
+        let feed = feed_wanting(&[Kind::PaneFacts, Kind::PaneSession]);
+        let mut observer = PaneObserver::new(Arc::clone(&feed));
+        let before = record(proto::AgentState::Idle, "s1");
+        observer.seed(std::iter::once(&before));
+
+        // As `Session::report` emits them: the facts first, still under the old session.
+        let facts = Some(proto::AgentFacts { context_used: Some(40.0), ..Default::default() });
+        observer.hold();
+        observer.observe(&changed(proto::Pane { facts: facts.clone(), ..before.clone() }), 3, None);
+        let after = proto::Pane { facts, ..record(proto::AgentState::Idle, "s2") };
+        observer.observe(&changed(after), 4, None);
+        assert!(feed.take(16).is_empty(), "told before the report ended");
+        observer.release();
+
+        let told = feed.take(16);
+        let kinds: Vec<&str> = told.iter().map(Observation::kind_name).collect();
+        assert_eq!(kinds, ["pane.session", "pane.facts"]);
+        assert_eq!(told[1].session.as_deref(), Some("s2"));
+        assert_eq!(told[1].rev, 4);
+    }
+
+    #[test]
+    fn a_context_cleared_within_one_session_is_told_as_a_session_change() {
+        let feed = feed_wanting(&[Kind::PaneSession]);
+        let mut observer = PaneObserver::new(Arc::clone(&feed));
+        let before = record(proto::AgentState::Idle, "s1");
+        observer.seed(std::iter::once(&before));
+        let mut context = proto::ContextChange { at_ms: 5, id: None, kind: 0 };
+        context.set_kind(proto::ContextChangeKind::Cleared);
+        let cleared = proto::Pane { context_change: Some(context), ..before.clone() };
+        observer.observe(&changed(cleared.clone()), 2, None);
+        observer.observe(&changed(cleared), 3, None);
+
+        let told = feed.take(16);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0].body["change"], "cleared");
+        assert_eq!(
+            (told[0].body["from"].as_str(), told[0].body["to"].as_str()),
+            (Some("s1"), Some("s1"))
+        );
     }
 
     #[test]

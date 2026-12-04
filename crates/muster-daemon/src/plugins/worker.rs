@@ -12,7 +12,7 @@ use muster_daemon_proto as proto;
 use muster_lua::host::{
     Kind, Machine, Observation, PluginId, PluginStore, Settings, Subject, SystemClock,
 };
-use muster_lua::loader::{Layer, PluginSource};
+use muster_lua::loader::{Layer, Manifest, PluginSource};
 use muster_lua::runtime::{Health, PluginStatus};
 use muster_lua::{Limits, Runtime};
 
@@ -26,6 +26,10 @@ const BATCH: usize = 64;
 
 /// How often closed panes past their time are let go, which tells the plugins `pane.forgotten`.
 const SWEEP: Duration = Duration::from_mins(1);
+
+/// How often a daemon still bringing its saved panes back is asked whether it has finished, which
+/// no timer fires before: a timer for a pane not back yet would take that pane as gone.
+const RESTORING_POLL: Duration = Duration::from_millis(100);
 
 pub(crate) enum ToWorker {
     /// An observation was queued on an empty feed.
@@ -64,31 +68,58 @@ pub(super) struct Starting {
     pub(super) carried: Vec<(PluginId, Vec<u8>)>,
 }
 
+/// A built-in plugin that is installed and could not be loaded.
+struct Unreadable {
+    /// Its directory's name, which is what it is listed as.
+    directory: String,
+    /// The name its manifest gives, when that much of it could be read.
+    named: Option<PluginId>,
+    error: String,
+}
+
+impl Unreadable {
+    fn is(&self, plugin: &PluginId) -> bool {
+        self.named.as_ref() == Some(plugin) || self.directory == plugin.as_str()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Serving,
+    /// Its state was exported for a handoff: nothing is delivered until it resumes or stops.
+    Quiesced,
+    Stopping,
+}
+
 struct Worker {
     runtime: Runtime,
     feed: Arc<Feed>,
     shared: Weak<Shared>,
     builtin: PathBuf,
-    /// Built-in plugins whose directory could not be read, with why.
-    unreadable: Vec<(String, String)>,
-    quiesced: bool,
+    /// Built-in plugins whose directory could not be read.
+    unreadable: Vec<Unreadable>,
+    phase: Phase,
     user_disabled: bool,
-    stopping: bool,
+    /// Set once the daemon has finished bringing back its saved panes, which it never starts
+    /// again.
+    restored: bool,
 }
 
 pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     let Starting { shared, feed, state, builtin, how, carried } = starting;
+    let store = FilePluginStore::in_directory(state.clone());
     if !carried.is_empty() {
         let plugins = carried.len();
-        if let Err(error) = FilePluginStore::in_directory(state.clone()).import(carried) {
+        if let Err(error) = store.import(carried) {
             log::warn(
                 "plugin.store.write_failed",
                 fields! {
                     "path" => state.display(),
                     "error" => error,
                     "plugins" => plugins,
-                    "impact" => "a plugin whose state the handing daemon held unsaved starts \
-                                 from what its file last held",
+                    "impact" => "each plugin named runs on the state the handing daemon carried, \
+                                 held in memory until a save of it succeeds; if this daemon ends \
+                                 first, that plugin starts again from what its file last held",
                     "check" => "the disk the daemon's state is on: is it full or read-only?",
                 },
             );
@@ -98,7 +129,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     let runtime = Runtime::new(
         Box::new(host),
         Arc::new(SystemClock::new()),
-        Box::new(FilePluginStore::in_directory(state)),
+        Box::new(store),
         Limits::default(),
     );
     let mut worker = Worker {
@@ -107,9 +138,9 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         shared,
         builtin,
         unreadable: Vec::new(),
-        quiesced: false,
+        phase: Phase::Serving,
         user_disabled: false,
-        stopping: false,
+        restored: false,
     };
     worker.load();
     let now_ms = crate::state_since::now_ms();
@@ -130,7 +161,7 @@ fn machine_of(shared: &Weak<Shared>) -> Machine {
 
 /// The built-in plugins: each directory in `builtin`, in name order. A directory that cannot be
 /// read is answered for by name.
-fn builtin_sources(builtin: &Path) -> (Vec<PluginSource>, Vec<(String, String)>) {
+fn builtin_sources(builtin: &Path) -> (Vec<PluginSource>, Vec<Unreadable>) {
     let Ok(entries) = std::fs::read_dir(builtin) else { return (Vec::new(), Vec::new()) };
     let mut directories: Vec<PathBuf> =
         entries.flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
@@ -153,7 +184,11 @@ fn builtin_sources(builtin: &Path) -> (Vec<PluginSource>, Vec<(String, String)>)
                                     broken one is a broken install",
                     },
                 );
-                unreadable.push((name, error.to_string()));
+                unreadable.push(Unreadable {
+                    directory: name,
+                    named: Manifest::name_in(&directory),
+                    error: error.to_string(),
+                });
             }
         }
     }
@@ -179,9 +214,9 @@ impl Worker {
     }
 
     fn serve(&mut self, receiver: &Receiver<ToWorker>) {
-        let mut sleep = self.runtime.run_timers();
+        let mut sleep = self.run_timers();
         let mut sweep_at = Instant::now() + SWEEP;
-        while !self.stopping {
+        while self.phase != Phase::Stopping {
             let until_sweep = sweep_at.saturating_duration_since(Instant::now());
             let wait = sleep.map_or(until_sweep, |sleep| sleep.min(until_sweep));
             match receiver.recv_timeout(wait) {
@@ -200,24 +235,51 @@ impl Worker {
                 }
                 sweep_at = Instant::now() + SWEEP;
             }
-            if !self.stopping {
-                sleep = self.runtime.run_timers();
+            if self.phase != Phase::Stopping {
+                sleep = self.run_timers();
             }
         }
     }
 
+    /// Runs the timers that are due, and the saves they put off, unless the daemon is still
+    /// restoring; says how long until the next.
+    fn run_timers(&mut self) -> Option<Duration> {
+        if !self.restored {
+            let restoring = self.shared.upgrade().is_some_and(|shared| shared.lock().restoring());
+            if restoring {
+                return Some(RESTORING_POLL);
+            }
+            self.restored = true;
+        }
+        self.runtime.run_timers()
+    }
+
+    /// Delivers everything the feed holds, as the moment the plugins' state is exported is the
+    /// last they hear on this daemon.
+    fn drain(&mut self) {
+        if let Some(dropped) = self.feed.closed_gap() {
+            for observation in self.feed.take(usize::MAX) {
+                self.runtime.deliver(observation);
+            }
+            self.resync(dropped);
+        }
+        for observation in self.feed.take(usize::MAX) {
+            self.runtime.deliver(observation);
+        }
+    }
+
     fn handle_waiting(&mut self, receiver: &Receiver<ToWorker>) {
-        while !self.stopping {
+        while self.phase != Phase::Stopping {
             let Ok(message) = receiver.try_recv() else { return };
             self.handle(message);
         }
     }
 
-    /// Delivers what the feed holds, a batch at a time with requests between. After a gap, what
-    /// was queued at that moment goes first, then `resync`, so that a feed kept full cannot put
-    /// `resync` off.
+    /// Delivers what the feed holds, a batch at a time with requests and due timers between.
+    /// After a gap, what was queued at that moment goes first, then `resync`, so that a feed kept
+    /// full cannot put `resync` off.
     fn deliver_queued(&mut self, receiver: &Receiver<ToWorker>) {
-        while !self.quiesced && !self.stopping {
+        while self.phase == Phase::Serving {
             if let Some(dropped) = self.feed.closed_gap() {
                 for observation in self.feed.take(usize::MAX) {
                     self.runtime.deliver(observation);
@@ -232,6 +294,9 @@ impl Worker {
                 self.runtime.deliver(observation);
             }
             self.handle_waiting(receiver);
+            if self.phase == Phase::Serving {
+                self.run_timers();
+            }
         }
     }
 
@@ -263,13 +328,14 @@ impl Worker {
                 let _ = reply.send(answer);
             }
             ToWorker::Quiesce { reply } => {
+                self.drain();
                 self.runtime.quiesce();
-                self.quiesced = true;
+                self.phase = Phase::Quiesced;
                 let _ = reply.send(self.runtime.export());
             }
             ToWorker::Resume => {
-                if self.quiesced {
-                    self.quiesced = false;
+                if self.phase == Phase::Quiesced {
+                    self.phase = Phase::Serving;
                     self.runtime.resume();
                     self.resync(0);
                 }
@@ -278,7 +344,7 @@ impl Worker {
                 if save {
                     self.runtime.flush();
                 }
-                self.stopping = true;
+                self.phase = Phase::Stopping;
             }
         }
     }
@@ -330,6 +396,13 @@ impl Worker {
                     Ok(id) => id,
                     Err(refused) => return refused,
                 };
+                if self.unreadable.iter().any(|unreadable| unreadable.is(&id)) {
+                    return Reply::refused(format!(
+                        "the plugin `{id}` is installed and could not be loaded, and its state \
+                         is what it will run on once it is fixed; `muster plugin status {id}` \
+                         says what is wrong with it"
+                    ));
+                }
                 match self.runtime.forget(&id) {
                     Ok(()) => Reply::done(),
                     Err(why) => Reply::refused(why),
@@ -361,11 +434,11 @@ impl Worker {
                 report(status, replaced)
             })
             .collect();
-        reports.extend(self.unreadable.iter().map(|(name, error)| proto::PluginReport {
-            name: name.clone(),
+        reports.extend(self.unreadable.iter().map(|unreadable| proto::PluginReport {
+            name: unreadable.directory.clone(),
             source: proto::PluginSourceKind::Builtin.into(),
             health: proto::PluginHealth::Failed.into(),
-            problem: format!("It could not be read: {error}"),
+            problem: format!("It could not be read: {}", unreadable.error),
             ..proto::PluginReport::default()
         }));
         reports

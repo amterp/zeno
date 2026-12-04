@@ -239,6 +239,7 @@ impl Shared {
                     callsigns_elsewhere: Vec::new(),
                     closes: VecDeque::new(),
                     closing_by: None,
+                    closed_by: None,
                     closed: closed_panes,
                     persister,
                     log,
@@ -552,6 +553,8 @@ pub(crate) struct Session {
     closes: VecDeque<Close>,
     /// The pane `close_pane` is closing, with the pane whose agent asked.
     closing_by: Option<(String, String)>,
+    /// Who closed the pane whose `PaneClosed` is emitted next, for the plugins' `pane.closed`.
+    closed_by: Option<String>,
     /// The closed panes a reopen can still bring back, oldest first, at most
     /// [`muster_daemon_proto::CLOSED_PANES_KEPT`].
     /// One past its time is dropped whenever the list is next looked at.
@@ -2071,13 +2074,11 @@ impl Session {
             _ => None,
         };
         let attention = crate::api::attention_event(&payload);
-        let closed_by = match (&payload, &self.closing_by) {
-            (Payload::PaneClosed(closed), Some((pane, by))) if *pane == closed.pane => {
-                Some(by.as_str())
-            }
+        let closed_by = match &payload {
+            Payload::PaneClosed(_) => self.closed_by.take(),
             _ => None,
         };
-        self.plugins.observe(&payload, self.seq + 1, closed_by);
+        self.plugins.observe(&payload, self.seq + 1, closed_by.as_deref());
         self.seq += 1;
         let message = proto::ControlMessage {
             message: Some(proto::control_message::Message::Event(proto::Event {
@@ -3465,8 +3466,15 @@ impl Session {
         }
     }
 
-    /// Facts the agent in a pane states about itself.
-    fn report(&mut self, mut report: pane_request::Report) -> Reply {
+    /// Facts the agent in a pane states about itself, which the plugins hear as one change.
+    fn report(&mut self, report: pane_request::Report) -> Reply {
+        self.plugins.hold();
+        let reply = self.take_report(report);
+        self.plugins.release();
+        reply
+    }
+
+    fn take_report(&mut self, mut report: pane_request::Report) -> Reply {
         let index = match self.terminal_index(&report.pane) {
             Ok(index) => index,
             Err(refused) => return refused,
@@ -4674,12 +4682,14 @@ impl Session {
                 self.released.pop_front();
             }
         }
-        if !self.stopping && self.replacing == Replacing::No {
+        let ending = !self.stopping && self.replacing == Replacing::No;
+        if ending {
             let asked = self.closing_by.take_if(|(closing, _)| *closing == pane).map(|(_, by)| by);
             // A helper closed with no agent saying it asked is taken as its maker's close.
             let by = asked.or_else(|| {
                 removed.record.maker.clone().filter(|_| reason == proto::CloseReason::Requested)
             });
+            self.closed_by.clone_from(&by);
             self.closes.push_back(Close {
                 pane: pane.to_string(),
                 by,
@@ -4699,12 +4709,18 @@ impl Session {
             .iter()
             .find(|closed| closed.pane.name == pane)
             .map(persist::ClosedPane::record);
+        let reopenable = remembered.is_some();
         self.emit(Payload::PaneClosed(proto::PaneClosed {
             pane: pane.to_string(),
             reason: reason.into(),
             exit_status,
             remembered,
         }));
+        // Nothing can bring it back, so what the plugins keep for it goes now rather than when a
+        // reopen runs out. A daemon stopping or handing over brings its panes back.
+        if ending && !reopenable {
+            self.plugins.forgotten(pane);
+        }
         let reason = match reason {
             proto::CloseReason::Exited => proto::DetachReason::Exited,
             _ => proto::DetachReason::Closed,

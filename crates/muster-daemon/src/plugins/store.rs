@@ -1,22 +1,31 @@
 //! Each plugin's durable state as a file of its own beside the daemon's socket
 //! (`docs/lua-plugins.md`, section 8.1): `<install>.plugins/state/<plugin>.json`.
 
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use muster_lua::host::{PluginId, PluginStore};
 use muster_lua::store::{StoreError, Stored};
 
 use crate::persist;
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct FilePluginStore {
     directory: PathBuf,
+    /// What a handoff carried that could not be written: the only copy, so it is what a load
+    /// reads until a save of that plugin succeeds.
+    unwritten: Mutex<HashMap<PluginId, Vec<u8>>>,
 }
 
 impl FilePluginStore {
     pub(crate) fn in_directory(directory: PathBuf) -> FilePluginStore {
-        FilePluginStore { directory }
+        FilePluginStore { directory, unwritten: Mutex::new(HashMap::new()) }
+    }
+
+    fn unwritten(&self) -> std::sync::MutexGuard<'_, HashMap<PluginId, Vec<u8>>> {
+        muster_core::diagnostics::poison::lock(&self.unwritten, "daemon.plugins.unwritten")
     }
 
     fn path(&self, plugin: &PluginId) -> PathBuf {
@@ -32,6 +41,9 @@ impl FilePluginStore {
 
 impl PluginStore for FilePluginStore {
     fn load(&self, plugin: &PluginId) -> Result<Option<Stored>, StoreError> {
+        if let Some(bytes) = self.unwritten().get(plugin) {
+            return Stored::parse(bytes).map(Some);
+        }
         let path = self.path(plugin);
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
@@ -54,10 +66,13 @@ impl PluginStore for FilePluginStore {
     }
 
     fn save(&self, plugin: &PluginId, stored: &Stored) -> Result<(), StoreError> {
-        self.write(plugin, &stored.encode())
+        self.write(plugin, &stored.encode())?;
+        self.unwritten().remove(plugin);
+        Ok(())
     }
 
     fn remove(&self, plugin: &PluginId) -> Result<(), StoreError> {
+        self.unwritten().remove(plugin);
         match std::fs::remove_file(self.path(plugin)) {
             Err(error) if error.kind() != ErrorKind::NotFound => {
                 Err(StoreError::Io(format!("{}: {error}", self.path(plugin).display())))
@@ -67,9 +82,12 @@ impl PluginStore for FilePluginStore {
     }
 
     fn export(&self) -> Result<Vec<(PluginId, Vec<u8>)>, StoreError> {
+        let unwritten = self.unwritten().clone();
         let entries = match std::fs::read_dir(&self.directory) {
             Ok(entries) => entries,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                return Ok(unwritten.into_iter().collect());
+            }
             Err(error) => return Err(StoreError::Io(error.to_string())),
         };
         let mut states = Vec::new();
@@ -79,20 +97,29 @@ impl PluginStore for FilePluginStore {
                 continue;
             };
             let Ok(plugin) = PluginId::new(plugin) else { continue };
+            if unwritten.contains_key(&plugin) {
+                continue;
+            }
             let bytes =
                 std::fs::read(entry.path()).map_err(|error| StoreError::Io(error.to_string()))?;
             states.push((plugin, bytes));
         }
+        states.extend(unwritten.iter().map(|(plugin, bytes)| (plugin.clone(), bytes.clone())));
         Ok(states)
     }
 
     /// Writes what a handoff carried, replacing the files: the handing daemon's memory is newer
-    /// than anything it managed to save.
+    /// than anything it managed to save. A state that cannot be written is kept in memory and
+    /// read from there, and the others are still written; the error names each one kept.
     fn import(&self, states: Vec<(PluginId, Vec<u8>)>) -> Result<(), StoreError> {
+        let mut failed = Vec::new();
         for (plugin, bytes) in states {
-            self.write(&plugin, &bytes)?;
+            if let Err(error) = self.write(&plugin, &bytes) {
+                failed.push(error.to_string());
+                self.unwritten().insert(plugin, bytes);
+            }
         }
-        Ok(())
+        if failed.is_empty() { Ok(()) } else { Err(StoreError::Io(failed.join("; "))) }
     }
 }
 
@@ -133,6 +160,27 @@ mod tests {
             .collect();
         assert_eq!(names.len(), 1);
         assert!(names[0].starts_with("subject.json.corrupt-"), "{names:?}");
+    }
+
+    #[test]
+    fn a_carried_state_that_cannot_be_written_is_read_from_memory_until_a_save_lands() {
+        let store = scratch("unwritable");
+        let (kept, written) = (PluginId::new("kept").unwrap(), PluginId::new("written").unwrap());
+        std::fs::create_dir_all(store.path(&kept)).unwrap();
+        let mut carried = Stored::empty(&kept);
+        carried.global.insert("carried".into(), true.into());
+        let states = vec![
+            (kept.clone(), carried.encode()),
+            (written.clone(), Stored::empty(&written).encode()),
+        ];
+        assert!(store.import(states).is_err());
+        assert_eq!(store.load(&kept), Ok(Some(carried.clone())));
+        assert_eq!(store.load(&written), Ok(Some(Stored::empty(&written))));
+        assert!(store.export().unwrap().contains(&(kept.clone(), carried.encode())));
+
+        std::fs::remove_dir(store.path(&kept)).unwrap();
+        store.save(&kept, &Stored::empty(&kept)).unwrap();
+        assert_eq!(store.load(&kept), Ok(Some(Stored::empty(&kept))));
     }
 
     #[test]

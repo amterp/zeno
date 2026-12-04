@@ -224,6 +224,9 @@ impl Plugins {
         let Some(receiver) = poison::lock(&self.receiver, "daemon.plugins.receiver").take() else {
             return;
         };
+        // Until the plugins have loaded and said what they listen for, everything is kept, so a
+        // pane the restore brings back meanwhile is still told as opened.
+        self.feed.set_wanted(Wanted::ALL);
         let starting = worker::Starting {
             shared,
             feed: Arc::clone(&self.feed),

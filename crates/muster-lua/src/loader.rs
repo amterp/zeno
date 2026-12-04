@@ -102,6 +102,14 @@ const SETTING_KEYS: &[&str] = &["type", "optional", "default", "values"];
 const SETTING_TYPES: &str = "string, int, number, bool, duration, percent or enum";
 
 impl Manifest {
+    /// The name the `plugin.toml` in `directory` gives, when that much of it can be read: a
+    /// plugin that fails to load is still installed under it.
+    pub fn name_in(directory: &Path) -> Option<PluginId> {
+        let text = std::fs::read_to_string(directory.join("plugin.toml")).ok()?;
+        let table: toml::Table = text.parse().ok()?;
+        PluginId::new(table.get("name")?.as_str()?).ok()
+    }
+
     pub fn parse(text: &str) -> Result<Manifest, LoadError> {
         let refuse = |message: String| LoadError(format!("plugin.toml: {message}"));
         let table: toml::Table = text.parse().map_err(|error: toml::de::Error| {

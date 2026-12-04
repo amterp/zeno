@@ -554,6 +554,7 @@ pub struct Wanted(u64);
 
 impl Wanted {
     pub const NONE: Wanted = Wanted(0);
+    pub const ALL: Wanted = Wanted(u64::MAX);
 
     pub fn bits(self) -> u64 {
         self.0

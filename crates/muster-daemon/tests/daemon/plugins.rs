@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use proto::pane_request;
 use proto::session_request::{
     DisablePlugin, EnablePlugin, ForgetPlugin, ListPlugins, PluginStatus, Request as S,
 };
@@ -24,6 +25,38 @@ muster.on("pane.closed", function(ev) muster.store:set("closed", ev.pane) end)
 muster.on("msg.posted", function(ev) muster.store:set("posted", ev.from .. ": " .. ev.body) end)
 muster.after("50ms", function() muster.store:set("ticked", true) end)
 "#;
+
+const PANES_MANIFEST: &str = "name = \"panes\"\nversion = \"1.0.0\"\napi = 1\n";
+
+/// Keeps an entry for every pane that opens, schedules a durable timer for the pane named
+/// `late`, and writes down who closed each pane and each timer that fired.
+const PANES_INIT: &str = r#"
+muster.on("pane.opened", function(ev)
+  muster.store:set("opened:" .. ev.pane, true)
+  local pane = muster.pane(ev.pane)
+  if pane then pane:store():set("kept", true) end
+  if ev.pane == "late" and not muster.store:get("scheduled") then
+    muster.store:set("scheduled", true)
+    muster.schedule{ key = "late", after = "1s", pane = ev.pane }
+  end
+end)
+muster.on("pane.closed", function(ev) muster.store:set("closed:" .. ev.pane, ev.by or "nobody") end)
+muster.on("timer", function(ev) muster.store:set("fired:" .. ev.key, ev.pane or "none") end)
+"#;
+
+fn with_panes_plugin() -> Daemon {
+    let files: &[(&str, &str)] = &[("plugin.toml", PANES_MANIFEST), ("init.lua", PANES_INIT)];
+    Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("panes", files)])
+}
+
+/// What `plugin` has saved, once `check` holds of it.
+fn saved_when(daemon: &Daemon, plugin: &str, what: &str, check: impl Fn(&Value) -> bool) -> Value {
+    let file = state_directory(daemon).join(format!("{plugin}.json"));
+    until_some(what, || {
+        let saved: Value = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
+        check(&saved).then_some(saved)
+    })
+}
 
 fn with_fixture() -> Daemon {
     let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
@@ -205,4 +238,69 @@ fn a_built_in_plugin_that_cannot_be_read_is_listed_as_failed_beside_the_others()
     let plugins = listed(&mut control);
     assert_eq!(health(&plugins, "fixture"), proto::PluginHealth::Running);
     assert_eq!(health(&plugins, "broken"), proto::PluginHealth::Failed);
+
+    // Installed, so its state is what it runs on once fixed.
+    let forget = session(S::ForgetPlugin(ForgetPlugin { name: "broken".into() }));
+    let refused = expect(&mut control, forget, proto::Outcome::Refused);
+    assert!(refused.answer.reason.contains("could not be loaded"), "{}", refused.answer.reason);
+}
+
+#[test]
+fn a_pane_that_ends_for_good_takes_its_entries_and_says_who_closed_it() {
+    let daemon = with_panes_plugin();
+    let mut control = daemon.connect();
+    assert_eq!(health(&listed(&mut control), "panes"), proto::PluginHealth::Running);
+
+    let ending = pane_request::Create {
+        command: Some("sleep 1; exit 4".into()),
+        ..create("ending", in_new_tab("t1"))
+    };
+    make(&mut control, ending);
+    saved_when(&daemon, "panes", "ending's entry", |saved| {
+        saved["panes"]["ending"]["kept"] == true
+    });
+    // It exited, so no reopen can bring it back.
+    saved_when(&daemon, "panes", "ending's entry to go once it closes", |saved| {
+        saved["global"]["closed:ending"].is_string()
+            && saved["panes"].get("ending").is_none()
+            && saved["closed_panes"].get("ending").is_none()
+    });
+
+    make(&mut control, create("asker", in_new_tab("t2")));
+    make(&mut control, create("closed", in_new_tab("t3")));
+    expect(&mut control, close_request_by("closed", "asker"), proto::Outcome::Done);
+    saved_when(&daemon, "panes", "closed to be closed by asker", |saved| {
+        saved["global"]["closed:closed"] == "asker"
+    });
+}
+
+#[test]
+fn a_restarted_daemon_tells_each_pane_it_brings_back_and_holds_their_timers_until_then() {
+    let mut daemon = with_panes_plugin();
+    let mut control = daemon.connect();
+    for (index, name) in ["a", "b", "c", "late"].into_iter().enumerate() {
+        make(&mut control, create(name, in_new_tab(&format!("t{index}"))));
+    }
+    saved_when(&daemon, "panes", "the timer to be scheduled", |saved| {
+        saved["timers"].as_array().is_some_and(|timers| !timers.is_empty())
+    });
+    crate::persistence::stop(&mut daemon, &mut control);
+    // Due while the daemon is down.
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    // Forgets the openings it heard, so that only the restore's can write them again.
+    let file = state_directory(&daemon).join("panes.json");
+    let mut before: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    before["global"].as_object_mut().unwrap().retain(|key, _| !key.starts_with("opened:"));
+    std::fs::write(&file, serde_json::to_vec(&before).unwrap()).unwrap();
+
+    daemon.restart();
+    let mut control = daemon.connect();
+    crate::persistence::until_restored(&mut control, 4);
+    let saved = saved_when(&daemon, "panes", "the timer to fire", |saved| {
+        saved["global"]["fired:late"].is_string()
+    });
+    assert_eq!(saved["global"]["fired:late"], "late", "{saved}");
+    for name in ["a", "b", "c", "late"] {
+        assert_eq!(saved["global"][format!("opened:{name}")], true, "{name}: {saved}");
+    }
 }
