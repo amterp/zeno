@@ -448,33 +448,33 @@ impl Messages {
                 })
             }
             Asked::Read(read) => {
-                self.service.read(caller, read.group.as_deref(), panes).map(|read| {
-                    if read.name == muster_msg::HUMAN {
-                        for (group, _) in &read.groups {
-                            let notice = self.service.human_notice(group);
-                            self.told.push(self.for_human(&notice));
+                exact_group(&self.service, read.group.as_deref(), read.exact_group)
+                    .and_then(|()| self.service.read(caller, read.group.as_deref(), panes))
+                    .map(|read| {
+                        if read.name == muster_msg::HUMAN {
+                            for (group, _) in &read.groups {
+                                let notice = self.service.human_notice(group);
+                                self.told.push(self.for_human(&notice));
+                            }
                         }
-                    }
-                    let groups = read
-                        .groups
-                        .into_iter()
-                        .map(|(group, entries)| msg_answer::GroupEntries {
-                            behind: self.service.behind(&group).map(str::to_string),
-                            group,
-                            entries: entries.iter().map(entry_of).collect(),
-                            earlier: false,
-                        })
-                        .collect();
-                    (read.name, Answer::Entries(msg_answer::Entries { groups }))
-                })
+                        let groups = read
+                            .groups
+                            .into_iter()
+                            .map(|(group, entries)| msg_answer::GroupEntries {
+                                behind: self.service.behind(&group).map(str::to_string),
+                                group,
+                                entries: entries.iter().map(entry_of).collect(),
+                                earlier: false,
+                            })
+                            .collect();
+                        (read.name, Answer::Entries(msg_answer::Entries { groups }))
+                    })
             }
-            Asked::Log(asked) => {
-                self.service.log_page(&asked.group, &page_of(&asked)).map(|paged| {
-                    let behind = self.service.behind(&asked.group).map(str::to_string);
-                    let group = group_entries(asked.group, &paged, behind);
-                    (String::new(), Answer::Entries(msg_answer::Entries { groups: vec![group] }))
-                })
-            }
+            Asked::Log(asked) => log_page(&self.service, &asked).map(|paged| {
+                let behind = self.service.behind(&asked.group).map(str::to_string);
+                let group = group_entries(asked.group, &paged, behind);
+                (String::new(), Answer::Entries(msg_answer::Entries { groups: vec![group] }))
+            }),
             Asked::Groups(_) | Asked::GroupNew(_) | Asked::GroupSet(_) | Asked::Pause(_) => {
                 self.group(caller, asked, panes)
             }
@@ -1133,8 +1133,21 @@ fn nothing_waits(group: &str) -> msg_answer::Notice {
     msg_answer::Notice { group: group.to_string(), ..msg_answer::Notice::default() }
 }
 
-fn page_of(log: &proto::msg_request::Log) -> Page {
-    Page { since: log.since, before: log.before, newest: log.newest }
+fn exact_group(
+    service: &Messaging<Files>,
+    group: Option<&str>,
+    exact: bool,
+) -> Result<(), Refusal> {
+    let group = group.unwrap_or_default();
+    if exact && !service.human_is_in(group) {
+        return Err(Refusal::NoSuchGroup { group: group.to_string() });
+    }
+    Ok(())
+}
+
+fn log_page(service: &Messaging<Files>, log: &proto::msg_request::Log) -> Result<Paged, Refusal> {
+    exact_group(service, Some(&log.group), log.exact_group)?;
+    service.log_page(&log.group, &Page { since: log.since, before: log.before, newest: log.newest })
 }
 
 fn group_entries(group: String, paged: &Paged, behind: Option<String>) -> msg_answer::GroupEntries {
@@ -1168,7 +1181,7 @@ fn following(shared: &Shared, log: proto::msg_request::Log, hung_up: &dyn Fn() -
                 return ended_by_handover();
             }
             let behind = behind_now(&messages);
-            match messages.service.log_page(&log.group, &page_of(&log)) {
+            match log_page(&messages.service, &log) {
                 Err(refusal) => return refused("", &refusal),
                 Ok(paged) if !paged.entries.is_empty() || behind != began => {
                     let groups = vec![group_entries(log.group, &paged, behind)];
@@ -1793,6 +1806,7 @@ fn posting(
         if messages.handing_over {
             return Ok(None);
         }
+        exact_group(&messages.service, post.group.as_deref(), post.exact_group)?;
         let draft = draft_of(post, answering.as_ref(), operation.as_ref(), found);
         messages.service.route_post(caller, &draft, panes).map(Some)
     });
@@ -1817,6 +1831,7 @@ fn posting(
         }
     } else {
         let delivered = delivering_caused(shared, panes, cause, |service| {
+            exact_group(service, post.group.as_deref(), post.exact_group)?;
             let draft = draft_of(post, answering.as_ref(), operation.as_ref(), &found);
             service.post_draft(caller, &draft, panes, now_ms())
         });
@@ -3490,7 +3505,7 @@ mod tests {
         let pane = (Some("p1".to_string()), None);
         let own = (None, Some("/tmp/nested.sock".to_string()));
 
-        let read = || Asked::Read(asked::Read { group: None });
+        let read = || Asked::Read(asked::Read { group: None, exact_group: false });
         let with = || Some(inbox.clone());
         assert_eq!(nested(None, with(), post(), false), pane, "a post as the pane");
         assert_eq!(nested(None, with(), join(None), false), pane, "a join as the pane");

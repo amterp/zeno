@@ -693,7 +693,10 @@ impl<'a> Conversation<'a> {
             let window = self.app.as_mut().ok_or_else(|| {
                 CaseError::new("the human reads at the desk, so the app has to be attending")
             })?;
-            let read = msg_request::Read { group: text("group").map(ToString::to_string) };
+            let read = msg_request::Read {
+                exact_group: false,
+                group: text("group").map(ToString::to_string),
+            };
             expect(window, msg(&the_human(), Asked::Read(read)), DONE);
             return Ok(());
         }
@@ -823,7 +826,7 @@ impl<'a> Conversation<'a> {
             };
             expect(&mut control, msg(&caller, Asked::Post(post)), DONE);
         } else if let Some(group) = text("reads") {
-            let read = msg_request::Read { group: Some(group.to_string()) };
+            let read = msg_request::Read { exact_group: false, group: Some(group.to_string()) };
             expect(&mut control, msg(&caller, Asked::Read(read)), DONE);
         } else if let Some(group) = text("deletes") {
             let delete = msg_request::GroupDelete { group: group.to_string() };

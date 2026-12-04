@@ -53,6 +53,7 @@ pub(super) fn post(
             }
         };
         let post = proto::msg_request::Post {
+            exact_group: false,
             recommended: (!asked.recommended.is_empty()).then(|| asked.recommended.clone()),
             group: (!asked.group.is_empty()).then(|| asked.group.clone()),
             to,

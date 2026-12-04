@@ -205,7 +205,7 @@ impl Agent {
     fn reading(&mut self, caller: msg_request::Caller) -> Vec<String> {
         let service = Service::Msg(proto::MsgRequest {
             caller: Some(caller),
-            request: Some(Asked::Read(msg_request::Read { group: None })),
+            request: Some(Asked::Read(msg_request::Read { exact_group: false, group: None })),
         });
         let asked = expect(&mut self.control, service, proto::Outcome::Done);
         let Some(proto::answer::Detail::Msg(proto::MsgAnswer {

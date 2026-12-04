@@ -419,7 +419,9 @@ pub fn parse(
                 ..Default::default()
             })
         }
-        Verb::Read { group, .. } => Asked::Read(msg_request::Read { group: group.clone() }),
+        Verb::Read { group, .. } => {
+            Asked::Read(msg_request::Read { exact_group: false, group: group.clone() })
+        }
         Verb::Ack { group, through } => acking(group, *through),
         Verb::Log { group, since, last, before, follow: following } => {
             follow = *following;
@@ -429,6 +431,7 @@ pub fn parse(
                 follow: false,
                 newest: *last,
                 before: *before,
+                exact_group: false,
             })
         }
         Verb::Wait { group, timeout, due } => Asked::Wait(msg_request::Wait {

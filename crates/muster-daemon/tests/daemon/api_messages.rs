@@ -53,7 +53,7 @@ fn next_places(api: &mut Api) -> BTreeMap<String, u64> {
 }
 
 fn read(control: &mut Control, caller: &msg_request::Caller) {
-    let read = Asked::Read(msg_request::Read { group: Some("g".to_string()) });
+    let read = Asked::Read(msg_request::Read { exact_group: false, group: Some("g".to_string()) });
     expect(control, msg(caller, read), DONE);
 }
 
@@ -238,7 +238,7 @@ fn a_read_at_the_desk_moves_the_humans_place_and_what_waits_with_it() {
     assert_eq!(unread.iter().map(|unread| unread.place).collect::<Vec<_>>(), [before]);
 
     post(&mut control, &named("a"), said("g", "and another"));
-    let read = Asked::Read(msg_request::Read { group: Some("g".to_string()) });
+    let read = Asked::Read(msg_request::Read { exact_group: false, group: Some("g".to_string()) });
     expect(&mut control, msg(&named("@human"), read), DONE);
     loop {
         let unread = next(&mut program, "the human's unread state", |event| match event {

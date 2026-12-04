@@ -277,7 +277,10 @@ fn a_remote_groups_replica_tracks_membership_at_its_keeper() {
     assert_eq!(group, "g@far");
     expect(
         &mut here,
-        msg(&the_human(), Asked::Read(msg_request::Read { group: Some(group.clone()) })),
+        msg(
+            &the_human(),
+            Asked::Read(msg_request::Read { exact_group: false, group: Some(group.clone()) }),
+        ),
         daemon_proto::Outcome::Done,
     );
     until_group_partner(&group, Some(("far", "partner")));
@@ -532,7 +535,10 @@ fn pair_changes(remote: bool, cut_link: bool) {
     until_groups(&[("g", 1, 1)]);
     expect(
         &mut here,
-        msg(&the_human(), Asked::Read(msg_request::Read { group: Some("g".into()) })),
+        msg(
+            &the_human(),
+            Asked::Read(msg_request::Read { exact_group: false, group: Some("g".into()) }),
+        ),
         daemon_proto::Outcome::Done,
     );
     until_groups(&[("g", 0, 0)]);
@@ -557,7 +563,10 @@ fn pair_changes(remote: bool, cut_link: bool) {
     let control = if remote { &mut there } else { &mut here };
     expect(
         control,
-        msg(&partner("partner2"), Asked::Read(msg_request::Read { group: Some("g".into()) })),
+        msg(
+            &partner("partner2"),
+            Asked::Read(msg_request::Read { exact_group: false, group: Some("g".into()) }),
+        ),
         daemon_proto::Outcome::Done,
     );
     if cut_link {

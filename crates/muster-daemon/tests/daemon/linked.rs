@@ -387,7 +387,7 @@ pub(crate) fn read(
 ) -> (Vec<String>, Vec<String>) {
     let asked = expect(
         control,
-        msg(caller, Asked::Read(msg_request::Read { group: None })),
+        msg(caller, Asked::Read(msg_request::Read { exact_group: false, group: None })),
         proto::Outcome::Done,
     );
     let Some(Answer::Entries(entries)) = &msg_answer(&asked).answer else {
@@ -1242,7 +1242,7 @@ fn the_persons_requests_on_the_dialed_machine_are_carried_to_the_near_one() {
     );
     let read = expect(
         &mut far_control,
-        msg(&person, Asked::Read(msg_request::Read { group: None })),
+        msg(&person, Asked::Read(msg_request::Read { exact_group: false, group: None })),
         proto::Outcome::Done,
     );
     assert_eq!(messages_of(&read), ["review@far critic@far: a question"]);
@@ -1263,7 +1263,7 @@ fn the_persons_requests_on_the_dialed_machine_are_carried_to_the_near_one() {
     }
     expect(
         &mut far_control,
-        msg(&person, Asked::Read(msg_request::Read { group: None })),
+        msg(&person, Asked::Read(msg_request::Read { exact_group: false, group: None })),
         proto::Outcome::Done,
     );
     let mut hanging_up = far.connect();
@@ -1283,7 +1283,8 @@ fn the_persons_requests_on_the_dialed_machine_are_carried_to_the_near_one() {
 
     let mut far_log = following(&far);
     cut(holding, &mut near_log, &mut far_log, 1);
-    let refused = far_control.ask(msg(&person, Asked::Read(msg_request::Read { group: None })));
+    let refused = far_control
+        .ask(msg(&person, Asked::Read(msg_request::Read { exact_group: false, group: None })));
     assert_eq!(msg_answer(&refused).refusal, "human_elsewhere", "{}", refused.answer.reason);
     assert!(refused.answer.reason.contains("no link"), "{}", refused.answer.reason);
 }
@@ -1959,7 +1960,7 @@ fn a_question_answered_from_the_far_daemon_is_told_to_the_near_windows() {
     });
     let asked = expect(&mut near_control, msg(&named("a"), question), proto::Outcome::Done);
     let Some(Answer::Posted(posted)) = &msg_answer(&asked).answer else { panic!("{asked:?}") };
-    let read = Asked::Read(msg_request::Read { group: Some(there.clone()) });
+    let read = Asked::Read(msg_request::Read { exact_group: false, group: Some(there.clone()) });
     expect(&mut far_control, msg(&named("b"), read), proto::Outcome::Done);
     // Addressed to its asker alone, as a reply is, so it rings nobody on the near daemon.
     let near_machine = there.trim_start_matches("plan@").to_string();

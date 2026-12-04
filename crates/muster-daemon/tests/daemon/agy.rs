@@ -425,7 +425,10 @@ fn antigravity_wakes_an_empty_composer_and_holds_drafts_dialogs_and_working_turn
         assert!(notice.starts_with(&format!("[muster] {}", posted.group)), "{notice}");
         assert!(notice.contains(&format!("muster msg read --group {}", posted.group)), "{notice}");
 
-        let read = Asked::Read(msg_request::Read { group: Some(posted.group.clone()) });
+        let read = Asked::Read(msg_request::Read {
+            exact_group: false,
+            group: Some(posted.group.clone()),
+        });
         let read = expect(&mut agent.control, msg(&recipient, read), proto::Outcome::Done);
         let Some(proto::answer::Detail::Msg(proto::MsgAnswer {
             answer: Some(proto::msg_answer::Answer::Entries(entries)),

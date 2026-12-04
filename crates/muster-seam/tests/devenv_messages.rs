@@ -207,7 +207,11 @@ fn reached(asked: &muster_harness::Asked) -> Vec<(String, msg_answer::Reach)> {
 
 /// The messages `name` had not read, as `author: body`.
 fn read(control: &mut Control, name: &str) -> Vec<String> {
-    let asked = expect(control, msg(name, Asked::Read(msg_request::Read { group: None })), Done);
+    let asked = expect(
+        control,
+        msg(name, Asked::Read(msg_request::Read { exact_group: false, group: None })),
+        Done,
+    );
     let Some(Answer::Entries(entries)) = &msg_answer(&asked).answer else {
         panic!("expected entries, got {:?}", msg_answer(&asked));
     };

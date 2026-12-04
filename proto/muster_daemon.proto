@@ -1337,6 +1337,8 @@ message MsgRequest {
     // and ends its turn without posting is not reported to its maker as gone idle without
     // posting. A machine before 1.16 drops it, which only means that report may come.
     bool no_reply = 9;
+    // Since 1.20. A conversation posts only to its exact group, while the human is in it.
+    bool exact_group = 10;
   }
 
   // A program's operation id for a post (MIP-10, section 5).
@@ -1364,6 +1366,8 @@ message MsgRequest {
   // The caller's unread entries, moving its cursor past them.
   message Read {
     optional string group = 1;
+    // Since 1.20. A conversation reads only its exact group, while the human is in it.
+    bool exact_group = 2;
   }
 
   // A group's entries after `since`, moving nothing.
@@ -1384,6 +1388,8 @@ message MsgRequest {
     // Since 1.8. Only entries numbered below this. A follow takes none, and is refused as
     // `bad_page` if given one: no entry can arrive below a number the log has passed.
     optional uint64 before = 5;
+    // Since 1.20. A conversation follows only its exact group, while the human is in it.
+    bool exact_group = 6;
   }
 
   // A group's rules (MIP-4, section 8). Names are participants' names, `*` for anyone, and

@@ -56,7 +56,7 @@ pub(crate) fn posted(
     body: &str,
     answers: &[&str],
 ) -> daemon_proto::MsgAnswer {
-    let read = Asked::Read(msg_request::Read { group: Some("g".to_string()) });
+    let read = Asked::Read(msg_request::Read { exact_group: false, group: Some("g".to_string()) });
     control.ask(msg(from, read));
     let asked = Asked::Post(msg_request::Post {
         group: Some("g".to_string()),

@@ -195,7 +195,7 @@ fn reading_the_group_from_a_shell_takes_its_banner_down() {
     let first = post(&mut control, "a", "@human", "first");
     until_banner(|banner| banner.seq == first);
 
-    let read = Asked::Read(msg_request::Read { group: Some("g".to_string()) });
+    let read = Asked::Read(msg_request::Read { exact_group: false, group: Some("g".to_string()) });
     expect(&mut control, msg(&the_human(), read), daemon_proto::Outcome::Done);
     until(
         "the banner to come down once the human read the group",

@@ -42,6 +42,16 @@ pub(super) fn destination(
         Some(proto::answer::Detail::Msg(answer)) => answer.refusal.as_str(),
         _ => return None,
     };
+    if code == "no_such_group"
+        && match asked {
+            Asked::Post(post) => post.exact_group,
+            Asked::Read(read) => read.exact_group,
+            Asked::Log(log) => log.exact_group,
+            _ => false,
+        }
+    {
+        return None;
+    }
     let mut messages = shared.messages();
     let Some(home) = messages.service.person_elsewhere(caller, panes) else {
         let group = carried_to_its_home(asked)?;

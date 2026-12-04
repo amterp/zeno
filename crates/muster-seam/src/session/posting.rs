@@ -36,6 +36,7 @@ pub(crate) fn post_as_human(
         to: to.to_vec(),
         body: body.to_string(),
         urgent,
+        exact_group: true,
         answering: answering.map(|answering| msg_request::Answering {
             question: answering.question,
             answer: answering.answer.clone(),
@@ -82,7 +83,12 @@ pub(crate) fn post_as_human(
 /// The number of the human's entry that shows an unanswered post was kept, read once from the
 /// group's log.
 fn settled(group: &GroupKey, to: &[String], body: &str, after: u64) -> Option<u64> {
-    let log = msg_request::Log { group: group.group.clone(), since: after, ..Default::default() };
+    let log = msg_request::Log {
+        group: group.group.clone(),
+        since: after,
+        exact_group: true,
+        ..Default::default()
+    };
     let answer = answer_as_human(&group.daemon, Asked::Log(log)).ok()?;
     let mut held = Log::default();
     held.followed(messaging::log_page(&answer, &group.group).entries);

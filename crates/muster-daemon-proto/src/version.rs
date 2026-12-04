@@ -292,7 +292,10 @@ mod tests {
                 token: Some("mdt_tok".to_string()),
                 ..Default::default()
             }),
-            request: Some(Asked::Read(crate::msg_request::Read { group: None })),
+            request: Some(Asked::Read(crate::msg_request::Read {
+                exact_group: false,
+                group: None,
+            })),
         };
         assert_eq!(msg_needs(&request).map(|(_, minor)| minor), Some(DELEGATED_ATTACHMENTS));
     }

@@ -245,7 +245,7 @@ impl Session {
                 .conversations
                 .get(group)
                 .is_some_and(|shown| self.keyboard_key(self.front).as_ref() == Some(&shown.pane))
-            && self.conversations.get(group).is_some_and(|shared| shared.loaded)
+            && self.conversations.get(group).is_some_and(|shared| shared.loaded && !shared.ended)
     }
 
     /// The open windows showing `group`'s conversation.
@@ -328,7 +328,9 @@ pub(crate) fn show(window: WindowId, daemon: &str, group: &str, placement: &str)
         let Some(target) = mirror.human_notice(&group).and_then(|notice| notice.target.clone())
         else {
             return Response::failure(format!(
-                "{daemon} cannot identify the daemon that keeps {group}'s conversation. +                 Wait for the link to catch up, or update the linked daemon if its protocol is +                 older than 1.20."
+                "{daemon} cannot identify the daemon that keeps {group}'s conversation. \
+                 Wait for the link to catch up, or update the linked daemon if its protocol \
+                 is older than 1.20."
             ));
         };
         target
@@ -611,6 +613,7 @@ fn follow_log(following: &Following) {
                 group: group.group.clone(),
                 since: head(following),
                 follow: true,
+                exact_group: true,
                 ..Default::default()
             };
             waiting = connection.as_ref().map(|opened| opened.as_human(Asked::Log(log)));
@@ -715,8 +718,12 @@ fn gone(following: &Following, why: &str) {
 /// log: what a window showing a group kept there gets (MIP-9, section 7).
 fn first_page(following: &Following) -> Result<(), Refusal> {
     let group = &following.group;
-    let log =
-        msg_request::Log { group: group.group.clone(), newest: Some(PAGE), ..Default::default() };
+    let log = msg_request::Log {
+        group: group.group.clone(),
+        newest: Some(PAGE),
+        exact_group: true,
+        ..Default::default()
+    };
     let answer = answer_as_human(&group.daemon, Asked::Log(log))?;
     let held = messaging::log_page(&answer, &group.group);
     let count = held.entries.len();
@@ -1021,6 +1028,7 @@ pub(crate) fn load_earlier(daemon: &str, group: &str) -> Response {
         group: key.group.clone(),
         newest: Some(PAGE),
         before,
+        exact_group: true,
         ..Default::default()
     };
     let answer = match answer_as_human(&key.daemon, Asked::Log(log)) {
@@ -1039,6 +1047,10 @@ pub(crate) fn load_earlier(daemon: &str, group: &str) -> Response {
 /// Pauses `group` or resumes it, as the human.
 pub(crate) fn pause(daemon: &str, group: &str, paused: bool) -> Response {
     let key = GroupKey { daemon: DaemonId::new(daemon), group: group.to_string() };
+    if poison::lock(&SESSION, "session").conversations.get(&key).is_some_and(|shared| shared.ended)
+    {
+        return Response::failure(format!("{group} was deleted or you left it"));
+    }
     let asked = if paused {
         Asked::Pause(msg_request::Pause { group: key.group.clone() })
     } else {

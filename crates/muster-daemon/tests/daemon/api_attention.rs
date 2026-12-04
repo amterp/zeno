@@ -110,7 +110,7 @@ fn reading_at_the_desk_and_an_agent_going_back_to_work_clear_what_waits() {
 
     let mut window = daemon.connect();
     subscribed(&mut window, attending_request());
-    let read = Asked::Read(msg_request::Read { group: Some("g".to_string()) });
+    let read = Asked::Read(msg_request::Read { exact_group: false, group: Some("g".to_string()) });
     expect(&mut window, msg(&the_human(), read), DONE);
     let read = unread_until(&mut program, "g", |unread| unread.count == 0);
     assert!(read.waiting.is_empty(), "{read:?}");

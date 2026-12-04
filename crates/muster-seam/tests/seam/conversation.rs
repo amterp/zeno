@@ -55,6 +55,86 @@ fn a_conversation_is_a_real_split_and_the_terminal_stays_on_screen() {
 #[test]
 fn a_conversation_follows_its_remote_group_after_the_window_changes_its_daemon_name() {
     let turn = fresh();
+    let (near, far, _link) = linked_groups_with_the_same_name();
+    let far_id = far.api().welcome().machine.as_ref().unwrap().source.clone().unwrap().daemon;
+    let arrangement = near.root().join("windows/window-1.toml");
+    start_window(&near.muster_config_naming("reader", &[]), &arrangement);
+    until_listed("g@far");
+    let opened = open_group("window-1", "g@far");
+    until_loaded("window-1");
+    assert_eq!(conversation("window-1").daemon_id, "reader");
+    let subscribed = near.api().subscribe(&[muster_api::Topic::Panes]);
+    let pane = subscribed.snapshot().panes.iter().find(|pane| pane.pane == opened.pane_id).unwrap();
+    let published = pane.conversation().unwrap();
+    assert_eq!((published.daemon_id.as_str(), published.group.as_str()), (far_id.as_str(), "g"));
+    let mut edit = draft_edit("keep these words", 16, &[]);
+    edit.daemon_id = "reader".into();
+    edit.group = "g@far".into();
+    assert_ok(&answer(request::Payload::SaveDraft(edit)));
+    assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
+
+    turn.relaunch();
+    muster::ffi::muster_set_event_callback(Some(note));
+    forget_events();
+    start_window(&near.muster_config_naming("renamed", &[]), &arrangement);
+    until_listed("g@far");
+    let reopened = open_group("window-1", "g@far");
+    assert_eq!(reopened.pane_id, opened.pane_id);
+    until_loaded("window-1");
+    let shown = conversation("window-1");
+    assert_eq!((shown.daemon_id.as_str(), shown.group.as_str()), ("renamed", "g@far"));
+    until_draft("window-1", "keep these words");
+}
+
+#[test]
+fn a_deleted_groups_conversation_stays_distinct_from_a_replica_with_the_same_name() {
+    let _turn = fresh();
+    let (near, far, _link) = linked_groups_with_the_same_name();
+    let arrangement = near.root().join("windows/window-1.toml");
+    start_window(&near.muster_config_naming("local", &[]), &arrangement);
+    until_listed("g");
+    until_listed("g@far");
+    show("window-1");
+    until_loaded("window-1");
+    assert_ok(&answer(save_draft("for the local group", 19, &[])));
+
+    let delete = Asked::GroupDelete(msg_request::GroupDelete { group: "g".to_string() });
+    let mut control = near.connect();
+    expect(&mut control, msg(&named("a"), delete), daemon_proto::Outcome::Done);
+    let sent = answer(post_draft());
+    assert!(matches!(sent.payload, Some(response::Payload::Failure(_))), "{sent:?}");
+    let remote = Asked::Post(msg_request::Post {
+        group: Some("g".into()),
+        body: "kept at far".into(),
+        ..Default::default()
+    });
+    let sent =
+        expect(&mut far.connect(), msg(&named("critic"), remote), daemon_proto::Outcome::Done);
+    let Some(daemon_proto::answer::Detail::Msg(daemon_proto::MsgAnswer {
+        answer: Some(Answer::Posted(remote)),
+        ..
+    })) = sent.answer.detail
+    else {
+        panic!("posting to the remote group answered {:?}", sent.answer)
+    };
+    until(
+        "the local conversation to say its group is gone",
+        || conversation("window-1").failed.contains("g was deleted or you left it"),
+        || format!("window-1 was told {:?}", conversation("window-1")),
+    );
+    until_draft("window-1", "for the local group");
+    assert_ok(&answer(leave()));
+    until_shown("window-1", "");
+    open_group("window-1", "g@far");
+    until_rows(|rows| {
+        rows.iter().any(|row| {
+            matches!(&row.kind, Some(conversation_row::Kind::Message(message))
+                if message.seq == remote.seq)
+        })
+    });
+}
+
+fn linked_groups_with_the_same_name() -> (Daemon, Daemon, Control) {
     let near = Daemon::start_built();
     let far = Daemon::start_built();
     let mut control = near.connect();
@@ -90,34 +170,7 @@ fn a_conversation_follows_its_remote_group_after_the_window_changes_its_daemon_n
         ),
         daemon_proto::Outcome::Done,
     );
-    let far_id = far.api().welcome().machine.as_ref().unwrap().source.clone().unwrap().daemon;
-    let arrangement = near.root().join("windows/window-1.toml");
-    start_window(&near.muster_config_naming("reader", &[]), &arrangement);
-    until_listed("g@far");
-    let opened = open_group("window-1", "g@far");
-    until_loaded("window-1");
-    assert_eq!(conversation("window-1").daemon_id, "reader");
-    let subscribed = near.api().subscribe(&[muster_api::Topic::Panes]);
-    let pane = subscribed.snapshot().panes.iter().find(|pane| pane.pane == opened.pane_id).unwrap();
-    let published = pane.conversation().unwrap();
-    assert_eq!((published.daemon_id.as_str(), published.group.as_str()), (far_id.as_str(), "g"));
-    let mut edit = draft_edit("keep these words", 16, &[]);
-    edit.daemon_id = "reader".into();
-    edit.group = "g@far".into();
-    assert_ok(&answer(request::Payload::SaveDraft(edit)));
-    assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
-
-    turn.relaunch();
-    muster::ffi::muster_set_event_callback(Some(note));
-    forget_events();
-    start_window(&near.muster_config_naming("renamed", &[]), &arrangement);
-    until_listed("g@far");
-    let reopened = open_group("window-1", "g@far");
-    assert_eq!(reopened.pane_id, opened.pane_id);
-    until_loaded("window-1");
-    let shown = conversation("window-1");
-    assert_eq!((shown.daemon_id.as_str(), shown.group.as_str()), ("renamed", "g@far"));
-    until_draft("window-1", "keep these words");
+    (near, far, peer)
 }
 
 #[test]
@@ -644,7 +697,7 @@ fn the_first_opening_counts_whom_the_policy_rings_the_human_for() {
         Asked::GroupSet(msg_request::GroupSet { group: "g".to_string(), policy: Some(policy) });
     expect(&mut open.control, msg(&the_human(), set), daemon_proto::Outcome::Done);
     post(&mut open.control, "a", "@human", "addressed to you");
-    let read = Asked::Read(msg_request::Read { group: Some("g".to_string()) });
+    let read = Asked::Read(msg_request::Read { exact_group: false, group: Some("g".to_string()) });
     open.control.ask(msg(&named("b"), read));
     let unaddressed = Asked::Post(msg_request::Post {
         group: Some("g".to_string()),
@@ -1210,7 +1263,8 @@ fn what_the_daemon_wakes_the_human_for_is_what_the_thread_leaves_unfolded() {
     // Every run of agents' messages between the director's is two or more long, so each folds
     // unless the thread thinks it woke the human.
     for author in ["director", "a", "b", "director", "a", "b", "a", "director"] {
-        let read = Asked::Read(msg_request::Read { group: Some("crew".to_string()) });
+        let read =
+            Asked::Read(msg_request::Read { exact_group: false, group: Some("crew".to_string()) });
         open.control.ask(msg(&named(author), read));
         let asked = Asked::Post(msg_request::Post {
             group: Some("crew".to_string()),

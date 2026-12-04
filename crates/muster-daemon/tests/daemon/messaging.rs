@@ -121,7 +121,7 @@ fn messages(asked: &muster_harness::Asked) -> Vec<String> {
 }
 
 fn read(caller: &msg_request::Caller) -> Service {
-    msg(caller, Asked::Read(msg_request::Read { group: None }))
+    msg(caller, Asked::Read(msg_request::Read { exact_group: false, group: None }))
 }
 
 fn log_of(group: &str) -> Service {
