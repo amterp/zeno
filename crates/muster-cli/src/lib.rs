@@ -22,6 +22,7 @@ use std::path::Path;
 pub mod args;
 mod canvas;
 pub mod daemon;
+mod detection;
 pub mod diagram;
 pub mod dial;
 pub mod docs;
@@ -288,8 +289,8 @@ fn run_command<W: Write>(
             request
         }
         args::Asking::ReadCanvas { request, output } => {
-            let read = canvas_answer(&request, named.as_deref(), environment, no_window).and_then(
-                |(answer, silent)| {
+            let read = answered_anywhere(&request, named.as_deref(), environment, no_window)
+                .and_then(|(answer, silent)| {
                     let Some(muster_proto::response::Payload::CanvasRead(read)) = &answer.payload
                     else {
                         render::answer(&answer, json)?;
@@ -307,9 +308,47 @@ fn run_command<W: Write>(
                     }
                     let text = if json { render::answer(&answer, true)? } else { String::new() };
                     Ok(noted_answer(text, &silent, json, errors))
-                },
-            );
+                });
             return finish(read, json, out, errors);
+        }
+        args::Asking::Detect { request, manifest, screen } => {
+            let judging = detection::Judging {
+                manifest: manifest.as_deref(),
+                overrides: environment::muster_home(environment)
+                    .map(|home| Path::new(&home).join("agent-detection")),
+            };
+            let explained = match (screen, request) {
+                (Some(screen), _) => detection::explain_saved(&screen, &judging, json),
+                (None, Some(request)) => answered_anywhere(
+                    &request,
+                    named.as_deref(),
+                    environment,
+                    no_window,
+                )
+                .and_then(|(answer, silent)| {
+                    let capture = detection::capture_in(&answer)?;
+                    let explained =
+                        detection::explain_live(&pane_named(&request), &capture, &judging, json)?;
+                    Ok(noted_answer(explained, &silent, json, errors))
+                }),
+                (None, None) => unreachable!("a detect with no screen asks for a capture"),
+            };
+            return finish(explained, json, out, errors);
+        }
+        args::Asking::Capture { request, output } => {
+            let written = answered_anywhere(&request, named.as_deref(), environment, no_window)
+                .and_then(|(answer, silent)| {
+                    let capture = detection::saved(&detection::capture_in(&answer)?);
+                    let said = detection::write(
+                        &capture,
+                        &pane_named(&request),
+                        output.as_deref(),
+                        json,
+                        out,
+                    )?;
+                    Ok(noted_answer(said, &silent, json, errors))
+                });
+            return finish(written, json, out, errors);
         }
         args::Asking::SendFrom { mut request, from } => match read_text(&from, input) {
             Ok(text) => {
@@ -480,7 +519,9 @@ fn after_window_missed(
     windowless::ask(request, environment).map_err(|trouble| neither(reason, trouble))
 }
 
-fn canvas_answer(
+/// The answer to `request` from the window it names, or with no window answering, from this
+/// machine's daemon; with the windows that took the request and never answered.
+fn answered_anywhere(
     request: &muster_proto::Request,
     named: Option<&str>,
     environment: &BTreeMap<String, String>,
@@ -498,9 +539,24 @@ fn canvas_answer(
         }
     };
     let windowless::Answered::Response(answer) = answer else {
-        return Err(Trouble::Refused("the daemon did not return a canvas answer".into()));
+        return Err(Trouble::Refused(
+            "this machine's daemon answered with no response; this is likely a bug in Muster"
+                .into(),
+        ));
     };
     Ok((answer, silent))
+}
+
+/// The pane a capture asked for, as it was named, or the one the window's keyboard is on.
+fn pane_named(request: &muster_proto::Request) -> String {
+    match &request.payload {
+        Some(muster_proto::request::Payload::CapturePane(capture))
+            if !capture.pane_id.is_empty() =>
+        {
+            capture.pane_id.clone()
+        }
+        _ => "the focused pane".to_string(),
+    }
 }
 
 fn noted_answer(

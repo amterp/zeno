@@ -44,6 +44,8 @@ fn cli_conformance() {
                         Asking::Send(request)
                         | Asking::CanvasFrom { request, .. }
                         | Asking::ReadCanvas { request, .. }
+                        | Asking::Capture { request, .. }
+                        | Asking::Detect { request: Some(request), .. }
                         | Asking::Watch { request, .. }
                         | Asking::WatchLayout { watch: request, .. } => Some(described(request)),
                         Asking::SendFrom { request, from } => match filled(request, from, given) {
@@ -56,7 +58,7 @@ fn cli_conformance() {
                 (
                     "writes_to",
                     match &invocation.asking {
-                        Asking::ReadCanvas { output, .. } => {
+                        Asking::ReadCanvas { output, .. } | Asking::Capture { output, .. } => {
                             output.as_ref().map(|path| json!(path))
                         }
                         _ => None,
@@ -78,6 +80,8 @@ fn cli_conformance() {
                         Asking::Send(request)
                         | Asking::CanvasFrom { request, .. }
                         | Asking::ReadCanvas { request, .. }
+                        | Asking::Capture { request, .. }
+                        | Asking::Detect { request: Some(request), .. }
                         | Asking::Watch { request, .. }
                         | Asking::WatchLayout { watch: request, .. }
                         | Asking::SendFrom { request, .. } => {
@@ -99,6 +103,14 @@ fn cli_conformance() {
                         Asking::SendFrom { from: TextSource::Stdin, .. }
                         | Asking::CanvasFrom { from: TextSource::Stdin, .. } => {
                             Some(json!("stdin"))
+                        }
+                        Asking::Detect { manifest, screen, .. }
+                            if manifest.is_some() || screen.is_some() =>
+                        {
+                            Some(fields([
+                                ("manifest", manifest.as_ref().map(|path| json!(path))),
+                                ("screen", screen.as_ref().map(|path| json!(path))),
+                            ]))
                         }
                         _ => None,
                     },
@@ -311,6 +323,9 @@ fn described_canvas(payload: &request::Payload) -> Option<Value> {
                 ("document", write.document.as_ref().map(document)),
             ])
         }),
+        request::Payload::CapturePane(capture) => json!({
+            "capture_pane": fields([("pane_id", said(&capture.pane_id))])
+        }),
         request::Payload::ReadCanvas(read) => json!({
             "read_canvas": fields([("pane_id", said(&read.pane_id))])
         }),
@@ -522,8 +537,13 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         | Asking::SendFrom { .. }
         | Asking::CanvasFrom { .. }
         | Asking::ReadCanvas { .. }
+        | Asking::Capture { .. }
+        | Asking::Detect { request: Some(_), .. }
         | Asking::Watch { .. }
         | Asking::WatchLayout { .. } => None,
+        Asking::Detect { request: None, .. } => {
+            Some(json!("reading a saved screen, with no window or daemon"))
+        }
         Asking::Print(_) => Some(json!("printing something this binary holds")),
         Asking::Plugin(_) => Some(json!("reading a plugin's files on this machine")),
         Asking::Survey { closed: false } => {

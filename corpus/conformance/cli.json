@@ -2973,6 +2973,168 @@
       }
     },
     {
+      "name": "a pane's detection is explained by capturing its screen",
+      "why": "Why a pane reads the state it does is decided by the daemon's manifests over its screen, so the CLI asks for the screen as detection reads it and explains it with the same evaluator, rather than asking the daemon for prose.",
+      "given": {
+        "argv": [
+          "pane",
+          "detect",
+          "otter"
+        ]
+      },
+      "expect": {
+        "request": {
+          "capture_pane": {
+            "pane_id": "otter"
+          }
+        }
+      }
+    },
+    {
+      "name": "a detect names no pane and means the one it runs in",
+      "why": "As a read does: the pane an agent is sitting in is the one it most often means when it names none.",
+      "given": {
+        "argv": [
+          "pane",
+          "detect"
+        ],
+        "env": {
+          "MUSTER_PANE": "p1w3r07bsd"
+        }
+      },
+      "expect": {
+        "request": {
+          "capture_pane": {
+            "pane_id": "p1w3r07bsd"
+          }
+        }
+      }
+    },
+    {
+      "name": "a manifest being written is read from this machine, resolved where the command ran",
+      "why": "The file is the person's draft on the machine they typed on; the daemon never sees it, so only the screen crosses the wire and the path stays local.",
+      "given": {
+        "argv": [
+          "pane",
+          "detect",
+          "--pane",
+          "otter",
+          "--manifest",
+          "drafts/tally.toml"
+        ],
+        "cwd": "/project"
+      },
+      "expect": {
+        "request": {
+          "capture_pane": {
+            "pane_id": "otter"
+          }
+        },
+        "reads_from": {
+          "manifest": "/project/drafts/tally.toml"
+        }
+      }
+    },
+    {
+      "name": "a saved screen is judged with no window or daemon",
+      "why": "Replaying a folder of saved screens in a script must not need Muster running, nor read whatever pane the script happens to sit in.",
+      "given": {
+        "argv": [
+          "pane",
+          "detect",
+          "--screen",
+          "screens/ready.json",
+          "--manifest",
+          "tally.toml",
+          "--json"
+        ],
+        "cwd": "/project"
+      },
+      "expect": {
+        "reads_from": {
+          "manifest": "/project/tally.toml",
+          "screen": "/project/screens/ready.json"
+        },
+        "answers_here": "reading a saved screen, with no window or daemon",
+        "json": true
+      }
+    },
+    {
+      "name": "a saved screen and a pane are not both judged",
+      "why": "Each is a screen to read; given both, one would be silently ignored.",
+      "given": {
+        "argv": [
+          "pane",
+          "detect",
+          "--pane",
+          "otter",
+          "--screen",
+          "ready.json"
+        ]
+      },
+      "expect": {
+        "usage": "ArgumentConflict"
+      }
+    },
+    {
+      "name": "a capture writes to a file named on this machine",
+      "why": "A screen holds whatever was printed or typed in the pane, so it is saved only where somebody names a file, and the path belongs to the invoking machine rather than the pane's.",
+      "given": {
+        "argv": [
+          "pane",
+          "capture",
+          "--pane",
+          "otter",
+          "screens/ready.json"
+        ],
+        "cwd": "/project"
+      },
+      "expect": {
+        "request": {
+          "capture_pane": {
+            "pane_id": "otter"
+          }
+        },
+        "writes_to": "/project/screens/ready.json"
+      }
+    },
+    {
+      "name": "a capture to - is printed",
+      "why": "A script piping a screen into jq or another tool should not need a temporary file.",
+      "given": {
+        "argv": [
+          "pane",
+          "capture",
+          "-"
+        ],
+        "env": {
+          "MUSTER_PANE": "p1w3r07bsd"
+        }
+      },
+      "expect": {
+        "request": {
+          "capture_pane": {
+            "pane_id": "p1w3r07bsd"
+          }
+        }
+      }
+    },
+    {
+      "name": "a capture names where it is written",
+      "why": "Capturing is never done on a person's behalf without a file they chose.",
+      "given": {
+        "argv": [
+          "pane",
+          "capture",
+          "--pane",
+          "otter"
+        ]
+      },
+      "expect": {
+        "usage": "MissingRequiredArgument"
+      }
+    },
+    {
       "name": "windows are listed without naming one",
       "why": "The one read that cannot be narrowed to a window: the question is which windows there are. Every window of an app answers on one socket, so this asks every app under this home - one, unless two installs are running - and lists each window it describes.",
       "given": {

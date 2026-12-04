@@ -24,12 +24,12 @@ use muster_core::canvas::validate_title;
 use muster_core::input::check_sent_keys;
 use muster_core::names::could_be_minted;
 use muster_proto::{
-    AdjustFontSize, ArrangePane, CanvasDocument, CanvasKind, ClearAgent, ClosePane, CloseTab,
-    CompactPane, CreateTab, EqualizePanes, FocusAsking, FocusHistory, FocusPane, FocusPaneAt,
-    FocusRelative, FocusTab, FocusTabRelative, HideHelpers, HidePane, HideTab, LeaveConversation,
-    MarkUnread, MoveTab, OpenCanvas, PaneCompaction, QuietPane, ReadCanvas, ReadClosedPanes,
-    ReadDaemons, ReadPane, ReadWindow, ReattachPane, ReloadConfig, RemoveFromTab, RenamePane,
-    RenameTab, ReopenPane, Request, ResizePane, RestartAgent, SendToPane, SetPaneColor,
+    AdjustFontSize, ArrangePane, CanvasDocument, CanvasKind, CapturePane, ClearAgent, ClosePane,
+    CloseTab, CompactPane, CreateTab, EqualizePanes, FocusAsking, FocusHistory, FocusPane,
+    FocusPaneAt, FocusRelative, FocusTab, FocusTabRelative, HideHelpers, HidePane, HideTab,
+    LeaveConversation, MarkUnread, MoveTab, OpenCanvas, PaneCompaction, QuietPane, ReadCanvas,
+    ReadClosedPanes, ReadDaemons, ReadPane, ReadWindow, ReattachPane, ReloadConfig, RemoveFromTab,
+    RenamePane, RenameTab, ReopenPane, Request, ResizePane, RestartAgent, SendToPane, SetPaneColor,
     SetTabColor, ShowConversation, ShowHelpers, ShowPane, SplitPane, ToggleSidebar, UpgradeMuster,
     WatchPanes, WriteCanvas, ZoomPane, request,
 };
@@ -70,6 +70,18 @@ pub enum Asking {
         from: TextSource,
     },
     ReadCanvas {
+        request: Box<Request>,
+        output: Option<PathBuf>,
+    },
+    /// What detection makes of a screen: a live pane's, captured by `request`, or the one saved
+    /// at `screen`, which asks nobody.
+    Detect {
+        request: Option<Box<Request>>,
+        manifest: Option<PathBuf>,
+        screen: Option<PathBuf>,
+    },
+    /// A pane's screen saved to `output`, or printed for none.
+    Capture {
         request: Box<Request>,
         output: Option<PathBuf>,
     },
@@ -676,6 +688,7 @@ impl Doing {
             | Doing::Show { pane, bare_pane, .. }
             | Doing::Quiet { pane, bare_pane, .. }
             | Doing::Read { pane, bare_pane, .. }
+            | Doing::Detect { pane, bare_pane, .. }
             | Doing::Reattach { pane, bare_pane, .. }
             | Doing::Close { pane, bare_pane, .. }
             | Doing::Remove { pane, bare_pane, .. }
@@ -1077,6 +1090,47 @@ enum Doing {
         /// the turn before it or the line that started it
         #[arg(long)]
         turn: bool,
+    },
+
+    /// Say what agent detection makes of a pane's screen, rule by rule
+    //
+    // Why a pane reads the state it does, and the loop for writing a manifest: try one against a
+    // live pane or a saved screen before saving it where the daemon reads it.
+    Detect {
+        /// The pane to read, or the one this is running in
+        #[arg(long, value_name = "REF", value_parser = reference, conflicts_with = "screen")]
+        pane: Option<String>,
+
+        /// The pane, as --pane names it
+        #[arg(
+            value_name = "REF",
+            value_parser = reference,
+            conflicts_with_all = ["pane", "screen"]
+        )]
+        bare_pane: Option<String>,
+
+        /// Read the screen with this manifest file instead of the one in use
+        #[arg(long, value_name = "FILE", value_parser = reference)]
+        manifest: Option<String>,
+
+        /// Read a screen `muster pane capture` saved instead of a live pane. Asks no window or
+        /// daemon
+        #[arg(long, value_name = "FILE", value_parser = reference)]
+        screen: Option<String>,
+    },
+
+    /// Save a pane's screen to a file, for `muster pane detect --screen` to read later
+    //
+    // Only ever on a request that names it: a screen holds whatever was printed or typed in the
+    // pane, so the file is written readable by its owner alone.
+    Capture {
+        /// The pane to capture, or the one this is running in
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+
+        /// Where to write it, or - for stdout
+        #[arg(value_name = "FILE", value_parser = reference)]
+        file: String,
     },
 
     /// Give a pane a bridge, for one the window has stopped drawing while its agent runs on
@@ -1728,6 +1782,19 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         Asking::Watch { request, timeout } => {
             return Ok(Asking::Watch { request: Box::new(request.for_window(window)), timeout });
         }
+        Asking::Capture { request, output } => {
+            return Ok(Asking::Capture { request: Box::new(request.for_window(window)), output });
+        }
+        Asking::Detect { request: Some(request), manifest, screen } => {
+            return Ok(Asking::Detect {
+                request: Some(Box::new(request.for_window(window))),
+                manifest,
+                screen,
+            });
+        }
+        Asking::Detect { request: None, .. } => {
+            "`muster pane detect --screen` reads a saved screen and asks no window".to_string()
+        }
         Asking::WatchLayout { watch, read } => {
             return Ok(Asking::WatchLayout {
                 watch: Box::new(watch.for_window(window)),
@@ -1939,6 +2006,27 @@ fn pane(
             turn: *turn,
             ..ReadPane::default()
         })),
+        Doing::Detect { pane, manifest, screen, .. } => {
+            let manifest =
+                manifest.as_ref().map(|path| local_path(path, here, "--manifest")).transpose()?;
+            let screen =
+                screen.as_ref().map(|path| local_path(path, here, "--screen")).transpose()?;
+            let request = screen.is_none().then(|| {
+                Box::new(Request::new(request::Payload::CapturePane(CapturePane {
+                    pane_id: pane_ref(pane.as_ref(), environment),
+                    ..CapturePane::default()
+                })))
+            });
+            Asking::Detect { request, manifest, screen }
+        }
+        Doing::Capture { pane, file } => {
+            let output = (file != "-").then(|| local_path(file, here, "FILE")).transpose()?;
+            let payload = request::Payload::CapturePane(CapturePane {
+                pane_id: pane_ref(pane.as_ref(), environment),
+                ..CapturePane::default()
+            });
+            Asking::Capture { request: Box::new(Request::new(payload)), output }
+        }
         Doing::Reattach { pane, .. } => send(request::Payload::ReattachPane(ReattachPane {
             pane_id: pane_ref(pane.as_ref(), environment),
             ..ReattachPane::default()
