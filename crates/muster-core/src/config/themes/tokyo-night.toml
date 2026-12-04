@@ -1,0 +1,24 @@
+[meta]
+name = "Tokyo Night"
+author = "Folke Lemaitre"
+appearance = "dark"
+
+[colors]
+background = "#1a1b26"
+foreground = "#c0caf5"
+cursor = "#c0caf5"
+cursor_text = "#1a1b26"
+selection_background = "#283457"
+selection_foreground = "#c0caf5"
+focus_ring = "#7aa2f7"
+palette = [
+  "#15161e", "#f7768e", "#9ece6a", "#e0af68",
+  "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6",
+  "#414868", "#ff899d", "#9fe044", "#faba4a",
+  "#8db0ff", "#c7a9ff", "#a4daff", "#c0caf5",
+]
+
+[chrome.sidebar]
+background = "#16161e"
+raised = "#24283b"
+accent = "#7aa2f7"

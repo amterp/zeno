@@ -1884,6 +1884,15 @@ fn report_font_family(report: &proto::ReportFontFamily) -> Response {
 fn appearance_message() -> proto::Appearance {
     let appearance = session::startup::appearance();
     let color = |value: Option<config::Rgb>| value.map(|c| c.to_string()).unwrap_or_default();
+    let chrome = |surface: config::ChromeSurface| {
+        (surface != config::ChromeSurface::default()).then(|| proto::ChromeSurface {
+            background: color(surface.background),
+            raised: color(surface.raised),
+            text: color(surface.text),
+            dim_text: color(surface.dim_text),
+            accent: color(surface.accent),
+        })
+    };
 
     proto::Appearance {
         font_family: appearance.font.family.unwrap_or_default(),
@@ -1921,6 +1930,10 @@ fn appearance_message() -> proto::Appearance {
         }),
         context_empty_color: color(appearance.colors.context_empty),
         context_full_color: color(appearance.colors.context_full),
+        sidebar_colors: chrome(appearance.chrome.sidebar),
+        header_colors: chrome(appearance.chrome.header),
+        surface_colors: chrome(appearance.chrome.surface),
+        themed_sidebar: appearance.themed_sidebar,
     }
 }
 
@@ -3301,7 +3314,7 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
             return None;
         }
     };
-    match config::parse(&text) {
+    match config::parse_with_theme(&text, |theme| crate::theme_file::load(theme, path.as_ref())) {
         Ok(config) => {
             session::problems::clear_problem(CONFIG_PROBLEM, "accepted");
             for given_up in &config.given_up {

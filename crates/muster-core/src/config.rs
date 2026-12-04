@@ -32,6 +32,9 @@ use crate::attention::Notifications;
 use crate::compaction::{Directory, Rules, Setting, Thresholds, is_directory_path};
 use crate::composition::{Daemon, DaemonId, Endpoint};
 
+mod theme;
+pub use theme::{ChromeColors, ChromeSurface, ThemeFile, built_in_theme};
+
 /// Everything a config file says.
 ///
 /// `Eq` is absent because of the feel's floats, on the same terms as `Composition`: a
@@ -87,20 +90,14 @@ pub enum TakenBy {
 
 /// What Muster looks like.
 ///
-/// Every value here is optional, and absent means the renderer's own default rather than one
-/// Muster invented. That is the honest answer twice over: nobody has asked Muster for an
-/// opinion about a monospace font, and a sixteen-entry palette written down here would be a
-/// transcription of somebody else's rather than a decision. What the vocabulary is for is
-/// naming what a person may change - a replacement renderer supplies the rest, and that is a
-/// stated limit of the contract rather than a gap in it.
-///
-/// Split across `[font]`, `[colors]` and `[cursor]` because those are three subjects a person
-/// edits at different times, and `pane_padding` sits at the root because it is one answer with
-/// no siblings.
+/// Terminal and chrome settings after the selected theme and the config file are combined.
+/// The renderer and the shell supply defaults for values both files leave out.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Appearance {
     pub font: Font,
     pub colors: Colors,
+    pub chrome: ChromeColors,
+    pub themed_sidebar: bool,
     pub cursor: Cursor,
 
     /// Blank space between a pane's text and its edges, in points.
@@ -577,7 +574,9 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 24] = [
+const ROOT_KEYS: [&str; 26] = [
+    "theme",
+    "chrome",
     "daemon",
     "keymap",
     "text",
@@ -651,6 +650,15 @@ const NOTIFICATION_KEYS: [&str; 6] = ["blocked", "stuck", "programs", "messages"
 /// there is nothing here a caller can usefully branch on, and the only thing to do with a
 /// bad config is tell whoever wrote it which line to look at.
 pub fn parse(text: &str) -> Result<Config, String> {
+    parse_with_theme(text, |name| {
+        built_in_theme(name).ok_or_else(|| format!("No built-in theme named {name:?}."))
+    })
+}
+
+pub fn parse_with_theme(
+    text: &str,
+    load_theme: impl FnOnce(&str) -> Result<ThemeFile, String>,
+) -> Result<Config, String> {
     // The parser's own message is appended rather than reworded, because it carries the line
     // and the column and nothing here could reconstruct either.
     let root: Value = toml::from_str(text).map_err(|error| {
@@ -699,7 +707,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
         given_up,
         input: PaneInputSettings { option_as_alt: read_option_as_alt(root)?, text },
         feel: read_feel(root)?,
-        appearance: Appearance { machine_colors, ..read_appearance(root)? },
+        appearance: Appearance { machine_colors, ..read_appearance(root, load_theme)? },
         panes: read_panes(root)?,
         notifications: read_notifications(block(root, "notifications", &NOTIFICATION_KEYS)?)?,
         human_name: read_human_name(root)?,
@@ -1084,10 +1092,16 @@ fn read_retired_numbered_chords(root: &toml::Table) -> Result<(), String> {
 }
 
 /// `[font]`, `[colors]`, `[cursor]` and `pane_padding`.
-fn read_appearance(root: &toml::Table) -> Result<Appearance, String> {
+fn read_appearance(
+    root: &toml::Table,
+    load_theme: impl FnOnce(&str) -> Result<ThemeFile, String>,
+) -> Result<Appearance, String> {
+    let (colors, chrome, themed_sidebar) = theme::appearance(root, load_theme)?;
     let mut appearance = Appearance {
         font: read_font(block(root, "font", &FONT_KEYS)?.as_ref())?,
-        colors: read_colors(block(root, "colors", &COLOR_KEYS)?.as_ref())?,
+        colors,
+        chrome,
+        themed_sidebar,
         cursor: read_cursor(block(root, "cursor", &CURSOR_KEYS)?.as_ref())?,
         pane_padding: None,
         machine_colors: BTreeMap::new(),
@@ -1115,16 +1129,25 @@ fn read_appearance(root: &toml::Table) -> Result<Appearance, String> {
 /// Cloned rather than borrowed because the alternative is threading a lifetime through three
 /// readers to save copying at most eight small values, once, at startup.
 fn block(root: &toml::Table, name: &str, known: &[&str]) -> Result<Option<toml::Table>, String> {
+    block_in(root, name, known, "the config file")
+}
+
+fn block_in(
+    root: &toml::Table,
+    name: &str,
+    known: &[&str],
+    source: &str,
+) -> Result<Option<toml::Table>, String> {
     let Some(value) = root.get(name) else { return Ok(None) };
     let table = value.as_table().ok_or_else(|| {
         format!(
-            "`{name}` in the config file is {}, and it has to be a block - `[{name}]` with \
+            "`{name}` in {source} is {}, and it has to be a block - `[{name}]` with \
              its settings under it. None of the file was applied. Known keys there: {}.",
             described(value),
             known.join(", ")
         )
     })?;
-    known_keys(table.keys(), known, &format!("the config file's [{name}]"))?;
+    known_keys(table.keys(), known, &format!("{source}'s [{name}]"))?;
     Ok(Some(table.clone()))
 }
 
@@ -1161,56 +1184,56 @@ fn read_font(block: Option<&toml::Table>) -> Result<Font, String> {
     })
 }
 
-fn read_colors(block: Option<&toml::Table>) -> Result<Colors, String> {
-    let Some(block) = block else { return Ok(Colors::default()) };
+fn read_colors(block: &toml::Table, scope: &str) -> Result<Colors, String> {
+    let color = |key| color(block, key, scope);
     Ok(Colors {
-        background: color(block, "background")?,
-        foreground: color(block, "foreground")?,
-        cursor: color(block, "cursor")?,
-        cursor_text: color(block, "cursor_text")?,
-        selection_background: color(block, "selection_background")?,
-        selection_foreground: color(block, "selection_foreground")?,
-        bold: color(block, "bold")?,
-        divider: color(block, "divider")?,
-        focus_ring: color(block, "focus_ring")?,
+        background: color("background")?,
+        foreground: color("foreground")?,
+        cursor: color("cursor")?,
+        cursor_text: color("cursor_text")?,
+        selection_background: color("selection_background")?,
+        selection_foreground: color("selection_foreground")?,
+        bold: color("bold")?,
+        divider: color("divider")?,
+        focus_ring: color("focus_ring")?,
         agents: AgentColors {
-            working: color(block, "agent_working")?,
-            blocked: color(block, "agent_blocked")?,
-            stuck: color(block, "agent_stuck")?,
-            waiting: color(block, "agent_waiting")?,
-            done: color(block, "agent_done")?,
-            idle: color(block, "agent_idle")?,
-            unknown: color(block, "agent_unknown")?,
+            working: color("agent_working")?,
+            blocked: color("agent_blocked")?,
+            stuck: color("agent_stuck")?,
+            waiting: color("agent_waiting")?,
+            done: color("agent_done")?,
+            idle: color("agent_idle")?,
+            unknown: color("agent_unknown")?,
         },
-        context_empty: color(block, "context_empty")?,
-        context_full: color(block, "context_full")?,
-        palette: read_palette(block)?,
+        context_empty: color("context_empty")?,
+        context_full: color("context_full")?,
+        palette: read_palette(block, scope)?,
     })
 }
 
 /// One `#rrggbb` under `[colors]`, refused where it was written.
-fn color(block: &toml::Table, key: &str) -> Result<Option<Rgb>, String> {
+fn color(block: &toml::Table, key: &str, scope: &str) -> Result<Option<Rgb>, String> {
     let Some(value) = block.get(key) else { return Ok(None) };
     let text = value.as_str().ok_or_else(|| {
         format!(
-            "`{key}` in the config file's [colors] is {}, and it has to be a string of six hex \
+            "`{key}` in {scope} is {}, and it has to be a string of six hex \
              digits - `{key} = \"#4a4a4a\"`. None of the file was applied.",
             described(value)
         )
     })?;
-    Rgb::parse(text).map(Some).map_err(|refusal| {
-        format!("`{key}` in the config file's [colors]: {refusal} None of the file was applied.")
-    })
+    Rgb::parse(text)
+        .map(Some)
+        .map_err(|refusal| format!("`{key}` in {scope}: {refusal} None of the file was applied."))
 }
 
 /// The sixteen ANSI colours, all of them or none.
-fn read_palette(block: &toml::Table) -> Result<Option<[Rgb; 16]>, String> {
-    let Some(entries) = strings(block, "palette", "the config file's [colors]")? else {
+fn read_palette(block: &toml::Table, scope: &str) -> Result<Option<[Rgb; 16]>, String> {
+    let Some(entries) = strings(block, "palette", scope)? else {
         return Ok(None);
     };
     if entries.len() != 16 {
         return Err(format!(
-            "`palette` in the config file's [colors] has {} {}, and it has to have exactly 16 - \
+            "`palette` in {scope} has {} {}, and it has to have exactly 16 - \
              one for each ANSI colour, black through bright white. None of the file was \
              applied. A palette is a set rather than a list of separate choices, so a partial \
              one would leave the rest as the renderer's and produce a scheme nobody designed.",
@@ -1223,7 +1246,7 @@ fn read_palette(block: &toml::Table) -> Result<Option<[Rgb; 16]>, String> {
     for (at, entry) in entries.iter().enumerate() {
         palette[at] = Rgb::parse(entry).map_err(|refusal| {
             format!(
-                "the {} entry of `palette` in the config file's [colors]: {refusal} None of the \
+                "the {} entry of `palette` in {scope}: {refusal} None of the \
                  file was applied.",
                 ordinal(at)
             )

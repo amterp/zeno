@@ -1,0 +1,28 @@
+[meta]
+name = "Gruvbox Dark"
+author = "morhetz"
+appearance = "dark"
+
+[colors]
+background = "#282828"
+foreground = "#ebdbb2"
+cursor = "#ebdbb2"
+cursor_text = "#282828"
+selection_background = "#504945"
+selection_foreground = "#fbf1c7"
+divider = "#3c3836"
+focus_ring = "#fabd2f"
+palette = [
+  "#282828", "#cc241d", "#98971a", "#d79921",
+  "#458588", "#b16286", "#689d6a", "#a89984",
+  "#928374", "#fb4934", "#b8bb26", "#fabd2f",
+  "#83a598", "#d3869b", "#8ec07c", "#ebdbb2",
+]
+
+[chrome.sidebar]
+background = "#1d2021"
+raised = "#3c3836"
+accent = "#fabd2f"
+
+[chrome.surface]
+accent = "#fabd2f"

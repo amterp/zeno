@@ -27,6 +27,7 @@ mod image_paste;
 mod presence;
 mod session;
 pub mod testing;
+mod theme_file;
 mod watch;
 mod watchdog;
 

@@ -1,0 +1,28 @@
+[meta]
+name = "Catppuccin Mocha"
+author = "Catppuccin"
+appearance = "dark"
+
+[colors]
+background = "#1e1e2e"
+foreground = "#cdd6f4"
+cursor = "#f5e0dc"
+cursor_text = "#11111b"
+selection_background = "#353749"
+selection_foreground = "#cdd6f4"
+divider = "#313244"
+focus_ring = "#cba6f7"
+palette = [
+  "#45475a", "#f38ba8", "#a6e3a1", "#f9e2af",
+  "#89b4fa", "#f5c2e7", "#94e2d5", "#a6adc8",
+  "#585b70", "#f37799", "#89d88b", "#ebd391",
+  "#74a8fc", "#f2aede", "#6bd7ca", "#bac2de",
+]
+
+[chrome.sidebar]
+background = "#181825"
+raised = "#313244"
+accent = "#cba6f7"
+
+[chrome.surface]
+accent = "#cba6f7"

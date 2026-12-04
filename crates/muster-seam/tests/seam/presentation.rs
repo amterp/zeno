@@ -16,8 +16,9 @@
 use std::sync::Mutex;
 
 use muster::proto::{
-    Event, OpenWindow, PresentationChanged, ReloadConfig, Request, Response, SetHiddenCollapsed,
-    SetNeedsYouFolded, Startup, ToggleSidebar, event, request, response,
+    Appearance, Event, OpenWindow, PresentationChanged, ReadAppearance, ReloadConfig, Request,
+    Response, SetHiddenCollapsed, SetNeedsYouFolded, Startup, ToggleSidebar, event, request,
+    response,
 };
 use muster_harness::{Daemon, until};
 use prost::Message;
@@ -221,6 +222,54 @@ fn folding_needs_you_is_announced_and_saved() {
     assert!(saved.presentation.needs_you_folded);
 }
 
+#[test]
+fn a_theme_repaints_on_reload_and_a_refused_theme_leaves_the_palette_in_force() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let theme = daemon.root().join("colors.toml");
+    std::fs::write(&theme, "[colors]\nbackground = \"#202040\"\n").unwrap();
+    let config = daemon.muster_config_with("theme = \"./colors.toml\"");
+    *APPEARANCE.lock().unwrap() = None;
+    muster::ffi::muster_set_event_callback(Some(note_presentation));
+    assert_ok(&answer(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+
+    let read = || {
+        let response = answer(request::Payload::ReadAppearance(ReadAppearance {}));
+        let Some(response::Payload::Appearance(appearance)) = response.payload else {
+            panic!("appearance returned {response:?}")
+        };
+        appearance
+    };
+    assert_eq!(read().background, "#202040");
+
+    std::fs::write(
+        &theme,
+        "[colors]\nbackground = \"#333366\"\n[chrome.header]\ntext = \"#eeeeff\"",
+    )
+    .unwrap();
+    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+    let accepted = read();
+    assert_eq!(accepted.background, "#333366");
+    assert_eq!(accepted.header_colors.as_ref().unwrap().text, "#eeeeff");
+    assert_eq!(APPEARANCE.lock().unwrap().as_ref(), Some(accepted.as_ref()));
+
+    std::fs::write(&theme, "[colors]\nbackground = \"wrong\"\n").unwrap();
+    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+    assert_eq!(read(), accepted);
+
+    daemon.muster_config();
+    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+    let cleared = read();
+    assert!(cleared.background.is_empty());
+    assert!(cleared.header_colors.is_none());
+    assert!(!cleared.themed_sidebar);
+}
+
+static APPEARANCE: Mutex<Option<Appearance>> = Mutex::new(None);
 static PRESENTATION: Mutex<Option<PresentationChanged>> = Mutex::new(None);
 
 extern "C" fn note_presentation(bytes: *const u8, len: usize) {
@@ -228,9 +277,16 @@ extern "C" fn note_presentation(bytes: *const u8, len: usize) {
     // is the contract in include/muster.h.
     let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
     let event = Event::decode(bytes).expect("the core emits events this build can decode");
-    if let Some(event::Payload::PresentationChanged(presentation)) = event.payload {
-        *PRESENTATION.lock().expect("a panicking test poisoned the presentation") =
-            Some(presentation);
+    match event.payload {
+        Some(event::Payload::PresentationChanged(presentation)) => {
+            *PRESENTATION.lock().expect("a panicking test poisoned the presentation") =
+                Some(presentation);
+        }
+        Some(event::Payload::AppearanceChanged(changed)) => {
+            *APPEARANCE.lock().expect("a panicking test poisoned the appearance") =
+                changed.appearance;
+        }
+        _ => {}
     }
 }
 

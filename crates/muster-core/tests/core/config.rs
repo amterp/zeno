@@ -378,3 +378,47 @@ fn ssh_configuration_rejects_names_and_paths_the_daemon_cannot_use() {
         assert!(error.contains(detail), "{error}");
     }
 }
+#[test]
+fn theme_colors_are_a_base_for_explicit_config_keys() {
+    let config = config::parse(
+        r##"
+        theme = "catppuccin-mocha"
+        [colors]
+        foreground = "#eeeeee"
+        [chrome.sidebar]
+        accent = "#00abcd"
+        "##,
+    )
+    .unwrap();
+    let appearance = config.appearance;
+    assert_eq!(appearance.colors.background.unwrap().to_string(), "#1e1e2e");
+    assert_eq!(appearance.colors.foreground.unwrap().to_string(), "#eeeeee");
+    assert_eq!(appearance.colors.palette.unwrap()[1].to_string(), "#f38ba8");
+    assert_eq!(appearance.chrome.sidebar.background.unwrap().to_string(), "#181825");
+    assert_eq!(appearance.chrome.sidebar.accent.unwrap().to_string(), "#00abcd");
+    assert_eq!(appearance.chrome.surface.accent.unwrap().to_string(), "#cba6f7");
+    assert_eq!(appearance.chrome.header.text, None);
+    assert!(appearance.themed_sidebar);
+}
+
+#[test]
+fn built_in_themes_parse_and_muster_default_matches_an_empty_config() {
+    for name in ["tokyo-night", "catppuccin-mocha", "gruvbox-dark", "catppuccin-latte"] {
+        let config = config::parse(&format!("theme = {name:?}")).unwrap();
+        assert!(config.appearance.colors.palette.is_some(), "{name}");
+    }
+    assert_eq!(config::parse("theme = \"muster-default\"").unwrap(), config::parse("").unwrap());
+}
+
+#[test]
+fn a_config_override_does_not_hide_an_invalid_theme_key() {
+    let config = "theme = \"example\"\n[colors]\nforeground = \"#ffffff\"";
+    let error = config::parse_with_theme(config, |_| {
+        Ok(config::ThemeFile::new(
+            "example.toml".into(),
+            "[colors]\nforeground = \"invalid\"".into(),
+        ))
+    })
+    .unwrap_err();
+    assert!(error.contains("example.toml") && error.contains("foreground"), "{error}");
+}

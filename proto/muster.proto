@@ -796,6 +796,19 @@ message Appearance {
   // appearance, but carried here as `scroll_multiplier` is: this message is what the shell hands
   // the renderer, and the renderer does the hiding.
   bool hide_pointer_while_typing = 20;
+
+  ChromeSurface sidebar_colors = 21;
+  ChromeSurface header_colors = 22;
+  ChromeSurface surface_colors = 23;
+  bool themed_sidebar = 24;
+}
+
+message ChromeSurface {
+  string background = 1;
+  string raised = 2;
+  string text = 3;
+  string dim_text = 4;
+  string accent = 5;
 }
 
 // The five agent states, as a person coloured them.
@@ -1305,7 +1318,7 @@ message CanvasRendered {
   // may open a link clicked by the person externally if its scheme is in the list.
   repeated string load_schemes = 4;
   repeated string external_link_schemes = 5;
-  // Always false until the owner approves enabling document scripts.
+  // Page scripts stay off until the shell can enforce network isolation.
   bool scripts_enabled = 6;
 }
 

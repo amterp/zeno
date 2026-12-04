@@ -1,0 +1,28 @@
+[meta]
+name = "Catppuccin Latte"
+author = "Catppuccin"
+appearance = "light"
+
+[colors]
+background = "#eff1f5"
+foreground = "#4c4f69"
+cursor = "#dc8a78"
+cursor_text = "#eff1f5"
+selection_background = "#d8dae1"
+selection_foreground = "#4c4f69"
+divider = "#ccd0da"
+focus_ring = "#8839ef"
+palette = [
+  "#5c5f77", "#d20f39", "#40a02b", "#df8e1d",
+  "#1e66f5", "#ea76cb", "#179299", "#acb0be",
+  "#6c6f85", "#de293e", "#49af3d", "#eea02d",
+  "#456eff", "#fe85d8", "#2d9fa8", "#bcc0cc",
+]
+
+[chrome.sidebar]
+background = "#e6e9ef"
+raised = "#dce0e8"
+accent = "#8839ef"
+
+[chrome.surface]
+accent = "#8839ef"
