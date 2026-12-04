@@ -25,6 +25,57 @@ pub struct AdapterFile {
     pub run: Vec<Vec<String>>,
     /// What is left for the person afterwards, a line each.
     pub then: Vec<String>,
+    /// What to tell the person when installing fails, after Muster's own account of it.
+    pub on_failure: Option<String>,
+    /// The executables the directory ships for what a list of commands cannot say, each a path
+    /// inside the directory.
+    pub helpers: Helpers,
+}
+
+/// A harness directory's helpers, each the path of an executable relative to the directory.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Helpers {
+    pub install: Option<String>,
+    pub differs: Option<String>,
+    pub refresh: Option<String>,
+}
+
+/// One of the helpers a harness directory may ship, by what Muster runs it for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Helper {
+    /// Installs the adapter, in place of `install.run`.
+    Install,
+    /// Says whether the copy the harness keeps of the adapter differs from the directory's.
+    Differs,
+    /// Brings that copy up to date, keeping whatever the person set on it.
+    Refresh,
+}
+
+impl Helper {
+    /// The key that names it in `[helpers]`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Helper::Install => "install",
+            Helper::Differs => "differs",
+            Helper::Refresh => "refresh",
+        }
+    }
+}
+
+impl Helpers {
+    pub fn get(&self, helper: Helper) -> Option<&str> {
+        match helper {
+            Helper::Install => self.install.as_deref(),
+            Helper::Differs => self.differs.as_deref(),
+            Helper::Refresh => self.refresh.as_deref(),
+        }
+    }
+
+    fn named(&self) -> impl Iterator<Item = (Helper, &str)> {
+        [Helper::Install, Helper::Differs, Helper::Refresh]
+            .into_iter()
+            .filter_map(|helper| Some((helper, self.get(helper)?)))
+    }
 }
 
 /// An `adapter.toml` that loaded, with the keys it had that this Muster does not read.
@@ -70,7 +121,7 @@ fn parse(text: &str) -> Result<Read, String> {
         None => return Err("has no name".to_string()),
     };
     let mut unknown_keys = Vec::new();
-    let (mut run, mut then) = (Vec::new(), Vec::new());
+    let (mut run, mut then, mut on_failure) = (Vec::new(), Vec::new(), None);
     match table.remove("install") {
         None => {}
         Some(toml::Value::Table(mut install)) => {
@@ -80,13 +131,61 @@ fn parse(text: &str) -> Result<Read, String> {
             if let Some(value) = install.remove("then") {
                 then = strings(value).ok_or("has an install.then that is not a list of strings")?;
             }
+            match install.remove("on_failure") {
+                None => {}
+                Some(toml::Value::String(line)) => on_failure = Some(line),
+                Some(_) => return Err("has an install.on_failure that is not a string".to_string()),
+            }
             unknown_keys.extend(install.keys().map(|key| format!("install.{key}")));
         }
         Some(_) => return Err("has an install that is not a table".to_string()),
     }
+    let mut helpers = Helpers::default();
+    match table.remove("helpers") {
+        None => {}
+        Some(toml::Value::Table(mut named)) => {
+            for helper in [Helper::Install, Helper::Differs, Helper::Refresh] {
+                let Some(value) = named.remove(helper.key()) else { continue };
+                let path = helper_path(helper, value)?;
+                match helper {
+                    Helper::Install => helpers.install = Some(path),
+                    Helper::Differs => helpers.differs = Some(path),
+                    Helper::Refresh => helpers.refresh = Some(path),
+                }
+            }
+            unknown_keys.extend(named.keys().map(|key| format!("helpers.{key}")));
+        }
+        Some(_) => return Err("has a helpers that is not a table".to_string()),
+    }
+    if helpers.install.is_some() && !run.is_empty() {
+        return Err("has both install.run and helpers.install; an adapter installs one way, so \
+                    keep one"
+            .to_string());
+    }
+    if helpers.refresh.is_some() && helpers.differs.is_none() {
+        return Err("has a helpers.refresh but no helpers.differs; Muster asks whether the copy \
+                    differs before a refresh and checks it no longer does after"
+            .to_string());
+    }
     unknown_keys.extend(table.keys().cloned());
     unknown_keys.sort();
-    Ok(Read { adapter: AdapterFile { name, run, then }, unknown_keys })
+    Ok(Read { adapter: AdapterFile { name, run, then, on_failure, helpers }, unknown_keys })
+}
+
+/// A helper's path inside the directory, from a value written `{dir}/<path>`: a helper is always
+/// one of the directory's own files.
+fn helper_path(helper: Helper, value: toml::Value) -> Result<String, String> {
+    let key = helper.key();
+    let toml::Value::String(text) = value else {
+        return Err(format!("has a helpers.{key} that is not a string"));
+    };
+    match text.strip_prefix(PLACEHOLDER).and_then(|rest| rest.strip_prefix('/')) {
+        Some(path) if !path.is_empty() && !path.contains(PLACEHOLDER) => Ok(path.to_string()),
+        _ => Err(format!(
+            "has helpers.{key} = {text:?}; a helper is a file in the directory, written \
+             {PLACEHOLDER}/<path>"
+        )),
+    }
 }
 
 fn commands(value: toml::Value) -> Result<Vec<Vec<String>>, String> {
@@ -128,7 +227,35 @@ fn check_paths(dir: &Path, adapter: &AdapterFile) -> Result<(), String> {
             ));
         }
     }
+    for (helper, relative) in adapter.helpers.named() {
+        let key = helper.key();
+        let metadata = std::fs::metadata(dir.join(relative)).map_err(|error| {
+            format!("names helpers.{key} {PLACEHOLDER}/{relative}, which cannot be read: {error}")
+        })?;
+        if !metadata.is_file() {
+            return Err(format!(
+                "names helpers.{key} {PLACEHOLDER}/{relative}, which is not a file"
+            ));
+        }
+        if !executable(&metadata) {
+            return Err(format!(
+                "names helpers.{key} {PLACEHOLDER}/{relative}, which is not executable; \
+                 chmod +x it"
+            ));
+        }
+    }
     Ok(())
+}
+
+#[cfg(unix)]
+fn executable(metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    metadata.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn executable(_: &std::fs::Metadata) -> bool {
+    true
 }
 
 /// Every path `dir`'s `adapter.toml` names, whether it is there or not: whether the directory
@@ -177,10 +304,22 @@ impl AdapterFile {
         for word in self.run.iter().flatten() {
             paths.extend(paths_in(word, |_| false)?);
         }
-        for line in &self.then {
+        for line in self.then.iter().chain(&self.on_failure) {
             paths.extend(paths_in(line, |c| c.is_whitespace() || "'\"`;)".contains(c))?);
         }
+        paths.extend(self.helpers.named().map(|(_, path)| path.to_string()));
         Ok(paths)
+    }
+
+    /// Where the helper is for the adapter in `dir`, when the directory ships one.
+    pub fn helper(&self, dir: &Path, helper: Helper) -> Option<PathBuf> {
+        self.helpers.get(helper).map(|relative| dir.join(relative))
+    }
+
+    /// `on_failure` with the placeholder made `dir`, as one shell word, as a printed line is.
+    pub fn failure_line(&self, dir: &Path) -> Option<String> {
+        let quoted = shell_word(&dir.display().to_string());
+        self.on_failure.as_ref().map(|line| line.replace(PLACEHOLDER, &quoted))
     }
 
     /// What installing the adapter in `dir` takes: the placeholder becomes `dir` as it is in a
@@ -327,6 +466,78 @@ mod tests {
             named_files(&scratch.0),
             [scratch.0.join("install.sh"), scratch.0.join(""), scratch.0.join("plugin.js")]
         );
+    }
+
+    const HELPED: &str = "contract = 1\nname = \"Sprocket\"\n\n[install]\n\
+                          on_failure = \"see {dir}/README.md\"\n\n[helpers]\n\
+                          install = \"{dir}/helpers/install\"\n\
+                          differs = \"{dir}/helpers/differs\"\n\
+                          refresh = \"{dir}/helpers/refresh\"\n";
+
+    fn helped(name: &str, text: &str) -> Scratch {
+        let scratch = Scratch::new(
+            name,
+            &[
+                ("adapter.toml", text),
+                ("README.md", ""),
+                ("helpers/install", ""),
+                ("helpers/differs", ""),
+                ("helpers/refresh", ""),
+            ],
+        );
+        for helper in ["install", "differs", "refresh"] {
+            let path = scratch.0.join("helpers").join(helper);
+            std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+                .unwrap();
+        }
+        scratch
+    }
+
+    #[test]
+    fn helpers_are_read_as_paths_in_the_directory() {
+        let scratch = helped("helpers", HELPED);
+        let read = read(&scratch.0).unwrap().unwrap();
+        assert!(read.unknown_keys.is_empty(), "{:?}", read.unknown_keys);
+        let dir = Path::new("/h/my harnesses/sprocket");
+        assert_eq!(read.adapter.helper(dir, Helper::Differs), Some(dir.join("helpers/differs")));
+        assert_eq!(
+            read.adapter.failure_line(dir).as_deref(),
+            Some("see '/h/my harnesses/sprocket'/README.md")
+        );
+        assert!(named_files(&scratch.0).contains(&scratch.0.join("helpers/refresh")));
+    }
+
+    #[test]
+    fn a_helper_that_cannot_run_is_refused() {
+        let scratch = helped("helper-mode", HELPED);
+        std::fs::set_permissions(
+            scratch.0.join("helpers/differs"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o644),
+        )
+        .unwrap();
+        let refused = read(&scratch.0).unwrap_err();
+        assert!(refused.contains("helpers.differs") && refused.contains("chmod +x"), "{refused}");
+        std::fs::remove_file(scratch.0.join("helpers/differs")).unwrap();
+        std::fs::create_dir(scratch.0.join("helpers/differs")).unwrap();
+        assert!(read(&scratch.0).unwrap_err().contains("not a file"));
+        std::fs::remove_dir(scratch.0.join("helpers/differs")).unwrap();
+        assert!(read(&scratch.0).unwrap_err().contains("does not exist"));
+    }
+
+    #[test]
+    fn helpers_that_contradict_the_rest_of_the_file_are_refused() {
+        let both = HELPED.replace("[install]\n", "[install]\nrun = [[\"true\"]]\n");
+        let scratch = helped("helper-both", &both);
+        assert!(read(&scratch.0).unwrap_err().contains("both install.run and helpers.install"));
+        let alone = HELPED.replace("differs = \"{dir}/helpers/differs\"\n", "");
+        std::fs::write(scratch.0.join("adapter.toml"), alone).unwrap();
+        assert!(read(&scratch.0).unwrap_err().contains("no helpers.differs"));
+        for written in ["helpers/differs", "/bin/sh", "{dir}/", "{dir}/a/{dir}"] {
+            let elsewhere = HELPED.replace("{dir}/helpers/differs", written);
+            std::fs::write(scratch.0.join("adapter.toml"), elsewhere).unwrap();
+            let refused = read(&scratch.0).unwrap_err();
+            assert!(refused.contains("written {dir}/<path>"), "{written}: {refused}");
+        }
     }
 
     #[test]
