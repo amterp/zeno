@@ -78,6 +78,26 @@ local function id_of(pane)
   return pane
 end
 
+-- The pane a post to one recipient is about, as a pane's own intents are: in a group, the member
+-- by that name, as the daemon reads `to` there first; otherwise, or failing that, a pane by id or
+-- callsign. Nil for a post to several, or to nobody in a pane.
+local function post_subject(to, group)
+  if type_(to) == "table" and #to == 1 then to = to[1] end
+  if type_(to) ~= "string" then return nil end
+  if group ~= nil then
+    for _, kept in ipairs_(raw.groups()) do
+      if kept.id == group or kept.name == group then
+        for _, member in ipairs_(kept.members or {}) do
+          if member.name == to and member.pane ~= nil then return member.pane end
+        end
+      end
+    end
+  end
+  local named = raw.pane(to)
+  if named ~= nil then return named.id end
+  return nil
+end
+
 local function store_for(pane)
   local store = {}
   function store:get(key) return raw.store_get(pane, key) end
@@ -255,13 +275,7 @@ muster = setmetatable_({
   post = function(opts)
     opts = copied(opts, "muster.post")
     if type_(opts.to) == "table" and opts.to.id ~= nil then opts.to = opts.to.id end
-    -- A post to one pane is about that pane, as a pane's own intents are.
-    local about = nil
-    if type_(opts.to) == "string" then
-      local named = raw.pane(opts.to)
-      if named ~= nil then about = named.id end
-    end
-    return raw.submit("post", about, opts)
+    return raw.submit("post", post_subject(opts.to, opts.group), opts)
   end,
   tell_person = function(opts)
     opts = copied(opts, "muster.tell_person")

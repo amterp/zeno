@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use muster_lua::host::{Expect, Guards, Intent, Kind, TypedAs};
+use muster_lua::host::{Expect, Group, Guards, Intent, Kind, Member, TypedAs};
 use muster_lua::runtime::Health;
 use muster_lua::testing::RecordingHost;
 use serde_json::json;
@@ -153,6 +153,38 @@ fn two_panes_nudged_under_one_op_are_two_submissions_each_ending_for_its_own_pan
     assert_eq!(
         bench.printed(),
         ["1", "2", "1", "nudge\t2\tid-heron\tdone", "3", "nudge\t1\tid-otter\tdone"],
+        "{:?}",
+        bench.logged("plugin.handler.error")
+    );
+}
+
+/// A guarded post to a member of a group, named as the group names it, is about the member's
+/// pane, whatever the pane's callsign: the guard has a subject, and the call is not refused.
+#[test]
+fn a_guarded_post_to_a_group_member_by_name_is_about_the_members_pane() {
+    let mut bench = Bench::running(
+        "muster.on('pane.facts', function(ev) \
+           print(muster.post{ group = 'g', to = 'builder', expect_session = 's1', body = 'a' }) \
+           print(muster.post{ group = 'g', to = { 'builder' }, unless_pending = true, \
+                              body = 'b' }) end)",
+    );
+    let otter = bench.pane("otter");
+    bench.host.recorded().world.groups.push(Group {
+        id: "g".to_string(),
+        name: "g".to_string(),
+        members: vec![Member {
+            name: "builder".to_string(),
+            pane: Some(otter.id.clone()),
+            kind: "agent".to_string(),
+        }],
+        ..Group::default()
+    });
+    bench.facts(&otter, json!({}));
+    let about: Vec<Option<String>> =
+        asked(&bench).into_iter().map(|intent| intent.pane().map(str::to_string)).collect();
+    assert_eq!(
+        about,
+        [Some(otter.id.clone()), Some(otter.id)],
         "{:?}",
         bench.logged("plugin.handler.error")
     );
