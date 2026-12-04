@@ -879,16 +879,16 @@ struct ProgramLaunch {
 }
 
 impl ProgramLaunch {
-    fn start(&self, name: &str, grid: Grid) -> Option<Restarted> {
-        let started = self.launch(grid);
+    fn start(&self, name: &str, grid: Grid, prechecked_cwd: Option<&Path>) -> Option<Restarted> {
+        let started = self.launch(grid, prechecked_cwd);
         if started.is_none() {
             log::warn("daemon.program_resume.skipped", fields! { "pane" => name });
         }
         started
     }
 
-    fn launch(&self, grid: Grid) -> Option<Restarted> {
-        let (cwd, channel, pending) = self.policy.prepare(&self.record)?;
+    fn launch(&self, grid: Grid, prechecked_cwd: Option<&Path>) -> Option<Restarted> {
+        let (cwd, channel, pending) = self.policy.prepare(&self.record, prechecked_cwd)?;
         let command =
             spawn::ResumeCommand { daemon: self.daemon.to_str()?, channel: channel.as_raw_fd() };
         let argv =
@@ -929,15 +929,19 @@ impl Restoring {
     fn start(
         &self,
         directories: &HashMap<PathBuf, Option<bool>>,
+        resume_directories: &HashMap<String, PathBuf>,
         canvases: &Store,
     ) -> Vec<RestoredBody> {
         self.panes
             .iter()
             .map(|pane| match &pane.terminal {
                 None => RestoredBody::Canvas(canvases.read(&pane.saved.name)),
-                Some(terminal) => {
-                    RestoredBody::Terminal(self.start_terminal(&pane.saved, terminal, directories))
-                }
+                Some(terminal) => RestoredBody::Terminal(self.start_terminal(
+                    &pane.saved,
+                    terminal,
+                    directories,
+                    resume_directories,
+                )),
             })
             .collect()
     }
@@ -947,12 +951,17 @@ impl Restoring {
         pane: &persist::Pane,
         terminal: &RestoringTerminal,
         directories: &HashMap<PathBuf, Option<bool>>,
+        resume_directories: &HashMap<String, PathBuf>,
     ) -> Restarted {
         let grid = pane.grid.expect("the state file checked this terminal's grid");
-        if let Some(first) =
-            terminal.program_resume.as_ref().and_then(|launch| launch.start(&pane.name, grid))
-        {
-            return first;
+        if let Some(launch) = &terminal.program_resume {
+            if let Some(cwd) = resume_directories.get(&pane.name) {
+                if let Some(first) = launch.start(&pane.name, grid, Some(cwd)) {
+                    return first;
+                }
+            } else {
+                log::warn("daemon.program_resume.skipped", fields! { "pane" => pane.name });
+            }
         }
         let saved = &pane.cwd;
         let cwd = match directories.get(saved).copied().flatten() {
@@ -1199,13 +1208,21 @@ pub(crate) fn restore(shared: &Shared, state: persist::State) {
         DIRECTORY_PATIENCE,
         Path::is_dir,
     );
+    let resume_policy = shared.lock().resume_policy.clone();
+    let resume_directories = resume_policy.restore_directories(saved.values().filter_map(|pane| {
+        state.settings.resume_agents.unwrap_or(true).then_some(())?;
+        if pane.resume.is_some() {
+            return None;
+        }
+        Some((pane.name.as_str(), pane.program_resume.as_ref()?))
+    }));
     let mut lost = Lost::default();
     let mut done = 0;
     let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         for tab in state.tabs {
             let restoring = shared.lock().prepare_restore(tab, &saved, &mut lost);
             if let Some(restoring) = restoring {
-                let started = restoring.start(&directories, &shared.canvases);
+                let started = restoring.start(&directories, &resume_directories, &shared.canvases);
                 shared.lock().restored(restoring, started, &mut lost);
             }
             done += 1;
@@ -1469,7 +1486,7 @@ impl Starting {
             if let Some(first) = reopening
                 .program_resume
                 .take()
-                .and_then(|launch| launch.start(&self.pane, self.grid))
+                .and_then(|launch| launch.start(&self.pane, self.grid, None))
             {
                 self.cwd = first.cwd;
                 return first.started;

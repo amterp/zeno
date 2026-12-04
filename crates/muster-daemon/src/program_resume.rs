@@ -1,15 +1,15 @@
 //! Authenticated OSC 7577 reports and the owning machine's resume policy.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::{OsStr, OsString};
-use std::io::{self, Read as _, Write as _};
-use std::os::fd::{AsFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::io::{self, Write as _};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
@@ -447,18 +447,51 @@ impl Policy {
         receive.recv_timeout(PATH_PATIENCE).ok().flatten()
     }
 
-    pub(crate) fn prepare(&self, record: &Record) -> Option<(PathBuf, UnixStream, Pending)> {
-        let (_, cwd, _) = self.authorize_launch(record, None)?;
+    pub(crate) fn restore_directories<'a>(
+        &self,
+        records: impl Iterator<Item = (&'a str, &'a Record)>,
+    ) -> HashMap<String, PathBuf> {
+        let (send, receive) = std::sync::mpsc::channel();
+        let deadline = Instant::now() + PATH_PATIENCE;
+        for (name, record) in records {
+            let (name, record, policy, send) =
+                (name.to_owned(), record.clone(), self.clone(), send.clone());
+            let _ = std::thread::Builder::new().name("restore resume policy".to_string()).spawn(
+                move || {
+                    if let Some((_, cwd, _)) = policy.authorize(&record) {
+                        let _ = send.send((name, cwd));
+                    }
+                },
+            );
+        }
+        drop(send);
+        let mut directories = HashMap::new();
+        while let Ok((name, cwd)) =
+            receive.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
+            directories.insert(name, cwd);
+        }
+        directories
+    }
+
+    pub(crate) fn prepare(
+        &self,
+        record: &Record,
+        prechecked_cwd: Option<&Path>,
+    ) -> Option<(PathBuf, UnixStream, Pending)> {
+        let cwd = if let Some(cwd) = prechecked_cwd {
+            cwd.to_path_buf()
+        } else {
+            let (_, cwd, _) = self.authorize_launch(record, None)?;
+            cwd
+        };
         let launch = LaunchData { config: self.config.clone()?, record: record.clone() };
         let bytes = serde_json::to_vec(&launch).ok()?;
         let (mut parent, child) = UnixStream::pair().ok()?;
         parent.set_write_timeout(Some(Duration::from_millis(50))).ok()?;
         muster_frame::write_frame(&mut parent, &bytes).ok()?;
         parent.set_nonblocking(true).ok()?;
-        let pending = Pending {
-            link: parent,
-            state: PendingState { record: record.clone(), pid_prefix: Vec::new() },
-        };
+        let pending = Pending { link: parent, record: record.clone() };
         Some((cwd, child, pending))
     }
 }
@@ -472,43 +505,45 @@ struct LaunchData {
 #[derive(Debug)]
 pub(crate) struct Pending {
     link: UnixStream,
-    state: PendingState,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct PendingState {
     record: Record,
-    pid_prefix: Vec<u8>,
 }
 
 impl Pending {
-    pub(crate) fn received_pid(&mut self) -> io::Result<i32> {
+    pub(crate) fn received_pid(&self) -> io::Result<i32> {
         let mut bytes = [0; 4];
-        let left = bytes.len() - self.state.pid_prefix.len();
-        let read = self.link.read(&mut bytes[..left])?;
-        if read == 0 {
-            return Err(io::ErrorKind::UnexpectedEof.into());
+        // Both daemons hold the same receive queue during replacement. Leave the reply
+        // there until this end is closed so the predecessor can still see it on rollback.
+        // SAFETY: recv only writes into the given four-byte buffer. The socket is nonblocking.
+        let read = unsafe {
+            libc::recv(
+                self.link.as_raw_fd(),
+                bytes.as_mut_ptr().cast(),
+                bytes.len(),
+                libc::MSG_PEEK,
+            )
+        };
+        match read {
+            4 => Ok(i32::from_be_bytes(bytes)),
+            0 => Err(io::ErrorKind::UnexpectedEof.into()),
+            -1 => Err(io::Error::last_os_error()),
+            _ => Err(io::ErrorKind::WouldBlock.into()),
         }
-        self.state.pid_prefix.extend_from_slice(&bytes[..read]);
-        let pid =
-            self.state.pid_prefix.as_slice().try_into().map_err(|_| io::ErrorKind::WouldBlock)?;
-        Ok(i32::from_be_bytes(pid))
     }
 
     pub(crate) fn record(self) -> Record {
-        self.state.record
+        self.record
     }
 
     pub(crate) fn carry(&self) -> Option<(Vec<u8>, BorrowedFd<'_>)> {
-        Some((serde_json::to_vec(&self.state).ok()?, self.link.as_fd()))
+        Some((serde_json::to_vec(&self.record).ok()?, self.link.as_fd()))
     }
 
     pub(crate) fn adopt(bytes: &[u8], link: OwnedFd) -> Option<Self> {
-        let state: PendingState = serde_json::from_slice(bytes).ok()?;
-        if !state.record.valid() || state.pid_prefix.len() >= 4 {
+        let record: Record = serde_json::from_slice(bytes).ok()?;
+        if !record.valid() {
             return None;
         }
-        Some(Self { link: UnixStream::from(link), state })
+        Some(Self { link: UnixStream::from(link), record })
     }
 }
 
@@ -702,5 +737,21 @@ mod tests {
             policy.config.unwrap(),
             std::env::current_dir().unwrap().join("relative-home/config.toml")
         );
+    }
+
+    #[test]
+    fn a_predecessor_can_read_the_launch_reply_after_the_successor_abandons_it() {
+        let (parent, mut helper) = UnixStream::pair().unwrap();
+        parent.set_nonblocking(true).unwrap();
+        let pending = Pending {
+            link: parent,
+            record: Record { argv: vec!["pi".into()], cwd: "/tmp".into(), uid: 1 },
+        };
+        let (record, fd) = pending.carry().unwrap();
+        let successor = Pending::adopt(&record, fd.try_clone_to_owned().unwrap()).unwrap();
+        helper.write_all(&17_i32.to_be_bytes()).unwrap();
+        assert_eq!(successor.received_pid().unwrap(), 17);
+        drop(successor);
+        assert_eq!(pending.received_pid().unwrap(), 17);
     }
 }

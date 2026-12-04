@@ -211,11 +211,24 @@ fn a_trusted_program_comes_back_when_its_pane_is_reopened() {
     until_saved(&daemon, "program_resume");
     close(&mut control, "p1");
     until_saved(&daemon, "closed_panes");
+    let closed: serde_json::Value = serde_json::from_str(&state(&daemon)).unwrap();
+    assert!(closed["closed_panes"][0]["pane"]["program_resume"].is_object());
     reopened(&mut control, "p1", "t2");
-    assert_eq!(
-        written(&reporter.directory.join("resumed-arguments")),
-        "--session\nreopened-session\n"
+    let args = reporter.directory.join("resumed-arguments");
+    until(
+        "the reopened program to record its arguments",
+        || fs::metadata(&args).is_ok_and(|file| file.len() > 0),
+        || {
+            let log = fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
+            let resume_log = log
+                .lines()
+                .filter(|line| line.contains("program_resume"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            format!("{}\n{resume_log}", screen_text(&mut control, "p1"))
+        },
     );
+    assert_eq!(written(&args), "--session\nreopened-session\n");
     let parents = reporter.directory.join("resumed-parents");
     let parent = written(&parents);
     let command = process_state(&parent);

@@ -352,7 +352,7 @@ impl PaneIo {
 
     fn check_resume_launch(&self) {
         let mut pending = poison::lock(&self.pending_resume, "daemon.pane.pending_resume");
-        let Some(launch) = pending.as_mut() else { return };
+        let Some(launch) = pending.as_ref() else { return };
         let received = launch.received_pid();
         if received.as_ref().is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock) {
             return;
