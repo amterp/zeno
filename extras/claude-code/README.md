@@ -90,6 +90,15 @@ that never wakes it reads as waiting until it is next prompted. A turn ends at e
 keep going (one that runs the tests before it lets it stop, say) ends the wait at the second
 `Stop`, and the pane reads done while the agent waits.
 
+A second `UserPromptSubmit` hook hands Muster each prompt Claude Code accepts. When Muster wakes
+the agent for one short message, it types the message into the wake itself (`director wrote: "Take
+the lexer."`) and counts it read only once this hook reports a prompt holding that wake, never
+because the prompt went empty after Return. Muster carries a message only in a pane where this hook
+has reported a prompt since the agent started there; anywhere else every wake names `muster msg
+read`, as before. Muster matches the prompt against the wake it typed and then drops it, without
+logging it or writing it down. The hook is separate from the one that reports working, so a prompt
+over 1 MiB, which it cannot report, costs only the carried message's read.
+
 A `claude -p` that Claude Code starts from its Bash tool inherits `$MUSTER_PANE`, and with the
 plugin installed at user level its hooks report into the outer session's pane. Muster refuses
 those reports: the Bash tool runs it in a process group of its own, and Muster takes a report only

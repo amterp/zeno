@@ -65,6 +65,14 @@
             "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --state working --waiting '' >/dev/null 2>&1 || true"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --from accepted-prompt=/prompt >/dev/null 2>&1 || true"
+          }
+        ]
       }
     ],
     "PostToolUse": [
