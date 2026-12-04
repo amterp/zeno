@@ -728,6 +728,12 @@ the file as any key nobody reads does. `muster-daemon --no-scripts`, or
 `MUSTER_NO_SCRIPTS=1` in its environment, runs the built-in plugins only, for an `init.lua` that
 broke.
 
+The built-in `helpers` plugin waits 10 seconds before it tells a maker about a blocked, stuck or
+unreported helper. It tells the maker about a declared wait after 10 minutes. A blocked helper
+gets a notice to the person after 30 minutes if the dialog still holds. An orphaned helper closes
+after 10 seconds at rest. Disabling the plugin stops these notices and leaves orphaned helpers
+open. `muster plugin status helpers` reports its state.
+
 `resume_agents` decides what a pane comes back as after its daemon restarts - an upgrade it could
 not hand over, a crash, a reboot. A pane always comes back, in its tab and its directory; with
 this on, a pane whose agent had reported its session comes back running that session again, as

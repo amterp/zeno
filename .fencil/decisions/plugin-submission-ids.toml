@@ -13,3 +13,34 @@ reversibility = "two-way"
 answer = "The plugin's own daemon makes each id when it accepts the submission and returns it from the call: ids start from that daemon's clock in milliseconds times 1000 and only rise, so neither a restart nor a successor reuses one. A daemon that carries a submission out for another machine keys it by that machine's link name and the id, for 10 minutes after it ends. A plugin's post to a group kept elsewhere carries the message operation id that programs' posts use: the plugin as client, the submission's id as id, which the home keeps under the asking machine's name with the post for a day. No memory survives its daemon's restart. A retry while no link to the machine is up is declined unreachable, and one of an id no longer known is declined unknown_submission."
 why = "A retry after a lost answer must reach the record the far daemon made, so the id has to be fixed at submission and unique across restarts and handoffs without persisted state; a clock-based start gives that. Keying by origin keeps two machines' ids apart. Reusing the operation-id contract for posts gives a plugin's retried post the same once-only guarantee a program has, with a day's memory kept in the group's log. Declining a retry while unlinked stops a handler that retries on lost from spinning."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "ipx9t5dk"
+base = "042rpse6"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each invocation keeps its clock-based submission id. A daemon that carries a submission for a
+peer keeps its outcome by the peer's link name and that id for ten minutes. An ordinary post uses
+its submission id as the message operation id. TellMaker and TellPerson can also name a stable
+delivery key. The group home applies the existing post operation rules to that key for a day,
+even after handoff or restart. The key is scoped to the plugin and, for a notice sent from
+another daemon, to the asking machine. Reuse the key and the request unchanged to ask about a
+notice that may already be in the log. Intent completion, cancellation and retries within a
+daemon still use submission ids.
+
+No in-flight submission survives its daemon's restart or handoff. Retrying an id of a submission
+that is no longer known returns unknown_submission. Retrying while the link is down returns
+unreachable.
+'''
+why = '''
+The helpers plugin can lose a completion after the group home appends its notice. A successor
+must be able to post the same notice without appending a second copy. A stable post operation
+provides this without carrying transient intent state or relying on the plugin's store and the
+group log being updated in one transaction.
+'''
+change = "Let a plugin name a notice's delivery independently of its transient submission."
+review = "Overnight design decision for morning review"

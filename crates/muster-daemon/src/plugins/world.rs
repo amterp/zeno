@@ -38,10 +38,11 @@ pub(crate) fn pane(
             since_ms: record.state_since_ms.unwrap_or_default(),
             ran_out: false,
         }),
-        orphan: (record.maker_closed)
-            .then(|| record.maker.clone())
-            .flatten()
-            .map(|maker| Orphan { maker, since_ms: 0 }),
+        orphan: (record.maker_closed).then(|| record.maker.clone()).flatten().map(|maker| Orphan {
+            maker,
+            since_ms: 0,
+            called: None,
+        }),
         facts: self::facts(record),
         can: Can {
             compact: record.agent_compacts,

@@ -216,7 +216,6 @@ impl Shared {
                     deferred: Vec::new(),
                     orphans: Vec::new(),
                     reopens: Vec::new(),
-                    carried_told: BTreeMap::new(),
                     carried_stalls: Vec::new(),
                     carried_blocks: BTreeMap::new(),
                     prompt_reports: Vec::new(),
@@ -499,9 +498,6 @@ pub(crate) struct Session {
     /// The helpers that closed with a maker reopened since, for the doorbell's thread to reopen
     /// after it ([`Session::take_reopens`]).
     reopens: Vec<String>,
-    /// What the daemon that handed these panes over had told each helper's maker, for the
-    /// doorbell's thread to take ([`Session::take_carried_told`]).
-    carried_told: BTreeMap<String, Need>,
     /// The stalls and dialogs the daemon that handed these panes over had told of, for the
     /// doorbell's thread to take ([`Session::take_carried_watches`]).
     carried_stalls: Vec<StallTold>,
@@ -4903,7 +4899,12 @@ impl Session {
                         other.record.callsign.clone().unwrap_or_else(|| other.record.pane.clone())
                     })
                     .collect();
-                crate::plugins::plugin_pane(record, machine, hidden, helpers, compact_focus)
+                let mut observed =
+                    crate::plugins::plugin_pane(record, machine, hidden, helpers, compact_focus);
+                if !Self::closes_once_idle(pane) {
+                    observed.orphan = None;
+                }
+                observed
             })
             .collect();
         let closed = self
@@ -5291,7 +5292,11 @@ impl Session {
     /// with the session unlocked: not when it has gone to work, been taken over or adopted
     /// meanwhile. Refused with the reason a plugin's `close_orphan` ends with: `no_pane`,
     /// `not_orphan` or `not_at_rest`.
-    pub(crate) fn close_with_maker(&mut self, pane: &str) -> Result<(), &'static str> {
+    pub(crate) fn close_with_maker(
+        &mut self,
+        pane: &str,
+        expected: Option<crate::messages::RestWitness>,
+    ) -> Result<(), &'static str> {
         if self.stopping || self.replacing != Replacing::No {
             return Err("not_at_rest");
         }
@@ -5312,6 +5317,13 @@ impl Session {
         if !at_rest {
             return Err("not_at_rest");
         }
+        if let Some(expected) = expected {
+            let turn = record.agent.as_ref().map(|_| terminal.io.turn_serial());
+            let idle_since_ms = record.agent.as_ref().and(record.idle_since_ms);
+            if (idle_since_ms, turn) != (expected.idle_since_ms, expected.turn) {
+                return Err("pane_changed");
+            }
+        }
         log::info(
             "daemon.helper.closed_with_maker",
             fields! {
@@ -5323,12 +5335,6 @@ impl Session {
         self.remember_closing(pane, true);
         self.remove(pane, proto::CloseReason::Requested, None);
         Ok(())
-    }
-
-    /// What the daemon that handed these panes over had told each helper's maker, by the helper,
-    /// since this was last asked.
-    pub(crate) fn take_carried_told(&mut self) -> BTreeMap<String, Need> {
-        std::mem::take(&mut self.carried_told)
     }
 
     /// What the daemon that handed these panes over had told of stalls, and the dialog each pane
@@ -5355,27 +5361,6 @@ impl Session {
     pub(crate) fn set_block(&mut self, pane: &str, block: Option<Block>) {
         if let Some(terminal) = self.terminal_mut(pane) {
             terminal.block = block;
-        }
-    }
-
-    /// Keeps what each helper's maker has been told it needs, for a handoff to carry.
-    pub(crate) fn set_makers_told(&mut self, told: &BTreeMap<String, Need>) {
-        for pane in &mut self.panes {
-            if let Some(terminal) = pane.body.terminal_mut() {
-                terminal.maker_told = told.get(&pane.record.pane).copied();
-            }
-        }
-    }
-
-    pub(crate) fn wait_noticed(&mut self, name: &str, since_ms: u64) {
-        if let Some(index) = self.pane_index(name) {
-            let pane = &mut self.panes[index];
-            if let Some(terminal) = pane.body.terminal_mut()
-                && terminal.holds_declared_wait(&pane.record)
-                && terminal.turns.wait_started_ms == Some(since_ms)
-            {
-                terminal.turns.wait_noticed = true;
-            }
         }
     }
 
@@ -7443,9 +7428,6 @@ impl Session {
         if let Some(block) = resuming.block {
             self.carried_blocks.insert(name.clone(), block);
         }
-        if let Some(need) = resuming.maker_told {
-            self.carried_told.insert(name.clone(), need);
-        }
         self.delegations.adopt_pane(&name, resuming.delegations.to_vec(), pty::process_started);
         terminal.describe_session(&mut pane.record);
         self.panes.push(pane);
@@ -7595,10 +7577,8 @@ impl Session {
         self.panes.iter().map(view).collect()
     }
 
-    /// Whether any pane here is somebody's helper, or a maker closed with helpers open (MIP-7),
-    /// which a watch on helpers needs to look at before reading every pane.
     pub(crate) fn has_helpers(&self) -> bool {
-        !self.orphans.is_empty() || self.panes.iter().any(|pane| pane.record.maker.is_some())
+        self.panes.iter().any(|pane| pane.record.maker.is_some())
     }
 
     /// Whether any pane's name is still to be typed into its agent's session: one wanted, for an

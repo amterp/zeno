@@ -271,6 +271,7 @@ muster = setmetatable_({
   end,
   busy = raw.busy,
   now_ms = raw.now_ms,
+  duration_ms = raw.duration_ms,
 
   post = function(opts)
     opts = copied(opts, "muster.post")

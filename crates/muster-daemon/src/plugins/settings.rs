@@ -197,6 +197,27 @@ pub(crate) fn compaction<'a>(
         .collect();
     let mut settings = Settings::default();
     settings.plugins.insert(COMPACTION.to_string(), PluginSettings { root: root_table, panes });
+    if cfg!(debug_assertions) {
+        let mut helpers = PluginSettings::default();
+        for (name, variable) in [
+            ("settle", "MUSTER_DAEMON_HELPER_SETTLE_MS"),
+            ("wait_after", "MUSTER_DAEMON_HELPER_WAIT_MS"),
+        ] {
+            if let Some(ms) =
+                std::env::var(variable).ok().and_then(|value| value.trim().parse::<u64>().ok())
+            {
+                helpers.root.insert(name.to_string(), Json::from(format!("{ms}ms")));
+                if name == "settle" {
+                    let escalate_ms = ms.saturating_mul(180);
+                    helpers.root.insert(
+                        "escalate_after".to_string(),
+                        Json::from(format!("{escalate_ms}ms")),
+                    );
+                }
+            }
+        }
+        settings.plugins.insert("helpers".to_string(), helpers);
+    }
     settings
 }
 

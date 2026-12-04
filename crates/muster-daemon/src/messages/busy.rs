@@ -89,7 +89,7 @@ impl Busy {
 
 /// Whether `name`, on another machine, is at work, at a dialog or stuck, as the machines with
 /// members in `group` say of it; nothing when none of them answered for it.
-fn busy_there(shared: &Shared, name: &str, group: &str) -> Option<bool> {
+pub(super) fn busy_there(shared: &Shared, name: &str, group: &str) -> Option<bool> {
     let panes = Panes::of(shared);
     let asked = {
         let messages = shared.messages();

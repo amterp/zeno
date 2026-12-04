@@ -3,8 +3,8 @@
 //! lands in, who it reaches, and whether a helper has posted to its maker.
 
 use muster_msg::{
-    Caller, Draft, HUMAN, MUSTER, Memory, Messaging, MusterPost, Participant, Presence, Refusal,
-    What,
+    Caller, Draft, HUMAN, MUSTER, Memory, Messaging, MusterPost, Operation, Participant, Presence,
+    Refusal, What,
 };
 
 /// `p1` is the integrator and `p2` its helper maple, each with an agent in it; `p3` is critic.
@@ -67,6 +67,33 @@ fn a_maker_is_told_in_a_group_made_for_the_two_when_they_share_none() {
     assert_eq!(members(&messaging, "integrator+maple"), ["p1", "p2"]);
     let reached: Vec<&str> = posted.reached.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(reached, ["p1"]);
+}
+
+#[test]
+fn a_local_plugin_notice_uses_its_delivery_key_after_the_log_is_restored() {
+    let mut messaging = Messaging::new(Memory::default());
+    let mut post = MusterPost {
+        via_plugin: Some("helpers".into()),
+        operation: Some(Operation { client: "helpers".into(), id: "dialog".into(), asked: 11 }),
+        ..MusterPost::new("maple is blocked")
+    };
+    let first = messaging.tell_as_muster("p1", "p2", None, &post, &Open, 10).unwrap();
+    let store = messaging.store();
+    let mut restored = Messaging::restore(
+        Memory::default(),
+        store.saved.clone().expect("the log's participants were saved"),
+        store.logs(),
+    );
+
+    let repeated = restored.tell_as_muster("p1", "p2", None, &post, &Open, 20).unwrap();
+    assert_eq!((repeated.group, repeated.seq), (first.group, first.seq));
+    assert!(repeated.already && repeated.wakes.is_empty());
+
+    post.operation.as_mut().unwrap().asked = 12;
+    assert_eq!(
+        restored.tell_as_muster("p1", "p2", None, &post, &Open, 30),
+        Err(Refusal::OperationReused { id: "dialog".into() }),
+    );
 }
 
 /// A group of exactly the two is taken over any larger group they share; one larger group

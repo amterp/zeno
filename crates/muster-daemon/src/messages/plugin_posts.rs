@@ -135,25 +135,43 @@ pub(crate) fn post(
     }
 }
 
+pub(crate) struct TellMaker<'a> {
+    pub(crate) plugin: &'a str,
+    pub(crate) submission: u64,
+    pub(crate) helper: &'a str,
+    pub(crate) body: &'a str,
+    pub(crate) expect_lifecycle_revision: Option<u64>,
+    pub(crate) delivery_key: Option<&'a str>,
+}
+
 /// Tells a helper's maker, in the group the two share or one made for them.
 pub(crate) fn tell_maker(
     shared: &Arc<Shared>,
     carriers: &Carriers,
-    plugin: &str,
-    submission: u64,
-    helper: &str,
-    body: &str,
+    tell: &TellMaker<'_>,
     ended: Ended,
 ) -> Said {
+    let TellMaker { plugin, submission, helper, body, expect_lifecycle_revision, delivery_key } =
+        *tell;
     let panes = Panes::of(shared);
     let Some(maker) = panes.maker_of(helper).map(str::to_string) else {
         return Said::Refused("no_pane");
     };
-    if !panes.exists(&maker) {
-        let said = told(plugin, submission, body);
-        return tell_maker_elsewhere(shared, carriers, helper, maker, said, ended);
+    if !helper_unchanged(shared, &panes, helper, expect_lifecycle_revision) {
+        return Said::Refused("pane_changed");
     }
-    let said = told(plugin, submission, body);
+    let said = told(plugin, submission, helper, &maker, body, delivery_key);
+    if !panes.exists(&maker) {
+        return tell_maker_elsewhere(
+            shared,
+            carriers,
+            helper,
+            maker,
+            said,
+            expect_lifecycle_revision,
+            ended,
+        );
+    }
     let to = shared.messages().service.in_pane(&maker).first().map_or(maker, ToString::to_string);
     let routed = shared.messages().service.route_tell_as_muster(&to, helper, None, &said, &panes);
     match routed {
@@ -165,6 +183,13 @@ pub(crate) fn tell_maker(
     }
 }
 
+fn helper_unchanged(shared: &Shared, panes: &Panes, helper: &str, revision: Option<u64>) -> bool {
+    revision.is_none_or(|revision| {
+        let messages = shared.messages();
+        messages.helper_facts.helper_still_matches(helper, revision, panes, &messages.service)
+    })
+}
+
 /// [`tell_maker`] for a maker on another machine, on that machine's thread: which participant
 /// the maker is asks that machine, and the tell then goes to the group the two share, which may
 /// be kept on either.
@@ -174,6 +199,7 @@ fn tell_maker_elsewhere(
     helper: &str,
     maker: String,
     said: MusterPost,
+    revision: Option<u64>,
     ended: Ended,
 ) -> Said {
     let plugin = said.via_plugin.clone().unwrap_or_default();
@@ -205,7 +231,20 @@ fn tell_maker_elsewhere(
             );
             return end(Answered::Refused("unreachable"));
         };
+        if revision.is_some() {
+            let group = shared.messages().service.group_told_in(there, &helper);
+            if let Some(group) = group {
+                match super::busy::busy_there(shared, there, &group) {
+                    Some(false) => {}
+                    Some(true) => return end(Answered::Refused("maker_busy")),
+                    None => return end(Answered::Refused("unreachable")),
+                }
+            }
+        }
         let panes = Panes::of(shared);
+        if !helper_unchanged(shared, &panes, &helper, revision) {
+            return end(Answered::Refused("pane_changed"));
+        }
         let routed =
             shared.messages().service.route_tell_as_muster(there, &helper, None, &said, &panes);
         let later: Ended = Box::new(end.clone());
@@ -243,6 +282,8 @@ pub(crate) struct TellPerson<'a> {
     pub(crate) about: Option<&'a str>,
     pub(crate) options: &'a [String],
     pub(crate) block: Option<u64>,
+    pub(crate) orphaned_at_ms: Option<u64>,
+    pub(crate) delivery_key: Option<&'a str>,
     /// A retry of one that ended `lost`: the home may hold it already and answers from its
     /// memory, so a dialog that changed since does not refuse it.
     pub(crate) retry: bool,
@@ -259,7 +300,11 @@ pub(crate) fn tell_person(
     let said = MusterPost {
         answers: tell.options.to_vec(),
         via_plugin: Some(tell.plugin.to_string()),
-        operation: Some(under(tell.plugin, tell.submission, tell.body, tell.options)),
+        operation: Some(with_key(
+            under(tell.plugin, tell.submission, tell.body, tell.options),
+            tell.delivery_key,
+            &format!("{:?}/{:?}/{:?}", tell.about, tell.block, tell.orphaned_at_ms),
+        )),
         ..MusterPost::new(tell.body)
     };
     if said.check().is_err() {
@@ -274,12 +319,22 @@ pub(crate) fn tell_person(
             service.tell_alone_as_muster(HUMAN, &said, &panes, now_ms)
         });
     };
-    let checked = shared.lock().tell_person_about(pane, tell.block);
-    if let Err(refused) = checked
-        && !tell.retry
-    {
-        return Said::Refused(refused.word);
-    }
+    let panes = Panes::of(shared);
+    let called = if let Some(since_ms) = tell.orphaned_at_ms {
+        let called = shared.messages().helper_facts.orphan_name(pane, since_ms, &panes);
+        if called.is_none() {
+            return Said::Refused("pane_changed");
+        }
+        called
+    } else {
+        let checked = shared.lock().tell_person_about(pane, tell.block);
+        if let Err(refused) = checked
+            && !tell.retry
+        {
+            return Said::Refused(refused.word);
+        }
+        panes.name_of(pane)
+    };
     let untold = {
         let (shared, pane) = (Arc::downgrade(shared), pane.to_string());
         let block = tell.block;
@@ -289,8 +344,6 @@ pub(crate) fn tell_person(
             }
         }
     };
-    let panes = Panes::of(shared);
-    let called = panes.name_of(pane);
     let routed = shared.messages().service.route_tell_as_muster(
         HUMAN,
         pane,
@@ -434,12 +487,32 @@ fn posted_at_home(shared: &Arc<Shared>, away: Away, said: &MusterPost, ended: En
 }
 
 /// A plugin's message to a helper's maker, posted under its submission.
-fn told(plugin: &str, submission: u64, body: &str) -> MusterPost {
+fn told(
+    plugin: &str,
+    submission: u64,
+    helper: &str,
+    maker: &str,
+    body: &str,
+    delivery_key: Option<&str>,
+) -> MusterPost {
     MusterPost {
         via_plugin: Some(plugin.to_string()),
-        operation: Some(under(plugin, submission, body, &[])),
+        operation: Some(with_key(
+            under(plugin, submission, body, &[]),
+            delivery_key,
+            &format!("{helper}/{maker}"),
+        )),
         ..MusterPost::new(body)
     }
+}
+
+fn with_key(mut operation: Operation, key: Option<&str>, subject: &str) -> Operation {
+    if let Some(key) = key {
+        operation.id = format!("{}:{key}", operation.client);
+        operation.asked =
+            crate::operations::fingerprint(format!("{subject}/{}", operation.asked).as_bytes());
+    }
+    operation
 }
 
 /// What a plugin's message is posted under: its submission, by which the group's home answers

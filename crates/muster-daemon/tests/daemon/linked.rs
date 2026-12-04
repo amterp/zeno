@@ -17,7 +17,8 @@ use proto::request::Service;
 
 pub(crate) const LINKING: Duration = Duration::from_secs(20);
 
-struct HoldCarriedReply {
+struct HoldPeerReply {
+    matches: fn(&proto::peer_reply::Reply) -> bool,
     held: std::sync::mpsc::Sender<()>,
     release: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
@@ -109,7 +110,7 @@ impl muster_harness::Pump for OldPostOutcomes {
     }
 }
 
-impl muster_harness::Pump for HoldCarriedReply {
+impl muster_harness::Pump for HoldPeerReply {
     fn carry(&self, client: std::os::unix::net::UnixStream, daemon: &std::path::Path) {
         use proto::peer_frame::Frame;
         let mut upstream = std::os::unix::net::UnixStream::connect(daemon).unwrap();
@@ -124,17 +125,16 @@ impl muster_harness::Pump for HoldCarriedReply {
         while let Ok(Some(frame)) =
             muster_frame::read_frame_or_end(&mut upstream, proto::connection::LARGEST_MESSAGE)
         {
-            let carried = welcomed
+            let held = welcomed
                 && proto::PeerFrame::decode(frame.as_slice()).is_ok_and(|frame| {
-                    matches!(
-                        frame.frame,
-                        Some(Frame::Reply(proto::PeerReply {
-                            reply: Some(proto::peer_reply::Reply::Carried(_)),
-                            ..
-                        }))
-                    )
+                    let Some(Frame::Reply(proto::PeerReply { reply: Some(reply), .. })) =
+                        frame.frame
+                    else {
+                        return false;
+                    };
+                    (self.matches)(&reply)
                 });
-            if carried && let Some(release) = self.release.lock().unwrap().take() {
+            if held && let Some(release) = self.release.lock().unwrap().take() {
                 let _ = self.held.send(());
                 if release.recv_timeout(LINKING).is_err() {
                     break;
@@ -168,7 +168,8 @@ fn a_held_carried_reply_does_not_hold_up_later_requests_on_the_connection() {
     let relay = muster_harness::Relay::start(
         far.root(),
         far.socket_path(),
-        std::sync::Arc::new(HoldCarriedReply {
+        std::sync::Arc::new(HoldPeerReply {
+            matches: |reply| matches!(reply, proto::peer_reply::Reply::Carried(_)),
             held,
             release: std::sync::Mutex::new(Some(released)),
         }),
@@ -1434,7 +1435,7 @@ fn a_helper_tells_its_maker_on_the_linked_machine() {
     far.run_agent("p2");
     far.set_agent_state("p2", proto::AgentState::Working);
     far.set_agent_state("p2", proto::AgentState::Blocked);
-    far_log.logged_until(r#""event":"msg.helper.told""#, Duration::from_secs(20));
+    far_log.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
     let (told, _) = read(&mut near_control, &in_pane("p1"));
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains(" @muster@") && told[0].contains(" is blocked at a dialog: "));
@@ -1480,13 +1481,54 @@ fn a_helpers_notice_goes_in_the_group_it_shares_with_its_maker_on_the_linked_mac
 
     far.set_agent_state("p2", proto::AgentState::Working);
     far.set_agent_state("p2", proto::AgentState::Blocked);
-    far_log.logged_until(r#""event":"msg.helper.told""#, Duration::from_secs(20));
+    far_log.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
     let (told, _) = read(&mut near_control, &in_pane("p1"));
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].starts_with(&format!("{pair} @muster: ")), "{told:?}");
     assert!(told[0].contains(" is blocked at a dialog: "), "{told:?}");
 
     expect(&mut near_control, post(&in_pane("p1"), None, &["p2"], "on it"), proto::Outcome::Done);
+}
+
+#[test]
+fn a_helper_handoff_retries_a_notice_whose_home_saved_it_but_did_not_answer() {
+    let mut near = Daemon::start_detecting_with(&[("MUSTER_DAEMON_HELPER_SETTLE_MS", "1000")]);
+    let far = Daemon::start_detecting();
+    let (held, waiting) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    let relay = muster_harness::Relay::start(
+        far.root(),
+        far.socket_path(),
+        std::sync::Arc::new(HoldPeerReply {
+            matches: |reply| matches!(reply, proto::peer_reply::Reply::Posted(_)),
+            held,
+            release: std::sync::Mutex::new(Some(released)),
+        }),
+    );
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let holding = link_at(&near, relay.socket_path(), &mut near_log, 1);
+    make(&mut far_control, create("p1", in_new_tab("t1")));
+    far.run_agent("p1");
+    make(&mut near_control, helper("p2", "p1", among_helpers("t1", "p1's helpers")));
+    near.run_agent("p2");
+    expect(&mut far_control, post(&in_pane("p1"), None, &["p2"], "a brief"), proto::Outcome::Done);
+    read(&mut near_control, &in_pane("p2"));
+    near.set_agent_state("p2", proto::AgentState::Blocked);
+    waiting.recv_timeout(LINKING).expect("the group home's answer was withheld");
+    let (first, _) = read(&mut far_control, &in_pane("p1"));
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(first[0].contains("is blocked at a dialog"), "{first:?}");
+
+    drop(release);
+    cut(holding, &mut near_log, &mut far_log, 1);
+    let replaced = near.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
+    let mut successor_log = following(&near);
+    let _holding = link(&near, &far, &mut successor_log, 1);
+    successor_log.logged_until(r#""event":"plugin.helpers.told""#, LINKING);
+    let (again, _) = read(&mut far_control, &in_pane("p1"));
+    assert!(again.is_empty(), "the retry must not append a second notice: {again:?}");
 }
 
 /// A helper on the far machine that blocks while its maker on the near one is at work waits for
@@ -1510,7 +1552,7 @@ fn a_helper_waits_for_its_busy_maker_on_the_linked_machine_and_tells_only_what_s
     near.set_agent_state("p1", proto::AgentState::Working);
     far.set_agent_state("p2", proto::AgentState::Working);
     far.set_agent_state("p2", proto::AgentState::Blocked);
-    far_log.logged_until(r#""event":"msg.helper.held""#, Duration::from_secs(20));
+    far_log.logged_until(r#""event":"plugin.helpers.held""#, Duration::from_secs(20));
     far.set_agent_state("p2", proto::AgentState::Working);
     near.set_agent_state("p1", proto::AgentState::Idle);
     std::thread::sleep(Duration::from_secs(8));
@@ -1519,10 +1561,10 @@ fn a_helper_waits_for_its_busy_maker_on_the_linked_machine_and_tells_only_what_s
 
     near.set_agent_state("p1", proto::AgentState::Working);
     far.set_agent_state("p2", proto::AgentState::Blocked);
-    let held = r#""event":"msg.helper.held""#;
+    let held = r#""event":"plugin.helpers.held""#;
     far_log.logged_times_until(held, 2, Duration::from_secs(20));
     near.set_agent_state("p1", proto::AgentState::Idle);
-    far_log.logged_until(r#""event":"msg.helper.told""#, Duration::from_secs(20));
+    far_log.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
     let (told, _) = read(&mut near_control, &in_pane("p1"));
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains(" is blocked at a dialog: "), "{told:?}");
@@ -1641,11 +1683,11 @@ fn a_maker_closing_on_the_linked_machine_reaches_the_person_once_linked() {
     cut(holding, &mut near_log, &mut far_log, 1);
 
     expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
-    far_log.logged_until(r#""event":"msg.helper.orphans_held""#, Duration::from_secs(20));
+    far_log.logged_until(r#""event":"plugin.helpers.orphans_held""#, Duration::from_secs(20));
     assert!(snapshot(&mut near_control).human.is_empty(), "told before the link was back");
 
     let _holding = link(&near, &far, &mut near_log, 2);
-    far_log.logged_until(r#""event":"msg.helper.orphans_told""#, Duration::from_secs(20));
+    far_log.logged_until(r#""event":"plugin.helpers.orphans_told""#, Duration::from_secs(20));
     let told = until_some("the near daemon to hold the notice", || {
         snapshot(&mut near_control).human.into_iter().find(|told| told.count == 1)
     });

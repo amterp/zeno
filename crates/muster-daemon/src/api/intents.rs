@@ -106,7 +106,7 @@ pub(super) fn close_orphan(
     correlation: String,
     asked: &api::CloseOrphan,
 ) {
-    let intent = Ok(Intent::CloseOrphan { pane: asked.pane.clone() });
+    let intent = Ok(Intent::CloseOrphan { pane: asked.pane.clone(), expect_rest_since_ms: None });
     take(shared, caller, correlation, asked.submission.as_ref(), String::new(), intent);
 }
 
@@ -136,6 +136,8 @@ pub(super) fn tell_person(
         options: asked.options.clone(),
         key: None,
         block: asked.block_since_ms,
+        orphaned_at_ms: None,
+        delivery_key: None,
     });
     take(shared, caller, correlation, asked.submission.as_ref(), String::new(), intent);
 }

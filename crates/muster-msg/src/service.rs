@@ -1297,6 +1297,12 @@ impl<S: Store> Messaging<S> {
         now_ms: u64,
     ) -> Result<Posted, Refusal> {
         post.check()?;
+        if let Some(operation) = &post.operation
+            && let Some(Repeat::Posted { group, seq }) =
+                self.operations.repeat(operation, now_ms)?
+        {
+            return Ok(Posted::repeated(group, seq));
+        }
         if !self.groups.contains_key(group) {
             return Err(Refusal::NoSuchGroup { group: group.to_string() });
         }

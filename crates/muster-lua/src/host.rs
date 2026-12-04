@@ -271,6 +271,7 @@ pub struct Pane {
     pub turn: Turn,
     pub unread: Option<Unread>,
     pub maker: Option<String>,
+    pub maker_busy: Busy,
     pub helpers: Vec<String>,
     pub quiet: bool,
     pub hidden: bool,
@@ -307,6 +308,7 @@ impl Default for Pane {
             turn: Turn::default(),
             unread: None,
             maker: None,
+            maker_busy: Busy::Unknown,
             helpers: Vec::new(),
             quiet: false,
             hidden: false,
@@ -398,6 +400,7 @@ pub struct Wait {
 pub struct Orphan {
     pub maker: String,
     pub since_ms: u64,
+    pub called: Option<String>,
 }
 
 /// What the pane's harness manifest allows.
@@ -548,6 +551,7 @@ kinds!(
     PaneMoved => "pane.moved",
     PaneRest => "pane.rest",
     PaneOrphaned => "pane.orphaned",
+    PaneLifecycle => "pane.lifecycle",
     MsgPosted => "msg.posted",
     MsgRead => "msg.read",
     MsgHolding => "msg.holding",
@@ -740,6 +744,8 @@ pub enum Intent {
         #[serde(rename = "pane")]
         helper: String,
         body: String,
+        expect_lifecycle_revision: Option<u64>,
+        delivery_key: Option<String>,
     },
     TellPerson {
         body: String,
@@ -748,6 +754,8 @@ pub enum Intent {
         key: Option<String>,
         /// The `block_since_ms` this notice is about.
         block: Option<u64>,
+        orphaned_at_ms: Option<u64>,
+        delivery_key: Option<String>,
     },
     WakeAgain {
         member: String,
@@ -756,6 +764,7 @@ pub enum Intent {
     },
     CloseOrphan {
         pane: String,
+        expect_rest_since_ms: Option<u64>,
     },
 }
 
@@ -781,7 +790,7 @@ impl Intent {
             | Intent::Clear { pane, .. }
             | Intent::TypeWhenReady { pane, .. }
             | Intent::Cancel { pane, .. }
-            | Intent::CloseOrphan { pane }
+            | Intent::CloseOrphan { pane, .. }
             | Intent::TellMaker { helper: pane, .. } => Some(pane),
             Intent::TellPerson { about: pane, .. } | Intent::Post { pane, .. } => pane.as_deref(),
             Intent::WakeAgain { .. } => None,

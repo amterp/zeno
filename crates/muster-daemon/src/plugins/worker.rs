@@ -382,6 +382,7 @@ impl Worker {
         if let Some(shared) = self.shared.upgrade() {
             shared.lock().seed_plugins();
             shared.messages().seed_plugins();
+            shared.doorbell.nudge();
         }
     }
 

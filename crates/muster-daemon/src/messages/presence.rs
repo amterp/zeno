@@ -45,11 +45,13 @@ pub(crate) struct Seen {
     /// What the wait its agent declared was on, when that ran out and it has not worked since.
     pub(crate) ran_out: Option<String>,
     pub(crate) waiting: Option<super::makers::Waiting>,
+    pub(crate) maker_told: Option<super::makers::Need>,
     /// Whether the pane was made quiet, which promises no notice of it.
     pub(crate) quiet: bool,
     /// When its agent started reading blocked, while it does: a dialog a key left unchanged
     /// keeps the time it first drew at.
     pub(crate) blocked_since_ms: Option<u64>,
+    pub(crate) idle_since_ms: Option<u64>,
     pub(crate) io: Arc<PaneIo>,
 }
 
@@ -116,7 +118,7 @@ pub(crate) struct Panes {
     /// maker may be on another machine.
     makers: HashMap<String, String>,
     /// The helpers whose maker has closed and that nobody has taken over, which close once idle.
-    closing: Vec<String>,
+    closing: HashMap<String, String>,
 }
 
 /// The declared waits the maker watch tells of once they run long, by pane: every wait but a
@@ -145,6 +147,10 @@ fn long_waits(session: &Session) -> HashMap<String, super::makers::Waiting> {
 }
 
 impl Panes {
+    pub(super) fn attending(attended: bool) -> Panes {
+        Panes { attended, ..Panes::default() }
+    }
+
     pub(crate) fn of(shared: &Shared) -> Panes {
         // Until the manifests load, nothing can say whether an agent's prompt is readable, so no
         // agent is found yet and one may still come to any pane.
@@ -195,7 +201,9 @@ impl Panes {
                         blocked_since_ms: record
                             .state_since_ms
                             .filter(|_| record.agent_state() == proto::AgentState::Blocked),
+                        idle_since_ms: record.idle_since_ms,
                         waiting: waits.get(&record.pane).cloned(),
+                        maker_told: terminal.maker_told,
                         agent: agent.clone(),
                         io: terminal.io.clone(),
                     }
@@ -209,7 +217,7 @@ impl Panes {
             });
             let maker = record.maker.clone().filter(|_| !record.maker_closed);
             let former = record.former_labels.clone();
-            let closing = Session::closes_once_idle(pane);
+            let closing = record.maker.clone().filter(|_| Session::closes_once_idle(pane));
             (record.pane.clone(), seen, young, given, callsign, title, maker, former, closing)
         });
         let mut panes = Panes {
@@ -220,8 +228,8 @@ impl Panes {
         };
         drop(session);
         for (pane, seen, young, given, callsign, title, maker, former, closing) in read {
-            if closing {
-                panes.closing.push(pane.clone());
+            if let Some(maker) = closing {
+                panes.closing.insert(pane.clone(), maker);
             }
             if let Some(maker) = maker {
                 panes.makers.insert(pane.clone(), maker);
@@ -273,7 +281,7 @@ impl Panes {
     /// Every helper open here that closes once idle, with whether it is at rest now: its agent
     /// idle and reading its input, or no agent in it and none still expected.
     pub(crate) fn closing(&self) -> impl Iterator<Item = (&String, bool)> {
-        self.closing.iter().map(|pane| {
+        self.closing.keys().map(|pane| {
             let at_rest = match self.agents.get(pane) {
                 Some(seen) => seen.activity == Some(Activity::Idle) && seen.stopped.is_none(),
                 None => self.open.get(pane) == Some(&false),
@@ -282,9 +290,8 @@ impl Panes {
         })
     }
 
-    /// Whether `pane` is a helper open here that closes once idle.
-    pub(crate) fn closes_once_idle(&self, pane: &str) -> bool {
-        self.closing.iter().any(|closing| closing == pane)
+    pub(super) fn orphaned_maker(&self, pane: &str) -> Option<&str> {
+        self.closing.get(pane).map(String::as_str)
     }
 
     /// The pane that made `pane`, when it is a helper open here whose maker has not closed.

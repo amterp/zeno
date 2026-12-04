@@ -598,57 +598,25 @@ fn intent_from(name: &str, pane: Option<String>, opts: &mut Opts) -> mlua::Resul
             give_up_after: opts.duration("give_up_after")?.unwrap_or(Duration::from_mins(10)),
         },
         "cancel" => Intent::Cancel { pane: needs_pane(pane)?, op: opts.required("cancels")? },
-        "close_orphan" => Intent::CloseOrphan { pane: needs_pane(pane)? },
-        "tell_maker" => {
-            Intent::TellMaker { helper: needs_pane(pane)?, body: opts.required("body")? }
-        }
-        "post" => {
-            let to = match opts.take("to") {
-                Some(Json::String(one)) => vec![one],
-                Some(many) => {
-                    opts.fields.insert("to".to_string(), many);
-                    opts.strings("to")?
-                }
-                None => Vec::new(),
-            };
-            let group = opts.string("group")?;
-            if to.is_empty() && group.is_none() {
-                return Err(wrong(format!("{}: `to` or `group` is required", opts.what)));
-            }
-            let guards = opts.guards()?;
-            if pane.is_none() && guards != Guards::default() {
-                return Err(wrong(format!(
-                    "{}: a guard needs `to` to be one pane, whose agent the guard is about",
-                    opts.what
-                )));
-            }
-            Intent::Post {
-                pane,
-                to,
-                group,
-                body: opts.required("body")?,
-                delivery: match opts.string("delivery")?.as_deref() {
-                    None => None,
-                    Some("now") => Some(Delivery::Now),
-                    Some("when-idle") => Some(Delivery::WhenIdle),
-                    Some(other) => {
-                        return Err(wrong(format!(
-                            "{}: `delivery` is 'now' or 'when-idle', and is '{other}'",
-                            opts.what
-                        )));
-                    }
-                },
-                alone: opts.flag("alone")?,
-                options: opts.strings("options")?,
-                guards,
-            }
-        }
+        "close_orphan" => Intent::CloseOrphan {
+            pane: needs_pane(pane)?,
+            expect_rest_since_ms: opts.whole("expect_rest_since_ms")?,
+        },
+        "tell_maker" => Intent::TellMaker {
+            helper: needs_pane(pane)?,
+            body: opts.required("body")?,
+            expect_lifecycle_revision: opts.whole("expect_lifecycle_revision")?,
+            delivery_key: opts.string("delivery_key")?,
+        },
+        "post" => post_intent(pane, opts)?,
         "tell_person" => Intent::TellPerson {
             body: opts.required("body")?,
             about: opts.string("about")?,
             options: opts.strings("options")?,
             key: opts.string("key")?,
             block: opts.whole("block")?,
+            orphaned_at_ms: opts.whole("orphaned_at_ms")?,
+            delivery_key: opts.string("delivery_key")?,
         },
         "wake_again" => Intent::WakeAgain {
             member: opts.required("member")?,
@@ -658,6 +626,49 @@ fn intent_from(name: &str, pane: Option<String>, opts: &mut Opts) -> mlua::Resul
                 .ok_or_else(|| wrong(format!("{}: `expect_first` is required", opts.what)))?,
         },
         other => return Err(wrong(format!("`{other}` is not an intent"))),
+    })
+}
+
+/// The `post` intent: `to` is one pane, a name or a list of names, and a guard needs one pane.
+fn post_intent(pane: Option<String>, opts: &mut Opts) -> mlua::Result<Intent> {
+    let to = match opts.take("to") {
+        Some(Json::String(one)) => vec![one],
+        Some(many) => {
+            opts.fields.insert("to".to_string(), many);
+            opts.strings("to")?
+        }
+        None => Vec::new(),
+    };
+    let group = opts.string("group")?;
+    if to.is_empty() && group.is_none() {
+        return Err(wrong(format!("{}: `to` or `group` is required", opts.what)));
+    }
+    let guards = opts.guards()?;
+    if pane.is_none() && guards != Guards::default() {
+        return Err(wrong(format!(
+            "{}: a guard needs `to` to be one pane, whose agent the guard is about",
+            opts.what
+        )));
+    }
+    Ok(Intent::Post {
+        pane,
+        to,
+        group,
+        body: opts.required("body")?,
+        delivery: match opts.string("delivery")?.as_deref() {
+            None => None,
+            Some("now") => Some(Delivery::Now),
+            Some("when-idle") => Some(Delivery::WhenIdle),
+            Some(other) => {
+                return Err(wrong(format!(
+                    "{}: `delivery` is 'now' or 'when-idle', and is '{other}'",
+                    opts.what
+                )));
+            }
+        },
+        alone: opts.flag("alone")?,
+        options: opts.strings("options")?,
+        guards,
     })
 }
 
@@ -1101,6 +1112,13 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     raw.set("now_ms", located(lua, move |_, ()| Ok(this.env.clock.now_ms()))?)?;
+    raw.set(
+        "duration_ms",
+        located(lua, move |_, value: Value| {
+            let duration = duration_arg("muster.duration_ms", &value)?;
+            u64::try_from(duration.as_millis()).map_err(|_| wrong("muster.duration_ms: too long"))
+        })?,
+    )?;
 
     let this = Arc::clone(shared);
     raw.set(

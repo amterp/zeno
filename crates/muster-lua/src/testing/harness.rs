@@ -471,10 +471,43 @@ impl Harness {
         Ok(())
     }
 
+    pub fn lifecycle(&mut self, reference: &str, fields: &JsonMap) -> Result<(), String> {
+        let id = self.pane_id(reference)?;
+        let pane = {
+            let mut recorded = self.host.recorded();
+            let pane = recorded
+                .world
+                .panes
+                .iter_mut()
+                .find(|pane| pane.id == id)
+                .ok_or_else(|| format!("t.lifecycle: no open pane `{id}`"))?;
+            let Json::Object(mut snapshot) =
+                serde_json::to_value(&*pane).map_err(|e| e.to_string())?
+            else {
+                unreachable!("a pane serializes as an object")
+            };
+            snapshot.extend(fields.clone());
+            let mut updated: Pane = overlay("t.lifecycle", &snapshot)?;
+            let revision = pane.facts.get("lifecycle_revision").and_then(Json::as_u64).unwrap_or(0);
+            updated.facts.insert("lifecycle_revision".into(), Json::from(revision + 1));
+            *pane = updated;
+            pane.clone()
+        };
+        let revision = pane.facts["lifecycle_revision"].clone();
+        let observed = self.about(Kind::PaneLifecycle, &pane).with("revision", revision);
+        self.send(observed);
+        self.settle();
+        Ok(())
+    }
+
     pub fn orphan(&mut self, reference: &str, maker: Option<&str>) -> Result<(), String> {
         let now_ms = self.now_ms();
         let pane = self.change(reference, |pane| {
-            pane.orphan = maker.map(|maker| Orphan { maker: maker.to_string(), since_ms: now_ms });
+            pane.orphan = maker.map(|maker| Orphan {
+                maker: maker.to_string(),
+                since_ms: now_ms,
+                called: None,
+            });
         })?;
         let orphan = serde_json::to_value(&pane.orphan).unwrap_or(Json::Null);
         let orphaned =

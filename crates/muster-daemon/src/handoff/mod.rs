@@ -1208,9 +1208,7 @@ fn told(need: Option<Need>) -> handoff::Told {
     match need {
         Some(Need::Blocked) => handoff::Told::Blocked,
         Some(Need::Stuck) => handoff::Told::Stuck,
-        // A need of idle is judged against when the helper last went to work, which a new
-        // daemon never saw, so it is never told again anyway.
-        Some(Need::Unreported | Need::Waiting) | None => handoff::Told::Nothing,
+        None => handoff::Told::Nothing,
     }
 }
 

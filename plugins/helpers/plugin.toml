@@ -1,0 +1,10 @@
+name = "helpers"
+version = "1.0.0"
+api = 1
+summary = "Tells makers when helpers need them and closes orphaned helpers at rest."
+impact = "Helper notices stop and orphaned helpers stay open"
+
+[settings]
+settle = { type = "duration", default = "10s" }
+wait_after = { type = "duration", default = "10m" }
+escalate_after = { type = "duration", default = "30m" }

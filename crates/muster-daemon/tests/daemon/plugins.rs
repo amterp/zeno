@@ -344,12 +344,12 @@ fn a_daemon_whose_data_holds_no_plugins_says_so_and_runs_none() {
 
 /// The daemon's own data ships the built-in plugins, so a daemon started on it runs them.
 #[test]
-fn the_default_data_runs_compaction_and_wake() {
+fn the_default_data_runs_the_shipped_policy_plugins() {
     let daemon = daemon();
     let mut control = daemon.connect();
     let plugins = listed(&mut control);
     let names: Vec<&str> = plugins.plugins.iter().map(|plugin| plugin.name.as_str()).collect();
-    assert_eq!(names, ["compaction", "wake"], "{plugins:?}");
+    assert_eq!(names, ["compaction", "helpers", "wake"], "{plugins:?}");
     for plugin in &plugins.plugins {
         assert_eq!(plugin.health(), proto::PluginHealth::Running, "{plugin:?}");
     }
@@ -475,12 +475,22 @@ muster.on("msg.posted", function(ev)
     muster.post{ group = "g", to = { "stranger" }, op = op, body = "never posted" }
   elseif verb == "maker" then
     pane:tell_maker{ op = op, body = "your helper needs you" }
+  elseif verb == "stale-maker" then
+    pane:tell_maker{ op = op, body = "obsolete notice",
+      expect_lifecycle_revision = muster.store:get("first_lifecycle") }
   elseif verb == "person" then
     muster.tell_person{ about = pane, block = pane.block_since_ms or 1, op = op,
       body = "an agent is at a dialog" }
   elseif verb == "wake" then
     muster.wake_again{ member = "b", group = "g", expect_first = 1, op = op }
   end
+end)
+muster.on("pane.lifecycle", function(ev)
+  if ev.pane ~= "h1" or not ev.revision then return end
+  if not muster.store:get("first_lifecycle") then
+    muster.store:set("first_lifecycle", ev.revision)
+  end
+  muster.store:set("latest_lifecycle", ev.revision)
 end)
 muster.on("intent.done", function(ev)
   local done = muster.store:get("done") or {}
@@ -828,6 +838,22 @@ fn a_plugin_tells_a_helpers_maker_and_the_person_once_per_dialog() {
 
     tell_asker(&mut control, "wake p1 stale");
     assert_eq!(asker_heard(&daemon, 6)[5], "stale:line:refused:first_changed");
+}
+
+#[test]
+fn a_plugin_cannot_tell_a_maker_after_its_observed_helper_revision_changes() {
+    let (daemon, mut control) = with_an_asker();
+    make(&mut control, helper("h1", "p1", in_new_tab("t2")));
+    daemon.run_agent("h1");
+    saved_when(&daemon, "asker", "the first helper observation", |saved| {
+        saved["global"]["first_lifecycle"].is_number()
+    });
+    daemon.set_agent_state("h1", proto::AgentState::Blocked);
+    saved_when(&daemon, "asker", "the next helper observation", |saved| {
+        saved["global"]["latest_lifecycle"] != saved["global"]["first_lifecycle"]
+    });
+    tell_asker(&mut control, "stale-maker h1 expired");
+    assert_eq!(asker_heard(&daemon, 1), ["expired:line:refused:pane_changed"]);
 }
 
 const THRESHOLDS_MANIFEST: &str = "name = \"compaction\"\nversion = \"1.0.0\"\napi = 1\n\n\

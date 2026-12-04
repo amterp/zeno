@@ -601,6 +601,7 @@ pub struct Observation {
 | `pane.moved` | pane | `directory` | The working directory changed. |
 | `pane.rest` | pane | `since_ms` or nil | The pane came to rest or left it (`rest_since_ms`, section 11.2). |
 | `pane.orphaned` | pane | `maker`, `orphan` | A helper's maker closed, or somebody kept or adopted the helper since. `orphan` is the pane's field of that name (section 11.2), nil once it is no longer one. |
+| `pane.lifecycle` | pane | `revision` when present | A local helper's turn, wait, activity, maker availability, messaging facts or eligibility to close changed. Read the pane again. A missing revision means the daemon no longer tracks it as a helper or an orphan. |
 | `msg.posted` | group | `group`, `seq`, `from`, `to`, `urgent`, `body` (first 4 KiB) | A message was stored. `urgent` is true when it was delivered at once, at work too. |
 | `msg.read` | group | `group`, `by`, `through` | A member's read cursor moved. |
 | `msg.holding` | group | `group`, `member`, `holding` or nil | What a member holds unread changed: it began or stopped holding, a partial read moved its first unread message, or its wake state or reach changed. `holding` is the entry `muster.holding` returns (section 11.2). |
@@ -1265,7 +1266,7 @@ A pane has these fields, all read-only:
 | `state`, `state_source`, `since_ms` | `"working"`, `"blocked"`, `"idle"`, `"waiting"`, `"stuck"`, `"done"`, `"unknown"`, `"unreachable"`. |
 | `activity`, `work_since_ms`, `block_since_ms` | The state without `done` (section 6.1), since when the agent has worked without a break, and since when it has been blocked. The last two are nil when they do not apply, and they name one stretch of work or one block however the shown state moves meanwhile. |
 | `wait` | `reason`, `since_ms`, `ran_out`, or nil: a wait the agent declared. |
-| `orphan` | `maker`, `since_ms`, or nil. Set while the pane is a helper whose maker closed and nobody kept or adopted it (`Session::closes_once_idle`). A plugin loaded after the maker closed reads it here. |
+| `orphan` | `maker`, `since_ms` and `called`, or nil. Set while the pane is a helper whose maker closed and nobody kept or adopted it. An orphan restored without a record of the close has `since_ms = 0` and no `called`. |
 | `context`, `rev` | The context generation (section 4.4) and the record's revision. |
 | `rest_since_ms` | Since when the pane has been at rest without a break, or nil. "At rest" is the predicate `Session::close_with_maker` checks and `Panes::closing` reads today: no unread input, no declared wait, no restart under way, and an idle agent or, with none detected, the startup grace passed. It is nil while an agent is still expected. A change sends `pane.rest`. |
 | `facts` | `context_used` (percent), `context_tokens`, `subagents`, `waiting`, `compacting`, `model`, `idle_since_ms`, `last_input_ms`. Each nil until the agent has said it. |
@@ -1274,6 +1275,8 @@ A pane has these fields, all read-only:
 | `turn` | `serial`, `typed_by`. |
 | `unread` | `program`, `bytes`, or nil. |
 | `maker`, `helpers`, `quiet`, `hidden` | |
+| `maker_busy` | `free`, `busy` or `unknown`. The owning daemon checks local makers directly and asks the linked daemon about remote ones. |
+| `facts.lifecycle_revision` | The revision identifying the helper facts in this snapshot. Pass it to `pane:tell_maker` to check the facts again before posting. |
 | `last_post_ms`, `asked_since_post` | From the messaging service. |
 
 `context_tokens`, `idle_since_ms` and the `events` stream are added by cards `a_3B65J1t32` and
@@ -1288,10 +1291,10 @@ those cards.
 | `pane:clear{ then_prompt, expect_session, unless_pending, op }` | `Clear` |
 | `pane:type_when_ready(text, { as, expect_session, give_up_after, op })` | `TypeWhenReady`. `as` is `"ring"` (the default) or `"chore"`. |
 | `pane:cancel(op)` | `Cancel` |
-| `pane:close_orphan{ op }` | `CloseOrphan` |
+| `pane:close_orphan{ expect_rest_since_ms, op }` | `CloseOrphan`. The optional guard requires the same stretch of rest on the pane's daemon. |
 | `muster.post{ to, group, body, delivery, alone, options, expect_session, unless_pending, op }` | `Post`. `to` is a pane, a participant's name, or a list of names in `group`. `delivery` is `'now'` or `'when-idle'`, against the group's own; left out, the group decides. |
-| `pane:tell_maker{ body, op }` | `TellMaker`, about this helper. |
-| `muster.tell_person{ body, about, options, key, block, op }` | `TellPerson` |
+| `pane:tell_maker{ body, expect_lifecycle_revision, delivery_key, op }` | `TellMaker`, about this helper. |
+| `muster.tell_person{ body, about, options, key, block, orphaned_at_ms, delivery_key, op }` | `TellPerson`. For a notice about a closed maker, pass the maker as `about` and the observed close time as `orphaned_at_ms`. The daemon checks that the same close still has eligible orphans. |
 | `muster.wake_again{ member, group, expect_first, op }` | `WakeAgain` |
 
 Each returns the submission's `id`, or `nil, reason` when the intent could not be queued, so a
@@ -1300,6 +1303,10 @@ submission's `id` and submits nothing. `muster.retry(ev)` sends again the submis
 `intent.done` with `lost` was about, and returns `true`, or `nil, reason` when it is declined
 (section 6.2). `expect_context` is accepted wherever
 `expect_session` is.
+
+`TellMaker` and `TellPerson` can set a `delivery_key` to identify one post through handoff.
+Use the same key and body when retrying the notice. The group's home remembers the post under
+the plugin and sending machine for a day. The key is independent of the submission's `op`.
 `then_prompt` is `then` in the request; `then` is a Lua keyword. `expect_session` takes a session id,
 or `false` to require that the pane has no session; leaving it out sets no guard.
 
@@ -1308,6 +1315,7 @@ or `false` to require that the pane has no session; leaving it out sets no guard
 | Call | |
 |---|---|
 | `muster.store`, `pane:store()` | Section 8.1. |
+| `muster.duration_ms(text)` | Reads a duration with a unit and returns its length in milliseconds. |
 | `muster.after`, `muster.schedule`, `muster.unschedule`, `muster.scheduled` | Section 8.3. |
 | `pane:config()` | This plugin's settings resolved for that pane (section 13). |
 | `pane:decorate(key, spec)`, `pane:undecorate(key)` | Section 12.3. |
@@ -1772,6 +1780,7 @@ end)
 |---|---|
 | `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane. |
 | `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.session(pane, id, change)`, `t.turn(pane, {...})`, `t.orphan(pane, maker)` | Change a pane. |
+| `t.lifecycle(pane, {...})` | Change a helper's observed facts, update its lifecycle revision and deliver the observation. |
 | `t.post{...}`, `t.read(member, group, through)`, `t.holding(member, group, {...})`, `t.busy(participant, answer)`, `t.reach(in_reach)` | Change messaging. `t.read` part way moves a member's first unread message. |
 | `t.link(machine, up)` | Take a link down or bring it up: mirrored panes become `unreachable`, holdings from that machine `stale`, and intents for it end `refused` or `lost` as `t.lose_next()` chooses. |
 | `t.emit(name, payload)` | Another plugin's event, `plugin.<id>.<namespace>.<name>`. It cannot forge a daemon's observation. |
@@ -2257,7 +2266,13 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
 8. **Decorations**. Built on daemon 1.20 and API 0.8. The shell draws badges, subtitles and statuses.
 9. **`ui.banner`**, then `ui.pick` and `ui.input` once the omni bar exists.
 10. **Generated reference docs.**
-11. **The wake plugin** (`a_3B65QbqKN`), then helpers and stalls (`a_3B7OSzarP`), one at a time.
+11. **The wake plugin** (`a_3B65QbqKN`).
+12. **Helpers, stall notices, then group conversation policy** (`a_3B7OSzarP`).
+    The `helpers` plugin judges helper notices and orphan timing on the helper's daemon.
+    Rust supplies current facts and checks each action before it runs. A disabled or broken
+    plugin leaves orphans open. Rust still marks them, makes them eligible for attention and
+    reopens helpers with their maker. The stall judge still runs in Rust and shares the facts
+    for looking up a maker and learning whether it can hear a notice.
 
 Steps 6 to 10 do not depend on each other.
 

@@ -10,6 +10,7 @@ mod carry;
 mod command;
 mod compacts;
 mod doorbell;
+mod helper_facts;
 mod holding;
 mod long_blocks;
 mod makers;
@@ -28,6 +29,7 @@ mod waits;
 mod wire;
 
 pub(crate) use doorbell::{Doorbell, read_accepted};
+pub(crate) use helper_facts::RestWitness;
 pub(crate) use makers::Need;
 
 /// A stall of a pane's agent that whoever waits was told of, which a handoff carries so the new
@@ -72,7 +74,7 @@ pub(crate) fn declare_human_home(shared: &Shared, peer: Option<&muster_msg::Peer
 
 pub(crate) use peer::Peers;
 pub(crate) use plugin_posts::{
-    Answered, Carriers, Ended as PostEnded, Post as PluginPost, Said, TellPerson,
+    Answered, Carriers, Ended as PostEnded, Post as PluginPost, Said, TellMaker, TellPerson,
     post as plugin_post, tell_maker, tell_person, wake_again,
 };
 #[cfg(test)]
@@ -80,6 +82,20 @@ pub(crate) use presence::Panes as TestPresence;
 pub(crate) use presence::agent_to_come;
 pub(crate) use typist::Dispatched;
 pub(crate) use waits::{Declared, Over, exists as process_exists};
+
+pub(crate) fn plugin_busy(shared: &Shared, participant: &str) -> muster_lua::host::Busy {
+    let panes = Panes::of(shared);
+    let messages = shared.messages();
+    let service = &messages.service;
+    let pane = service.participant(participant).and_then(|member| member.pane.as_deref());
+    let local = pane
+        .filter(|pane| panes.exists(pane))
+        .or_else(|| panes.exists(participant).then_some(participant));
+    local.map_or_else(
+        || messages.helper_facts.busy_elsewhere(participant),
+        |pane| makers::local_hearing(service, &panes, pane, now_ms()),
+    )
+}
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -185,6 +201,7 @@ pub(crate) struct Messages {
     plugins: Option<crate::plugins::MessageObserver>,
     /// What each member here holds unread, worked out while a plugin runs.
     holdings: holding::Holdings,
+    pub(crate) helper_facts: helper_facts::Facts,
 }
 
 /// The participants who took names for themselves, by name, as the session reads them.
@@ -241,6 +258,7 @@ impl Messages {
             published: Published::new(&api),
             plugins: None,
             holdings: holding::Holdings::default(),
+            helper_facts: helper_facts::Facts::default(),
             api,
             cause: None,
         }

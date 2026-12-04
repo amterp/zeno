@@ -26,7 +26,11 @@ impl Host for DaemonHost {
         // One lock at a time, each let go before the next is taken.
         let mut world = shared.lock().plugin_world(&self.machine.id);
         world.panes.extend(shared.api.linked.plugin_panes());
-        world.groups = shared.messages().plugin_groups(&self.machine.id);
+        {
+            let messages = shared.messages();
+            world.groups = messages.plugin_groups(&self.machine.id);
+            messages.helper_facts.apply(&mut world);
+        }
         // A member here has its participant's pane; one on another machine is found by its
         // callsign among the mirrored panes.
         for group in &mut world.groups {
@@ -47,8 +51,10 @@ impl Host for DaemonHost {
         shared.messages().plugin_holdings()
     }
 
-    fn busy(&self, _participant: &str) -> Busy {
-        Busy::Unknown
+    fn busy(&self, participant: &str) -> Busy {
+        self.shared
+            .upgrade()
+            .map_or(Busy::Unknown, |shared| crate::messages::plugin_busy(&shared, participant))
     }
 
     /// Reads the subject pane's session and context under the session lock, lets it go, and

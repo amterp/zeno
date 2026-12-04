@@ -1949,7 +1949,7 @@ fn a_helper_at_a_dialog_tells_its_maker_once() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
 
-    logging.logged_until(r#""event":"msg.helper.told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -2001,7 +2001,7 @@ fn a_helper_whose_wait_ran_out_tells_its_maker_so() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
 
     logging.logged_until(r#""event":"daemon.wait.over""#, Duration::from_secs(20));
-    logging.logged_until(r#""event":"msg.helper.told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -2046,7 +2046,7 @@ fn long_helper_wait(pid: Option<u32>) {
     let mut logging = following(&agent.daemon);
     expect(&mut agent.control, declare(), proto::Outcome::Done);
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
-    logging.logged_until(r#""event":"msg.helper.told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -2062,7 +2062,7 @@ fn long_helper_wait(pid: Option<u32>) {
 
     let mut logging = following(&agent.daemon);
     expect(&mut agent.control, declare(), proto::Outcome::Done);
-    logging.logged_times_until(r#""event":"msg.helper.told""#, 2, Duration::from_secs(20));
+    logging.logged_times_until(r#""event":"plugin.helpers.told""#, 2, Duration::from_secs(20));
     assert_eq!(agent.read_in_its_pane().len(), 1, "a replacement wait is noticed again");
 
     let replaced = agent.daemon.replace(None);
@@ -2120,12 +2120,12 @@ fn a_helper_blocked_while_its_maker_works_is_told_once_the_maker_is_free() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
 
-    logging.logged_until(r#""event":"msg.helper.held""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.held""#, Duration::from_secs(20));
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "told a busy maker");
 
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
-    logging.logged_until(r#""event":"msg.helper.told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     let callsign = snapshot(&mut agent.control)
@@ -2150,7 +2150,7 @@ fn a_helper_answered_while_its_maker_worked_is_not_told() {
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    logging.logged_until(r#""event":"msg.helper.held""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.held""#, Duration::from_secs(20));
 
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
@@ -2203,10 +2203,10 @@ fn a_helpers_dialog_its_maker_leaves_is_told_to_the_person() {
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    logging.logged_until(r#""event":"msg.helper.told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
     assert_eq!(agent.read_in_its_pane().len(), 1, "the maker hears first");
 
-    let escalated = r#""event":"msg.helper.escalated""#;
+    let escalated = r#""event":"plugin.helpers.escalated""#;
     let logged = logging.logged_until(escalated, Duration::from_secs(40));
     assert!(logged.iter().any(|line| line.line.contains(escalated)), "never told the person");
     let read = agent.reading(msg_request::Caller::default());
@@ -2252,7 +2252,7 @@ fn a_helpers_dialog_told_to_the_person_is_not_told_again_after_a_handoff() {
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    logging.logged_until(r#""event":"msg.helper.escalated""#, Duration::from_secs(40));
+    logging.logged_until(r#""event":"plugin.helpers.escalated""#, Duration::from_secs(40));
     assert_eq!(agent.reading(msg_request::Caller::default()).len(), 1, "told before");
 
     let answer = agent.daemon.replace(None);
@@ -2278,7 +2278,7 @@ fn a_helper_blocked_across_a_handoff_tells_its_maker_once() {
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    logging.logged_until(r#""event":"msg.helper.told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
     assert_eq!(agent.read_in_its_pane().len(), 1);
 
     let answer = agent.daemon.replace(None);
@@ -2517,7 +2517,7 @@ fn an_idle_helper_closes_with_its_maker_and_nobody_is_told() {
 
     expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
     logging.logged_until(r#""event":"daemon.helper.closed_with_maker""#, Duration::from_secs(20));
-    logging.logged_until(r#""event":"msg.helper.orphans_closed""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.orphans_closed""#, Duration::from_secs(20));
 
     let snapshot = snapshot(&mut agent.control);
     let open: Vec<&str> = snapshot.panes.iter().map(|pane| pane.pane.as_str()).collect();
@@ -2525,6 +2525,39 @@ fn an_idle_helper_closes_with_its_maker_and_nobody_is_told() {
     let remembered: Vec<&str> = snapshot.closed.iter().map(|pane| pane.pane.as_str()).collect();
     assert_eq!(remembered, ["p2", "p1"], "newest first, each for a reopen to bring back");
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new());
+}
+
+#[test]
+fn a_disabled_helper_plugin_leaves_an_orphan_open_and_stops_notices() {
+    use proto::session_request::{DisablePlugin, EnablePlugin, Request};
+
+    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1")]);
+    expect(
+        &mut agent.control,
+        session(Request::DisablePlugin(DisablePlugin { name: "helpers".into(), all_user: false })),
+        proto::Outcome::Done,
+    );
+    agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(agent.read_as("p1").is_empty(), "a disabled plugin told the maker");
+
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    make(&mut agent.control, create("p9", in_new_tab("t9")));
+    expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
+    std::thread::sleep(Duration::from_secs(2));
+    let panes = snapshot(&mut agent.control).panes;
+    let orphan = panes.iter().find(|pane| pane.pane == "p2").expect("the helper stays open");
+    assert!(orphan.maker_closed && !orphan.quiet, "{orphan:?}");
+    assert!(agent.reading(msg_request::Caller::default()).is_empty());
+
+    let mut logging = following(&agent.daemon);
+    expect(
+        &mut agent.control,
+        session(Request::EnablePlugin(EnablePlugin { name: "helpers".into() })),
+        proto::Outcome::Done,
+    );
+    logging.logged_until(r#""event":"daemon.helper.closed_with_maker""#, Duration::from_secs(20));
+    assert_eq!(open_panes(&mut agent.control), ["p9"]);
 }
 
 /// A helper at work as its maker closes runs on, no longer quiet, and the person is told once
@@ -2540,7 +2573,7 @@ fn a_helper_at_work_outlives_its_maker_until_it_is_idle() {
     expect(&mut window, attending_request(), proto::Outcome::Done);
 
     expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
-    logging.logged_until(r#""event":"msg.helper.orphans_told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.orphans_told""#, Duration::from_secs(20));
     // The windows are handed Muster's words, for the banner to say rather than a count.
     let told = loop {
         if let Some(proto::event::Event::HumanNotice(told)) = window.next_event().event
@@ -2642,7 +2675,7 @@ fn a_maker_closing_with_its_helpers_tells_nobody() {
         tab: "t1".to_string(),
     }));
     expect(&mut agent.control, close, proto::Outcome::Done);
-    logging.logged_until(r#""event":"msg.helper.orphans_closed""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.orphans_closed""#, Duration::from_secs(20));
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new());
 }
 
@@ -2681,7 +2714,7 @@ fn a_maker_closed_on_another_machine_frees_its_helpers_here() {
     };
 
     expect(&mut agent.control, closed("p9far"), proto::Outcome::Done);
-    logging.logged_until(r#""event":"msg.helper.orphans_told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.orphans_told""#, Duration::from_secs(20));
     let helper = snapshot(&mut agent.control).panes.into_iter().find(|pane| pane.pane == "p2");
     assert!(helper.is_some_and(|helper| !helper.quiet && helper.maker_closed));
     let read = agent.reading(msg_request::Caller::default());

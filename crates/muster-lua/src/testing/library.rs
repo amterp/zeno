@@ -376,6 +376,16 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
+        "lifecycle",
+        lua.create_function(move |lua, (pane, snapshot): (Value, Value)| {
+            let pane = reference(lua, "t.lifecycle", &pane)?;
+            let snapshot = fields(lua, "t.lifecycle", &snapshot)?;
+            with(lua, &this, |harness| harness.lifecycle(&pane, &snapshot))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
         "orphan",
         lua.create_function(move |lua, (pane, maker): (Value, Value)| {
             let pane = reference(lua, "t.orphan", &pane)?;

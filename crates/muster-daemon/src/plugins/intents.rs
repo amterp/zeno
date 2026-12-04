@@ -965,10 +965,20 @@ fn carry(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) ->
             };
             queued(shared.lock().ask_ready_line(pane, asked).map(|()| true))
         }
-        Intent::CloseOrphan { pane } => match shared.lock().close_with_maker(pane) {
-            Ok(()) => Carried::Ended { outcome: "done", reason: None },
-            Err(reason) => Carried::refused(reason),
-        },
+        Intent::CloseOrphan { pane, expect_rest_since_ms } => {
+            let expected = match expect_rest_since_ms {
+                Some(since_ms) => {
+                    let witness = shared.messages().helper_facts.rest_witness(pane, *since_ms);
+                    let Some(witness) = witness else { return Carried::refused("pane_changed") };
+                    Some(witness)
+                }
+                None => None,
+            };
+            match shared.lock().close_with_maker(pane, expected) {
+                Ok(()) => Carried::Ended { outcome: "done", reason: None },
+                Err(reason) => Carried::refused(reason),
+            }
+        }
         Intent::Post { .. }
         | Intent::TellMaker { .. }
         | Intent::TellPerson { .. }
@@ -1024,6 +1034,14 @@ fn elsewhere(shared: &Shared, intent: &Intent) -> Elsewhere {
             } else {
                 Elsewhere::Here
             }
+        }
+        Intent::CloseOrphan { pane, expect_rest_since_ms: Some(_) } if far(pane).is_some() => {
+            Elsewhere::Unreachable("a guarded orphan close must run on the pane's daemon")
+        }
+        Intent::TellPerson { about: Some(pane), delivery_key: Some(_), .. }
+            if far(pane).is_some() =>
+        {
+            Elsewhere::Unreachable("a keyed notice must run on the pane's daemon")
         }
         _ => intent
             .pane()
@@ -1104,7 +1122,7 @@ fn far_request(
                 submission,
             })),
         },
-        Intent::CloseOrphan { pane: id } => FarRequest {
+        Intent::CloseOrphan { pane: id, .. } => FarRequest {
             name: "pane.close_orphan",
             option: None,
             guarded: false,
@@ -1245,16 +1263,18 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
             };
             messages::plugin_post(shared, shared.plugins.carriers(), &post, ended())
         }
-        Intent::TellMaker { helper, body } => messages::tell_maker(
-            shared,
-            shared.plugins.carriers(),
-            plugin.as_str(),
-            *id,
-            helper,
-            body,
-            ended(),
-        ),
-        Intent::TellPerson { body, about, options, key, block } => {
+        Intent::TellMaker { helper, body, expect_lifecycle_revision, delivery_key } => {
+            let tell = messages::TellMaker {
+                plugin: plugin.as_str(),
+                submission: *id,
+                helper,
+                body,
+                expect_lifecycle_revision: *expect_lifecycle_revision,
+                delivery_key: delivery_key.as_deref(),
+            };
+            messages::tell_maker(shared, shared.plugins.carriers(), &tell, ended())
+        }
+        Intent::TellPerson { body, about, options, key, block, orphaned_at_ms, delivery_key } => {
             if let Some(key) = key {
                 log::info("plugin.tell_person.key", fields! { "plugin" => plugin, "key" => key });
             }
@@ -1265,6 +1285,8 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
                 about: about.as_deref(),
                 options,
                 block: *block,
+                orphaned_at_ms: *orphaned_at_ms,
+                delivery_key: delivery_key.as_deref(),
                 retry: submitted.lost_to.is_some(),
             };
             messages::tell_person(shared, shared.plugins.carriers(), &tell, ended())

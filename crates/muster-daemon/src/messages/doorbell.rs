@@ -1253,7 +1253,7 @@ fn run(shared: &Weak<Shared>) {
     let mut lines = Lines::default();
     let mut moving = Moving::new();
     let mut stalls = Stalls::new(Instant::now());
-    let mut makers = Makers::new();
+    let mut makers = Makers::default();
     let mut waits = Waits::new();
     let mut telling = super::holding::Telling::default();
     // The first look is at once: a daemon that starts may already hold wakes to ring again.
@@ -1269,7 +1269,6 @@ fn run(shared: &Weak<Shared>) {
         // is exactly when nothing would wake the doorbell to look.
         let (stalls_told, blocks) = shared.lock().take_carried_watches();
         stalls.carry(stalls_told, &blocks);
-        makers.carry_blocks(&blocks);
         sleep = sleep.min(stalls::look(&shared, &mut stalls, &makers));
         // On every wake rather than a clock of its own: every change in an agent wakes it.
         sleep = sleep.min(makers::look(&shared, &mut makers));
