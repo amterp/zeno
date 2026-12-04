@@ -62,6 +62,9 @@ pub(crate) struct Post<'a> {
     pub(crate) alone: bool,
     pub(crate) options: &'a [String],
     pub(crate) guards: &'a compaction::Guards,
+    /// A retry of one that ended `lost`: it may be at its home already, which answers from its
+    /// memory, so the guards checked when it was first sent are not checked again.
+    pub(crate) retry: bool,
 }
 
 /// Posts a plugin's message: to the one recipient alone when it names no group, or in its
@@ -83,7 +86,7 @@ pub(crate) fn post(
         return Said::Refused("invalid");
     }
     let guarded = post.guards.session.is_some() || post.guards.context.is_some();
-    let guarded = guarded || post.guards.unless_pending;
+    let guarded = (guarded || post.guards.unless_pending) && !post.retry;
     if post.alone && post.group.is_some() {
         return Said::Refused("invalid");
     }
