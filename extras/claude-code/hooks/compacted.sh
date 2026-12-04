@@ -30,7 +30,7 @@ function object(text,    n, s, k, j, c, len, depth, quoted, expect, name, start,
         len = length(s[k])
         if (quoted) {
             # After an odd run of backslashes the quote is escaped, and the string goes on.
-            if (k < n && match(s[k], /\\+$/) && RLENGTH % 2) { at += len + 1; continue }
+            if (k < n && backslashes_ending(s[k], len) % 2) { at += len + 1; continue }
             quoted = 0
             if (depth == 1 && expect == "key") {
                 name = substr(text, start, at + len - start); key[name] = 1; expect = "colon"
@@ -57,6 +57,11 @@ function object(text,    n, s, k, j, c, len, depth, quoted, expect, name, start,
         at += len + 1; quoted = 1; start = at
     }
     return 0
+}
+# Counted from the end: a regular expression for the run is retried from every backslash in it.
+function backslashes_ending(text, len,    i) {
+    for (i = len; i > 0 && substr(text, i, 1) == "\\"; i--) ;
+    return len - i
 }
 function unescape(value,    out, p, c, code, low) {
     out = ""

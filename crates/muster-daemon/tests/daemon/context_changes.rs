@@ -267,7 +267,7 @@ fn two_reports_of_one_compaction_are_one_change() {
     );
     assert_eq!(change(&mut control), first, "the same boundary again");
 
-    std::thread::sleep(std::time::Duration::from_millis(2));
+    std::thread::sleep(Duration::from_millis(2));
     said(&mut control, named("boundary-2"));
     assert_ne!(change(&mut control), first, "another compaction");
 }
@@ -286,7 +286,7 @@ fn a_hook_left_waiting_shares_its_parents_compaction() {
 
     std::thread::scope(|threads| {
         threads.spawn(|| run_report_hook(&command, &input, &daemon));
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        std::thread::sleep(Duration::from_millis(500));
         threads.spawn(|| run_report_hook(&command, &input, &daemon));
         let line = CLAUDE_BOUNDARIES.lines().last().unwrap();
         let mut boundary: serde_json::Value = serde_json::from_str(line).unwrap();
@@ -431,7 +431,13 @@ fn a_boundary_cut_off_is_not_one() {
 fn a_large_record_mentioning_a_boundary_is_read_at_once() {
     let large = |now: u64| {
         let result = "\"subtype\":\"compact_boundary\" \\ ".repeat(20_000);
-        let record = serde_json::json!({ "type": "user", "toolUseResult": { "stdout": result } });
+        // A run of backslashes and then another character, which a regular expression for the
+        // run would scan from each backslash.
+        let run = format!("compact_boundary {}x", "\\".repeat(30_000));
+        let record = serde_json::json!({
+            "type": "user",
+            "toolUseResult": { "stdout": result, "stderr": run },
+        });
         format!("{record}\n{}", boundary_at(now))
     };
     let (change, took) = compaction_reported_after(Some(large));
