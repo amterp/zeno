@@ -24,7 +24,7 @@ muster-api.workspace = true
 # muster-vt, and the seam - so this keeps the promise below.
 muster-core.workspace = true
 # Starting this machine's daemon when a `muster msg` verb finds none, by the app's own code. Not
-# the daemon client, which would bring ssh, the remote install's archive and digest, and agent
+# the daemon client, which would bring the remote install's archive and digest, and agent
 # detection with it.
 muster-daemon-launch.workspace = true
 muster-daemon-proto.workspace = true
@@ -34,6 +34,7 @@ muster-detect.workspace = true
 # `muster plugin check` and `test` run a plugin in the real interpreter with no daemon.
 muster-lua.workspace = true
 muster-proto.workspace = true
+muster-ssh.workspace = true
 prost.workspace = true
 serde.workspace = true
 serde_json.workspace = true

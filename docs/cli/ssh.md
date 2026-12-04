@@ -1,4 +1,4 @@
-# SSH forwards
+# SSH forwards and file copy
 
 Run these commands on the machine running Muster's SSH coordinator. Use the name of an SSH
 machine in `config.toml`, such as `devenv`. The commands work with the app closed.
@@ -35,3 +35,23 @@ Removing an SSH machine or changing its connection settings clears that machine'
 
 Reverse forwards require a Muster daemon that supports them on the SSH machine. Both
 directions use the coordinator's existing SSH connection.
+
+## Copy a file
+
+```sh
+muster cp ./result.json devenv:/tmp/result.json
+muster cp devenv:/tmp/result.json ./result.json
+```
+
+Name exactly one remote file with `MACHINE:/absolute/path`. If a local filename
+contains a colon, use its absolute path or prefix it with `./`. Each command copies one
+file. Quote arguments containing spaces for your shell.
+
+Muster stages the copy beside the destination and renames it into place when the transfer
+finishes. An existing file at that path is replaced. For remote replacement, the SSH server
+must support OpenSSH's atomic SFTP rename. If a disconnect prevents Muster from confirming
+the final rename, check the destination before retrying. Muster reports a staging directory
+that it could not remove.
+
+File copy uses the existing master and the SSH machine's SFTP subsystem. Run it on the
+coordinating machine.

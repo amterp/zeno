@@ -51,6 +51,26 @@ impl Remote {
         }
     }
 
+    pub fn at_master(control_path: String) -> Self {
+        Self {
+            host: "muster-transfer".into(),
+            options: Vec::new(),
+            control_path,
+            only_master: true,
+        }
+    }
+
+    pub fn sftp_batch(&self) -> Command {
+        let mut command = Command::new("sftp");
+        command
+            .args(["-q", "-b", "-", "-F", "/dev/null"])
+            .args(MASTER_ONLY)
+            .arg("-o")
+            .arg(format!("ControlPath={}", self.control_path))
+            .args(["--", &self.host]);
+        command
+    }
+
     #[must_use]
     pub fn only_master(mut self) -> Remote {
         self.only_master = true;
@@ -237,22 +257,16 @@ pub(crate) fn client_arguments(host: &str, options: &[String], control_path: &st
 }
 
 pub(crate) fn master_client_arguments(host: &str, control_path: &str) -> Vec<String> {
-    [
-        "-F",
-        "/dev/null",
-        "-S",
-        control_path,
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ControlMaster=no",
-        "-o",
-        "ProxyCommand=false",
-        host,
-    ]
-    .map(str::to_string)
-    .to_vec()
+    ["-F", "/dev/null", "-S", control_path]
+        .into_iter()
+        .chain(MASTER_ONLY)
+        .chain([host])
+        .map(str::to_string)
+        .collect()
 }
+
+const MASTER_ONLY: [&str; 6] =
+    ["-o", "BatchMode=yes", "-o", "ControlMaster=no", "-o", "ProxyCommand=false"];
 
 /// One shell word, whatever is in it.
 ///

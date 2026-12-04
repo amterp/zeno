@@ -555,6 +555,8 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         }
         Asking::Print(_) => Some(json!("printing something this binary holds")),
         Asking::Plugin(_) => Some(json!("reading a plugin's files on this machine")),
+        Asking::Forward(_) => Some(json!("asking the SSH coordinator for a forward")),
+        Asking::Copy { .. } => Some(json!("copying a file over the SSH coordinator's master")),
         Asking::Survey { closed: false } => {
             Some(json!("listing every open window under this home"))
         }

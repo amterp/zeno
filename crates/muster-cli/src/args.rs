@@ -101,6 +101,10 @@ pub enum Asking {
     /// A Lua plugin's files, read from this machine's disk and answered here.
     Plugin(PluginTask),
     Forward(crate::forward::Command),
+    Copy {
+        from: String,
+        to: String,
+    },
     /// Every window on this machine, asked the same thing and answered together.
     Survey {
         closed: bool,
@@ -280,6 +284,9 @@ enum What {
         #[command(subcommand)]
         command: crate::forward::Command,
     },
+
+    /// Copy one file over an existing SSH link with MACHINE:/path for the remote file
+    Cp { from: String, to: String },
     /// What the window is showing: its daemons, its tabs, its panes, and what each agent is doing
     #[command(args_conflicts_with_subcommands = true)]
     Window {
@@ -1716,6 +1723,7 @@ pub fn parse(
         What::Daemons => send(request::Payload::ReadDaemons(ReadDaemons {})),
         What::Events => Asking::Events,
         What::Forward { command } => Asking::Forward(command.clone()),
+        What::Cp { from, to } => Asking::Copy { from: from.clone(), to: to.clone() },
         What::Upgrade => send(request::Payload::UpgradeMuster(UpgradeMuster {})),
         // The window's verb among the daemon's: a conversation is shown in a window. No daemon
         // is named, which the core reads as this machine's: the human is homed here, and a group
@@ -1971,6 +1979,7 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         Asking::Print(_)
         | Asking::Plugin(_)
         | Asking::Forward(_)
+        | Asking::Copy { .. }
         | Asking::CloseWindow(_)
         | Asking::Install { .. }
         | Asking::RefreshAdapter { .. }

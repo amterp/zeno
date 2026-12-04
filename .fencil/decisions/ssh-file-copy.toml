@@ -1,0 +1,24 @@
+id = "ssh-file-copy"
+question = "How does Muster copy files over a configured SSH link?"
+tags = ["ssh", "cli", "files"]
+paths = ["crates/muster-cli/src/copy.rs", "docs/cli/ssh.md"]
+
+[[revisions]]
+id = "8vp2iodl"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Muster cp copies one file in either direction between the coordinator and a configured SSH
+machine, named as MACHINE:/absolute/path. It streams through OpenSSH SFTP over the existing
+master. It stages the file beside the destination and renames it into place after upload or
+download completes. An ambiguous rename is reported without retrying.
+'''
+why = '''
+A single explicit remote operand keeps machine and path resolution simple. SFTP keeps bulk
+file bytes out of the daemon control protocol. A staged copy avoids replacing an existing file
+with a partial transfer.
+'''
+review = "Overnight design decision for morning review"

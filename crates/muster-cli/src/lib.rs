@@ -21,6 +21,7 @@ use std::path::Path;
 
 pub mod args;
 mod canvas;
+mod copy;
 pub mod daemon;
 mod detection;
 pub mod diagram;
@@ -179,6 +180,12 @@ fn run_command<W: Write>(
         }
         args::Asking::Forward(task) => {
             let rendered = forward::run(task, environment, json);
+            return finish(rendered, json, out, errors);
+        }
+        args::Asking::Copy { from, to } => {
+            let rendered = copy::run(&from, &to, here, environment).map(|()| {
+                if json { serde_json::json!({ "copied": true }).to_string() } else { String::new() }
+            });
             return finish(rendered, json, out, errors);
         }
         args::Asking::Install { harness: name, dry_run } => {

@@ -726,6 +726,7 @@ dependencies = [
  "muster-lua",
  "muster-proto",
  "muster-seam",
+ "muster-ssh",
  "prost",
  "serde",
  "serde_json",

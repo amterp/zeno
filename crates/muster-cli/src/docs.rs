@@ -58,7 +58,7 @@ pub const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "ssh",
-        about: "forward TCP ports and Unix sockets across Muster's SSH links",
+        about: "forward ports and sockets or copy a file over an SSH link",
         text: include_str!("../../../docs/cli/ssh.md"),
     },
     Topic {
