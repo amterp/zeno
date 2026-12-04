@@ -1664,18 +1664,22 @@ impl Session {
             self.windows[window].departed_parts.remove(&(tab, daemon.clone()));
         }
         for departure in found {
-            let window = &mut self.windows[departure.window];
-            if window.composition.keep_apart(&departure.daemon, &departure.tab) {
-                log::info(
-                    "tab.part.departed",
-                    fields! {
-                        "window" => window.name.to_string(),
-                        "daemon" => departure.daemon.to_string(),
-                        "tab" => departure.tab.to_string(),
-                    },
-                );
-                self.departing.push(departure);
-            }
+            self.queue_departure(departure);
+        }
+    }
+
+    fn queue_departure(&mut self, departure: Departure) {
+        let window = &mut self.windows[departure.window];
+        if window.composition.keep_apart(&departure.daemon, &departure.tab) {
+            log::info(
+                "tab.part.departed",
+                fields! {
+                    "window" => window.name.to_string(),
+                    "daemon" => departure.daemon.to_string(),
+                    "tab" => departure.tab.to_string(),
+                },
+            );
+            self.departing.push(departure);
         }
     }
 
