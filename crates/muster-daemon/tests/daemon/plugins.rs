@@ -251,14 +251,16 @@ fn a_pane_that_ends_for_good_takes_its_entries_and_says_who_closed_it() {
     let mut control = daemon.connect();
     assert_eq!(health(&listed(&mut control), "panes"), proto::PluginHealth::Running);
 
+    // It waits for a line, so its entry is saved before it can exit.
     let ending = pane_request::Create {
-        command: Some("sleep 1; exit 4".into()),
+        command: Some("read line; exit 4".into()),
         ..create("ending", in_new_tab("t1"))
     };
     make(&mut control, ending);
     saved_when(&daemon, "panes", "ending's entry", |saved| {
         saved["panes"]["ending"]["kept"] == true
     });
+    daemon.type_into("ending", "go");
     // It exited, so no reopen can bring it back.
     saved_when(&daemon, "panes", "ending's entry to go once it closes", |saved| {
         saved["global"]["closed:ending"].is_string()

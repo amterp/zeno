@@ -34,8 +34,9 @@ const POSTED_BODY_BYTES: usize = 4 * 1024;
 struct Seen {
     agent: Option<String>,
     session: Option<String>,
-    /// When the context last changed, which can happen within one session.
-    context_at_ms: Option<u64>,
+    /// The context's last change, which can happen within one session: its time, the id its
+    /// harness gave and its kind, as two changes can share a millisecond.
+    context: Option<proto::ContextChange>,
     state: PaneState,
     source: StateSource,
     facts: JsonMap,
@@ -49,7 +50,7 @@ impl Seen {
         Seen {
             agent: record.agent.clone(),
             session: record.session_id.clone(),
-            context_at_ms: record.context_change.as_ref().map(|change| change.at_ms),
+            context: record.context_change.clone(),
             state,
             source,
             facts: agent_facts(record),
@@ -234,9 +235,11 @@ fn changes(
         );
     }
     // A context changed by this record says how the session changed; one from before does not.
-    let context = (now.context_at_ms.is_some() && now.context_at_ms != before.context_at_ms)
-        .then(|| record.context_change.as_ref().map(proto::ContextChange::kind))
-        .flatten();
+    let context = now
+        .context
+        .as_ref()
+        .filter(|_| now.context != before.context)
+        .map(proto::ContextChange::kind);
     if before.session != now.session || context.is_some() {
         let change = match context {
             Some(proto::ContextChangeKind::Cleared) => "cleared",
@@ -483,11 +486,20 @@ mod tests {
         context.set_kind(proto::ContextChangeKind::Cleared);
         let cleared = proto::Pane { context_change: Some(context), ..before.clone() };
         observer.observe(&changed(cleared.clone()), 2, None);
-        observer.observe(&changed(cleared), 3, None);
+        observer.observe(&changed(cleared.clone()), 3, None);
+        // Another change in the same millisecond.
+        let mut compacted = proto::ContextChange { at_ms: 5, id: Some("c2".into()), kind: 0 };
+        compacted.set_kind(proto::ContextChangeKind::Compacted);
+        observer.observe(
+            &changed(proto::Pane { context_change: Some(compacted), ..cleared }),
+            4,
+            None,
+        );
 
         let told = feed.take(16);
-        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told.len(), 2, "{told:?}");
         assert_eq!(told[0].body["change"], "cleared");
+        assert_eq!(told[1].body["change"], "compacted");
         assert_eq!(
             (told[0].body["from"].as_str(), told[0].body["to"].as_str()),
             (Some("s1"), Some("s1"))

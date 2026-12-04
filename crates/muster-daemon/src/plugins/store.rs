@@ -4,24 +4,49 @@
 use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use muster_lua::host::{PluginId, PluginStore};
 use muster_lua::store::{StoreError, Stored};
 
 use crate::persist;
 
-#[derive(Debug)]
+/// Clones share what is unwritten, so the worker can retry it while the runtime holds the store.
+#[derive(Debug, Clone)]
 pub(crate) struct FilePluginStore {
     directory: PathBuf,
     /// What a handoff carried that could not be written: the only copy, so it is what a load
-    /// reads until a save of that plugin succeeds.
-    unwritten: Mutex<HashMap<PluginId, Vec<u8>>>,
+    /// reads, and a handoff carries, until it or a later save of that plugin is written.
+    unwritten: Arc<Mutex<HashMap<PluginId, Vec<u8>>>>,
 }
 
 impl FilePluginStore {
     pub(crate) fn in_directory(directory: PathBuf) -> FilePluginStore {
-        FilePluginStore { directory, unwritten: Mutex::new(HashMap::new()) }
+        FilePluginStore { directory, unwritten: Arc::new(Mutex::new(HashMap::new())) }
+    }
+
+    /// Writes again what a handoff carried and could not be written, keeping what still fails.
+    pub(crate) fn retry_unwritten(&self) -> Result<(), StoreError> {
+        let unwritten = self.unwritten().clone();
+        let mut failed = Vec::new();
+        for (plugin, bytes) in unwritten {
+            match self.write(&plugin, &bytes) {
+                Ok(()) => {
+                    let mut kept = self.unwritten();
+                    // A save of something newer may have landed meanwhile and taken its place.
+                    if kept.get(&plugin) == Some(&bytes) {
+                        kept.remove(&plugin);
+                    }
+                }
+                Err(error) => failed.push(error.to_string()),
+            }
+        }
+        if failed.is_empty() { Ok(()) } else { Err(StoreError::Io(failed.join("; "))) }
+    }
+
+    /// What a handoff carried that is still unwritten, for the next handoff to carry.
+    pub(crate) fn unwritten_states(&self) -> Vec<(PluginId, Vec<u8>)> {
+        self.unwritten().iter().map(|(plugin, bytes)| (plugin.clone(), bytes.clone())).collect()
     }
 
     fn unwritten(&self) -> std::sync::MutexGuard<'_, HashMap<PluginId, Vec<u8>>> {
@@ -178,9 +203,12 @@ mod tests {
         assert_eq!(store.load(&written), Ok(Some(Stored::empty(&written))));
         assert!(store.export().unwrap().contains(&(kept.clone(), carried.encode())));
 
+        assert!(store.retry_unwritten().is_err(), "written while the way is still blocked");
         std::fs::remove_dir(store.path(&kept)).unwrap();
-        store.save(&kept, &Stored::empty(&kept)).unwrap();
-        assert_eq!(store.load(&kept), Ok(Some(Stored::empty(&kept))));
+        store.retry_unwritten().unwrap();
+        assert!(store.unwritten_states().is_empty());
+        let fresh = FilePluginStore::in_directory(store.directory.clone());
+        assert_eq!(fresh.load(&kept), Ok(Some(carried)), "the file holds what was carried");
     }
 
     #[test]

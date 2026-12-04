@@ -24,7 +24,8 @@ use crate::session::{Reply, Shared};
 /// How many observations are delivered between looks at the requests waiting, which go first.
 const BATCH: usize = 64;
 
-/// How often closed panes past their time are let go, which tells the plugins `pane.forgotten`.
+/// How often closed panes past their time are let go, which tells the plugins `pane.forgotten`,
+/// and what a handoff carried and could not write is tried again.
 const SWEEP: Duration = Duration::from_mins(1);
 
 /// How often a daemon still bringing its saved panes back is asked whether it has finished, which
@@ -103,6 +104,12 @@ struct Worker {
     /// Set once the daemon has finished bringing back its saved panes, which it never starts
     /// again.
     restored: bool,
+    /// The `resync` put off while restoring, with how many observations were dropped: it forgets
+    /// every pane it does not know, which a pane not back yet would be.
+    owed_resync: Option<u64>,
+    /// The runtime's store, for what a handoff carried and could not write.
+    store: FilePluginStore,
+    sweep_at: Instant,
 }
 
 pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
@@ -129,7 +136,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     let runtime = Runtime::new(
         Box::new(host),
         Arc::new(SystemClock::new()),
-        Box::new(store),
+        Box::new(store.clone()),
         Limits::default(),
     );
     let mut worker = Worker {
@@ -141,6 +148,9 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         phase: Phase::Serving,
         user_disabled: false,
         restored: false,
+        owed_resync: None,
+        store,
+        sweep_at: Instant::now() + SWEEP,
     };
     worker.load();
     let now_ms = crate::state_since::now_ms();
@@ -214,44 +224,84 @@ impl Worker {
     }
 
     fn serve(&mut self, receiver: &Receiver<ToWorker>) {
-        let mut sleep = self.run_timers();
-        let mut sweep_at = Instant::now() + SWEEP;
+        let mut sleep = self.maintain();
         while self.phase != Phase::Stopping {
-            let until_sweep = sweep_at.saturating_duration_since(Instant::now());
+            let until_sweep = self.sweep_at.saturating_duration_since(Instant::now());
             let wait = sleep.map_or(until_sweep, |sleep| sleep.min(until_sweep));
             match receiver.recv_timeout(wait) {
                 Ok(message) => self.handle(message),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {
-                    self.runtime.flush();
+                    self.save_everything();
                     return;
                 }
             }
             self.handle_waiting(receiver);
             self.deliver_queued(receiver);
-            if Instant::now() >= sweep_at {
-                if let Some(shared) = self.shared.upgrade() {
-                    shared.lock().forget_expired_closed();
-                }
-                sweep_at = Instant::now() + SWEEP;
-            }
             if self.phase != Phase::Stopping {
-                sleep = self.run_timers();
+                sleep = self.maintain();
             }
         }
     }
 
-    /// Runs the timers that are due, and the saves they put off, unless the daemon is still
-    /// restoring; says how long until the next.
-    fn run_timers(&mut self) -> Option<Duration> {
+    fn restoring(&mut self) -> bool {
         if !self.restored {
-            let restoring = self.shared.upgrade().is_some_and(|shared| shared.lock().restoring());
-            if restoring {
-                return Some(RESTORING_POLL);
+            if self.shared.upgrade().is_some_and(|shared| shared.lock().restoring()) {
+                return true;
             }
             self.restored = true;
         }
+        false
+    }
+
+    /// What is due whatever the feed holds: the `resync` put off while restoring, the sweep of
+    /// closed panes past their time with another try at writing what a handoff carried, and the
+    /// timers with the saves they put off. None of it runs while the daemon is restoring. Says
+    /// how long until the next timer.
+    fn maintain(&mut self) -> Option<Duration> {
+        if self.restoring() {
+            return Some(RESTORING_POLL);
+        }
+        if let Some(dropped) = self.owed_resync.take() {
+            self.resync(dropped);
+        }
+        if Instant::now() >= self.sweep_at {
+            if let Some(shared) = self.shared.upgrade() {
+                shared.lock().forget_expired_closed();
+            }
+            self.retry_unwritten();
+            self.sweep_at = Instant::now() + SWEEP;
+        }
         self.runtime.run_timers()
+    }
+
+    fn retry_unwritten(&self) {
+        if let Err(error) = self.store.retry_unwritten() {
+            log::warn(
+                "plugin.store.write_failed",
+                fields! {
+                    "error" => error,
+                    "impact" => "a plugin's state carried by a handoff is still held only in \
+                                 memory; if this daemon ends first, that plugin starts again \
+                                 from what its file last held",
+                    "check" => "the disk the daemon's state is on: is it full or read-only?",
+                },
+            );
+        }
+    }
+
+    fn save_everything(&mut self) {
+        self.retry_unwritten();
+        self.runtime.flush();
+    }
+
+    /// `resync` now, or once the restore has finished.
+    fn resync_after_gap(&mut self, dropped: u64) {
+        if self.restoring() {
+            self.owed_resync = Some(self.owed_resync.unwrap_or(0) + dropped);
+        } else {
+            self.resync(dropped);
+        }
     }
 
     /// Delivers everything the feed holds, as the moment the plugins' state is exported is the
@@ -261,7 +311,7 @@ impl Worker {
             for observation in self.feed.take(usize::MAX) {
                 self.runtime.deliver(observation);
             }
-            self.resync(dropped);
+            self.resync_after_gap(dropped);
         }
         for observation in self.feed.take(usize::MAX) {
             self.runtime.deliver(observation);
@@ -284,7 +334,7 @@ impl Worker {
                 for observation in self.feed.take(usize::MAX) {
                     self.runtime.deliver(observation);
                 }
-                self.resync(dropped);
+                self.resync_after_gap(dropped);
             }
             let batch = self.feed.take(BATCH);
             if batch.is_empty() {
@@ -295,7 +345,7 @@ impl Worker {
             }
             self.handle_waiting(receiver);
             if self.phase == Phase::Serving {
-                self.run_timers();
+                self.maintain();
             }
         }
     }
@@ -331,7 +381,13 @@ impl Worker {
                 self.drain();
                 self.runtime.quiesce();
                 self.phase = Phase::Quiesced;
-                let _ = reply.send(self.runtime.export());
+                let mut states = self.runtime.export();
+                for (plugin, bytes) in self.store.unwritten_states() {
+                    if !states.iter().any(|(exported, _)| *exported == plugin) {
+                        states.push((plugin, bytes));
+                    }
+                }
+                let _ = reply.send(states);
             }
             ToWorker::Resume => {
                 if self.phase == Phase::Quiesced {
@@ -342,7 +398,7 @@ impl Worker {
             }
             ToWorker::Stop { save } => {
                 if save {
-                    self.runtime.flush();
+                    self.save_everything();
                 }
                 self.phase = Phase::Stopping;
             }
