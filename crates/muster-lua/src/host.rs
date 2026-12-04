@@ -25,8 +25,8 @@ impl PluginId {
     pub fn new(name: &str) -> Result<PluginId, String> {
         let mut characters = name.chars();
         let starts_right = characters.next().is_some_and(|first| first.is_ascii_lowercase());
-        let rest_is_right = characters
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        let rest_is_right =
+            characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
         if starts_right && rest_is_right && name.len() <= 32 {
             Ok(PluginId(name.to_string()))
         } else {
@@ -101,9 +101,8 @@ impl Default for SystemClock {
 
 impl Clock for SystemClock {
     fn now_ms(&self) -> u64 {
-        let since_epoch = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default();
+        let since_epoch =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         u64::try_from(since_epoch.as_millis()).unwrap_or(u64::MAX)
     }
 
@@ -215,6 +214,8 @@ impl World {
 pub struct Machine {
     pub id: String,
     pub name: String,
+    /// The home directory there, which `~/` in a directory filter stands for.
+    pub home: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -227,6 +228,8 @@ pub struct Person {
 /// A pane as a plugin reads it (section 11.2). Every field is the daemon's, copied.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+// Each flag is one the daemon's own pane record holds.
+#[allow(clippy::struct_excessive_bools)]
 pub struct Pane {
     pub id: String,
     pub callsign: String,
@@ -431,6 +434,8 @@ pub struct Member {
 /// What one member of one group holds unread.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+// Each flag is one the daemon's own answer about a holding carries.
+#[allow(clippy::struct_excessive_bools)]
 pub struct Holding {
     pub member: String,
     pub pane: Option<String>,
@@ -895,9 +900,7 @@ pub mod caps {
             Publication::Event { payload, .. } if bytes(payload) > EVENT_PAYLOAD_BYTES => {
                 Err(Refused::because("event_too_large"))
             }
-            Publication::Record { value: Some(value), .. }
-                if bytes(value) > RECORD_VALUE_BYTES =>
-            {
+            Publication::Record { value: Some(value), .. } if bytes(value) > RECORD_VALUE_BYTES => {
                 Err(Refused::because("record_too_large"))
             }
             Publication::Decoration { decoration: Some(decoration), .. }

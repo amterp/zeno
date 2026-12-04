@@ -1,0 +1,952 @@
+//! One test case's world: a `Runtime` holding the plugin under test, a fake clock, a store in
+//! memory and a recording host, with a method for each fixture `muster.test` offers. Every
+//! fixture changes the host's world and delivers what a daemon would send for that change.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use super::host::RecordingHost;
+use crate::host::{
+    Activity, Busy, Clock, FakeClock, Group, Holding, Json, JsonMap, Kind, Machine, Observation,
+    Orphan, Pane, PaneState, Person, PluginStore, Settings, StateSource, Subject,
+};
+use crate::loader::PluginSource;
+use crate::plugin::{Captured, Limits, Logged};
+use crate::runtime::{Call, Caller, Health, LoadOutcome, Outcome, Runtime};
+use crate::store::MemoryStore;
+
+const OUTCOMES: [&str; 6] = ["done", "refused", "gave_up", "cancelled", "superseded", "lost"];
+
+#[derive(Debug)]
+pub struct Harness {
+    source: PluginSource,
+    runtime: Runtime,
+    clock: Arc<FakeClock>,
+    store: MemoryStore,
+    host: RecordingHost,
+    settings: Settings,
+    captured: Captured,
+    /// What earlier runtimes of this case logged, before a restart or a handoff replaced them.
+    logged: Vec<Logged>,
+    /// How many more observations to lose, and how many have been.
+    dropping: Option<(u64, u64)>,
+    next_pane: u64,
+    next_group: u64,
+    last_seq: HashMap<String, u64>,
+    /// What a mirrored pane showed before its link went down.
+    before_down: HashMap<String, (PaneState, StateSource)>,
+}
+
+/// A value of `T` with the given fields laid over its defaults. A field `T` does not have is a
+/// mistake in the test, and is named.
+fn overlay<T: Default + Serialize + DeserializeOwned>(
+    what: &str,
+    given: &JsonMap,
+) -> Result<T, String> {
+    let Ok(Json::Object(mut fields)) = serde_json::to_value(T::default()) else {
+        return Err(format!("{what}: could not be built"));
+    };
+    for (key, value) in given {
+        if !fields.contains_key(key) {
+            let known = fields.keys().cloned().collect::<Vec<_>>().join(", ");
+            return Err(format!("{what}: `{key}` is not a field. The fields are {known}"));
+        }
+        fields.insert(key.clone(), value.clone());
+    }
+    serde_json::from_value(Json::Object(fields)).map_err(|error| format!("{what}: {error}"))
+}
+
+fn activity_of(state: PaneState) -> Option<Activity> {
+    match state {
+        PaneState::Done => Some(Activity::Idle),
+        PaneState::Unreachable => None,
+        other => Activity::parse(other.as_str()),
+    }
+}
+
+impl Harness {
+    /// Loads the plugin into a fresh runtime and tells it the daemon started fresh.
+    pub fn new(source: &PluginSource) -> Result<Harness, String> {
+        let clock = Arc::new(FakeClock::new());
+        let store = MemoryStore::new();
+        let host = RecordingHost::new();
+        {
+            let mut recorded = host.recorded();
+            recorded.world.machine = Machine {
+                id: "local".to_string(),
+                name: "local".to_string(),
+                home: "/home/test".to_string(),
+            };
+            recorded.world.person = Person { in_reach: true, name: "person".to_string() };
+            recorded.now_ms = clock.now_ms();
+        }
+        let (runtime, captured) = Harness::runtime(&host, &clock, &store);
+        let mut harness = Harness {
+            source: source.clone(),
+            runtime,
+            clock,
+            store,
+            host,
+            settings: Settings::default(),
+            captured,
+            logged: Vec::new(),
+            dropping: None,
+            next_pane: 0,
+            next_group: 0,
+            last_seq: HashMap::new(),
+            before_down: HashMap::new(),
+        };
+        harness.start("fresh")?;
+        Ok(harness)
+    }
+
+    fn runtime(
+        host: &RecordingHost,
+        clock: &Arc<FakeClock>,
+        store: &MemoryStore,
+    ) -> (Runtime, Captured) {
+        let reads: Arc<dyn Clock> = clock.clone();
+        let mut runtime =
+            Runtime::new(Box::new(host.clone()), reads, Box::new(store.clone()), Limits::default());
+        let captured = runtime.capture_log();
+        (runtime, captured)
+    }
+
+    fn start(&mut self, how: &str) -> Result<(), String> {
+        let reports = self.runtime.load(std::slice::from_ref(&self.source), &self.settings);
+        if let Some(LoadOutcome::Failed { error }) =
+            reports.into_iter().map(|report| report.outcome).next()
+        {
+            return Err(format!("the plugin did not load: {error}"));
+        }
+        let started = Observation::new(Kind::DaemonStarted, Subject::None, self.clock.now_ms())
+            .with("how", how);
+        self.runtime.deliver(started);
+        self.settle();
+        Ok(())
+    }
+
+    /// Replaces the runtime with a new one over `store`, as a daemon that starts does.
+    fn replace_runtime(&mut self, store: MemoryStore, how: &str) -> Result<(), String> {
+        self.logged
+            .append(&mut muster_core::diagnostics::poison::lock(&self.captured, "plugin.log"));
+        self.host.recorded().forget_in_flight();
+        self.store = store;
+        (self.runtime, self.captured) = Harness::runtime(&self.host, &self.clock, &self.store);
+        self.start(how)
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.clock.now_ms()
+    }
+
+    fn send(&mut self, observation: Observation) {
+        if let Some((remaining, dropped)) = &mut self.dropping {
+            *remaining -= 1;
+            *dropped += 1;
+            if *remaining == 0 {
+                let resync = Observation::new(Kind::Resync, Subject::None, self.clock.now_ms())
+                    .with("dropped", *dropped);
+                self.dropping = None;
+                self.runtime.deliver(resync);
+            }
+            return;
+        }
+        self.runtime.deliver(observation);
+    }
+
+    /// Delivers every `intent.done` that is ready. A completion is never dropped.
+    fn settle(&mut self) {
+        loop {
+            let next = {
+                let mut recorded = self.host.recorded();
+                recorded.now_ms = self.clock.now_ms();
+                recorded.completions.pop_front()
+            };
+            match next {
+                Some(done) => self.runtime.deliver(done),
+                None => return,
+            }
+        }
+    }
+
+    fn pane_id(&self, reference: &str) -> Result<String, String> {
+        let recorded = self.host.recorded();
+        match recorded.world.pane(reference) {
+            Some(pane) => Ok(pane.id.clone()),
+            None if recorded.world.closed.iter().any(|closed| closed == reference) => {
+                Ok(reference.to_string())
+            }
+            None => Err(format!("there is no pane `{reference}`")),
+        }
+    }
+
+    /// Changes one open pane and returns it as it now is.
+    fn change(&mut self, reference: &str, change: impl FnOnce(&mut Pane)) -> Result<Pane, String> {
+        let mut recorded = self.host.recorded();
+        let Some(pane) = recorded
+            .world
+            .panes
+            .iter_mut()
+            .find(|pane| pane.id == reference || pane.callsign == reference)
+        else {
+            return Err(format!("there is no open pane `{reference}`"));
+        };
+        change(pane);
+        pane.rev += 1;
+        Ok(pane.clone())
+    }
+
+    fn about(&self, kind: Kind, pane: &Pane) -> Observation {
+        Observation::about(kind, pane, self.now_ms())
+    }
+
+    pub fn pane(&mut self, given: &JsonMap) -> Result<Pane, String> {
+        let mut pane: Pane = overlay("t.pane", given)?;
+        if pane.id.is_empty() {
+            self.next_pane += 1;
+            pane.id = format!("p{}", self.next_pane);
+        }
+        if pane.callsign.is_empty() {
+            pane.callsign.clone_from(&pane.id);
+        }
+        if !given.contains_key("activity")
+            && let Some(activity) = activity_of(pane.state)
+        {
+            pane.activity = activity;
+        }
+        if !given.contains_key("since_ms") {
+            pane.since_ms = self.now_ms();
+        }
+        {
+            let mut recorded = self.host.recorded();
+            if pane.machine.is_empty() {
+                pane.machine.clone_from(&recorded.world.machine.id);
+            }
+            if pane.directory.is_empty() {
+                pane.directory = format!("{}/project", recorded.world.machine.home);
+            }
+            let taken = recorded
+                .world
+                .panes
+                .iter()
+                .any(|open| open.id == pane.id || open.callsign == pane.callsign);
+            if taken {
+                return Err(format!("t.pane: `{}` is already open", pane.callsign));
+            }
+            recorded.world.closed.retain(|closed| *closed != pane.id);
+            recorded.world.panes.push(pane.clone());
+        }
+        self.send(self.about(Kind::PaneOpened, &pane));
+        self.settle();
+        Ok(pane)
+    }
+
+    pub fn group(&mut self, given: &JsonMap) -> Result<Group, String> {
+        let mut given = given.clone();
+        if let Some(Json::Array(members)) = given.get_mut("members") {
+            let recorded = self.host.recorded();
+            for member in members.iter_mut() {
+                // A member given by name alone is that pane, when a pane has the name.
+                let Some(name) = member.as_str().map(str::to_string) else { continue };
+                let pane = recorded.world.pane(&name);
+                *member = serde_json::json!({
+                    "name": pane.map_or(name.clone(), |pane| pane.callsign.clone()),
+                    "pane": pane.map(|pane| pane.id.clone()),
+                    "kind": if pane.is_some() { "agent" } else { "person" },
+                });
+            }
+        }
+        let mut group: Group = overlay("t.group", &given)?;
+        if group.id.is_empty() {
+            self.next_group += 1;
+            group.id = format!("g{}", self.next_group);
+        }
+        if group.name.is_empty() {
+            group.name.clone_from(&group.id);
+        }
+        if !given.contains_key("owned") {
+            group.owned = true;
+        }
+        let mut recorded = self.host.recorded();
+        if group.home.is_empty() {
+            group.home.clone_from(&recorded.world.machine.id);
+        }
+        recorded.world.groups.retain(|earlier| earlier.id != group.id);
+        recorded.world.groups.push(group.clone());
+        Ok(group)
+    }
+
+    fn group_id(&self, reference: &str) -> Result<(String, bool), String> {
+        self.host
+            .recorded()
+            .world
+            .groups
+            .iter()
+            .find(|group| group.id == reference || group.name == reference)
+            .map(|group| (group.id.clone(), group.owned))
+            .ok_or_else(|| format!("there is no group `{reference}`. Make it with t.group"))
+    }
+
+    pub fn close(&mut self, reference: &str) -> Result<(), String> {
+        let pane = {
+            let mut recorded = self.host.recorded();
+            let Some(at) = recorded
+                .world
+                .panes
+                .iter()
+                .position(|pane| pane.id == reference || pane.callsign == reference)
+            else {
+                return Err(format!("t.close: there is no open pane `{reference}`"));
+            };
+            let pane = recorded.world.panes.remove(at);
+            recorded.world.closed.push(pane.id.clone());
+            pane
+        };
+        self.send(
+            self.about(Kind::PaneClosed, &pane).with("reason", "closed").with("by", "person"),
+        );
+        self.settle();
+        Ok(())
+    }
+
+    pub fn forget(&mut self, reference: &str) -> Result<(), String> {
+        let id = self.pane_id(reference).map_err(|error| format!("t.forget: {error}"))?;
+        let owned = {
+            let mut recorded = self.host.recorded();
+            let open = recorded.world.panes.iter().position(|pane| pane.id == id);
+            let owned = open.is_none_or(|at| recorded.world.panes.remove(at).owned);
+            recorded.world.closed.retain(|closed| *closed != id);
+            owned
+        };
+        let mut forgotten = Observation::new(Kind::PaneForgotten, Subject::Pane(id), self.now_ms());
+        forgotten.owned = owned;
+        self.send(forgotten);
+        self.settle();
+        Ok(())
+    }
+
+    pub fn state(&mut self, reference: &str, to: &str, source: Option<&str>) -> Result<(), String> {
+        let to = PaneState::parse(to).ok_or_else(|| format!("t.state: `{to}` is not a state"))?;
+        let source = match source {
+            Some(word) => StateSource::parse(word)
+                .ok_or_else(|| format!("t.state: `{word}` is not a source of a state"))?,
+            None => StateSource::Hook,
+        };
+        let now_ms = self.now_ms();
+        let mut before = (PaneState::Unknown, StateSource::Process);
+        let pane = self.change(reference, |pane| {
+            before = (pane.state, pane.state_source);
+            pane.state = to;
+            pane.state_source = source;
+            pane.since_ms = now_ms;
+            if let Some(activity) = activity_of(to) {
+                pane.activity = activity;
+            }
+            pane.block_since_ms = (to == PaneState::Blocked).then_some(now_ms);
+            pane.work_since_ms = (to == PaneState::Working).then_some(now_ms);
+        })?;
+        self.send_state(&pane, before);
+        self.settle();
+        Ok(())
+    }
+
+    fn send_state(&mut self, pane: &Pane, before: (PaneState, StateSource)) {
+        let changed = self
+            .about(Kind::PaneState, pane)
+            .with("from", before.0.as_str())
+            .with("to", pane.state.as_str())
+            .with("source", pane.state_source.as_str())
+            .with("from_source", before.1.as_str())
+            .with("activity", pane.activity.as_str())
+            .with("since_ms", pane.since_ms);
+        self.send(changed);
+    }
+
+    pub fn facts(&mut self, reference: &str, facts: &JsonMap) -> Result<(), String> {
+        let mut changed = Vec::new();
+        let pane = self.change(reference, |pane| {
+            for (key, value) in facts {
+                if pane.facts.get(key) != Some(value) {
+                    changed.push(Json::String(key.clone()));
+                }
+                pane.facts.insert(key.clone(), value.clone());
+            }
+        })?;
+        let reported = self
+            .about(Kind::PaneFacts, &pane)
+            .with("changed", changed)
+            .with("facts", Json::Object(pane.facts.clone()));
+        self.send(reported);
+        self.settle();
+        Ok(())
+    }
+
+    pub fn session(
+        &mut self,
+        reference: &str,
+        to: Option<&str>,
+        change: Option<&str>,
+    ) -> Result<(), String> {
+        let mut from = None;
+        let pane = self.change(reference, |pane| {
+            from = pane.session.take();
+            pane.session = to.map(str::to_string);
+            pane.context += 1;
+        })?;
+        let changed = self
+            .about(Kind::PaneSession, &pane)
+            .with("from", from)
+            .with("to", to)
+            .with("change", change.unwrap_or("changed"));
+        self.send(changed);
+        self.settle();
+        Ok(())
+    }
+
+    pub fn turn(&mut self, reference: &str, given: &JsonMap) -> Result<(), String> {
+        let serial = given.get("serial").and_then(Json::as_u64);
+        let typed_by = match given.get("typed_by") {
+            Some(Json::String(word))
+                if ["someone", "doorbell", "chore"].contains(&word.as_str()) =>
+            {
+                word.clone()
+            }
+            Some(other) => {
+                return Err(format!(
+                    "t.turn: `typed_by` is someone, doorbell or chore, and was given {other}"
+                ));
+            }
+            None => "someone".to_string(),
+        };
+        if let Some(unknown) =
+            given.keys().find(|key| !["serial", "typed_by"].contains(&key.as_str()))
+        {
+            return Err(format!(
+                "t.turn: `{unknown}` is not a field. The fields are serial and typed_by"
+            ));
+        }
+        let pane = self.change(reference, |pane| {
+            pane.turn.serial = serial.unwrap_or(pane.turn.serial + 1);
+            pane.turn.typed_by = Some(typed_by.clone());
+        })?;
+        let began = self
+            .about(Kind::PaneTurn, &pane)
+            .with("serial", pane.turn.serial)
+            .with("typed_by", typed_by);
+        self.send(began);
+        self.settle();
+        Ok(())
+    }
+
+    pub fn orphan(&mut self, reference: &str, maker: Option<&str>) -> Result<(), String> {
+        let now_ms = self.now_ms();
+        let pane = self.change(reference, |pane| {
+            pane.orphan = maker.map(|maker| Orphan { maker: maker.to_string(), since_ms: now_ms });
+        })?;
+        let orphan = serde_json::to_value(&pane.orphan).unwrap_or(Json::Null);
+        let orphaned =
+            self.about(Kind::PaneOrphaned, &pane).with("maker", maker).with("orphan", orphan);
+        self.send(orphaned);
+        self.settle();
+        Ok(())
+    }
+
+    /// Stores a message in a group and returns its sequence number.
+    pub fn post(&mut self, given: &JsonMap) -> Result<u64, String> {
+        let mut given = given.clone();
+        let Some(Json::String(group)) = given.remove("group") else {
+            return Err("t.post: `group` is required".to_string());
+        };
+        let (group, owned) = self.group_id(&group).map_err(|error| format!("t.post: {error}"))?;
+        let seq = self.last_seq.entry(group.clone()).or_insert(0);
+        *seq += 1;
+        let seq = *seq;
+        let mut posted =
+            Observation::new(Kind::MsgPosted, Subject::Group(group.clone()), self.now_ms())
+                .with("group", group)
+                .with("seq", seq)
+                .with("from", given.remove("from").unwrap_or_else(|| Json::from("person")))
+                .with("to", given.remove("to").unwrap_or_else(|| Json::Array(Vec::new())))
+                .with("urgent", given.remove("urgent").unwrap_or(Json::Bool(false)))
+                .with("body", given.remove("body").unwrap_or_else(|| Json::from("")));
+        posted.owned = owned;
+        if let Some(unknown) = given.keys().next() {
+            return Err(format!(
+                "t.post: `{unknown}` is not a field. The fields are group, from, to, urgent and body"
+            ));
+        }
+        self.send(posted);
+        self.settle();
+        Ok(seq)
+    }
+
+    fn send_holding(&mut self, group: &str, owned: bool, member: &str, holding: Option<&Holding>) {
+        let holding = holding
+            .map_or(Json::Null, |holding| serde_json::to_value(holding).unwrap_or(Json::Null));
+        let mut changed =
+            Observation::new(Kind::MsgHolding, Subject::Group(group.to_string()), self.now_ms())
+                .with("group", group)
+                .with("member", member)
+                .with("holding", holding);
+        changed.owned = owned;
+        self.send(changed);
+    }
+
+    pub fn read(&mut self, member: &str, group: &str, through: u64) -> Result<(), String> {
+        let (group, owned) = self.group_id(group).map_err(|error| format!("t.read: {error}"))?;
+        let mut read =
+            Observation::new(Kind::MsgRead, Subject::Group(group.clone()), self.now_ms())
+                .with("group", group.clone())
+                .with("by", member)
+                .with("through", through);
+        read.owned = owned;
+        self.send(read);
+
+        let last = self.last_seq.get(&group).copied().unwrap_or(0);
+        let held = {
+            let mut recorded = self.host.recorded();
+            let at = recorded
+                .holdings
+                .iter()
+                .position(|holding| holding.member == member && holding.group == group);
+            at.map(|at| {
+                if through >= last.max(recorded.holdings[at].first) {
+                    recorded.holdings.remove(at);
+                    None
+                } else {
+                    recorded.holdings[at].first = recorded.holdings[at].first.max(through + 1);
+                    Some(recorded.holdings[at].clone())
+                }
+            })
+        };
+        if let Some(holding) = held {
+            self.send_holding(&group, owned, member, holding.as_ref());
+        }
+        self.settle();
+        Ok(())
+    }
+
+    pub fn holding(
+        &mut self,
+        member: &str,
+        group: &str,
+        given: Option<&JsonMap>,
+    ) -> Result<(), String> {
+        let (group, owned) = self.group_id(group).map_err(|error| format!("t.holding: {error}"))?;
+        let holding = match given {
+            Some(given) => {
+                let mut holding: Holding = overlay("t.holding", given)?;
+                holding.member = member.to_string();
+                holding.group.clone_from(&group);
+                if holding.first_at_ms == 0 {
+                    holding.first_at_ms = self.now_ms();
+                }
+                Some(holding)
+            }
+            None => None,
+        };
+        {
+            let mut recorded = self.host.recorded();
+            recorded.holdings.retain(|held| !(held.member == member && held.group == group));
+            if let Some(mut holding) = holding.clone() {
+                if holding.pane.is_none() {
+                    holding.pane = recorded.world.pane(member).map(|pane| pane.id.clone());
+                }
+                recorded.holdings.push(holding);
+            }
+        }
+        let held = self
+            .host
+            .recorded()
+            .holdings
+            .iter()
+            .find(|held| held.member == member && held.group == group)
+            .cloned();
+        self.send_holding(&group, owned, member, held.as_ref());
+        self.settle();
+        Ok(())
+    }
+
+    pub fn busy(&mut self, participant: &str, answer: &str) -> Result<(), String> {
+        let busy = Busy::parse(answer)
+            .ok_or_else(|| format!("t.busy: `{answer}` is not busy, free or unknown"))?;
+        self.host.recorded().busy.insert(participant.to_string(), busy);
+        let changed = Observation::new(Kind::BusyChanged, Subject::None, self.now_ms())
+            .with("participant", participant)
+            .with("busy", answer);
+        self.send(changed);
+        self.settle();
+        Ok(())
+    }
+
+    pub fn reach(&mut self, in_reach: bool) {
+        self.host.recorded().world.person.in_reach = in_reach;
+        let changed = Observation::new(Kind::PersonReach, Subject::None, self.now_ms())
+            .with("in_reach", in_reach);
+        self.send(changed);
+        self.settle();
+    }
+
+    pub fn link(&mut self, machine: &str, up: bool) {
+        let (mirrored, held) = {
+            let mut recorded = self.host.recorded();
+            if up {
+                recorded.down.remove(machine);
+            } else {
+                recorded.down.insert(machine.to_string());
+                recorded.strand(machine);
+            }
+            let mirrored: Vec<String> = recorded
+                .world
+                .panes
+                .iter()
+                .filter(|pane| !pane.owned && pane.machine == machine)
+                .map(|pane| pane.id.clone())
+                .collect();
+            let mut held = Vec::new();
+            for holding in &mut recorded.holdings {
+                let there = holding.pane.as_ref().is_some_and(|pane| mirrored.contains(pane));
+                if there && holding.stale == up {
+                    holding.stale = !up;
+                    held.push(holding.clone());
+                }
+            }
+            (mirrored, held)
+        };
+        let changed = Observation::new(
+            Kind::LinkChanged,
+            Subject::Machine(machine.to_string()),
+            self.now_ms(),
+        )
+        .with("machine", machine)
+        .with("up", up);
+        self.send(changed);
+        let now_ms = self.now_ms();
+        for id in mirrored {
+            let restored = self.before_down.remove(&id);
+            let mut before = (PaneState::Unknown, StateSource::Link);
+            let changed = self.change(&id, |pane| {
+                before = (pane.state, pane.state_source);
+                (pane.state, pane.state_source) = match (up, restored) {
+                    (false, _) => (PaneState::Unreachable, StateSource::Link),
+                    (true, Some(restored)) => restored,
+                    (true, None) => before,
+                };
+                pane.since_ms = now_ms;
+            });
+            let Ok(pane) = changed else { continue };
+            if !up {
+                self.before_down.insert(id, before);
+            }
+            if (pane.state, pane.state_source) != before {
+                self.send_state(&pane, before);
+            }
+        }
+        for holding in held {
+            let owned = self.group_id(&holding.group).is_ok_and(|(_, owned)| owned);
+            self.send_holding(
+                &holding.group.clone(),
+                owned,
+                &holding.member.clone(),
+                Some(&holding),
+            );
+        }
+        self.settle();
+    }
+
+    /// Makes the next intent for a machine whose link is down end `lost`, not `refused`.
+    pub fn lose_next(&mut self) {
+        self.host.recorded().lose_next = true;
+    }
+
+    pub fn emit(&mut self, name: &str, payload: JsonMap) -> Result<(), String> {
+        let parts: Vec<&str> = name.split('.').collect();
+        if parts.len() != 3 || parts[0] != "plugin" || parts.iter().any(|part| part.is_empty()) {
+            return Err(format!(
+                "t.emit: `{name}` is not another plugin's event, which is named plugin.<id>.<name>"
+            ));
+        }
+        let emitted = Observation {
+            name: Some(name.to_string()),
+            body: payload,
+            ..Observation::new(Kind::Plugin, Subject::None, self.now_ms())
+        };
+        self.send(emitted);
+        self.settle();
+        Ok(())
+    }
+
+    pub fn drop_observations(&mut self, count: u64) {
+        if count > 0 {
+            self.dropping = Some((count, 0));
+        }
+    }
+
+    pub fn advance(&mut self, by: Duration) {
+        let mut remaining = by;
+        // Bounded, so that a timer which keeps arming itself for now cannot hang a test.
+        for _ in 0..100_000 {
+            self.settle();
+            match self.runtime.run_timers() {
+                Some(wait) if wait <= remaining => {
+                    self.clock.advance(wait);
+                    remaining -= wait;
+                }
+                _ => break,
+            }
+        }
+        self.clock.advance(remaining);
+        self.runtime.run_timers();
+        self.settle();
+    }
+
+    fn configured(&mut self) -> Result<(), String> {
+        self.runtime.configure(&self.settings);
+        self.settle();
+        let failed =
+            self.runtime.status().into_iter().find(|status| {
+                status.plugin == *self.source.id() && status.health == Health::Failed
+            });
+        match failed {
+            Some(status) => {
+                Err(status.problem.unwrap_or_else(|| "the plugin did not load".to_string()))
+            }
+            None => Ok(()),
+        }
+    }
+
+    pub fn config(&mut self, root: JsonMap) -> Result<(), String> {
+        self.settings.plugins.entry(self.source.id().to_string()).or_default().root = root;
+        self.configured().map_err(|error| format!("t.config: {error}"))
+    }
+
+    pub fn pane_config(&mut self, reference: &str, differs: JsonMap) -> Result<(), String> {
+        let pane = self.pane_id(reference).map_err(|error| format!("t.pane_config: {error}"))?;
+        self.settings
+            .plugins
+            .entry(self.source.id().to_string())
+            .or_default()
+            .panes
+            .insert(pane, differs);
+        self.configured().map_err(|error| format!("t.pane_config: {error}"))
+    }
+
+    /// The next intent the plugin asked for that no assertion has looked at.
+    pub fn expect_intent(&mut self, want: &JsonMap) -> Result<JsonMap, String> {
+        let mut recorded = self.host.recorded();
+        let Some(next) = recorded.submissions.get(recorded.asserted) else {
+            return Err(format!(
+                "expected the intent {}, and the plugin asked for nothing",
+                Json::Object(want.clone())
+            ));
+        };
+        let got = next.described();
+        recorded.asserted += 1;
+        match want.iter().find(|(key, value)| got.get(*key) != Some(*value)) {
+            Some((key, _)) => Err(format!(
+                "expected the intent {}, and the plugin asked for {}, which differs in `{key}`",
+                Json::Object(want.clone()),
+                Json::Object(got)
+            )),
+            None => Ok(got),
+        }
+    }
+
+    /// Every intent no assertion has looked at, which this call looks at.
+    pub fn intents(&mut self) -> Vec<JsonMap> {
+        let mut recorded = self.host.recorded();
+        let unseen = recorded.submissions[recorded.asserted..]
+            .iter()
+            .map(super::host::Submission::described)
+            .collect();
+        recorded.asserted = recorded.submissions.len();
+        unseen
+    }
+
+    pub fn expect_no_intent(&mut self) -> Result<(), String> {
+        match self.intents().first() {
+            Some(asked) => Err(format!(
+                "expected no intent, and the plugin asked for {}",
+                Json::Object(asked.clone())
+            )),
+            None => Ok(()),
+        }
+    }
+
+    pub fn finish(&mut self, op: &str, outcome: &str, reason: Option<&str>) -> Result<(), String> {
+        if !OUTCOMES.contains(&outcome) {
+            return Err(format!(
+                "t.finish: `{outcome}` is not an outcome. The outcomes are {}",
+                OUTCOMES.join(", ")
+            ));
+        }
+        {
+            let mut recorded = self.host.recorded();
+            let Some(id) = recorded.in_flight(op) else {
+                return Err(format!("t.finish: no intent is in flight under the op `{op}`"));
+            };
+            recorded.finish(id, outcome, reason);
+        }
+        self.settle();
+        Ok(())
+    }
+
+    /// Every message the plugin asked to have posted, in order.
+    pub fn posted(&self) -> Vec<JsonMap> {
+        self.host
+            .recorded()
+            .submissions
+            .iter()
+            .filter(|submission| {
+                matches!(submission.intent.name(), "post" | "tell_maker" | "tell_person")
+            })
+            .map(super::host::Submission::described)
+            .collect()
+    }
+
+    pub fn records(&self) -> Vec<Json> {
+        self.host
+            .recorded()
+            .records
+            .iter()
+            .map(|record| {
+                serde_json::json!({
+                    "namespace": record.namespace,
+                    "key": record.key,
+                    "pane": record.pane,
+                    "value": record.value,
+                    "persist": record.persist,
+                })
+            })
+            .collect()
+    }
+
+    pub fn decorations(&self, reference: &str) -> Result<Vec<Json>, String> {
+        let pane = self.pane_id(reference).map_err(|error| format!("t.decorations: {error}"))?;
+        Ok(self
+            .host
+            .recorded()
+            .decorations
+            .iter()
+            .filter(|drawn| drawn.pane == pane)
+            .map(|drawn| {
+                let mut shown = serde_json::json!({
+                    "key": drawn.key,
+                    "tone": drawn.decoration.tone.as_str(),
+                    "progress_percent": drawn.decoration.progress_percent,
+                });
+                shown[drawn.decoration.kind.as_str()] = Json::String(drawn.decoration.text.clone());
+                shown
+            })
+            .collect())
+    }
+
+    /// Every event the plugin emitted, as `{ name, payload }`.
+    pub fn emitted(&self) -> Vec<Json> {
+        self.host
+            .recorded()
+            .events
+            .iter()
+            .map(|(_, name, payload)| serde_json::json!({ "name": name, "payload": payload }))
+            .collect()
+    }
+
+    pub fn logged(&self) -> Vec<Logged> {
+        let mut logged = self.logged.clone();
+        logged.extend(
+            muster_core::diagnostics::poison::lock(&self.captured, "plugin.log").iter().cloned(),
+        );
+        logged
+    }
+
+    pub fn restart(&mut self) -> Result<(), String> {
+        self.runtime.flush();
+        let store = self.store.clone();
+        self.replace_runtime(store, "restored").map_err(|error| format!("t.restart: {error}"))
+    }
+
+    /// Hands the plugin's state to a successor, which loads it from what was exported.
+    pub fn handoff(&mut self) -> Result<(), String> {
+        self.runtime.quiesce();
+        let successor = MemoryStore::new();
+        self.store
+            .export()
+            .and_then(|states| successor.import(states))
+            .map_err(|error| format!("t.handoff: {error}"))?;
+        self.replace_runtime(successor, "handoff").map_err(|error| format!("t.handoff: {error}"))
+    }
+
+    /// A handoff the successor refused: this runtime carries on and is told to judge again.
+    pub fn handoff_refused(&mut self) -> Result<(), String> {
+        self.runtime.quiesce();
+        self.store.export().map_err(|error| format!("t.handoff_refused: {error}"))?;
+        self.host.recorded().forget_in_flight();
+        self.runtime.resume();
+        let resync =
+            Observation::new(Kind::Resync, Subject::None, self.now_ms()).with("dropped", 0);
+        self.runtime.deliver(resync);
+        self.runtime.run_timers();
+        self.settle();
+        Ok(())
+    }
+
+    pub fn run_action(
+        &mut self,
+        name: &str,
+        args: JsonMap,
+        pane: Option<&str>,
+    ) -> Result<Outcome, String> {
+        let id = if name.contains('.') {
+            name.to_string()
+        } else {
+            format!("{}.{name}", self.source.id())
+        };
+        let pane = match pane {
+            Some(reference) => {
+                Some(self.pane_id(reference).map_err(|error| format!("t.run_action: {error}"))?)
+            }
+            None => None,
+        };
+        let outcome = self.runtime.run_action(&id, &Call { args, pane, ..Call::from(Caller::Api) });
+        self.settle();
+        Ok(outcome)
+    }
+
+    pub fn run_command(
+        &mut self,
+        argv: &[String],
+        pane: Option<&str>,
+        cwd: Option<String>,
+    ) -> Result<Outcome, String> {
+        let pane = match pane {
+            Some(reference) => {
+                Some(self.pane_id(reference).map_err(|error| format!("t.run_command: {error}"))?)
+            }
+            None => None,
+        };
+        let outcome = self
+            .runtime
+            .run_command(argv, &Call { pane, cwd, interactive: true, ..Call::from(Caller::Cli) });
+        self.settle();
+        Ok(outcome)
+    }
+
+    /// The plugin's stored state as the bytes a daemon would write.
+    pub fn stored(&mut self) -> Option<Vec<u8>> {
+        self.runtime.flush();
+        self.store.file(self.source.id())
+    }
+
+    pub fn fail_saves(&self, failing: bool) {
+        self.store.fail_saves(failing);
+    }
+
+    pub fn now(&self) -> u64 {
+        self.now_ms()
+    }
+}

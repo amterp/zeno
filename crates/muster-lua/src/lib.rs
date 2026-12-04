@@ -1,9 +1,20 @@
 //! The Lua plugin runtime (`docs/lua-plugins.md`).
 
 pub mod breaker;
+pub mod check;
+pub mod command;
+mod convert;
 pub mod duration;
 pub mod host;
+pub mod loader;
+mod plugin;
+pub mod runtime;
+mod sandbox;
 pub mod store;
+pub mod testing;
+
+pub use plugin::{Captured, Limits, Logged};
+pub use runtime::Runtime;
 
 /// The plugin API version this build provides, which a plugin's `api` must not exceed.
 pub const PLUGIN_API: u32 = 1;

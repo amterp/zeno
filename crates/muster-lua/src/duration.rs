@@ -33,14 +33,16 @@ mod tests {
     fn each_unit_reads_as_its_length() {
         assert_eq!(parse("500ms"), Ok(Duration::from_millis(500)));
         assert_eq!(parse("10s"), Ok(Duration::from_secs(10)));
-        assert_eq!(parse("2m"), Ok(Duration::from_secs(120)));
-        assert_eq!(parse("1h"), Ok(Duration::from_secs(3600)));
+        assert_eq!(parse("2m"), Ok(Duration::from_mins(2)));
+        assert_eq!(parse("1h"), Ok(Duration::from_hours(1)));
         assert_eq!(parse("0s"), Ok(Duration::ZERO));
     }
 
     #[test]
     fn a_number_without_a_unit_and_anything_else_is_refused() {
-        for wrong in ["30", "", "s", "1.5s", "-1s", "10 s", "1d", "ten seconds", "99999999999999999999h"] {
+        for wrong in
+            ["30", "", "s", "1.5s", "-1s", "10 s", "1d", "ten seconds", "99999999999999999999h"]
+        {
             assert!(parse(wrong).is_err(), "{wrong:?} was read as a duration");
         }
     }

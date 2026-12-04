@@ -8,7 +8,7 @@ use std::time::Duration;
 pub const IN_A_ROW: u32 = 5;
 /// Or after this many failures within [`WINDOW`], whatever succeeded between them.
 pub const IN_WINDOW: usize = 10;
-pub const WINDOW: Duration = Duration::from_secs(10 * 60);
+pub const WINDOW: Duration = Duration::from_mins(10);
 
 /// One handler's record of failing: one listener, one timer, one action or one command.
 ///

@@ -1,0 +1,679 @@
+//! `require("muster.test")`: the Lua side of the harness, and the state a test file runs in.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use mlua::chunk::ChunkMode;
+use mlua::{Function, HookTriggers, Lua, Table, Value, Variadic, VmState};
+use muster_core::diagnostics::poison;
+
+use super::CaseReport;
+use super::harness::Harness;
+use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
+use crate::duration;
+use crate::host::{Clock, FakeClock, Json, JsonMap};
+use crate::loader::PluginSource;
+use crate::plugin::caller;
+use crate::runtime::{Outcome, describe};
+use crate::sandbox;
+
+/// A test is the plugin author's own code, so its limits only stop a runaway.
+const MEMORY_BYTES: usize = 256 * 1024 * 1024;
+const CASE_INSTRUCTIONS: u64 = 2_000_000_000;
+const HOOK_EVERY: u32 = 100_000;
+
+/// What one test file's state shares with the functions it calls.
+pub(super) struct Session {
+    source: PluginSource,
+    harness: Option<Harness>,
+    pub(super) cases: Vec<CaseReport>,
+    output: Vec<String>,
+    instructions: u64,
+}
+
+type Shared = Arc<Mutex<Session>>;
+
+fn session(shared: &Shared) -> MutexGuard<'_, Session> {
+    poison::lock(shared, "plugin.test")
+}
+
+/// The clock of the case that is running, for the test file's own `os.time`.
+struct CaseClock(Shared);
+
+impl Clock for CaseClock {
+    fn now_ms(&self) -> u64 {
+        session(&self.0).harness.as_ref().map_or(FakeClock::START_MS, Harness::now)
+    }
+
+    fn monotonic(&self) -> Duration {
+        Duration::from_millis(self.now_ms().saturating_sub(FakeClock::START_MS))
+    }
+}
+
+/// An error at the line of the test that made the call.
+fn failed(lua: &Lua, message: impl std::fmt::Display) -> mlua::Error {
+    match caller(lua).as_str() {
+        "?" => mlua::Error::runtime(message),
+        at => mlua::Error::runtime(format!("{at}: {message}")),
+    }
+}
+
+/// Runs one fixture against the case's harness.
+fn with<R>(
+    lua: &Lua,
+    shared: &Shared,
+    run: impl FnOnce(&mut Harness) -> Result<R, String>,
+) -> mlua::Result<R> {
+    let mut session = session(shared);
+    let Some(harness) = session.harness.as_mut() else {
+        return Err(failed(
+            lua,
+            "this is called inside a t.case, which gives it a plugin to act on",
+        ));
+    };
+    run(harness).map_err(|error| failed(lua, error))
+}
+
+/// A pane where a test names one: the table `t.pane` returned, or an id or callsign.
+fn reference(lua: &Lua, what: &str, value: &Value) -> mlua::Result<String> {
+    match value {
+        Value::String(text) => Ok(text.to_string_lossy()),
+        Value::Table(table) => match table.get::<Option<String>>("id")? {
+            Some(id) => Ok(id),
+            None => Err(failed(lua, format!("{what}: expected a pane, and the table has no `id`"))),
+        },
+        other => Err(failed(
+            lua,
+            format!("{what}: expected a pane, and was given a {}", other.type_name()),
+        )),
+    }
+}
+
+fn optional_reference(lua: &Lua, what: &str, value: &Value) -> mlua::Result<Option<String>> {
+    match value {
+        Value::Nil | Value::Boolean(false) => Ok(None),
+        other => reference(lua, what, other).map(Some),
+    }
+}
+
+/// A member where a test names one: a name, or a pane, which goes by its callsign.
+fn member(lua: &Lua, what: &str, value: &Value) -> mlua::Result<String> {
+    match value {
+        Value::Table(table) => match table.get::<Option<String>>("callsign")? {
+            Some(callsign) => Ok(callsign),
+            None => reference(lua, what, value),
+        },
+        other => reference(lua, what, other),
+    }
+}
+
+/// A pane the test passed where its id is meant, as in `maker = otter`.
+fn pane_to_id(value: Json) -> Json {
+    match value {
+        Json::Object(fields) if fields.contains_key("id") && fields.contains_key("callsign") => {
+            fields.get("id").cloned().unwrap_or(Json::Null)
+        }
+        Json::Array(items) => Json::Array(items.into_iter().map(pane_to_id).collect()),
+        other => other,
+    }
+}
+
+fn fields(lua: &Lua, what: &str, value: &Value) -> mlua::Result<JsonMap> {
+    let json = match value {
+        Value::Nil => return Ok(JsonMap::new()),
+        Value::Table(_) => lua_to_json(value)
+            .map_err(|error| failed(lua, format!("{what}: the table holds {error}")))?,
+        other => {
+            return Err(failed(
+                lua,
+                format!("{what}: expected a table, and was given a {}", other.type_name()),
+            ));
+        }
+    };
+    match json {
+        Json::Object(fields) => {
+            Ok(fields.into_iter().map(|(key, value)| (key, pane_to_id(value))).collect())
+        }
+        Json::Array(items) if items.is_empty() => Ok(JsonMap::new()),
+        _ => Err(failed(
+            lua,
+            format!("{what}: expected a table of named fields, and was given a list"),
+        )),
+    }
+}
+
+fn list(lua: &Lua, items: impl IntoIterator<Item = Json>) -> mlua::Result<Table> {
+    let table = lua.create_table()?;
+    for item in items {
+        table.raw_push(json_to_lua(lua, &item)?)?;
+    }
+    Ok(table)
+}
+
+fn outcome_table(lua: &Lua, outcome: &Outcome) -> mlua::Result<Table> {
+    let table = lua.create_table()?;
+    table.set("stdout", outcome.stdout.as_str())?;
+    table.set("stderr", outcome.stderr.as_str())?;
+    table.set("exit", outcome.exit)?;
+    if let Some(json) = &outcome.json {
+        table.set("json", json_to_lua(lua, json)?)?;
+    }
+    Ok(table)
+}
+
+/// A state for one test file, with `require("muster.test")` in it.
+pub(super) fn new_state(source: &PluginSource) -> mlua::Result<(Lua, Shared)> {
+    let shared: Shared = Arc::new(Mutex::new(Session {
+        source: source.clone(),
+        harness: None,
+        cases: Vec::new(),
+        output: Vec::new(),
+        instructions: 0,
+    }));
+    let lua = sandbox::new_state(MEMORY_BYTES)?;
+    let clock: Arc<dyn Clock> = Arc::new(CaseClock(Arc::clone(&shared)));
+    let globals = lua.globals();
+    globals.set("os", sandbox::os_table(&lua, &clock)?)?;
+    for unsafe_global in ["dofile", "loadfile", "load", "collectgarbage", "warn"] {
+        globals.set(unsafe_global, Value::Nil)?;
+    }
+
+    let counted = Arc::clone(&shared);
+    lua.set_global_hook(HookTriggers::new().every_nth_instruction(HOOK_EVERY), move |_, _| {
+        let mut session = session(&counted);
+        session.instructions += u64::from(HOOK_EVERY);
+        if session.instructions > CASE_INSTRUCTIONS {
+            return Err(mlua::Error::runtime("the test ran too long: is it in an endless loop?"));
+        }
+        Ok(VmState::Continue)
+    })?;
+
+    // An error a fixture raises is a userdata, and a test that catches one wants its text.
+    globals.set("__error_text", lua.create_function(crate::plugin::error_text)?)?;
+    lua.load(
+        "local pcall_, text = pcall, __error_text\n\
+         __error_text = nil\n\
+         local function caught(ok, problem, ...)\n\
+           if not ok then problem = text(problem) end\n\
+           return ok, problem, ...\n\
+         end\n\
+         pcall = function(f, ...) return caught(pcall_(f, ...)) end",
+    )
+    .set_name("=muster.test")
+    .exec()?;
+
+    let printed = Arc::clone(&shared);
+    globals.set(
+        "print",
+        lua.create_function(move |_, values: Variadic<Value>| {
+            let line = values
+                .iter()
+                .map(|value| value.to_string().unwrap_or_else(|_| value.type_name().to_string()))
+                .collect::<Vec<_>>()
+                .join("\t");
+            session(&printed).output.push(line);
+            Ok(())
+        })?,
+    )?;
+
+    let library = library(&lua, &shared)?;
+    let requires = Arc::clone(&shared);
+    let loaded = lua.create_table()?;
+    globals.set(
+        "require",
+        lua.create_function(move |lua, name: String| {
+            if name == "muster.test" {
+                return Ok(Value::Table(library.clone()));
+            }
+            let already = loaded.raw_get::<Value>(name.as_str())?;
+            if !already.is_nil() {
+                return Ok(already);
+            }
+            let (path, text) = {
+                let session = session(&requires);
+                let (path, text) = session.source.module(&name).map_err(mlua::Error::runtime)?;
+                (path, text.to_string())
+            };
+            let module = lua
+                .load(text)
+                .set_name(format!("@{path}"))
+                .set_mode(ChunkMode::Text)
+                .call::<Value>(name.as_str())?;
+            let module = if module.is_nil() { Value::Boolean(true) } else { module };
+            loaded.raw_set(name.as_str(), &module)?;
+            Ok(module)
+        })?,
+    )?;
+    Ok((lua, shared))
+}
+
+#[allow(clippy::too_many_lines)]
+fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
+    let t = lua.create_table()?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "case",
+        lua.create_function(move |lua, (name, body): (String, Function)| {
+            let harness = {
+                let mut session = session(&this);
+                if session.harness.is_some() {
+                    return Err(failed(lua, "t.case: a case cannot be declared inside another"));
+                }
+                session.instructions = 0;
+                session.output.clear();
+                Harness::new(&session.source)
+            };
+            let error = match harness {
+                Ok(harness) => {
+                    session(&this).harness = Some(harness);
+                    let ran = body.call::<()>(());
+                    session(&this).harness = None;
+                    ran.err().map(|error| describe(&error))
+                }
+                Err(error) => Some(error),
+            };
+            let mut session = session(&this);
+            let output = std::mem::take(&mut session.output);
+            session.cases.push(CaseReport { name, error, output });
+            Ok(())
+        })?,
+    )?;
+
+    t.set(
+        "eq",
+        lua.create_function(|lua, (got, want, what): (Value, Value, Option<String>)| {
+            let as_json = |value: &Value| {
+                lua_to_json(value)
+                    .map_err(|error| failed(lua, format!("t.eq: a value holds {error}")))
+            };
+            let (got, want) = (as_json(&got)?, as_json(&want)?);
+            if got == want {
+                return Ok(());
+            }
+            let what = what.map(|what| format!("{what}: ")).unwrap_or_default();
+            Err(failed(lua, format!("{what}expected {want}, and got {got}")))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "pane",
+        lua.create_function(move |lua, spec: Value| {
+            let spec = fields(lua, "t.pane", &spec)?;
+            let pane = with(lua, &this, |harness| harness.pane(&spec))?;
+            json_to_lua(lua, &serde_json::to_value(pane).map_err(mlua::Error::external)?)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "group",
+        lua.create_function(move |lua, spec: Value| {
+            let spec = fields(lua, "t.group", &spec)?;
+            let group = with(lua, &this, |harness| harness.group(&spec))?;
+            json_to_lua(lua, &serde_json::to_value(group).map_err(mlua::Error::external)?)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "close",
+        lua.create_function(move |lua, pane: Value| {
+            let pane = reference(lua, "t.close", &pane)?;
+            with(lua, &this, |harness| harness.close(&pane))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "forget",
+        lua.create_function(move |lua, pane: Value| {
+            let pane = reference(lua, "t.forget", &pane)?;
+            with(lua, &this, |harness| harness.forget(&pane))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "state",
+        lua.create_function(move |lua, (pane, to, source): (Value, String, Option<String>)| {
+            let pane = reference(lua, "t.state", &pane)?;
+            with(lua, &this, |harness| harness.state(&pane, &to, source.as_deref()))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "facts",
+        lua.create_function(move |lua, (pane, facts): (Value, Value)| {
+            let pane = reference(lua, "t.facts", &pane)?;
+            let facts = fields(lua, "t.facts", &facts)?;
+            with(lua, &this, |harness| harness.facts(&pane, &facts))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "session",
+        lua.create_function(
+            move |lua, (pane, id, change): (Value, Option<String>, Option<String>)| {
+                let pane = reference(lua, "t.session", &pane)?;
+                with(lua, &this, |harness| harness.session(&pane, id.as_deref(), change.as_deref()))
+            },
+        )?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "turn",
+        lua.create_function(move |lua, (pane, turn): (Value, Value)| {
+            let pane = reference(lua, "t.turn", &pane)?;
+            let turn = fields(lua, "t.turn", &turn)?;
+            with(lua, &this, |harness| harness.turn(&pane, &turn))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "orphan",
+        lua.create_function(move |lua, (pane, maker): (Value, Value)| {
+            let pane = reference(lua, "t.orphan", &pane)?;
+            let maker = optional_reference(lua, "t.orphan", &maker)?;
+            with(lua, &this, |harness| harness.orphan(&pane, maker.as_deref()))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "post",
+        lua.create_function(move |lua, message: Value| {
+            let message = fields(lua, "t.post", &message)?;
+            with(lua, &this, |harness| harness.post(&message))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "read",
+        lua.create_function(move |lua, (by, group, through): (Value, Value, u64)| {
+            let by = member(lua, "t.read", &by)?;
+            let group = reference(lua, "t.read", &group)?;
+            with(lua, &this, |harness| harness.read(&by, &group, through))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "holding",
+        lua.create_function(move |lua, (who, group, holding): (Value, Value, Value)| {
+            let who = member(lua, "t.holding", &who)?;
+            let group = reference(lua, "t.holding", &group)?;
+            let holding = match holding {
+                Value::Nil | Value::Boolean(false) => None,
+                given => Some(fields(lua, "t.holding", &given)?),
+            };
+            with(lua, &this, |harness| harness.holding(&who, &group, holding.as_ref()))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "busy",
+        lua.create_function(move |lua, (participant, answer): (Value, String)| {
+            let participant = member(lua, "t.busy", &participant)?;
+            with(lua, &this, |harness| harness.busy(&participant, &answer))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "reach",
+        lua.create_function(move |lua, in_reach: bool| {
+            with(lua, &this, |harness| {
+                harness.reach(in_reach);
+                Ok(())
+            })
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "link",
+        lua.create_function(move |lua, (machine, up): (String, bool)| {
+            with(lua, &this, |harness| {
+                harness.link(&machine, up);
+                Ok(())
+            })
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "lose_next",
+        lua.create_function(move |lua, ()| {
+            with(lua, &this, |harness| {
+                harness.lose_next();
+                Ok(())
+            })
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "emit",
+        lua.create_function(move |lua, (name, payload): (String, Value)| {
+            let payload = fields(lua, "t.emit", &payload)?;
+            with(lua, &this, |harness| harness.emit(&name, payload))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "drop_observations",
+        lua.create_function(move |lua, count: u64| {
+            with(lua, &this, |harness| {
+                harness.drop_observations(count);
+                Ok(())
+            })
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set("handoff", lua.create_function(move |lua, ()| with(lua, &this, Harness::handoff))?)?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "handoff_refused",
+        lua.create_function(move |lua, ()| with(lua, &this, Harness::handoff_refused))?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set("restart", lua.create_function(move |lua, ()| with(lua, &this, Harness::restart))?)?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "advance",
+        lua.create_function(move |lua, length: Value| {
+            let length = match &length {
+                Value::String(text) => duration::parse(&text.to_string_lossy())
+                    .map_err(|error| failed(lua, format!("t.advance: {error}")))?,
+                _ => {
+                    return Err(failed(
+                        lua,
+                        "t.advance: a duration is a string with a unit, as in \"30s\"",
+                    ));
+                }
+            };
+            with(lua, &this, |harness| {
+                harness.advance(length);
+                Ok(())
+            })
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "config",
+        lua.create_function(move |lua, settings: Value| {
+            let settings = fields(lua, "t.config", &settings)?;
+            with(lua, &this, |harness| harness.config(settings))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "pane_config",
+        lua.create_function(move |lua, (pane, settings): (Value, Value)| {
+            let pane = reference(lua, "t.pane_config", &pane)?;
+            let settings = fields(lua, "t.pane_config", &settings)?;
+            with(lua, &this, |harness| harness.pane_config(&pane, settings))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "expect_intent",
+        lua.create_function(move |lua, want: Value| {
+            let want = fields(lua, "t.expect_intent", &want)?;
+            let got = with(lua, &this, |harness| harness.expect_intent(&want))?;
+            map_to_lua(lua, &got)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "expect_no_intent",
+        lua.create_function(move |lua, ()| with(lua, &this, Harness::expect_no_intent))?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "intents",
+        lua.create_function(move |lua, ()| {
+            let intents = with(lua, &this, |harness| Ok(harness.intents()))?;
+            list(lua, intents.into_iter().map(Json::Object))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "finish",
+        lua.create_function(
+            move |lua, (op, outcome, reason): (String, String, Option<String>)| {
+                with(lua, &this, |harness| harness.finish(&op, &outcome, reason.as_deref()))
+            },
+        )?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "posted",
+        lua.create_function(move |lua, ()| {
+            let posted = with(lua, &this, |harness| Ok(harness.posted()))?;
+            list(lua, posted.into_iter().map(Json::Object))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "records",
+        lua.create_function(move |lua, ()| {
+            let records = with(lua, &this, |harness| Ok(harness.records()))?;
+            list(lua, records)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "decorations",
+        lua.create_function(move |lua, pane: Value| {
+            let pane = reference(lua, "t.decorations", &pane)?;
+            let decorations = with(lua, &this, |harness| harness.decorations(&pane))?;
+            list(lua, decorations)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "emitted",
+        lua.create_function(move |lua, ()| {
+            let emitted = with(lua, &this, |harness| Ok(harness.emitted()))?;
+            list(lua, emitted)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "logged",
+        lua.create_function(move |lua, ()| {
+            let logged = with(lua, &this, |harness| Ok(harness.logged()))?;
+            list(
+                lua,
+                logged.into_iter().map(|record| {
+                    serde_json::json!({
+                        "level": record.level.as_str(),
+                        "event": record.event,
+                        "fields": record.fields,
+                    })
+                }),
+            )
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "run_action",
+        lua.create_function(move |lua, (name, args, opts): (String, Value, Value)| {
+            let args = fields(lua, "t.run_action", &args)?;
+            let opts = fields(lua, "t.run_action", &opts)?;
+            let pane = opts.get("pane").and_then(Json::as_str).map(str::to_string);
+            let outcome =
+                with(lua, &this, |harness| harness.run_action(&name, args, pane.as_deref()))?;
+            outcome_table(lua, &outcome)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "run_command",
+        lua.create_function(move |lua, (argv, opts): (Value, Value)| {
+            let argv: Vec<String> = match &argv {
+                Value::String(line) => {
+                    line.to_string_lossy().split_whitespace().map(str::to_string).collect()
+                }
+                Value::Table(words) => words.clone().sequence_values::<String>().collect::<mlua::Result<_>>()?,
+                other => {
+                    return Err(failed(
+                        lua,
+                        format!("t.run_command: expected the words of a command line, and was given a {}", other.type_name()),
+                    ));
+                }
+            };
+            let opts = fields(lua, "t.run_command", &opts)?;
+            let pane = opts.get("pane").and_then(Json::as_str).map(str::to_string);
+            let cwd = opts.get("cwd").and_then(Json::as_str).map(str::to_string);
+            let outcome = with(lua, &this, |harness| harness.run_command(&argv, pane.as_deref(), cwd))?;
+            outcome_table(lua, &outcome)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "fail_saves",
+        lua.create_function(move |lua, failing: bool| {
+            with(lua, &this, |harness| {
+                harness.fail_saves(failing);
+                Ok(())
+            })
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "now_ms",
+        lua.create_function(move |lua, ()| with(lua, &this, |harness| Ok(harness.now())))?,
+    )?;
+
+    Ok(t)
+}

@@ -1,0 +1,300 @@
+-- The part of the plugin API that is easier to say in Lua: the shape of the tables a plugin
+-- sees. Everything that decides or checks anything is `raw`, which is Rust and which no
+-- plugin can reach: it is this chunk's argument, and the chunk's locals are closed over.
+local raw = ...
+
+local pcall_, xpcall_, error_, type_ = pcall, xpcall, error, type
+local setmetatable_, next_, ipairs_, pairs_ = setmetatable, next, ipairs, pairs
+local pack, unpack = table.pack, table.unpack
+local resume_ = coroutine.resume
+
+-- A handler past its budget is interrupted by an error, and `pcall` would catch it. So every
+-- way of catching an error raises it again once the budget is spent, and a handler cannot keep
+-- running by wrapping its loop.
+local function passed(ok, problem, ...)
+  if not ok then
+    -- An error raised by Rust arrives as a userdata. A handler that catches one gets its text.
+    problem = raw.message(problem)
+    if problem == "not enough memory" then raw.out_of_memory() end
+  end
+  local spent = raw.spent()
+  if spent then error_(spent, 0) end
+  return ok, problem, ...
+end
+
+pcall = function(f, ...) return passed(pcall_(f, ...)) end
+xpcall = function(f, handler, ...) return passed(xpcall_(f, handler, ...)) end
+
+-- Lua gives each coroutine its own hook, so one made by Lua itself would run uncounted.
+-- `raw.thread` makes it with the instruction hook installed.
+coroutine.create = function(f)
+  if type_(f) ~= "function" then
+    error_("bad argument #1 to 'create' (function expected)", 2)
+  end
+  return raw.thread(f)
+end
+coroutine.resume = function(co, ...) return passed(resume_(co, ...)) end
+coroutine.wrap = function(f)
+  local co = coroutine.create(f)
+  return function(...)
+    local results = pack(passed(resume_(co, ...)))
+    if not results[1] then error_(results[2], 0) end
+    return unpack(results, 2, results.n)
+  end
+end
+
+dofile, loadfile, load, collectgarbage, warn = nil, nil, nil, nil, nil
+string.dump = nil
+print = raw.print
+require = raw.require
+
+local function readonly(value, what)
+  if type_(value) ~= "table" then return value end
+  return setmetatable_({}, {
+    __index = function(_, key) return readonly(value[key], what) end,
+    __newindex = function() error_(what .. " is read-only", 2) end,
+    __len = function() return #value end,
+    __pairs = function()
+      return function(_, key)
+        local following, held = next_(value, key)
+        return following, readonly(held, what)
+      end
+    end,
+    __metatable = false,
+  })
+end
+
+local function copied(opts, what)
+  if opts == nil then return {} end
+  if type_(opts) ~= "table" then error_(what .. ": expected a table of options", 3) end
+  local copy = {}
+  for key, value in pairs_(opts) do copy[key] = value end
+  return copy
+end
+
+-- A pane where an id is wanted: the pane a read returned, or its id or callsign.
+local function id_of(pane)
+  if type_(pane) == "table" then return pane.id end
+  return pane
+end
+
+local function store_for(pane)
+  local store = {}
+  function store:get(key) return raw.store_get(pane, key) end
+  function store:set(key, value) return raw.store_set(pane, key, value) end
+  function store:delete(key) return raw.store_delete(pane, key) end
+  function store:keys() return raw.store_keys(pane) end
+  return store
+end
+
+local pane_methods = {}
+
+local function pane_from(data)
+  if data == nil then return nil end
+  return setmetatable_({}, {
+    __index = function(_, key)
+      local method = pane_methods[key]
+      if method ~= nil then return method end
+      return readonly(data[key], "a pane")
+    end,
+    __newindex = function() error_("a pane is read-only", 2) end,
+    __pairs = function()
+      return function(_, key)
+        local following, held = next_(data, key)
+        return following, readonly(held, "a pane")
+      end
+    end,
+    __tostring = function() return "pane " .. data.id end,
+    __metatable = false,
+  })
+end
+
+function pane_methods:compact(opts) return raw.submit("compact", self.id, copied(opts, "pane:compact")) end
+function pane_methods:clear(opts) return raw.submit("clear", self.id, copied(opts, "pane:clear")) end
+function pane_methods:type_when_ready(text, opts)
+  opts = copied(opts, "pane:type_when_ready")
+  opts.text = text
+  return raw.submit("type_when_ready", self.id, opts)
+end
+function pane_methods:cancel(op) return raw.submit("cancel", self.id, { cancels = op }) end
+function pane_methods:close_orphan(opts)
+  return raw.submit("close_orphan", self.id, copied(opts, "pane:close_orphan"))
+end
+function pane_methods:tell_maker(opts)
+  return raw.submit("tell_maker", self.id, copied(opts, "pane:tell_maker"))
+end
+function pane_methods:store() return store_for(self.id) end
+function pane_methods:config() return readonly(raw.config(self.id), "a plugin's settings") end
+function pane_methods:decorate(key, spec) return raw.decorate(self.id, key, spec, false) end
+function pane_methods:undecorate(key) return raw.decorate(self.id, key, nil, true) end
+function pane_methods:set_record(namespace, key, value, opts)
+  return raw.record(namespace, key, self.id, value, opts, false)
+end
+function pane_methods:delete_record(namespace, key)
+  return raw.record(namespace, key, self.id, nil, nil, true)
+end
+
+local pane_filters = {
+  owned = function(pane, want) return pane.owned == want end,
+  harness = function(pane, want) return pane.harness == want end,
+  state = function(pane, want) return pane.state == want end,
+  maker = function(pane, want) return pane.maker == id_of(want) end,
+  helper = function(pane, want) return (pane.maker ~= nil) == want end,
+  directory = function(pane, want)
+    if want:sub(1, 2) == "~/" then want = raw.machine().home .. want:sub(2) end
+    if want:sub(-1) == "/" then want = want:sub(1, -2) end
+    return pane.directory == want or pane.directory:sub(1, #want + 1) == want .. "/"
+  end,
+}
+
+local function panes(filter)
+  if filter ~= nil and type_(filter) ~= "table" then
+    error_("muster.panes: expected a table of filters", 2)
+  end
+  for key in pairs_(filter or {}) do
+    if not pane_filters[key] then
+      error_("muster.panes: `" .. tostring(key) .. "` is not a filter. The filters are owned, "
+        .. "harness, state, directory, maker and helper", 2)
+    end
+  end
+  local found = {}
+  for _, data in ipairs_(raw.panes()) do
+    local keep = true
+    for key, want in pairs_(filter or {}) do
+      if not pane_filters[key](data, want) then keep = false end
+    end
+    if keep then found[#found + 1] = pane_from(data) end
+  end
+  return found
+end
+
+local function pane(reference) return pane_from(raw.pane(id_of(reference))) end
+
+-- An action's and a command's handler is given the pane it runs for, not that pane's id.
+local function with_pane(handler, what)
+  if type_(handler) ~= "function" then error_(what .. ": expected a function", 3) end
+  return function(ctx)
+    if ctx.pane ~= nil then
+      local named = ctx.pane
+      ctx.pane = pane(named)
+      if ctx.pane == nil then error_("there is no pane `" .. named .. "`", 0) end
+    end
+    return handler(ctx)
+  end
+end
+
+-- A command's spec holds its handlers, and Rust wants the two apart: the spec as plain data,
+-- and each `run` under the words that reach it.
+local function runs_of(spec, path, runs)
+  if type_(spec) ~= "table" then error_("muster.command: expected a table for the spec", 0) end
+  local data = {}
+  for key, value in pairs_(spec) do
+    if key == "run" then
+      runs[path] = with_pane(value, "muster.command: `run`")
+    elseif key == "subcommands" then
+      if type_(value) ~= "table" then
+        error_("muster.command: `subcommands` must be a table", 0)
+      end
+      data.subcommands = {}
+      for name, sub in pairs_(value) do
+        local below = path == "" and name or (path .. " " .. name)
+        data.subcommands[name] = runs_of(sub, below, runs)
+      end
+    else
+      data[key] = value
+    end
+  end
+  return data
+end
+
+local live = {
+  person = function() return readonly(raw.person(), "muster.person") end,
+  machine = function() return readonly(raw.machine(), "muster.machine") end,
+  config = function() return readonly(raw.config(nil), "a plugin's settings") end,
+}
+
+muster = setmetatable_({
+  api_version = raw.api_version,
+  plugin = readonly(raw.plugin, "muster.plugin"),
+
+  on = raw.on,
+  every = raw.every,
+  after = function(duration, handler)
+    local id = raw.after(duration, handler)
+    return { cancel = function() raw.cancel(id) end }
+  end,
+  action = function(name, spec, handler)
+    return raw.action(name, spec, with_pane(handler, "muster.action"))
+  end,
+  command = function(name, spec)
+    local runs = {}
+    local ok, data = pcall_(runs_of, spec, "", runs)
+    if not ok then error_(data, 2) end
+    return raw.command(name, data, runs)
+  end,
+
+  panes = panes,
+  pane = pane,
+  groups = function() return readonly(raw.groups(), "a group") end,
+  group = function(id)
+    for _, group in ipairs_(raw.groups()) do
+      if group.id == id or group.name == id then return readonly(group, "a group") end
+    end
+    return nil
+  end,
+  holding = function(group)
+    local held = {}
+    for _, holding in ipairs_(raw.holding()) do
+      if group == nil or holding.group == group then held[#held + 1] = holding end
+    end
+    return readonly(held, "a holding")
+  end,
+  busy = raw.busy,
+  now_ms = raw.now_ms,
+
+  post = function(opts)
+    opts = copied(opts, "muster.post")
+    if type_(opts.to) == "table" and opts.to.id ~= nil then opts.to = opts.to.id end
+    return raw.submit("post", nil, opts)
+  end,
+  tell_person = function(opts)
+    opts = copied(opts, "muster.tell_person")
+    opts.about = id_of(opts.about)
+    return raw.submit("tell_person", nil, opts)
+  end,
+  wake_again = function(opts) return raw.submit("wake_again", nil, copied(opts, "muster.wake_again")) end,
+  retry = function(ev)
+    if type_(ev) ~= "table" or ev.id == nil then
+      error_("muster.retry: expected the event an `intent.done` listener was given", 2)
+    end
+    return raw.retry(ev.id)
+  end,
+
+  store = store_for(nil),
+  schedule = function(opts)
+    opts = copied(opts, "muster.schedule")
+    opts.pane = id_of(opts.pane)
+    return raw.schedule(opts)
+  end,
+  unschedule = raw.unschedule,
+  scheduled = raw.scheduled,
+
+  set_record = function(namespace, key, value, opts)
+    return raw.record(namespace, key, nil, value, opts, false)
+  end,
+  delete_record = function(namespace, key) return raw.record(namespace, key, nil, nil, nil, true) end,
+  emit = raw.emit,
+
+  log = {
+    debug = function(event, fields) return raw.log("debug", event, fields) end,
+    info = function(event, fields) return raw.log("info", event, fields) end,
+    warn = function(event, fields) return raw.log("warn", event, fields) end,
+    error = function(event, fields) return raw.log("error", event, fields) end,
+  },
+}, {
+  __index = function(_, key)
+    local read = live[key]
+    if read then return read() end
+    return nil
+  end,
+})

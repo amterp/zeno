@@ -1,0 +1,1690 @@
+//! The runtime: every loaded plugin's state, in layering order, and what runs their handlers
+//! (`docs/lua-plugins.md`, sections 4.2, 4.3, 5.3, 7 and 8).
+
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+use std::time::Duration;
+
+use mlua::chunk::ChunkMode;
+use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, Value};
+use muster_core::diagnostics::LogLevel;
+
+use crate::PLUGIN_API;
+use crate::breaker::{self, Breaker};
+use crate::command::{ActionSpec, CommandSpec, PaneUse, Parsed};
+use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
+use crate::host::{
+    Clock, Host, Json, JsonMap, Kind, Observation, PluginId, PluginStore, Publication, Settings,
+    Subject, Wanted, World,
+};
+use crate::loader::{Layer, PluginSource};
+use crate::plugin::{self, Captured, Env, Limits, Pattern, Phase, Settled, Shared};
+use crate::store::{Kept, StoreError, Stored};
+
+/// How long a dirty store waits before it is saved, so that a handler writing many keys
+/// writes the file once.
+const SAVE_AFTER: Duration = Duration::from_secs(1);
+/// How long after each failure a durable timer's handler is tried again. Past the last, the
+/// timer is dropped.
+const TIMER_RETRIES: [Duration; 3] =
+    [Duration::from_secs(1), Duration::from_secs(10), Duration::from_mins(1)];
+/// How many events plugins may emit at each other in answer to one observation. Two plugins
+/// that each answer the other's event would otherwise never stop.
+const EVENTS_PER_DELIVERY: usize = 256;
+
+/// What became of one plugin when the runtime was asked to load it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LoadReport {
+    pub plugin: PluginId,
+    pub layer: Layer,
+    pub version: String,
+    pub outcome: LoadOutcome,
+    /// The layer whose plugin of the same name this one replaced.
+    pub shadows: Option<Layer>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum LoadOutcome {
+    Loaded { listeners: usize, timers: usize, actions: usize, commands: usize },
+    NotLoaded(NotLoaded),
+    Failed { error: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotLoaded {
+    /// Its `api` is above this build's.
+    NeedsApi,
+    /// A later layer has a plugin of the same name.
+    Shadowed,
+    /// `enabled = false` at the root.
+    Disabled,
+    /// Its stored state was written by a newer build.
+    StoreNewer,
+}
+
+impl NotLoaded {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NotLoaded::NeedsApi => "needs_api",
+            NotLoaded::Shadowed => "shadowed",
+            NotLoaded::Disabled => "disabled",
+            NotLoaded::StoreNewer => "store_newer",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Health {
+    Ok,
+    /// Loaded, with at least one handler the breaker disabled.
+    Degraded,
+    /// Stopped for memory.
+    Stopped,
+    Failed,
+    NotLoaded,
+}
+
+impl Health {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Health::Ok => "ok",
+            Health::Degraded => "degraded",
+            Health::Stopped => "stopped",
+            Health::Failed => "failed",
+            Health::NotLoaded => "not_loaded",
+        }
+    }
+}
+
+/// A handler the breaker disabled.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisabledHandler {
+    pub handler: String,
+    pub at: String,
+    pub failures: u64,
+    pub last_error: String,
+}
+
+/// A handler a plugin registered, as `muster plugin check` lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Registered {
+    pub handler: String,
+    pub at: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginStatus {
+    pub plugin: PluginId,
+    pub layer: Layer,
+    pub version: String,
+    pub health: Health,
+    /// What is wrong, in a sentence a person can act on.
+    pub problem: Option<String>,
+    pub listeners: Vec<Registered>,
+    pub timers: Vec<Registered>,
+    pub actions: Vec<Registered>,
+    pub commands: Vec<Registered>,
+    pub disabled: Vec<DisabledHandler>,
+    pub memory_bytes: usize,
+    pub store_bytes: usize,
+    pub shadows: Option<Layer>,
+}
+
+/// Who asked for an action or a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Caller {
+    Omni,
+    Key,
+    Cli,
+    Api,
+    Plugin,
+}
+
+impl Caller {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Caller::Omni => "omni",
+            Caller::Key => "key",
+            Caller::Cli => "cli",
+            Caller::Api => "api",
+            Caller::Plugin => "plugin",
+        }
+    }
+}
+
+/// One invocation of an action or a command.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Call {
+    /// An action's arguments by name. A command's come from its argv.
+    pub args: JsonMap,
+    pub pane: Option<String>,
+    pub interactive: bool,
+    pub caller: Caller,
+    pub cwd: Option<String>,
+}
+
+impl Call {
+    pub fn from(caller: Caller) -> Call {
+        Call { args: JsonMap::new(), pane: None, interactive: false, caller, cwd: None }
+    }
+}
+
+/// What an action or a command answered.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Outcome {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit: i32,
+    pub json: Option<Json>,
+}
+
+impl Outcome {
+    fn failed(exit: i32, message: impl Into<String>) -> Outcome {
+        Outcome { stderr: message.into(), exit, ..Outcome::default() }
+    }
+
+    fn from_lua(values: &MultiValue) -> Result<Outcome, String> {
+        match values.front() {
+            None | Some(Value::Nil) => Ok(Outcome::default()),
+            Some(Value::String(text)) => {
+                Ok(Outcome { stdout: text.to_string_lossy(), ..Outcome::default() })
+            }
+            Some(table @ Value::Table(_)) => {
+                let Json::Object(mut answer) = lua_to_json(table)? else {
+                    return Err("a list, where { text, json, exit } was expected".to_string());
+                };
+                let exit = match answer.remove("exit") {
+                    Some(exit) => exit
+                        .as_i64()
+                        .and_then(|exit| i32::try_from(exit).ok())
+                        .ok_or("an `exit` that is not a whole number")?,
+                    None => 0,
+                };
+                let stdout = match answer.remove("text") {
+                    Some(Json::String(text)) => text,
+                    Some(_) => return Err("a `text` that is not a string".to_string()),
+                    None => String::new(),
+                };
+                let json = answer.remove("json");
+                if let Some(unknown) = answer.keys().next() {
+                    return Err(format!("`{unknown}`, where only text, json and exit are read"));
+                }
+                Ok(Outcome { stdout, stderr: String::new(), exit, json })
+            }
+            Some(other) => Err(format!("a {}", other.type_name())),
+        }
+    }
+}
+
+struct Firing {
+    attempt: u32,
+    /// When the handler is tried again after failing, in wall milliseconds.
+    retry_at_ms: Option<u64>,
+}
+
+struct Loaded {
+    lua: Lua,
+    shared: Arc<Shared>,
+    /// Why the plugin was stopped while running, if it was.
+    stopped: Option<String>,
+    /// When the store first became dirty since its last save, on the monotonic clock.
+    dirty_since: Option<Duration>,
+    /// Durable timers whose handler has failed and is being tried again.
+    firing: HashMap<String, Firing>,
+    /// Durable timers that are due and cannot be delivered yet: their pane is closed, or the
+    /// plugin is turned off for it.
+    waiting: HashSet<String>,
+}
+
+struct Slot {
+    source: PluginSource,
+    report: LoadReport,
+    loaded: Option<Loaded>,
+}
+
+/// Which of a plugin's handlers a call is, to find its breaker and to name it in the log.
+#[derive(Clone)]
+enum Handler {
+    Listener(usize),
+    Ticker { label: String, at: String },
+    Action(usize),
+    Command(usize),
+}
+
+enum Due {
+    Ticker { slot: usize, id: u64 },
+    Durable { slot: usize, key: String },
+    Save { slot: usize },
+}
+
+#[derive(Default)]
+struct Delivered {
+    ran: usize,
+    failed: usize,
+    /// Listeners that would have run, had the plugin not been turned off for the pane.
+    turned_off: bool,
+}
+
+pub struct Runtime {
+    env: Arc<Env>,
+    store: Box<dyn PluginStore>,
+    slots: Vec<Slot>,
+    shadowed: Vec<LoadReport>,
+    settings: Settings,
+    quiesced: bool,
+    /// What arrived while quiesced.
+    held: VecDeque<Observation>,
+    /// Events plugins emitted, waiting for the handler that is running to return.
+    emitted: VecDeque<(PluginId, String, Json)>,
+}
+
+impl std::fmt::Debug for Runtime {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Runtime")
+            .field("plugins", &self.slots.iter().map(|slot| slot.source.id()).collect::<Vec<_>>())
+            .field("quiesced", &self.quiesced)
+            .finish_non_exhaustive()
+    }
+}
+
+fn fields<const N: usize>(pairs: [(&str, String); N]) -> BTreeMap<String, String> {
+    pairs.into_iter().map(|(key, value)| (key.to_string(), value)).collect()
+}
+
+/// An error as one line a person can read: Lua's own message, without the traceback `mlua`
+/// appends and without its wrapping.
+pub(crate) fn describe(error: &mlua::Error) -> String {
+    match error {
+        mlua::Error::CallbackError { cause, .. } => describe(cause),
+        mlua::Error::MemoryError(_) => "not enough memory".to_string(),
+        mlua::Error::SyntaxError { message, .. } => message.clone(),
+        other => {
+            let text = other.to_string();
+            let text = text.strip_prefix("runtime error: ").unwrap_or(&text);
+            text.split("\nstack traceback:").next().unwrap_or(text).trim_end().to_string()
+        }
+    }
+}
+
+fn is_memory_error(error: &mlua::Error) -> bool {
+    match error {
+        mlua::Error::MemoryError(_) => true,
+        mlua::Error::CallbackError { cause, .. } => is_memory_error(cause),
+        other => other.to_string().contains("not enough memory"),
+    }
+}
+
+impl Runtime {
+    pub fn new(
+        host: Box<dyn Host>,
+        clock: Arc<dyn Clock>,
+        store: Box<dyn PluginStore>,
+        limits: Limits,
+    ) -> Runtime {
+        Runtime {
+            env: Arc::new(Env::new(host, clock, limits)),
+            store,
+            slots: Vec::new(),
+            shadowed: Vec::new(),
+            settings: Settings::default(),
+            quiesced: false,
+            held: VecDeque::new(),
+            emitted: VecDeque::new(),
+        }
+    }
+
+    /// Sends every record the runtime writes to a list a test reads, instead of the run log.
+    pub fn capture_log(&mut self) -> Captured {
+        self.env.capture()
+    }
+
+    /// Replaces the loaded set with `sources`, in layering order. Each plugin loads or is
+    /// reported; one that fails leaves the others loaded.
+    pub fn load(&mut self, sources: &[PluginSource], settings: &Settings) -> Vec<LoadReport> {
+        self.flush();
+        self.slots.clear();
+        self.shadowed.clear();
+        self.settings = settings.clone();
+
+        let mut ordered: Vec<&PluginSource> = sources.iter().collect();
+        ordered.sort_by_key(|source| source.layer);
+        let mut chosen: Vec<(&PluginSource, Option<Layer>)> = Vec::new();
+        for source in ordered {
+            match chosen.iter_mut().find(|(earlier, _)| earlier.id() == source.id()) {
+                Some(replaced) => {
+                    self.shadowed.push(LoadReport {
+                        plugin: replaced.0.id().clone(),
+                        layer: replaced.0.layer,
+                        version: replaced.0.manifest.version.clone(),
+                        outcome: LoadOutcome::NotLoaded(NotLoaded::Shadowed),
+                        shadows: replaced.1,
+                    });
+                    *replaced = (source, Some(replaced.0.layer));
+                }
+                None => chosen.push((source, None)),
+            }
+        }
+        // A later layer's plugin takes the place of the one it replaced, so it is put where
+        // its own layer runs.
+        chosen.sort_by_key(|(source, _)| source.layer);
+        for (source, shadows) in chosen {
+            let slot = self.load_one(source.clone(), shadows);
+            self.slots.push(slot);
+        }
+        for report in &self.shadowed {
+            self.env.log(
+                LogLevel::Warn,
+                "plugin.not_loaded",
+                fields([
+                    ("plugin", report.plugin.to_string()),
+                    ("source", report.layer.as_str().to_string()),
+                    ("reason", NotLoaded::Shadowed.as_str().to_string()),
+                    ("impact", "this copy of the plugin does not run".to_string()),
+                    (
+                        "check",
+                        "a later layer holds a plugin of the same name, which replaced it"
+                            .to_string(),
+                    ),
+                ]),
+            );
+        }
+        self.shadowed
+            .iter()
+            .cloned()
+            .chain(self.slots.iter().map(|slot| slot.report.clone()))
+            .collect()
+    }
+
+    /// Unloads one plugin and loads it again from the same source. Its store survives, and
+    /// its breakers, in-memory timers and registrations do not.
+    pub fn reload(&mut self, plugin: &PluginId) -> Option<LoadReport> {
+        let index = self.slots.iter().position(|slot| slot.source.id() == plugin)?;
+        self.save(index);
+        let (source, shadows) =
+            (self.slots[index].source.clone(), self.slots[index].report.shadows);
+        self.slots[index].loaded = None;
+        self.slots[index] = self.load_one(source, shadows);
+        Some(self.slots[index].report.clone())
+    }
+
+    /// Takes new settings. A plugin whose settings changed is told with `config.changed` if it
+    /// listens for that, and is reloaded otherwise.
+    pub fn configure(&mut self, settings: &Settings) {
+        let before = std::mem::replace(&mut self.settings, settings.clone());
+        for index in 0..self.slots.len() {
+            let id = self.slots[index].source.id().clone();
+            if before.plugins.get(id.as_str()) == settings.plugins.get(id.as_str()) {
+                continue;
+            }
+            let settled = settle(&self.slots[index].source, settings);
+            let listens = self.slots[index].loaded.as_ref().is_some_and(|loaded| {
+                loaded.stopped.is_none()
+                    && loaded
+                        .shared
+                        .state()
+                        .listeners
+                        .iter()
+                        .any(|listener| listener.pattern.matches(Kind::ConfigChanged.name()))
+            });
+            match (settled, listens) {
+                (Ok(settled), true) if settled.enabled_for(None) => {
+                    if let Some(loaded) = &mut self.slots[index].loaded {
+                        loaded.shared.state().settings = settled;
+                        loaded.waiting.clear();
+                    }
+                    let now_ms = self.env.clock.now_ms();
+                    self.deliver(
+                        Observation::new(Kind::ConfigChanged, Subject::None, now_ms).only_for(&id),
+                    );
+                }
+                _ => {
+                    self.reload(&id);
+                }
+            }
+        }
+    }
+
+    fn others_bytes(&self, except: usize) -> usize {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != except)
+            .filter_map(|(_, slot)| slot.loaded.as_ref())
+            .map(|loaded| loaded.shared.state().kept.bytes())
+            .sum()
+    }
+
+    fn load_one(&mut self, source: PluginSource, shadows: Option<Layer>) -> Slot {
+        let id = source.id().clone();
+        let layer = source.layer;
+        let started = self.env.clock.monotonic();
+        let outcome = self.try_load(&source);
+        let (outcome, loaded) = match outcome {
+            Ok(loaded) => {
+                let state = loaded.shared.state();
+                let counts = LoadOutcome::Loaded {
+                    listeners: state.listeners.len(),
+                    timers: state.tickers.len(),
+                    actions: state.actions.len(),
+                    commands: state.commands.len(),
+                };
+                self.env.log(
+                    LogLevel::Info,
+                    "plugin.loaded",
+                    fields([
+                        ("plugin", id.to_string()),
+                        ("source", layer.as_str().to_string()),
+                        ("version", source.manifest.version.clone()),
+                        ("listeners", state.listeners.len().to_string()),
+                        ("timers", state.tickers.len().to_string()),
+                        ("actions", state.actions.len().to_string()),
+                        ("commands", state.commands.len().to_string()),
+                        (
+                            "took_ms",
+                            self.env
+                                .clock
+                                .monotonic()
+                                .saturating_sub(started)
+                                .as_millis()
+                                .to_string(),
+                        ),
+                    ]),
+                );
+                drop(state);
+                (counts, Some(loaded))
+            }
+            Err(LoadOutcome::NotLoaded(reason)) => {
+                let (impact, check) = match reason {
+                    NotLoaded::NeedsApi => (
+                        "nothing this plugin does happens on this machine",
+                        format!(
+                            "it needs plugin API {} and this Muster has {PLUGIN_API}: update Muster here",
+                            source.manifest.api
+                        ),
+                    ),
+                    NotLoaded::StoreNewer => (
+                        "nothing this plugin does happens on this machine",
+                        "a newer Muster wrote its stored state, which this one leaves alone: update Muster here".to_string(),
+                    ),
+                    NotLoaded::Disabled | NotLoaded::Shadowed => {
+                        ("the plugin does not run", "it is turned off in config.toml".to_string())
+                    }
+                };
+                self.env.log(
+                    if reason == NotLoaded::Disabled { LogLevel::Info } else { LogLevel::Warn },
+                    "plugin.not_loaded",
+                    fields([
+                        ("plugin", id.to_string()),
+                        ("source", layer.as_str().to_string()),
+                        ("reason", reason.as_str().to_string()),
+                        ("impact", impact.to_string()),
+                        ("check", check),
+                    ]),
+                );
+                (LoadOutcome::NotLoaded(reason), None)
+            }
+            Err(failed) => {
+                let error = match &failed {
+                    LoadOutcome::Failed { error } => error.clone(),
+                    _ => String::new(),
+                };
+                self.env.log(
+                    LogLevel::Error,
+                    "plugin.load_failed",
+                    fields([
+                        ("plugin", id.to_string()),
+                        ("source", layer.as_str().to_string()),
+                        ("error", error),
+                        ("impact", impact_of(&source)),
+                        ("check", "fix the error and reload the plugin; `muster plugin check` runs it with no daemon".to_string()),
+                    ]),
+                );
+                (failed, None)
+            }
+        };
+        let report = LoadReport {
+            plugin: id,
+            layer,
+            version: source.manifest.version.clone(),
+            outcome,
+            shadows,
+        };
+        Slot { source, report, loaded }
+    }
+
+    fn try_load(&mut self, source: &PluginSource) -> Result<Loaded, LoadOutcome> {
+        let failed = |error: String| LoadOutcome::Failed { error };
+        let id = source.id();
+        let settled = settle(source, &self.settings).map_err(failed)?;
+        if !settled.enabled_for(None) {
+            return Err(LoadOutcome::NotLoaded(NotLoaded::Disabled));
+        }
+        if source.manifest.api > PLUGIN_API {
+            return Err(LoadOutcome::NotLoaded(NotLoaded::NeedsApi));
+        }
+        let stored = match self.store.load(id) {
+            Ok(Some(stored)) => stored,
+            Ok(None) => Stored::empty(id),
+            Err(StoreError::Newer { .. }) => {
+                return Err(LoadOutcome::NotLoaded(NotLoaded::StoreNewer));
+            }
+            Err(error) => {
+                self.env.log(
+                    LogLevel::Warn,
+                    "plugin.store.corrupt",
+                    fields([
+                        ("plugin", id.to_string()),
+                        ("error", error.to_string()),
+                        ("impact", "the plugin starts with nothing remembered".to_string()),
+                        ("check", "the stored state could not be read; a daemon keeps the unreadable file beside it".to_string()),
+                    ]),
+                );
+                Stored::empty(id)
+            }
+        };
+        let persisted = stored.records.clone();
+        let shared = Arc::new(Shared::new(
+            Arc::clone(&self.env),
+            source.clone(),
+            Kept::new(stored),
+            settled,
+        ));
+        let lua = plugin::new_state(&shared).map_err(|error| failed(describe(&error)))?;
+        for record in persisted {
+            // Published again before any of the plugin's code runs, so a client that joins
+            // after a restart sees the records an earlier one did.
+            let _ = self.env.host().publish(
+                id,
+                Publication::Record {
+                    namespace: record.namespace,
+                    key: record.key,
+                    pane: record.pane,
+                    value: Some(record.value),
+                    persist: true,
+                },
+            );
+        }
+
+        let others_bytes = self.others_bytes(usize::MAX);
+        shared.begin(Phase::Loading, self.env.limits.init_instructions, others_bytes);
+        let init = source.files.get("init.lua").map(String::as_str).unwrap_or_default();
+        let ran = lua.load(init).set_name("@init.lua").set_mode(ChunkMode::Text).exec();
+        let (spent, out_of_memory) = {
+            let mut state = shared.state();
+            state.phase = Phase::Idle;
+            state.emitted.clear();
+            (state.budget.spent, state.out_of_memory)
+        };
+        if let Err(error) = &ran {
+            return Err(failed(describe(error)));
+        }
+        if spent.is_some() || out_of_memory {
+            return Err(failed("init.lua ran past its budget".to_string()));
+        }
+        let mut loaded = Loaded {
+            lua,
+            shared,
+            stopped: None,
+            dirty_since: None,
+            firing: HashMap::new(),
+            waiting: HashSet::new(),
+        };
+        if std::mem::take(&mut loaded.shared.state().save_now) {
+            save_now(&self.env, self.store.as_ref(), &mut loaded);
+        }
+        Ok(loaded)
+    }
+
+    /// Runs every listener the observation is for, in layering order then registration order.
+    pub fn deliver(&mut self, observation: Observation) {
+        if self.quiesced {
+            self.held.push_back(observation);
+            return;
+        }
+        self.deliver_now(&observation);
+        self.drain_emitted();
+    }
+
+    fn drain_emitted(&mut self) {
+        let mut delivered = 0;
+        while let Some((from, name, payload)) = self.emitted.pop_front() {
+            delivered += 1;
+            if delivered > EVENTS_PER_DELIVERY {
+                self.emitted.clear();
+                self.env.log(
+                    LogLevel::Warn,
+                    "plugin.rate_limited",
+                    fields([
+                        ("plugin", from.to_string()),
+                        ("what", "events".to_string()),
+                        ("limit", EVENTS_PER_DELIVERY.to_string()),
+                        (
+                            "impact",
+                            "the events plugins emitted past the limit reached no other plugin"
+                                .to_string(),
+                        ),
+                        (
+                            "check",
+                            "two plugins that each emit in answer to the other's event never stop"
+                                .to_string(),
+                        ),
+                    ]),
+                );
+                return;
+            }
+            let Json::Object(body) = payload else { continue };
+            let observation = Observation {
+                name: Some(format!("plugin.{from}.{name}")),
+                body,
+                ..Observation::new(Kind::Plugin, Subject::None, self.env.clock.now_ms())
+            };
+            self.deliver_except(&observation, Some(&from));
+        }
+    }
+
+    fn deliver_now(&mut self, observation: &Observation) -> Delivered {
+        self.deliver_except(observation, None)
+    }
+
+    fn deliver_except(
+        &mut self,
+        observation: &Observation,
+        except: Option<&PluginId>,
+    ) -> Delivered {
+        let subject_pane = match &observation.subject {
+            Subject::Pane(pane) => Some(pane.as_str()),
+            _ => None,
+        };
+        match (observation.kind, subject_pane) {
+            (Kind::PaneOpened, Some(pane)) => {
+                for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
+                    loaded.shared.state().kept.reopen_pane(pane);
+                    loaded.waiting.clear();
+                }
+            }
+            (Kind::Resync, _) => self.forget_unknown_panes(),
+            _ => {}
+        }
+
+        let mut world: Option<World> = None;
+        let mut total = Delivered::default();
+        for index in 0..self.slots.len() {
+            let id = self.slots[index].source.id();
+            if observation.to.as_ref().is_some_and(|to| to != id) || except == Some(id) {
+                continue;
+            }
+            let Some(loaded) = &self.slots[index].loaded else { continue };
+            if loaded.stopped.is_some() {
+                continue;
+            }
+            let kind = observation.kind_name();
+            let matching: Vec<(usize, Function)> = {
+                let state = loaded.shared.state();
+                let turned_off = subject_pane.is_some()
+                    && observation.kind != Kind::IntentDone
+                    && !state.settings.enabled_for(subject_pane);
+                let mut matching = Vec::new();
+                for (at, listener) in state.listeners.iter().enumerate() {
+                    if !listener.pattern.matches(kind) || listener.breaker.is_disabled() {
+                        continue;
+                    }
+                    // What is addressed to one plugin answers something it did, wherever the
+                    // subject lives.
+                    if !listener.scope_all && !observation.owned && observation.to.is_none() {
+                        continue;
+                    }
+                    if listener.pane.is_some() || listener.harness.is_some() {
+                        let world = world.get_or_insert_with(|| self.env.host().world());
+                        let pane = subject_pane.and_then(|pane| world.pane(pane));
+                        let named = listener.pane.as_deref().is_none_or(|wanted| {
+                            subject_pane == Some(wanted)
+                                || pane.is_some_and(|pane| pane.callsign == wanted)
+                        });
+                        let harness = listener.harness.as_deref().is_none_or(|wanted| {
+                            pane.is_some_and(|pane| pane.harness.as_deref() == Some(wanted))
+                        });
+                        if !named || !harness {
+                            continue;
+                        }
+                    }
+                    if let Some(wanted) = listener.group.as_deref() {
+                        let group = match &observation.subject {
+                            Subject::Group(group) => Some(group.as_str()),
+                            _ => observation.body.get("group").and_then(Json::as_str),
+                        };
+                        if group != Some(wanted) {
+                            continue;
+                        }
+                    }
+                    if turned_off {
+                        total.turned_off = true;
+                        continue;
+                    }
+                    matching.push((at, listener.func.clone()));
+                }
+                matching
+            };
+            for (at, func) in matching {
+                let event = match event_table(&self.slots[index], observation) {
+                    Ok(event) => event,
+                    Err(error) => {
+                        self.failed_outside_a_handler(index, &error);
+                        break;
+                    }
+                };
+                total.ran += 1;
+                if self.run(index, &Handler::Listener(at), &func, event).is_err() {
+                    total.failed += 1;
+                }
+            }
+        }
+
+        match (observation.kind, subject_pane) {
+            (Kind::PaneClosed, Some(pane)) => {
+                for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
+                    loaded.shared.state().kept.close_pane(pane);
+                }
+            }
+            (Kind::PaneForgotten, Some(pane)) => {
+                for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
+                    loaded.shared.state().kept.forget_panes(|kept| kept != pane);
+                }
+            }
+            _ => {}
+        }
+        self.mark_dirty_stores();
+        total
+    }
+
+    /// Drops what plugins keep for panes that are neither open nor reopenable, which is what
+    /// a `pane.forgotten` that never arrived would have done.
+    fn forget_unknown_panes(&mut self) {
+        let world = self.env.host().world();
+        for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
+            loaded.shared.state().kept.forget_panes(|pane| world.knows_pane(pane));
+        }
+    }
+
+    fn mark_dirty_stores(&mut self) {
+        let now = self.env.clock.monotonic();
+        for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
+            if loaded.dirty_since.is_none() && loaded.shared.state().kept.is_dirty() {
+                loaded.dirty_since = Some(now);
+            }
+        }
+    }
+
+    /// A failure with no handler to charge it to: building a handler's arguments ran the
+    /// state out of memory.
+    fn failed_outside_a_handler(&mut self, index: usize, error: &mlua::Error) {
+        if is_memory_error(error) {
+            self.stop_for_memory(index);
+        }
+    }
+
+    fn stop_for_memory(&mut self, index: usize) {
+        let limit = self.env.limits.memory_bytes;
+        let slot = &mut self.slots[index];
+        let Some(loaded) = &mut slot.loaded else { return };
+        if loaded.stopped.is_some() {
+            return;
+        }
+        loaded.stopped = Some(format!("it ran out of its {} MiB of memory", limit / 1024 / 1024));
+        {
+            let mut state = loaded.shared.state();
+            state.listeners.clear();
+            state.tickers.clear();
+            state.actions.clear();
+            state.commands.clear();
+            state.emitted.clear();
+        }
+        self.env.log(
+            LogLevel::Error,
+            "plugin.memory_exceeded",
+            fields([
+                ("plugin", slot.source.id().to_string()),
+                ("source", slot.source.layer.as_str().to_string()),
+                ("limit_bytes", limit.to_string()),
+                ("impact", impact_of(&slot.source)),
+                (
+                    "check",
+                    "the plugin holds more than its limit; it is stopped until it is reloaded"
+                        .to_string(),
+                ),
+            ]),
+        );
+    }
+
+    /// Runs one handler under its budget, and settles what it left: its breaker, its store,
+    /// the events it emitted.
+    fn run(
+        &mut self,
+        index: usize,
+        handler: &Handler,
+        func: &Function,
+        args: impl IntoLuaMulti,
+    ) -> Result<MultiValue, String> {
+        let others_bytes = self.others_bytes(index);
+        let Some(loaded) = &self.slots[index].loaded else {
+            return Err("the plugin is not loaded".to_string());
+        };
+        let shared = Arc::clone(&loaded.shared);
+        shared.begin(Phase::Handling, self.env.limits.handler_instructions, others_bytes);
+        let started = self.env.clock.monotonic();
+        let result = func.call::<MultiValue>(args);
+        let now = self.env.clock.monotonic();
+
+        let (spent, out_of_memory, save, emitted) = {
+            let mut state = shared.state();
+            state.phase = Phase::Idle;
+            (
+                state.budget.spent,
+                std::mem::take(&mut state.out_of_memory),
+                std::mem::take(&mut state.save_now),
+                std::mem::take(&mut state.emitted),
+            )
+        };
+        let id = shared.id().clone();
+        self.emitted.extend(emitted.into_iter().map(|(name, payload)| (id.clone(), name, payload)));
+
+        if out_of_memory || result.as_ref().is_err_and(is_memory_error) {
+            self.stop_for_memory(index);
+            return Err("not enough memory".to_string());
+        }
+        let late = now.saturating_sub(started) > self.env.limits.handler_wall;
+        let failure = match (&result, spent, late) {
+            (_, Some(plugin::Spent::Instructions), _) => Some((
+                "instructions",
+                format!(
+                    "it ran past its budget of {} instructions",
+                    self.env.limits.handler_instructions
+                ),
+            )),
+            (_, Some(plugin::Spent::Wall), _) | (Ok(_), None, true) => Some((
+                "wall",
+                format!(
+                    "it ran past its budget of {} ms",
+                    self.env.limits.handler_wall.as_millis()
+                ),
+            )),
+            (Err(error), None, _) => Some(("error", describe(error))),
+            (Ok(_), None, false) => None,
+        };
+        self.settle_breaker(index, handler, failure.as_ref(), now);
+
+        let mut schedule_lost = false;
+        if save && let Some(loaded) = &mut self.slots[index].loaded {
+            schedule_lost = !save_now(&self.env, self.store.as_ref(), loaded);
+        } else {
+            shared.state().timers_before = None;
+        }
+        self.mark_dirty_stores();
+
+        match (failure, result) {
+            (Some((_, error)), _) => Err(error),
+            (None, Err(error)) => Err(describe(&error)),
+            (None, Ok(_)) if schedule_lost => Err("could not save the schedule".to_string()),
+            (None, Ok(values)) => Ok(values),
+        }
+    }
+
+    fn settle_breaker(
+        &mut self,
+        index: usize,
+        handler: &Handler,
+        failure: Option<&(&str, String)>,
+        now: Duration,
+    ) {
+        let slot = &self.slots[index];
+        let Some(loaded) = &slot.loaded else { return };
+        let mut state = loaded.shared.state();
+        let (label, at, breaker): (String, String, &mut Breaker) = match handler {
+            Handler::Listener(at) => match state.listeners.get_mut(*at) {
+                Some(listener) => {
+                    (listener.label.clone(), listener.at.clone(), &mut listener.breaker)
+                }
+                None => return,
+            },
+            Handler::Action(at) => match state.actions.get_mut(*at) {
+                Some(action) => (
+                    format!("action \"{}\"", action.spec.name),
+                    action.at.clone(),
+                    &mut action.breaker,
+                ),
+                None => return,
+            },
+            Handler::Command(at) => match state.commands.get_mut(*at) {
+                Some(command) => (
+                    format!("command \"{}\"", command.spec.name),
+                    command.at.clone(),
+                    &mut command.breaker,
+                ),
+                None => return,
+            },
+            Handler::Ticker { label, at } => {
+                (label.clone(), at.clone(), state.after_breakers.entry(at.clone()).or_default())
+            }
+        };
+        let Some((limit, error)) = failure else {
+            breaker.succeeded();
+            return;
+        };
+        let newly_disabled = breaker.failed(now, error);
+        let failures = breaker.failures();
+        drop(state);
+        let common = |extra: Vec<(&str, String)>| {
+            let mut record = fields([
+                ("plugin", slot.source.id().to_string()),
+                ("source", slot.source.layer.as_str().to_string()),
+                ("handler", label.clone()),
+                ("at", at.clone()),
+                ("failures", failures.to_string()),
+            ]);
+            record.extend(extra.into_iter().map(|(key, value)| (key.to_string(), value)));
+            record
+        };
+        // The first failure and the one that disables the handler, and none between: a
+        // handler on a one-second timer would otherwise fill the log with the same line.
+        if failures == 1 {
+            let (event, extra) = if *limit == "error" {
+                ("plugin.handler.error", vec![("error", error.clone())])
+            } else {
+                ("plugin.handler.timeout", vec![("limit", (*limit).to_string())])
+            };
+            let mut extra = extra;
+            extra.push(("impact", "what this handler does did not happen this time".to_string()));
+            extra.push((
+                "check",
+                format!(
+                    "the handler stops being run after {} failures in a row, or {} in {} minutes",
+                    breaker::IN_A_ROW,
+                    breaker::IN_WINDOW,
+                    breaker::WINDOW.as_secs() / 60
+                ),
+            ));
+            self.env.log(LogLevel::Warn, event, common(extra));
+        }
+        if newly_disabled {
+            self.env.log(
+                LogLevel::Error,
+                "plugin.handler.disabled",
+                common(vec![
+                    ("last_error", error.clone()),
+                    ("impact", impact_of(&slot.source)),
+                    ("check", "the handler is off until the plugin is reloaded; fix the error it names first".to_string()),
+                ]),
+            );
+        }
+    }
+
+    fn next_due(&self) -> Option<(Duration, Due)> {
+        let mono = self.env.clock.monotonic();
+        let now_ms = self.env.clock.now_ms();
+        let mut next: Option<(Duration, Due)> = None;
+        let mut consider = |wait: Duration, due: Due| {
+            if next.as_ref().is_none_or(|(soonest, _)| wait < *soonest) {
+                next = Some((wait, due));
+            }
+        };
+        for (slot, loaded) in
+            self.slots.iter().enumerate().filter_map(|(at, slot)| Some((at, slot.loaded.as_ref()?)))
+        {
+            if let Some(since) = loaded.dirty_since {
+                consider((since + SAVE_AFTER).saturating_sub(mono), Due::Save { slot });
+            }
+            if loaded.stopped.is_some() {
+                continue;
+            }
+            let state = loaded.shared.state();
+            for ticker in &state.tickers {
+                consider(ticker.due.saturating_sub(mono), Due::Ticker { slot, id: ticker.id });
+            }
+            for timer in state.kept.timers() {
+                if loaded.waiting.contains(&timer.key) {
+                    continue;
+                }
+                let at_ms = loaded
+                    .firing
+                    .get(&timer.key)
+                    .and_then(|firing| firing.retry_at_ms)
+                    .unwrap_or(timer.at_ms);
+                consider(
+                    Duration::from_millis(at_ms.saturating_sub(now_ms)),
+                    Due::Durable { slot, key: timer.key.clone() },
+                );
+            }
+        }
+        next
+    }
+
+    /// Runs timers that are due, in the order they came due, and saves stores that have
+    /// waited their second. Returns how long until the next one.
+    pub fn run_timers(&mut self) -> Option<Duration> {
+        if self.quiesced {
+            return None;
+        }
+        // Bounded, so that a timer which re-arms itself for "now" cannot hold the thread.
+        for _ in 0..10_000 {
+            match self.next_due() {
+                Some((wait, due)) if wait.is_zero() => match due {
+                    Due::Save { slot } => self.save(slot),
+                    Due::Ticker { slot, id } => self.run_ticker(slot, id),
+                    Due::Durable { slot, key } => self.fire_durable(slot, &key),
+                },
+                Some((wait, _)) => return Some(wait),
+                None => return None,
+            }
+            self.drain_emitted();
+        }
+        Some(Duration::ZERO)
+    }
+
+    fn run_ticker(&mut self, index: usize, id: u64) {
+        let now = self.env.clock.monotonic();
+        let Some(loaded) = &self.slots[index].loaded else { return };
+        let (handler, func) = {
+            let mut state = loaded.shared.state();
+            let Some(at) = state.tickers.iter().position(|ticker| ticker.id == id) else { return };
+            let disabled =
+                state.after_breakers.get(&state.tickers[at].at).is_some_and(Breaker::is_disabled);
+            let ticker = &mut state.tickers[at];
+            let handler = Handler::Ticker { label: ticker.label.clone(), at: ticker.at.clone() };
+            let func = ticker.func.clone();
+            match ticker.every {
+                Some(every) if !disabled => {
+                    // A repeat that was missed is skipped, not run in a burst to catch up.
+                    ticker.due += every;
+                    if ticker.due < now {
+                        ticker.due = now + every;
+                    }
+                }
+                _ => {
+                    state.tickers.remove(at);
+                }
+            }
+            if disabled {
+                return;
+            }
+            (handler, func)
+        };
+        let _ = self.run(index, &handler, &func, ());
+    }
+
+    fn fire_durable(&mut self, index: usize, key: &str) {
+        let now_ms = self.env.clock.now_ms();
+        let Some(loaded) = &mut self.slots[index].loaded else { return };
+        let id = loaded.shared.id().clone();
+        let (timer, generation) = {
+            let state = loaded.shared.state();
+            let Some(timer) = state.kept.timers().iter().find(|timer| timer.key == key) else {
+                return;
+            };
+            (timer.clone(), state.generations.get(key).copied())
+        };
+        let attempt = loaded.firing.get(key).map_or(1, |firing| firing.attempt);
+
+        let mut observation = Observation::new(Kind::Timer, Subject::None, now_ms)
+            .only_for(&id)
+            .with("key", key)
+            .with("data", timer.data.clone())
+            .with("late_ms", now_ms.saturating_sub(timer.at_ms))
+            .with("attempt", attempt);
+        if let Some(pane) = &timer.pane {
+            let world = self.env.host().world();
+            match world.pane(pane) {
+                Some(open) => {
+                    observation = Observation {
+                        body: observation.body,
+                        to: Some(id.clone()),
+                        ..Observation::about(Kind::Timer, open, now_ms)
+                    };
+                }
+                // A closed pane's timer waits for the reopen.
+                None if world.knows_pane(pane) => {
+                    loaded.waiting.insert(key.to_string());
+                    return;
+                }
+                None => {
+                    loaded.shared.state().kept.unschedule(key);
+                    return;
+                }
+            }
+        }
+
+        let delivered = self.deliver_now(&observation);
+        let Some(loaded) = &mut self.slots[index].loaded else { return };
+        if delivered.turned_off && delivered.ran == 0 {
+            loaded.waiting.insert(key.to_string());
+            return;
+        }
+        if delivered.failed > 0 {
+            let failures = usize::try_from(attempt).unwrap_or(usize::MAX);
+            if let Some(wait) = TIMER_RETRIES.get(failures - 1) {
+                let retry_at_ms = now_ms + u64::try_from(wait.as_millis()).unwrap_or(u64::MAX);
+                loaded.firing.insert(
+                    key.to_string(),
+                    Firing { attempt: attempt + 1, retry_at_ms: Some(retry_at_ms) },
+                );
+                return;
+            }
+        }
+        let dropped = delivered.failed > 0 || delivered.ran == 0;
+        loaded.firing.remove(key);
+        {
+            // A handler that scheduled the same key again keeps its new entry.
+            let mut state = loaded.shared.state();
+            if state.generations.get(key).copied() == generation {
+                state.kept.unschedule(key);
+                state.generations.remove(key);
+            }
+        }
+        save_now(&self.env, self.store.as_ref(), loaded);
+        if dropped {
+            let error = if delivered.ran == 0 {
+                "the plugin has no listener for `timer`".to_string()
+            } else {
+                "its handler kept failing".to_string()
+            };
+            self.env.log(
+                LogLevel::Warn,
+                "plugin.timer.dropped",
+                fields([
+                    ("plugin", id.to_string()),
+                    ("key", key.to_string()),
+                    ("attempts", attempt.to_string()),
+                    ("error", error),
+                    ("impact", "what the timer was for did not happen and will not be tried again".to_string()),
+                    ("check", "the plugin's `timer` listener, and `plugin.handler.error` just before this".to_string()),
+                ]),
+            );
+        }
+    }
+
+    fn save(&mut self, index: usize) {
+        if let Some(loaded) = &mut self.slots[index].loaded {
+            save_now(&self.env, self.store.as_ref(), loaded);
+        }
+    }
+
+    /// Writes every dirty store now.
+    pub fn flush(&mut self) {
+        for index in 0..self.slots.len() {
+            let dirty = self.slots[index]
+                .loaded
+                .as_ref()
+                .is_some_and(|loaded| loaded.shared.state().kept.is_dirty());
+            if dirty {
+                self.save(index);
+            }
+        }
+    }
+
+    /// Stops running handlers and timers until `resume`. What arrives meanwhile is kept, and
+    /// timers that come due fire at `resume`.
+    pub fn quiesce(&mut self) {
+        self.quiesced = true;
+        self.flush();
+    }
+
+    pub fn resume(&mut self) {
+        self.quiesced = false;
+        while let Some(observation) = self.held.pop_front() {
+            self.deliver(observation);
+        }
+    }
+
+    pub fn actions(&self) -> Vec<ActionSpec> {
+        self.running()
+            .flat_map(|loaded| {
+                loaded
+                    .shared
+                    .state()
+                    .actions
+                    .iter()
+                    .map(|action| action.spec.clone())
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// Every command a person can run. Where two plugins register one name, the later in
+    /// layering order has it.
+    pub fn commands(&self) -> Vec<CommandSpec> {
+        let mut commands: Vec<CommandSpec> = Vec::new();
+        for loaded in self.running() {
+            for command in &loaded.shared.state().commands {
+                commands.retain(|earlier| earlier.name != command.spec.name);
+                commands.push(command.spec.clone());
+            }
+        }
+        commands
+    }
+
+    fn running(&self) -> impl Iterator<Item = &Loaded> {
+        self.slots
+            .iter()
+            .filter_map(|slot| slot.loaded.as_ref())
+            .filter(|loaded| loaded.stopped.is_none())
+    }
+
+    /// Which observation kinds any loaded listener wants, so the daemon builds no others.
+    pub fn wanted(&self) -> Wanted {
+        let mut wanted = Wanted::NONE;
+        for loaded in self.running() {
+            for listener in &loaded.shared.state().listeners {
+                for kind in Kind::NAMED {
+                    if listener.pattern.matches(kind.name()) {
+                        wanted.add(*kind);
+                    }
+                }
+                let hears_plugins = match &listener.pattern {
+                    Pattern::Exact(name) => name.starts_with("plugin."),
+                    Pattern::Prefix(prefix) => prefix.starts_with("plugin."),
+                };
+                if hears_plugins {
+                    wanted.add(Kind::Plugin);
+                }
+            }
+        }
+        wanted
+    }
+
+    pub fn run_action(&mut self, action: &str, call: &Call) -> Outcome {
+        if self.quiesced {
+            return Outcome::failed(
+                75,
+                "Muster is handing its panes to a newer version. Try again in a moment.",
+            );
+        }
+        let found = self.slots.iter().enumerate().find_map(|(index, slot)| {
+            let loaded = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())?;
+            let state = loaded.shared.state();
+            let at = state.actions.iter().position(|registered| registered.spec.id == action)?;
+            let registered = &state.actions[at];
+            Some((
+                index,
+                at,
+                registered.spec.clone(),
+                registered.func.clone(),
+                registered.breaker.is_disabled(),
+            ))
+        });
+        let Some((index, at, spec, func, disabled)) = found else {
+            return Outcome::failed(
+                2,
+                format!("There is no action `{action}`. `muster action list` names them."),
+            );
+        };
+        if disabled {
+            return Outcome::failed(
+                1,
+                format!(
+                    "The action `{action}` kept failing and is off until its plugin is reloaded."
+                ),
+            );
+        }
+        match (spec.pane, &call.pane) {
+            (PaneUse::Required, None) => {
+                return Outcome::failed(
+                    2,
+                    format!("The action `{action}` needs a pane. Pass `--pane`."),
+                );
+            }
+            (PaneUse::None, Some(_)) => {
+                return Outcome::failed(2, format!("The action `{action}` takes no pane."));
+            }
+            _ => {}
+        }
+        let args = match spec.read_args(&call.args, self.env.clock.as_ref()) {
+            Ok(args) => args,
+            Err(error) => return Outcome::failed(2, error),
+        };
+        let started = self.env.clock.monotonic();
+        let outcome = match self.context(index, call, &args, None) {
+            Ok(context) => self.outcome_of(index, &Handler::Action(at), &func, context),
+            Err(error) => Outcome::failed(1, error),
+        };
+        self.drain_emitted();
+        self.log_invocation("plugin.action", index, "action", action, call, &outcome, started);
+        outcome
+    }
+
+    pub fn run_command(&mut self, argv: &[String], call: &Call) -> Outcome {
+        if self.quiesced {
+            return Outcome::failed(
+                75,
+                "Muster is handing its panes to a newer version. Try again in a moment.",
+            );
+        }
+        let Some((name, words)) = argv.split_first() else {
+            return Outcome::failed(2, "No command was named.");
+        };
+        // The last plugin in layering order to register a name has it.
+        let found = self.slots.iter().enumerate().rev().find_map(|(index, slot)| {
+            let loaded = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())?;
+            let state = loaded.shared.state();
+            let at = state.commands.iter().position(|registered| registered.spec.name == *name)?;
+            let registered = &state.commands[at];
+            Some((
+                index,
+                at,
+                registered.spec.clone(),
+                registered.runs.clone(),
+                registered.breaker.is_disabled(),
+            ))
+        });
+        let Some((index, at, spec, runs, disabled)) = found else {
+            return Outcome::failed(
+                2,
+                format!("muster has no command `{name}`. Try `muster --help`."),
+            );
+        };
+        if disabled {
+            return Outcome::failed(
+                1,
+                format!("`muster {name}` kept failing and is off until its plugin is reloaded."),
+            );
+        }
+        let (path, flags, positional, json) =
+            match spec.read(words, call.pane.as_deref(), self.env.clock.as_ref()) {
+                Ok(Parsed::Run { path, flags, args: positional, json }) => {
+                    (path, flags, positional, json)
+                }
+                Ok(Parsed::Help(help)) => return Outcome { stdout: help, ..Outcome::default() },
+                Err(error) => return Outcome::failed(2, error),
+            };
+        let Some(func) = runs.get(&path) else {
+            let called = if path.is_empty() { name.clone() } else { format!("{name} {path}") };
+            return Outcome::failed(
+                2,
+                format!("`muster {called}` does nothing by itself. Try `muster {called} --help`."),
+            );
+        };
+        let started = self.env.clock.monotonic();
+        let outcome = match self.context(index, call, &positional, Some(&(flags, json))) {
+            Ok(context) => self.outcome_of(index, &Handler::Command(at), func, context),
+            Err(error) => Outcome::failed(1, error),
+        };
+        self.drain_emitted();
+        self.log_invocation("plugin.command", index, "command", name, call, &outcome, started);
+        outcome
+    }
+
+    /// The `ctx` an action's or a command's handler is given.
+    fn context(
+        &self,
+        index: usize,
+        call: &Call,
+        args: &JsonMap,
+        command: Option<&(JsonMap, bool)>,
+    ) -> Result<Table, String> {
+        let Some(loaded) = &self.slots[index].loaded else {
+            return Err("the plugin is not loaded".to_string());
+        };
+        let lua = &loaded.lua;
+        let build = || -> mlua::Result<Table> {
+            let context = lua.create_table()?;
+            context.set("args", map_to_lua(lua, args)?)?;
+            context.set("pane", call.pane.as_deref())?;
+            context.set("interactive", call.interactive)?;
+            context.set("caller", call.caller.as_str())?;
+            if let Some((flags, json)) = command {
+                context.set("flags", map_to_lua(lua, flags)?)?;
+                context.set("json", *json)?;
+                context.set("cwd", call.cwd.as_deref())?;
+            }
+            Ok(context)
+        };
+        build().map_err(|error| describe(&error))
+    }
+
+    fn outcome_of(
+        &mut self,
+        index: usize,
+        handler: &Handler,
+        func: &Function,
+        context: Table,
+    ) -> Outcome {
+        match self.run(index, handler, func, context) {
+            Ok(values) => Outcome::from_lua(&values).unwrap_or_else(|wrong| {
+                Outcome::failed(1, format!("The handler returned {wrong}."))
+            }),
+            Err(error) => Outcome::failed(1, error),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn log_invocation(
+        &self,
+        event: &str,
+        index: usize,
+        what: &str,
+        name: &str,
+        call: &Call,
+        outcome: &Outcome,
+        started: Duration,
+    ) {
+        // Never the arguments: a prompt typed to a command is text the run log promises not
+        // to hold.
+        let mut record = fields([
+            ("plugin", self.slots[index].source.id().to_string()),
+            (what, name.to_string()),
+            ("caller", call.caller.as_str().to_string()),
+            ("exit", outcome.exit.to_string()),
+            ("took_ms", self.env.clock.monotonic().saturating_sub(started).as_millis().to_string()),
+        ]);
+        if let Some(pane) = &call.pane {
+            record.insert("pane".to_string(), pane.clone());
+        }
+        self.env.log(LogLevel::Info, event, record);
+    }
+
+    pub fn status(&self) -> Vec<PluginStatus> {
+        let mut statuses: Vec<PluginStatus> = self.shadowed.iter().map(not_running).collect();
+        for slot in &self.slots {
+            let Some(loaded) = &slot.loaded else {
+                statuses.push(not_running(&slot.report));
+                continue;
+            };
+            let state = loaded.shared.state();
+            let mut disabled = Vec::new();
+            let mut note = |handler: String, at: &str, breaker: &Breaker| {
+                if breaker.is_disabled() {
+                    disabled.push(DisabledHandler {
+                        handler,
+                        at: at.to_string(),
+                        failures: breaker.failures(),
+                        last_error: breaker.last_error().unwrap_or_default().to_string(),
+                    });
+                }
+            };
+            for listener in &state.listeners {
+                note(listener.label.clone(), &listener.at, &listener.breaker);
+            }
+            for action in &state.actions {
+                note(format!("action \"{}\"", action.spec.name), &action.at, &action.breaker);
+            }
+            for command in &state.commands {
+                note(format!("command \"{}\"", command.spec.name), &command.at, &command.breaker);
+            }
+            for (at, breaker) in &state.after_breakers {
+                note("a timer".to_string(), at, breaker);
+            }
+            let impact = impact_of(&slot.source);
+            let (health, problem) = match (&loaded.stopped, disabled.first()) {
+                (Some(why), _) => (
+                    Health::Stopped,
+                    Some(format!("It was stopped: {why}. {impact} until the plugin is reloaded.")),
+                ),
+                (None, Some(first)) => (
+                    Health::Degraded,
+                    Some(format!(
+                        "`{}` at `{}` failed {} times and was stopped. Last error: `{}`. {impact} \
+                         until the plugin is reloaded.",
+                        first.handler, first.at, first.failures, first.last_error
+                    )),
+                ),
+                (None, None) => (Health::Ok, None),
+            };
+            let registered = |handler: String, at: &str| Registered { handler, at: at.to_string() };
+            statuses.push(PluginStatus {
+                plugin: slot.source.id().clone(),
+                layer: slot.source.layer,
+                version: slot.source.manifest.version.clone(),
+                health,
+                problem,
+                listeners: state
+                    .listeners
+                    .iter()
+                    .map(|l| registered(l.label.clone(), &l.at))
+                    .collect(),
+                timers: state.tickers.iter().map(|t| registered(t.label.clone(), &t.at)).collect(),
+                actions: state
+                    .actions
+                    .iter()
+                    .map(|a| registered(a.spec.id.clone(), &a.at))
+                    .collect(),
+                commands: state
+                    .commands
+                    .iter()
+                    .map(|c| registered(c.spec.name.clone(), &c.at))
+                    .collect(),
+                disabled,
+                memory_bytes: loaded.lua.used_memory(),
+                store_bytes: state.kept.bytes(),
+                shadows: slot.report.shadows,
+            });
+        }
+        statuses
+    }
+}
+
+/// The status of a plugin that is not running, from why it is not.
+fn not_running(report: &LoadReport) -> PluginStatus {
+    PluginStatus {
+        plugin: report.plugin.clone(),
+        layer: report.layer,
+        version: report.version.clone(),
+        health: match report.outcome {
+            LoadOutcome::Failed { .. } => Health::Failed,
+            _ => Health::NotLoaded,
+        },
+        problem: match &report.outcome {
+            LoadOutcome::Failed { error } => Some(format!("It did not load: {error}")),
+            LoadOutcome::NotLoaded(reason) => Some(match reason {
+                NotLoaded::NeedsApi => {
+                    format!(
+                        "It needs a newer plugin API than this Muster's, which is {PLUGIN_API}."
+                    )
+                }
+                NotLoaded::Shadowed => "A later layer has a plugin of the same name.".to_string(),
+                NotLoaded::Disabled => "It is turned off in config.toml.".to_string(),
+                NotLoaded::StoreNewer => {
+                    "A newer Muster wrote its stored state, and this one leaves it alone."
+                        .to_string()
+                }
+            }),
+            LoadOutcome::Loaded { .. } => None,
+        },
+        listeners: Vec::new(),
+        timers: Vec::new(),
+        actions: Vec::new(),
+        commands: Vec::new(),
+        disabled: Vec::new(),
+        memory_bytes: 0,
+        store_bytes: 0,
+        shadows: report.shadows,
+    }
+}
+
+/// What the person loses while this plugin is broken, as a sentence without its full stop.
+fn impact_of(source: &PluginSource) -> String {
+    source
+        .manifest
+        .impact
+        .clone()
+        .unwrap_or_else(|| format!("What the `{}` plugin does is off", source.id()))
+}
+
+/// A plugin's settings from what the host gave and what its manifest declares.
+fn settle(source: &PluginSource, settings: &Settings) -> Result<Settled, String> {
+    let given = settings.plugins.get(source.id().as_str()).cloned().unwrap_or_default();
+    let root = source.manifest.settle(&given.root)?;
+    let mut panes = BTreeMap::new();
+    for (pane, differs) in &given.panes {
+        let mut merged = given.root.clone();
+        merged.extend(differs.clone());
+        panes.insert(pane.clone(), source.manifest.settle(&merged)?);
+    }
+    Ok(Settled { root, panes })
+}
+
+/// The table a listener is given: the event's own fields, and what every event carries.
+fn event_table(slot: &Slot, observation: &Observation) -> mlua::Result<Table> {
+    let Some(loaded) = &slot.loaded else {
+        return Err(mlua::Error::runtime("the plugin is not loaded"));
+    };
+    let lua = &loaded.lua;
+    let event = map_to_lua(lua, &observation.body)?;
+    event.set("kind", observation.kind_name())?;
+    event.set("at_ms", observation.at_ms)?;
+    match &observation.subject {
+        Subject::Pane(pane) => {
+            event.set("pane", pane.as_str())?;
+            event.set("owned", observation.owned)?;
+            event.set("session", observation.session.as_deref())?;
+            event.set("context", observation.context)?;
+            event.set("rev", observation.rev)?;
+        }
+        Subject::Group(group) => {
+            event.set("group", group.as_str())?;
+            event.set("owned", observation.owned)?;
+        }
+        Subject::Machine(machine) => event.set("machine", machine.as_str())?,
+        Subject::None => {}
+    }
+    if observation.kind == Kind::IntentDone {
+        // The pane's session and context when the intent was submitted, which the body holds.
+        for field in ["session", "context"] {
+            if let Some(value) = observation.body.get(field) {
+                event.set(field, json_to_lua(lua, value)?)?;
+            }
+        }
+    }
+    Ok(event)
+}
+
+/// Saves a plugin's store. On failure a schedule made since the last save is taken back out,
+/// because a schedule that is not on disk has not happened.
+fn save_now(env: &Env, store: &dyn PluginStore, loaded: &mut Loaded) -> bool {
+    let mut state = loaded.shared.state();
+    let before = state.timers_before.take();
+    state.save_now = false;
+    match store.save(loaded.shared.id(), state.kept.stored()) {
+        Ok(()) => {
+            state.kept.saved();
+            loaded.dirty_since = None;
+            true
+        }
+        Err(error) => {
+            if let Some(before) = before {
+                state.kept.restore_timers(before);
+            }
+            state.kept.mark_dirty();
+            // Retried at the next write, which marks the store dirty again.
+            loaded.dirty_since = None;
+            env.log(
+                LogLevel::Warn,
+                "plugin.store.write_failed",
+                fields([
+                    ("plugin", loaded.shared.id().to_string()),
+                    ("error", error.to_string()),
+                    ("impact", "what the plugin remembered since its last save is lost if the daemon stops now".to_string()),
+                    ("check", "the disk the daemon's state is on: is it full or read-only?".to_string()),
+                ]),
+            );
+            false
+        }
+    }
+}

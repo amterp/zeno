@@ -114,7 +114,9 @@ pub enum StoreError {
 impl fmt::Display for StoreError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StoreError::Corrupt(error) => write!(formatter, "the stored state does not parse: {error}"),
+            StoreError::Corrupt(error) => {
+                write!(formatter, "the stored state does not parse: {error}")
+            }
             StoreError::Newer { found } => write!(
                 formatter,
                 "the stored state is version {found}, and this Muster writes version {VERSION}"
@@ -204,8 +206,7 @@ impl Kept {
             return Err(Refused::because("key_too_long"));
         }
         let entry = entry_bytes(key, &value);
-        let replaced =
-            self.get(pane, key).map_or(0, |previous| entry_bytes(key, previous));
+        let replaced = self.get(pane, key).map_or(0, |previous| entry_bytes(key, previous));
         let new_scope = match pane {
             Some(pane) if !self.stored.panes.contains_key(pane) => entry_bytes(pane, &Json::Null),
             _ => 0,

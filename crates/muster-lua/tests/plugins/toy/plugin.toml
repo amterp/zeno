@@ -1,0 +1,10 @@
+name = "toy"
+version = "0.1.0"
+api = 1
+summary = "Exercises the plugin API for the runtime's own tests."
+impact = "The toy plugin's compactions and nudges are off"
+
+[settings]
+compact_at = { type = "percent", default = 80 }
+nudge_after = { type = "duration", default = "5m" }
+greeting = { type = "enum", values = ["hello", "howdy"], default = "hello" }

@@ -1,0 +1,215 @@
+use muster_lua::host::{Kind, Observation, Pane, PluginSettings, Settings, Subject};
+use muster_lua::loader::Layer;
+use muster_lua::runtime::LoadOutcome;
+use serde_json::json;
+
+use crate::bench::{Bench, plugin, plugin_in};
+
+#[test]
+fn listeners_run_in_layering_order_then_in_the_order_they_registered() {
+    let mut bench = Bench::new();
+    let says = |word: &str| {
+        format!(
+            "muster.on('resync', function() print('{word} 1') end) \
+             muster.on('resync', function() print('{word} 2') end)"
+        )
+    };
+    bench.load(&[
+        plugin_in(Layer::User, "zed", &says("user")),
+        plugin_in(Layer::Local, "local", &says("local")),
+        plugin_in(Layer::Builtin, "builtin", &says("builtin")),
+        plugin_in(Layer::Package, "package", &says("package")),
+    ]);
+    bench.tell(Kind::Resync);
+    assert_eq!(
+        bench.printed(),
+        [
+            "builtin 1",
+            "builtin 2",
+            "package 1",
+            "package 2",
+            "local 1",
+            "local 2",
+            "user 1",
+            "user 2"
+        ]
+    );
+}
+
+#[test]
+fn a_listener_hears_only_what_its_filters_let_through() {
+    let mut bench = Bench::running(
+        "local function says(word) return function(ev) print(word .. ' ' .. (ev.pane or ev.group)) end end \
+         muster.on('pane.opened', says('local')) \
+         muster.on('pane.opened', { scope = 'all' }, says('all')) \
+         muster.on('pane.opened', { pane = 'otter' }, says('otter')) \
+         muster.on('pane.opened', { harness = 'codex', scope = 'all' }, says('codex')) \
+         muster.on('pane.*', says('any pane event')) \
+         muster.on('msg.posted', { group = 'g1' }, says('group'))",
+    );
+    bench.pane("otter");
+    bench.pane_like(Pane {
+        callsign: "heron".into(),
+        harness: Some("codex".into()),
+        owned: false,
+        ..Pane::default()
+    });
+    for group in ["g1", "g2"] {
+        bench.runtime.deliver(Observation::new(Kind::MsgPosted, Subject::Group(group.into()), 0));
+    }
+    assert_eq!(
+        bench.printed(),
+        [
+            "local id-otter",
+            "all id-otter",
+            "otter id-otter",
+            "any pane event id-otter",
+            "all id-heron",
+            "codex id-heron",
+            "group g1",
+        ]
+    );
+}
+
+#[test]
+fn an_event_carries_its_own_fields_and_the_panes_session_and_context() {
+    let mut bench = Bench::running(
+        "muster.on('pane.facts', function(ev) \
+           print(ev.kind, ev.pane, ev.owned, ev.session, ev.context, ev.rev, ev.facts.context_used, ev.at_ms) \
+         end)",
+    );
+    let otter = bench.pane_like(Pane {
+        callsign: "otter".into(),
+        session: Some("s1".into()),
+        context: 3,
+        rev: 9,
+        ..Pane::default()
+    });
+    bench.facts(&otter, json!({ "context_used": 42 }));
+    assert_eq!(
+        bench.printed(),
+        [format!("pane.facts\tid-otter\ttrue\ts1\t3\t9\t42\t{}", bench.now_ms())]
+    );
+}
+
+#[test]
+fn a_kind_nobody_sends_is_refused_when_the_plugin_loads() {
+    let mut bench = Bench::new();
+    for wrong in ["pane.exploded", "pain.*", "plugin.other", "*"] {
+        let reports = bench.load(&[plugin("subject", &format!("muster.on('{wrong}', print)"))]);
+        let LoadOutcome::Failed { error } = &reports[0].outcome else {
+            panic!("{wrong}: {reports:?}")
+        };
+        assert!(error.contains(wrong) && error.contains("pane.opened"), "{error}");
+    }
+}
+
+#[test]
+fn the_runtime_says_which_kinds_its_listeners_want() {
+    let mut bench = Bench::running(
+        "muster.on('pane.facts', print) muster.on('msg.*', print) muster.on('plugin.a.b', print)",
+    );
+    let wanted = bench.runtime.wanted();
+    for (kind, wants) in [
+        (Kind::PaneFacts, true),
+        (Kind::MsgPosted, true),
+        (Kind::MsgHolding, true),
+        (Kind::Plugin, true),
+        (Kind::PaneState, false),
+        (Kind::Timer, false),
+    ] {
+        assert_eq!(wanted.wants(kind), wants, "{kind:?}");
+    }
+    bench.load(&[]);
+    assert!(bench.runtime.wanted().is_empty());
+}
+
+#[test]
+fn what_arrives_while_quiesced_is_delivered_in_order_on_resume() {
+    let mut bench = Bench::running("muster.on('pane.facts', function(ev) print(ev.facts.n) end)");
+    let otter = bench.pane("otter");
+    bench.runtime.quiesce();
+    bench.facts(&otter, json!({ "n": 1 }));
+    bench.facts(&otter, json!({ "n": 2 }));
+    assert!(bench.printed().is_empty());
+    assert_eq!(bench.runtime.run_timers(), None);
+    bench.runtime.resume();
+    bench.facts(&otter, json!({ "n": 3 }));
+    assert_eq!(bench.printed(), ["1", "2", "3"]);
+}
+
+#[test]
+fn an_emitted_event_reaches_the_other_plugins_after_the_handler_returns() {
+    let mut bench = Bench::new();
+    bench.load(&[
+        plugin(
+            "asker",
+            "muster.on('resync', function() muster.emit('ping', { n = 1 }) print('asked') end) \
+             muster.on('plugin.asker.ping', function() print('heard my own') end) \
+             muster.on('plugin.answerer.pong', function(ev) print('answered ' .. ev.n) end)",
+        ),
+        plugin(
+            "answerer",
+            "muster.on('plugin.asker.*', function(ev) print(ev.kind) muster.emit('pong', { n = ev.n + 1 }) end)",
+        ),
+    ]);
+    bench.tell(Kind::Resync);
+    assert_eq!(bench.printed(), ["asked", "plugin.asker.ping", "answered 2"]);
+    assert_eq!(bench.host.recorded().events.len(), 2);
+}
+
+#[test]
+fn two_plugins_that_answer_each_other_forever_are_cut_off() {
+    let mut bench = Bench::new();
+    bench.load(&[
+        plugin("ping", "muster.on('resync', function() muster.emit('go') end) muster.on('plugin.pong.go', function() muster.emit('go') end)"),
+        plugin("pong", "muster.on('plugin.ping.go', function() muster.emit('go') end)"),
+    ]);
+    bench.tell(Kind::Resync);
+    assert_eq!(bench.logged("plugin.rate_limited").len(), 1);
+}
+
+#[test]
+fn a_pane_the_plugin_is_turned_off_for_is_not_delivered() {
+    let mut bench = Bench::new();
+    let otter = bench.pane("otter");
+    let heron = bench.pane("heron");
+    let mut settings = Settings::default();
+    settings.plugins.insert(
+        "subject".into(),
+        PluginSettings {
+            panes: [(otter.id.clone(), json!({ "enabled": false }).as_object().unwrap().clone())]
+                .into(),
+            ..PluginSettings::default()
+        },
+    );
+    bench.runtime.load(
+        &[plugin("subject", "muster.on('pane.facts', function(ev) print(ev.pane) end)")],
+        &settings,
+    );
+    bench.facts(&otter, json!({}));
+    bench.facts(&heron, json!({}));
+    assert_eq!(bench.printed(), ["id-heron"]);
+}
+
+#[test]
+fn a_plugin_that_listens_for_its_settings_changing_is_told_and_not_reloaded() {
+    let listens =
+        "print('loaded') muster.on('config.changed', function() print(muster.config.enabled) end)";
+    let mut bench = Bench::running(listens);
+    let mut settings = Settings::default();
+    settings.plugins.insert(
+        "subject".into(),
+        PluginSettings {
+            root: json!({ "enabled": true }).as_object().unwrap().clone(),
+            ..PluginSettings::default()
+        },
+    );
+    bench.runtime.configure(&settings);
+    bench.runtime.configure(&settings);
+    assert_eq!(bench.printed(), ["loaded", "true"]);
+
+    let mut bench = Bench::running("print('loaded')");
+    bench.runtime.configure(&settings);
+    assert_eq!(bench.printed(), ["loaded", "loaded"]);
+}

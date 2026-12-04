@@ -1,0 +1,1365 @@
+//! One loaded plugin's side of the API: what its Lua state holds, and the Rust functions the
+//! prelude builds `muster` from (`docs/lua-plugins.md`, section 11).
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use mlua::chunk::ChunkMode;
+use mlua::{Function, HookTriggers, Lua, MultiValue, Table, Value, Variadic, VmState};
+use muster_core::diagnostics::LogLevel;
+use muster_core::diagnostics::poison;
+use muster_core::diagnostics::sink::RECORD_KEYS;
+
+use crate::PLUGIN_API;
+use crate::breaker::Breaker;
+use crate::command::{ActionSpec, CommandSpec};
+use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
+use crate::duration;
+use crate::host::{
+    Clock, Decoration, DecorationKind, Expect, Guards, Host, Intent, Json, JsonMap, Kind, OpKey,
+    PluginId, Publication, Refused, Tone, TypedAs, World, caps,
+};
+use crate::loader::PluginSource;
+use crate::sandbox;
+use crate::store::{Kept, StoredTimer};
+
+/// How often the instruction hook runs.
+const HOOK_EVERY: u32 = 10_000;
+
+/// The budgets every plugin runs under (section 7.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub memory_bytes: usize,
+    pub handler_instructions: u64,
+    pub init_instructions: u64,
+    /// Measured, and a handler found past it is interrupted at the next hook.
+    pub handler_wall: Duration,
+    pub listeners: usize,
+    pub timers: usize,
+    pub actions: usize,
+    pub commands: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits {
+            memory_bytes: 16 * 1024 * 1024,
+            handler_instructions: 10_000_000,
+            init_instructions: 50_000_000,
+            handler_wall: Duration::from_millis(250),
+            listeners: 256,
+            timers: 1024,
+            actions: 64,
+            commands: 32,
+        }
+    }
+}
+
+/// One record the runtime wrote, as a test reads it back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Logged {
+    pub level: LogLevel,
+    pub event: String,
+    pub fields: BTreeMap<String, String>,
+}
+
+/// Where the runtime's records go when a test wants to read them instead of the run log.
+pub type Captured = Arc<Mutex<Vec<Logged>>>;
+
+/// What every plugin in one runtime shares.
+pub(crate) struct Env {
+    host: Mutex<Box<dyn Host>>,
+    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) limits: Limits,
+    captured: Mutex<Option<Captured>>,
+}
+
+impl Env {
+    pub(crate) fn new(host: Box<dyn Host>, clock: Arc<dyn Clock>, limits: Limits) -> Env {
+        Env { host: Mutex::new(host), clock, limits, captured: Mutex::new(None) }
+    }
+
+    pub(crate) fn host(&self) -> MutexGuard<'_, Box<dyn Host>> {
+        poison::lock(&self.host, "plugin.host")
+    }
+
+    pub(crate) fn capture(&self) -> Captured {
+        let captured = Captured::default();
+        *poison::lock(&self.captured, "plugin.log") = Some(Arc::clone(&captured));
+        captured
+    }
+
+    pub(crate) fn log(&self, level: LogLevel, event: &str, fields: BTreeMap<String, String>) {
+        let captured = poison::lock(&self.captured, "plugin.log").clone();
+        match captured {
+            Some(captured) => poison::lock(&captured, "plugin.log").push(Logged {
+                level,
+                event: event.to_string(),
+                fields,
+            }),
+            None => muster_core::diagnostics::log::emit(level, event, fields),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Phase {
+    /// `init.lua` is running, which is when a plugin registers.
+    Loading,
+    Idle,
+    Handling,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Spent {
+    Instructions,
+    Wall,
+}
+
+#[derive(Debug)]
+pub(crate) struct Budget {
+    limit: u64,
+    used: u64,
+    started: Duration,
+    wall: Duration,
+    pub(crate) spent: Option<Spent>,
+}
+
+impl Budget {
+    fn message(&self) -> Option<String> {
+        Some(match self.spent? {
+            Spent::Instructions => {
+                format!("the handler ran past its budget of {} instructions", self.limit)
+            }
+            Spent::Wall => {
+                format!("the handler ran past its budget of {} ms", self.wall.as_millis())
+            }
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Pattern {
+    Exact(String),
+    /// `pane.*`, kept as `pane.`.
+    Prefix(String),
+}
+
+impl Pattern {
+    pub(crate) fn matches(&self, kind: &str) -> bool {
+        match self {
+            Pattern::Exact(name) => name == kind,
+            Pattern::Prefix(prefix) => kind.starts_with(prefix.as_str()),
+        }
+    }
+}
+
+pub(crate) struct Listener {
+    pub(crate) pattern: Pattern,
+    /// Whether it hears about panes and groups this daemon only mirrors.
+    pub(crate) scope_all: bool,
+    pub(crate) pane: Option<String>,
+    pub(crate) harness: Option<String>,
+    pub(crate) group: Option<String>,
+    pub(crate) label: String,
+    pub(crate) at: String,
+    pub(crate) func: Function,
+    pub(crate) breaker: Breaker,
+}
+
+pub(crate) struct Ticker {
+    pub(crate) id: u64,
+    /// When it is next due, on the monotonic clock.
+    pub(crate) due: Duration,
+    pub(crate) every: Option<Duration>,
+    pub(crate) label: String,
+    pub(crate) at: String,
+    pub(crate) func: Function,
+}
+
+pub(crate) struct Action {
+    pub(crate) spec: ActionSpec,
+    pub(crate) at: String,
+    pub(crate) func: Function,
+    pub(crate) breaker: Breaker,
+}
+
+pub(crate) struct Command {
+    pub(crate) spec: CommandSpec,
+    pub(crate) at: String,
+    /// Each `run`, under the subcommand words that reach it. The command's own is under `""`.
+    pub(crate) runs: BTreeMap<String, Function>,
+    pub(crate) breaker: Breaker,
+}
+
+/// A plugin's settings after its manifest's defaults and checks.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Settled {
+    pub(crate) root: JsonMap,
+    /// Whole tables, for the panes whose settings differ from the root's.
+    pub(crate) panes: BTreeMap<String, JsonMap>,
+}
+
+impl Settled {
+    pub(crate) fn for_pane(&self, pane: Option<&str>) -> &JsonMap {
+        pane.and_then(|pane| self.panes.get(pane)).unwrap_or(&self.root)
+    }
+
+    pub(crate) fn enabled_for(&self, pane: Option<&str>) -> bool {
+        self.for_pane(pane).get("enabled").and_then(Json::as_bool).unwrap_or(true)
+    }
+}
+
+/// Everything one plugin holds that its Lua functions reach.
+pub(crate) struct State {
+    pub(crate) phase: Phase,
+    pub(crate) listeners: Vec<Listener>,
+    pub(crate) tickers: Vec<Ticker>,
+    pub(crate) actions: Vec<Action>,
+    pub(crate) commands: Vec<Command>,
+    /// One breaker for the `after` timers armed at each place in the source, since each of
+    /// them runs once and a chain that keeps failing must still stop.
+    pub(crate) after_breakers: HashMap<String, Breaker>,
+    next_ticker: u64,
+    pub(crate) kept: Kept,
+    /// What every other plugin's store holds, for the limit on all of them together.
+    pub(crate) others_bytes: usize,
+    /// Set by `schedule` and `unschedule`, whose change is saved when the handler returns.
+    pub(crate) save_now: bool,
+    /// The durable timers as they were before this handler changed them, to put back if the
+    /// save fails.
+    pub(crate) timers_before: Option<Vec<StoredTimer>>,
+    /// Which `schedule` call each durable timer's entry came from.
+    pub(crate) generations: HashMap<String, u64>,
+    next_generation: u64,
+    pub(crate) world: Option<Arc<World>>,
+    pub(crate) settings: Settled,
+    pub(crate) budget: Budget,
+    pub(crate) out_of_memory: bool,
+    /// What `muster.emit` queued for the other plugins.
+    pub(crate) emitted: Vec<(String, Json)>,
+    next_op: u64,
+}
+
+pub(crate) struct Shared {
+    pub(crate) env: Arc<Env>,
+    pub(crate) source: PluginSource,
+    state: Mutex<State>,
+}
+
+impl Shared {
+    pub(crate) fn new(
+        env: Arc<Env>,
+        source: PluginSource,
+        kept: Kept,
+        settings: Settled,
+    ) -> Shared {
+        let state = State {
+            phase: Phase::Idle,
+            listeners: Vec::new(),
+            tickers: Vec::new(),
+            actions: Vec::new(),
+            commands: Vec::new(),
+            after_breakers: HashMap::new(),
+            next_ticker: 0,
+            kept,
+            others_bytes: 0,
+            save_now: false,
+            timers_before: None,
+            generations: HashMap::new(),
+            next_generation: 0,
+            world: None,
+            settings,
+            budget: Budget {
+                limit: 0,
+                used: 0,
+                started: Duration::ZERO,
+                wall: env.limits.handler_wall,
+                spent: None,
+            },
+            out_of_memory: false,
+            emitted: Vec::new(),
+            next_op: 0,
+        };
+        Shared { env, source, state: Mutex::new(state) }
+    }
+
+    pub(crate) fn id(&self) -> &PluginId {
+        self.source.id()
+    }
+
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
+        poison::lock(&self.state, "plugin.state")
+    }
+
+    /// Starts a handler's budget and forgets the last handler's snapshot.
+    pub(crate) fn begin(&self, phase: Phase, instructions: u64, others_bytes: usize) {
+        let mut state = self.state();
+        state.phase = phase;
+        state.world = None;
+        state.others_bytes = others_bytes;
+        state.budget.limit = instructions;
+        state.budget.used = 0;
+        state.budget.started = self.env.clock.monotonic();
+        state.budget.spent = None;
+    }
+
+    fn world(&self) -> Arc<World> {
+        let mut state = self.state();
+        if let Some(world) = &state.world {
+            return Arc::clone(world);
+        }
+        let world = Arc::new(self.env.host().world());
+        state.world = Some(Arc::clone(&world));
+        world
+    }
+
+    fn log(&self, level: LogLevel, event: &str, mut fields: BTreeMap<String, String>) {
+        fields.insert("plugin".to_string(), self.id().to_string());
+        fields.insert("source".to_string(), self.source.layer.as_str().to_string());
+        self.env.log(level, event, fields);
+    }
+}
+
+fn wrong(message: impl std::fmt::Display) -> mlua::Error {
+    mlua::Error::runtime(message)
+}
+
+/// What a call returns when a cap refused it: `nil` and the reason.
+fn refused(lua: &Lua, refused: Refused) -> mlua::Result<MultiValue> {
+    Ok(MultiValue::from_vec(vec![Value::Nil, Value::String(lua.create_string(refused.reason)?)]))
+}
+
+fn done(value: Value) -> MultiValue {
+    MultiValue::from_vec(vec![value])
+}
+
+/// Where in the plugin's source the running call was made, as `init.lua:41`.
+pub(crate) fn caller(lua: &Lua) -> String {
+    for level in 1..12 {
+        let found = lua.inspect_stack(level, |debug| {
+            let source = debug.source();
+            let file = source.short_src.map(|file| file.to_string()).unwrap_or_default();
+            (file, source.what, debug.current_line())
+        });
+        match found {
+            Some((file, what, line)) if what != "C" && file != "muster" => {
+                return match line {
+                    Some(line) => format!("{file}:{line}"),
+                    None => file,
+                };
+            }
+            Some(_) => {}
+            None => break,
+        }
+    }
+    "?".to_string()
+}
+
+/// A table of named options, taken apart key by key. A key nobody took is a mistake in the
+/// plugin, and `done` says which.
+struct Opts {
+    what: String,
+    fields: JsonMap,
+}
+
+impl Opts {
+    fn new(what: &str, value: &Value) -> mlua::Result<Opts> {
+        let fields = match value {
+            Value::Nil => JsonMap::new(),
+            Value::Table(_) => match lua_to_json(value) {
+                Ok(Json::Object(fields)) => fields,
+                Ok(_) => return Err(wrong(format!("{what}: expected a table of named options"))),
+                Err(error) => return Err(wrong(format!("{what}: the options hold {error}"))),
+            },
+            other => {
+                return Err(wrong(format!(
+                    "{what}: expected a table of options, and was given a {}",
+                    other.type_name()
+                )));
+            }
+        };
+        Ok(Opts { what: what.to_string(), fields })
+    }
+
+    fn take(&mut self, key: &str) -> Option<Json> {
+        self.fields.remove(key).filter(|value| !value.is_null())
+    }
+
+    fn string(&mut self, key: &str) -> mlua::Result<Option<String>> {
+        match self.take(key) {
+            Some(Json::String(text)) => Ok(Some(text)),
+            Some(other) => {
+                Err(wrong(format!("{}: `{key}` must be a string, and is {other}", self.what)))
+            }
+            None => Ok(None),
+        }
+    }
+
+    fn required(&mut self, key: &str) -> mlua::Result<String> {
+        self.string(key)?.ok_or_else(|| wrong(format!("{}: `{key}` is required", self.what)))
+    }
+
+    fn flag(&mut self, key: &str) -> mlua::Result<bool> {
+        match self.take(key) {
+            Some(Json::Bool(flag)) => Ok(flag),
+            Some(other) => {
+                Err(wrong(format!("{}: `{key}` must be true or false, and is {other}", self.what)))
+            }
+            None => Ok(false),
+        }
+    }
+
+    fn whole(&mut self, key: &str) -> mlua::Result<Option<u64>> {
+        match self.take(key) {
+            Some(value) => value.as_u64().map(Some).ok_or_else(|| {
+                wrong(format!("{}: `{key}` must be a whole number, and is {value}", self.what))
+            }),
+            None => Ok(None),
+        }
+    }
+
+    fn strings(&mut self, key: &str) -> mlua::Result<Vec<String>> {
+        let not_a_list = |what: &str| wrong(format!("{what}: `{key}` must be a list of strings"));
+        match self.take(key) {
+            Some(Json::Array(items)) => items
+                .into_iter()
+                .map(|item| match item {
+                    Json::String(text) => Ok(text),
+                    _ => Err(not_a_list(&self.what)),
+                })
+                .collect(),
+            Some(Json::Object(empty)) if empty.is_empty() => Ok(Vec::new()),
+            Some(_) => Err(not_a_list(&self.what)),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    fn duration(&mut self, key: &str) -> mlua::Result<Option<Duration>> {
+        match self.take(key) {
+            Some(Json::String(text)) => duration::parse(&text)
+                .map(Some)
+                .map_err(|error| wrong(format!("{}: `{key}`: {error}", self.what))),
+            Some(other) => Err(wrong(format!(
+                "{}: `{key}` is {other}, and a duration is a string with a unit, as in \"10s\"",
+                self.what
+            ))),
+            None => Ok(None),
+        }
+    }
+
+    fn guards(&mut self) -> mlua::Result<Guards> {
+        let expect_session = match self.take("expect_session") {
+            Some(Json::String(session)) => Expect::Is(session),
+            Some(Json::Bool(false)) => Expect::NoSession,
+            Some(other) => {
+                return Err(wrong(format!(
+                    "{}: `expect_session` must be a session id, or false for no session, and is {other}",
+                    self.what
+                )));
+            }
+            None => Expect::Any,
+        };
+        Ok(Guards {
+            expect_session,
+            expect_context: self.whole("expect_context")?,
+            unless_pending: self.flag("unless_pending")?,
+        })
+    }
+
+    fn done(self) -> mlua::Result<()> {
+        match self.fields.keys().next() {
+            Some(unknown) => {
+                Err(wrong(format!("{}: `{unknown}` is not an option it takes", self.what)))
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+fn duration_arg(what: &str, value: &Value) -> mlua::Result<Duration> {
+    match value {
+        Value::String(text) => duration::parse(&text.to_string_lossy())
+            .map_err(|error| wrong(format!("{what}: {error}"))),
+        Value::Integer(_) | Value::Number(_) => Err(wrong(format!(
+            "{what}: a duration is a string with a unit, as in \"30s\": a bare number does not \
+             say whether it means seconds"
+        ))),
+        other => Err(wrong(format!(
+            "{what}: expected a duration such as \"30s\", and was given a {}",
+            other.type_name()
+        ))),
+    }
+}
+
+fn function_arg(what: &str, value: Value) -> mlua::Result<Function> {
+    match value {
+        Value::Function(function) => Ok(function),
+        other => Err(wrong(format!(
+            "{what}: expected a function, and was given a {}",
+            other.type_name()
+        ))),
+    }
+}
+
+fn json_arg(what: &str, value: &Value) -> mlua::Result<Json> {
+    lua_to_json(value).map_err(|error| wrong(format!("{what}: the value holds {error}")))
+}
+
+fn is_name(name: &str) -> bool {
+    let mut characters = name.chars();
+    characters.next().is_some_and(|first| first.is_ascii_lowercase())
+        && characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        && name.len() <= 64
+}
+
+fn listener_pattern(kind: &str) -> mlua::Result<Pattern> {
+    let known = || Kind::NAMED.iter().map(|kind| kind.name()).collect::<Vec<_>>().join(", ");
+    if let Some(prefix) = kind.strip_suffix('*') {
+        let matches_any = prefix.ends_with('.')
+            && (prefix.starts_with("plugin.")
+                || Kind::NAMED.iter().any(|kind| kind.name().starts_with(prefix)));
+        return if matches_any {
+            Ok(Pattern::Prefix(prefix.to_string()))
+        } else {
+            Err(wrong(format!(
+                "muster.on: no kind of event matches `{kind}`. The kinds are {}",
+                known()
+            )))
+        };
+    }
+    let well_formed = match Kind::parse(kind) {
+        Some(Kind::Plugin) => kind.split('.').count() == 3 && kind.split('.').all(is_name),
+        Some(_) => true,
+        None => false,
+    };
+    if well_formed {
+        Ok(Pattern::Exact(kind.to_string()))
+    } else {
+        Err(wrong(format!(
+            "muster.on: `{kind}` is not a kind of event. The kinds are {}, and \
+             plugin.<id>.<name> for another plugin's",
+            known()
+        )))
+    }
+}
+
+fn registering(shared: &Shared, what: &str) -> mlua::Result<()> {
+    if shared.state().phase == Phase::Loading {
+        Ok(())
+    } else {
+        Err(wrong(format!(
+            "{what} is called from init.lua as the plugin loads, and not from a handler"
+        )))
+    }
+}
+
+fn intent_from(name: &str, pane: Option<String>, opts: &mut Opts) -> mlua::Result<Intent> {
+    let needs_pane = |pane: Option<String>| {
+        pane.ok_or_else(|| wrong(format!("{}: there is no pane to act on", opts.what)))
+    };
+    Ok(match name {
+        "compact" => Intent::Compact {
+            pane: needs_pane(pane)?,
+            focus: opts.string("focus")?,
+            then: opts.string("then_prompt")?,
+            guards: opts.guards()?,
+        },
+        "clear" => Intent::Clear {
+            pane: needs_pane(pane)?,
+            then: opts.string("then_prompt")?,
+            guards: opts.guards()?,
+        },
+        "type_when_ready" => Intent::TypeWhenReady {
+            pane: needs_pane(pane)?,
+            text: opts.required("text")?,
+            typed_as: match opts.string("as")?.as_deref() {
+                None | Some("ring") => TypedAs::Ring,
+                Some("chore") => TypedAs::Chore,
+                Some(other) => {
+                    return Err(wrong(format!(
+                        "{}: `as` must be \"ring\" or \"chore\", and is \"{other}\"",
+                        opts.what
+                    )));
+                }
+            },
+            guards: opts.guards()?,
+            give_up_after: opts.duration("give_up_after")?.unwrap_or(Duration::from_mins(10)),
+        },
+        "cancel" => Intent::Cancel { pane: needs_pane(pane)?, op: opts.required("cancels")? },
+        "close_orphan" => Intent::CloseOrphan { pane: needs_pane(pane)? },
+        "tell_maker" => {
+            Intent::TellMaker { helper: needs_pane(pane)?, body: opts.required("body")? }
+        }
+        "post" => {
+            let to = match opts.take("to") {
+                Some(Json::String(one)) => vec![one],
+                Some(many) => {
+                    opts.fields.insert("to".to_string(), many);
+                    opts.strings("to")?
+                }
+                None => Vec::new(),
+            };
+            let group = opts.string("group")?;
+            if to.is_empty() && group.is_none() {
+                return Err(wrong(format!("{}: `to` or `group` is required", opts.what)));
+            }
+            Intent::Post {
+                to,
+                group,
+                body: opts.required("body")?,
+                urgent: opts.flag("urgent")?,
+                alone: opts.flag("alone")?,
+                options: opts.strings("options")?,
+                guards: opts.guards()?,
+            }
+        }
+        "tell_person" => Intent::TellPerson {
+            body: opts.required("body")?,
+            about: opts.string("about")?,
+            options: opts.strings("options")?,
+            key: opts.string("key")?,
+            block: opts.whole("block")?,
+        },
+        "wake_again" => Intent::WakeAgain {
+            member: opts.required("member")?,
+            group: opts.required("group")?,
+            expect_first: opts
+                .whole("expect_first")?
+                .ok_or_else(|| wrong(format!("{}: `expect_first` is required", opts.what)))?,
+        },
+        other => return Err(wrong(format!("`{other}` is not an intent"))),
+    })
+}
+
+fn decoration_from(opts: &mut Opts) -> mlua::Result<Decoration> {
+    let mut found = None;
+    for kind in DecorationKind::ALL {
+        if let Some(text) = opts.string(kind.as_str())? {
+            if found.is_some() {
+                return Err(wrong(format!(
+                    "{}: a decoration is one of badge, subtitle or status, and this has two",
+                    opts.what
+                )));
+            }
+            found = Some((*kind, text));
+        }
+    }
+    let Some((kind, text)) = found else {
+        return Err(wrong(format!(
+            "{}: a decoration has a badge, a subtitle or a status",
+            opts.what
+        )));
+    };
+    let tone = match opts.string("tone")? {
+        Some(word) => Tone::parse(&word).ok_or_else(|| {
+            wrong(format!(
+                "{}: `tone` must be neutral, info, ok, warn or error, and is \"{word}\"",
+                opts.what
+            ))
+        })?,
+        None => Tone::Neutral,
+    };
+    let progress_percent = match opts.whole("progress_percent")? {
+        Some(percent) if kind == DecorationKind::Status && percent <= 100 => {
+            Some(u8::try_from(percent).unwrap_or(100))
+        }
+        Some(_) => {
+            return Err(wrong(format!(
+                "{}: `progress_percent` goes with a status and runs from 0 to 100",
+                opts.what
+            )));
+        }
+        None => None,
+    };
+    Ok(Decoration { kind, text, tone, progress_percent })
+}
+
+/// Makes the plugin's state: the sandbox, the instruction hook, and `muster`.
+pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
+    let lua = sandbox::new_state(shared.env.limits.memory_bytes)?;
+    lua.globals().set("os", sandbox::os_table(&lua, &shared.env.clock)?)?;
+
+    let hooked = Arc::clone(shared);
+    lua.set_global_hook(HookTriggers::new().every_nth_instruction(HOOK_EVERY), move |_, _| {
+        let now = hooked.env.clock.monotonic();
+        let mut state = hooked.state();
+        let budget = &mut state.budget;
+        budget.used += u64::from(HOOK_EVERY);
+        if budget.spent.is_none() {
+            if budget.used > budget.limit {
+                budget.spent = Some(Spent::Instructions);
+            } else if now.saturating_sub(budget.started) > budget.wall {
+                budget.spent = Some(Spent::Wall);
+            }
+        }
+        match budget.message() {
+            Some(message) => Err(mlua::Error::runtime(message)),
+            None => Ok(VmState::Continue),
+        }
+    })?;
+
+    let raw = raw_table(&lua, shared)?;
+    lua.load(include_str!("prelude.lua"))
+        .set_name("=muster")
+        .set_mode(ChunkMode::Text)
+        .call::<()>(raw)?;
+    Ok(lua)
+}
+
+#[allow(clippy::too_many_lines)]
+fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
+    let raw = lua.create_table()?;
+    raw.set("api_version", PLUGIN_API)?;
+    let plugin = lua.create_table()?;
+    plugin.set("name", shared.id().as_str())?;
+    plugin.set("version", shared.source.manifest.version.as_str())?;
+    plugin.set("source", shared.source.layer.as_str())?;
+    raw.set("plugin", plugin)?;
+
+    let this = Arc::clone(shared);
+    raw.set("spent", lua.create_function(move |_, ()| Ok(this.state().budget.message()))?)?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "out_of_memory",
+        lua.create_function(move |_, ()| {
+            this.state().out_of_memory = true;
+            Ok(())
+        })?,
+    )?;
+
+    raw.set("message", lua.create_function(error_text)?)?;
+
+    raw.set("thread", lua.create_function(|lua, function: Function| lua.create_thread(function))?)?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "print",
+        lua.create_function(move |_, values: Variadic<Value>| {
+            let text = values
+                .iter()
+                .map(|value| value.to_string().unwrap_or_else(|_| value.type_name().to_string()))
+                .collect::<Vec<_>>()
+                .join("\t");
+            this.log(LogLevel::Info, "plugin.print", BTreeMap::from([("text".to_string(), text)]));
+            Ok(())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    let loaded = lua.create_table()?;
+    raw.set(
+        "require",
+        lua.create_function(move |lua, name: String| {
+            if name == "muster.test" {
+                return Err(wrong(
+                    "require(\"muster.test\") is the test library, and it is there only in a \
+                     plugin's tests/*.lua under `muster plugin test`",
+                ));
+            }
+            match loaded.raw_get::<Value>(name.as_str())? {
+                Value::Nil => {}
+                Value::Boolean(false) => {
+                    return Err(wrong(format!("module `{name}` requires itself")));
+                }
+                already => return Ok(already),
+            }
+            let (path, text) = this.source.module(&name).map_err(wrong)?;
+            loaded.raw_set(name.as_str(), false)?;
+            let module = lua
+                .load(text)
+                .set_name(format!("@{path}"))
+                .set_mode(ChunkMode::Text)
+                .call::<Value>(name.as_str());
+            let module = match module {
+                Ok(Value::Nil) => Value::Boolean(true),
+                Ok(module) => module,
+                Err(error) => {
+                    loaded.raw_set(name.as_str(), Value::Nil)?;
+                    return Err(error);
+                }
+            };
+            loaded.raw_set(name.as_str(), &module)?;
+            Ok(module)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "log",
+        lua.create_function(move |_, (level, event, fields): (String, String, Value)| {
+            let well_formed = !event.is_empty()
+                && event.len() <= 64
+                && event.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.');
+            if !well_formed {
+                return Err(wrong(format!(
+                    "muster.log: `{event}` is not an event name: lowercase letters, digits, `_` and `.`"
+                )));
+            }
+            let fields = match json_arg("muster.log", &fields)? {
+                Json::Object(fields) => fields,
+                Json::Null => JsonMap::new(),
+                _ => return Err(wrong("muster.log: the fields must be a table of named values")),
+            };
+            if let Some(taken) = fields.keys().find(|key| {
+                RECORD_KEYS.contains(&key.as_str()) || ["plugin", "source"].contains(&key.as_str())
+            }) {
+                return Err(wrong(format!(
+                    "muster.log: every record already has `{taken}`. Name the field for what it holds"
+                )));
+            }
+            let fields = fields
+                .into_iter()
+                .map(|(key, value)| match value {
+                    Json::String(text) => (key, text),
+                    other => (key, other.to_string()),
+                })
+                .collect();
+            let level = LogLevel::parse(&level).unwrap_or(LogLevel::Info);
+            this.log(level, &format!("plugin.{}.{event}", this.id()), fields);
+            Ok(())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "on",
+        lua.create_function(move |lua, (kind, second, third): (String, Value, Value)| {
+            registering(&this, "muster.on")?;
+            let (opts, func) = match (&second, &third) {
+                (Value::Function(_), Value::Nil) => (Value::Nil, second),
+                _ => (second, third),
+            };
+            let func = function_arg("muster.on", func)?;
+            let pattern = listener_pattern(&kind)?;
+            let mut opts = Opts::new("muster.on", &opts)?;
+            let scope_all = match opts.string("scope")?.as_deref() {
+                None | Some("local") => false,
+                Some("all") => true,
+                Some(other) => {
+                    return Err(wrong(format!(
+                        "muster.on: `scope` must be \"local\" or \"all\", and is \"{other}\""
+                    )));
+                }
+            };
+            let listener = Listener {
+                pattern,
+                scope_all,
+                pane: opts.string("pane")?,
+                harness: opts.string("harness")?,
+                group: opts.string("group")?,
+                label: opts.string("name")?.unwrap_or_else(|| format!("on(\"{kind}\")")),
+                at: caller(lua),
+                func,
+                breaker: Breaker::default(),
+            };
+            opts.done()?;
+            let mut state = this.state();
+            if state.listeners.len() >= this.env.limits.listeners {
+                return Err(wrong(format!(
+                    "muster.on: a plugin may register {} listeners",
+                    this.env.limits.listeners
+                )));
+            }
+            state.listeners.push(listener);
+            Ok(())
+        })?,
+    )?;
+
+    for repeating in [true, false] {
+        let this = Arc::clone(shared);
+        let name = if repeating { "every" } else { "after" };
+        raw.set(
+            name,
+            lua.create_function(move |lua, (length, func): (Value, Value)| {
+                let what = format!("muster.{name}");
+                if repeating {
+                    registering(&this, &what)?;
+                }
+                let length = duration_arg(&what, &length)?;
+                if repeating && length.is_zero() {
+                    return Err(wrong("muster.every: a repeating timer needs a length above zero"));
+                }
+                let func = function_arg(&what, func)?;
+                let at = caller(lua);
+                let now = this.env.clock.monotonic();
+                let mut state = this.state();
+                if state.tickers.len() >= this.env.limits.timers {
+                    return Err(wrong(format!(
+                        "{what}: a plugin may hold {} timers at once",
+                        this.env.limits.timers
+                    )));
+                }
+                state.next_ticker += 1;
+                let id = state.next_ticker;
+                state.tickers.push(Ticker {
+                    id,
+                    due: now + length,
+                    every: repeating.then_some(length),
+                    label: format!("{name}(\"{}\")", humanize(length)),
+                    at,
+                    func,
+                });
+                Ok(id)
+            })?,
+        )?;
+    }
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "cancel",
+        lua.create_function(move |_, id: u64| {
+            this.state().tickers.retain(|ticker| ticker.id != id);
+            Ok(())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "action",
+        lua.create_function(move |lua, (name, spec, func): (String, Value, Function)| {
+            registering(&this, "muster.action")?;
+            let spec = json_arg("muster.action", &spec)?;
+            let spec = ActionSpec::parse(this.id(), &name, &spec).map_err(wrong)?;
+            let mut state = this.state();
+            if state.actions.iter().any(|action| action.spec.name == name) {
+                return Err(wrong(format!("muster.action: `{name}` is registered twice")));
+            }
+            if state.actions.len() >= this.env.limits.actions {
+                return Err(wrong(format!(
+                    "muster.action: a plugin may register {} actions",
+                    this.env.limits.actions
+                )));
+            }
+            state.actions.push(Action { spec, at: caller(lua), func, breaker: Breaker::default() });
+            Ok(())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "command",
+        lua.create_function(move |lua, (name, spec, runs): (String, Value, Table)| {
+            registering(&this, "muster.command")?;
+            let spec = json_arg("muster.command", &spec)?;
+            let spec = CommandSpec::parse(this.id(), &name, &spec).map_err(wrong)?;
+            let runs: BTreeMap<String, Function> =
+                runs.pairs::<String, Function>().collect::<mlua::Result<_>>()?;
+            if runs.is_empty() {
+                return Err(wrong(format!(
+                    "muster.command(\"{name}\"): it has no `run`, here or in a subcommand"
+                )));
+            }
+            let mut state = this.state();
+            if state.commands.iter().any(|command| command.spec.name == name) {
+                return Err(wrong(format!("muster.command: `{name}` is registered twice")));
+            }
+            if state.commands.len() >= this.env.limits.commands {
+                return Err(wrong(format!(
+                    "muster.command: a plugin may register {} commands",
+                    this.env.limits.commands
+                )));
+            }
+            state.commands.push(Command {
+                spec,
+                at: caller(lua),
+                runs,
+                breaker: Breaker::default(),
+            });
+            Ok(())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "panes",
+        lua.create_function(move |lua, ()| {
+            let world = this.world();
+            let panes = lua.create_table()?;
+            for pane in &world.panes {
+                let pane = serde_json::to_value(pane).map_err(mlua::Error::external)?;
+                panes.raw_push(json_to_lua(lua, &pane)?)?;
+            }
+            Ok(panes)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "pane",
+        lua.create_function(move |lua, reference: Option<String>| {
+            let world = this.world();
+            match reference.as_deref().and_then(|reference| world.pane(reference)) {
+                Some(pane) => {
+                    let pane = serde_json::to_value(pane).map_err(mlua::Error::external)?;
+                    json_to_lua(lua, &pane)
+                }
+                None => Ok(Value::Nil),
+            }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "groups",
+        lua.create_function(move |lua, ()| {
+            let groups =
+                serde_json::to_value(&this.world().groups).map_err(mlua::Error::external)?;
+            json_to_lua(lua, &groups)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "person",
+        lua.create_function(move |lua, ()| {
+            let person =
+                serde_json::to_value(&this.world().person).map_err(mlua::Error::external)?;
+            json_to_lua(lua, &person)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "machine",
+        lua.create_function(move |lua, ()| {
+            let machine =
+                serde_json::to_value(&this.world().machine).map_err(mlua::Error::external)?;
+            json_to_lua(lua, &machine)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "holding",
+        lua.create_function(move |lua, ()| {
+            let holding = this.env.host().holding();
+            let holding = serde_json::to_value(&holding).map_err(mlua::Error::external)?;
+            json_to_lua(lua, &holding)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "busy",
+        lua.create_function(move |_, participant: String| {
+            Ok(this.env.host().busy(&participant).as_str())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set("now_ms", lua.create_function(move |_, ()| Ok(this.env.clock.now_ms()))?)?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "config",
+        lua.create_function(move |lua, pane: Option<String>| {
+            let state = this.state();
+            map_to_lua(lua, state.settings.for_pane(pane.as_deref()))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "submit",
+        lua.create_function(move |lua, (name, pane, opts): (String, Option<String>, Value)| {
+            let what = match (name.as_str(), &pane) {
+                ("post" | "tell_person" | "wake_again", _) => format!("muster.{name}"),
+                _ => format!("pane:{name}"),
+            };
+            let mut opts = Opts::new(&what, &opts)?;
+            let op = opts.string("op")?;
+            let intent = intent_from(&name, pane.clone(), &mut opts)?;
+            opts.done()?;
+            let op = op.unwrap_or_else(|| {
+                let mut state = this.state();
+                state.next_op += 1;
+                format!("#{}", state.next_op)
+            });
+            let key = OpKey { pane, op: op.clone() };
+            let mut fields = BTreeMap::from([
+                ("intent".to_string(), intent.name().to_string()),
+                ("op".to_string(), op.clone()),
+            ]);
+            if let Some(pane) = intent.pane() {
+                fields.insert("pane".to_string(), pane.to_string());
+            }
+            let submitted = this.env.host().submit(this.id(), key, intent);
+            match submitted {
+                Ok(()) => {
+                    this.log(LogLevel::Info, "plugin.intent", fields);
+                    Ok(done(Value::String(lua.create_string(&op)?)))
+                }
+                Err(reason) => refused(lua, reason),
+            }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "retry",
+        lua.create_function(move |lua, id: u64| match this.env.host().retry(this.id(), id) {
+            Ok(()) => Ok(done(Value::Boolean(true))),
+            Err(reason) => refused(lua, reason),
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "store_get",
+        lua.create_function(move |lua, (pane, key): (Option<String>, String)| {
+            let state = this.state();
+            match state.kept.get(pane.as_deref(), &key) {
+                Some(value) => json_to_lua(lua, value),
+                None => Ok(Value::Nil),
+            }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "store_set",
+        lua.create_function(move |lua, (pane, key, value): (Option<String>, String, Value)| {
+            let value = json_arg("store:set", &value)?;
+            let mut state = this.state();
+            if value.is_null() {
+                state.kept.delete(pane.as_deref(), &key);
+                return Ok(done(Value::Boolean(true)));
+            }
+            let others_bytes = state.others_bytes;
+            match state.kept.set(pane.as_deref(), &key, value, others_bytes) {
+                Ok(()) => Ok(done(Value::Boolean(true))),
+                Err(reason) => refused(lua, reason),
+            }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "store_delete",
+        lua.create_function(move |_, (pane, key): (Option<String>, String)| {
+            Ok(this.state().kept.delete(pane.as_deref(), &key))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "store_keys",
+        lua.create_function(move |_, pane: Option<String>| {
+            Ok(this.state().kept.keys(pane.as_deref()))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "schedule",
+        lua.create_function(move |lua, opts: Value| {
+            let mut opts = Opts::new("muster.schedule", &opts)?;
+            let key = opts.required("key")?;
+            let at_ms = match (opts.duration("after")?, opts.whole("at_ms")?) {
+                (Some(after), None) => {
+                    this.env.clock.now_ms() + u64::try_from(after.as_millis()).unwrap_or(u64::MAX)
+                }
+                (None, Some(at_ms)) => at_ms,
+                _ => {
+                    return Err(wrong(
+                        "muster.schedule: give `after`, a duration, or `at_ms`, a time, and not both",
+                    ));
+                }
+            };
+            let timer = StoredTimer {
+                key: key.clone(),
+                at_ms,
+                pane: opts.string("pane")?,
+                data: opts.take("data").unwrap_or(Json::Object(JsonMap::new())),
+            };
+            opts.done()?;
+            let mut state = this.state();
+            let before = state.kept.timers().to_vec();
+            let others_bytes = state.others_bytes;
+            match state.kept.schedule(timer, others_bytes) {
+                Ok(_) => {
+                    state.timers_before.get_or_insert(before);
+                    state.save_now = true;
+                    state.next_generation += 1;
+                    let generation = state.next_generation;
+                    state.generations.insert(key, generation);
+                    Ok(done(Value::Boolean(true)))
+                }
+                Err(reason) => refused(lua, reason),
+            }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "unschedule",
+        lua.create_function(move |_, key: String| {
+            let mut state = this.state();
+            let before = state.kept.timers().to_vec();
+            let removed = state.kept.unschedule(&key).is_some();
+            if removed {
+                state.timers_before.get_or_insert(before);
+                state.save_now = true;
+                state.generations.remove(&key);
+            }
+            Ok(removed)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "scheduled",
+        lua.create_function(move |lua, ()| {
+            let timers =
+                serde_json::to_value(this.state().kept.timers()).map_err(mlua::Error::external)?;
+            json_to_lua(lua, &timers)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "record",
+        lua.create_function(
+            move |lua,
+                  (namespace, key, pane, value, opts, delete): (
+                String,
+                String,
+                Option<String>,
+                Value,
+                Value,
+                bool,
+            )| {
+                let what = if delete { "delete_record" } else { "set_record" };
+                if !is_name(&namespace) || key.is_empty() || key.len() > 128 {
+                    return Err(wrong(format!(
+                        "{what}: a record has a namespace of lowercase letters, digits and `_`, \
+                         and a key of 1 to 128 bytes"
+                    )));
+                }
+                let mut opts = Opts::new(what, &opts)?;
+                let persist = opts.flag("persist")?;
+                opts.done()?;
+                let value = if delete {
+                    None
+                } else {
+                    match json_arg(what, &value)? {
+                        Json::Null => return Err(wrong(format!("{what}: a record needs a value"))),
+                        value => Some(value),
+                    }
+                };
+                let publication = Publication::Record {
+                    namespace: namespace.clone(),
+                    key: key.clone(),
+                    pane: pane.clone(),
+                    value: value.clone(),
+                    persist,
+                };
+                if let Err(reason) = caps::check(&publication) {
+                    return refused(lua, reason);
+                }
+                {
+                    let mut state = this.state();
+                    let others_bytes = state.others_bytes;
+                    let kept = if persist { value } else { None };
+                    if let Err(reason) = state.kept.keep_record(
+                        &namespace,
+                        &key,
+                        pane.as_deref(),
+                        kept,
+                        others_bytes,
+                    ) {
+                        return refused(lua, reason);
+                    }
+                }
+                match this.env.host().publish(this.id(), publication) {
+                    Ok(()) => Ok(done(Value::Boolean(true))),
+                    Err(reason) => refused(lua, reason),
+                }
+            },
+        )?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "decorate",
+        lua.create_function(
+            move |lua, (pane, key, spec, remove): (String, String, Value, bool)| {
+                let what = if remove { "pane:undecorate" } else { "pane:decorate" };
+                if key.is_empty() || key.len() > 64 {
+                    return Err(wrong(format!("{what}: a decoration's key is 1 to 64 bytes")));
+                }
+                let decoration = if remove {
+                    None
+                } else {
+                    let mut opts = Opts::new(what, &spec)?;
+                    let decoration = decoration_from(&mut opts)?;
+                    opts.done()?;
+                    Some(decoration)
+                };
+                let publication = Publication::Decoration { pane, key, decoration };
+                let published = caps::check(&publication)
+                    .and_then(|()| this.env.host().publish(this.id(), publication));
+                match published {
+                    Ok(()) => Ok(done(Value::Boolean(true))),
+                    Err(reason) => refused(lua, reason),
+                }
+            },
+        )?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "emit",
+        lua.create_function(move |lua, (name, payload): (String, Value)| {
+            if !is_name(&name) {
+                return Err(wrong(format!(
+                    "muster.emit: `{name}` is not an event name: lowercase letters, digits and \
+                     `_`, starting with a letter"
+                )));
+            }
+            let payload = match json_arg("muster.emit", &payload)? {
+                Json::Null => Json::Object(JsonMap::new()),
+                payload @ Json::Object(_) => payload,
+                _ => return Err(wrong("muster.emit: the payload must be a table of named values")),
+            };
+            let publication = Publication::Event { name: name.clone(), payload: payload.clone() };
+            let published = caps::check(&publication)
+                .and_then(|()| this.env.host().publish(this.id(), publication));
+            match published {
+                Ok(()) => {
+                    this.state().emitted.push((name, payload));
+                    Ok(done(Value::Boolean(true)))
+                }
+                Err(reason) => refused(lua, reason),
+            }
+        })?,
+    )?;
+
+    Ok(raw)
+}
+
+/// What `pcall` hands a handler for an error: the text of one Rust raised, and anything a
+/// plugin raised itself as it was.
+pub(crate) fn error_text(lua: &Lua, problem: Value) -> mlua::Result<Value> {
+    match &problem {
+        Value::Error(error) => {
+            Ok(Value::String(lua.create_string(crate::runtime::describe(error))?))
+        }
+        _ => Ok(problem),
+    }
+}
+
+/// A length as a plugin would write it, for a timer's name in the log.
+fn humanize(length: Duration) -> String {
+    let milliseconds = length.as_millis();
+    match milliseconds {
+        0 => "0s".to_string(),
+        ms if ms % 3_600_000 == 0 => format!("{}h", ms / 3_600_000),
+        ms if ms % 60_000 == 0 => format!("{}m", ms / 60_000),
+        ms if ms % 1000 == 0 => format!("{}s", ms / 1000),
+        ms => format!("{ms}ms"),
+    }
+}
