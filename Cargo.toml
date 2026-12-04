@@ -17,6 +17,7 @@ members = [
     "crates/muster-frame",
     "crates/muster-harness",
     "crates/muster-latency",
+    "crates/muster-lua",
     "crates/muster-msg",
     "crates/muster-perf",
     "crates/muster-proto",
@@ -46,6 +47,7 @@ muster-daemon-proto = { path = "crates/muster-daemon-proto" }
 muster-detect = { path = "crates/muster-detect" }
 muster-frame = { path = "crates/muster-frame" }
 muster-harness = { path = "crates/muster-harness" }
+muster-lua = { path = "crates/muster-lua" }
 muster-msg = { path = "crates/muster-msg" }
 muster-proto = { path = "crates/muster-proto" }
 muster-seam = { path = "crates/muster-seam" }
@@ -53,6 +55,10 @@ muster-ssh = { path = "crates/muster-ssh" }
 muster-vt = { path = "crates/muster-vt" }
 # The Linux daemons' allocator (MIP-3, section 12).
 mimalloc = "0.1"
+# Lua 5.4 for plugins, compiled from source into the binary so no machine needs a Lua installed
+# (docs/lua-plugins.md, section 4.1). `send` because the daemon builds a plugin's state on one
+# thread and runs it on another.
+mlua = { version = "0.12", features = ["lua54", "vendored", "send"] }
 prost = "0.14"
 # Messages are Markdown, and the core parses them so that what a message looks like is decided
 # where the suite can see it rather than in each platform's shell (MIP-9, section 7). Without

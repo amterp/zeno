@@ -105,6 +105,24 @@ VENDORED = (
     },
 )
 
+# C source a build-time crate carries and compiles into a shipped binary. The crate that holds
+# the source is a [build-dependencies] edge, which the walk below skips on purpose, so the
+# project is named here: the crate whose build script compiles it, the crate that holds it,
+# and where in that crate. It is attributed once `linked_by` reaches a shipped binary.
+COMPILED_C = (
+    {
+        "project": "Lua",
+        "version": "5.4.9",
+        "license": "MIT",
+        "repository": "https://www.lua.org",
+        "license_file": "licenses/lua/LICENSE",
+        "linked_by": "mlua-sys",
+        "held_by": "lua-src",
+        "source": "lua-5.4.9",
+        "copyright_in": "lua-5.4.9/lua.h",
+    },
+)
+
 # The release is Apple Silicon only, so this is the graph that ships. Without it
 # cargo resolves for every platform and pulls in Windows crates that are not in
 # the local registry, which turns an offline run into a download or a failure.
@@ -260,6 +278,45 @@ def shipped_vendored(meta: dict, shipped_crates: set[str]) -> list[dict]:
     return [entry for entry in VENDORED if entry["crate"] in shipped_crates]
 
 
+def shipped_compiled_c(meta: dict, packages: list[dict]) -> list[dict]:
+    """The COMPILED_C entries that ship, after checking each against the crate that holds it."""
+    shipped = {pkg["name"] for pkg in packages}
+    entries = []
+    for entry in COMPILED_C:
+        if entry["linked_by"] not in shipped:
+            continue
+        holders = [p for p in meta["packages"] if p["name"] == entry["held_by"]]
+        license_file = ROOT / entry["license_file"]
+        problem = None
+        if len(holders) != 1:
+            problem = f"the graph holds {len(holders)} versions of {entry['held_by']}"
+        elif not license_file.exists():
+            problem = f"{entry['license_file']} is gone"
+        else:
+            crate = Path(holders[0]["manifest_path"]).parent
+            notice = license_file.read_text(encoding="utf-8").splitlines()[0]
+            header = crate / entry["copyright_in"]
+            if not (crate / entry["source"]).is_dir():
+                problem = f"{entry['held_by']} no longer holds {entry['source']}"
+            elif notice.removeprefix("Copyright (C) ") not in header.read_text(
+                encoding="utf-8", errors="replace"
+            ):
+                problem = (
+                    f"{entry['copyright_in']} no longer carries the notice "
+                    f"{entry['license_file']} opens with, {notice!r}"
+                )
+        if problem:
+            sys.exit(
+                f"COMPILED_C names {entry['project']} {entry['version']}, but {problem}.\n"
+                "Impact: the bundle would attribute a version of it other than the one\n"
+                "compiled in. This usually follows an update of the crate that builds it:\n"
+                "bring the entry in tools/licenses.py and the license file up to what\n"
+                f"{entry['held_by']} now carries."
+            )
+        entries.append(entry)
+    return entries
+
+
 def license_texts(pkg: dict) -> list[tuple[str, str]]:
     """(filename, text) for every license file the crate published."""
     source = Path(pkg["manifest_path"]).parent
@@ -332,7 +389,9 @@ def swift_license_text(pkg: dict) -> str:
     )
 
 
-def render(packages: list[dict], swift: list[dict], vendored: list[dict]) -> str:
+def render(
+    packages: list[dict], swift: list[dict], vendored: list[dict], compiled_c: list[dict]
+) -> str:
     # Group by the exact text, so one wording appears once however many crates
     # publish it.
     groups: dict[str, dict] = {}
@@ -457,6 +516,24 @@ def render(packages: list[dict], swift: list[dict], vendored: list[dict]) -> str
             w("```")
             w("")
 
+    if compiled_c:
+        w("## C source compiled in by a crate's build")
+        w("")
+        w("Carried by a crate that only runs at build time, and compiled into the binary.")
+        w("")
+        for entry in compiled_c:
+            w(
+                f"### {entry['project']} {entry['version']} - {entry['license']} - "
+                f"{entry['repository']}"
+            )
+            w("")
+            w(f"Built by `{entry['linked_by']}` from the source in `{entry['held_by']}`.")
+            w("")
+            w("```")
+            w((ROOT / entry["license_file"]).read_text(encoding="utf-8").strip())
+            w("```")
+            w("")
+
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -472,7 +549,12 @@ def main() -> int:
     meta = cargo_metadata()
     packages, shipped_crates = shipped_packages(meta)
     swift = swift_packages()
-    rendered = render(packages, swift, shipped_vendored(meta, shipped_crates))
+    rendered = render(
+        packages,
+        swift,
+        shipped_vendored(meta, shipped_crates),
+        shipped_compiled_c(meta, packages),
+    )
 
     if not args.check:
         OUTPUT.parent.mkdir(parents=True, exist_ok=True)

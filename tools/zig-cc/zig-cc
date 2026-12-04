@@ -1,8 +1,12 @@
 #!/bin/sh
-# A C compiler for the daemon's C dependencies (mimalloc) on one Linux target, used through a
-# link named for zig's spelling of that target (.cargo/config.toml). cc-rs also passes cargo's
-# spelling as --target=, which zig does not read, so that is dropped in favour of the link's.
-# The zig is the pinned one, through tools/zig, like every other zig in the repo.
+# A C compiler for the C that cargo builds from source (mimalloc, Lua) on one Linux target, used
+# through a link named for zig's spelling of that target (.cargo/config.toml). cc-rs also passes
+# cargo's spelling as --target=, which zig does not read, so that is dropped in favour of the
+# link's. The zig is the pinned one, through tools/zig, like every other zig in the repo.
+#
+# zig compiles unoptimized C with its undefined-behavior sanitizer on, whose runtime rust-lld is
+# never given, so a debug build of Lua fails to link on `__ubsan_handle_*`. It is turned off
+# here, which leaves a debug build with the checks a release build already has.
 target=$(basename "$0")
 for argument; do
     shift
@@ -11,4 +15,4 @@ for argument; do
         *) set -- "$@" "$argument" ;;
     esac
 done
-exec "$(dirname "$0")/../zig" cc -target "$target" "$@"
+exec "$(dirname "$0")/../zig" cc -target "$target" -fno-sanitize=undefined "$@"

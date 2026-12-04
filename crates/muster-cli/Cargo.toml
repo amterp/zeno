@@ -31,6 +31,8 @@ muster-daemon-proto.workspace = true
 # The detection loader's own reading of one manifest, so that `muster harness check` says of a
 # file what the daemon would. Pure Rust: it brings regex, and nothing of a terminal.
 muster-detect.workspace = true
+# `muster plugin check` and `test` run a plugin in the real interpreter with no daemon.
+muster-lua.workspace = true
 muster-proto.workspace = true
 prost.workspace = true
 serde.workspace = true
