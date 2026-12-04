@@ -2768,7 +2768,7 @@ fn split_pane(window: WindowId, split: &proto::SplitPane) -> Response {
 }
 
 fn set_floating_pane(window: WindowId, set: &proto::SetFloatingPane) -> Response {
-    use muster_core::floating::{Bounds, Change};
+    use muster_core::floating::{Bounds, Change, StackPosition};
     use proto::set_floating_pane::Change as Asked;
 
     let target = match target(window, &set.daemon_id, &set.pane_id) {
@@ -2786,7 +2786,11 @@ fn set_floating_pane(window: WindowId, set: &proto::SetFloatingPane) -> Response
             height_fraction: bounds.height_fraction,
         }),
         Some(Asked::Minimized(minimized)) => Change::Minimized(*minimized),
-        Some(Asked::Front(front)) => Change::Front(*front),
+        Some(Asked::StackPosition(position)) => match proto::StackPosition::try_from(*position) {
+            Ok(proto::StackPosition::Front) => Change::StackPosition(StackPosition::Front),
+            Ok(proto::StackPosition::Back) => Change::StackPosition(StackPosition::Back),
+            _ => return Response::failure("choose the front or back of the stack"),
+        },
         None => return Response::failure("the request carries no floating change"),
     };
     let tab = (!set.tab_id.is_empty()).then(|| TabId::new(&set.tab_id));

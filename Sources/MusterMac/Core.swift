@@ -618,8 +618,8 @@ public enum Core {
     case .tile: set.tile = .init()
     case .minimize: set.minimized = true
     case .restore: set.minimized = false
-    case .front: set.front = true
-    case .back: set.front = false
+    case .front: set.stackPosition = .front
+    case .back: set.stackPosition = .back
     case .bounds(let rect):
       var bounds = Muster_FloatingBounds()
       bounds.xFraction = Float(rect.minX)

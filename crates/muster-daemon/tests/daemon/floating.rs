@@ -97,7 +97,14 @@ fn a_float_only_tab_survives_restart_handoff_and_close_then_reopen() {
         })),
     };
     make(&mut control, create("b", overlay));
-    expect(&mut control, set("a", Change::Front(true)), proto::Outcome::Done);
+    let front = Change::StackPosition(proto::StackPosition::Front.into());
+    let back = Change::StackPosition(proto::StackPosition::Back.into());
+    expect(&mut control, set("a", front), proto::Outcome::Done);
+    expect(&mut control, set("a", back), proto::Outcome::Done);
+    let lowered = layout(&mut control, "work").floating.unwrap();
+    assert_eq!(lowered.panes[0].bounds, Some(bounds(0.1)));
+    assert_eq!(lowered.panes[1].bounds, Some(bounds(0.2)));
+    expect(&mut control, set("a", front), proto::Outcome::Done);
     expect(&mut control, set("a", Change::Minimized(true)), proto::Outcome::Done);
     let original = layout(&mut control, "work");
     let floating = original.floating.as_ref().unwrap();

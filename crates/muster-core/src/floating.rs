@@ -39,7 +39,22 @@ pub enum Change {
     Tile,
     Bounds(Bounds),
     Minimized(bool),
-    Front(bool),
+    StackPosition(StackPosition),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StackPosition {
+    Front,
+    Back,
+}
+
+impl StackPosition {
+    pub fn index(self, pane_count: usize) -> usize {
+        match self {
+            Self::Front => pane_count - 1,
+            Self::Back => 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

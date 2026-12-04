@@ -424,7 +424,7 @@ message PaneRequest {
       Tile tile = 4;
       FloatingBounds bounds = 5;
       bool minimized = 6;
-      bool front = 7;
+      StackPosition stack_position = 7;
     }
     message Tile {}
   }
@@ -2884,6 +2884,12 @@ message FloatingPane {
   bool minimized = 4;
   // The previous place in the split tree, if the float came from one.
   TileLocation tiled = 5;
+}
+
+enum StackPosition {
+  STACK_POSITION_UNSPECIFIED = 0;
+  STACK_POSITION_FRONT = 1;
+  STACK_POSITION_BACK = 2;
 }
 
 message FloatingBounds {

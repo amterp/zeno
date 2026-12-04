@@ -3926,9 +3926,15 @@ message SetFloatingPane {
     Tile tile = 5;
     FloatingBounds bounds = 6;
     bool minimized = 7;
-    bool front = 8;
+    StackPosition stack_position = 8;
   }
   message Tile {}
+}
+
+enum StackPosition {
+  STACK_POSITION_UNSPECIFIED = 0;
+  STACK_POSITION_FRONT = 1;
+  STACK_POSITION_BACK = 2;
 }
 
 message CenteredFloat {}

@@ -796,7 +796,7 @@ fn change_float(
     pane: &PaneId,
     change: floating::Change,
 ) -> Result<(), String> {
-    use floating::Change::{Bounds, Float, Front, Minimized, Tile};
+    use floating::Change::{Bounds, Float, Minimized, StackPosition, Tile};
     let index = layout.floating.iter().position(|float| &float.pane == pane);
     match (index, change) {
         (_, Float(bounds) | Bounds(bounds)) if !bounds.is_inside_tab() => {
@@ -827,8 +827,8 @@ fn change_float(
         }
         (Some(index), Bounds(bounds)) => layout.floating[index].bounds = bounds,
         (Some(index), Minimized(minimized)) => layout.floating[index].minimized = minimized,
-        (Some(index), Front(front)) => {
-            let at = if front { layout.floating.len() - 1 } else { 0 };
+        (Some(index), StackPosition(position)) => {
+            let at = position.index(layout.floating.len());
             let pane = layout.floating.remove(index);
             layout.floating.insert(at, pane);
         }

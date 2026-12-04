@@ -241,7 +241,7 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
 }
 
 fn set_floating(socket: &Path, set: &muster_proto::SetFloatingPane) -> Result<Response, Trouble> {
-    use muster_core::floating::{Bounds, Change};
+    use muster_core::floating::{Bounds, Change, StackPosition};
     use muster_proto::set_floating_pane::Change as Asked;
 
     let pane = named(&set.pane_id, "arranged")?;
@@ -255,7 +255,15 @@ fn set_floating(socket: &Path, set: &muster_proto::SetFloatingPane) -> Result<Re
             height_fraction: bounds.height_fraction,
         }),
         Some(Asked::Minimized(minimized)) => Change::Minimized(*minimized),
-        Some(Asked::Front(front)) => Change::Front(*front),
+        Some(Asked::StackPosition(position)) => {
+            match muster_proto::StackPosition::try_from(*position) {
+                Ok(muster_proto::StackPosition::Front) => {
+                    Change::StackPosition(StackPosition::Front)
+                }
+                Ok(muster_proto::StackPosition::Back) => Change::StackPosition(StackPosition::Back),
+                _ => return Ok(failure("choose the front or back of the stack".to_string())),
+            }
+        }
         None => return Ok(failure("the request carries no floating change".to_string())),
     };
     let tab = (!set.tab_id.is_empty()).then(|| set.tab_id.clone());

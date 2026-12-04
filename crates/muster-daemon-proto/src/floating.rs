@@ -1,4 +1,4 @@
-use crate::{FloatingBounds, pane_request, placement};
+use crate::{FloatingBounds, StackPosition, pane_request, placement};
 
 pub fn bounds_record(bounds: muster_core::floating::Bounds) -> FloatingBounds {
     let muster_core::floating::Bounds { x_fraction, y_fraction, width_fraction, height_fraction } =
@@ -35,7 +35,12 @@ pub fn floating_request(
         Asked::Tile => Change::Tile(Tile {}),
         Asked::Bounds(bounds) => Change::Bounds(bounds_record(bounds)),
         Asked::Minimized(minimized) => Change::Minimized(minimized),
-        Asked::Front(front) => Change::Front(front),
+        Asked::StackPosition(muster_core::floating::StackPosition::Front) => {
+            Change::StackPosition(StackPosition::Front.into())
+        }
+        Asked::StackPosition(muster_core::floating::StackPosition::Back) => {
+            Change::StackPosition(StackPosition::Back.into())
+        }
     };
     pane_request::Request::SetFloating(pane_request::SetFloating {
         pane,

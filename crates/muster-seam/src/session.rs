@@ -3676,7 +3676,8 @@ pub(crate) fn focus(asked: WindowId, daemon: &DaemonId, pane: &PaneId) -> Result
         set_floating(window, &key, tab.as_ref(), muster_core::floating::Change::Minimized(false))?;
     }
     if raise_float {
-        set_floating(window, &key, tab.as_ref(), muster_core::floating::Change::Front(true))?;
+        use muster_core::floating::{Change, StackPosition};
+        set_floating(window, &key, tab.as_ref(), Change::StackPosition(StackPosition::Front))?;
     }
     if let Some(tab) = tab
         && reopened_for(window, &tab, pane.as_str())
@@ -7493,7 +7494,7 @@ pub(crate) fn set_floating(
     expected_tab: Option<&TabId>,
     change: muster_core::floating::Change,
 ) -> Result<(), Refusal> {
-    use muster_core::floating::Change;
+    use muster_core::floating::{Change, StackPosition};
     let Some(tab) = tab_of(&key.daemon, &key.pane) else {
         return Err(Refusal::NotThere(format!("no pane {} on {}", key.pane, key.daemon)));
     };
@@ -7505,8 +7506,9 @@ pub(crate) fn set_floating(
             "show the hidden pane before changing its floating placement".into(),
         ));
     }
-    let keyboard_follows = matches!(change, Change::Minimized(true) | Change::Front(false))
-        && poison::lock(&SESSION, "session").keyboard_key(window).as_ref() == Some(key);
+    let keyboard_follows =
+        matches!(change, Change::Minimized(true) | Change::StackPosition(StackPosition::Back))
+            && poison::lock(&SESSION, "session").keyboard_key(window).as_ref() == Some(key);
     if floating_tab(window, &tab, &key.daemon)? {
         if let Some(result) =
             rearrange(window, &tab, &spanning::Change::Floating { pane: key.pane.clone(), change })
@@ -7533,7 +7535,7 @@ pub(crate) fn set_floating(
                 .clone()
                 .back(|pane| view.showing().contains(pane))
                 .or_else(|| view.step(Step::Next)),
-            Change::Front(false) => view
+            Change::StackPosition(StackPosition::Back) => view
                 .floating
                 .iter()
                 .rev()

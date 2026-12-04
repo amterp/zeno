@@ -2079,8 +2079,12 @@ fn pane(
                 Doing::Tile { .. } => Change::Tile(Tile {}),
                 Doing::Minimize { .. } => Change::Minimized(true),
                 Doing::Restore { .. } => Change::Minimized(false),
-                Doing::Raise { .. } => Change::Front(true),
-                Doing::Lower { .. } => Change::Front(false),
+                Doing::Raise { .. } => {
+                    Change::StackPosition(muster_proto::StackPosition::Front.into())
+                }
+                Doing::Lower { .. } => {
+                    Change::StackPosition(muster_proto::StackPosition::Back.into())
+                }
                 Doing::Bounds {
                     x_fraction, y_fraction, width_fraction, height_fraction, ..
                 } => Change::Bounds(muster_proto::FloatingBounds {

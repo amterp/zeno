@@ -5413,8 +5413,14 @@ impl Session {
                         }
                         placement.minimized = minimized;
                     }
-                    Change::Front(front) => {
-                        let at = if front { layout.floating.len() - 1 } else { 0 };
+                    Change::StackPosition(position) => {
+                        use muster_core::floating::StackPosition;
+                        let position = match proto::StackPosition::try_from(position) {
+                            Ok(proto::StackPosition::Front) => StackPosition::Front,
+                            Ok(proto::StackPosition::Back) => StackPosition::Back,
+                            _ => return Reply::refused("choose the front or back of the stack"),
+                        };
+                        let at = position.index(layout.floating.len());
                         if floating == at {
                             return Reply::already();
                         }
