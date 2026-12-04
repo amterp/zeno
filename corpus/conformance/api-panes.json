@@ -362,14 +362,19 @@
             "heard": [{"welcome": "*"}]
           },
           {
+            "as": "b",
+            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "corpus"}},
+            "heard": [{"welcome": "*"}]
+          },
+          {
             "as": "a",
             "send": {"correlation": "1", "api": {"subscribe": {"topics": ["TOPIC_PANES"]}}},
             "heard": [{"answer": {"correlation": "1", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "snapshot": "*"}}]
           },
           {
-            "as": "a",
+            "as": "b",
             "send": {
-              "correlation": "2",
+              "correlation": "1",
               "pane": {
                 "new": {
                   "operation": "op-osc-error",
@@ -379,21 +384,24 @@
             },
             "heard": [
               {
+                "answer": {
+                  "correlation": "1",
+                  "outcome": "OUTCOME_DONE",
+                  "made": {"pane": "$pane", "callsign": "*"}
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "read": 1,
+            "heard": [
+              {
                 "event": {
                   "epoch": "$epoch",
                   "number": "1",
                   "source": "*",
-                  "correlation": "2",
                   "paneAppeared": {"pane": {"pane": "$pane", "source": "*", "callsign": "*", "title": "?", "directory": "*", "state": "PANE_STATE_UNKNOWN", "sinceMs": "*", "facts": {}, "context": "?", "adapter": "*", "displayState": "PANE_STATE_UNKNOWN"}}
-                }
-              },
-              {
-                "answer": {
-                  "correlation": "2",
-                  "outcome": "OUTCOME_DONE",
-                  "epoch": "$epoch",
-                  "through": "1",
-                  "made": {"pane": "$pane", "callsign": "*"}
                 }
               }
             ]
@@ -454,14 +462,19 @@
             "heard": [{"welcome": "*"}]
           },
           {
+            "as": "b",
+            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "corpus"}},
+            "heard": [{"welcome": "*"}]
+          },
+          {
             "as": "a",
             "send": {"correlation": "1", "api": {"subscribe": {"topics": ["TOPIC_PANES"]}}},
             "heard": [{"answer": {"correlation": "1", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "snapshot": "*"}}]
           },
           {
-            "as": "a",
+            "as": "b",
             "send": {
-              "correlation": "2",
+              "correlation": "1",
               "pane": {
                 "new": {
                   "operation": "op-trusted-osc",
@@ -471,21 +484,24 @@
             },
             "heard": [
               {
+                "answer": {
+                  "correlation": "1",
+                  "outcome": "OUTCOME_DONE",
+                  "made": {"pane": "$pane", "callsign": "*"}
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "read": 1,
+            "heard": [
+              {
                 "event": {
                   "epoch": "$epoch",
                   "number": "1",
                   "source": "*",
-                  "correlation": "2",
                   "paneAppeared": {"pane": "*"}
-                }
-              },
-              {
-                "answer": {
-                  "correlation": "2",
-                  "outcome": "OUTCOME_DONE",
-                  "epoch": "$epoch",
-                  "through": "1",
-                  "made": {"pane": "$pane", "callsign": "*"}
                 }
               }
             ]
@@ -523,9 +539,9 @@
             ]
           },
           {
-            "as": "a",
-            "send": {"correlation": "3", "pane": {"send": {"pane": "$pane", "text": "program-status state=error:msg=RmFpbGVk", "enter": true}}},
-            "heard": [{"answer": {"correlation": "3", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "through": "*"}}]
+            "as": "b",
+            "send": {"correlation": "2", "pane": {"send": {"pane": "$pane", "text": "program-status state=error:msg=RmFpbGVk", "enter": true}}},
+            "heard": [{"answer": {"correlation": "2", "outcome": "OUTCOME_DONE"}}]
           },
           {
             "as": "a",
@@ -570,9 +586,9 @@
             ]
           },
           {
-            "as": "a",
-            "send": {"correlation": "4", "pane": {"send": {"pane": "$pane", "text": "working", "enter": true}}},
-            "heard": [{"answer": {"correlation": "4", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "through": "*"}}]
+            "as": "b",
+            "send": {"correlation": "3", "pane": {"send": {"pane": "$pane", "text": "working", "enter": true}}},
+            "heard": [{"answer": {"correlation": "3", "outcome": "OUTCOME_DONE"}}]
           },
           {
             "as": "a",
