@@ -3682,13 +3682,13 @@ impl Session {
         let Ok(client_pid) = i32::try_from(nearest.pid) else {
             return Err(Reply::refused("foreground agent process id is out of range"));
         };
-        let Some(client_started) = pty::process_started(client_pid) else {
+        let Some(client_process_start_stamp) = pty::process_started(client_pid) else {
             return Err(Reply::refused(format!(
                 "foreground agent process {} is no longer running",
                 nearest.pid
             )));
         };
-        Ok((pane_id, own_agent.to_string(), client_pid, client_started))
+        Ok((pane_id, own_agent.to_string(), client_pid, client_process_start_stamp))
     }
 
     /// Mints a delegated attachment token bound to the calling pane's foreground agent process,
@@ -3702,7 +3702,7 @@ impl Session {
         if self.replacing != Replacing::No {
             return (Reply::refused(HANDING_OVER), Vec::new());
         }
-        let (pane, agent, client_pid, client_started) =
+        let (pane, agent, client_pid, client_process_start_stamp) =
             match self.verify_foreground_agent(&request.pane, sender) {
                 Ok(verified) => verified,
                 Err(refused) => return (refused, Vec::new()),
@@ -3712,7 +3712,7 @@ impl Session {
             agent,
             request.attachment.clone(),
             client_pid,
-            client_started,
+            client_process_start_stamp,
             pty::process_started,
         ) {
             Ok((token, revoked)) => (
@@ -3827,8 +3827,13 @@ impl Session {
         let new_session =
             self.context_session(index, &agent, cleared, report.context_session.take());
         let context_used = report.context_used;
-        let measured =
-            Measured { used: context_used.is_some(), tokens: report.context_tokens.is_some() };
+        let measured = Measured {
+            used: context_used.is_some(),
+            tokens: matches!(
+                report.context_tokens_update,
+                Some(pane_request::report::ContextTokensUpdate::ContextTokens(_))
+            ),
+        };
         let accepted = report.accepted_prompt.take();
         let accepted = accepted.is_some_and(|prompt| self.prompt_accepted(index, &agent, prompt));
         let from_adapter = own_state.is_some()

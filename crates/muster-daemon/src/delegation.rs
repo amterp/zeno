@@ -39,7 +39,7 @@ struct Grant {
     agent: String,
     attachment: String,
     client_pid: i32,
-    client_started: u64,
+    client_process_start_stamp: u64,
 }
 
 impl fmt::Debug for Grant {
@@ -51,7 +51,7 @@ impl fmt::Debug for Grant {
             .field("agent", &self.agent)
             .field("attachment", &self.attachment)
             .field("client_pid", &self.client_pid)
-            .field("client_started", &self.client_started)
+            .field("client_process_start_stamp", &self.client_process_start_stamp)
             .finish()
     }
 }
@@ -70,7 +70,7 @@ impl Delegations {
         self.next_id
     }
 
-    /// Mints a new token for `(pane, attachment)` bound to `(client_pid, client_started)`.
+    /// Mints a new token for `(pane, attachment)` bound to `(client_pid, client_process_start_stamp)`.
     /// Replaces and immediately revokes any previous token for the same `(pane, attachment)`,
     /// returning the new token together with any grant IDs revoked or pruned.
     pub(crate) fn mint(
@@ -79,7 +79,7 @@ impl Delegations {
         agent: String,
         attachment: String,
         client_pid: i32,
-        client_started: u64,
+        client_process_start_stamp: u64,
         process_started: impl Fn(i32) -> Option<u64>,
     ) -> Result<(String, Vec<u64>), String> {
         validate_attachment(&attachment)?;
@@ -108,7 +108,7 @@ impl Delegations {
             agent,
             attachment,
             client_pid,
-            client_started,
+            client_process_start_stamp,
         });
         Ok((token, revoked))
     }
@@ -128,7 +128,7 @@ impl Delegations {
         };
         let entry = &self.entries[index];
         if !is_live_pane(&entry.pane)
-            || process_started(entry.client_pid) != Some(entry.client_started)
+            || process_started(entry.client_pid) != Some(entry.client_process_start_stamp)
         {
             self.entries.remove(index);
             return Err(
@@ -154,7 +154,7 @@ impl Delegations {
         };
         let entry = &self.entries[index];
         if !is_live_pane(&entry.pane)
-            || process_started(entry.client_pid) != Some(entry.client_started)
+            || process_started(entry.client_pid) != Some(entry.client_process_start_stamp)
         {
             self.entries.remove(index);
             return false;
@@ -182,7 +182,7 @@ impl Delegations {
         let entry = self.entries.remove(index);
         let revoked = vec![entry.id];
         if !is_live_pane(&entry.pane)
-            || process_started(entry.client_pid) != Some(entry.client_started)
+            || process_started(entry.client_pid) != Some(entry.client_process_start_stamp)
         {
             return (
                 Err("delegated attachment token has expired (its terminal client or pane ended)"
@@ -235,7 +235,7 @@ impl Delegations {
                 agent: entry.agent.clone(),
                 attachment: entry.attachment.clone(),
                 client_pid: entry.client_pid,
-                client_started: entry.client_started,
+                client_process_start_stamp: entry.client_process_start_stamp,
             })
             .collect()
     }
@@ -254,7 +254,7 @@ impl Delegations {
             if validate_attachment(&item.attachment).is_err() {
                 continue;
             }
-            if process_started(item.client_pid) != Some(item.client_started) {
+            if process_started(item.client_pid) != Some(item.client_process_start_stamp) {
                 continue;
             }
             self.entries
@@ -267,7 +267,7 @@ impl Delegations {
                 agent: item.agent,
                 attachment: item.attachment,
                 client_pid: item.client_pid,
-                client_started: item.client_started,
+                client_process_start_stamp: item.client_process_start_stamp,
             });
         }
     }
@@ -286,7 +286,7 @@ impl Delegations {
     fn prune_dead(&mut self, process_started: &impl Fn(i32) -> Option<u64>) -> Vec<u64> {
         let mut pruned = Vec::new();
         self.entries.retain(|entry| {
-            let alive = process_started(entry.client_pid) == Some(entry.client_started);
+            let alive = process_started(entry.client_pid) == Some(entry.client_process_start_stamp);
             if !alive {
                 pruned.push(entry.id);
             }

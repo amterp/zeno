@@ -423,14 +423,15 @@ fn resolve_pane(
 }
 
 fn parse_context_tokens(report: &mut pane_request::Report, given: &str) -> Result<(), String> {
-    if given.is_empty() {
-        report.context_tokens = None;
-        report.clear_context_tokens = true;
-        return Ok(());
-    }
-    report.context_tokens =
-        Some(given.parse().map_err(|_| format!("--context-tokens {given} is not a token count"))?);
-    report.clear_context_tokens = false;
+    use pane_request::report::{ClearContextTokens, ContextTokensUpdate};
+
+    report.context_tokens_update = Some(if given.is_empty() {
+        ContextTokensUpdate::ClearContextTokens(ClearContextTokens {})
+    } else {
+        let context_tokens =
+            given.parse().map_err(|_| format!("--context-tokens {given} is not a token count"))?;
+        ContextTokensUpdate::ContextTokens(context_tokens)
+    });
     Ok(())
 }
 
@@ -679,6 +680,28 @@ fn send(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_context_token_option_selects_an_update() {
+        use pane_request::report::{ClearContextTokens, ContextTokensUpdate};
+
+        let read = |flags: &[&str]| {
+            let Parsed::Report(report) =
+                parse(flags.iter().map(ToString::to_string), |_| Some("p1".into())).unwrap()
+            else {
+                panic!("expected a report");
+            };
+            report.context_tokens_update
+        };
+        assert_eq!(
+            read(&["--context-tokens", "", "--context-tokens", "0"]),
+            Some(ContextTokensUpdate::ContextTokens(0))
+        );
+        assert_eq!(
+            read(&["--context-tokens", "42", "--context-tokens", ""]),
+            Some(ContextTokensUpdate::ClearContextTokens(ClearContextTokens {}))
+        );
+    }
 
     #[test]
     fn a_sender_condition_needs_a_wait_and_excludes_a_process_condition() {

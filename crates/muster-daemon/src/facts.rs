@@ -10,6 +10,7 @@ use std::path::{Component, Path, PathBuf};
 
 use muster_daemon_proto as proto;
 use proto::pane_request::Report;
+use proto::pane_request::report::ContextTokensUpdate;
 
 const MODEL_BYTES: usize = 128;
 const EFFORT_BYTES: usize = 32;
@@ -36,11 +37,10 @@ pub(crate) fn apply(
         }
         facts.context_used = Some(context_used);
     }
-    if report.clear_context_tokens {
-        facts.context_tokens = None;
-    }
-    if let Some(context_tokens) = report.context_tokens {
-        facts.context_tokens = Some(context_tokens);
+    match report.context_tokens_update {
+        Some(ContextTokensUpdate::ContextTokens(tokens)) => facts.context_tokens = Some(tokens),
+        Some(ContextTokensUpdate::ClearContextTokens(_)) => facts.context_tokens = None,
+        None => {}
     }
     // Empty, as for any other fact, removes it.
     if let Some(model) = report.model {
@@ -222,7 +222,7 @@ mod tests {
             None,
             Report {
                 context_used: Some(12.5),
-                context_tokens: Some(42_000),
+                context_tokens_update: Some(ContextTokensUpdate::ContextTokens(42_000)),
                 model: Some("Opus".into()),
                 ..report()
             },
@@ -232,7 +232,27 @@ mod tests {
         assert_eq!(second.context_tokens, Some(42_000));
         assert_eq!(second.model.as_deref(), Some("Opus"));
         assert_eq!(second.cost_usd, Some(0.42));
-        let cleared = apply(Some(&second), Report { clear: true, ..report() });
+        let zero = applied(
+            Some(&second),
+            Report {
+                context_tokens_update: Some(ContextTokensUpdate::ContextTokens(0)),
+                ..report()
+            },
+        );
+        assert_eq!(zero.context_tokens, Some(0));
+        let no_count = applied(
+            Some(&zero),
+            Report {
+                context_tokens_update: Some(ContextTokensUpdate::ClearContextTokens(
+                    proto::pane_request::report::ClearContextTokens {},
+                )),
+                ..report()
+            },
+        );
+        assert_eq!(no_count.context_tokens, None);
+        assert_eq!(no_count.context_used, Some(12.5));
+        assert_eq!(no_count.model.as_deref(), Some("Opus"));
+        let cleared = apply(Some(&no_count), Report { clear: true, ..report() });
         assert_eq!(cleared, Ok(None), "cleared, the pane knows nothing");
     }
 

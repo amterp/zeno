@@ -852,13 +852,13 @@ message PaneRequest {
     optional string context_change_id = 19;
     // Since 1.19. A live transcript reported by the pane's foreground harness for session_id.
     SessionTranscript session_transcript = 20;
-    // Since 1.20. Current context size in raw tokens (`AgentFacts.context_tokens`), where the
-    // harness's adapter reports one.
-    optional uint64 context_tokens = 21;
-    // Since 1.20. Clears `AgentFacts.context_tokens` when a harness reports no current usage
-    // (such as Claude Code right after `/compact` within the same session). Ignored when
-    // `context_tokens` is also set on the same report.
-    bool clear_context_tokens = 22;
+    // Since 1.20. Absent keeps the last reported count.
+    oneof context_tokens_update {
+      uint64 context_tokens = 21;
+      // A harness can report no current usage after compaction within the same session.
+      ClearContextTokens clear_context_tokens = 22;
+    }
+    message ClearContextTokens {}
     // Since 1.20. A prompt the agent's harness accepted, as its prompt hook was handed it. A wake
     // the daemon typed carrying a message's text counts that message read when the prompt holds
     // that wake (MIP-4, section 5), and a pane whose harness has reported one is a pane where a
@@ -3440,7 +3440,8 @@ message Handoff {
     string agent = 2;
     string attachment = 3;
     int32 client_pid = 4;
-    uint64 client_started = 5;
+    // In the host's units: microseconds since the Unix epoch on macOS, ticks since boot on Linux.
+    uint64 client_process_start_stamp = 5;
   }
 
   message StallTold {

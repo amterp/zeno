@@ -616,7 +616,9 @@ fn what_an_agent_says_and_a_bell_are_in_the_window(
     let report = muster_daemon_proto::pane_request::Report {
         pane: pane.to_string(),
         context_used: Some(64.0),
-        context_tokens: Some(420_000),
+        context_tokens_update: Some(
+            muster_daemon_proto::pane_request::report::ContextTokensUpdate::ContextTokens(420_000),
+        ),
         ..Default::default()
     };
     muster_harness::requests::expect(

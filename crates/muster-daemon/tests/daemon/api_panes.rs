@@ -93,7 +93,9 @@ fn a_snapshot_carries_what_a_pane_says_and_who_made_it() {
         pane: "p1".to_string(),
         agent: "claude".to_string(),
         context_used: Some(42.0),
-        context_tokens: Some(420_000),
+        context_tokens_update: Some(pane_request::report::ContextTokensUpdate::ContextTokens(
+            420_000,
+        )),
         model: Some("Opus".to_string()),
         effort: Some("xhigh".to_string()),
         cost_usd: Some(1.25),

@@ -427,7 +427,9 @@ fn a_wait_on_context_ends_when_the_agent_says_it(here: &Here) {
     let report = proto::pane_request::Report {
         pane: "p2".to_string(),
         context_used: Some(85.0),
-        context_tokens: Some(425_000),
+        context_tokens_update: Some(
+            proto::pane_request::report::ContextTokensUpdate::ContextTokens(425_000),
+        ),
         ..Default::default()
     };
     expect(
