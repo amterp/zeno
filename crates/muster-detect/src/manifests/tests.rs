@@ -587,7 +587,7 @@ fn a_harness_directory_without_an_adapter_leaves_the_one_below_in_place() {
 }
 
 #[test]
-fn a_compiled_adapter_is_an_adapter_too_and_a_harness_without_one_has_none() {
+fn a_shipped_directory_adapter_is_found_and_a_harness_without_one_has_none() {
     let manifests = shipped_in_checkout();
     assert_eq!(manifests.adapter_for("codex").map(DirectoryAdapter::name), Some("Codex"));
     assert!(manifests.adapter_for("gemini").is_none());
@@ -641,7 +641,7 @@ fn a_file_that_is_not_a_regular_file_is_refused_rather_than_waited_on() {
 /// would otherwise do every couple of seconds.
 #[test]
 fn a_harness_file_over_the_size_limit_is_refused() {
-    let padding = "#".repeat(muster_adapters::directory::LARGEST_FILE_BYTES as usize);
+    let padding = "#".repeat(usize::try_from(directory::LARGEST_FILE_BYTES).unwrap());
     let large = format!("{}\n{padding}\n", harness("large", "1"));
     let mine = Overrides::new(
         "large-directories",
