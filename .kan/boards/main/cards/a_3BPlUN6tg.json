@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "the-daemon-bounds",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796396389511,
+  "creator": "Alexander Terp",
+  "description": "`socket_inode`, `inbox::alive` and `inbox::deliver`'s inode check stat a socket path with no deadline. A declared inbox path on a hanging mount (NFS, a stalled FUSE volume) would hold a control connection thread or the presence thread indefinitely. Put a deadline on each lookup in the generic inbox transport, with at most one lookup in flight per path, so every caller gets it.\n\nRaised by a reviewer of the generic inbox contract (a_3B65HJJUz), 2026-12-04; declined there because the lookups predate that work.\n\nagent-approved: fixes a defect.",
+  "id": "a_3BPlUN6tg",
+  "position": "b2O",
+  "provenance": "agent-approved",
+  "title": "The daemon bounds its filesystem lookups of inbox socket paths",
+  "type": "bug",
+  "updated_at_millis": 1796396389511,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796396389511}
+  ]
+}
