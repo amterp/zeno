@@ -5731,14 +5731,16 @@ impl Session {
     }
 
     /// Says again of every pane whose agent ended a turn without reporting whether its harness
-    /// has an adapter: a harness directory saved or removed can give it one or take it away.
-    fn say_whose_silence_has_an_adapter(&mut self) {
-        let manifests = self.detecting.manifests();
+    /// has an adapter: a harness directory saved or removed can give it one or take it away, and
+    /// a pane taken over from an older daemon arrives with that daemon's word for it. Nothing
+    /// changes before the first manifests are in use, which would say no harness has one.
+    pub(crate) fn say_whose_silence_has_an_adapter(&mut self) {
+        let Some(manifests) = self.detecting.manifests() else { return };
         let mut changed = Vec::new();
         for pane in &mut self.panes {
             let said = pane.record.adapter();
             if matches!(said, proto::Adapter::Silent | proto::Adapter::None) {
-                let now = silence(pane.record.agent.as_deref(), manifests.as_deref());
+                let now = silence(pane.record.agent.as_deref(), Some(&*manifests));
                 if now != said {
                     pane.record.set_adapter(now);
                     changed.push(pane.record.clone());
