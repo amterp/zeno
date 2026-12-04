@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "an-old-daemon-s-last",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796398198525,
   "creator": "Alexander Terp",
   "description": "`daemon_log.rs` withholds the outgoing daemon's records from `daemon.log` from the handoff's commit on (`withhold_file`), and writes them back (`write_file`) only when the handoff fails. After a successful handoff, whatever the old daemon logs after the commit is lost, warnings included: for example `plugin.intent.dropped` (why = handoff), `daemon.handoff.done`, and the warn `daemon.handoff.perform_dropped`. That breaks \"every run explains itself\" exactly at an upgrade. Hand those records to the successor, or append them before exiting, ordered against the successor's own records; and test that a warning logged after the commit is in the file.\n\nFound by a worker writing a handoff test for plugin intents, 2026-12-04.\n\nagent-approved: fixes a defect.",
   "id": "a_3BQWY8gHs",
-  "position": "b2P",
+  "position": "YsA",
   "provenance": "agent-approved",
   "title": "An old daemon's last log records reach the log file after a successful handoff",
   "type": "bug",
-  "updated_at_millis": 1796398198525,
+  "updated_at_millis": 1796421238586,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796398198525}
+    {"field":"column","value":"backlog-hi","at":1796398198525},
+    {"field":"column","value":"done","at":1796421238586}
   ]
 }

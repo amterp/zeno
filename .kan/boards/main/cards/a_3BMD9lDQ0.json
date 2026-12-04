@@ -30,6 +30,12 @@
       "body": "2026-12-04 batch gate: api_linked::two_clients_of_the_near_daemon_keep_their_operation_ids_apart_on_the_far_one failed under load ('d2s2t25xeh to read Current did not arrive within 20s; passed over []' - the stream was silent, not out of order); passed 3 of 3 alone in 1.4 s.",
       "author": "Alexander Terp",
       "created_at_millis": 1796418052699
+    },
+    {
+      "id": "c_3Ba9moYCq",
+      "body": "2026-12-04: compactions::an_agent_nudged_before_a_restart_is_nudged_again_after_it (new in the compaction port) timed out waiting for 2 nudges once in the gate and once in 9 runs alone on main; 6 of 6 on the port's own branch. A real race, not load: the second nudge after the restart sometimes never comes. For the test's author (the compaction port) to look at.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796421156227
     }
   ],
   "created_at_millis": 1796387919936,
@@ -40,7 +46,7 @@
   "provenance": "agent-approved",
   "title": "Flaky under load: api_corpus::subscribing misses a paneAppeared, fake_ssh foreign_master ends too late",
   "type": "bug",
-  "updated_at_millis": 1796418052699,
+  "updated_at_millis": 1796421156228,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796387919936}
   ]
