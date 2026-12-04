@@ -6,6 +6,9 @@
 //! shell.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -88,7 +91,9 @@ impl Boxes {
         let Some(base) = [holders, arrangement].into_iter().find(|path| !path.is_empty()) else {
             return Self::default();
         };
-        let path = Path::new(base).with_file_name("conversation-drafts.toml");
+        let mut filename = std::ffi::OsString::from(base);
+        filename.push(".drafts.toml");
+        let path = PathBuf::from(filename);
         match std::fs::read_to_string(&path) {
             Ok(text) => match saved::from_toml(&text) {
                 Ok(kept) => Self {
@@ -102,7 +107,6 @@ impl Boxes {
                         })
                         .collect(),
                     file: Some((path, text)),
-                    ..Self::default()
                 },
                 Err(error) => Self::unreadable(&path, &error),
             },
@@ -152,11 +156,7 @@ impl Boxes {
         if &text == written {
             return true;
         }
-        let staged = path.with_extension("writing");
-        let result = std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))
-            .and_then(|()| std::fs::write(&staged, &text))
-            .and_then(|()| std::fs::rename(&staged, &*path));
-        if let Err(error) = result {
+        if let Err(error) = write_drafts(path, &text) {
             log::warn(
                 "conversation.drafts_unsaved",
                 fields! {
@@ -169,6 +169,20 @@ impl Boxes {
         *written = text;
         true
     }
+}
+
+fn write_drafts(path: &Path, text: &str) -> io::Result<()> {
+    let parent =
+        path.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let staged = path.with_extension("writing");
+    let mut file =
+        File::options().write(true).create(true).truncate(true).mode(0o600).open(&staged)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    std::fs::rename(staged, path)?;
+    // A legacy draft can be removed after this succeeds, even when its file is on another volume.
+    File::open(parent)?.sync_all()
 }
 
 pub(super) fn restored_draft(kept: SavedDraft) -> (GroupKey, Draft) {

@@ -870,7 +870,7 @@ fn two_conversation_splits_keep_two_drafts_across_relaunch() {
     assert_ne!(first.pane_id, second.pane_id);
 
     let arrangement = open.daemon.root().join("windows/window-1.toml");
-    let drafts = open.daemon.root().join("holding/conversation-drafts.toml");
+    let drafts = open.daemon.root().join("holding/tabs.toml.drafts.toml");
     until(
         "both drafts to be written down",
         || {
@@ -1016,7 +1016,7 @@ fn a_draft_written_just_before_quitting_is_kept() {
     let open = Open::built();
     show("window-1");
     until_loaded("window-1");
-    let drafts = open.daemon.root().join("holding/conversation-drafts.toml");
+    let drafts = open.daemon.root().join("holding/tabs.toml.drafts.toml");
 
     answer(save_draft("last words", 10, &[]));
     assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
@@ -1034,6 +1034,36 @@ fn a_draft_from_an_older_window_is_adopted_by_its_conversation_pane() {
 }
 
 #[test]
+fn two_holding_records_in_one_directory_have_independent_drafts() {
+    let open = Open::built();
+    let root = open.daemon.root();
+    let config = open.daemon.muster_config();
+    let arrangement = root.join("windows/window-1.toml");
+    let first_record = root.join("holding/tabs.toml");
+    let second_record = root.join("holding/other-tabs.toml");
+    show("window-1");
+    until_loaded("window-1");
+    assert_ok(&answer(save_draft("first install", 13, &[])));
+    assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
+
+    open.turn.relaunch();
+    muster::ffi::muster_set_event_callback(Some(note));
+    forget_events();
+    start_window_with_holders(&config, &arrangement, &second_record);
+    show("window-1");
+    until_draft("window-1", "");
+    assert_ok(&answer(save_draft("second install", 14, &[])));
+    assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
+
+    open.turn.relaunch();
+    muster::ffi::muster_set_event_callback(Some(note));
+    forget_events();
+    start_window_with_holders(&config, &arrangement, &first_record);
+    show("window-1");
+    until_draft("window-1", "first install");
+}
+
+#[test]
 fn a_failed_draft_migration_keeps_the_old_file_and_leaves_the_composer_empty() {
     check_legacy_draft(true);
 }
@@ -1044,7 +1074,7 @@ fn check_legacy_draft(blocked: bool) {
 
     let open = Open::built();
     let arrangement = open.daemon.root().join("windows/window-1.toml");
-    let drafts = open.daemon.root().join("holding/conversation-drafts.toml");
+    let drafts = open.daemon.root().join("holding/tabs.toml.drafts.toml");
     let words = "an older unsent draft";
     let mut old = from_toml(&std::fs::read_to_string(&arrangement).unwrap()).unwrap();
     old.drafts.push(SavedDraft {
@@ -1266,10 +1296,18 @@ fn fresh() -> muster::testing::Turn {
 /// which window holds each tab beside it, so windows are named as they are in the app.
 fn start_window(config: &std::path::Path, arrangement: &std::path::Path) {
     let root = arrangement.parent().and_then(std::path::Path::parent).expect("windows/ in a root");
+    start_window_with_holders(config, arrangement, &root.join("holding/tabs.toml"));
+}
+
+fn start_window_with_holders(
+    config: &std::path::Path,
+    arrangement: &std::path::Path,
+    holders: &std::path::Path,
+) {
     assert_ok(&answer(request::Payload::Startup(Startup {
         config_path: config.to_string_lossy().into_owned(),
         state_path: arrangement.to_string_lossy().into_owned(),
-        tab_holders_path: root.join("holding/tabs.toml").to_string_lossy().into_owned(),
+        tab_holders_path: holders.to_string_lossy().into_owned(),
         ..Startup::default()
     })));
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
