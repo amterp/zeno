@@ -312,7 +312,7 @@ fn run_command<W: Write>(
             return finish(read, json, out, errors);
         }
         args::Asking::Detect { request, manifest, screen } => {
-            let (shipped, harnesses) = harness::harness_directories(environment);
+            let (shipped, harnesses) = harness::detection_harness_directories(environment);
             let judging = detection::Judging {
                 manifest: manifest.as_deref(),
                 overrides: environment::muster_home(environment)

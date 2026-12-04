@@ -361,8 +361,9 @@ window or daemon, so a folder of screens replays in a script:
         jq -r '.state + " " + (.rule // "(no rule)")'
     done
 
-Without `--manifest`, a saved screen is read with the built-in manifests and the overrides in
-`~/.muster/agent-detection/`, as a daemon on this machine would read it.
+Without `--manifest`, a saved screen is read with the built-in manifests, the harness directories
+Muster ships, those in `~/.muster/harnesses/` and the overrides in `~/.muster/agent-detection/`, as
+a daemon on this machine would read it.
 
 A capture is JSON holding what detection reads: `screen`, the active screen's rows; `typed`, the
 same rows with faint text blanked, which is what a prompt is read from; `title`; `progress`, the

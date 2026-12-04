@@ -62,7 +62,10 @@ impl Installable {
 /// Muster ships beside it, and a person's harness directories. Not a daemon's: installing an
 /// adapter is about this machine, and needs no daemon.
 fn loaded(environment: &BTreeMap<String, String>) -> Manifests {
-    let (shipped, harnesses) = harness_directories(environment);
+    let shipped = extras(environment, std::env::current_exe().ok())
+        .ok()
+        .map(|extras| extras.join("harnesses"));
+    let harnesses = personal_harnesses(environment);
     let (manifests, _) = Manifests::load(&Sources {
         shipped: shipped.as_deref(),
         harnesses: harnesses.as_deref(),
@@ -71,15 +74,21 @@ fn loaded(environment: &BTreeMap<String, String>) -> Manifests {
     manifests
 }
 
-/// The harness directories Muster ships beside this CLI, and a person's.
-pub(crate) fn harness_directories(
+fn personal_harnesses(environment: &BTreeMap<String, String>) -> Option<PathBuf> {
+    muster_home(environment).map(|home| Path::new(&home).join("harnesses"))
+}
+
+/// The harness directories a daemon beside this CLI detects with: those shipped beside it, read
+/// as the daemon reads them rather than through the home's `extras` link [`extras`] prefers, which
+/// can name another version's; and a person's.
+pub(crate) fn detection_harness_directories(
     environment: &BTreeMap<String, String>,
 ) -> (Option<PathBuf>, Option<PathBuf>) {
-    let shipped = extras(environment, std::env::current_exe().ok())
+    let shipped = std::env::current_exe()
+        .and_then(|path| path.canonicalize())
         .ok()
-        .map(|extras| extras.join("harnesses"));
-    let harnesses = muster_home(environment).map(|home| Path::new(&home).join("harnesses"));
-    (shipped, harnesses)
+        .map(|executable| extras_beside(&executable).join("harnesses"));
+    (shipped, personal_harnesses(environment))
 }
 
 /// Every adapter this machine can install, by the word that installs it.
