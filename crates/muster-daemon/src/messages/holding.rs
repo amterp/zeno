@@ -92,35 +92,45 @@ pub(super) struct Holdings {
 /// What one machine sent of its members, in this daemon's names.
 #[derive(Debug, Default)]
 struct FromMachine {
-    /// The newest epoch it began.
+    /// The newest completed snapshot. Deltas use its epoch until the link reconnects.
     epoch: u64,
-    /// Each entry, and the epoch it came in.
-    entries: BTreeMap<Key, (u64, Holding)>,
+    entries: BTreeMap<Key, Holding>,
+    replacement: Option<Replacement>,
+}
+
+#[derive(Debug)]
+struct Replacement {
+    epoch: u64,
+    entries: BTreeMap<Key, Holding>,
+}
+
+fn holding_changes(before: &BTreeMap<Key, Holding>, now: &BTreeMap<Key, Holding>) -> Vec<Change> {
+    let mut changed = Vec::new();
+    for (key, old) in before {
+        match now.get(key) {
+            Some(entry) if entry == old => {}
+            entry => changed.push((key.0.clone(), key.1.clone(), entry.cloned())),
+        }
+    }
+    for (key, entry) in now {
+        if !before.contains_key(key) {
+            changed.push((key.0.clone(), key.1.clone(), Some(entry.clone())));
+        }
+    }
+    changed
 }
 
 impl Holdings {
     /// Takes `now` as what this daemon's members hold, and answers each entry that changed.
     fn replace(&mut self, now: Vec<Holding>) -> Vec<Change> {
-        let mut now: BTreeMap<Key, Holding> =
+        let now: BTreeMap<Key, Holding> =
             now.into_iter().map(|holding| (key_of(&holding), holding)).collect();
-        let mut changed = Vec::new();
-        for (key, before) in &self.here {
-            match now.get(key) {
-                Some(after) if after == before => {}
-                after => changed.push((key.0.clone(), key.1.clone(), after.cloned())),
-            }
-        }
-        for (key, after) in &now {
-            if !self.here.contains_key(key) {
-                changed.push((key.0.clone(), key.1.clone(), Some(after.clone())));
-            }
-        }
-        std::mem::swap(&mut self.here, &mut now);
+        let changed = holding_changes(&self.here, &now);
+        self.here = now;
         changed
     }
 
-    /// Applies one entry `machine` sent. One of an epoch older than the newest it began is
-    /// left over from a replacement since superseded, and ignored.
+    /// Only deltas to a completed snapshot are visible immediately.
     fn entry(
         &mut self,
         machine: &str,
@@ -129,51 +139,59 @@ impl Holdings {
         entry: Option<Holding>,
     ) -> Option<Change> {
         let from = self.from.entry(machine.to_string()).or_default();
-        if epoch < from.epoch {
+        if epoch < from.epoch || from.replacement.as_ref().is_some_and(|next| epoch < next.epoch) {
             return None;
         }
-        from.epoch = epoch;
+        if epoch > from.epoch {
+            if from.replacement.as_ref().is_none_or(|next| next.epoch < epoch) {
+                from.replacement = Some(Replacement { epoch, entries: BTreeMap::new() });
+            }
+            if let (Some(next), Some(entry)) = (&mut from.replacement, entry) {
+                next.entries.insert(key, entry);
+            }
+            return None;
+        }
         let change = match entry {
             Some(entry) => {
-                let before = from.entries.insert(key.clone(), (epoch, entry.clone()));
-                (before.map(|(_, before)| before).as_ref() != Some(&entry)).then_some(Some(entry))
+                let before = from.entries.insert(key.clone(), entry.clone());
+                (before.as_ref() != Some(&entry)).then_some(Some(entry))
             }
             None => from.entries.remove(&key).map(|_| None),
         };
         change.map(|entry| (key.0, key.1, entry))
     }
 
-    /// Ends a replacement `machine` sent under `epoch`: every entry of an older epoch goes. One
-    /// cut short, by a later replacement begun before it ended, replaces nothing. A replacement
-    /// of no entries begins with its end, so its newer epoch is taken here.
+    /// Publishes the whole replacement once the sender's end marker accounts for every entry.
     fn ended(&mut self, machine: &str, epoch: u64, count: u32) -> Vec<Change> {
         let from = self.from.entry(machine.to_string()).or_default();
-        let began_empty = epoch > from.epoch && count == 0;
-        if epoch != from.epoch && !began_empty {
+        if epoch <= from.epoch {
             return Vec::new();
         }
+        let entries = match &from.replacement {
+            Some(next) if next.epoch == epoch && next.entries.len() == count as usize => {
+                from.replacement.take().expect("the replacement matched").entries
+            }
+            Some(next) if next.epoch >= epoch => return Vec::new(),
+            _ if count == 0 => {
+                from.replacement = None;
+                BTreeMap::new()
+            }
+            _ => return Vec::new(),
+        };
+        let changed = holding_changes(&from.entries, &entries);
         from.epoch = epoch;
-        let old: Vec<Key> = from
-            .entries
-            .iter()
-            .filter(|(_, (since, _))| *since < epoch)
-            .map(|(key, _)| key.clone())
-            .collect();
-        old.into_iter()
-            .map(|key| {
-                from.entries.remove(&key);
-                (key.0, key.1, None)
-            })
-            .collect()
+        from.entries = entries;
+        changed
     }
 
-    /// No link to `machine` is up: what it sent is kept, marked stale, until it sends again.
+    /// No link to `machine` is up: what it sent stays, stale, until it sends again.
     fn unlinked(&mut self, machine: &str) -> Vec<Change> {
         let Some(from) = self.from.get_mut(machine) else { return Vec::new() };
+        from.replacement = None;
         from.entries
             .iter_mut()
-            .filter(|(_, (_, entry))| !entry.stale)
-            .map(|(key, (_, entry))| {
+            .filter(|(_, entry)| !entry.stale)
+            .map(|(key, entry)| {
                 entry.stale = true;
                 (key.0.clone(), key.1.clone(), Some(entry.clone()))
             })
@@ -181,8 +199,7 @@ impl Holdings {
     }
 
     pub(super) fn entries(&self) -> Vec<Holding> {
-        let from =
-            self.from.values().flat_map(|from| from.entries.values().map(|(_, entry)| entry));
+        let from = self.from.values().flat_map(|from| from.entries.values());
         self.here.values().chain(from).cloned().collect()
     }
 }
@@ -553,7 +570,7 @@ mod tests {
         let key = |member: &str| ("g".to_string(), member.to_string());
         holdings.entry("far", 10, key("a"), Some(held("a", 1)));
         holdings.entry("far", 10, key("b"), Some(held("b", 1)));
-        assert!(holdings.ended("far", 10, 1).is_empty());
+        assert_eq!(holdings.ended("far", 10, 2).len(), 2);
 
         // The link came up again: only `a` still holds.
         assert!(holdings.entry("far", 20, key("a"), Some(held("a", 1))).is_none(), "unchanged");
@@ -577,10 +594,10 @@ mod tests {
         holdings.entry("far", 20, key("b"), Some(held("b", 1)));
         holdings.entry("far", 30, key("b"), Some(held("b", 2)));
         assert!(holdings.ended("far", 20, 1).is_empty(), "superseded");
-        assert_eq!(members(&holdings).len(), 2);
+        assert_eq!(members(&holdings), [("a".to_string(), 1, false)]);
 
         let stale = holdings.unlinked("far");
-        assert_eq!(stale.len(), 2);
+        assert_eq!(stale.len(), 1);
         assert!(members(&holdings).iter().all(|(_, _, stale)| *stale));
         assert!(holdings.unlinked("far").is_empty(), "told once");
     }
