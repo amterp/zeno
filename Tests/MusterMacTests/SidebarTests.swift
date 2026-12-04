@@ -40,6 +40,43 @@ struct SidebarTests {
     #expect(read.preview == "hello")
   }
 
+  @MainActor
+  @Test("a themed tab and pane use the sidebar's text colors in either macOS appearance")
+  func themedRowsUseTheirPalette() throws {
+    defer { PaneAppearance.adopt(chrome: .none) }
+    let choices: [(NSAppearance.Name, String, String, String)] = [
+      (.aqua, "#181818", "#eeeeee", "#cccccc"),
+      (.darkAqua, "#eeeeee", "#181818", "#333333"),
+    ]
+    let agent = pane("local", "w1:p1", callsign: "otter")
+    let roster = roster([tab("local", label: "Today", onScreen: true, panes: [agent])])
+    let rows = SidebarModel.rows(roster: roster, agents: [:])
+    for (name, background, text, dimText) in choices {
+      let view = SidebarRowView()
+      view.appearance = NSAppearance(named: name)
+      PaneAppearance.adopt(
+        chrome: Core.Chrome(
+          divider: nil, focusRing: nil, agents: Core.AgentColors(),
+          colors: .init(
+            sidebar: .init(
+              background: RGB(hex: background), text: RGB(hex: text), dimText: RGB(hex: dimText)))))
+      for (row, label, expected) in [
+        (try #require(rows.first(where: \.isTab)), "Today", text),
+        (try #require(rows.first(where: \.isPane)), "otter", dimText),
+      ] {
+        view.show(row)
+        let field = try #require(
+          view.subviews.compactMap { $0 as? NSTextField }.first {
+            $0.stringValue == label
+          })
+        let drawn = try #require(
+          field.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil)
+            as? NSColor ?? field.textColor)
+        #expect(RGB(drawn).hex == expected)
+      }
+    }
+  }
+
   /// One pane, numbered as the core would have numbered it.
   ///
   /// The place is stated rather than counted here, for the same reason a tab's is: the core

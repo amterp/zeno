@@ -287,7 +287,7 @@ struct ChromePaletteTests {
   @MainActor
   @Test("the shell adopts theme colors and clears overrides on reload")
   func adoptsTheme() {
-    defer { PaneAppearance.adopt(chrome: .none) }
+    defer { adoptChrome(Core.read(Muster_Appearance())) }
     let dark = NSAppearance(named: .darkAqua)!
     var message = Muster_Appearance()
     message.background = "#123456"
@@ -315,7 +315,8 @@ struct ChromePaletteTests {
     let palette = ChromePalette.make(
       terminal: terminal, agents: lists[0].agents, appearance: lists[0].list,
       overrides: .init(
-        sidebar: .init(background: .black, raised: .white, text: .white, dimText: .black),
+        sidebar: .init(
+          background: rgb("#333333"), raised: rgb("#cccccc"), text: .white, dimText: .black),
         header: .init(
           background: rgb("#111111"), raised: rgb("#222222"), text: .white,
           dimText: rgb("#bbbbbb"), accent: rgb("#f0b688")),
@@ -323,12 +324,35 @@ struct ChromePaletteTests {
     #expect(palette.header.raised.hex == "#222222")
     #expect(palette.header.accentText.hex == "#f0b688")
     #expect(palette.header.dimText.hex == "#bbbbbb")
-    #expect(palette.list.background == .black)
-    #expect(palette.list.raised != .white)
+    #expect(palette.list.background.hex == "#333333")
+    #expect(palette.list.raised.hex != "#cccccc")
     for text in [palette.list.text, palette.list.dimText] {
       for background in [palette.list.background, palette.list.raised] + palette.list.tint.values {
         #expect(text.contrast(with: background) >= ChromePalette.minimumContrast)
       }
     }
+  }
+
+  @Test("black and white fills can keep their colors with a gray foreground")
+  func contrastingFills() {
+    let palette = ChromePalette.make(
+      terminal: themes[0].terminal, agents: [:], appearance: lists[0].list,
+      overrides: .init(sidebar: .init(background: .black, raised: .white, text: .white)))
+    #expect(palette.list.background == .black)
+    #expect(palette.list.raised == .white)
+    #expect(palette.list.text.contrast(with: .black) >= ChromePalette.minimumContrast)
+    #expect(palette.list.text.contrast(with: .white) >= ChromePalette.minimumContrast)
+  }
+
+  @Test("the keyboard highlight keeps text readable on a near-threshold fill")
+  func keyboardHighlightContrast() {
+    let gray = rgb("#777777")
+    let palette = ChromePalette.make(
+      terminal: themes[0].terminal, agents: [:], appearance: lists[0].list,
+      overrides: .init(
+        sidebar: .init(background: gray, raised: gray, text: .black, accent: .black)))
+    let highlighted = palette.listRowBackground(raised: true, tint: nil, keyboard: true)
+    #expect(highlighted != gray)
+    #expect(palette.list.text.contrast(with: highlighted) >= ChromePalette.minimumContrast)
   }
 }

@@ -49,6 +49,27 @@ func testHeaderRow(
 }
 
 @MainActor
+@Test("a focused header retains its raised color under an attention tint")
+func focusedHeaderTintFollowsTheRaisedColor() throws {
+  defer { PaneAppearance.adopt(chrome: .none) }
+  PaneAppearance.adopt(
+    chrome: Core.Chrome(
+      divider: nil, focusRing: nil, agents: Core.AgentColors(),
+      colors: .init(
+        header: .init(
+          background: RGB(hex: "#111111"), raised: RGB(hex: "#333333"), text: .white))))
+  var row = testHeaderRow("p1", state: "blocked")
+  let header = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: 240, height: 24))
+  header.show(row)
+  let ordinary = try #require(header.tintColor)
+
+  row.hasKeyboard = true
+  header.show(row)
+  #expect(header.fillColor.map { RGB($0).hex } == "#333333")
+  #expect(header.tintColor != ordinary)
+}
+
+@MainActor
 private func header(
   width: CGFloat = 480, row: SidebarModel.Row
 ) -> PaneChrome {

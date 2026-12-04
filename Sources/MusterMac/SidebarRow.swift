@@ -300,13 +300,18 @@ final class SidebarRowView: NSView {
       backgrounds.append(outlineLayer)
     }
     let tint = row.isTinted ? palette.tint[row.state] : nil
+    let background = chrome.listRowBackground(
+      raised: row.panel != nil, tint: bandColors?.background ?? tint, keyboard: row.hasKeyboard,
+      text: bandColors?.text)
+    let dim = palette.dimText.pushed(
+      toward: palette.text, until: ChromePalette.minimumContrast, on: [background]
+    ).color
     if let tint {
       paint(tintLayer, tint.color)
       backgrounds.append(tintLayer)
     }
     if row.hasKeyboard {
-      paint(
-        highlight, palette.accent.color.withAlphaComponent(ChromePalette.keyboardHighlightOpacity))
+      paint(highlight, background.color)
       highlight.borderColor = palette.accent.color.cgColor
       backgrounds.append(highlight)
     }
@@ -327,7 +332,7 @@ final class SidebarRowView: NSView {
     case .machine, .hidden:
       name.font = .systemFont(ofSize: 10, weight: .semibold)
       name.stringValue = row.label.uppercased()
-      name.textColor = .secondaryLabelColor
+      name.textColor = dim
       // A folded Hidden caption is the only one carrying a state: the most urgent of the panes
       // it is folded over.
       if row.isHiddenCaption, !row.state.isEmpty {
@@ -336,6 +341,7 @@ final class SidebarRowView: NSView {
       }
       if row.isMachine, !row.subtitle.isEmpty {
         subtitle.stringValue = row.subtitle
+        subtitle.textColor = dim
         addSubview(subtitle)
       }
     case .tab(let reached):
@@ -345,27 +351,30 @@ final class SidebarRowView: NSView {
       // where you are typing and so is not the accent.
       name.font = .systemFont(ofSize: 11, weight: row.onScreen ? .semibold : .regular)
       name.stringValue = row.label
-      name.textColor = bandColors?.text.color ?? (row.onScreen ? .labelColor : .secondaryLabelColor)
+      name.textColor = bandColors?.text.color ?? (row.onScreen ? palette.text.color : dim)
       draw(tabPress: reached, press: 0, in: row, palette: palette)
-      let control = FoldControl(folded: row.folded)
+      let control = FoldControl(folded: row.folded, tint: dim)
       control.onPressed = { [weak self] in
         guard let self, let shown else { return }
         onFoldToggled?(shown)
       }
       addSubview(control)
       foldControl = control
-      if row.folded { drawFoldedPanes(row.foldedPanes, text: bandColors?.text.color) }
+      if row.folded { drawFoldedPanes(row.foldedPanes, text: bandColors?.text.color ?? dim) }
     case .pane(let first, let second):
       draw(tabPress: first, press: second, in: row, palette: palette)
       // A pane no region is showing is reachable, not absent - dimming it says "not here yet"
       // rather than "gone", which is the difference between a row worth clicking and one that
       // looks broken.
-      let color: NSColor = row.onScreen ? .labelColor : .secondaryLabelColor
+      let color =
+        row.onScreen
+        ? palette.text.pushed(
+          toward: palette.text, until: ChromePalette.minimumContrast, on: [background]
+        ).color
+        : dim
       name.textColor = color
       name.attributedStringValue = Self.firstLine(for: row, color: color)
       if !row.callsign.isEmpty, let hue = chrome.personalHue(row.paneColor) {
-        let background = chrome.listRowBackground(
-          raised: row.panel != nil, tint: tint, keyboard: row.hasKeyboard)
         let colors = chrome.callsignChip(hue: hue, on: background, text: palette.text)
         let chip = callsignChip ?? CallsignChip()
         chip.show(Self.firstLine(for: row, color: colors.text.color), fill: colors.background)
@@ -376,7 +385,7 @@ final class SidebarRowView: NSView {
       icon.show(state: row.state, color: PaneAppearance.borderColor(state: row.state))
       layer?.addSublayer(icon)
       if let machine = row.machine {
-        let tag = MachineTag(name: machine.daemon, color: NSColor(hex: machine.color))
+        let tag = MachineTag(name: machine.daemon, color: NSColor(hex: machine.color), text: dim)
         addSubview(tag)
         machineTag = tag
       }
@@ -385,9 +394,9 @@ final class SidebarRowView: NSView {
         taskField.textColor = color
         addSubview(taskField)
       }
-      drawStateLine(of: row, palette: palette)
+      drawStateLine(of: row, palette: palette, background: background, dim: dim)
       if !row.isHelper, !row.helpers.isEmpty {
-        let pills = HelperPillsView(helpers: row.helpers, open: row.helpersOpen)
+        let pills = HelperPillsView(helpers: row.helpers, open: row.helpersOpen, tint: dim)
         pills.onPressed = { [weak self] in
           guard let self, let shown else { return }
           onHelpersToggled?(shown)
@@ -409,6 +418,12 @@ final class SidebarRowView: NSView {
       }
     }
     showMarks(SidebarModel.accessories(of: row))
+    for case let badge as ConversationBadge in marks {
+      let accent = palette.accentText.pushed(
+        toward: palette.text, until: ChromePalette.minimumContrast, on: [background])
+      badge.recolor(unread: accent.color, quiet: dim)
+    }
+    for case let badge as CountBadge in marks { badge.recolor(palette) }
 
     if row.isPane {
       // The whole of what is known, on hover and to VoiceOver, which otherwise hears a name and
@@ -443,7 +458,7 @@ final class SidebarRowView: NSView {
 
   /// The icons of the panes a folded caption stands in for, so a blocked agent inside still shows.
   /// Laid out later, when the room is known.
-  private func drawFoldedPanes(_ panes: [SidebarModel.FoldedPane], text: NSColor?) {
+  private func drawFoldedPanes(_ panes: [SidebarModel.FoldedPane], text: NSColor) {
     foldIcons = panes.map { pane in
       let icon = StateIcon()
       icon.show(state: pane.state, color: PaneAppearance.borderColor(state: pane.state))
@@ -451,7 +466,7 @@ final class SidebarRowView: NSView {
       return icon
     }
     foldMore.font = .systemFont(ofSize: 10, weight: .semibold)
-    foldMore.textColor = text ?? .secondaryLabelColor
+    foldMore.textColor = text
     foldMore.isHidden = true
   }
 
@@ -473,12 +488,17 @@ final class SidebarRowView: NSView {
   /// The state's word is in its own color for the states that ask for somebody or want a look, at
   /// a contrast the palette has checked against the tint behind it; everything else is quiet,
   /// because a calm agent's row is there to say where it is.
-  private func drawStateLine(of row: SidebarModel.Row, palette: ChromePalette.Surface) {
+  private func drawStateLine(
+    of row: SidebarModel.Row, palette: ChromePalette.Surface, background: RGB, dim: NSColor
+  ) {
     let hasWhere = !row.directoryName.isEmpty
     if !row.stateLine.isEmpty {
       let loud = row.tier == .asks || row.tier == .look
-      let word: NSColor =
-        loud ? (palette.stateText[row.state]?.color ?? .secondaryLabelColor) : .secondaryLabelColor
+      let color = loud ? palette.stateText[row.state] : nil
+      let word =
+        color?.pushed(
+          toward: palette.text, until: ChromePalette.minimumContrast, on: [background]
+        ).color ?? dim
       let line = NSMutableAttributedString(
         string: row.stateLine,
         attributes: [
@@ -490,7 +510,7 @@ final class SidebarRowView: NSView {
           NSAttributedString(
             string: " · ",
             attributes: [
-              .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.tertiaryLabelColor,
+              .font: NSFont.systemFont(ofSize: 11), .foregroundColor: dim,
               .paragraphStyle: Self.truncating(.byTruncatingTail),
             ]))
       }
@@ -499,6 +519,7 @@ final class SidebarRowView: NSView {
     }
     if !row.directoryName.isEmpty {
       directoryField.stringValue = row.directoryName
+      directoryField.textColor = dim
       directoryField.toolTip = SidebarModel.abbreviated(row.directory)
       addSubview(directoryField)
     }
@@ -1109,12 +1130,12 @@ final class HelperPillsView: NSView {
   var pillFrames: [CGRect] { bars.filter { !$0.isHidden }.map(\.frame) }
   var shownCount: String { count.stringValue }
 
-  init(helpers: [SidebarModel.HelperPill], open: Bool) {
+  init(helpers: [SidebarModel.HelperPill], open: Bool, tint: NSColor) {
     self.helpers = helpers
     isOpen = open
     bars = helpers.map { _ in CAShapeLayer() }
     chevron = SidebarRowView.symbol(
-      open ? "chevron.down" : "chevron.right", tint: .secondaryLabelColor,
+      open ? "chevron.down" : "chevron.right", tint: tint,
       saying: open ? "fold helpers" : "show helpers")
     super.init(frame: .zero)
     wantsLayer = true
@@ -1124,7 +1145,7 @@ final class HelperPillsView: NSView {
     }
     for label in [more, count] {
       label.font = .monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
-      label.textColor = .secondaryLabelColor
+      label.textColor = tint
       addSubview(label)
     }
     more.isHidden = true
@@ -1277,7 +1298,7 @@ final class FoldControl: NSView {
   let isFolded: Bool
   var onPressed: (() -> Void)?
 
-  init(folded: Bool) {
+  init(folded: Bool, tint: NSColor) {
     isFolded = folded
     super.init(frame: .zero)
     let words = folded ? "unfold tab" : "fold tab"
@@ -1285,7 +1306,7 @@ final class FoldControl: NSView {
       systemSymbolName: folded ? "chevron.right" : "chevron.down", accessibilityDescription: words)?
       .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
     let symbol = NSImageView(image: image ?? NSImage())
-    symbol.contentTintColor = .secondaryLabelColor
+    symbol.contentTintColor = tint
     symbol.frame = CGRect(x: 2, y: 2, width: 12, height: 12)
     addSubview(symbol)
     toolTip = words
@@ -1344,16 +1365,13 @@ final class ConversationBadge: NSView {
     self.unread = unread
     self.toYou = toYou
     super.init(frame: .zero)
-    let tint: NSColor = unread > 0 ? .controlAccentColor : .tertiaryLabelColor
     let image = NSImage(systemSymbolName: "envelope.fill", accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
     envelope.image = image
-    envelope.contentTintColor = tint
     addSubview(envelope)
     if unread > 0 {
       count.stringValue = String(unread)
       count.font = .monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
-      count.textColor = tint
       addSubview(count)
     }
     let words = Self.words(unread: unread, toYou: toYou)
@@ -1365,6 +1383,12 @@ final class ConversationBadge: NSView {
 
   required init?(coder: NSCoder) {
     fatalError("muster builds its views in code")
+  }
+
+  func recolor(unread accent: NSColor, quiet: NSColor) {
+    let tint = unread > 0 ? accent : quiet
+    envelope.contentTintColor = tint
+    count.textColor = tint
   }
 
   static let envelopeWidth: CGFloat = 13
@@ -1415,7 +1439,7 @@ final class MachineTag: NSView {
   private let swatch = CALayer()
   private let color: NSColor?
 
-  init(name: String, color: NSColor?) {
+  init(name: String, color: NSColor?, text: NSColor) {
     self.color = color
     super.init(frame: .zero)
     wantsLayer = true
@@ -1424,7 +1448,7 @@ final class MachineTag: NSView {
     swatch.cornerRadius = 1.5
     label.stringValue = name
     label.font = .systemFont(ofSize: 10.5, weight: .regular)
-    label.textColor = .secondaryLabelColor
+    label.textColor = text
     label.lineBreakMode = .byTruncatingTail
     addSubview(label)
     toolTip = "on \(name)"
@@ -1482,10 +1506,8 @@ final class CountBadge: NSView {
     self.count = count
     super.init(frame: .zero)
     wantsLayer = true
-    layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
     label.stringValue = String(count)
     label.font = .monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
-    label.textColor = .secondaryLabelColor
     label.alignment = .center
     addSubview(label)
     setAccessibilityLabel(saying)
@@ -1508,12 +1530,9 @@ final class CountBadge: NSView {
       x: 0, y: (bounds.height - text.height) / 2, width: bounds.width, height: text.height)
   }
 
-  // Resolved again when the appearance changes, since a layer holds a colour, not a name.
-  override func viewDidChangeEffectiveAppearance() {
-    super.viewDidChangeEffectiveAppearance()
-    effectiveAppearance.performAsCurrentDrawingAppearance {
-      layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
-    }
+  func recolor(_ palette: ChromePalette.Surface) {
+    label.textColor = palette.keycapText.color
+    layer?.backgroundColor = palette.keycapFill.color.cgColor
   }
 }
 

@@ -167,6 +167,11 @@ public struct ChromePalette: Equatable, Sendable {
     public var accentTint: RGB
     /// The accent as text or a bar, readable on `background`, `raised` and `accentTint`.
     public var accentText: RGB
+
+    func stateTint(over background: RGB, color: RGB) -> RGB {
+      ChromePalette.readableFill(
+        background.mixed(toward: color, ChromePalette.tintAmount), over: background, behind: text)
+    }
   }
 
   public var list: Surface
@@ -204,10 +209,12 @@ public struct ChromePalette: Equatable, Sendable {
       text: onScreen ? list.text : list.dimText, amount: 0.16)
   }
 
-  func listRowBackground(raised: Bool, tint: RGB?, keyboard: Bool) -> RGB {
+  func listRowBackground(raised: Bool, tint: RGB?, keyboard: Bool, text: RGB? = nil) -> RGB {
     let background = tint ?? (raised ? list.raised : list.background)
-    return keyboard
-      ? background.mixed(toward: list.accent, Self.keyboardHighlightOpacity) : background
+    guard keyboard else { return background }
+    return Self.readableFill(
+      background.mixed(toward: list.accent, Self.keyboardHighlightOpacity),
+      over: background, behind: text ?? list.text)
   }
 
   func callsignChip(hue: RGB, on background: RGB, text: RGB) -> PersonalFill {
@@ -263,9 +270,13 @@ public struct ChromePalette: Equatable, Sendable {
     var text = foreground.pushed(
       toward: foreground, until: minimumContrast, on: [background, raised])
     if text.contrast(againstAll: [background, raised]) < minimumContrast {
-      // Black and white surfaces cannot share a readable text color.
-      text = foreground.pushed(toward: foreground, until: minimumContrast, on: [background])
-      raised = readableFill(raised, over: background, behind: text)
+      if let neutral = grayBetween(background, raised) {
+        text = foreground.pushed(
+          toward: neutral, until: minimumContrast, on: [background, raised])
+      } else {
+        text = foreground.pushed(toward: foreground, until: minimumContrast, on: [background])
+        raised = readableFill(raised, over: background, behind: text)
+      }
     }
     var tint: [String: RGB] = [:]
     var stateText: [String: RGB] = [:]
@@ -293,6 +304,16 @@ public struct ChromePalette: Equatable, Sendable {
       accent: accent, accentTint: accentTint,
       accentText: accent.pushed(
         toward: text, until: minimumContrast, on: [background, raised, accentTint]))
+  }
+
+  /// Finds a readable gray when text needs to be lighter than one fill and darker than the other.
+  private static func grayBetween(_ first: RGB, _ second: RGB) -> RGB? {
+    let low = (min(first.luminance, second.luminance) + 0.05) * minimumContrast - 0.05
+    let high = (max(first.luminance, second.luminance) + 0.05) / minimumContrast - 0.05
+    guard low <= high else { return nil }
+    let luminance = (low + high) / 2
+    let component = 1.055 * pow(luminance, 1 / 2.4) - 0.055
+    return RGB(red: component, green: component, blue: component)
   }
 
   private static func readableFill(_ fill: RGB, over background: RGB, behind text: RGB) -> RGB {

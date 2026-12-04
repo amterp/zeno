@@ -400,7 +400,7 @@ public enum ContextMenus {
     func perform(_ choice: ContextChoice, set: @escaping @MainActor (String) -> Void) {
       switch choice {
       case .setColor(let color): set(color)
-      case .pickCustomColor: pickCustom(palette.personalHue(current) ?? palette.accent, set)
+      case .pickCustomColor: pickCustom(palette.personalHue(current) ?? palette.list.accent, set)
       default: break
       }
     }

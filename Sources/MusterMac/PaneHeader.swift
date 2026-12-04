@@ -169,9 +169,8 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     let chrome = ChromePalette.current(for: effectiveAppearance)
     let palette = chrome.header
     let overrides = PaneAppearance.configured.colors.header
-    let background =
-      shown?.hasKeyboard == true && overrides.raised != nil
-      ? palette.raised : palette.background
+    let usesRaised = shown?.hasKeyboard == true && overrides.raised != nil
+    let background = usesRaised ? palette.raised : palette.background
     let accent = overrides.accent == nil ? palette.dimText : palette.accentText
     fillColor = background.color
     layer?.backgroundColor = background.color.cgColor
@@ -203,8 +202,20 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     guard let row = shown else { return }
     let tinted = PaneHeaderModel.isTinted(row)
     var layers: [CALayer] = []
+    var fill = background
     tintColor = nil
-    if tinted, let tint = palette.tint[row.state] {
+    if tinted, let ordinaryTint = palette.tint[row.state] {
+      let tint: RGB
+      if usesRaised {
+        var stateColor = RGB.black
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+          stateColor = RGB(PaneAppearance.borderColor(state: row.state))
+        }
+        tint = palette.stateTint(over: background, color: stateColor)
+      } else {
+        tint = ordinaryTint
+      }
+      fill = tint
       tintColor = tint.color
       tintLayer.backgroundColor = tint.color.cgColor
       layers.append(tintLayer)
@@ -221,7 +232,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     layer?.addSublayer(icon)
 
     if showChip(
-      for: row, on: (tinted ? palette.tint[row.state] : nil) ?? background,
+      for: row, on: fill,
       chrome: chrome)
     {
       name.textColor = palette.text.color
@@ -232,19 +243,23 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     }
     if !row.stateLine.isEmpty {
       let loud = row.tier == .asks || row.tier == .look
+      let foreground = (loud ? palette.stateText[row.state] : nil) ?? palette.dimText
+      let wordColor = foreground.pushed(
+        toward: palette.text, until: ChromePalette.minimumContrast, on: [fill])
       stateWord.attributedStringValue = NSAttributedString(
         string: row.stateLine,
         attributes: [
           .font: NSFont.systemFont(ofSize: 11, weight: loud ? .semibold : .regular),
-          .foregroundColor: loud
-            ? (palette.stateText[row.state]?.color ?? palette.dimText.color)
-            : palette.dimText.color,
+          .foregroundColor: wordColor.color,
         ])
       addSubview(stateWord)
     }
     if !row.directoryName.isEmpty {
       directory.stringValue = row.directoryName
-      directory.textColor = palette.dimText.color
+      directory.textColor =
+        palette.dimText.pushed(
+          toward: palette.text, until: ChromePalette.minimumContrast, on: [fill]
+        ).color
       addSubview(directory)
     }
     if let used = PaneHeaderModel.contextUsed(of: row) {

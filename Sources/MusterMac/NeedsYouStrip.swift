@@ -179,11 +179,14 @@ final class NeedsYouHeader: NSView {
     for icon in icons { icon.removeFromSuperview() }
     icons = []
     guard !cards.isEmpty else { return }
-    let chevron = FoldControl(folded: folded)
+    let palette = ChromePalette.current(for: effectiveAppearance).list
+    title.textColor = palette.dimText.color
+    let chevron = FoldControl(folded: folded, tint: palette.dimText.color)
     chevron.onPressed = { [weak self] in self?.onPressed?() }
     addSubview(chevron)
     control = chevron
     let count = CountBadge(count: cards.count, saying: "\(cards.count) need you")
+    count.recolor(palette)
     addSubview(count)
     badge = count
     if folded {
