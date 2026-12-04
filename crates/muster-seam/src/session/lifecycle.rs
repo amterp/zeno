@@ -489,6 +489,23 @@ pub(super) fn reopen_what_was_left(window: WindowId) {
         return;
     };
     session.windows[window].removed = saved.removed.iter().cloned().collect();
+    session.windows[window].departed_parts = {
+        let configured = poison::lock(&APPLIED_DAEMONS, "applied-daemons");
+        saved
+            .departed_parts
+            .iter()
+            .map(|(tab, id)| {
+                let old = saved.daemons.iter().find(|daemon| &daemon.id == id);
+                let daemon = configured
+                    .iter()
+                    .find(|daemon| {
+                        &daemon.id == id || old.is_some_and(|old| daemon.endpoint == old.endpoint)
+                    })
+                    .map_or(id, |daemon| &daemon.id);
+                (tab.clone(), daemon.clone())
+            })
+            .collect()
+    };
 
     // Only the tabs that are still this window's. One another window has taken since is that
     // window's now, and one nobody holds - every tab, the first launch after holding was written

@@ -20,7 +20,7 @@ use muster::proto::{
 use muster_core::composition::{DaemonId, saved};
 use muster_core::mirror::{PaneId, TabId};
 use muster_daemon_proto::{self as daemon_proto, session_request};
-use muster_harness::requests::{create, in_new_tab, make};
+use muster_harness::requests::{beside, create, in_new_tab, make, shape, snapshot};
 use muster_harness::{Daemon, until};
 use prost::Message;
 
@@ -177,24 +177,11 @@ fn a_tab_on_two_machines_keeps_its_place_across_a_relaunch() {
     make(&mut devenv.connect(), create("p1devenv01", in_new_tab("t1devenv01")));
     make(&mut laptop.connect(), create("p1laptop02", in_new_tab("t1laptop02")));
     let arrangement = laptop.root().join("window-1.toml");
-    let two_machines = |laptop_socket: &Path, devenv_socket: &Path| {
-        let path = laptop.root().join("two-machines.toml");
-        std::fs::write(
-            &path,
-            format!(
-                "[[daemon]]\nid = \"laptop\"\nsocket = {:?}\n\n[[daemon]]\nid = \"devenv\"\n\
-                 socket = {:?}\n",
-                laptop_socket.to_string_lossy(),
-                devenv_socket.to_string_lossy()
-            ),
-        )
-        .expect("the harness root is writable");
-        path
-    };
+    let config = laptop.root().join("two-machines.toml");
 
     // The laptop answers last, so the devenv's tab is first in the window.
     let late_laptop = laptop.delaying_answers_where(first_subscription(), SLOW);
-    start(&two_machines(late_laptop.socket_path(), devenv.socket_path()), &arrangement);
+    start(&two_machines(&config, late_laptop.socket_path(), devenv.socket_path()), &arrangement);
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
     until(
         "all three tabs to be listed",
@@ -225,7 +212,7 @@ fn a_tab_on_two_machines_keeps_its_place_across_a_relaunch() {
     // Now the devenv answers last, and the laptop lists the tab after its own.
     turn.relaunch();
     let late_devenv = devenv.delaying_answers_where(first_subscription(), SLOW);
-    start(&two_machines(laptop.socket_path(), late_devenv.socket_path()), &arrangement);
+    start(&two_machines(&config, laptop.socket_path(), late_devenv.socket_path()), &arrangement);
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
     until(
         "the laptop's tabs to be listed",
@@ -294,7 +281,7 @@ fn a_machine_taken_out_of_the_config_leaves_every_tab() {
     until(
         "the laptop's copy to be written without the devenv's pane",
         || {
-            let held = muster_harness::requests::snapshot(&mut laptop.connect());
+            let held = snapshot(&mut laptop.connect());
             foreign_leaves(&laptop, "t1laptop01") == 0
                 && held
                     .tabs
@@ -309,22 +296,51 @@ fn a_machine_taken_out_of_the_config_leaves_every_tab() {
         },
     );
     assert!(foreign_leaves(&devenv, "t1laptop01") > 0, "the devenv's own copy was left alone");
+    let mut remote = devenv.connect();
+    let first_tile = snapshot(&mut remote)
+        .panes
+        .into_iter()
+        .find(|pane| pane.pane != float.pane_id)
+        .expect("the devenv holds a tiled pane")
+        .pane;
+    let new_tile = "p2devenv01";
+    make(&mut remote, create(new_tile, beside(&first_tile, daemon_proto::Side::Right)));
     assert_ok(&answer(request::Payload::Quitting(Quitting::default())));
     turn.relaunch();
-    start(&laptop.muster_config_naming("laptop", &[("devenv", &devenv)]), &arrangement);
+    let (late_laptop, laptop_answers) = laptop.holding_answers_where(first_subscription());
+    let config = laptop.root().join("two-machines.toml");
+    start(&two_machines(&config, late_laptop.socket_path(), devenv.socket_path()), &arrangement);
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
     until(
-        "the returning devenv float in its own tab with the same placement",
+        "the returning devenv's panes to move together before the laptop answers",
         || {
-            own_float(&devenv, &float.pane_id)
-                .is_some_and(|(tab, pane)| tab != original.0 && pane == original.1)
+            own_float(&devenv, &float.pane_id).is_some_and(|(tab, pane)| {
+                tab != original.0
+                    && pane == original.1
+                    && snapshot(&mut devenv.connect()).tabs.into_iter().any(|held| {
+                        held.tab == tab
+                            && held.root.is_some_and(|root| shape(&root).contains(new_tile))
+                    })
+            })
         },
-        || format!("the devenv holds {:?}", own_float(&devenv, &float.pane_id)),
+        || {
+            format!(
+                "the devenv holds {:?} and the window lists {:?}",
+                own_float(&devenv, &float.pane_id),
+                listed_tabs()
+            )
+        },
+    );
+    laptop_answers.release_all();
+    until(
+        "the laptop's tab to return",
+        || listed_tabs().contains(&original.0),
+        || format!("the window lists {:?}", listed_tabs()),
     );
 }
 
 fn own_float(daemon: &Daemon, pane: &str) -> Option<(String, daemon_proto::FloatingPane)> {
-    let held = muster_harness::requests::snapshot(&mut daemon.connect());
+    let held = snapshot(&mut daemon.connect());
     held.tabs.into_iter().find_map(|tab| {
         let entry = tab.floating?.panes.into_iter().find(|entry| {
             matches!(&entry.member, Some(daemon_proto::floating_pane::Member::Pane(id)) if id == pane)
@@ -385,13 +401,13 @@ fn saved_daemons(arrangement: &Path) -> Vec<String> {
 
 /// How many other machines' panes `daemon`'s copy of `tab` keeps.
 fn foreign_leaves(daemon: &Daemon, tab: &str) -> usize {
-    let snapshot = muster_harness::requests::snapshot(&mut daemon.connect());
+    let snapshot = snapshot(&mut daemon.connect());
     snapshot
         .tabs
         .iter()
         .find(|held| held.tab == tab)
         .and_then(|held| held.root.as_ref())
-        .map_or(0, |root| muster_harness::requests::shape(root).matches('~').count())
+        .map_or(0, |root| shape(root).matches('~').count())
 }
 
 fn spanning_tabs() -> Vec<String> {
@@ -659,6 +675,20 @@ fn start(config: &Path, arrangement: &Path) {
         state_path: arrangement.to_string_lossy().into_owned(),
         ..Startup::default()
     })));
+}
+
+fn two_machines(path: &Path, laptop: &Path, devenv: &Path) -> std::path::PathBuf {
+    std::fs::write(
+        path,
+        format!(
+            "[[daemon]]\nid = \"laptop\"\nsocket = {:?}\n\n[[daemon]]\nid = \"devenv\"\n\
+             socket = {:?}\n",
+            laptop.to_string_lossy(),
+            devenv.to_string_lossy()
+        ),
+    )
+    .expect("the harness root is writable");
+    path.to_path_buf()
 }
 
 /// The tabs the window lists, in order.

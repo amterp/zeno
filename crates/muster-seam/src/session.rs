@@ -983,12 +983,11 @@ pub(crate) struct Window {
     /// one.
     departed: BTreeMap<DaemonId, Daemon>,
 
-    /// The panes this window took out of a tab with Remove from Tab, by tab, until their machine
-    /// answers and they are moved into a tab of their own; saved with the arrangement. A machine
-    /// whose every pane in the tab was removed is recognised from the copies alone too
-    /// (`spanning::departed`), but one with some panes left in it needs this to tell a removed
-    /// pane from one it made while apart.
+    /// Panes taken out with Remove from Tab, saved until their machine answers.
     removed: BTreeSet<(TabId, PaneId)>,
+
+    /// Tab parts from machines taken out of the config, saved until their machine answers.
+    departed_parts: BTreeSet<(TabId, DaemonId)>,
 
     /// The window's own chrome, which spans the daemons for the same reason attention does.
     presentation: Presentation,
@@ -1157,6 +1156,7 @@ impl Default for Window {
             awaiting: BTreeSet::new(),
             departed: BTreeMap::new(),
             removed: BTreeSet::new(),
+            departed_parts: BTreeSet::new(),
             presentation: Presentation::default(),
             armed: None,
             focus_history: FocusHistory::new(),
@@ -1568,6 +1568,7 @@ impl Session {
             return;
         }
         let mut found: Vec<Departure> = Vec::new();
+        let mut gone = Vec::new();
         {
             let mirrors = self.mirrors();
             let Some(arriving) = mirrors.get(daemon) else { return };
@@ -1579,11 +1580,23 @@ impl Session {
             }
             for (id, window) in self.windows.iter().filter(|(_, window)| !window.is_closed()) {
                 let mirror = |machine: &DaemonId| mirrors.get(machine).map(|held| &**held);
-                for tab in window.composition.tabs() {
-                    if window.composition.kept_apart(daemon, &tab.id) {
+                let other_tabs = window
+                    .departed_parts
+                    .iter()
+                    .filter(|(tab, machine)| {
+                        machine == daemon && window.composition.tab(tab).is_none()
+                    })
+                    .map(|(tab, _)| tab);
+                for tab_id in window.composition.tabs().map(|tab| &tab.id).chain(other_tabs) {
+                    if window.composition.kept_apart(daemon, tab_id) {
                         continue;
                     }
-                    let Some(layout) = arriving.tab(&tab.id).filter(|layout| !layout.hidden) else {
+                    let recorded = !window.departed_parts.is_empty()
+                        && window.departed_parts.contains(&(tab_id.clone(), daemon.clone()));
+                    let Some(layout) = arriving.tab(tab_id).filter(|layout| !layout.hidden) else {
+                        if recorded && !arriving.restoring() {
+                            gone.push((id, tab_id.clone()));
+                        }
                         continue;
                     };
                     let own = layout.root.clone();
@@ -1594,20 +1607,26 @@ impl Session {
                         .filter(|float| float.daemon.is_none())
                         .cloned()
                         .collect();
-                    let holds: BTreeSet<PaneId> =
-                        arriving.panes_in_tab(&tab.id).map(|pane| pane.id.clone()).collect();
                     let departure = |own, floating, rest_rejoins: bool| Departure {
                         window: id,
                         daemon: daemon.clone(),
-                        tab: tab.id.clone(),
+                        tab: tab_id.clone(),
                         label: layout.label.clone(),
                         own,
                         floating,
                         rest_rejoins,
                     };
+                    if recorded {
+                        found.push(departure(own, floating, false));
+                        continue;
+                    }
+                    let holds: BTreeSet<PaneId> =
+                        arriving.panes_in_tab(tab_id).map(|pane| pane.id.clone()).collect();
                     // A part already in the tab - a region the saved arrangement reopened - is
                     // asked only about the panes this window removed.
-                    if !tab.daemons().any(|part| part == daemon) {
+                    if let Some(tab) = window.composition.tab(tab_id)
+                        && !tab.daemons().any(|part| part == daemon)
+                    {
                         let part = spanning::Part {
                             daemon: daemon.clone(),
                             copy: layout.copy.clone(),
@@ -1628,7 +1647,7 @@ impl Session {
                     }
                     let removed: BTreeSet<PaneId> = holds
                         .into_iter()
-                        .filter(|pane| window.removed.contains(&(tab.id.clone(), pane.clone())))
+                        .filter(|pane| window.removed.contains(&(tab_id.clone(), pane.clone())))
                         .collect();
                     let own = own.as_ref().and_then(|own| only(own, &removed));
                     let floating: Vec<_> = floating
@@ -1640,6 +1659,9 @@ impl Session {
                     }
                 }
             }
+        }
+        for (window, tab) in gone {
+            self.windows[window].departed_parts.remove(&(tab, daemon.clone()));
         }
         for departure in found {
             let window = &mut self.windows[departure.window];
@@ -5938,6 +5960,7 @@ fn save(session: &mut Session, window: WindowId) {
         arrangement = arrangement.keeping(left, &window.awaiting);
     }
     arrangement.removed = window.removed.iter().cloned().collect();
+    arrangement.departed_parts = window.departed_parts.iter().cloned().collect();
     for daemon in window.departed.values() {
         if arrangement.daemons.iter().all(|kept| kept.id != daemon.id) {
             arrangement.daemons.push(daemon.clone());
@@ -6416,14 +6439,19 @@ impl Departure {
             });
         }
         // Stops at the first refusal; the panes moved by then stay in the new tab.
+        let mut moved_all = true;
         for intent in &asked {
             if let Err(refusal) = submit(self.window, &self.daemon, intent, Keyboard::StaysPut) {
                 self.unmoved(&into, &refusal);
+                moved_all = false;
                 break;
             }
         }
         let mut session = poison::lock(&SESSION, "session");
         let window = &mut session.windows[self.window];
+        if moved_all {
+            window.departed_parts.remove(&(self.tab.clone(), self.daemon.clone()));
+        }
         // Forgotten even when a move was refused, so the panes rejoin the tab rather than the next
         // reconcile asking again, which would ask again for as long as the refusal lasts.
         for pane in self
@@ -7166,11 +7194,12 @@ fn submit_on(channel: &dyn BackendChannel, intent: &BackendIntent) -> Result<Out
 /// the change that moved it arrives as an event that runs this again, so nothing is retried here.
 fn catch_up_tab_trees(daemon: &DaemonId) {
     let writes = {
-        let session = poison::lock(&SESSION, "session");
+        let mut session = poison::lock(&SESSION, "session");
         let mirrors = session.mirrors();
         let writable = |machine: &DaemonId| session.holds_spanning_trees(machine);
         let mut writes = Vec::new();
-        for held in session.windows.values() {
+        let mut departed_parts = Vec::new();
+        for (window, held) in session.windows.iter() {
             let mirror = |machine: &DaemonId| mirrors.get(machine).map(|held| &**held);
             for tab in held
                 .composition
@@ -7187,6 +7216,15 @@ fn catch_up_tab_trees(daemon: &DaemonId) {
                 );
                 held.count_departed(&mut settled, &session.backends);
                 let Some(merged) = spanning::merge(&parts, &settled) else { continue };
+                if !held.departed.is_empty() {
+                    for machine in parts.iter().flat_map(|part| spanning::machines_in(&part.copy)) {
+                        if held.departed.contains_key(&machine)
+                            && !session.backends.contains_key(&machine)
+                        {
+                            departed_parts.push((window, tab.id.clone(), machine));
+                        }
+                    }
+                }
                 writes.extend(
                     merged
                         .writes
@@ -7198,6 +7236,10 @@ fn catch_up_tab_trees(daemon: &DaemonId) {
                         .map(|write| TabTreeCatchUp::new(&session, tab.id.clone(), write)),
                 );
             }
+        }
+        drop(mirrors);
+        for (window, tab, machine) in departed_parts {
+            session.windows[window].departed_parts.insert((tab, machine));
         }
         writes
     };

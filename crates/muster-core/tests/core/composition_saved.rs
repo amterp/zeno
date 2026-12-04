@@ -461,6 +461,7 @@ fn saved_from(given: &Value, key: &str) -> Result<Saved, CaseError> {
         font_sizes: FontSizes::default(),
         drafts: Vec::new(),
         removed: Vec::new(),
+        departed_parts: Vec::new(),
     })
 }
 

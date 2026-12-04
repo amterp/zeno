@@ -94,6 +94,9 @@ pub struct Saved {
     /// (MIP-8, section 7). Kept here because a machine with other panes left in the tab cannot be
     /// told a removed pane from one it made while apart from the copies alone.
     pub removed: Vec<(TabId, PaneId)>,
+
+    /// Tab parts taken out of the config that have yet to return in their own tabs.
+    pub departed_parts: Vec<(TabId, DaemonId)>,
 }
 
 /// A message box's draft for one group, whole.
@@ -128,6 +131,7 @@ impl Saved {
             font_sizes: font_sizes.clone(),
             drafts: Vec::new(),
             removed: Vec::new(),
+            departed_parts: Vec::new(),
             daemons: composition.daemons().cloned().collect(),
             showing: composition.showing().cloned(),
             tabs: composition
@@ -367,6 +371,19 @@ pub fn to_toml(saved: &Saved) -> String {
     if !removed.is_empty() {
         root.insert("removed".to_string(), toml::Value::Array(removed));
     }
+    let departed_parts: Vec<toml::Value> = saved
+        .departed_parts
+        .iter()
+        .map(|(tab, daemon)| {
+            let mut table = toml::Table::new();
+            table.insert("tab".to_string(), toml::Value::String(tab.to_string()));
+            table.insert("daemon".to_string(), toml::Value::String(daemon.to_string()));
+            toml::Value::Table(table)
+        })
+        .collect();
+    if !departed_parts.is_empty() {
+        root.insert("departed_part".to_string(), toml::Value::Array(departed_parts));
+    }
 
     // Written even when it matches the default, unlike the keys above that are absent when
     // they have nothing to say. This is a file somebody opens to find out what a window is
@@ -577,7 +594,21 @@ pub fn from_toml(text: &str) -> Result<Saved, String> {
         })
         .unwrap_or_default();
 
-    Ok(Saved { daemons, tabs, showing, presentation, font_sizes, drafts, removed })
+    let departed_parts = root
+        .get("departed_part")
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_table)
+        .filter_map(|table| {
+            Some((
+                TabId::new(self::text(table, "tab")?),
+                DaemonId::new(self::text(table, "daemon")?),
+            ))
+        })
+        .collect();
+
+    Ok(Saved { daemons, tabs, showing, presentation, font_sizes, drafts, removed, departed_parts })
 }
 
 /// What a file a Muster on herdr wrote still says: the window's frame and its list, and the
@@ -632,6 +663,7 @@ fn from_herdr(root: &toml::Table, version: i64) -> Saved {
         font_sizes: FontSizes::default(),
         drafts: Vec::new(),
         removed: Vec::new(),
+        departed_parts: Vec::new(),
     }
 }
 
