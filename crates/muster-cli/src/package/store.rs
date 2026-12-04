@@ -91,8 +91,27 @@ impl Store {
         self.root.join(".staging")
     }
 
-    pub(crate) fn repo(&self, name: &str, prompts: Prompts) -> Result<Repo, String> {
-        Repo::open(&self.repo_path(name), prompts)
+    /// Holds the store for this process until the lock is dropped, so two commands never
+    /// publish or prune one package's versions at once.
+    pub(crate) fn lock(&self) -> Result<std::fs::File, String> {
+        std::fs::create_dir_all(&self.root)
+            .map_err(|error| format!("could not make {}: {error}", self.root.display()))?;
+        let path = self.root.join(".lock");
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(|error| format!("could not open {}: {error}", path.display()))?;
+        file.lock().map_err(|error| format!("could not lock {}: {error}", path.display()))?;
+        Ok(file)
+    }
+
+    /// The fetched history of the package installed as `name`, made for `pin`'s object format
+    /// when there is none yet.
+    pub(crate) fn repo(&self, name: &str, prompts: Prompts, pin: &str) -> Result<Repo, String> {
+        packages::check_name(name)?;
+        Repo::open(&self.repo_path(name), prompts, Some(pin))
     }
 
     /// A repository to fetch into before the package's name is known, which [`Store::adopt`]
@@ -100,17 +119,18 @@ impl Store {
     pub(crate) fn scratch_repo(&self, prompts: Prompts) -> Result<Repo, String> {
         let path = self.staging().join(format!("repo.{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
-        Repo::open(&path, prompts)
+        Repo::open(&path, prompts, None)
     }
 
     pub(crate) fn adopt(&self, repo: &Repo, name: &str, prompts: Prompts) -> Result<Repo, String> {
+        packages::check_name(name)?;
         let to = self.repo_path(name);
         let _ = std::fs::remove_dir_all(&to);
         make_parent(&to)?;
         std::fs::rename(repo.path(), &to).map_err(|error| {
             format!("could not keep the fetched history at {}: {error}", to.display())
         })?;
-        Repo::open(&to, prompts)
+        Repo::open(&to, prompts, None)
     }
 
     /// The package installed as `name`, if an install put one there.
@@ -135,15 +155,16 @@ impl Store {
         read
     }
 
-    /// Exports `commit` from `repo`, validates it, and puts it in use as `name`. Refused, it
-    /// leaves whatever was in use as it was.
-    pub(crate) fn install(
+    /// Exports `commit` from `repo`, validates it and records it as `name`, ready for
+    /// [`Store::publish`] to put in use. Nothing in use changes, and a refusal leaves nothing.
+    pub(crate) fn prepare(
         &self,
         repo: &Repo,
         name: &str,
         source: &str,
         commit: &str,
-    ) -> Result<(Manifest, Contents), String> {
+    ) -> Result<Prepared, String> {
+        packages::check_name(name)?;
         let link = self.link(name);
         if link.exists() && !link.is_symlink() {
             return Err(format!(
@@ -153,45 +174,98 @@ impl Store {
             ));
         }
         let staged = self.export(repo, commit)?;
-        let record = Record { name: name.into(), source: source.into(), commit: commit.into() };
-        std::fs::write(staged.0.join(RECORD), record.to_toml())
-            .map_err(|error| format!("could not write the package's record: {error}"))?;
-        let read = validate(&staged.0)?;
-        let version = self.versions(name).join(commit);
-        let in_use = std::fs::read_link(&link).ok().map(|target| self.root.join(target));
-        if in_use.as_deref() != Some(version.as_path()) {
-            let _ = std::fs::remove_dir_all(&version);
-            make_parent(&version)?;
-            std::fs::rename(&staged.0, &version).map_err(|error| {
-                format!("could not move the export to {}: {error}", version.display())
-            })?;
-            let fresh = self.staging().join(format!("{name}.link.{}", std::process::id()));
-            let _ = std::fs::remove_file(&fresh);
-            let target = Path::new(".versions").join(name).join(commit);
-            std::os::unix::fs::symlink(&target, &fresh)
-                .and_then(|()| std::fs::rename(&fresh, &link))
-                .map_err(|error| {
-                    let _ = std::fs::remove_file(&fresh);
-                    format!("could not put the new version in use at {}: {error}", link.display())
-                })?;
+        if std::fs::symlink_metadata(staged.0.join(RECORD)).is_ok() {
+            return Err(format!(
+                "it holds {RECORD}, a name Muster keeps for the record it writes beside an \
+                 installed package"
+            ));
         }
-        self.prune(name, commit);
-        Ok(read)
+        let (manifest, contents) = validate(&staged.0)?;
+        let record = Record { name: name.into(), source: source.into(), commit: commit.into() };
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(staged.0.join(RECORD))
+            .and_then(|mut file| std::io::Write::write_all(&mut file, record.to_toml().as_bytes()))
+            .map_err(|error| format!("could not write the package's record: {error}"))?;
+        Ok(Prepared { name: name.into(), commit: commit.into(), staged, manifest, contents })
     }
 
-    /// Removes every version of `name` but `keep`, once `keep` is the one in use.
-    fn prune(&self, name: &str, keep: &str) {
-        let Ok(found) = std::fs::read_dir(self.versions(name)) else { return };
+    /// Puts a prepared export in use as its package with one rename of the package's link. The
+    /// version it replaces stays until [`Store::finish`], so [`Store::restore`] can put it back.
+    pub(crate) fn publish(&self, prepared: Prepared) -> Result<Published, String> {
+        let Prepared { name, commit, staged, .. } = prepared;
+        let link = self.link(&name);
+        let version = self.versions(&name).join(&commit);
+        let previous = std::fs::read_link(&link).ok();
+        let in_use = previous.as_ref().map(|target| self.root.join(target));
+        let intact = version.join(RECORD).is_file();
+        if in_use.as_deref() == Some(version.as_path()) && intact {
+            return Ok(Published { name, commit, previous, fresh: false });
+        }
+        let _ = std::fs::remove_dir_all(&version);
+        make_parent(&version)?;
+        std::fs::rename(&staged.0, &version).map_err(|error| {
+            format!("could not move the export to {}: {error}", version.display())
+        })?;
+        let published = Published { name, commit, previous, fresh: true };
+        self.point(
+            &published.name,
+            Some(&Path::new(".versions").join(&published.name).join(&published.commit)),
+        )
+        .inspect_err(|_| {
+            let _ = std::fs::remove_dir_all(&version);
+        })?;
+        Ok(published)
+    }
+
+    /// Removes every version of a published package but the one now in use.
+    pub(crate) fn finish(&self, published: &Published) {
+        let Ok(found) = std::fs::read_dir(self.versions(&published.name)) else { return };
         for entry in found.flatten() {
-            if entry.file_name() != keep {
+            if entry.file_name() != published.commit.as_str() {
                 let _ = std::fs::remove_dir_all(entry.path());
             }
         }
     }
 
+    /// Puts back what a publish replaced, when what pins it could not be saved.
+    pub(crate) fn restore(&self, published: &Published) -> Result<(), String> {
+        self.point(&published.name, published.previous.as_deref())?;
+        let version = self.versions(&published.name).join(&published.commit);
+        let replaced = published.previous.as_ref().map(|target| self.root.join(target));
+        if published.fresh && replaced.as_deref() != Some(version.as_path()) {
+            let _ = std::fs::remove_dir_all(&version);
+        }
+        Ok(())
+    }
+
+    /// Makes `name`'s link lead to `target`, or removes it when there is none, with one rename.
+    fn point(&self, name: &str, target: Option<&Path>) -> Result<(), String> {
+        let link = self.link(name);
+        let Some(target) = target else {
+            return match std::fs::remove_file(&link) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    Err(format!("could not remove {}: {error}", link.display()))
+                }
+                _ => Ok(()),
+            };
+        };
+        let fresh = self.staging().join(format!("{name}.link.{}", std::process::id()));
+        make_parent(&fresh)?;
+        let _ = std::fs::remove_file(&fresh);
+        std::os::unix::fs::symlink(target, &fresh)
+            .and_then(|()| std::fs::rename(&fresh, &link))
+            .map_err(|error| {
+                let _ = std::fs::remove_file(&fresh);
+                format!("could not put the new version in use at {}: {error}", link.display())
+            })
+    }
+
     /// Removes the package installed as `name`, its versions and its fetched history. Says
     /// whether there was anything to remove.
     pub(crate) fn remove(&self, name: &str) -> Result<bool, String> {
+        packages::check_name(name)?;
         let link = self.link(name);
         let mut removed = false;
         if link.is_symlink() {
@@ -214,16 +288,69 @@ impl Store {
         Ok(removed)
     }
 
+    /// Unpacks `commit` into staging, counting what it holds against the package rules as it
+    /// goes, so an oversized commit is refused before it fills the disk.
     fn export(&self, repo: &Repo, commit: &str) -> Result<Staged, String> {
-        let archive = repo.archive(commit)?;
+        // Each entry costs a 512-byte header and pads its file to 512 bytes, and the archive
+        // ends with a few empty blocks: more than this is more than the rules allow.
+        let overhead = (RULES.entries as u64 + 1) * 1024 + 10 * 1024;
+        let archive = repo.archive(commit, RULES.bytes + overhead)?;
         let staged =
             Staged(self.staging().join(format!("{}.{}", std::process::id(), short_nanos())));
         std::fs::create_dir_all(&staged.0)
             .map_err(|error| format!("could not make {}: {error}", staged.0.display()))?;
-        tar::Archive::new(archive.as_slice())
-            .unpack(&staged.0)
-            .map_err(|error| format!("could not unpack commit {commit}: {error}"))?;
+        let unpacked = || -> std::io::Result<Result<(), String>> {
+            let mut tar = tar::Archive::new(archive.as_slice());
+            let (mut entries, mut bytes) = (0usize, 0u64);
+            for entry in tar.entries()? {
+                let mut entry = entry?;
+                entries += 1;
+                bytes += entry.header().size()?;
+                if entries > RULES.entries + 1 || bytes > RULES.bytes {
+                    return Ok(Err(format!(
+                        "commit {commit} holds more than {} files and directories or {} MiB, {}",
+                        RULES.entries,
+                        RULES.bytes / 1024 / 1024,
+                        RULES.most
+                    )));
+                }
+                entry.unpack_in(&staged.0)?;
+            }
+            Ok(Ok(()))
+        };
+        unpacked().map_err(|error| format!("could not unpack commit {commit}: {error}"))??;
         Ok(staged)
+    }
+}
+
+/// An export validated and recorded as a package, not yet in use.
+pub(crate) struct Prepared {
+    name: String,
+    commit: String,
+    staged: Staged,
+    pub(crate) manifest: Manifest,
+    pub(crate) contents: Contents,
+}
+
+impl Prepared {
+    /// Where the export is while it waits to be published.
+    pub(crate) fn directory(&self) -> &Path {
+        &self.staged.0
+    }
+}
+
+/// A package version put in use, and the link target it replaced.
+pub(crate) struct Published {
+    name: String,
+    commit: String,
+    previous: Option<PathBuf>,
+    /// Whether the publish moved a new export into place, rather than finding it there.
+    fresh: bool,
+}
+
+impl Published {
+    pub(crate) fn commit(&self) -> &str {
+        &self.commit
     }
 }
 

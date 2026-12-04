@@ -51,11 +51,13 @@ Each takes `--json`. `list` gives each package a state: `installed`, `missing` (
 ## Checked before it replaces anything
 
 `add`, `update` and `fetch` export the commit beside what is installed and read it first: the
-manifest, every harness directory as `muster harness check` reads one, every plugin's
-`plugin.toml` and files, and every theme. A link inside the package that leads out of it, or to a
-directory, refuses the commit too. Nothing in a package runs while it is checked. A commit that
-fails leaves the installed version in use and the pin where it was, and the command says why and
-exits 1.
+manifest, every harness directory as `muster harness check` reads one, a variant laid over its base
+as detection would lay it, every plugin's `plugin.toml` and files, and every theme. A link inside
+the package that leads out of it, or to a directory, refuses the commit too, as do more than 4096
+files and directories or 64 MiB, and a file named `.muster-package`, which is the record Muster
+writes beside an installed package. Nothing in a package runs while it is checked. A commit that
+fails, or whose pin cannot be written to `config.toml`, leaves the installed version in use and the
+pin where it was, and the command says why and exits 1.
 
 ## Fetching and credentials
 

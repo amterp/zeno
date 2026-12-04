@@ -89,6 +89,8 @@ pub const PACKAGES: Kind = Kind {
 pub struct Item {
     pub name: PathBuf,
     pub path: PathBuf,
+    /// The directory links in `path` may lead into, when wider than `path` itself.
+    pub within: Option<PathBuf>,
 }
 
 /// What a sync sends: every item that can go, as one archive.
@@ -138,7 +140,7 @@ pub fn harness_items(root: &Path) -> io::Result<Vec<Item>> {
     };
     Ok(found
         .into_iter()
-        .filter_map(|path| Some(Item { name: path.file_name()?.into(), path }))
+        .filter_map(|path| Some(Item { name: path.file_name()?.into(), path, within: None }))
         .collect())
 }
 
@@ -157,10 +159,15 @@ pub fn package_items(root: &Path) -> Vec<Item> {
         items.push(Item {
             name: name.join(muster_core::packages::RECORD),
             path: package.directory.join(muster_core::packages::RECORD),
+            within: None,
         });
         for path in found {
             let Some(id) = path.file_name() else { continue };
-            items.push(Item { name: name.join(muster_core::packages::HARNESSES).join(id), path });
+            items.push(Item {
+                name: name.join(muster_core::packages::HARNESSES).join(id),
+                path,
+                within: Some(package.directory.clone()),
+            });
         }
     }
     items
@@ -176,11 +183,12 @@ pub fn pack(items: Vec<Item>, kind: &Kind) -> io::Result<Packed> {
     let mut builder = tar::Builder::new(Vec::new());
     let mut directories = Vec::new();
     let mut left_out = Vec::new();
-    for Item { name, path: directory } in items {
+    for Item { name, path: directory, within } in items {
         let read = if std::fs::symlink_metadata(&directory).is_ok_and(|found| found.is_file()) {
             single_file(&directory)
         } else {
-            contained::gather(&directory, &kind.rules)
+            let bound = within.as_deref().unwrap_or(&directory);
+            contained::gather_within(&directory, bound, &kind.rules)
         };
         let entries = match read {
             Ok(entries) => entries,
@@ -939,10 +947,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A path a sync names is quoted for the far shell, whatever is in it.
     /// A package's harness directories go with its record, under its name, into the synced
-    /// packages directory; its plugins and themes stay here, and with no package left the copy
-    /// there goes.
+    /// packages directory, a link to a file the package shares among them as that file; its
+    /// plugins and themes stay here, and with no package left the copy there goes.
     #[test]
     fn packages_send_their_harness_directories_and_record_only() {
         let root = scratch("packages");
@@ -952,6 +959,8 @@ mod tests {
             "name = \"widgets\"\nsource = \"s\"\ncommit = \"c\"\n",
         );
         write(&installed.join("harnesses/widget/manifest.toml"), "id = \"widget\"\n");
+        write(&installed.join("shared/report.sh"), "exit 0\n");
+        symlink("../../shared/report.sh", installed.join("harnesses/widget/report.sh")).unwrap();
         write(&installed.join("plugins/greeter/init.lua"), "print('hi')\n");
         write(&installed.join("themes/evening.toml"), "");
         let themes_only = root.join("near/packages/paint");
@@ -968,6 +977,11 @@ mod tests {
         assert!(matches!(synced, Synced::Copied { .. }), "{synced:?}");
         let there = synced_there(&far, &PACKAGES);
         assert!(there.join("widgets/harnesses/widget/manifest.toml").is_file());
+        assert_eq!(
+            std::fs::read_to_string(there.join("widgets/harnesses/widget/report.sh")).unwrap(),
+            "exit 0\n"
+        );
+        assert!(!there.join("widgets/shared").exists());
         assert!(there.join("widgets").join(muster_core::packages::RECORD).is_file());
         assert!(!there.join("widgets/plugins").exists());
         assert!(!there.join("paint").exists());
@@ -979,6 +993,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A path a sync names is quoted for the far shell, whatever is in it.
     #[test]
     fn the_scripts_quote_the_far_path() {
         let there = Path::new("/home/o'neil/.muster/synced/harnesses");

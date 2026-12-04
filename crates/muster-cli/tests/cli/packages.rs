@@ -243,7 +243,7 @@ fn update_moves_the_pin_and_says_what_changed() {
 }
 
 /// What a test breaks a package with, and a word of the refusal it expects.
-type Breaks<'a> = [(&'a str, Box<dyn Fn(&Repo) + 'a>, &'a str); 3];
+type Breaks<'a> = [(&'a str, Box<dyn Fn(&Repo) + 'a>, &'a str); 5];
 
 /// A commit that would not load is refused before anything changes: the old version stays in
 /// use and the pin stays where it was.
@@ -280,6 +280,22 @@ fn an_update_that_would_not_load_keeps_the_previous_version() {
             }),
             "link leading outside",
         ),
+        (
+            "a record of its own, linked to a file outside",
+            Box::new(|repo| {
+                std::os::unix::fs::symlink(&secret, repo.path.join(".muster-package")).unwrap();
+                repo.commit("Claim the record", &[]);
+            }),
+            "a name Muster keeps",
+        ),
+        (
+            "a variant of a harness nothing holds",
+            Box::new(|repo| {
+                let variant = "id = \"variant\"\nextends = \"nowhere\"\nmin_engine_version = 23\n";
+                repo.commit("Add a variant", &[("harnesses/variant/manifest.toml", variant)]);
+            }),
+            "harnesses/variant",
+        ),
     ];
     for (what, break_it, said) in broken {
         let good = repo.head();
@@ -293,7 +309,91 @@ fn an_update_that_would_not_load_keeps_the_previous_version() {
         assert_eq!(scratch.installed_at("widgets"), first, "{what}");
         repo.git(&["reset", "--quiet", "--hard", &good]);
         let _ = std::fs::remove_file(repo.path.join("plugins/greeter/key"));
+        assert_eq!(std::fs::read_to_string(&secret).unwrap(), "a private key", "{what}");
     }
+}
+
+/// The new version is put in use before its pin is saved, and goes again when the save fails,
+/// with the version it replaced still in use and still on disk.
+#[test]
+fn an_update_whose_pin_cannot_be_saved_keeps_the_previous_version() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new();
+    let repo = widgets(&scratch);
+    let first = repo.head();
+    let dotfiles = scratch.0.join("dotfiles");
+    std::fs::create_dir_all(&dotfiles).unwrap();
+    std::fs::write(dotfiles.join("config.toml"), "").unwrap();
+    std::os::unix::fs::symlink(dotfiles.join("config.toml"), scratch.config()).unwrap();
+    assert_eq!(scratch.muster(&["add", &repo.source()]).0, 0);
+    let config = scratch.config_text();
+    repo.commit("Newer", &[("themes/noon.toml", THEME)]);
+
+    std::fs::set_permissions(&dotfiles, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let (code, out, errors) = scratch.muster(&["update"]);
+    std::fs::set_permissions(&dotfiles, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(code, 1, "{out}");
+    assert!(errors.contains("No package was updated"), "{errors}");
+    assert_eq!(scratch.config_text(), config);
+    assert_eq!(scratch.installed_at("widgets"), first);
+    assert!(scratch.installed("widgets").join("harnesses/widget/manifest.toml").is_file());
+    assert!(!scratch.muster_home().join("packages/.versions/widgets").join(repo.head()).exists());
+}
+
+/// `remove` is given a package's name, and a path in its place reaches nothing.
+#[test]
+fn remove_refuses_a_name_that_is_a_path() {
+    let scratch = Scratch::new();
+    // `.versions/../../outside` is `~/.muster/outside`, while the link `../../outside` would
+    // be `~/outside`, which is not there to stop a removal.
+    let outside = scratch.muster_home().join("outside");
+    std::fs::create_dir_all(outside.join("keep")).unwrap();
+    std::fs::create_dir_all(scratch.muster_home().join("packages/.versions")).unwrap();
+    for name in ["../../outside", "../../outside/keep"] {
+        let (code, out, _) = scratch.muster(&["remove", name]);
+        assert_eq!(code, 1, "{name}: {out}");
+    }
+    assert!(outside.join("keep").is_dir());
+}
+
+/// An install whose export went missing under its link is installed again, not taken as there.
+#[test]
+fn fetch_repairs_a_package_whose_export_is_gone() {
+    let scratch = Scratch::new();
+    let repo = widgets(&scratch);
+    assert_eq!(scratch.muster(&["add", &repo.source()]).0, 0);
+    let version = scratch.muster_home().join("packages/.versions/widgets").join(repo.head());
+    std::fs::rename(&version, scratch.0.join("aside")).unwrap();
+    assert!(scratch.muster(&["list"]).1.contains("missing"));
+
+    let (code, out, errors) = scratch.muster(&["fetch"]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert!(scratch.installed("widgets").join("harnesses/widget/manifest.toml").is_file());
+    assert!(scratch.muster(&["list"]).1.contains("installed"));
+}
+
+/// A SHA-256 repository is fetched into a history of its own format, whether `add` meets it
+/// before it knows a commit id or `fetch` installs a 64-digit pin.
+#[test]
+fn a_sha256_repository_adds_and_fetches() {
+    let scratch = Scratch::new();
+    let repo = Repo { path: scratch.0.join("wide"), home: scratch.home() };
+    std::fs::create_dir_all(&repo.path).unwrap();
+    repo.git(&["init", "--quiet", "--initial-branch=main", "--object-format=sha256"]);
+    repo.commit(
+        "First",
+        &[("muster-package.toml", "name = \"wide\"\n"), ("themes/dawn.toml", THEME)],
+    );
+    assert_eq!(repo.head().len(), 64);
+
+    let (code, out, errors) = scratch.muster(&["add", &repo.source()]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert_eq!(scratch.installed_at("wide"), repo.head());
+
+    std::fs::remove_dir_all(scratch.muster_home().join("packages")).unwrap();
+    let (code, out, errors) = scratch.muster(&["fetch"]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert_eq!(scratch.installed_at("wide"), repo.head());
 }
 
 /// A config synced from another machine names a package this one never fetched: `list` says

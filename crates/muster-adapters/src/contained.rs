@@ -33,21 +33,28 @@ pub struct Rules {
 /// Every file and directory inside `directory`, itself first with an empty path, in name order,
 /// or why it cannot be taken whole.
 pub fn gather(directory: &Path, rules: &Rules) -> Result<Vec<Entry>, String> {
-    let inside = directory
-        .canonicalize()
-        .map_err(|error| format!("the directory could not be resolved: {error}"))?;
-    let mode = std::fs::metadata(&inside)
+    gather_within(directory, directory, rules)
+}
+
+/// [`gather`], with links in `directory` followed to any file inside `bound`, a directory holding
+/// it: a package's harness directory may link a file the package shares between several.
+pub fn gather_within(directory: &Path, bound: &Path, rules: &Rules) -> Result<Vec<Entry>, String> {
+    let resolve = |path: &Path| {
+        path.canonicalize().map_err(|error| format!("the directory could not be resolved: {error}"))
+    };
+    let (start, inside) = (resolve(directory)?, resolve(bound)?);
+    let mode = std::fs::metadata(&start)
         .map_err(|error| unreadable(Path::new(""), &error))?
         .permissions()
         .mode();
     let mut walk = Walk { inside: &inside, rules, entries: Vec::new(), bytes: 0 };
     walk.entries.push(Entry::Directory { path: PathBuf::new(), mode: directory_mode(mode) });
-    walk.directory(&inside, Path::new(""))?;
+    walk.directory(&start, Path::new(""))?;
     Ok(walk.entries)
 }
 
 struct Walk<'a> {
-    /// The directory read, resolved: nothing a link leads to outside it is taken.
+    /// The directory links may lead into, resolved: nothing a link leads to outside it is taken.
     inside: &'a Path,
     rules: &'a Rules,
     entries: Vec<Entry>,

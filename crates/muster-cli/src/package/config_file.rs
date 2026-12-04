@@ -91,6 +91,10 @@ impl ConfigFile {
             table.set_implicit(true);
             Item::Table(table)
         });
+        // An inline `packages = { ... }` is edited as the `[packages]` table it means.
+        if let Some(inline) = packages.as_inline_table() {
+            *packages = Item::Table(inline.clone().into_table());
+        }
         // `read` refuses any other shape before an edit is attempted.
         packages.as_table_mut().expect("[packages] is a table")
     }
@@ -172,5 +176,21 @@ mod tests {
         assert_eq!(moved, before.replace(SHA, OTHER));
         let removed = edited(&before, |file| assert!(file.remove("widgets")));
         assert_eq!(removed.trim(), "");
+    }
+
+    #[test]
+    fn an_inline_packages_table_is_edited_as_a_table() {
+        let before = format!(
+            "packages = {{ widgets = {{ source = \"x\", commit = \"{SHA}\" }}, paint = {{ source = \"y\", commit = \"{SHA}\" }} }}\n"
+        );
+        let after = edited(&before, |file| {
+            assert!(file.remove("paint"));
+            file.set_commit("widgets", OTHER);
+        });
+        let file =
+            ConfigFile { path: PathBuf::from("config.toml"), document: after.parse().unwrap() };
+        let specs = file.specs().unwrap();
+        assert_eq!(specs.len(), 1, "{after}");
+        assert_eq!((specs[0].name.as_str(), specs[0].commit.as_str()), ("widgets", OTHER));
     }
 }

@@ -3,6 +3,7 @@
 //!
 //! Each package's history is kept in a bare repository of its own, which only fetches add to.
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -21,15 +22,26 @@ pub(crate) struct Repo {
 }
 
 impl Repo {
-    /// The repository at `path`, made empty when there is none yet.
-    pub(crate) fn open(path: &Path, prompts: Prompts) -> Result<Repo, String> {
+    /// The repository at `path`, made empty when there is none yet, for the object format of
+    /// `pin` when one is known: a 64-digit commit id is SHA-256, and git fetches nothing between
+    /// repositories of different formats.
+    pub(crate) fn open(path: &Path, prompts: Prompts, pin: Option<&str>) -> Result<Repo, String> {
         let repo = Repo { path: path.to_path_buf(), prompts };
         if !path.join("HEAD").is_file() {
-            std::fs::create_dir_all(path)
-                .map_err(|error| format!("could not make {}: {error}", path.display()))?;
-            repo.git(&["init", "--bare", "--quiet"])?;
+            let format = pin.map(|pin| if pin.len() == 64 { "sha256" } else { "sha1" });
+            repo.init(format)?;
         }
         Ok(repo)
+    }
+
+    fn init(&self, format: Option<&str>) -> Result<(), String> {
+        let _ = std::fs::remove_dir_all(&self.path);
+        std::fs::create_dir_all(&self.path)
+            .map_err(|error| format!("could not make {}: {error}", self.path.display()))?;
+        let format = format.map(|format| format!("--object-format={format}"));
+        let mut args = vec!["init", "--bare", "--quiet"];
+        args.extend(format.as_deref());
+        self.git(&args).map(|_| ())
     }
 
     pub(crate) fn path(&self) -> &Path {
@@ -44,14 +56,17 @@ impl Repo {
         branch: Option<&str>,
     ) -> Result<String, String> {
         let asked = branch.map_or("HEAD".to_string(), |branch| format!("refs/heads/{branch}"));
-        self.git(&["fetch", "--quiet", "--no-tags", "--force", source, &asked]).map_err(
-            |error| match branch {
-                Some(branch) => {
-                    format!("could not fetch the branch {branch} from {source}: {error}")
-                }
-                None => format!("could not fetch {source}: {error}"),
-            },
-        )?;
+        let fetch = ["fetch", "--quiet", "--no-tags", "--force", source, &asked];
+        let fetched = self.git(&fetch).or_else(|said| match self.servers_format(&said) {
+            Some(format) => self.init(Some(format)).and_then(|()| self.git(&fetch)),
+            None => Err(said),
+        });
+        fetched.map_err(|error| match branch {
+            Some(branch) => {
+                format!("could not fetch the branch {branch} from {source}: {error}")
+            }
+            None => format!("could not fetch {source}: {error}"),
+        })?;
         let commit = self.git(&["rev-parse", "--verify", "FETCH_HEAD^{commit}"])?;
         self.keep(&commit)?;
         Ok(commit)
@@ -71,6 +86,17 @@ impl Repo {
         self.keep(commit)
     }
 
+    /// The object format a source serves, when git refused to fetch into this repository, still
+    /// empty, because it was made for the other: what `add` meets with a SHA-256 source, since it
+    /// fetches before it knows a commit id.
+    fn servers_format(&self, said: &str) -> Option<&'static str> {
+        let (_, rest) = said.split_once("mismatched algorithms")?;
+        let empty = self.git(&["for-each-ref", "--count=1"]).is_ok_and(|refs| refs.is_empty());
+        let format = rest.split_once("server ")?.1.trim_start();
+        let format = ["sha256", "sha1"].into_iter().find(|known| format.starts_with(known))?;
+        empty.then_some(format)
+    }
+
     fn has(&self, commit: &str) -> bool {
         self.git(&["cat-file", "-e", &format!("{commit}^{{commit}}")]).is_ok()
     }
@@ -79,10 +105,31 @@ impl Repo {
         self.git(&["update-ref", &format!("refs/muster/{commit}"), commit]).map(|_| ())
     }
 
-    /// The commit's files as a tar archive: what an install unpacks.
-    pub(crate) fn archive(&self, commit: &str) -> Result<Vec<u8>, String> {
-        let output = self.run(&["archive", "--format=tar", commit])?;
-        Ok(output.stdout)
+    /// The commit's files as a tar archive, what an install unpacks, refused once it passes
+    /// `most_bytes` so an oversized commit is never held whole.
+    pub(crate) fn archive(&self, commit: &str, most_bytes: u64) -> Result<Vec<u8>, String> {
+        let mut child = self
+            .command(&["archive", "--format=tar", commit])
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| format!("could not run git archive: {error}"))?;
+        let mut archive = Vec::new();
+        let read =
+            child.stdout.take().map(|stdout| stdout.take(most_bytes + 1).read_to_end(&mut archive));
+        if archive.len() as u64 > most_bytes {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "commit {commit} holds more than {} MiB, the most one package may hold",
+                most_bytes / 1024 / 1024
+            ));
+        }
+        let status = child.wait().map_err(|error| format!("git archive failed: {error}"))?;
+        match read {
+            Some(Ok(_)) if status.success() => Ok(archive),
+            Some(Err(error)) => Err(format!("could not read git archive's output: {error}")),
+            _ => Err(format!("git archive could not export commit {commit}")),
+        }
     }
 
     /// How many commits `to` has that `from` does not, and the subjects of the newest `limit`,
@@ -110,11 +157,11 @@ impl Repo {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
     }
 
-    fn run(&self, args: &[&str]) -> Result<Output, String> {
+    fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new("git");
         command.arg("-C").arg(&self.path).args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
         // The output is read here rather than shown, so no pager; and a GIT_DIR from the
-        // caller.s environment would point every command at another repository.
+        // caller's environment would point every command at another repository.
         command.env("GIT_PAGER", "cat").env_remove("GIT_DIR").env_remove("GIT_WORK_TREE");
         if self.prompts == Prompts::Refused {
             command
@@ -122,7 +169,11 @@ impl Repo {
                 .env("GIT_TERMINAL_PROMPT", "0")
                 .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
         }
-        let output = command.output().map_err(|error| {
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> Result<Output, String> {
+        let output = self.command(args).output().map_err(|error| {
             format!("could not run git ({error}); muster package needs git on the PATH")
         })?;
         if !output.status.success() {

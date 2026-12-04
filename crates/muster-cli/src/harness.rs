@@ -67,8 +67,36 @@ pub(crate) fn loaded_with_directory(
     loading(environment, |sources| Manifests::load_with_directory(sources, path, harness))
 }
 
+/// [`loaded`], with the harness directories in `directory` read as the package `name` at
+/// `label`, in place of any package installed under that name: what detection would load once
+/// that version is installed.
+pub(crate) fn loaded_with_package(
+    environment: &BTreeMap<String, String>,
+    name: &str,
+    label: String,
+    directory: PathBuf,
+) -> Manifests {
+    let prefix = format!("{name}@");
+    loading_packages(
+        environment,
+        |packages| {
+            packages.retain(|found| !found.package.starts_with(&prefix));
+            packages.push(muster_detect::PackageHarnesses { package: label, directory });
+        },
+        Manifests::load,
+    )
+}
+
 fn loading(
     environment: &BTreeMap<String, String>,
+    load: impl FnOnce(&Sources<'_>) -> (Manifests, Vec<muster_detect::Warning>),
+) -> Manifests {
+    loading_packages(environment, |_| {}, load)
+}
+
+fn loading_packages(
+    environment: &BTreeMap<String, String>,
+    adjust: impl FnOnce(&mut Vec<muster_detect::PackageHarnesses>),
     load: impl FnOnce(&Sources<'_>) -> (Manifests, Vec<muster_detect::Warning>),
 ) -> Manifests {
     let shipped = extras(environment, std::env::current_exe().ok())
@@ -77,7 +105,8 @@ fn loading(
     let home = muster_home(environment).map(PathBuf::from);
     let synced = home.as_deref().map(muster_daemon_proto::install::synced_harnesses);
     let harnesses = home.as_deref().map(|home| home.join("harnesses"));
-    let packages = package_harnesses(home.as_deref());
+    let mut packages = package_harnesses(home.as_deref());
+    adjust(&mut packages);
     let overrides = home.map(|home| home.join("agent-detection"));
     let (manifests, _) = load(&Sources {
         shipped: shipped.as_deref(),
