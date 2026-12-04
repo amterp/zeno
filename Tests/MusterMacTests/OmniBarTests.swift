@@ -67,6 +67,12 @@ struct OmniBarTests {
     #expect(
       OmniBar.row(for: .pane(working), offered: [:]).detail == "Running the gate · Tab 2",
       "what an agent says it is doing says more than where it is")
+
+    var canvas = pane
+    canvas.state = ""
+    #expect(
+      OmniBar.row(for: .pane(canvas), offered: [:]).accessory == PickerRow.Accessory.none,
+      "a canvas runs no agent, so its row draws no state")
   }
 
   @MainActor

@@ -328,6 +328,11 @@ enum BoundAction {
     ["action": action, "key": "", "mods": "", "repeat": "false", "source": "mouse"]
   }
 
+  /// The fields for an action picked from the omni bar, in the shape a menu pick writes.
+  static func record(omniBar action: String) -> [String: String] {
+    ["action": action, "key": "", "mods": "", "repeat": "false", "source": "omni_bar"]
+  }
+
   /// The fields for an action picked from a right-click menu, naming what was right-clicked:
   /// `daemon` and `pane` for a pane or an agent's row, `tab` for a tab's caption. The subject is
   /// what separates this from a menu bar pick of the same action, which acts on the keyboard's

@@ -85,7 +85,8 @@ final class OmniBar {
         ? (pane.directory as NSString).abbreviatingWithTildeInPath : pane.subtitle
       let detail = [doing, pane.place].filter { !$0.isEmpty }.joined(separator: " · ")
       return PickerRow(
-        lead: pane.callsign, title: pane.title, detail: detail, accessory: .state(pane.state))
+        lead: pane.callsign, title: pane.title, detail: detail,
+        accessory: pane.state.isEmpty ? .none : .state(pane.state))
     case .action(let name):
       let action = offered[name]
       let chord = action?.chord ?? ""
@@ -103,6 +104,9 @@ final class OmniBar {
       guard let action = offered[name] else { return }
       let item = NSMenuItem(title: action.title, action: action.selector, keyEquivalent: "")
       item.tag = action.tag
+      // Written before the dispatch, as every other way of picking an action writes one, so the
+      // run log says what asked for whatever happens next.
+      Core.debug(BoundAction.event, BoundAction.record(omniBar: name))
       NSApp.sendAction(action.selector, to: owner, from: item)
     }
   }
