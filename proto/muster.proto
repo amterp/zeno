@@ -128,6 +128,7 @@ message Request {
     SetTabColor set_tab_color = 119;
     SetPaneColor set_pane_color = 120;
     SearchOmniBar search_omni_bar = 121;
+    CapturePane capture_pane = 122;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -1540,6 +1541,25 @@ message ReadPane {
   bool turn = 4;
 }
 
+// Captures a pane's screen as its agent detection reads it, and changes nothing: what
+// `muster pane detect` explains and `muster pane capture` saves. A round trip to the pane's
+// daemon at the moment somebody asks, and only then, since a screen holds whatever was printed or
+// typed in the pane. Answered with PaneCapture.
+message CapturePane {
+  // Empty finds the daemon from the pane, as everywhere else.
+  string daemon_id = 1;
+  // Empty means the pane this window's keyboard is on.
+  string pane_id = 2;
+}
+
+// A pane's screen as its daemon captured it.
+message PaneCapture {
+  // A `muster.daemon.PaneCapture` as the pane's daemon encoded it, relayed untouched: like a
+  // pane's output, what it holds never enters the core, and whoever asked decodes it with the
+  // daemon's schema.
+  bytes capture = 1;
+}
+
 // Makes a tab beside a pane, with one pane in it, and shows it.
 //
 // The unit somebody reaches for several times an hour, and before this the one thing that
@@ -2113,6 +2133,7 @@ message Response {
     CanvasRendered canvas_rendered = 38;
     CanvasKeyHandled canvas_key_handled = 39;
     OmniBarResults omni_bar_results = 40;
+    PaneCapture pane_capture = 41;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.

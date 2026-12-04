@@ -659,6 +659,20 @@ impl BackendChannel for DaemonBackend {
         }
     }
 
+    fn capture(&self, pane: &PaneId) -> Result<Vec<u8>, Refusal> {
+        self.speaks_since(proto::version::CAPTURES, "capture a pane's screen")?;
+        let answer = self.pane_request(pane_request::Request::Capture(pane_request::Capture {
+            pane: pane.to_string(),
+        }))?;
+        let Some(answer::Detail::Capture(capture)) = answer.detail else {
+            return Err(Refusal::Declined(format!(
+                "{} answered a capture with none; this is likely a bug in the daemon",
+                self.description
+            )));
+        };
+        Ok(prost::Message::encode_to_vec(&capture))
+    }
+
     fn grids(&self) -> Result<BTreeMap<PaneId, Grid>, Refusal> {
         let answer = self.ask(Service::Session(proto::SessionRequest {
             request: Some(session_request::Request::ReadGrids(session_request::ReadGrids {})),

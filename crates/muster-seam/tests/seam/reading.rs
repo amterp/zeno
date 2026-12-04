@@ -1,7 +1,7 @@
 //! A pane's text, read back through the window's command socket the way `muster pane read` asks.
 
 use muster::proto::{
-    OpenWindow, ReadPane, ReadWindow, Request, Response, Startup, request, response,
+    CapturePane, OpenWindow, ReadPane, ReadWindow, Request, Response, Startup, request, response,
 };
 use muster_daemon_proto as daemon_proto;
 use muster_daemon_proto::input_event;
@@ -102,6 +102,41 @@ fn a_read_of_the_last_turn_is_what_the_agent_printed_since_it_went_to_work() {
     assert!(read.turn, "the answer does not say it is the turn: {read:?}");
     assert!(read.text.starts_with("the report"), "{read:?}");
     assert!(!read.text.contains("before the turn"), "{read:?}");
+}
+
+/// A capture reaches the pane's daemon through the window and comes back as that daemon encoded
+/// it, with what detection found in the pane and the manifest it judged the screen by.
+#[test]
+fn a_capture_is_relayed_as_the_daemon_encoded_it() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_detecting();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    daemon.until_agent("p1", daemon_proto::AgentState::Idle);
+    let socket = daemon.root().join("command.sock");
+    for payload in [
+        request::Payload::Startup(Startup {
+            config_path: daemon.muster_config().to_string_lossy().into_owned(),
+            command_socket_path: socket.to_string_lossy().into_owned(),
+            ..Startup::default()
+        }),
+        request::Payload::OpenWindow(OpenWindow::default()),
+    ] {
+        dispatch(payload);
+    }
+
+    let capture = until_some("the window to capture the pane", || {
+        let asked = CapturePane { pane_id: "p1".to_string(), ..CapturePane::default() };
+        match dialed(&socket, request::Payload::CapturePane(asked)).payload {
+            Some(response::Payload::PaneCapture(capture)) => Some(capture.capture),
+            _ => None,
+        }
+    });
+    let capture = daemon_proto::PaneCapture::decode(capture.as_slice()).expect("the daemon's");
+    assert!(capture.screen.contains("PROBE-STATE:IDLE"), "{:?}", capture.screen);
+    assert_eq!(capture.agent.as_deref(), Some("claude"));
+    assert_eq!(capture.found_agent.as_deref(), Some("claude"));
+    assert!(capture.manifest.contains("id = \"claude\""), "{:?}", capture.manifest);
 }
 
 fn dialed(socket: &std::path::Path, payload: request::Payload) -> Response {

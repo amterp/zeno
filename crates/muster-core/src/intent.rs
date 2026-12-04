@@ -648,6 +648,11 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
 
     fn read_canvas(&self, pane: &PaneId) -> Result<CanvasRead, Refusal>;
 
+    /// A pane's screen as its agent detection reads it, as the daemon encoded it
+    /// (`muster.daemon.PaneCapture`). Relayed and never read here: like a pane's output, what
+    /// it holds never enters the core, and whoever asked for it decodes it.
+    fn capture(&self, pane: &PaneId) -> Result<Vec<u8>, Refusal>;
+
     /// How big every pane's terminal is, by pane. A read, for the reason [`Self::read`] is.
     ///
     /// Only the daemon can answer for a pane nobody is drawing: it holds each terminal at the

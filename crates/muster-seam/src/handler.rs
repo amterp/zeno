@@ -324,6 +324,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::ReadBindings(_) => read_bindings(),
         request::Payload::ReadWindow(read) => read_window(window, read.layout),
         request::Payload::ReadPane(read) => read_pane(window, &read),
+        request::Payload::CapturePane(capture) => capture_pane(window, &capture),
         request::Payload::SendToPane(send) => send_to_pane(window, &send),
         request::Payload::ReadDaemons(_) => read_daemons(),
         request::Payload::WatchPanes(_) => watch_without_a_socket(),
@@ -562,30 +563,10 @@ fn log_disarm(payload: &request::Payload) {
 /// the pane rather than from whatever region is focused - `muster window` names panes across
 /// every attached machine, and a name is meant to be enough on its own.
 fn read_pane(window: WindowId, read: &proto::ReadPane) -> Response {
-    let pane = if read.pane_id.is_empty() {
-        match session::focused_pane(window) {
-            Some(pane) => pane,
-            None => {
-                return Response::failure(
-                    "no pane has this window's keyboard, so there was nothing to read. A read \
-                     that names no pane means the focused one, and this window has none - the \
-                     attach failed earlier, or the pane it succeeded on exited.",
-                );
-            }
-        }
-    } else {
-        PaneId::new(&read.pane_id)
+    let (daemon, pane) = match terminal_pane(window, &read.daemon_id, &read.pane_id, "read") {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
-    let Some(daemon) = pane_holder(&pane, &read.daemon_id) else {
-        return Response::failure(format!(
-            "no daemon this window is following holds a pane called {pane}, so there was \
-             nothing to read. Either it closed while this was in flight, or the name came from \
-             an older window - `muster window` lists the panes this one has."
-        ));
-    };
-    if let Err(why) = session::require_terminal(&daemon, &pane) {
-        return Response::failure(format!("{why}. Use `muster canvas read`"));
-    }
     let scope = if read.turn { Scope::Turn } else { Scope::Newest(read.rows) };
     match session::read_pane(&daemon, &pane, scope) {
         Ok(read) => Response {
@@ -598,6 +579,53 @@ fn read_pane(window: WindowId, read: &proto::ReadPane) -> Response {
                 truncated: read.truncated,
                 turn: read.turn,
             })),
+        },
+        Err(refusal) => Response::failure(refusal),
+    }
+}
+
+/// The terminal pane a read-only request names, and the daemon holding it, or the answer saying
+/// why there is none to `verb`.
+fn terminal_pane(
+    window: WindowId,
+    daemon_id: &str,
+    pane_id: &str,
+    verb: &str,
+) -> Result<(DaemonId, PaneId), Response> {
+    let pane = if pane_id.is_empty() {
+        session::focused_pane(window).ok_or_else(|| {
+            Response::failure(format!(
+                "no pane has this window's keyboard, so there was nothing to {verb}. A request \
+                 that names no pane means the focused one, and this window has none - the \
+                 attach failed earlier, or the pane it succeeded on exited."
+            ))
+        })?
+    } else {
+        PaneId::new(pane_id)
+    };
+    let Some(daemon) = pane_holder(&pane, daemon_id) else {
+        return Err(Response::failure(format!(
+            "no daemon this window is following holds a pane called {pane}, so there was \
+             nothing to {verb}. Either it closed while this was in flight, or the name came from \
+             an older window - `muster window` lists the panes this one has."
+        )));
+    };
+    if let Err(why) = session::require_terminal(&daemon, &pane) {
+        return Err(Response::failure(format!("{why}. Use `muster canvas read`")));
+    }
+    Ok((daemon, pane))
+}
+
+/// Hands back a pane's screen as its daemon captured it, for the caller to decode.
+fn capture_pane(window: WindowId, capture: &proto::CapturePane) -> Response {
+    let (daemon, pane) =
+        match terminal_pane(window, &capture.daemon_id, &capture.pane_id, "capture") {
+            Ok(found) => found,
+            Err(refused) => return refused,
+        };
+    match session::capture_pane(&daemon, &pane) {
+        Ok(capture) => Response {
+            payload: Some(response::Payload::PaneCapture(proto::PaneCapture { capture })),
         },
         Err(refusal) => Response::failure(refusal),
     }

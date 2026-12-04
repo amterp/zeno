@@ -2022,6 +2022,7 @@ public enum Core {
     case .reopenPane: return "reopen_pane"
     case .readClosedPanes: return "read_closed_panes"
     case .searchOmniBar: return "search_omni_bar"
+    case .capturePane: return "capture_pane"
     case .readImagePasteTarget: return "read_image_paste_target"
     case .prepareImagePaste: return "prepare_image_paste"
     case .pasteImage: return "paste_image"

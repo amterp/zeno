@@ -49,6 +49,7 @@ pub fn can_answer(request: &Request) -> bool {
             Some(
                 request::Payload::ReadWindow(_)
                     | request::Payload::ReadPane(_)
+                    | request::Payload::CapturePane(_)
                     | request::Payload::WriteCanvas(_)
                     | request::Payload::ReadCanvas(_)
                     | request::Payload::SendToPane(_)
@@ -131,6 +132,17 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
                         text: read.text,
                         truncated: read.truncated,
                         turn: read.turn,
+                    })),
+                },
+                Err(refusal) => failure(refusal),
+            })
+        }
+        Some(request::Payload::CapturePane(capture)) => {
+            let pane = named(&capture.pane_id, "capture")?;
+            respond(match capture_pane(&socket, pane) {
+                Ok(capture) => Response {
+                    payload: Some(response::Payload::PaneCapture(muster_proto::PaneCapture {
+                        capture,
                     })),
                 },
                 Err(refusal) => failure(refusal),
@@ -467,6 +479,34 @@ fn read_page(
         }
         _ => Err(format!(
             "the muster-daemon at {} would not read pane {pane}: {}",
+            socket.display(),
+            answer.reason
+        )),
+    }
+}
+
+/// A pane's screen as the daemon captured it, encoded as the window relays it.
+fn capture_pane(socket: &Path, pane: &str) -> Result<Vec<u8>, String> {
+    let answer = asked_of_one_since(
+        socket,
+        daemon_proto::request::Service::Pane(daemon_proto::PaneRequest {
+            request: Some(daemon_proto::pane_request::Request::Capture(
+                daemon_proto::pane_request::Capture { pane: pane.to_string() },
+            )),
+        }),
+        daemon_proto::version::CAPTURES,
+        "capture a pane's screen",
+    )
+    .map_err(|trouble| trouble.detail().to_string())?;
+    match answer.detail {
+        Some(daemon_proto::answer::Detail::Capture(capture)) => {
+            Ok(prost::Message::encode_to_vec(&capture))
+        }
+        _ if answer.outcome() == daemon_proto::Outcome::NotThere => {
+            Err(not_held_said(socket, pane, "capture"))
+        }
+        _ => Err(format!(
+            "the muster-daemon at {} would not capture pane {pane}: {}",
             socket.display(),
             answer.reason
         )),

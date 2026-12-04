@@ -7938,6 +7938,14 @@ pub(crate) fn read_pane(
         .map_err(|refusal| format!("the daemon {daemon} would not read pane {pane}: {refusal}"))
 }
 
+/// A pane's screen as its daemon captured it, encoded, and changes nothing. A round trip at the
+/// moment somebody asks, with the session let go before it, as [`read_pane`] is.
+pub(crate) fn capture_pane(daemon: &DaemonId, pane: &PaneId) -> Result<Vec<u8>, String> {
+    channel(daemon)?
+        .capture(pane)
+        .map_err(|refusal| format!("the daemon {daemon} would not capture pane {pane}: {refusal}"))
+}
+
 /// What the prompt of a pane's agent holds, as its daemon reads it: nothing when it is empty,
 /// cannot be read, or the daemon cannot be asked, since this only ever holds a send back.
 pub(crate) fn prompt_of(daemon: &DaemonId, pane: &PaneId) -> Option<String> {
