@@ -16,13 +16,15 @@ use std::sync::{Arc, Mutex, Weak};
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
+use muster_lua::host::HoldingGuard;
 use muster_msg::{
-    Away, Delivery, HUMAN, MusterPost, Operation, Posted, Presence, Refusal, Tell, split_machine,
+    Activity, Away, Delivery, HUMAN, Member, MusterPost, Operation, Posted, Presence, Refusal,
+    Tell, split_machine,
 };
 
 use super::notices::post_at_home_then;
 use super::presence::Panes;
-use super::{peer, ring, storing, words};
+use super::{peer, ring, storing, storing_checked, words};
 use muster_daemon_proto::version;
 
 use crate::compaction;
@@ -62,6 +64,9 @@ pub(crate) struct Post<'a> {
     pub(crate) delivery: Option<Delivery>,
     pub(crate) alone: bool,
     pub(crate) options: &'a [String],
+    pub(crate) expect_holding: Option<&'a HoldingGuard>,
+    pub(crate) delivery_key: Option<&'a str>,
+    pub(crate) unless_busy: bool,
     pub(crate) guards: &'a compaction::Guards,
     /// A retry of one that ended `lost`: it may be at its home already, which answers from its
     /// memory, so the guards checked when it was first sent are not checked again.
@@ -81,7 +86,11 @@ pub(crate) fn post(
         delivery: post.delivery,
         answers: post.options.to_vec(),
         via_plugin: Some(post.plugin.to_string()),
-        operation: Some(under(post.plugin, post.submission, post.body, post.options)),
+        operation: Some(with_key(
+            under(post.plugin, post.submission, post.body, post.options),
+            post.delivery_key,
+            &format!("{:?}/{:?}/{:?}", post.group, post.to, post.delivery),
+        )),
     };
     if said.check().is_err() {
         return Said::Refused("invalid");
@@ -92,6 +101,9 @@ pub(crate) fn post(
         return Said::Refused("invalid");
     }
     let Some(group) = post.group else {
+        if post.expect_holding.is_some() || post.unless_busy {
+            return Said::Refused("invalid");
+        }
         let [pane] = post.to else { return Said::Refused("invalid") };
         if let Some(refused) = unreachable(shared, pane) {
             return refused;
@@ -125,6 +137,20 @@ pub(crate) fn post(
             return Said::Refused(refused.word);
         }
     }
+    if post.expect_holding.is_some() || post.unless_busy {
+        let [recipient] = to.as_slice() else { return Said::Refused("invalid") };
+        if post.expect_holding.is_some_and(|holding| holding.group != group) {
+            return Said::Refused("invalid");
+        }
+        return GuardedPost {
+            group: group.to_string(),
+            recipient: recipient.clone(),
+            expect_holding: post.expect_holding.cloned(),
+            unless_busy: post.unless_busy,
+            said,
+        }
+        .submit(shared, carriers, ended);
+    }
     let routed = shared.messages().service.route_muster(group, &to, &said);
     match routed {
         Ok(Some(away)) => posted_at_home(shared, away, &said, ended),
@@ -133,6 +159,198 @@ pub(crate) fn post(
         }),
         Err(refusal) => refused(post.plugin, &refusal),
     }
+}
+
+struct GuardedPost {
+    group: String,
+    recipient: String,
+    expect_holding: Option<HoldingGuard>,
+    unless_busy: bool,
+    said: MusterPost,
+}
+
+impl GuardedPost {
+    fn submit(self, shared: &Arc<Shared>, carriers: &Carriers, ended: Ended) -> Said {
+        let watched = {
+            let messages = shared.messages();
+            if messages.service.home_of(&self.group).is_some() {
+                return Said::Refused("kept_elsewhere");
+            }
+            match messages.service.muster_post_saved(&self.said, super::now_ms()) {
+                Ok(Some(_)) => return Said::Done,
+                Err(refusal) => {
+                    return refused(self.said.via_plugin.as_deref().unwrap_or(""), &refusal);
+                }
+                Ok(None) => {}
+            }
+            if let Some(guard) = &self.expect_holding {
+                let Some(held) = messages.holdings.expected(guard) else {
+                    return Said::Refused("holding_changed");
+                };
+                (!held.stale)
+                    .then(|| split_machine(&guard.member).map(|(_, machine)| machine.to_string()))
+                    .flatten()
+            } else {
+                None
+            }
+        };
+        let machine = watched.clone().or_else(|| {
+            self.unless_busy
+                .then(|| split_machine(&self.recipient).map(|(_, machine)| machine.to_string()))
+                .flatten()
+        });
+        let Some(machine) = machine else { return self.store(shared, None, None) };
+        let checking = machine.clone();
+        let job = Box::new(move |shared: &Arc<Shared>| {
+            let saying = self.check_elsewhere(shared, watched.is_some());
+            match saying {
+                Said::Done => ended(Answered::Posted),
+                Said::Refused(reason) => ended(Answered::Refused(reason)),
+                Said::Asked { .. } => unreachable!("writing at the group home is synchronous"),
+            }
+        });
+        if carriers.queue(shared, &checking, job) {
+            Said::Asked { machine }
+        } else {
+            Said::Refused("unreachable")
+        }
+    }
+
+    fn check_elsewhere(&self, shared: &Arc<Shared>, watching: bool) -> Said {
+        let watched = self
+            .expect_holding
+            .as_ref()
+            .filter(|_| watching)
+            .map(|guard| super::busy::member_there(shared, &guard.member, &self.group));
+        let recipient = if self.unless_busy && split_machine(&self.recipient).is_some() {
+            super::busy::member_there(shared, &self.recipient, &self.group)
+        } else {
+            None
+        };
+        if matches!(watched, Some(None))
+            || (self.unless_busy && split_machine(&self.recipient).is_some() && recipient.is_none())
+        {
+            return Said::Refused("unreachable");
+        }
+        self.store(shared, watched.flatten().as_ref(), recipient.as_ref())
+    }
+
+    fn store(
+        &self,
+        shared: &Arc<Shared>,
+        remote: Option<&Member>,
+        recipient: Option<&Member>,
+    ) -> Said {
+        let panes = Panes::of(shared);
+        let reject = |reason: &str| super::refused_as("", reason, reason);
+        let stored = storing_checked(shared, &panes, None, |messages| {
+            let now_ms = super::now_ms();
+            let service = &messages.service;
+            if let Some(posted) = service
+                .muster_post_saved(&self.said, now_ms)
+                .map_err(|error| super::refused("", &error))?
+            {
+                return Ok(posted);
+            }
+            if let Some(guard) = &self.expect_holding {
+                let held =
+                    messages.holdings.expected(guard).ok_or_else(|| reject("holding_changed"))?;
+                if !held.authors.contains(&self.recipient)
+                    || !service.waits_on(&self.group, &guard.member, guard.first)
+                    || !self.still_unread(held, guard, service, remote)
+                {
+                    return Err(reject("holding_changed"));
+                }
+            }
+            let delivery = self.said.delivery.or_else(|| service.group_delivery(&self.group));
+            if self.unless_busy
+                && !recipient_can_hear(
+                    service,
+                    &panes,
+                    &self.recipient,
+                    recipient,
+                    delivery,
+                    now_ms,
+                )
+            {
+                return Err(reject("recipient_busy"));
+            }
+            messages
+                .service
+                .post_as_muster(
+                    &self.group,
+                    vec![self.recipient.clone()],
+                    &self.said,
+                    &panes,
+                    now_ms,
+                )
+                .map_err(|error| super::refused("", &error))
+        });
+        match stored {
+            Ok((posted, _)) => {
+                log::info(
+                    "msg.plugin.posted",
+                    fields! { "plugin" => self.said.via_plugin.as_deref().unwrap_or(""), "group" => posted.group, "seq" => posted.seq },
+                );
+                shared.plugins.carriers().tell(shared, posted.tell);
+                Said::Done
+            }
+            Err(reply) if reply.reason == "holding_changed" => Said::Refused("holding_changed"),
+            Err(reply) if reply.reason == "recipient_busy" => Said::Refused("recipient_busy"),
+            Err(_) => Said::Refused("cannot"),
+        }
+    }
+
+    fn still_unread(
+        &self,
+        held: &muster_lua::host::Holding,
+        guard: &HoldingGuard,
+        service: &muster_msg::Messaging<super::store::Files>,
+        remote: Option<&Member>,
+    ) -> bool {
+        if split_machine(&guard.member).is_none() {
+            return service.holding().iter().any(|entry| {
+                entry.group == self.group
+                    && entry.name == guard.member
+                    && entry.first == guard.first
+                    && entry.authors.contains(&self.recipient)
+            });
+        }
+        if held.stale {
+            return remote.is_none();
+        }
+        remote.is_some_and(|member| {
+            let observed = held
+                .pane_facts
+                .as_ref()
+                .and_then(|pane| pane.activity)
+                .map(|activity| activity.as_str());
+            member.activity.map(super::stalls::activity_word) == observed
+                && member.unread.iter().any(|unread| {
+                    unread.group == self.group
+                        && unread.first == guard.first
+                        && unread.authors.contains(&self.recipient)
+                })
+        })
+    }
+}
+
+fn recipient_can_hear(
+    service: &muster_msg::Messaging<super::store::Files>,
+    panes: &Panes,
+    name: &str,
+    remote: Option<&Member>,
+    delivery: Option<Delivery>,
+    now_ms: u64,
+) -> bool {
+    let (activity, receives_at_work) = if let Some(remote) = remote {
+        (remote.activity, remote.receives_at_work == Some(true))
+    } else {
+        let activity = service.participant(name).and_then(|associated| panes.activity(associated));
+        (activity, service.hooked(name, now_ms, panes))
+    };
+    !matches!(activity, Some(Activity::Working | Activity::Blocked | Activity::Stuck))
+        || (delivery == Some(Delivery::Now) && receives_at_work)
 }
 
 pub(crate) struct TellMaker<'a> {
@@ -284,6 +502,8 @@ pub(crate) struct TellPerson<'a> {
     pub(crate) block: Option<u64>,
     pub(crate) orphaned_at_ms: Option<u64>,
     pub(crate) delivery_key: Option<&'a str>,
+    pub(crate) expect_holding: Option<&'a HoldingGuard>,
+    pub(crate) unless_holding: bool,
     /// A retry of one that ended `lost`: the home may hold it already and answers from its
     /// memory, so a dialog that changed since does not refuse it.
     pub(crate) retry: bool,
@@ -311,6 +531,9 @@ pub(crate) fn tell_person(
         return Said::Refused("invalid");
     }
     let Some(pane) = tell.about else {
+        if tell.expect_holding.is_some() || tell.unless_holding {
+            return Said::Refused("invalid");
+        }
         if !super::human_home_is_here(shared) {
             return Said::Refused("unreachable");
         }
@@ -320,6 +543,27 @@ pub(crate) fn tell_person(
         });
     };
     let panes = Panes::of(shared);
+    if !tell.retry && (tell.expect_holding.is_some() || tell.unless_holding) {
+        let messages = shared.messages();
+        if tell.unless_holding && messages.service.holding().iter().any(|entry| entry.pane == pane)
+        {
+            return Said::Refused("holding");
+        }
+        if let Some(guard) = tell.expect_holding {
+            let home = messages.service.home_of(&guard.group);
+            let current = messages.holdings.local_matches(guard, home.as_deref());
+            if !current.is_some_and(|held| held.pane.as_deref() == Some(pane))
+                || !messages.service.holding().iter().any(|entry| {
+                    entry.pane == pane
+                        && entry.group == guard.group
+                        && entry.name == guard.member
+                        && entry.first == guard.first
+                })
+            {
+                return Said::Refused("holding_changed");
+            }
+        }
+    }
     let called = if let Some(since_ms) = tell.orphaned_at_ms {
         let called = shared.messages().helper_facts.orphan_name(pane, since_ms, &panes);
         if called.is_none() {

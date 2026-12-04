@@ -226,6 +226,7 @@ fn member_from(member: msg_answer::Member) -> Member {
         groups: member.groups.iter().map(|group| plain(group)).collect(),
         inbox: member.inbox.as_deref().map(plain),
         pane: member.pane.as_deref().map(plain),
+        receives_at_work: member.receives_at_work,
         unread: member
             .unread
             .into_iter()

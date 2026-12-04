@@ -97,6 +97,22 @@ pub(crate) fn plugin_busy(shared: &Shared, participant: &str) -> muster_lua::hos
     )
 }
 
+pub(crate) fn plugin_holdings(shared: &Shared) -> Vec<muster_lua::host::Holding> {
+    let mut holdings = shared.messages().plugin_holdings();
+    if holdings.iter().any(|held| held.pane_facts.as_ref().is_some_and(|facts| facts.epoch == 0)) {
+        let panes = Panes::of(shared);
+        for held in &mut holdings {
+            if let Some(facts) = held.pane_facts.as_mut().filter(|facts| facts.epoch == 0) {
+                facts.drawn_ms_ago = held.pane.as_deref().and_then(|id| {
+                    let drawn = panes.get(id)?.drawn_at()?;
+                    Some(u64::try_from(drawn.elapsed().as_millis()).unwrap_or(u64::MAX))
+                });
+            }
+        }
+    }
+    holdings
+}
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -1397,6 +1413,9 @@ impl Messages {
         let waiting = stalls::members(self, panes);
         let called = stalls::called(self, panes, &waiting);
         for member in members {
+            if muster_msg::split_machine(&member.name).is_none() {
+                member.receives_at_work = Some(self.service.hooked(&member.name, now_ms(), panes));
+            }
             member.unread = waiting
                 .iter()
                 .filter(|held| held.holding.name == member.name)
@@ -2198,19 +2217,30 @@ fn storing(
     cause: Option<&Cause>,
     act: impl FnOnce(&mut Messaging<Files>) -> Result<muster_msg::Posted, Refusal>,
 ) -> Result<(muster_msg::Posted, Rang), Reply> {
+    storing_checked(shared, panes, cause, |messages| {
+        act(&mut messages.service).map_err(|refusal| refused("", &refusal))
+    })
+}
+
+fn storing_checked(
+    shared: &Shared,
+    panes: &Panes,
+    cause: Option<&Cause>,
+    act: impl FnOnce(&mut Messages) -> Result<muster_msg::Posted, Reply>,
+) -> Result<(muster_msg::Posted, Rang), Reply> {
     let (posted, holding) = {
         let mut messages = shared.messages();
         if messages.handing_over {
             return Err(refused_as("", "handing_over", HANDING_OVER));
         }
         messages.cause = cause.cloned();
-        let posted = match act(&mut messages.service) {
+        let posted = match act(&mut messages) {
             Ok(posted) => posted,
-            Err(refusal) => {
+            Err(reply) => {
                 // A post refused after making the group it was for leaves that group made.
                 messages.appended();
                 messages.cause = None;
-                return Err(refused("", &refusal));
+                return Err(reply);
             }
         };
         let holding = messages.hold(&posted.wakes, &posted.answered, panes);
@@ -3108,6 +3138,7 @@ pub(super) fn member_of(member: muster_msg::Member) -> msg_answer::Member {
         inbox: member.inbox,
         activity: activity_of(member.activity).into(),
         pane: member.pane,
+        receives_at_work: member.receives_at_work,
         unread: member
             .unread
             .into_iter()

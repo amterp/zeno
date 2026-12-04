@@ -1129,7 +1129,7 @@ fn described(
     described
 }
 
-fn activity_word(activity: Activity) -> &'static str {
+pub(super) fn activity_word(activity: Activity) -> &'static str {
     match activity {
         Activity::Working => "working",
         Activity::Blocked => "blocked",

@@ -137,7 +137,16 @@ pub(super) fn tell_person(
         key: None,
         block: asked.block_since_ms,
         orphaned_at_ms: None,
-        delivery_key: None,
+        delivery_key: asked.delivery_key.clone(),
+        expect_holding: asked.expect_holding.as_ref().map(|guard| muster_lua::host::HoldingGuard {
+            group: guard.group.clone(),
+            member: guard.member.clone(),
+            first: guard.first,
+            revision: guard.revision,
+            epoch: guard.epoch,
+            stale: false,
+        }),
+        unless_holding: asked.unless_holding,
     });
     take(shared, caller, correlation, asked.submission.as_ref(), String::new(), intent);
 }

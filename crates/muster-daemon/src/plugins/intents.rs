@@ -1014,6 +1014,9 @@ fn elsewhere(shared: &Shared, intent: &Intent) -> Elsewhere {
         if here { None } else { shared.api.linked.holding(pane) }
     };
     match intent {
+        Intent::TellPerson { expect_holding: Some(guard), .. } if guard.stale => {
+            Elsewhere::Unreachable("a holding must be current to tell the person")
+        }
         Intent::WakeAgain { member, .. } => match muster_msg::split_machine(member) {
             Some((_, machine)) => linked(machine),
             None => Elsewhere::Here,
@@ -1042,10 +1045,10 @@ fn elsewhere(shared: &Shared, intent: &Intent) -> Elsewhere {
         Intent::CloseOrphan { pane, expect_rest_since_ms: Some(_) } if far(pane).is_some() => {
             Elsewhere::Unreachable("a guarded orphan close must run on the pane's daemon")
         }
-        Intent::TellPerson { about: Some(pane), delivery_key: Some(_), .. }
+        Intent::TellPerson { about: Some(pane), orphaned_at_ms: Some(_), .. }
             if far(pane).is_some() =>
         {
-            Elsewhere::Unreachable("a keyed notice must run on the pane's daemon")
+            Elsewhere::Unreachable("an orphan notice must run on the pane's daemon")
         }
         _ => intent
             .pane()
@@ -1132,7 +1135,16 @@ fn far_request(
             guarded: false,
             request: pane(Pane::CloseOrphan(api::CloseOrphan { pane: id.clone(), submission })),
         },
-        Intent::TellPerson { body, about, options, block, .. } => FarRequest {
+        Intent::TellPerson {
+            body,
+            about,
+            options,
+            block,
+            delivery_key,
+            expect_holding,
+            unless_holding,
+            ..
+        } => FarRequest {
             name: "msg.tell_person",
             option: None,
             guarded: false,
@@ -1142,6 +1154,17 @@ fn far_request(
                 options: options.clone(),
                 block_since_ms: *block,
                 submission,
+                expect_holding: expect_holding.as_ref().map(|guard| {
+                    api::tell_person::HoldingGuard {
+                        group: reaching.peer.outward(&guard.group),
+                        member: reaching.peer.outward(&guard.member),
+                        first: guard.first,
+                        revision: guard.revision,
+                        epoch: guard.epoch,
+                    }
+                }),
+                unless_holding: *unless_holding,
+                delivery_key: delivery_key.clone(),
             })),
         },
         // Named as that machine names them.
@@ -1249,7 +1272,19 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
         })
     };
     match intent {
-        Intent::Post { to, group, body, delivery, alone, options, guards, .. } => {
+        Intent::Post {
+            to,
+            group,
+            body,
+            delivery,
+            alone,
+            options,
+            guards,
+            expect_holding,
+            delivery_key,
+            unless_busy,
+            ..
+        } => {
             let post = PluginPost {
                 plugin: plugin.as_str(),
                 submission: *id,
@@ -1262,6 +1297,9 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
                 }),
                 alone: *alone,
                 options,
+                expect_holding: expect_holding.as_ref(),
+                delivery_key: delivery_key.as_deref(),
+                unless_busy: *unless_busy,
                 guards: &compaction_guards(guards),
                 retry: submitted.lost_to.is_some(),
             };
@@ -1278,7 +1316,17 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
             };
             messages::tell_maker(shared, shared.plugins.carriers(), &tell, ended())
         }
-        Intent::TellPerson { body, about, options, key, block, orphaned_at_ms, delivery_key } => {
+        Intent::TellPerson {
+            body,
+            about,
+            options,
+            key,
+            block,
+            orphaned_at_ms,
+            delivery_key,
+            expect_holding,
+            unless_holding,
+        } => {
             if let Some(key) = key {
                 log::info("plugin.tell_person.key", fields! { "plugin" => plugin, "key" => key });
             }
@@ -1291,6 +1339,8 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
                 block: *block,
                 orphaned_at_ms: *orphaned_at_ms,
                 delivery_key: delivery_key.as_deref(),
+                expect_holding: expect_holding.as_ref(),
+                unless_holding: *unless_holding,
                 retry: submitted.lost_to.is_some(),
             };
             messages::tell_person(shared, shared.plugins.carriers(), &tell, ended())

@@ -471,6 +471,7 @@ pub struct Holding {
     pub prompt: PromptRead,
     pub maker_will_hear: bool,
     pub closed: Option<Closed>,
+    pub pane_facts: Option<HoldingPane>,
     /// The machine that knows is not reachable, so this is the last it said.
     pub stale: bool,
 }
@@ -491,6 +492,7 @@ impl Default for Holding {
             prompt: PromptRead::Empty,
             maker_will_hear: false,
             closed: None,
+            pane_facts: None,
             stale: false,
         }
     }
@@ -501,6 +503,44 @@ impl Default for Holding {
 pub struct Closed {
     pub by: String,
     pub at_ms: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HoldingPane {
+    pub activity: Option<Activity>,
+    pub state_since_ms: Option<u64>,
+    pub agent_starting: bool,
+    pub makers: Vec<String>,
+    pub unread_input: Option<HeldInput>,
+    pub grid: Option<HeldGrid>,
+    pub zoomed_on: Option<String>,
+    pub prompt_diagnosis: Option<PromptDiagnosis>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drawn_ms_ago: Option<u64>,
+    pub previously_told: bool,
+    pub previously_escalated: bool,
+    pub epoch: u64,
+    pub revision: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldInput {
+    pub program: String,
+    pub bytes: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldGrid {
+    pub cols: u32,
+    pub rows: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptDiagnosis {
+    pub rule: Option<String>,
+    pub shape: String,
+    pub title_shape: String,
 }
 
 /// Declares the observation kinds, each with its name and its bit in [`Wanted`].
@@ -689,6 +729,18 @@ pub enum Delivery {
     WhenIdle,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldingGuard {
+    pub group: String,
+    pub member: String,
+    pub first: u64,
+    pub revision: u64,
+    pub epoch: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stale: bool,
+}
+
 /// A request to change something (section 6.2).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "intent", rename_all = "snake_case")]
@@ -737,6 +789,12 @@ pub enum Intent {
         delivery: Option<Delivery>,
         alone: bool,
         options: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        expect_holding: Option<HoldingGuard>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        delivery_key: Option<String>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        unless_busy: bool,
         #[serde(flatten)]
         guards: Guards,
     },
@@ -756,6 +814,10 @@ pub enum Intent {
         block: Option<u64>,
         orphaned_at_ms: Option<u64>,
         delivery_key: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        expect_holding: Option<HoldingGuard>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        unless_holding: bool,
     },
     WakeAgain {
         member: String,

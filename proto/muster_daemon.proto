@@ -1807,6 +1807,8 @@ message MsgAnswer {
     // Since 1.6. Each group where messages wait on it unread, and why it has not read them, as
     // the daemon holding its pane sees it.
     repeated Unread unread = 7;
+    // The member's tool hooks can take a message delivered at once.
+    optional bool receives_at_work = 8;
   }
 
   message Unread {
@@ -3841,6 +3843,27 @@ message MemberHolding {
   optional PaneClosed closed = 14;
   // Raised each time the link comes up, from the sender's clock, so it only rises.
   uint64 epoch = 15;
+  PaneFacts pane_facts = 16;
+
+  message PaneFacts {
+    MsgAnswer.Activity activity = 1;
+    optional uint64 state_since_ms = 2;
+    bool agent_starting = 3;
+    repeated string makers = 4;
+    UnreadInput unread_input = 5;
+    Grid grid = 6;
+    optional string zoomed_on = 7;
+    PromptDiagnosis prompt_diagnosis = 9;
+    bool previously_told = 10;
+    bool previously_escalated = 11;
+    uint64 revision = 12;
+  }
+
+  message PromptDiagnosis {
+    optional string rule = 1;
+    string shape = 2;
+    string title_shape = 3;
+  }
 }
 
 // Ends a whole replacement: the receiver drops every entry from the sender not of `epoch`.

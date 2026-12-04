@@ -294,6 +294,7 @@ pub struct Member {
     pub groups: Vec<String>,
     pub inbox: Option<String>,
     pub pane: Option<String>,
+    pub receives_at_work: Option<bool>,
     /// Each group where messages wait on it unread, and why it has not read them, as its host
     /// sees it; [`Messaging::who`] leaves this to the host.
     pub unread: Vec<Unread>,
@@ -1297,11 +1298,8 @@ impl<S: Store> Messaging<S> {
         now_ms: u64,
     ) -> Result<Posted, Refusal> {
         post.check()?;
-        if let Some(operation) = &post.operation
-            && let Some(Repeat::Posted { group, seq }) =
-                self.operations.repeat(operation, now_ms)?
-        {
-            return Ok(Posted::repeated(group, seq));
+        if let Some(repeated) = self.muster_post_saved(post, now_ms)? {
+            return Ok(repeated);
         }
         if !self.groups.contains_key(group) {
             return Err(Refusal::NoSuchGroup { group: group.to_string() });
@@ -1329,6 +1327,21 @@ impl<S: Store> Messaging<S> {
             self.operations.posted(operation, group, seq, now_ms);
         }
         Ok(self.posted(MUSTER, group, seq, to, urgent, None, presence, now_ms))
+    }
+
+    /// An already-saved post can be acknowledged even when the facts that prompted it changed.
+    pub fn muster_post_saved(
+        &self,
+        post: &MusterPost,
+        now_ms: u64,
+    ) -> Result<Option<Posted>, Refusal> {
+        if let Some(operation) = &post.operation
+            && let Some(Repeat::Posted { group, seq }) =
+                self.operations.repeat(operation, now_ms)?
+        {
+            return Ok(Some(Posted::repeated(group, seq)));
+        }
+        Ok(None)
     }
 
     /// Posts what Muster has to say to `to` about `about`, as [`MUSTER`]: a helper's maker told
@@ -1835,6 +1848,7 @@ impl<S: Store> Messaging<S> {
                 };
                 Member {
                     groups: self.memberships(&name),
+                    receives_at_work: None,
                     inbox: participant
                         .and_then(|participant| participant.inbox.as_ref())
                         .map(|inbox| inbox.socket.clone()),
@@ -1869,6 +1883,29 @@ impl<S: Store> Messaging<S> {
     /// moves nobody's place.
     pub fn entries(&self, group: &str) -> Option<&[Entry]> {
         self.groups.get(group).map(|kept| kept.log.as_slice())
+    }
+
+    pub fn group_delivery(&self, group: &str) -> Option<Delivery> {
+        self.groups.get(group).map(|kept| kept.policy.delivery)
+    }
+
+    /// The group's home can check membership and addressing even for a member whose read cursor
+    /// belongs to another daemon.
+    pub fn waits_on(&self, group: &str, member: &str, first: u64) -> bool {
+        let Some(group) = self.groups.get(group).filter(|group| group.members.contains(member))
+        else {
+            return false;
+        };
+        group.log.iter().find(|entry| entry.seq == first).is_some_and(|entry| {
+            let What::Message { author, to, .. } = &entry.what else { return false };
+            author != member
+                && !is_muster(author)
+                && if to.is_empty() {
+                    group.policy.rings(author, member)
+                } else {
+                    to.iter().any(|recipient| recipient == member)
+                }
+        })
     }
 
     /// Whether `group` names a group deleted here and not made again.

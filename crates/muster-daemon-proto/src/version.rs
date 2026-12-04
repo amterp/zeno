@@ -36,6 +36,9 @@ pub const CAPTURES: u32 = 20;
 /// each plugin's state. An older one refuses the requests as unknown.
 pub const PLUGINS: u32 = 20;
 
+/// The first minor with the group's home daemon responsible for judging stalls.
+pub const GROUP_HOME_STALLS: u32 = 20;
+
 /// The first minor that holds SSH links on its own and declares the human's home to peers.
 pub const MACHINE_LINKS: u32 = 20;
 

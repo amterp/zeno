@@ -1369,6 +1369,20 @@ message TellPerson {
   optional uint64 block_since_ms = 4;
   // Required.
   Submission submission = 5;
+  // The same member must still hold this observation unread.
+  HoldingGuard expect_holding = 6;
+  // Refuse while a message waits on the pane.
+  bool unless_holding = 7;
+  // Identifies the notice to its group home through retries and handoffs.
+  optional string delivery_key = 8;
+
+  message HoldingGuard {
+    string group = 1;
+    string member = 2;
+    uint64 first = 3;
+    uint64 revision = 4;
+    uint64 epoch = 5;
+  }
 }
 
 // A post, made as `muster msg post` makes one: as the human unless `as` names another

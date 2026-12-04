@@ -632,6 +632,8 @@ fn intent_from(name: &str, pane: Option<String>, opts: &mut Opts) -> mlua::Resul
             block: opts.whole("block")?,
             orphaned_at_ms: opts.whole("orphaned_at_ms")?,
             delivery_key: opts.string("delivery_key")?,
+            expect_holding: holding_guard(opts)?,
+            unless_holding: opts.flag("unless_holding")?,
         },
         "wake_again" => Intent::WakeAgain {
             member: opts.required("member")?,
@@ -642,6 +644,15 @@ fn intent_from(name: &str, pane: Option<String>, opts: &mut Opts) -> mlua::Resul
         },
         other => return Err(wrong(format!("`{other}` is not an intent"))),
     })
+}
+
+fn holding_guard(opts: &mut Opts) -> mlua::Result<Option<crate::host::HoldingGuard>> {
+    opts.take("expect_holding")
+        .map(|value| {
+            serde_json::from_value(value)
+                .map_err(|error| wrong(format!("{}: invalid expect_holding: {error}", opts.what)))
+        })
+        .transpose()
 }
 
 /// The `post` intent: `to` is one pane, a name or a list of names, and a guard needs one pane.
@@ -683,6 +694,9 @@ fn post_intent(pane: Option<String>, opts: &mut Opts) -> mlua::Result<Intent> {
         },
         alone: opts.flag("alone")?,
         options: opts.strings("options")?,
+        expect_holding: holding_guard(opts)?,
+        delivery_key: opts.string("delivery_key")?,
+        unless_busy: opts.flag("unless_busy")?,
         guards,
     })
 }

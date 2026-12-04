@@ -51,6 +51,7 @@ pub(crate) struct Seen {
     /// When its agent started reading blocked, while it does: a dialog a key left unchanged
     /// keeps the time it first drew at.
     pub(crate) blocked_since_ms: Option<u64>,
+    pub(crate) state_since_ms: Option<u64>,
     pub(crate) idle_since_ms: Option<u64>,
     pub(crate) io: Arc<PaneIo>,
 }
@@ -201,6 +202,7 @@ impl Panes {
                         blocked_since_ms: record
                             .state_since_ms
                             .filter(|_| record.agent_state() == proto::AgentState::Blocked),
+                        state_since_ms: record.state_since_ms,
                         idle_since_ms: record.idle_since_ms,
                         waiting: waits.get(&record.pane).cloned(),
                         maker_told: terminal.maker_told,

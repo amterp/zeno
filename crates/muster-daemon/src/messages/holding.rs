@@ -15,9 +15,15 @@ use std::sync::{Arc, Weak};
 
 use muster_daemon_proto as proto;
 use muster_daemon_proto::version;
-use muster_lua::host::{Closed, Holding, Kind, Observation, PromptRead, Subject, WakeState};
+use muster_lua::host::{
+    Activity, Closed, HeldGrid, HeldInput, Holding, HoldingGuard, HoldingPane, Kind, Observation,
+    PromptDiagnosis, PromptRead, Subject, WakeState,
+};
 use muster_msg::{Peer, Presence, Ringable};
-use proto::member_holding::{PaneClosed, PromptRead as WirePrompt, WakeState as WireWake};
+use proto::member_holding::{
+    PaneClosed, PaneFacts, PromptDiagnosis as WireDiagnosis, PromptRead as WirePrompt,
+    WakeState as WireWake,
+};
 use proto::peer_frame::Frame;
 use proto::{MemberHolding, MemberHoldingsEnd};
 
@@ -85,6 +91,8 @@ impl Waking {
 #[derive(Debug, Default)]
 pub(super) struct Holdings {
     here: BTreeMap<Key, Holding>,
+    revision: u64,
+    sent_epochs: HashMap<String, u64>,
     /// By machine, as this daemon calls it.
     from: BTreeMap<String, FromMachine>,
 }
@@ -121,6 +129,52 @@ fn holding_changes(before: &BTreeMap<Key, Holding>, now: &BTreeMap<Key, Holding>
 }
 
 impl Holdings {
+    pub(super) fn expected(&self, guard: &HoldingGuard) -> Option<&Holding> {
+        let Some((_, machine)) = muster_msg::split_machine(&guard.member) else {
+            return self.local_matches(guard, None);
+        };
+        let from = self.from.get(machine)?;
+        let entry = from.entries.get(&(guard.group.clone(), guard.member.clone()))?;
+        let pane = entry.pane_facts.as_ref()?;
+        (guard.first == entry.first
+            && guard.revision == pane.revision
+            && guard.epoch == pane.epoch
+            && guard.stale == entry.stale)
+            .then_some(entry)
+    }
+
+    pub(super) fn local_matches(
+        &self,
+        guard: &HoldingGuard,
+        home: Option<&str>,
+    ) -> Option<&Holding> {
+        let epoch = home.map_or(Some(0), |home| self.sent_epochs.get(home).copied())?;
+        let entry = self.here.get(&(guard.group.clone(), guard.member.clone()))?;
+        let pane = entry.pane_facts.as_ref()?;
+        (!guard.stale
+            && guard.epoch == epoch
+            && guard.first == entry.first
+            && guard.revision == pane.revision)
+            .then_some(entry)
+    }
+
+    fn stamp(&mut self, entries: &mut [Holding]) {
+        for entry in entries {
+            let before = self.here.get(&key_of(entry));
+            let revision =
+                before.and_then(|held| held.pane_facts.as_ref()).map(|pane| pane.revision);
+            if let Some(pane) = &mut entry.pane_facts {
+                pane.revision = revision.unwrap_or(0);
+            }
+            if before != Some(entry)
+                && let Some(pane) = &mut entry.pane_facts
+            {
+                self.revision += 1;
+                pane.revision = self.revision;
+            }
+        }
+    }
+
     /// Takes `now` as what this daemon's members hold, and answers each entry that changed.
     fn replace(&mut self, now: Vec<Holding>) -> Vec<Change> {
         let now: BTreeMap<Key, Holding> =
@@ -244,6 +298,7 @@ impl Telling {
                 let last = self.epochs.get(machine).copied().unwrap_or(0);
                 let epoch = crate::state_since::now_ms().max(last + 1);
                 self.epochs.insert(machine.clone(), epoch);
+                shared.messages().holdings.sent_epochs.insert(machine.clone(), epoch);
                 let mut frames: Vec<Frame> = entries
                     .values()
                     .map(|entry| Frame::MemberHolding(wire(entry, epoch)))
@@ -315,6 +370,7 @@ fn wire(entry: &Holding, epoch: u64) -> MemberHolding {
             .as_ref()
             .map(|closed| PaneClosed { by: closed.by.clone(), at_ms: closed.at_ms }),
         epoch,
+        pane_facts: entry.pane_facts.as_ref().map(wire_pane),
     };
     frame.set_wake(match entry.wake {
         WakeState::None => WireWake::None,
@@ -329,6 +385,77 @@ fn wire(entry: &Holding, epoch: u64) -> MemberHolding {
         PromptRead::Unreadable => WirePrompt::Unreadable,
     });
     frame
+}
+
+fn wire_pane(pane: &HoldingPane) -> PaneFacts {
+    use proto::msg_answer::Activity as WireActivity;
+    let activity = match pane.activity {
+        Some(Activity::Working) => WireActivity::Working,
+        Some(Activity::Blocked) => WireActivity::Blocked,
+        Some(Activity::Idle) => WireActivity::Idle,
+        Some(Activity::Waiting) => WireActivity::Waiting,
+        Some(Activity::Stuck) => WireActivity::Stuck,
+        Some(Activity::Unknown) | None => WireActivity::Unspecified,
+    };
+    PaneFacts {
+        activity: activity.into(),
+        state_since_ms: pane.state_since_ms,
+        agent_starting: pane.agent_starting,
+        makers: pane.makers.clone(),
+        unread_input: pane.unread_input.as_ref().map(|input| proto::UnreadInput {
+            bytes: input.bytes,
+            program: input.program.clone(),
+            ..proto::UnreadInput::default()
+        }),
+        grid: pane.grid.as_ref().map(|grid| proto::Grid {
+            cols: grid.cols,
+            rows: grid.rows,
+            ..proto::Grid::default()
+        }),
+        zoomed_on: pane.zoomed_on.clone(),
+        prompt_diagnosis: pane.prompt_diagnosis.as_ref().map(|diagnosis| WireDiagnosis {
+            rule: diagnosis.rule.clone(),
+            shape: diagnosis.shape.clone(),
+            title_shape: diagnosis.title_shape.clone(),
+        }),
+        previously_told: pane.previously_told,
+        previously_escalated: pane.previously_escalated,
+        revision: pane.revision,
+    }
+}
+
+fn read_pane(peer: &Peer, epoch: u64, pane: &PaneFacts) -> HoldingPane {
+    use proto::msg_answer::Activity as WireActivity;
+    let activity = match pane.activity() {
+        WireActivity::Unspecified => None,
+        WireActivity::Working => Some(Activity::Working),
+        WireActivity::Blocked => Some(Activity::Blocked),
+        WireActivity::Idle => Some(Activity::Idle),
+        WireActivity::Waiting => Some(Activity::Waiting),
+        WireActivity::Stuck => Some(Activity::Stuck),
+    };
+    HoldingPane {
+        activity,
+        state_since_ms: pane.state_since_ms,
+        agent_starting: pane.agent_starting,
+        makers: pane.makers.iter().map(|name| peer.inward(name)).collect(),
+        unread_input: pane
+            .unread_input
+            .as_ref()
+            .map(|input| HeldInput { program: input.program.clone(), bytes: input.bytes }),
+        grid: pane.grid.as_ref().map(|grid| HeldGrid { cols: grid.cols, rows: grid.rows }),
+        zoomed_on: pane.zoomed_on.clone(),
+        prompt_diagnosis: pane.prompt_diagnosis.as_ref().map(|diagnosis| PromptDiagnosis {
+            rule: diagnosis.rule.clone(),
+            shape: diagnosis.shape.clone(),
+            title_shape: diagnosis.title_shape.clone(),
+        }),
+        drawn_ms_ago: None,
+        previously_told: pane.previously_told,
+        previously_escalated: pane.previously_escalated,
+        epoch,
+        revision: pane.revision,
+    }
 }
 
 /// An entry `peer` sent, in this daemon's names.
@@ -366,6 +493,7 @@ fn read(peer: &Peer, frame: &MemberHolding) -> Holding {
                 .join(", "),
             at_ms: closed.at_ms,
         }),
+        pane_facts: frame.pane_facts.as_ref().map(|pane| read_pane(peer, frame.epoch, pane)),
         stale: false,
     }
 }
@@ -390,9 +518,39 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
                 .and_then(|participant| participant.pane_closed())
                 .filter(|_| !panes.exists(&holding.pane))
                 .map(|closed| Closed { by: closed.by.join(", "), at_ms: closed.at_ms });
+            let makers = makers::tells(&messages.service, panes, makers, &holding.pane);
+            let seen = panes.get(&holding.pane);
+            let pane_facts = HoldingPane {
+                activity: seen.and_then(|seen| seen.activity).map(|activity| match activity {
+                    muster_msg::Activity::Working => Activity::Working,
+                    muster_msg::Activity::Blocked => Activity::Blocked,
+                    muster_msg::Activity::Idle => Activity::Idle,
+                    muster_msg::Activity::Waiting => Activity::Waiting,
+                    muster_msg::Activity::Stuck => Activity::Stuck,
+                }),
+                state_since_ms: seen.and_then(|seen| seen.state_since_ms),
+                agent_starting: doorbell == Ringable::AgentToCome,
+                unread_input: seen
+                    .and_then(|seen| seen.stopped.as_ref())
+                    .map(|(program, bytes)| HeldInput { program: program.clone(), bytes: *bytes }),
+                grid: seen.map(|seen| {
+                    let grid = seen.io.grid();
+                    HeldGrid { cols: u32::from(grid.cols), rows: u32::from(grid.rows) }
+                }),
+                zoomed_on: panes.zoomed_on(&holding.pane).map(str::to_string),
+                prompt_diagnosis: match &waking.held {
+                    Some(Held::Unseen(_, diagnosis)) => Some(PromptDiagnosis {
+                        rule: diagnosis.rule.clone(),
+                        shape: diagnosis.shape.clone(),
+                        title_shape: diagnosis.title.clone(),
+                    }),
+                    _ => None,
+                },
+                makers,
+                ..HoldingPane::default()
+            };
             Holding {
-                maker_will_hear: !makers::tells(&messages.service, panes, makers, &holding.pane)
-                    .is_empty(),
+                maker_will_hear: !pane_facts.makers.is_empty(),
                 held_reason: match (&waking.held, wake) {
                     (Some(held), WakeState::Held) => Some(held.why().into_owned()),
                     _ => None,
@@ -408,6 +566,7 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
                 wake,
                 prompt,
                 closed,
+                pane_facts: Some(pane_facts),
                 stale: false,
             }
         })
@@ -430,15 +589,18 @@ pub(super) fn look(shared: &Arc<Shared>, makers: &Makers, telling: &mut Telling)
         if messages.handing_over {
             return;
         }
-        let now = here(&messages, &panes, makers);
+        let mut now = here(&messages, &panes, makers);
+        messages.holdings.stamp(&mut now);
         let mut homed: HashMap<String, BTreeMap<Key, Holding>> = HashMap::new();
         for entry in &now {
             if let Some(home) = messages.service.home_of(&entry.group) {
                 homed.entry(home).or_default().insert(key_of(entry), entry.clone());
             }
         }
-        let changed = if plugins { messages.holdings.replace(now) } else { Vec::new() };
-        tell_plugins(&messages, changed);
+        let changed = messages.holdings.replace(now);
+        if plugins {
+            tell_plugins(&messages, changed);
+        }
         homed
     };
     telling.tell(shared, &links, homed);
@@ -536,6 +698,45 @@ mod tests {
     fn members(holdings: &Holdings) -> Vec<(String, u64, bool)> {
         let entries = holdings.entries();
         entries.into_iter().map(|entry| (entry.member, entry.first, entry.stale)).collect()
+    }
+
+    #[test]
+    fn a_new_link_invalidates_a_guard_even_if_its_revision_matches() {
+        let mut holdings = Holdings::default();
+        let guard = HoldingGuard {
+            group: "g".to_string(),
+            member: "a".to_string(),
+            first: 1,
+            revision: 5,
+            epoch: 10,
+            stale: false,
+        };
+        let entry = Holding {
+            pane_facts: Some(HoldingPane { revision: 5, ..HoldingPane::default() }),
+            ..held("a", 1)
+        };
+        holdings.replace(vec![entry]);
+        holdings.sent_epochs.insert("far".to_string(), 10);
+        assert!(holdings.local_matches(&guard, Some("far")).is_some());
+
+        holdings.sent_epochs.insert("far".to_string(), 20);
+        assert!(holdings.local_matches(&guard, Some("far")).is_none());
+        let current = HoldingGuard { epoch: 20, ..guard };
+        assert!(holdings.local_matches(&current, Some("far")).is_some());
+    }
+
+    #[test]
+    fn a_holding_revision_changes_only_with_the_facts() {
+        let mut holdings = Holdings::default();
+        let mut entries = [Holding { pane_facts: Some(HoldingPane::default()), ..held("a", 1) }];
+        holdings.stamp(&mut entries);
+        assert_eq!(holdings.replace(entries.to_vec()).len(), 1);
+        holdings.stamp(&mut entries);
+        assert!(holdings.replace(entries.to_vec()).is_empty());
+        entries[0].pane_facts.as_mut().unwrap().activity = Some(Activity::Working);
+        holdings.stamp(&mut entries);
+        assert_eq!(entries[0].pane_facts.as_ref().unwrap().revision, 2);
+        assert_eq!(holdings.replace(entries.to_vec()).len(), 1);
     }
 
     #[test]
