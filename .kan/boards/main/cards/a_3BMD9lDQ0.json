@@ -18,6 +18,12 @@
       "body": "Also failed in a full ./dev at load 23 on 2026-12-04 (passed alone twice): CLI without_a_window::with_no_window_the_daemon_lists_reads_types_into_and_waits_on_its_panes, at line 302. The row it judged was the header line, \"no window answered; the muster-daemon at /tmp/muster-test/d95228-90/daemon.sock holds:\", not p2's row: the test finds the row with text.lines().find(|line| line.contains(\u0026callsign)), so any earlier line containing the callsign's text (the temp path, say) is taken as the row. Likely a test bug, not load: match the row by its leading column, not a substring anywhere.",
       "author": "Alexander Terp",
       "created_at_millis": 1796394857915
+    },
+    {
+      "id": "c_3BXAx2flg",
+      "body": "Fixed 2026-12-04 (test-only): the without_a_window row lookup (matched the socket path by substring), the four arranging tests and relay::a_withheld_answer (an unrelated pane record update landing inside the expected sequence). Each reproduced deterministically before the fix and passed 20 runs at load 12-16 after. Not reproduced in 50 runs at load 16-39: api_corpus::subscribing and foreign_master::a_master_without_the_forward_is_ended_and_replaced, so this card stays open for them. Evidence: round-6/baseline-5e*.jsonl.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796414051164
     }
   ],
   "created_at_millis": 1796387919936,
@@ -28,7 +34,7 @@
   "provenance": "agent-approved",
   "title": "Flaky under load: api_corpus::subscribing misses a paneAppeared, fake_ssh foreign_master ends too late",
   "type": "bug",
-  "updated_at_millis": 1796394857915,
+  "updated_at_millis": 1796414051164,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796387919936}
   ]

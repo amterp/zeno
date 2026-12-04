@@ -6,6 +6,14 @@
     "backend"
   ],
   "column": "done",
+  "comments": [
+    {
+      "id": "c_3BXAxa7ZV",
+      "body": "Not reproduced in 50 runs at load 16-38 on d636e9ad1 (longest 18.2 s; the final wait it once timed out on took at most 170 ms). The timeout predates 6a6b0435e, which serializes prompt reports; closed as likely fixed by it, cause unconfirmed. Reopen if it recurs.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796414051501
+    }
+  ],
   "created_at_millis": 1796377943758,
   "creator": "Alexander Terp",
   "description": "`doorbell::a_carried_message_stays_unread_until_a_reported_prompt_holds_its_wake` (crates/muster-daemon/tests/daemon) timed out after 20s waiting for the carried message to be read in a full `./dev` run at load 42 on 2026-12-04. Alone it passes in about 16.5s, three runs of three, so the budget leaves almost no margin. Find what takes 16s (a fixed wait it could replace with an event?) rather than raising the timeout.\n\nAgent-approved: fixes a defect (the owner treats flakes as bugs), overturns no decision, adds no interface, and changes nothing outside the repo.",
@@ -14,7 +22,7 @@
   "provenance": "agent-approved",
   "title": "Flaky: doorbell carried-message test needs 16s of its 20s budget and times out under load",
   "type": "bug",
-  "updated_at_millis": 1796414040787,
+  "updated_at_millis": 1796414051501,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796377943758},
     {"field":"column","value":"done","at":1796414040787}
