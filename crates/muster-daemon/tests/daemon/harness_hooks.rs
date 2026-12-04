@@ -1025,6 +1025,7 @@ fn opencodes_plugin_mints_rotates_and_scopes_shell_env_token() {
         r#"{"type":"session.status","properties":{"sessionID":"ses_b","status":{"type":"busy"}}}"#,
         r#"{"shell_env":true,"sessionID":"ses_b"}"#,
         r#"{"shell_env":true,"sessionID":"ses_a"}"#,
+        r#"{"shell_env":true,"sessionID":"ses_child"}"#,
         r#"{"type":"session.created","properties":{"sessionID":"ses_c","info":{"id":"ses_c"}}}"#,
         r#"{"shell_env":true,"sessionID":"ses_c"}"#,
     ]
@@ -1061,6 +1062,7 @@ fn opencodes_plugin_mints_rotates_and_scopes_shell_env_token() {
             "ses_other=<unset>",
             "ses_b=mdt_fixture_2",
             "ses_a=<unset>",
+            "ses_child=<unset>",
             "ses_c=mdt_fixture_3",
         ]
     );

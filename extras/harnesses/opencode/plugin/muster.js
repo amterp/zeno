@@ -16,9 +16,9 @@ import { execFile } from "node:child_process";
 // What OpenCode's events have said so far, which decides what the next one means.
 function initial() {
   return {
-    // Sessions a sub-agent runs in: their turns start and end inside the main session's, and
-    // reporting them would read the pane idle while its agent works.
-    children: new Set(),
+    // Sessions a sub-agent runs in, mapped to their parent session id: their turns start and end
+    // inside the main session's, and reporting them would read the pane idle while its agent works.
+    children: new Map(),
     permissions: new Set(),
     state: null,
     // The cost of each assistant message, by id, since each is reported as it grows.
@@ -37,7 +37,7 @@ function reports(event, seen, window = () => undefined) {
   const info = properties.info ?? {};
   const session = properties.sessionID ?? info.sessionID ?? info.id;
   if ((event.type === "session.created" || event.type === "session.updated") && info.parentID) {
-    seen.children.add(info.id);
+    seen.children.set(info.id, info.parentID);
   }
   if (session !== undefined && seen.children.has(session)) {
     // A sub-agent's turn is inside the main session's, but its permission prompt holds the whole
@@ -166,6 +166,17 @@ async function windows(client) {
     // Without it the model is still reported, and context is not.
   }
   return found;
+}
+
+// Walks child->parent links to the top-level session id, guarding against cycles.
+function rootSession(seen, session) {
+  let current = session;
+  const visited = new Set();
+  while (seen.children.has(current) && !visited.has(current)) {
+    visited.add(current);
+    current = seen.children.get(current);
+  }
+  return current;
 }
 
 function envWithoutToken() {
@@ -304,8 +315,7 @@ export const Muster = async ({ client }) => {
       if (
         session !== undefined &&
         seen.session !== undefined &&
-        session !== seen.session &&
-        !seen.children.has(session)
+        rootSession(seen, session) !== seen.session
       ) {
         return;
       }

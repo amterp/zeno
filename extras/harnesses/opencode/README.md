@@ -64,10 +64,12 @@ model costs nothing.
 - **Sub-agents counted.** The sessions are seen, and left out, but not counted.
 - **Messages fetched by hooks.** OpenCode is rung at an empty prompt instead.
 
-An `opencode run` that an agent starts from its shell inherits `$MUSTER_DAEMON`, and with the
-plugin installed it reports into the agent's pane. Start it as
-`env -u MUSTER_DAEMON -u MUSTER_PANE -u MUSTER_PANE_TOKEN opencode run ...` so it does not report
-into or inherit the parent pane's delegated attachment.
+Because the plugin exports `MUSTER_PANE_TOKEN` through `shell.env`, any nested agent started from
+OpenCode's shell (such as `opencode run`, `claude -p`, or `codex exec`) inherits that token, skips
+Muster's process-group walk, and can act as the OpenCode pane for `muster msg` and matching-agent
+or unnamed reports. Start nested agents as
+`env -u MUSTER_DAEMON -u MUSTER_PANE -u MUSTER_PANE_TOKEN ...` when they should be sessions of
+their own.
 
 ## What was checked
 

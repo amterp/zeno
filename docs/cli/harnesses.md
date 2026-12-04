@@ -309,12 +309,12 @@ From inside the pane's foreground agent process, mint a token with:
     token=$("$MUSTER_DAEMON" delegate mint)
     token=$("$MUSTER_DAEMON" delegate mint --attachment sess-1)
 
-`delegate mint` requires positive attribution to the pane's live foreground agent: the daemon checks
-the calling process against the pane's exact foreground agent PID and process group, and refuses
-whenever attribution is missing, inconclusive, nested, or for another pane. It prints only the
-bearer token (`mdt_...`) to stdout and never echoes tokens to stderr. Each pane holds at most 64
-attachments; `--attachment` defaults to empty, takes at most 128 bytes, and rejects control
-characters.
+`delegate mint` requires positive attribution to the pane's live foreground agent: the daemon
+resolves the calling process's nearest identified agent ancestor, checks that it is the pane's live
+foreground agent PID in its process group, and refuses whenever attribution is missing,
+inconclusive, nested, or for another pane. It prints only the bearer token (`mdt_...`) to stdout
+and never echoes tokens to stderr. Each pane holds at most 64 attachments; `--attachment` defaults
+to empty, takes at most 128 bytes, and rejects control characters.
 
 Hand the token to the worker and pass it through the `MUSTER_PANE_TOKEN` environment variable on
 `"$MUSTER_DAEMON" report`, `muster msg` (`post`, `read`, `wait`), and shell commands scoped to that
