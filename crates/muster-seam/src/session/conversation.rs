@@ -422,9 +422,14 @@ fn open_box(session: &mut Session, window: WindowId, group: &GroupKey, pane: &Pa
     let draft = session.windows[window].drafts.get(group).cloned();
     let adopted = draft.is_some();
     entry.insert(MessageBox { group: group.clone(), draft, sending: None });
-    if adopted && session.boxes.save() {
+    if !adopted {
+        return;
+    }
+    if session.boxes.save() {
         session.windows[window].drafts.remove(group);
         super::save(session, window);
+    } else if let Some(box_) = session.boxes.panes.get_mut(pane) {
+        box_.draft = None;
     }
 }
 
