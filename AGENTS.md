@@ -123,6 +123,10 @@ answer or hands it on**, including the ones it only translates onward - for libg
 daemon's when it is about the daemon's own interface, which Muster never shows you. And within the file, a table when
 a subject has several answers, a root key when it has one.
 
+Settings live in `config.toml` (including `[plugins.<name>]` tuning tables, `[packages]`, and `theme`), with an
+optional `init.lua` beside it for Lua plugin code (`docs/architecture.md`, Fencil: `config-toml-and-init-lua`,
+`lua-agent-plugins`, `package-fetching-and-pinning`).
+
 ## Driving Muster
 
 Everything a chord does, `muster` does. `muster window` says what a window is showing and what

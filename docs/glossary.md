@@ -60,9 +60,10 @@ One name per concept; docs and code use these terms. Alphabetical.
   no override: read, then post.
 - **harness** - the program an agent runs in: Claude Code, Codex, Gemini. Named by its detection manifest's id
   (`claude`, `codex`).
-- **harness adapter** - everything that supplies a harness's capabilities: its detection manifest, its hooks and
-  plugin files in `extras/<harness>/`, its recordings and observations, and its live tier (MIP-5). Data and files,
-  not daemon code; not the backend's **adapter** above.
+- **harness adapter** - the self-contained directory that supplies a harness's capabilities: its `manifest.toml`,
+  optional `adapter.toml`, harness-side hooks and plugin files, and optional bounded install/refresh helpers
+  (Fencil: `harness-catalog`, superseding MIP-5's narrow Rust exception). Passive data on load, not compiled Rust
+  code per harness and not a daemon Lua **plugin**; not the backend's **adapter** above.
 - **helper** - a pane an agent started for its own work with `pane new --helper`, recorded on the pane as its
   **maker**'s (MIP-7). Made hidden and quiet, into the hidden tab its maker's helpers share, listed under its maker,
   brought forward and put away with the others (`pane show --helpers-of`), and telling its maker when it blocks, gets
@@ -86,6 +87,9 @@ One name per concept; docs and code use these terms. Alphabetical.
   means to draw.
 - **off screen** - a pane in a tab this window holds and is not showing, or behind a zoom. Ordinary, and one click
   away.
+- **package** - a git repository or local directory named under `[packages]` in `config.toml` and managed with
+  `muster package`, pinned to a commit SHA and never auto-updated unless opted in. One package may supply any
+  combination of `harnesses/`, `plugins/`, and `themes/` (Fencil: `package-fetching-and-pinning`).
 - **pane** - a terminal or canvas inside a tab's tree, owned by a daemon.
 - **pane channel** - the output stream feeding one surface: the program's own bytes, passed through by the daemon.
 - **pane id** - what Muster calls a pane for good: `p1w3r07bsd`, minted by Muster rather than borrowed from the
@@ -97,6 +101,9 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **pane tree** - the split layout inside one tab; daemon truth.
 - **participant** - an agent, or the human as `@human`, known by name to one daemon's messaging, with a place in
   the log of every group it has joined. Another machine's participant is `name@machine` there.
+- **plugin** - a unit of standard Lua 5.4 code (built-in or user-supplied) running inside `muster-daemon` that
+  registers **listeners**, **actions**, **timers**, CLI **commands**, and custom API **records** or **events**
+  (Fencil: `lua-agent-plugins`). Separate from a **harness adapter**.
 - **policy** - a group's four rules, enforced by the group's home daemon: whom an unaddressed post wakes (`ring`), whom each
   author may address (`allow`), who may change the group (`membership`), and whether it is `paused`, holding every
   wake but the human's (MIP-4, section 8).
@@ -130,6 +137,9 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **tab name** - what Muster calls a tab: `t1w3r07bsd`, from the same registry as a pane name and on the same terms,
   and what every message and every CLI argument means by a tab. Nothing tells a tab which tab it is, so no pane's
   environment carries one - a script reads it out of `muster window`.
+- **theme** - a shareable Muster TOML file setting terminal `[colors]` and optional `[chrome]` surfaces (`sidebar`,
+  `header`, `surface`), selected with `theme = "<name or path>"` in `config.toml`; unset chrome keys still derive
+  from terminal colors via `ChromePalette` (Fencil: `chrome-colors`).
 - **vocabulary** - the backend contract's nouns and verbs, owned by Muster; the contract corpus is its executable
   form.
 - **wake** - the one-line notice that messages are waiting, sent to a participant once per group until it reads;

@@ -24,3 +24,21 @@ already store it, and old plugin commands apply the same decoding regardless of 
 were invoked. The adapter crate stays independent of the wire schema and message service
 so the catalog can use it without a dependency cycle.
 '''
+
+[[revisions]]
+id = "1xzfjcwh"
+base = "nyp9kczn"
+date = 2026-12-04
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "Each harness adapter's own hook scripts translate vendor hook payloads and transcript compaction boundaries into normalized `report` and `muster msg` fields before calling Muster. Inbox discovery and wire encoding are declared as data in `adapter.toml` over a generic bounded Unix inbox transport. Rust keeps address identity, process attribution, liveness, routing, and delivery guarantees with no vendor-specific hook or inbox code."
+why = "Follows directly from removing all specific harness implementations from Rust so third-party harnesses can supply hook translation and detached-session inboxes without editing Muster's crates."
+change = "Moved vendor hook translation into each adapter's own hook scripts and inbox discovery/encoding into data in adapter.toml, leaving no vendor format code in Rust crates."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "Rust holds the primitives but does not implement any specific harnesses ... all harnesses are built as a user would be able to build one for their custom harness"
+  note = "Ruling that no harness-specific code stays in Rust crates, moving hook format parsing and inbox discovery/encoding into harness adapter directories."

@@ -1,14 +1,20 @@
 ---
 mip: 5
 title: Harnesses - what Muster uses from an agent program, and an adapter for each
-status: Draft
+status: Superseded in part (2026-12-03; see Fencil harness-catalog and harness-inbox-and-hook-formats)
 kind: Architecture
 created: 2026-10-03
-decided:
+decided: 2026-12-03
 supersedes:
-superseded-by:
+superseded-by: Fencil harness-catalog@r2, harness-inbox-and-hook-formats@r2
 related: 3, 4
 ---
+
+> **2026-12-03 update:** Decision 1's narrow Rust exception (keeping per-harness code such as Claude Code's inbox
+> or compiled installers in `crates/muster-adapters`) and Decision 2's static-only harness list are superseded by
+> Fencil `harness-catalog@r2` and `harness-inbox-and-hook-formats@r2`. Rust now holds only generic primitives and
+> implements no specific harness; every bundled and user harness adapter loads as a file-based directory through one
+> shared loader, inspected live with `muster harness list` and `muster harness check`.
 
 # MIP-5: Harnesses - what Muster uses from an agent program, and an adapter for each
 

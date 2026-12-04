@@ -1,0 +1,26 @@
+id = "config-toml-and-init-lua"
+question = "How are declarative settings and Lua plugin code split in configuration?"
+tags = ["configuration", "lua", "plugins"]
+paths = ["crates/muster-core/src/config.rs", "docs/configuration.md"]
+
+[[revisions]]
+id = "xkeq3wow"
+date = 2026-12-04
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Settings remain in `config.toml` (preserving strict unknown-key refusal and atomic all-or-nothing reload), including `[plugins.<name>]` tuning tables for built-in and user plugins. An optional `init.lua` beside `config.toml` holds user Lua code. Lua reads configuration read-only (`muster.config`) and does not mutate `config.toml` settings at runtime."
+why = "Keeping static settings in TOML avoids silent typo bugs and keeps hot-reload predictable, while `init.lua` gives full scripting power for listeners, actions, keybindings, and custom behavior without forcing simple users to write Lua for fonts or colors."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "Agreed with TOML for settings and init.lua for code."
+  note = "Choosing config.toml for settings plus optional init.lua for code instead of replacing config.toml with Lua."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "Question five. Yeah, that all sounds good as well"
+  note = "Confirming config.toml stays the single source of settings (including [plugins.<name>] tables), readable read-only from Lua."

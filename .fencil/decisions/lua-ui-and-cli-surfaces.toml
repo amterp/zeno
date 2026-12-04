@@ -1,0 +1,20 @@
+id = "lua-ui-and-cli-surfaces"
+question = "What UI surfaces, API outputs, and CLI commands may a Lua plugin expose?"
+tags = ["lua", "plugins", "ui", "api", "cli"]
+paths = ["proto/muster_api.proto", "crates/muster-cli/src/main.rs", "docs/architecture.md"]
+
+[[revisions]]
+id = "atpe5an3"
+date = 2026-12-04
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Lua plugins interact with the person through three bounded native UI slots - omni bar prompts (`ui.pick` and `ui.input`), Muster's existing Markdown+options banner (`ui.banner`), and keyed pane decorations (badges, subtitles, and status) rendered natively in the sidebar and pane header - with no native UI layout language; richer views open a canvas. In v1 of the Lua runtime, plugins may also publish namespaced custom records (included in `api.subscribe` snapshots, with optional persistence) and custom events on the daemon API for external tools to consume, and register named actions (callable from the omni bar, keybindings, API, and `muster action run`) plus custom CLI subcommands (such as `muster wake`) with typed arg/flag specs. Core structural CLI verbs (`pane`, `tab`, `window`, `msg`, `canvas`, `events`, `harness`, `plugin`, `package`, `docs`, `daemons`, `completions`) remain in Rust and always take precedence over plugin commands."
+why = "Three bounded native slots cover interactive prompts, async alerts, and live status/progress badges (including non-agent CLI tools) without building a cross-platform UI layout framework across Rust, protobuf C-ABI, and native shells or risking a broken script blinding the workspace. Including custom API records/events and plugin CLI subcommands in v1 avoids stopgaps and lets non-core features like `muster wake` live entirely in Lua plugins."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "So, for example, I think the daemon API should be part of the version 1 Lua runtime design. ... Question four. Now all of this sounds reasonable to me ... I agree with your quick last few questions. ... For question five, yep, that sounds great and is exactly what I'm kind of hoping for."
+  note = "Approving custom API records/events/actions in v1, the three bounded native UI slots (no sidebar layout DSL), and Lua plugins declaring typed CLI subcommands while core structural verbs stay in Rust."

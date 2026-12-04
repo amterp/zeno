@@ -23,3 +23,27 @@ the CLI, app, daemon and package checks find the same adapter without duplicatin
 vendor policy or requiring every harness to implement a common trait.
 '''
 review = "Please confirm that this boundary and preservation of existing harness behavior match your direction for the refactor."
+
+[[revisions]]
+id = "shbig2n9"
+base = "lrkmihrq"
+date = 2026-12-04
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "Rust holds only generic harness primitives and implements no specific harness. Every harness adapter - bundled (Claude Code, Codex, Antigravity, OpenCode) and user-supplied alike - is a directory (`manifest.toml`, optional `adapter.toml`, harness-side hooks, and optional bounded install/refresh/stale-check helpers) loaded through one shared loader. Loading is strictly passive data (no code runs on load or per terminal redraw), and harness adapters stay a separate mechanism from daemon Lua plugins."
+why = "Building all four bundled harnesses through the exact same file-based loader a user uses dogfoods every primitive across four real harnesses and ensures no capability works only for compiled-in IDs. Keeping manifest and adapter loading passive preserves startup safety and hot-path screen detection speed."
+change = "Replaced the compiled-in harness catalog with file-based harness adapter directories loaded through one shared loader, leaving no specific harness implemented in Rust."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "Rust holds the primitives but does not implement any specific harnesses ... all harnesses are built as a user would be able to build one for their custom harness"
+  note = "Ruling after reviewing two independent reviews on whether any per-harness code should remain in Rust."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "Okay, and that makes sense regarding harness adapter directories. Agreed with choice number one."
+  note = "Confirming harness adapter directories stay passive data on load plus harness-side hooks and bounded install helpers, separate from daemon Lua plugins."

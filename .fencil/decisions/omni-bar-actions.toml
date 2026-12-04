@@ -1,0 +1,21 @@
+id = "omni-bar-actions"
+question = "Does the Cmd-K omni bar run actions as well as finding panes?"
+tags = ["ui", "shell", "keymap"]
+paths = ["crates/muster-core/src/input/bindings.rs", "Sources/MusterMac/MenuActions.swift", "Sources/MusterMac/Shortcuts.swift"]
+
+[[revisions]]
+id = "o7xe8nwn"
+date = 2026-12-04
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Yes. The Cmd-K overlay is called the omni bar. It searches every pane across tabs and windows (callsign matches always rank first) and runs any built-in or Lua-registered action (with a prefix such as `>` showing actions only), built over Muster's existing action list and menu metadata."
+why = "Muster ships actions with no default chord and will gain user-defined Lua actions; combining pane jump and command palette in one Cmd-K bar makes every action discoverable without adding a second overlay or rewriting the protocol."
+review = "Quote summarizes the owner's earlier-today ruling from the session notes rather than a raw verbatim transcript; confirm if desired."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "The Cmd-K bar is the [omni bar] and runs actions too."
+  note = "Ruling on whether the Cmd-K pane finder also runs actions: panes rank first with callsign winning, and a prefix such as '>' shows actions only."

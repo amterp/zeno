@@ -1,0 +1,20 @@
+id = "wake-carried-read"
+question = "What counts as an agent having read a short message carried directly in a wake line?"
+tags = ["messaging", "doorbell", "harnesses"]
+paths = ["crates/muster-daemon/src/messages/doorbell.rs", "crates/muster-daemon/src/messages/mod.rs"]
+
+[[revisions]]
+id = "pci62cvd"
+date = 2026-12-04
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A carried message counts as read only when the harness adapter reports that the prompt was accepted (for example via Claude Code's `UserPromptSubmit` hook). Harnesses whose adapter cannot report prompt acceptance do not carry message bodies in wakes. Carried bodies are quoted and escaped to prevent header or attribution spoofing, and `--answer` replies to questions remain on ordinary `msg read`."
+why = "Counting a carried message as read merely because the prompt went empty after Return can advance the read cursor past a message that a hook rejected or a restart dropped. Requiring explicit prompt-acceptance confirmation from the adapter preserves unread-guard safety while still putting short `@human` approvals directly into the user turn text for reviewers such as Claude Code's auto-mode reviewer."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "Yeah, and agreed with number eleven"
+  note = "Approving numbered question 11 (card a_35QQjxC5T): count carried messages as read only when the harness adapter reports prompt acceptance, do not carry where unsupported, quote/escape carried text, and keep --answer replies on ordinary read."

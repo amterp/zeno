@@ -37,3 +37,28 @@ default themes.'''
   date = 2026-11-08
   quote = "Yep, I agree with all of this. Sounds great."
   note = "Agreeing to several proposals at once, this answer among them."
+
+[[revisions]]
+id = "52hxqmqj"
+base = "ih67m962"
+date = 2026-12-04
+recorded_by = "other"
+discussion = "ui-redesign-2026-11"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "Muster supports shareable TOML theme files (about five shipped, plus user files and installed packages) selected with `theme = \"<name or path>\"` in `config.toml`. A theme may set terminal `[colors]` and optional `[chrome]` surfaces (`sidebar`, `header`, `surface`), with explicit keys in `config.toml` overriding the theme. Any chrome key left unset still derives from terminal colors through `ChromePalette` with the minimum-contrast floor. Muster supports only its own TOML theme format and does not parse foreign formats such as Ghostty themes."
+why = "The owner revisited the earlier no-themes stance so users can customize every color in a detailed, shareable config file without Muster shipping a huge theme catalog. Keeping ChromePalette derivation as the fallback means minimal terminal-only themes still produce legible chrome, while avoiding a foreign Ghostty parser keeps one strict config format."
+change = "Revisited from first principles: Muster now supports shareable TOML themes that can set both terminal and chrome colors, with automatic derivation remaining the default for unset chrome keys."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "There's no reason why we can't support themes. ... [about five shipped, plus] the primitives that lets users really customize everything themselves in a detailed config file [that] they can share as a theme."
+  note = "Reversing the earlier no-themes stance when reviewing Muster's direction."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "Cool. Yep, agreed with points one"
+  note = "Approving numbered point 1: Muster TOML themes only (no Ghostty theme import), [colors] plus optional [chrome] surfaces (sidebar, header, surface), config.toml overrides winning over theme, and ChromePalette derivation for unset chrome keys."

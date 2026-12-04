@@ -1672,6 +1672,39 @@ daemon restores before its manifests have loaded. The arguments come from the pr
 was made with, so a wrapper has already expanded into the harness's own flags, which the manifest can describe, and
 an agent started by hand at the shell has them too.
 
+## Extensibility: harness adapters and Lua plugins
+
+Muster separates two extension mechanisms that answer two different questions (Fencil: `harness-catalog`,
+`lua-agent-plugins`, `lua-runtime-placement-and-scope`, `lua-ui-and-cli-surfaces`, `config-toml-and-init-lua`,
+`package-fetching-and-pinning`):
+
+- **A harness adapter teaches Muster about a program running inside a pane.** Each adapter - bundled (Claude Code,
+  Codex, Antigravity, OpenCode) and user-supplied alike - is a directory holding `manifest.toml`, an optional
+  `adapter.toml`, the hook or plugin files the harness itself runs, and optional bounded helpers invoked only on
+  explicit install, refresh, or stale-copy checks. Loading is strictly passive data (zero code runs on load or per
+  terminal redraw), and Rust implements no specific harness: it holds only the generic screen, attribution, inbox,
+  and helper primitives.
+- **A Lua plugin tells Muster what to do across panes.** Standard Lua 5.4 runs inside each pane's owning daemon
+  (sandboxed via `mlua` with memory and instruction budgets), so plugins survive the app quitting or another machine
+  disconnecting. Listeners default to local-owned subjects (`scope = "local"`) with opt-in `scope = "all"` on linked
+  daemons. Muster's own agent automations (compaction first, then helpers, stall notices, and messaging behaviors)
+  are built as shipped Lua plugins using only user-facing primitives. Rust keeps per-byte work, readiness-gated
+  typing (the doorbell), delivery guarantees, attribution, and durability; Lua decides what to do and when.
+
+Declarative settings stay in `config.toml` (including `[plugins.<name>]` tuning tables), read-only from Lua, with an
+optional `init.lua` beside it for user code. Built-in plugins ship in the daemon's data archive; user Lua pushes from
+the laptop over the daemon protocol and caches on disk, while durable plugin state lives behind a namespaced
+`PluginStore` trait backed by atomic JSON files carried across handoffs. Plugins interact with the person through
+three native UI slots - omni bar prompts (`ui.pick`, `ui.input`), Muster's banner (`ui.banner`), and keyed pane
+decorations rendered in the sidebar and header - plus interactive canvases (page JavaScript enabled by default under
+WebKit lockdown mode on macOS 26.4+; Fencil: `macos-minimum-version`, `canvas-scripts-off`). Plugins can also publish
+namespaced records and events on the daemon API and declare typed CLI subcommands (such as `muster wake`), while core
+structural CLI verbs remain in Rust and always take precedence.
+
+Third-party harness adapters, Lua plugins, and TOML themes share one package manager (`muster package` backed by
+`[packages]` in `config.toml`), pinned to a commit SHA, never auto-updated unless opted in per source, validated
+before replacing loaded state, and synced to SSH machines over the daemon link rather than cloned remotely.
+
 ## The diagnostic log
 
 One run, one file, every process. The app names it, and every bridge it spawns inherits the path, so a keystroke

@@ -1,0 +1,20 @@
+id = "macos-minimum-version"
+question = "What minimum macOS version does Muster target?"
+tags = ["macos", "packaging", "shell"]
+paths = ["Package.swift", "dev", "packaging/homebrew/muster.rb"]
+
+[[revisions]]
+id = "v6t3t0kr"
+date = 2026-12-04
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "macOS 26.4+. Muster does not maintain fallbacks for older macOS releases such as macOS 14."
+why = "Muster is early and targets a technical audience running current macOS. Setting the floor to macOS 26.4 lets Muster rely directly on modern OS APIs such as `WKWebpagePreferences.securityRestrictionMode = .lockdown` for sandboxed interactive canvases without dual code paths."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "I don't want Muster to target macOS 14 Plus, by the way. I think we can target macOS 26 Plus. ... nobody's really running muster on really, really old macOS devices."
+  note = "Ruling to bump Muster's macOS deployment target from 14+ to 26+ (26.4+ to unlock WebKit lockdown mode for canvas JavaScript)."

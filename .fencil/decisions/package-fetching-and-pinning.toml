@@ -1,0 +1,26 @@
+id = "package-fetching-and-pinning"
+question = "How does Muster fetch and manage third-party harness adapters, Lua plugins, and themes?"
+tags = ["packages", "harnesses", "plugins", "theming", "security"]
+paths = ["crates/muster-core/src/config.rs", "docs/configuration.md"]
+
+[[revisions]]
+id = "mk2ac0c2"
+date = 2026-12-04
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "Muster provides one shared package manager (`muster package add`, `update`, `remove`, `list`, configured under `[packages]` in `config.toml`) that fetches repositories a person explicitly names, pinned to a commit SHA and never updated automatically unless opted in per source. A single package repository may provide any combination of `harnesses/`, `plugins/`, and `themes/` (with a `muster-package.toml` manifest). Updates are validated before replacing loaded state, and SSH machines receive package files over the daemon link rather than cloning directly."
+why = "Harness adapters, Lua plugins, and themes all need the same safe fetching, commit pinning, validation, and SSH distribution mechanics. Building one shared package engine avoids three duplicate implementations and lets one repo ship a harness adapter alongside a companion Lua plugin or theme. Never auto-updating unasked avoids executing unreviewed code silently."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "if I have a personal repository with my own plugins or if I have a plugin repo from someone I do trust I want to be able to tell Muster to fetch from that ... [not updated automatically] unless you opt into it [since that] would be a security issue potentially"
+  note = "Ruling that Muster may fetch packages from explicitly named repos, pinned and never auto-updated unless opted in."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "Agreed with choice number two."
+  note = "Approving one shared package manager (`muster package` / `[packages]`) covering harnesses, Lua plugins, and themes instead of separate per-kind fetchers."

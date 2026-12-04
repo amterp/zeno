@@ -1,0 +1,20 @@
+id = "osc-7501-and-7577-adoption"
+question = "How does Muster handle OSC 7501 program status and OSC 7577 program resume sequences?"
+tags = ["protocols", "detection", "harnesses", "resume"]
+paths = ["crates/muster-detect/src/osc.rs", "crates/muster-daemon/src/pane.rs", "crates/muster-detect/src/detector.rs"]
+
+[[revisions]]
+id = "pcgyuv1m"
+date = 2026-12-04
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "Muster adopts OSC 7501 (Program Status Protocol) and OSC 7577 (Program Resume Protocol) as published without proposing upstream extensions. On non-agent panes, OSC 7501 directly drives displayed state (`working`, `blocked`, `done`, `error`, and status message), cleared on the next shell prompt (`OSC 133 A`) or process exit (`done` and `error` persist per spec). On recognized agent panes, precedence is hook `report` > screen manifest > OSC 7501, and OSC 7501 sets primary agent state only when the harness manifest opts in (`trust_osc_7501 = true`); all status events carry provenance (`source = \"osc7501\"`). For OSC 7577, a harness manifest's `[session]` resume takes precedence and 7577 serves as fallback under user-editable trust rules in `config.toml`; bundled harness adapters do not emit 7577."
+why = "Adopting Rex's OSC protocols gives plain CLI tools and future harnesses native sidebar status and signed resume support without per-program adapters, while preserving hook attribution and screen arbitration so untrusted stdout cannot spoof an active coding agent."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "yeah, agreed on point two as well for both of those protocols"
+  note = "Approving the proposed OSC 7501 rules (plain panes show state directly; agent panes rank hook > screen > 7501 with manifest opt-in and source provenance; no upstream extension proposal) and OSC 7577 rules (manifest resume wins; 7577 fallback with editable trust rules; bundled adapters do not emit 7577)."

@@ -1,0 +1,32 @@
+id = "lua-agent-plugins"
+question = "Where do Muster's agent automation features live, in what language, and how are ports tested?"
+tags = ["lua", "plugins", "architecture", "testing"]
+paths = ["crates/muster-daemon/src/compaction.rs", "crates/muster-daemon/src/messages/makers.rs", "crates/muster-daemon/src/messages/stalls.rs", "crates/muster-daemon/src/messages/doorbell.rs", "docs/architecture.md"]
+
+[[revisions]]
+id = "u32rox1e"
+date = 2026-12-04
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "Muster's agent automation features (compaction first, then helpers, stall notices, and messaging policies) are rebuilt as standard Lua 5.4 plugins (via `mlua`, sandboxed with restricted stdlib, memory cap, and instruction budget) shipped with Muster and using only user-facing primitives. Rust keeps per-byte work, readiness-gated typing (the doorbell mechanism), delivery guarantees, attribution, and durability; Lua decides what to do and when. Terminology: Lua units are called plugins (with listeners, actions, timers, records, and events inside them). Porting a feature to Lua never weakens tests: tests may adapt where behavior genuinely changes (explaining why) and should grow."
+why = "Two independent reviews advised keeping existing agent features in Rust and only exposing primitives for user overrides, citing ~6,000 lines of subtle Rust state machines. The owner overruled that advice because agent-assisted building makes the port affordable and dogfooding Muster's own features on user-facing primitives is what proves the primitives are complete and ergonomic. Standard Lua 5.4 was chosen over Luau (and Rad ruled out) because terminal users and coding agents already know standard Lua from Neovim, WezTerm, and Rex."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "I would actually say we should rebuild. We should expose those primitives and Lua will do the compaction ... I think that's clearly the right answer. ... why not just use standard Lua if that's what so many other technologies have used"
+  note = "Overruling two reviews that advised keeping built-in agent policies in Rust, and choosing standard Lua over Luau."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "that kind of zero tolerance policy risks some really weird behavior by later sessions ... at best adding more tests and altering them a little bit, not to weaken, but to face the realities of changes that we're making"
+  note = "Rejecting a strict 'existing tests pass unchanged' rule while requiring that Lua ports never weaken test coverage, and confirming the Rust-vs-Lua boundary."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "I agree with plug-in."
+  note = "Choosing 'plugin' over 'extension' or 'rule' as the term for Lua units (built-in plugins and user plugins)."

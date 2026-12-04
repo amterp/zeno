@@ -1,0 +1,26 @@
+id = "lua-runtime-placement-and-scope"
+question = "Where does the Lua runtime execute, how do user scripts reach remote daemons, and where does plugin state live?"
+tags = ["lua", "plugins", "daemon", "ssh", "persistence"]
+paths = ["crates/muster-daemon/src/persist.rs", "crates/muster-daemon/src/session.rs", "docs/architecture.md"]
+
+[[revisions]]
+id = "u57wgrzf"
+date = 2026-12-04
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "The Lua runtime runs inside each pane's owning daemon so plugins keep working if the app quits or another machine disconnects. Listeners default to local-owned subjects (`scope = \"local\"`) and can opt into `scope = \"all\"` on linked daemons to observe mirrored remote panes; built-in plugins follow one owner per subject (a pane's daemon for per-pane behavior such as compaction, a group's home daemon for group behavior such as stall notices). Built-in plugins ship inside the daemon data archive; user `init.lua` and local Lua plugins push from the laptop over the daemon protocol and cache on disk so remote restarts work without a window. Durable plugin state uses a namespaced `PluginStore` trait backed by atomic JSON files beside daemon state (carried across daemon handoffs). Timers run on the daemon's clock so offline tests can advance a fake clock deterministically."
+why = "Running Lua only on the laptop would stop remote compaction and stall watches whenever the laptop sleeps. Local-by-default listener scope prevents double-firing across linked daemons. Pushing user Lua over the daemon protocol matches how Muster already pushes settings without clobbering remote dotfiles. An atomic JSON file behind a Rust trait keeps the static Linux daemon binary small with zero new database crates while allowing a future storage swap."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "things should continue to work if one of the daemons goes down"
+  note = "Ruling that Lua runs inside each pane's owning daemon rather than only on the laptop."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-03
+  quote = "Question two. Yeah, I kind of agree with all the recommendations you're laying out there. Yes, for question three, for code distribution, I agree. I also agree with durable state. ... And yes, agreed with the timers as well. ... yes good on json for KV."
+  note = "Approving per-daemon local-by-default scope with opt-in scope='all', pushing user Lua over the daemon protocol, a trait-backed JSON KV store carried across handoffs, and daemon-clock timers."
