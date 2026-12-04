@@ -28,7 +28,7 @@ func linkingTheCore(from profile: String) -> [String] {
 
 let package = Package(
   name: "muster",
-  platforms: [.macOS(.v14)],
+  platforms: [.macOS("26.4")],
   dependencies: [
     // The seam's runtime, and - as `swift run protoc` and `swift run protoc-gen-swift` -
     // its code generator too. It vendors protoc's own C++ source, so `./dev --proto`

@@ -248,7 +248,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "$archive" \
             --title "Muster $version" \
             --generate-notes \
-            --notes "${notes}Apple Silicon, macOS 14 or newer. Notarized and stapled.
+            --notes "${notes}Apple Silicon, macOS 26.4 or newer. Notarized and stapled.
 
           \`\`\`
           brew install amterp/tap/muster

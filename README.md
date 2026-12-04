@@ -13,7 +13,7 @@
 
     brew install amterp/tap/muster
 
-Apple Silicon, macOS 14 or newer. One command brings the app and the `muster` command, because they
+Apple Silicon, macOS 26.4 or newer. One command brings the app and the `muster` command, because they
 are one artifact - the CLI is a file inside the bundle, built from the same commit and carrying the
 same signature.
 

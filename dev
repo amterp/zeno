@@ -35,6 +35,7 @@ args:
 // once per machine, so a checkout carries its own compiler and a pin move breaks no other.
 ZIG = "tools/zig"
 ZIG_PIN = "deps/zig.pin"
+MINIMUM_MACOS = "26.4"
 GHOSTTY_REPO = "https://github.com/ghostty-org/ghostty"
 GHOSTTY_DIR = "deps/ghostty"
 XCFRAMEWORK = "deps/ghostty/macos/GhosttyKit.xcframework"
@@ -1021,7 +1022,7 @@ fn write_daemon_bundle(contents, swift_bin):
       <key>CFBundlePackageType</key><string>APPL</string>
       <key>CFBundleShortVersionString</key><string>{version}</string>
       <key>CFBundleVersion</key><string>{version}</string>
-      <key>LSMinimumSystemVersion</key><string>14.0</string>
+      <key>LSMinimumSystemVersion</key><string>{MINIMUM_MACOS}</string>
       <key>LSUIElement</key><true/>
       <key>NSAppSleepDisabled</key><true/>
       <key>NSSupportsAutomaticTermination</key><false/>
@@ -1056,7 +1057,7 @@ fn write_info_plist(contents):
       <key>CFBundlePackageType</key><string>APPL</string>
       <key>CFBundleShortVersionString</key><string>{version}</string>
       <key>CFBundleVersion</key><string>{version}</string>
-      <key>LSMinimumSystemVersion</key><string>14.0</string>
+      <key>LSMinimumSystemVersion</key><string>{MINIMUM_MACOS}</string>
       <key>NSHighResolutionCapable</key><true/>
       <key>NSSupportsAutomaticTermination</key><false/>
       <key>NSSupportsSuddenTermination</key><false/>
