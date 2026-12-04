@@ -966,18 +966,7 @@ fn carry(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) ->
             queued(shared.lock().ask_ready_line(pane, asked).map(|()| true))
         }
         Intent::CloseOrphan { pane, expect_rest_since_ms } => {
-            let expected = match expect_rest_since_ms {
-                Some(since_ms) => {
-                    let witness = shared.messages().helper_facts.rest_witness(pane, *since_ms);
-                    let Some(witness) = witness else { return Carried::refused("pane_changed") };
-                    Some(witness)
-                }
-                None => None,
-            };
-            match shared.lock().close_with_maker(pane, expected) {
-                Ok(()) => Carried::Ended { outcome: "done", reason: None },
-                Err(reason) => Carried::refused(reason),
-            }
+            close_orphan(shared, pane, *expect_rest_since_ms)
         }
         Intent::Post { .. }
         | Intent::TellMaker { .. }
@@ -985,6 +974,21 @@ fn carry(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) ->
         | Intent::WakeAgain { .. } => {
             said(intents, submitted.id, carry_message(shared, intents, submitted))
         }
+    }
+}
+
+fn close_orphan(shared: &Shared, pane: &str, expect_rest_since_ms: Option<u64>) -> Carried {
+    let expected = match expect_rest_since_ms {
+        Some(since_ms) => {
+            let witness = shared.messages().helper_facts.rest_witness(pane, since_ms);
+            let Some(witness) = witness else { return Carried::refused("pane_changed") };
+            Some(witness)
+        }
+        None => None,
+    };
+    match shared.lock().close_with_maker(pane, expected) {
+        Ok(()) => Carried::Ended { outcome: "done", reason: None },
+        Err(reason) => Carried::refused(reason),
     }
 }
 
