@@ -28,6 +28,10 @@ const BATCH: usize = 64;
 /// and what a handoff carried and could not write is tried again.
 const SWEEP: Duration = Duration::from_mins(1);
 
+/// How long a worker whose state went to a successor waits for it to say whether to resume or
+/// stop, before looking again; it does nothing else meanwhile.
+const QUIESCED_WAIT: Duration = Duration::from_mins(1);
+
 /// How often a daemon still bringing its saved panes back is asked whether it has finished, which
 /// no timer fires before: a timer for a pane not back yet would take that pane as gone.
 const RESTORING_POLL: Duration = Duration::from_millis(100);
@@ -227,7 +231,11 @@ impl Worker {
         let mut sleep = self.maintain();
         while self.phase != Phase::Stopping {
             let until_sweep = self.sweep_at.saturating_duration_since(Instant::now());
-            let wait = sleep.map_or(until_sweep, |sleep| sleep.min(until_sweep));
+            let wait = match self.phase {
+                // Its state is the successor's now: nothing here writes it until it resumes.
+                Phase::Quiesced => QUIESCED_WAIT,
+                _ => sleep.map_or(until_sweep, |sleep| sleep.min(until_sweep)),
+            };
             match receiver.recv_timeout(wait) {
                 Ok(message) => self.handle(message),
                 Err(RecvTimeoutError::Timeout) => {}
@@ -238,7 +246,7 @@ impl Worker {
             }
             self.handle_waiting(receiver);
             self.deliver_queued(receiver);
-            if self.phase != Phase::Stopping {
+            if self.phase == Phase::Serving {
                 sleep = self.maintain();
             }
         }
