@@ -8,19 +8,20 @@
   "blocked_by": [
     "a_3B65FEz8P"
   ],
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796349485125,
   "creator": "Alexander Terp",
   "description": "Approved by the owner on 2026-12-03. Lets a modified or wrapped harness (such as a custom fork of Claude Code or OpenCode) write extends = '\u003cid\u003e' and override only the screen rules or regions that differ instead of copying 450 lines of TOML.\n\n## Build\n\n- extends = '\u003cid\u003e' in manifest.toml inherits rows, regions, rules, helpers, [server], and [session]; keys the variant sets replace the base's.\n- Identity is never inherited: aliases and script_paths are the variant's own so it cannot hijack the stock harness's panes.\n- A report naming the base id is accepted for a pane running the variant, passing the exact same process attribution check for every report field (fixing fields currently taken without an agent check in session.rs:3113,3310,6643 and facts.rs:23-60).\n- A derived manifest automatically reloads whenever its base manifest changes.\n\n## Done when\n\nA fake derived harness in the integration suite extends a base manifest, overrides one screen rule, reloads when the base changes, and accepts attributed base-id hook reports for every field.",
   "id": "a_3B65I9c46",
   "parent": "a_3B65D4TzV",
-  "position": "ZJx",
+  "position": "Ysa",
   "provenance": "approved",
   "title": "Manifest inheritance (extends): a variant harness adapter reuses a base manifest and adapter",
   "type": "feature",
-  "updated_at_millis": 1796358275740,
+  "updated_at_millis": 1796381648113,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796349485125},
-    {"field":"column","value":"backlog-hi","at":1796358201632}
+    {"field":"column","value":"backlog-hi","at":1796358201632},
+    {"field":"column","value":"done","at":1796381648113}
   ]
 }

@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-variant-harness",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "uncommitted",
+  "created_at_millis": 1796381648491,
+  "creator": "Alexander Terp",
+  "description": "A manifest that `extends` another can replace a base rule (same id) or add one, but not remove one. A variant whose fork no longer shows a screen the base matches has to override the rule with one that never matches. Raised by the worker that built extends (a_3B65I9c46). ai-proposed: new manifest syntax, a public format; the owner decides whether it is wanted.",
+  "id": "a_3BJa0V6QN",
+  "position": "b03",
+  "provenance": "ai-proposed",
+  "title": "A variant harness can drop a rule it inherits through extends",
+  "type": "feature",
+  "updated_at_millis": 1796381648491,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796381648491}
+  ]
+}
