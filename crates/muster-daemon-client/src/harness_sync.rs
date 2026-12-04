@@ -36,6 +36,11 @@ pub const SYNC_BYTES: u64 = 16 * 1024 * 1024;
 /// dated 1970, so this digest is also how the far daemon tells one sync from the next.
 pub const STAMP: &str = ".synced";
 
+/// The file a sync puts in each directory it makes beside `synced/harnesses` before unpacking
+/// into it, so a later sync clears only what a sync left: a directory named like one, a person's
+/// backup say, is never its to remove.
+const MADE: &str = ".made-by-sync";
+
 /// What a sync sends: every harness directory under one root that can go, as one archive.
 #[derive(Debug)]
 pub struct Packed {
@@ -344,7 +349,10 @@ pub fn sync(
 /// it holding a stamp. Anything else there - a directory, a link elsewhere - could be the
 /// machine's own harness directories, and the directory holding the path must not be a link
 /// either. Each sync's directory carries its shell's pid, so two syncs at once never write into one
-/// directory, and one an interrupted sync left is removed by the next once that pid has gone.
+/// directory, and one an interrupted sync left is removed by the next once that pid has gone: only
+/// one holding [`MADE`], and never the one the path names when it is removed. A sync points the path
+/// only at its own directory, so once a sync's pid has gone the path can no longer come to name its
+/// directory, and that check cannot be overtaken by another sync.
 ///
 /// `mv` renames a link without following it only when told: `-h` on macOS and the BSDs, `-T` with
 /// GNU and BusyBox. One that takes neither fails before anything changes.
@@ -365,10 +373,14 @@ fn sync_script(there: &Path, stamp: &str) -> String {
          answer unchanged; fi; \
          for d in \"$p/$n\".*; do b=\"${{d##*/}}\"; i=\"${{b#\"$n\".}}\"; i=\"${{i%%.*}}\"; \
          case \"$i\" in ''|*[!0-9]*) continue;; esac; \
-         if [ \"$b\" != \"$c\" ] && ! kill -0 \"$i\" 2>/dev/null; then rm -rf \"$d\"; fi; done; \
+         if kill -0 \"$i\" 2>/dev/null; then continue; fi; \
+         if [ -L \"$d\" ]; then [ \"$b\" = \"$n.$i.link\" ] || continue; \
+         elif [ ! -f \"$d/{MADE}\" ]; then continue; fi; \
+         if [ \"$b\" = \"$(readlink \"$r\" 2>/dev/null)\" ]; then continue; fi; \
+         rm -rf \"$d\"; done; \
          s=\"$n.$$.{tag}\"; l=\"$p/$n.$$.link\"; \
          case \"$(uname -s)\" in Darwin|*BSD|DragonFly) f=-h;; *) f=-T;; esac; \
-         mkdir -p \"$p\" && rm -rf \"$p/$s\" \"$l\" && mkdir -m 700 \"$p/$s\" && \
+         mkdir -p \"$p\" && rm -rf \"$p/$s\" \"$l\" && mkdir -m 700 \"$p/$s\" && : > \"$p/$s/{MADE}\" && \
          tar -xf - -C \"$p/$s\" && printf %s {stamp} > \"$p/$s/{STAMP}\" && \
          ln -s \"$s\" \"$l\" && mv \"$f\" \"$l\" \"$r\" || {{ rm -rf \"$p/$s\" \"$l\"; exit 1; }}; \
          if [ -n \"$c\" ]; then rm -rf \"$p/$c\"; fi; echo synced"
@@ -779,9 +791,73 @@ mod tests {
         let home = root.join("far/.muster");
         let running = home.join(format!("synced/harnesses.{}.abc", std::process::id()));
         write(&running.join("widget/manifest.toml"), "id = \"widget\"\n");
+        write(&running.join(MADE), "");
         write(&root.join("near/widget/manifest.toml"), "id = \"widget\"\n");
         sync(&Here, &installed_in(&home), Some(&root.join("near"))).unwrap();
         assert!(running.join("widget/manifest.toml").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A directory named as a sync names its own, with no mark a sync made it, is a person's,
+    /// and a sync leaves it whatever pid its name holds.
+    #[test]
+    fn a_directory_no_sync_made_is_left_alone() {
+        let root = scratch("backup-beside");
+        let home = root.join("far/.muster");
+        let backup = home.join("synced/harnesses.99999999.saved");
+        write(&backup.join("widget/manifest.toml"), "id = \"widget\" # kept\n");
+        write(&root.join("near/widget/manifest.toml"), "id = \"widget\"\n");
+        let installed = installed_in(&home);
+        sync(&Here, &installed, Some(&root.join("near"))).unwrap();
+        write(&root.join("near/widget/manifest.toml"), "id = \"widget\" # changed\n");
+        sync(&Here, &installed, Some(&root.join("near"))).unwrap();
+        assert!(backup.join("widget/manifest.toml").is_file(), "the backup is kept");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Another sync that finishes while this one runs leaves the path naming its directory, and
+    /// this one, failing after, must not have cleared that directory as a leftover: it reads where
+    /// the path leads as it clears, not as it started.
+    #[test]
+    fn a_sync_that_finished_meanwhile_keeps_its_copy_in_use() {
+        let root = scratch("overtaken");
+        let home = root.join("far/.muster");
+        let installed = installed_in(&home);
+        let near = root.join("near");
+        write(&near.join("widget/manifest.toml"), "id = \"widget\" # first\n");
+        sync(&Here, &installed, Some(&near)).unwrap();
+        write(&near.join("widget/manifest.toml"), "id = \"widget\" # second\n");
+
+        // The other sync publishes from inside this one's read of the stamp, after this one has
+        // read where the path led: it copies the copy in use into a directory of its own, under a
+        // pid that has gone, points the path at it and removes the one before. This sync's `mv`
+        // then fails.
+        let fakes = root.join("fakes");
+        let flag = root.join("published");
+        let rename = if cfg!(target_os = "linux") { "-T" } else { "-h" };
+        let cat = format!(
+            "#!/bin/sh
+/bin/cat \"$@\"\nif [ ! -e '{flag}' ]; then : > '{flag}'\n\
+             p='{p}'; old=$(/usr/bin/readlink \"$p/harnesses\")\n\
+             /bin/cp -R \"$p/$old\" \"$p/harnesses.99999999.other\"\n\
+             /bin/ln -s harnesses.99999999.other \"$p/other.link\"\n\
+             /bin/mv {rename} \"$p/other.link\" \"$p/harnesses\"\n\
+             /bin/rm -rf \"$p/$old\"\nfi\n",
+            flag = flag.display(),
+            p = home.join("synced").display(),
+        );
+        for (name, body) in [("cat", cat.as_str()), ("mv", "#!/bin/sh\nexit 1\n")] {
+            write(&fakes.join(name), body);
+            std::fs::set_permissions(fakes.join(name), std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+        }
+        assert!(sync(&PathFirst(fakes), &installed, Some(&near)).is_err());
+        assert!(flag.exists(), "the other sync ran");
+        assert_eq!(
+            std::fs::read_to_string(home.join("synced/harnesses/widget/manifest.toml")).unwrap(),
+            "id = \"widget\" # first\n",
+            "the other sync's copy is in use"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
