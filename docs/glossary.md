@@ -40,6 +40,9 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **core** - the headless, OS-free view-model: mirror, dispatcher, keymap, attention, config.
 - **daemon** - one running backend server instance owning PTYs and sessions, local or remote.
 - **data plane** - output only: pane channels, adapter to surface, bypassing the core.
+- **decoration** - a keyed badge, subtitle or status a **plugin** puts on a pane, drawn by the shell in the agent
+  list row and the pane header. On the pane's record; it never changes the pane's **agent state**
+  (`lua-plugins.md`, section 12.3).
 - **devenv container** - the repo's Linux container, running sshd and no daemon until a remote test or an attach
   installs this build's; dev sandbox and remote-path test fixture in one.
 - **document** - the Markdown, HTML, or image bytes a canvas holds, with a title and, for an image, a media type.
@@ -73,7 +76,10 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **hold** - which window a tab belongs to. Every tab is held by exactly one window, open or closed, and a window
   lists only the tabs it holds; the record is `~/.muster/state/<install>/holding/tabs.toml`, which the app keeps.
 - **intent** - a requested mutation sent to a daemon (split, close, resize, zoom, input, spawn). Muster never
-  mutates; it requests.
+  mutates; it requests. A **plugin** sends its own, each with the conditions it must still meet when the daemon
+  carries it out, and hears the outcome as an `intent.done` **observation** (`lua-plugins.md`, section 6.2).
+- **listener** - a function a **plugin** registers with `muster.on` to run on one kind of **observation**. It hears
+  only subjects its own daemon owns unless it asks for `scope = "all"`.
 - **maker** - the pane a **helper** belongs to, by its id, kept by the helper's daemon for the helper's life. It may
   be on another machine, or closed.
 - **message box** - the field at the foot of a conversation that the human posts from; each window keeps its own draft
@@ -85,6 +91,8 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **Needs you** - the queue of everything asking for the human. The code and the CLI call it the asking list
   (`asking`), and ⌘⇧A goes to its first. Nothing on screen goes by the name yet: it is what MIP-9 calls the queue it
   means to draw.
+- **observation** - an owned copy of one accepted change (a pane's state, a fact, a message posted), queued to the
+  daemon's plugin thread for **listeners**. Never pane output (`lua-plugins.md`, section 6.1).
 - **off screen** - a pane in a tab this window holds and is not showing, or behind a zoom. Ordinary, and one click
   away.
 - **package** - a git repository or local directory named under `[packages]` in `config.toml` and managed with

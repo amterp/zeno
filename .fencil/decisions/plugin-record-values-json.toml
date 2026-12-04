@@ -1,0 +1,15 @@
+id = "plugin-record-values-json"
+question = "How is a plugin-defined record or event value carried on the daemon API?"
+tags = ["lua", "plugins", "api"]
+paths = ["docs/lua-plugins.md", "proto/muster_api.proto"]
+
+[[revisions]]
+id = "zsj7l6xj"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "As one JSON value in a string field, with the plugin's id, a namespace, a key and an optional pane as typed fields beside it."
+why = "A client in any language already has a JSON parser, and the value's shape is the plugin's business, not the schema's. Rejected: a typed protobuf value message of our own, or google.protobuf.Struct, which add schema and client code and still cannot describe a particular record's fields. The cost is that the API schema says nothing about what a record holds."
+review = "Overnight design decision for morning review"

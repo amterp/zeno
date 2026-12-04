@@ -1,0 +1,15 @@
+id = "lua-state-per-plugin"
+question = "How many Lua states and threads does a daemon run its plugins on?"
+tags = ["lua", "plugins", "daemon"]
+paths = ["docs/lua-plugins.md"]
+
+[[revisions]]
+id = "2rl83nwd"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Each plugin gets its own Lua state, and every state runs on one worker thread per daemon. Plugins run in layering order, and a plugin's listeners in the order it registered them. Plugins cannot call each other's functions; they share events and actions."
+why = "A state per plugin makes the memory cap, the instruction budget and the circuit breaker belong to one plugin, and stops a plugin reading or replacing another's globals. One thread makes handler order deterministic, which the offline tests depend on. Rejected: one shared state (a leak in one plugin exhausts the cap for all) and a thread per plugin (handler order varies between runs). The cost is that a handler that reaches its budget delays the others by at most that budget."
+review = "Overnight design decision for morning review"

@@ -1676,7 +1676,8 @@ an agent started by hand at the shell has them too.
 
 Muster separates two extension mechanisms that answer two different questions (Fencil: `harness-catalog`,
 `lua-agent-plugins`, `lua-runtime-placement-and-scope`, `lua-ui-and-cli-surfaces`, `config-toml-and-init-lua`,
-`package-fetching-and-pinning`):
+`package-fetching-and-pinning`). [`lua-plugins.md`](lua-plugins.md) is the design the plugin runtime is built from:
+its crates, the Lua API, the wire formats and the test harness.
 
 - **A harness adapter teaches Muster about a program running inside a pane.** Each adapter - bundled (Claude Code,
   Codex, Antigravity, OpenCode) and user-supplied alike - is a directory holding `manifest.toml`, an optional

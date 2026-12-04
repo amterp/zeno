@@ -1,0 +1,15 @@
+id = "plugin-store-files"
+question = "Where does a plugin's durable state live on disk, and how does it cross a handoff?"
+tags = ["lua", "plugins", "persistence", "handoff"]
+paths = ["docs/lua-plugins.md", "crates/muster-daemon/src/persist.rs"]
+
+[[revisions]]
+id = "dsk3euyx"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "One JSON file per plugin at ~/.muster/daemon/<install>.plugins/state/<plugin>.json, written with persist::replace, holding a format version, the plugin's own keys, an entry per pane, entries for closed panes kept until the pane can no longer be reopened, durable timers and persisted records. A plugin's file is capped at 256 KiB. A handing-over daemon flushes and sends every plugin's state as bytes in the handoff's Session frame, and the successor imports them before loading any plugin."
+why = "The owner ruled atomic JSON files beside daemon state behind a PluginStore trait, carried across handoffs; this fixes the layout. One file per plugin keeps a corrupt or oversized file one plugin's problem and lets a removed plugin's state be deleted alone. Keeping a closed pane's entry gives a reopened pane its state back. The bytes travel in the handoff, though both daemons share a directory, so the successor never depends on a write having reached the disk, as the rest of the handoff does not. The format is persisted, so later changes follow the state file's rule: new fields need defaults, and anything else raises the version."
+review = "Overnight design decision for morning review"

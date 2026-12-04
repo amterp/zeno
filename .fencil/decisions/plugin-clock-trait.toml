@@ -1,0 +1,15 @@
+id = "plugin-clock-trait"
+question = "How do plugin timers get a clock that tests can advance?"
+tags = ["lua", "plugins", "testing"]
+paths = ["docs/lua-plugins.md"]
+
+[[revisions]]
+id = "np5m0ajw"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The muster-lua crate defines a Clock trait (wall time in milliseconds and a monotonic reading) with a system and a fake implementation. Plugin timers and the os.time family inside Lua read it. The daemon's own direct clock reads are not moved onto it."
+why = "The owner ruled that plugin timers run on the daemon's clock so offline tests can advance a fake one, and the daemon has no injectable clock: it reads Instant::now() directly in about 170 places. A trait used only by the plugin runtime meets the ruling without that retrofit, which nobody asked for and which would touch every timing path in the daemon. The cost is two notions of time in one process until the daemon's reads are moved, if they ever are."
+review = "Overnight design decision for morning review"

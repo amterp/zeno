@@ -60,8 +60,8 @@ thresholds, `daemon/messages/compacts.rs` types the line through `daemon/message
 
 One gap the port has to close: `pane.compact` takes no expected session, has no guard against work
 already pending, and carries no operation id (`compact` in `daemon/api/acting.rs`, `Compaction::ask`).
-A second request replaces a person's follow-up. A plugin acts on a fact a moment old, so this gets
-worse before it gets better. Section 6.2 gives the request its conditional form.
+A second request replaces a person's follow-up. A plugin acts on a fact a moment old, so it would
+hit this race more often than a person does. Section 6.2 gives the request its conditional form.
 
 ### 1.2 Helper monitoring
 
@@ -104,8 +104,8 @@ worse before it gets better. Section 6.2 gives the request its conditional form.
 
 ## 2. The primitives the four need
 
-Taking the union, a plugin needs to read these facts, hear these events, keep this state, and ask
-for these actions. The last column says which feature needs each: C compaction, H helper
+Together the four read these facts, hear these events, keep this state, and ask for these
+actions. The last column says which feature needs each: C compaction, H helper
 monitoring, S stall notices. The doorbell needs none, because it stays in Rust (section 3.4).
 
 | Primitive | Kind | Needed by |
@@ -178,8 +178,9 @@ goes, and `Session::past_compact_at`, `past_nudge_at` and `nudges_due` with it.
 ### 3.4 The doorbell
 
 The doorbell stays in Rust whole. It is the readiness-gated typing the ruling names, it runs on
-facts read within milliseconds of acting (the prompt, the last keystroke), and a plugin a queue
-away cannot hold those. Its twelve constants stay compiled in for v1.
+facts read within milliseconds of acting (the prompt, the last keystroke). A plugin learns a fact
+only after it has crossed a queue, by which time the prompt may have changed. Its twelve constants
+stay compiled in for v1.
 
 Plugins reach it only through three requests: a post, which the daemon delivers by whichever path
 reaches the recipient (`message-delivery-path`); `wake_again`; and `type_when_ready`, which runs the
@@ -453,7 +454,7 @@ end)
 ### 5.3 Lifecycle
 
 **Load.** The runtime reads `plugin.toml`, refuses a plugin whose `api` is above the daemon's
-(section 11.3), creates the state, restores the plugin's store, and runs `init.lua` under the load
+(section 10.3), creates the state, restores the plugin's store, and runs `init.lua` under the load
 budget. Registration (`muster.on`, `muster.action`, `muster.command`, `muster.every`) is allowed
 during load and refused afterwards with an error, except `muster.after` and `muster.schedule`,
 which handlers call. A plugin whose `init.lua` raises is not loaded, and its previous version, if
@@ -748,8 +749,8 @@ muster.on("pane.state", { scope = "all" }, fn)
   owned by the daemon that holds its PTY. A group is owned by its home daemon (`home_of`).
   Observations with no subject (`person.reach`, `busy.changed`) are local to each daemon.
 - **`all`**: it also hears observations about mirrored panes and groups, with `ev.owned == false`.
-  Two linked daemons running an `all` listener both hear every event. A plugin that asks for `all`
-  takes on not acting twice.
+  Two linked daemons running an `all` listener both hear every event, so a plugin that asks for
+  `all` must itself make sure only one copy acts.
 
 Timers, actions and commands run on the daemon they were registered or invoked on, and have no
 scope.

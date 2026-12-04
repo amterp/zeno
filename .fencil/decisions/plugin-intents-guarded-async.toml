@@ -1,0 +1,15 @@
+id = "plugin-intents-guarded-async"
+question = "How does a plugin's request to act on a pane run, and how does it avoid acting on a stale fact?"
+tags = ["lua", "plugins", "daemon", "compaction"]
+paths = ["docs/lua-plugins.md", "crates/muster-daemon/src/compaction.rs", "crates/muster-daemon/src/api/acting.rs"]
+
+[[revisions]]
+id = "7qz2poaw"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A plugin's call returns an operation id at once and never blocks. The daemon carries the intent out after the handler returns, through the same Session::handle path a CLI request takes, checks its guards under the session lock, and sends the plugin an intent.done observation with outcome done, refused, gave_up, superseded or lost. Intents that type into a pane take expect_session and unless_pending guards. The same two fields are added to pane.compact and pane.clear on the CLI and the daemon API."
+why = "A plugin runs on a copy of the daemon's state a queue behind the truth, so an action has to be checked against the state as it is when it runs, not as the plugin saw it. Returning at once keeps Lua from ever waiting on the session lock, which rules out a deadlock between the plugin thread and a request waiting on a plugin. Rejected: a blocking call that returns the outcome (a handler would hold its budget across typing that can take many seconds) and coroutine await (harder budgets, reload and tests; it can be added later over the same intents)."
+review = "Overnight design decision for morning review"
