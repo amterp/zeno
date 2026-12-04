@@ -158,6 +158,11 @@ fn a_wait_on_a_context_never_said_says_so(open: &Open) {
 
 /// `pane compact` reaches the pane's daemon, which types the compaction at the agent's prompt.
 fn a_compaction_reaches_the_agent_through_the_window(open: &Open) {
+    let guarded =
+        muster(open, &["pane", "compact", "--pane", &open.pane, "--expect-context", "99"]);
+    let refused = String::from_utf8_lossy(&guarded.stderr);
+    assert_eq!(guarded.status.code(), Some(1), "{refused}");
+    assert!(refused.contains("context_changed"), "{refused}");
     let ran = muster(open, &["pane", "compact", "--pane", &open.pane, "keep", "the", "notes"]);
     assert_eq!(ran.status.code(), Some(0), "{}", String::from_utf8_lossy(&ran.stderr));
     let heard = open.daemon.root().join("home/fake-agent-heard");

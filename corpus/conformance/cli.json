@@ -1322,6 +1322,61 @@
       }
     },
     {
+      "name": "a compaction can be made conditional on the context it was asked about",
+      "why": "A rule decides to compact on facts a moment old. Naming the session and the context generation it read, and refusing behind work already queued, means a compaction asked of a context that has since moved on does nothing.",
+      "given": {
+        "argv": [
+          "pane",
+          "compact",
+          "--pane",
+          "p1w3r07bsd",
+          "--expect-session",
+          "s-1",
+          "--expect-context",
+          "4",
+          "--unless-pending",
+          "--operation",
+          "full"
+        ]
+      },
+      "expect": {
+        "request": {
+          "compact_pane": {
+            "pane_id": "p1w3r07bsd",
+            "guards": {
+              "expect_session": "s-1",
+              "expect_context": 4,
+              "unless_pending": true,
+              "operation": "full"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a clear queued under a name is taken back by that name",
+      "why": "Work queued under an operation can be cancelled before it is typed, without touching what somebody else queued.",
+      "given": {
+        "argv": ["pane", "clear", "p1w3r07bsd", "--operation", "fresh", "--cancel"]
+      },
+      "expect": {
+        "request": {
+          "clear_agent": {
+            "pane_id": "p1w3r07bsd",
+            "guards": { "operation": "fresh", "cancel": true }
+          }
+        }
+      }
+    },
+    {
+      "name": "a cancel needs the operation it takes back",
+      "why": "Cancelling takes back only work queued under a name, so a cancel with no name could mean nothing.",
+      "given": {
+        "argv": ["pane", "compact", "--pane", "p1w3r07bsd", "--cancel"]
+      },
+      "expect": { "usage": "MissingRequiredArgument" }
+    },
+    {
       "name": "clearing a pane's agent names it bare and says what to start on",
       "why": "An orchestrator hands a worker its next assignment in a fresh context: the clear empties what the last one left, and the prompt after it points at the new brief.",
       "given": {

@@ -25,13 +25,13 @@ use muster_core::input::check_sent_keys;
 use muster_core::names::could_be_minted;
 use muster_proto::{
     AdjustFontSize, ArrangePane, CanvasDocument, CanvasKind, CapturePane, ClearAgent, ClosePane,
-    CloseTab, CompactPane, CreateTab, EqualizePanes, FocusAsking, FocusHistory, FocusPane,
-    FocusPaneAt, FocusRelative, FocusTab, FocusTabRelative, HideHelpers, HidePane, HideTab,
-    LeaveConversation, MarkUnread, MoveTab, OpenCanvas, PaneCompaction, QuietPane, ReadCanvas,
-    ReadClosedPanes, ReadDaemons, ReadPane, ReadWindow, ReattachPane, ReloadConfig, RemoveFromTab,
-    RenamePane, RenameTab, ReopenPane, Request, ResizePane, RestartAgent, SendToPane, SetPaneColor,
-    SetTabColor, ShowConversation, ShowHelpers, ShowPane, SplitPane, ToggleSidebar, UpgradeMuster,
-    WatchPanes, WriteCanvas, ZoomPane, request,
+    CloseTab, CompactPane, CompactionGuards, CreateTab, EqualizePanes, FocusAsking, FocusHistory,
+    FocusPane, FocusPaneAt, FocusRelative, FocusTab, FocusTabRelative, HideHelpers, HidePane,
+    HideTab, LeaveConversation, MarkUnread, MoveTab, OpenCanvas, PaneCompaction, QuietPane,
+    ReadCanvas, ReadClosedPanes, ReadDaemons, ReadPane, ReadWindow, ReattachPane, ReloadConfig,
+    RemoveFromTab, RenamePane, RenameTab, ReopenPane, Request, ResizePane, RestartAgent,
+    SendToPane, SetPaneColor, SetTabColor, ShowConversation, ShowHelpers, ShowPane, SplitPane,
+    ToggleSidebar, UpgradeMuster, WatchPanes, WriteCanvas, ZoomPane, request,
 };
 
 use crate::{docs, environment};
@@ -904,6 +904,9 @@ enum Doing {
         /// A prompt to type once the compaction has run, so the agent carries on
         #[arg(long, value_name = "PROMPT")]
         then: Option<String>,
+
+        #[command(flatten)]
+        guards: Guards,
     },
 
     /// Clear the context of a pane's agent, beginning a new session, once it is idle at an empty
@@ -922,6 +925,9 @@ enum Doing {
         /// A prompt to type once the clear has run, so the agent starts on something
         #[arg(long, value_name = "PROMPT")]
         then: Option<String>,
+
+        #[command(flatten)]
+        guards: Guards,
     },
 
     /// Mark a pane's idle agent unread, so it reads done and asks for you until you next look at it
@@ -1453,6 +1459,48 @@ enum WithCanvas {
         #[arg(long, value_name = "FILE", value_parser = reference)]
         output: Option<String>,
     },
+}
+
+/// What the pane must still be when a compaction or a clear is taken and when it is typed.
+#[derive(Debug, clap::Args)]
+struct Guards {
+    /// Only while the agent is still in this session
+    #[arg(long, value_name = "ID", conflicts_with = "expect_no_session")]
+    expect_session: Option<String>,
+
+    /// Only while the agent is in no session
+    #[arg(long)]
+    expect_no_session: bool,
+
+    /// Only while the pane's context generation is still this one
+    #[arg(long, value_name = "N")]
+    expect_context: Option<u64>,
+
+    /// Refuse if a compaction, a clear or the prompt after one is already waiting
+    #[arg(long)]
+    unless_pending: bool,
+
+    /// Queue it under this name, which --cancel takes back by
+    #[arg(long, value_name = "NAME")]
+    operation: Option<String>,
+
+    /// Take back what was queued under --operation instead of queuing anything
+    #[arg(long, requires = "operation")]
+    cancel: bool,
+}
+
+impl Guards {
+    fn wire(&self) -> Option<CompactionGuards> {
+        let guards = CompactionGuards {
+            expect_session: self.expect_session.clone(),
+            expect_no_session: self.expect_no_session,
+            expect_context: self.expect_context,
+            unless_pending: self.unless_pending,
+            operation: self.operation.clone(),
+            cancel: self.cancel,
+        };
+        (guards != CompactionGuards::default()).then_some(guards)
+    }
 }
 
 #[derive(Debug, clap::Args)]
@@ -2076,12 +2124,13 @@ fn pane(
             color: color.clone(),
             ..SetPaneColor::default()
         })),
-        Doing::Compact { pane, focus, then } => {
-            compact(pane.as_ref(), focus, then.as_deref(), environment)
+        Doing::Compact { pane, focus, then, guards } => {
+            compact(pane.as_ref(), focus, then.as_deref(), guards.wire(), environment)
         }
-        Doing::Clear { pane, then, .. } => send(request::Payload::ClearAgent(ClearAgent {
+        Doing::Clear { pane, then, guards, .. } => send(request::Payload::ClearAgent(ClearAgent {
             pane_id: pane_ref(pane.as_ref(), environment),
             then: then.clone().unwrap_or_default(),
+            guards: guards.wire(),
             ..ClearAgent::default()
         })),
         Doing::Unread { pane, .. } => send(request::Payload::MarkUnread(MarkUnread {
@@ -2235,12 +2284,14 @@ fn compact(
     pane: Option<&String>,
     focus: &[String],
     then: Option<&str>,
+    guards: Option<CompactionGuards>,
     environment: &BTreeMap<String, String>,
 ) -> Asking {
     send(request::Payload::CompactPane(CompactPane {
         pane_id: pane_ref(pane, environment),
         focus: focus.join(" "),
         then: then.unwrap_or_default().to_string(),
+        guards,
         ..CompactPane::default()
     }))
 }

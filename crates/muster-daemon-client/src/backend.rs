@@ -14,8 +14,9 @@ use muster_core::Key;
 use muster_core::canvas::CanvasRead;
 use muster_core::input::{InputEvent, InputSink, NotSent};
 use muster_core::intent::{
-    BackendChannel, BackendIntent, Directory, Grid, InTree, MoveDestination, NewPane, NewPaneBody,
-    Outcome, PanePlacement, Refusal, Reopened, Restarted, Side,
+    BackendChannel, BackendIntent, CompactionGuards, Directory, ExpectedSession, Grid, InTree,
+    MoveDestination, NewPane, NewPaneBody, Outcome, PanePlacement, Refusal, Reopened, Restarted,
+    Side,
 };
 use muster_core::mirror::Mirror;
 use muster_core::mirror::backend::{PaneId, TabId};
@@ -166,6 +167,28 @@ impl DaemonBackend {
             Some(refused) => Err(Refusal::Declined(refused)),
             None => Ok(()),
         }
+    }
+
+    /// The daemon's form of a compaction's guards, refused by a daemon too old to check them.
+    fn compaction_guards(
+        &self,
+        guards: CompactionGuards,
+    ) -> Result<Option<pane_request::Guards>, Refusal> {
+        if !guards.any() {
+            return Ok(None);
+        }
+        self.speaks_since(proto::version::PLUGINS, "guard a compaction")?;
+        Ok(Some(pane_request::Guards {
+            expect_session: match &guards.session {
+                Some(ExpectedSession::Is(session)) => Some(session.clone()),
+                _ => None,
+            },
+            expect_no_session: guards.session == Some(ExpectedSession::NoSession),
+            expect_context: guards.context,
+            unless_pending: guards.unless_pending,
+            operation: guards.operation,
+            cancel: guards.cancel,
+        }))
     }
 
     fn mint_pane(&self) -> PaneId {
@@ -486,19 +509,20 @@ impl BackendChannel for DaemonBackend {
                 }))?;
                 done
             }
-            BackendIntent::CompactPane { pane, focus, then } => {
+            BackendIntent::CompactPane { pane, focus, then, guards } => {
                 if then.is_some() {
                     let since = muster_daemon_proto::version::COMPACT_THEN;
                     self.speaks_since(since, "follow a compaction with a prompt")?;
                 }
-                let compact =
-                    pane_request::Compact { pane: pane.to_string(), focus, then, guards: None };
+                let guards = self.compaction_guards(guards)?;
+                let compact = pane_request::Compact { pane: pane.to_string(), focus, then, guards };
                 self.pane_request(pane_request::Request::Compact(compact))?;
                 done
             }
-            BackendIntent::ClearPane { pane, then } => {
+            BackendIntent::ClearPane { pane, then, guards } => {
                 self.speaks_since(muster_daemon_proto::version::CLEARS, "clear an agent")?;
-                let clear = pane_request::Clear { pane: pane.to_string(), then, guards: None };
+                let guards = self.compaction_guards(guards)?;
+                let clear = pane_request::Clear { pane: pane.to_string(), then, guards };
                 self.pane_request(pane_request::Request::Clear(clear))?;
                 done
             }

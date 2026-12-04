@@ -553,6 +553,12 @@ fn a_compaction_queued_says_what_it_waits_for(here: &Here) {
     let listed: Value = serde_json::from_str(&ok(&here.muster(&["--json", "window"]))).unwrap();
     let p3 = listed["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == json!("p3"));
     assert_eq!(p3.map(|p3| &p3["compaction"]), Some(&json!("queued")), "{listed}");
+    let behind = here.muster(&["pane", "compact", "--pane", "p3", "--unless-pending"]);
+    let refused = refused_with(&behind, 1);
+    assert!(refused.contains("pending"), "{refused}");
+    let elsewhere = here.muster(&["pane", "clear", "p3", "--expect-session", "s-none"]);
+    let refused = refused_with(&elsewhere, 1);
+    assert!(refused.contains("session_changed"), "{refused}");
 
     here.daemon.set_agent_state("p3", proto::AgentState::Idle);
     let heard = here.daemon.root().join("home/fake-agent-heard");

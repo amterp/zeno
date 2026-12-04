@@ -295,6 +295,24 @@ no way to compact it from its prompt, or takes no focus when given one, is refus
 The window asks the same, with no focus: Compact Agent in the Pane menu, in a pane's and an agent
 row's right-click menu, and on the `compact_pane` action, which ships with no chord.
 
+### Only if nothing has changed
+
+A script deciding to compact an agent decides on what it read a moment ago, so a compaction can
+say what must still hold:
+
+    muster pane compact --pane otter --expect-session s-1 --unless-pending --operation full
+
+`--expect-session` names the session `muster window --json` gave the pane, and `--expect-no-session`
+asks for none. `--expect-context` names the pane's context generation, a number that rises each
+time its agent starts a new context, which the API gives as `Pane.context` (`muster docs api`).
+`--unless-pending` refuses when a compaction, a clear or the prompt after one already waits. Each
+is checked when the daemon takes the request and again just before it types it: a request
+refused says which guard failed, `session_changed`, `context_changed` or `pending`, and one whose
+pane moved on before it was typed is dropped. `--operation` names the work, and the same command
+with `--cancel` takes it back if it has not been typed yet, leaving whatever somebody else queued.
+`pane clear` takes the same flags. A request with any of them is refused, saying so, on a daemon
+too old to check them, rather than typed regardless.
+
 With `compact_at = 80` in the config file, Muster also compacts an agent once it reports its
 context 80% full, once each time it crosses that line. It is off unless the file says so
 (`docs/configuration.md`). `pane wait --context`, above, is the way to choose the moment yourself.

@@ -352,12 +352,14 @@ fn described_pane_or_window(payload: &request::Payload) -> Value {
             "compact_pane": fields([
                 ("pane_id", said(&compact.pane_id)),
                 ("focus", said(&compact.focus)),
+                ("guards", compact.guards.as_ref().map(guards)),
             ])
         }),
         request::Payload::ClearAgent(clear) => json!({
             "clear_agent": fields([
                 ("pane_id", said(&clear.pane_id)),
                 ("then", said(&clear.then)),
+                ("guards", clear.guards.as_ref().map(guards)),
             ])
         }),
         request::Payload::PaneCompaction(set) => json!({
@@ -501,6 +503,17 @@ fn described_pane_or_window(payload: &request::Payload) -> Value {
 }
 
 /// A string field, or nothing if the command line did not say.
+fn guards(guards: &muster_proto::CompactionGuards) -> Value {
+    fields([
+        ("expect_session", guards.expect_session.as_ref().map(|session| json!(session))),
+        ("expect_no_session", guards.expect_no_session.then_some(json!(true))),
+        ("expect_context", guards.expect_context.map(|context| json!(context))),
+        ("unless_pending", guards.unless_pending.then_some(json!(true))),
+        ("operation", guards.operation.as_ref().map(|operation| json!(operation))),
+        ("cancel", guards.cancel.then_some(json!(true))),
+    ])
+}
+
 fn said(value: &str) -> Option<Value> {
     (!value.is_empty()).then(|| json!(value))
 }

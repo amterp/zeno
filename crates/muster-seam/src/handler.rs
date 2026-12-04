@@ -26,6 +26,7 @@ use muster_core::intent::Refusal;
 use muster_core::intent::{
     BackendIntent, Branch, Directory, Maker, NewPane, NewPaneBody, Outcome, PanePlacement, Side,
 };
+use muster_core::intent::{CompactionGuards, ExpectedSession};
 use muster_core::mirror::backend::{PaneId, TabId};
 use muster_core::pane_text::{self, Scope, rows_of};
 use muster_core::problems::Severity;
@@ -676,8 +677,25 @@ fn compact_pane(window: WindowId, compact: &proto::CompactPane) -> Response {
     let Some(pane) = target.pane.clone() else {
         return nothing_to_act_on(window, &target.daemon);
     };
-    let intent = BackendIntent::CompactPane { pane: pane.clone(), focus, then };
+    let guards = compaction_guards(compact.guards.as_ref());
+    let intent = BackendIntent::CompactPane { pane: pane.clone(), focus, then, guards };
     queued_at_prompt(window, &target, &pane, &intent)
+}
+
+fn compaction_guards(guards: Option<&proto::CompactionGuards>) -> CompactionGuards {
+    let Some(guards) = guards else { return CompactionGuards::default() };
+    let session = match (&guards.expect_session, guards.expect_no_session) {
+        (Some(session), _) => Some(ExpectedSession::Is(session.clone())),
+        (None, true) => Some(ExpectedSession::NoSession),
+        (None, false) => None,
+    };
+    CompactionGuards {
+        session,
+        context: guards.expect_context,
+        unless_pending: guards.unless_pending,
+        operation: guards.operation.clone(),
+        cancel: guards.cancel,
+    }
 }
 
 /// Clears the context of the agent in a pane, once it is idle at an empty prompt, as a
@@ -691,7 +709,8 @@ fn clear_agent(window: WindowId, clear: &proto::ClearAgent) -> Response {
     let Some(pane) = target.pane.clone() else {
         return nothing_to_act_on(window, &target.daemon);
     };
-    let intent = BackendIntent::ClearPane { pane: pane.clone(), then };
+    let guards = compaction_guards(clear.guards.as_ref());
+    let intent = BackendIntent::ClearPane { pane: pane.clone(), then, guards };
     queued_at_prompt(window, &target, &pane, &intent)
 }
 

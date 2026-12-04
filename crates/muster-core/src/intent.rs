@@ -323,6 +323,7 @@ pub enum BackendIntent {
         focus: Option<String>,
         /// The prompt typed once the compaction has run, so the agent carries on.
         then: Option<String>,
+        guards: CompactionGuards,
     },
 
     /// Clears the context of the agent in a pane, at its next idle, empty prompt, as a
@@ -331,6 +332,7 @@ pub enum BackendIntent {
         pane: PaneId,
         /// The prompt typed once the clear has run.
         then: Option<String>,
+        guards: CompactionGuards,
     },
 
     /// Marks a pane unread: its idle agent reads as finished and unseen until somebody sees it.
@@ -498,14 +500,15 @@ impl BackendIntent {
                 "SetPaneCompaction {{ pane: {pane}, compact_at: {compact_at:?}, nudge_at: \
                  {nudge_at:?}, clear: {clear} }}"
             ),
-            BackendIntent::CompactPane { pane, focus, then } => format!(
-                "CompactPane {{ pane: {pane}, focus: {}, then: {} }}",
+            BackendIntent::CompactPane { pane, focus, then, guards } => format!(
+                "CompactPane {{ pane: {pane}, focus: {}, then: {}, guards: {guards:?} }}",
                 counted(focus.as_ref()),
                 counted(then.as_ref())
             ),
-            BackendIntent::ClearPane { pane, then } => {
-                format!("ClearPane {{ pane: {pane}, then: {} }}", counted(then.as_ref()))
-            }
+            BackendIntent::ClearPane { pane, then, guards } => format!(
+                "ClearPane {{ pane: {pane}, then: {}, guards: {guards:?} }}",
+                counted(then.as_ref())
+            ),
             // A variable's value can be a proxy's password.
             BackendIntent::RestartAgent { pane, env } => format!(
                 "RestartAgent {{ pane: {pane}, env: {:?} }}",
@@ -542,6 +545,32 @@ fn made_by(maker: Option<&Maker>) -> String {
 /// Only what no event can say: *which* of the things that appeared is the one this request
 /// made, which Muster uses to point its keyboard. Everything the change did arrived as events
 /// before the answer, so by the time a submit returns the mirror already shows it.
+/// What a pane must still be for a compaction or a clear to go ahead. The default asks nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CompactionGuards {
+    pub session: Option<ExpectedSession>,
+    pub context: Option<u64>,
+    pub unless_pending: bool,
+    pub operation: Option<String>,
+    /// Takes back the work queued under `operation` instead of queuing any.
+    pub cancel: bool,
+}
+
+/// The session a guarded compaction expects its pane's agent to be in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExpectedSession {
+    NoSession,
+    Is(String),
+}
+
+impl CompactionGuards {
+    /// Whether it asks anything, which only a daemon that knows guards can answer.
+    #[must_use]
+    pub fn any(&self) -> bool {
+        *self != Self::default()
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Outcome {
     /// The pane a request made, when it made one.

@@ -156,11 +156,11 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
         }
         Some(request::Payload::CompactPane(compact)) => {
             let pane = named(&compact.pane_id, "compacted")?;
-            respond(compact_pane(&socket, pane, &compact.focus, &compact.then)?)
+            respond(compact_pane(&socket, pane, compact)?)
         }
         Some(request::Payload::ClearAgent(clear)) => {
             let pane = named(&clear.pane_id, "cleared")?;
-            respond(clear_pane(&socket, pane, &clear.then)?)
+            respond(clear_pane(&socket, pane, clear)?)
         }
         Some(request::Payload::MarkUnread(mark)) => {
             let pane = named(&mark.pane_id, "marked unread")?;
@@ -645,31 +645,55 @@ fn type_send_unanswered(
 
 /// Asks the daemon to compact the agent in a pane, and then to give it `then`, as the window asks
 /// it, saying what it waits for when the agent is not at its prompt.
-fn compact_pane(socket: &Path, pane: &str, focus: &str, then: &str) -> Result<Response, Trouble> {
+fn compact_pane(
+    socket: &Path,
+    pane: &str,
+    compact: &muster_proto::CompactPane,
+) -> Result<Response, Trouble> {
     let said = |text: &str| Some(text.trim().to_string()).filter(|text| !text.is_empty());
-    let (focus, then) = (said(focus), said(then));
-    let following = then.is_some();
-    let service = pane_service(daemon_proto::pane_request::Request::Compact(
-        daemon_proto::pane_request::Compact { pane: pane.to_string(), focus, then, guards: None },
-    ));
-    let answer = if following {
-        let since = daemon_proto::version::COMPACT_THEN;
-        asked_of_one_since(socket, service, since, "follow a compaction with a prompt")?
-    } else {
-        asked(socket, service)?
+    let (focus, then) = (said(&compact.focus), said(&compact.then));
+    let (since, what) = match (&compact.guards, then.is_some()) {
+        (Some(_), _) => (daemon_proto::version::PLUGINS, "guard a compaction"),
+        (None, true) => (daemon_proto::version::COMPACT_THEN, "follow a compaction with a prompt"),
+        (None, false) => (0, "compact an agent"),
     };
+    let guards = compact.guards.as_ref().map(guards);
+    let service = pane_service(daemon_proto::pane_request::Request::Compact(
+        daemon_proto::pane_request::Compact { pane: pane.to_string(), focus, then, guards },
+    ));
+    let answer = asked_of_one_since(socket, service, since, what)?;
     queued_at_prompt(socket, pane, answer, "compacted")
 }
 
 /// Asks the daemon to clear the context of the agent in a pane, and then to give it `then`.
-fn clear_pane(socket: &Path, pane: &str, then: &str) -> Result<Response, Trouble> {
-    let then = Some(then.trim().to_string()).filter(|then| !then.is_empty());
+fn clear_pane(
+    socket: &Path,
+    pane: &str,
+    clear: &muster_proto::ClearAgent,
+) -> Result<Response, Trouble> {
+    let then = Some(clear.then.trim().to_string()).filter(|then| !then.is_empty());
+    let (since, what) = match &clear.guards {
+        Some(_) => (daemon_proto::version::PLUGINS, "guard a clear"),
+        None => (daemon_proto::version::CLEARS, "clear an agent"),
+    };
+    let guards = clear.guards.as_ref().map(guards);
     let service = pane_service(daemon_proto::pane_request::Request::Clear(
-        daemon_proto::pane_request::Clear { pane: pane.to_string(), then, guards: None },
+        daemon_proto::pane_request::Clear { pane: pane.to_string(), then, guards },
     ));
-    let answer =
-        asked_of_one_since(socket, service, daemon_proto::version::CLEARS, "clear an agent")?;
+    let answer = asked_of_one_since(socket, service, since, what)?;
     queued_at_prompt(socket, pane, answer, "cleared")
+}
+
+/// The daemon's form of a compaction's guards, which the window's schema spells the same way.
+fn guards(guards: &muster_proto::CompactionGuards) -> daemon_proto::pane_request::Guards {
+    daemon_proto::pane_request::Guards {
+        expect_session: guards.expect_session.clone(),
+        expect_no_session: guards.expect_no_session,
+        expect_context: guards.expect_context,
+        unless_pending: guards.unless_pending,
+        operation: guards.operation.clone(),
+        cancel: guards.cancel,
+    }
 }
 
 /// What a line queued for an agent's prompt answers: what it waits for when the agent is not at
