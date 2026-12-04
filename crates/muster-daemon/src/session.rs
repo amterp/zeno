@@ -7574,7 +7574,7 @@ fn resumed_by_restart(
         .and_then(|job| muster_detect::agent_arguments(&job, manifests))
         .is_some_and(|(found, arguments)| {
             agent == left.resume.agent
-                && found == muster_detect::Agent::new(agent)
+                && manifests.speaks_for(&muster_detect::Agent::new(agent), found.id())
                 && arguments.contains(&left.resume.session)
         })
 }

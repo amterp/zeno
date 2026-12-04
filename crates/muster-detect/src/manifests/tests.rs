@@ -1029,3 +1029,100 @@ fn one_variant_file_is_resolved_over_the_base_in_use_whichever_file_is_in_use_fo
     let problem = manifests.resolve_written(&looping).unwrap_err();
     assert!(problem.contains("extends it in turn"), "{problem}");
 }
+
+#[test]
+fn an_override_file_over_a_variant_directory_keeps_the_directory_s_adapter() {
+    let dir = sprocket_and_cog("variant-under-override", &variant("cog", "sprocket", "cog waits"));
+    std::fs::write(dir.0.join("cog/adapter.toml"), adapter("Cog")).unwrap();
+    std::fs::write(dir.0.join("cog/README.md"), "").unwrap();
+    let overrides =
+        Overrides::new("variant-under-override-file", &[("cog.toml", &harness("cog", "2"))]);
+    let (manifests, warnings) = Manifests::load(&Sources {
+        harnesses: Some(&dir.0),
+        overrides: Some(&overrides.0),
+        ..Sources::default()
+    });
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        manifests.source(&Agent::new("cog")),
+        Some(&Source::Override(overrides.0.join("cog.toml")))
+    );
+    assert_eq!(
+        manifests.adapter_for("cog").map(|adapter| adapter.name().to_string()),
+        Some("Cog".into())
+    );
+}
+
+#[test]
+fn a_variant_extends_the_base_that_is_published_when_its_base_s_override_is_refused_later() {
+    // zza extends zzd. The overrides of zzc and zzd extend each other: resolving zza on the way
+    // takes zzd's override, which zzd's own settling then refuses as a loop.
+    let dir = Overrides::new(
+        "published-base",
+        &[
+            ("zza/manifest.toml", &variant("zza", "zzd", "zza waits")),
+            ("zzc/manifest.toml", &harness("zzc", "1")),
+            ("zzd/manifest.toml", &harness("zzd", "1")),
+        ],
+    );
+    let only_in_override = variant("zzd", "zzc", "zzd waits")
+        .replace("id = \"extra\"\nstate = \"idle\"", "id = \"zzd_only\"\nstate = \"working\"");
+    let overrides = Overrides::new(
+        "published-base-overrides",
+        &[("zzc.toml", &variant("zzc", "zzd", "zzc waits")), ("zzd.toml", &only_in_override)],
+    );
+    let (manifests, _) = Manifests::load(&Sources {
+        harnesses: Some(&dir.0),
+        overrides: Some(&overrides.0),
+        ..Sources::default()
+    });
+    let published = manifests.source(&Agent::new("zzd")).cloned();
+    assert_eq!(published, Some(Source::Directory(dir.0.join("zzd"))));
+    assert_eq!(detect(&manifests, "zzd", "zzd rests").state, State::Idle);
+    assert_eq!(detect(&manifests, "zza", "zzd rests").state, State::Idle, "the refused override");
+}
+
+#[test]
+fn a_report_naming_another_id_exactly_is_that_agent_s_whatever_it_normalizes_to() {
+    let dir = Overrides::new(
+        "exact-ids",
+        &[
+            ("zzbase/manifest.toml", &harness("zzbase", "1")),
+            ("zzbase.exe/manifest.toml", &harness("zzbase.exe", "1")),
+            ("zzcog/manifest.toml", &variant("zzcog", "zzbase", "zzcog waits")),
+        ],
+    );
+    let (manifests, warnings) = harnesses(&dir.0);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let cog = Agent::new("zzcog");
+    assert!(manifests.speaks_for(&cog, "zzbase"));
+    assert!(!manifests.speaks_for(&cog, "zzbase.exe"));
+}
+
+#[test]
+fn a_base_named_ambiguously_is_refused_rather_than_guessed() {
+    let dir = Overrides::new(
+        "ambiguous-base",
+        &[
+            ("zzbase/manifest.toml", &harness("zzbase", "1")),
+            ("zzbase.exe/manifest.toml", &harness("zzbase.exe", "1")),
+            ("zzcog/manifest.toml", &variant("zzcog", "ZZBASE", "zzcog waits")),
+        ],
+    );
+    let (manifests, warnings) = harnesses(&dir.0);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].problem.contains("any of zzbase, zzbase.exe"), "{warnings:?}");
+    let written = Written::parse(&variant("zzcog", "ZZBASE", "x")).unwrap();
+    assert!(manifests.resolve_written(&written).unwrap_err().contains("any of"));
+}
+
+#[test]
+fn a_long_chain_read_from_its_far_end_stops_at_the_limit() {
+    let names: Vec<String> = (0..300).map(|at| format!("c{at:03}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let dir = chain_of("long-chain", &names);
+    let (manifests, warnings) = harnesses(&dir.0);
+    let loaded = names.iter().filter(|name| manifests.source(&Agent::new(name)).is_some()).count();
+    assert_eq!(loaded, extends::MAX_CHAIN + 1, "the root and eight variants over it");
+    assert_eq!(warnings.len(), names.len() - loaded);
+}

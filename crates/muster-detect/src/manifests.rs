@@ -519,12 +519,17 @@ impl Manifests {
     /// The ids come first: a base's id is its name, even where another manifest has it as an
     /// alias.
     pub fn speaks_for(&self, agent: &Agent, named: &str) -> bool {
-        let wanted = lookup_name(named);
         let bases = self.bases(agent);
+        let lineage = |found: &Agent| found == agent || bases.contains(found);
+        let exact = Agent::new(named);
+        if self.entry(&exact).is_some() {
+            return lineage(&exact);
+        }
+        let wanted = lookup_name(named);
         if std::iter::once(agent).chain(bases).any(|own| lookup_name(own.id()) == wanted) {
             return true;
         }
-        self.agent_named(named).is_some_and(|named| named == *agent || bases.contains(&named))
+        self.agent_named(named).is_some_and(|found| lineage(&found))
     }
 
     /// `written`, a manifest read from one file or directory, as it would be in use beside these
@@ -536,15 +541,8 @@ impl Manifests {
             Written::Derived(derived) => derived,
         };
         let named = derived.base();
-        let wanted = lookup_name(named);
-        let base = self
-            .entries
-            .iter()
-            .find(|entry| entry.agent.id() == named)
-            .or_else(|| self.entries.iter().find(|entry| lookup_name(entry.agent.id()) == wanted))
-            .ok_or_else(|| {
-                format!("it extends {named}, and no manifest Muster has loaded is for {named}")
-            })?;
+        let id = base_named(named, self.entries.iter().map(|entry| entry.agent.id()))?;
+        let base = self.entries.iter().find(|entry| entry.agent.id() == id).expect("found by id");
         let chain = [derived.id().to_string()];
         if base.agent.id() == derived.id() {
             return Err(format!("it extends {named}, which extends it in turn"));
@@ -815,28 +813,65 @@ fn resolve(
         }
         offered.entry(id).or_default().push(candidate);
     }
-    let mut resolver = Resolver { offered: &offered, settled: HashMap::new() };
+    let mut resolver =
+        Resolver { offered: &offered, settled: HashMap::new(), why_not: HashMap::new() };
+    let mut refusals: HashMap<&str, Vec<(usize, String)>> = HashMap::new();
     for id in &ids {
         let outcome = resolver.resolve_id(id, &mut Vec::new());
-        for (at, problem) in outcome.refused {
+        resolver.settle(id, outcome.entry, &outcome.refused);
+        refusals.insert(id, outcome.refused);
+    }
+    // An id resolved on the way to another, before it was settled itself, may have been laid
+    // over a candidate its own settling then refused. Lay every variant again over what was
+    // settled, until nothing moves, so each extends the base that is published.
+    for _ in 0..=ids.len() {
+        let mut moved = false;
+        for id in &ids {
+            let derived =
+                |entry: &Option<Entry>| entry.as_ref().is_some_and(|e| !e.bases.is_empty());
+            let refused = refusals.get(id.as_str()).is_some_and(|refused| !refused.is_empty());
+            if !derived(&resolver.settled[id]) && !refused {
+                continue;
+            }
+            let before = resolver.settled.remove(id).flatten();
+            let outcome = resolver.resolve_id(id, &mut Vec::new());
+            let same = |a: &Option<Entry>, b: &Option<Entry>| match (a, b) {
+                (Some(a), Some(b)) => a.source == b.source && a.text == b.text,
+                (None, None) => true,
+                _ => false,
+            };
+            moved |= !same(&before, &outcome.entry);
+            resolver.settle(id, outcome.entry, &outcome.refused);
+            refusals.insert(id, outcome.refused);
+        }
+        if !moved {
+            break;
+        }
+    }
+    for id in &ids {
+        for (at, problem) in refusals.remove(id.as_str()).unwrap_or_default() {
             warnings.push(Warning::ignored(offered[id][at].source.clone(), problem));
         }
-        resolver.settled.insert(id.clone(), outcome.entry);
     }
-    let mut settled = resolver.settled;
     let mut adapters = HashMap::new();
     for id in &ids {
-        let in_use = settled.get(id).and_then(Option::as_ref).map(|entry| &entry.source);
+        let in_use = resolver.settled[id].as_ref().map(|entry| &entry.source);
         for candidate in &offered[id] {
+            // A variant not in use still lends its directory's adapter when it could be laid
+            // over its base, as a plain manifest under an override does; one that could not
+            // may never have been a harness at all.
             let usable = match &candidate.written {
                 Written::Plain(_) => true,
-                Written::Derived(_) => in_use == Some(&candidate.source),
+                Written::Derived(derived) => {
+                    in_use == Some(&candidate.source) || resolver.lays_over_settled(derived)
+                }
             };
             if let Some(adapter) = candidate.adapter.as_ref().filter(|_| usable) {
                 adapters.insert(id.clone(), adapter.clone());
             }
         }
     }
+    let mut settled = resolver.settled;
     let entries = ids.iter().filter_map(|id| settled.remove(id).flatten()).collect();
     (entries, adapters)
 }
@@ -846,21 +881,34 @@ fn resolve(
 struct Resolved {
     entry: Option<Entry>,
     refused: Vec<(usize, String)>,
+    /// Why no candidate could be used, when none could and one said.
+    why: Option<String>,
 }
 
-/// [`resolve`]'s candidates by id, and the ids settled so far.
+/// [`resolve`]'s candidates by id, the ids settled so far, and why each settled id with no entry
+/// in use has none.
 struct Resolver<'a> {
     offered: &'a HashMap<String, Vec<Candidate>>,
     settled: HashMap<String, Option<Entry>>,
+    why_not: HashMap<String, String>,
 }
 
 impl Resolver<'_> {
+    fn settle(&mut self, id: &str, entry: Option<Entry>, refused: &[(usize, String)]) {
+        match refused.first().filter(|_| entry.is_none()) {
+            Some((_, why)) => self.why_not.insert(id.to_string(), why.clone()),
+            None => self.why_not.remove(id),
+        };
+        self.settled.insert(id.to_string(), entry);
+    }
+
     /// The entry in use for `id`: settled already, or resolved here with its bases. `chain` holds
     /// the ids being resolved on the way here, for a base that would be its own base.
     fn resolve_id(&self, id: &str, chain: &mut Vec<String>) -> Resolved {
-        let mut resolved = Resolved { entry: None, refused: Vec::new() };
+        let mut resolved = Resolved { entry: None, refused: Vec::new(), why: None };
         if let Some(settled) = self.settled.get(id) {
             resolved.entry.clone_from(settled);
+            resolved.why = self.why_not.get(id).cloned();
             return resolved;
         }
         let Some(candidates) = self.offered.get(id) else { return resolved };
@@ -882,17 +930,21 @@ impl Resolver<'_> {
                 Written::Derived(derived) => derived,
             };
             let named = derived.base();
-            let laid = match self.base_id(named) {
-                None => Err(format!(
-                    "it extends {named}, and no manifest Muster has loaded is for {named}"
-                )),
-                Some(base) if chain.iter().any(|id| id == base) => {
+            let laid = match base_named(named, self.offered.keys().map(String::as_str)) {
+                Err(problem) => Err(problem),
+                Ok(base) if chain.iter().any(|id| id == base) => {
                     Err(format!("it extends {named}, which extends it in turn"))
                 }
-                Some(base) => {
+                // Each id on the chain is a base of the first, so going further would give it
+                // more than it may have; stopping here bounds the recursion too.
+                Ok(_) if chain.len() > extends::MAX_CHAIN => Err(format!(
+                    "it extends {named}, which builds on more, and a manifest may build on {} at \
+                     most",
+                    extends::MAX_CHAIN
+                )),
+                Ok(base) => {
                     let below = self.resolve_id(base, chain);
-                    let why = below.refused.first().map(|(_, problem)| problem.as_str());
-                    over(derived, below.entry, why, chain)
+                    over(derived, below.entry, below.why.as_deref(), chain)
                 }
             };
             match laid {
@@ -911,17 +963,43 @@ impl Resolver<'_> {
             }
         }
         chain.pop();
+        if resolved.entry.is_none() {
+            resolved.why = resolved.refused.first().map(|(_, problem)| problem.clone());
+        }
         resolved
     }
 
-    /// The id a variant's `extends` names: that id exactly, else the one it names ignoring case
-    /// and an executable's suffix. None when no candidate has it.
-    fn base_id(&self, named: &str) -> Option<&str> {
-        if let Some((id, _)) = self.offered.get_key_value(named) {
-            return Some(id);
+    /// Whether `derived` can be laid over the settled entry for its base.
+    fn lays_over_settled(&self, derived: &Derived) -> bool {
+        let Ok(base) = base_named(derived.base(), self.settled.keys().map(String::as_str)) else {
+            return false;
+        };
+        let chain = [derived.id().to_string()];
+        base != derived.id() && over(derived, self.settled[base].clone(), None, &chain).is_ok()
+    }
+}
+
+/// The id a variant's `extends` names among `ids`: that id exactly, else the one id it names
+/// ignoring case and an executable's suffix; or why there is none.
+fn base_named<'a>(named: &str, ids: impl Iterator<Item = &'a str>) -> Result<&'a str, String> {
+    let wanted = lookup_name(named);
+    let mut near: Vec<&str> = Vec::new();
+    for id in ids {
+        if id == named {
+            return Ok(id);
         }
-        let wanted = lookup_name(named);
-        self.offered.keys().map(String::as_str).find(|id| lookup_name(id) == wanted)
+        if lookup_name(id) == wanted {
+            near.push(id);
+        }
+    }
+    near.sort_unstable();
+    match near.as_slice() {
+        [] => Err(format!("it extends {named}, and no manifest Muster has loaded is for {named}")),
+        [id] => Ok(id),
+        many => Err(format!(
+            "it extends {named}, which could mean any of {}; name one exactly",
+            many.join(", ")
+        )),
     }
 }
 
