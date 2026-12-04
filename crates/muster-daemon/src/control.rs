@@ -404,6 +404,14 @@ pub(crate) fn serve(
             messages::choose_inbox(shared, message);
         }
         let sender = sender_of(peer, request.service.as_ref(), shared);
+        // Answered only once the message the accepted prompt's wake carried is read: the agent's
+        // next tool call may post a reply, which leaving it unread would refuse.
+        let reads_accepted = matches!(
+            &request.service,
+            Some(Service::Pane(proto::PaneRequest {
+                request: Some(pane_request::Request::Report(report)),
+            })) if report.accepted_prompt_id.is_some()
+        );
         let handled = match request.service {
             Some(Service::Pane(proto::PaneRequest {
                 request: Some(pane_request::Request::StoreImage(image)),
@@ -638,6 +646,9 @@ pub(crate) fn serve(
                 reply
             }
         };
+        if reads_accepted && reply.outcome == proto::Outcome::Done {
+            messages::read_accepted(shared);
+        }
         let session = locked();
         answer(&session, &outbox, reply, Answered::after(request.id, name, received, lock));
         drop(session);
@@ -688,11 +699,16 @@ pub(crate) fn handle(
     if let Service::Pane(proto::PaneRequest {
         request: Some(pane_request::Request::Report(report)),
     }) = &mut service
-        && (report.session_transcript.is_some() || report.accepted_prompt.is_some())
+        && (report.session_transcript.is_some()
+            || report.submitted_prompt.is_some()
+            || report.submitted_prompt_id.is_some()
+            || report.accepted_prompt_id.is_some())
         && !session.is_from_its_harness(report, sender, delegated)
     {
         report.session_transcript = None;
-        report.accepted_prompt = None;
+        report.submitted_prompt = None;
+        report.submitted_prompt_id = None;
+        report.accepted_prompt_id = None;
     }
     let wakes_doorbell = matches!(
         &service,

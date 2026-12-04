@@ -2674,8 +2674,9 @@ fn a_prompt_cover_is_rechecked_on_takeover_and_leaves_with_its_agent() {
 }
 
 impl Agent {
-    /// [`Agent::in_a_pane`], whose agent reports every line it reads as a prompt it accepted, as
-    /// Claude Code does with `extras/harnesses/claude`'s hooks, starting with the line that says so.
+    /// [`Agent::in_a_pane`], whose agent reports every line it reads as a prompt submitted and then
+    /// accepted, as Claude Code does with `extras/harnesses/claude`'s hooks, starting with the line
+    /// that says so.
     fn with_prompt_hooks() -> Agent {
         let agent = Agent::in_a_pane();
         agent.type_in("prompt-hooks", true);
@@ -2683,12 +2684,15 @@ impl Agent {
         agent
     }
 
-    /// A report of an accepted prompt from this test rather than from the agent's own hook.
+    /// A report of a prompt submitted and accepted, from this test rather than from the agent's
+    /// own hooks.
     fn reports_unattributed(&mut self, prompt: &str) {
         let report = proto::pane_request::Report {
             pane: "p1".to_string(),
             agent: "claude".to_string(),
-            accepted_prompt: Some(prompt.to_string()),
+            submitted_prompt: Some(prompt.to_string()),
+            submitted_prompt_id: Some("outside".to_string()),
+            accepted_prompt_id: Some("outside".to_string()),
             ..Default::default()
         };
         let request = pane(proto::pane_request::Request::Report(report));
@@ -2783,6 +2787,44 @@ fn a_carried_message_stays_unread_until_a_reported_prompt_holds_its_wake() {
     agent.type_in("wakes-reported", true);
     agent.type_in(&rung[0], true);
     until_some("the carried message to be read", || agent.unread().is_empty().then_some(()));
+}
+
+/// A wake another prompt hook blocks after the agent's own hook reported it submitted stays
+/// unread, as does one whose harness then accepts some other prompt: only the acceptance of the
+/// prompt that held the wake reads it.
+#[test]
+fn a_carried_wake_another_hook_blocks_stays_unread() {
+    let mut agent = Agent::with_prompt_hooks();
+    agent.type_in("prompts-blocked", true);
+    assert_eq!(crate::attribution::until_reported(&agent.daemon, 2).len(), 2);
+    agent.post("p1", "Take the lexer.");
+    let rung = agent.until_rung(1);
+    assert!(rung[0].ends_with("integrator wrote: \"Take the lexer.\""), "{rung:?}");
+    assert_eq!(crate::attribution::until_reported(&agent.daemon, 3).len(), 3);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(agent.unread().len(), 1, "read on a prompt another hook blocked");
+
+    agent.type_in("prompts-unblocked", true);
+    assert_eq!(crate::attribution::until_reported(&agent.daemon, 4).len(), 4);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(agent.unread().len(), 1, "read on the acceptance of another prompt");
+
+    agent.type_in(&rung[0], true);
+    until_some("the carried message to be read", || agent.unread().is_empty().then_some(()));
+}
+
+/// A harness that has reported prompts submitted and never one accepted gets the wake that names
+/// the read: its hooks cannot say a wake was taken, so nothing would ever mark it read.
+#[test]
+fn a_harness_that_never_reports_an_accepted_prompt_is_not_sent_a_messages_text() {
+    let mut agent = Agent::in_a_pane();
+    agent.type_in("prompts-blocked", true);
+    assert_eq!(crate::attribution::until_reported(&agent.daemon, 1), ["prompted 0"]);
+    agent.post("p1", "Take the lexer.");
+    let rung = agent.until_rung(1);
+    let read = format!("Read: muster msg read --group {}", agent.pair("p1"));
+    assert!(rung[0].ends_with(&read), "{rung:?}");
+    assert_eq!(agent.read_in_its_pane(), ["integrator: Take the lexer."]);
 }
 
 /// Only the agent's own hook may say which prompts it took: a report from anywhere else neither

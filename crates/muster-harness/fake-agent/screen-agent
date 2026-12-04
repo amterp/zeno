@@ -55,13 +55,18 @@
 # in $HOME/fake-agent-served-said or $HOME/fake-agent-nested-said; the nested copy's stdout is in
 # $HOME/fake-agent-nested-out.
 #
-# `prompt-hooks` has it report, from then on, every line it reads as a prompt it accepted, as
-# Claude Code's UserPromptSubmit hook does with extras/harnesses/claude's hooks: the line as JSON on the
-# stdin of `"$MUSTER_DAEMON" report --agent claude --from accepted-prompt=/prompt`, run as `hook`
-# runs its report, before the line is acted on. Each appends `prompted <status>` to
-# $HOME/fake-agent-reported. The `prompt-hooks` line is the first it reports. `wakes-unreported`
-# leaves a line that opens with `[muster] ` unreported from then on, as a wake a restart dropped
-# or a hook never saw, and `wakes-reported` reports them again.
+# `prompt-hooks` has it report, from then on, every line it reads as a prompt submitted to it and
+# then accepted, as Claude Code's UserPromptSubmit hook and then its PreToolUse or Stop hook do with
+# extras/harnesses/claude's hooks: the line and an id for it as JSON on the stdin of
+# `"$MUSTER_DAEMON" report --agent claude --from submitted-prompt=/prompt --from
+# submitted-prompt-id=/prompt_id`, and the id on the stdin of `... --from
+# accepted-prompt-id=/prompt_id`, run as `hook` runs its report, before the line is acted on. Each
+# line appends one `prompted <status>` to $HOME/fake-agent-reported. The `prompt-hooks` line is the
+# first it reports. `wakes-unreported` leaves a line that opens with `[muster] ` unreported from
+# then on, as a wake a restart dropped or a hook never saw, and `wakes-reported` reports them
+# again. `prompts-blocked` turns the prompt hooks on and reports each line submitted and never
+# accepted from then on, its own line included, as when another prompt hook blocks every prompt;
+# `prompts-unblocked` ends it.
 #
 # Every line it reads is also appended to $HOME/fake-agent-heard, which is how a test sees what
 # was typed into it (a daemon's doorbell, say) after the screen has been painted over.
@@ -161,13 +166,20 @@ animate() {
     fi
 }
 
-# Reports $1 as a prompt it accepted, as a harness's prompt hook does: as JSON on the report's
-# stdin, with its backslashes and quotes escaped.
-accepted() {
+# Reports $1 as a prompt submitted, and unless prompts are blocked as accepted, as a harness's hooks
+# do: as JSON on each report's stdin, with its backslashes and quotes escaped and an id of its own.
+prompts=0
+prompted() {
+    prompts=$((prompts + 1))
     escaped=$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')
-    printf '{"prompt":"%s"}' "$escaped" |
-        sh -c '"$MUSTER_DAEMON" report --agent claude --from accepted-prompt=/prompt >/dev/null 2>&1'
-    printf 'prompted %s\n' "$?" >> "$HOME/fake-agent-reported"
+    input=$(printf '{"prompt":"%s","prompt_id":"prompt-%s"}' "$escaped" "$prompts")
+    printf '%s' "$input" | sh -c '"$MUSTER_DAEMON" report --agent claude --from submitted-prompt=/prompt --from submitted-prompt-id=/prompt_id >/dev/null 2>&1'
+    status=$?
+    if [ "$status" -eq 0 ] && [ -z "$prompts_blocked" ]; then
+        printf '%s' "$input" | sh -c '"$MUSTER_DAEMON" report --agent claude --from accepted-prompt-id=/prompt_id >/dev/null 2>&1'
+        status=$?
+    fi
+    printf 'prompted %s\n' "$status" >> "$HOME/fake-agent-reported"
 }
 
 # The state's line alone, the cursor put back where typing goes on.
@@ -217,15 +229,17 @@ while :; do
         prompt-hooks) prompt_hooks=yes ;;
         wakes-unreported) wakes_unreported=yes ;;
         wakes-reported) wakes_unreported= ;;
+        prompts-blocked) prompt_hooks=yes prompts_blocked=yes ;;
+        prompts-unblocked) prompts_blocked= ;;
     esac
     if [ -n "$prompt_hooks" ]; then
         case "$wakes_unreported:$line" in
             "yes:[muster] "*) ;;
-            *) accepted "$line" ;;
+            *) prompted "$line" ;;
         esac
     fi
     case "$line" in
-        prompt-hooks | wakes-unreported | wakes-reported)
+        prompt-hooks | wakes-unreported | wakes-reported | prompts-blocked | prompts-unblocked)
             printf '\033[1A\r\033[KPROBE-PROMPT> '
             continue ;;
         say\ *)

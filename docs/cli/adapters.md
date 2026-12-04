@@ -510,7 +510,8 @@ daemon at `$MUSTER_DAEMON_SOCKET` and is filed under the pane `$MUSTER_PANE` nam
 | `--state working\|blocked\|idle` | The agent's own word on its state, which outranks the screen while it is fresh | yes |
 | `--session-id`, `--session-name`, `--session-transcript`, `--session-directory` | The harness's session, which a resume, a wake and a rename name it by | yes |
 | `--session-started`, `--context-cleared`, `--context-compacted`, `--compacting`, `--context-change-id` | The context changed, or is changing | yes |
-| `--accepted-prompt <text>` | A prompt the harness accepted, which confirms a wake typed into it was read | yes |
+| `--submitted-prompt <text>`, `--submitted-prompt-id <id>` | A prompt submitted to the harness and the harness's id for it; the two come together. Submitted is not accepted, since another prompt hook may still block it | yes |
+| `--accepted-prompt-id <id>` | The id of a submitted prompt the harness has acted on, reported by a hook later in its turn. A wake that prompt held counts as read | yes |
 | `--context-used`, `--context-tokens`, `--context-session`, `--model`, `--effort`, `--cost-usd` | What the statusline shows | no |
 | `--subagent-started`, `--subagent-stopped` | One sub-agent more or fewer | no |
 | `--waiting <what>`, `--until-exits <pid>`, `--until-message-from <sender>` | The turn ended to wait on work of the agent's own | no |

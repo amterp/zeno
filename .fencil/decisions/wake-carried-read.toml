@@ -18,3 +18,15 @@ why = "Counting a carried message as read merely because the prompt went empty a
   date = 2026-12-03
   quote = "Yeah, and agreed with number eleven"
   note = "Approving numbered question 11 (card a_35QQjxC5T): count carried messages as read only when the harness adapter reports prompt acceptance, do not carry where unsupported, quote/escape carried text, and keep --answer replies on ordinary read."
+
+[[revisions]]
+id = "yeuo5xq9"
+base = "pci62cvd"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A carried message counts as read only when the harness adapter reports that the prompt was accepted (for Claude Code, a PreToolUse or Stop hook reporting the id of the prompt its UserPromptSubmit hook reported submitted). Harnesses whose adapter cannot report prompt acceptance do not carry message bodies in wakes. Carried bodies are quoted and escaped to prevent header or attribution spoofing, and `--answer` replies to questions remain on ordinary `msg read`."
+why = "Counting a carried message as read merely because the prompt went empty after Return can advance the read cursor past a message that a hook rejected or a restart dropped. Requiring explicit prompt-acceptance confirmation from the adapter preserves unread-guard safety while still putting short `@human` approvals directly into the user turn text for reviewers such as Claude Code's auto-mode reviewer."
+change = "Correct the answer's example: Claude Code's UserPromptSubmit hook reports a prompt submitted, which another prompt hook may still block, so it cannot report acceptance alone. Its adapter reports acceptance from a later hook in the prompt's turn (PreToolUse or Stop) carrying the same prompt id. The ruling itself is unchanged."

@@ -62,7 +62,7 @@ use super::renames::{self, Typing};
 use super::stalls::{self, Stalls};
 use super::waits::{self, Waits};
 use super::{Messages, notice_of};
-use crate::session::{AcceptedPrompt, Shared};
+use crate::session::{PromptReport, Shared};
 use crate::writer::Input;
 
 /// How long a pane must have gone without input before it is rung: long enough that a person
@@ -992,14 +992,17 @@ fn took_back(shared: &Shared, seen: &Seen, left: &Left) -> bool {
 }
 
 /// A wake typed carrying a message's text, which marks the message read once its pane's harness
-/// says it accepted a prompt holding [`Carried::line`]: never before, since a line typed and sent
-/// can still be refused by a hook or dropped by a restart.
+/// says a prompt holding [`Carried::line`] was submitted, and then that the same prompt was
+/// accepted: never before, since a line typed and sent can still be blocked by a hook or dropped
+/// by a restart, and a prompt hook sees a prompt before the other hooks may block it.
 #[derive(Debug, Clone)]
 pub(crate) struct Carried {
     name: String,
     group: String,
     seq: u64,
     line: String,
+    /// The harness's id for the submitted prompt that held the line.
+    submitted: Option<String>,
 }
 
 /// The line a ring types for `wake`, and the message it carries, by number. Where the harness of
@@ -1048,7 +1051,8 @@ fn expect_carried(shared: &Shared, wake: &Wake, carried: Option<u64>, line: &str
     match carried {
         Some(seq) => {
             let (name, group) = (wake.name.clone(), wake.notice.group.clone());
-            messages.carried.insert(pane, Carried { name, group, seq, line: line.to_string() });
+            let line = line.to_string();
+            messages.carried.insert(pane, Carried { name, group, seq, line, submitted: None });
         }
         None => {
             messages.carried.remove(&pane);
@@ -1066,12 +1070,13 @@ fn forget_carried(shared: &Shared, wake: &Wake, line: &str) {
     }
 }
 
-/// Marks read each message carried by a wake that its pane's harness has since said it
-/// accepted: a prompt holding the line typed. A prompt holding anything else marks nothing.
+/// Marks read each message carried by a wake whose prompt its pane's harness has since said it
+/// accepted: a submitted prompt holding the line typed, and then that prompt's id accepted. A
+/// prompt holding anything else marks nothing, and leaves the wake waiting for its own.
 /// Called with no lock held; takes the session's and then the messages' lock, never both.
-fn read_accepted(shared: &Shared) {
-    let accepted = shared.lock().take_accepted_prompts();
-    if accepted.is_empty() {
+pub(crate) fn read_accepted(shared: &Shared) {
+    let reported = shared.lock().take_prompt_reports();
+    if reported.is_empty() {
         return;
     }
     let mut messages = shared.messages();
@@ -1080,19 +1085,36 @@ fn read_accepted(shared: &Shared) {
     if messages.handing_over {
         return;
     }
-    for AcceptedPrompt { pane, prompt } in accepted {
-        let holds_it =
-            messages.carried.get(&pane).is_some_and(|carried| prompt.contains(carried.line.trim()));
-        if !holds_it {
-            continue;
-        }
-        let Carried { name, group, seq, .. } = messages.carried.remove(&pane).expect("found above");
-        match messages.service.read_carried(&name, &group, seq) {
-            Ok(read) => log::info(
-                "msg.ring.carried_accepted",
-                fields! { "pane" => pane, "name" => name, "group" => group, "seq" => seq, "read" => read },
-            ),
-            Err(error) => super::kept_nothing(&error),
+    for report in reported {
+        match report {
+            PromptReport::Submitted { pane, id, prompt } => {
+                if let Some(carried) = messages.carried.get_mut(&pane)
+                    && prompt.contains(carried.line.trim())
+                {
+                    carried.submitted = Some(id);
+                }
+            }
+            PromptReport::Accepted { pane, id } => {
+                let accepted = messages
+                    .carried
+                    .get(&pane)
+                    .is_some_and(|carried| carried.submitted.as_deref() == Some(id.as_str()));
+                if !accepted {
+                    continue;
+                }
+                let Carried { name, group, seq, .. } =
+                    messages.carried.remove(&pane).expect("found above");
+                match messages.service.read_carried(&name, &group, seq) {
+                    Ok(read) => log::info(
+                        "msg.ring.carried_accepted",
+                        fields! {
+                            "pane" => pane, "name" => name, "group" => group, "seq" => seq,
+                            "read" => read,
+                        },
+                    ),
+                    Err(error) => super::kept_nothing(&error),
+                }
+            }
         }
     }
 }

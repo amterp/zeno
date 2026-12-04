@@ -110,8 +110,10 @@ const CLAUDE_CODE: Harness = Harness {
         (
             "UserPromptSubmit",
             "[report][--agent][claude][--state][working][--waiting][]\
-             [report][--agent][claude][--from][accepted-prompt=/prompt]",
+             [report][--agent][claude][--from][submitted-prompt=/prompt][--from]\
+             [submitted-prompt-id=/prompt_id]",
         ),
+        ("PreToolUse", "[report][--agent][claude][--from][accepted-prompt-id=/prompt_id]"),
         ("PostToolUse", "[report][--agent][claude][--state][working]"),
         ("PostToolUseFailure", "[report][--agent][claude][--state][working]"),
         ("PermissionRequest", "[report][--agent][claude][--state][blocked]"),
@@ -120,7 +122,11 @@ const CLAUDE_CODE: Harness = Harness {
         // Its script reports only a compaction the session's transcript records, which an
         // empty input names none of: `claude_code_hooks` and `context_changes` play it.
         ("PostCompact", ""),
-        ("Stop", "[report][--agent][claude][--from][session-id=/session_id][--state][idle]"),
+        (
+            "Stop",
+            "[report][--agent][claude][--from][session-id=/session_id][--from]\
+             [accepted-prompt-id=/prompt_id][--state][idle]",
+        ),
         ("StopFailure", "[report][--agent][claude][--state][idle]"),
     ],
     turn_ends: &["Stop", "StopFailure"],
@@ -476,6 +482,103 @@ fn codexs_session_start_reports_its_session_id() {
 /// Claude Code's session is resumed after a restart by its id, which only its hooks are handed:
 /// `SessionStart`, on every source a session starts from, has the report read it from the hook's
 /// input, so the hook needs no JSON tool, and says nothing to the model doing so.
+const CLAUDE_PROMPTS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../corpus/claude-code-2.1.336/prompt-hooks.jsonl"
+));
+
+/// Answers every report sent to `socket` as done, keeping each in the order it came.
+fn reports_kept(
+    socket: &Path,
+) -> std::sync::Arc<std::sync::Mutex<Vec<proto::pane_request::Report>>> {
+    use proto::connection::{receive, send};
+
+    let kept = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let listener = UnixListener::bind(socket).unwrap();
+    let keeping = std::sync::Arc::clone(&kept);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            receive::<proto::Hello>(&mut stream).unwrap().unwrap();
+            let welcome = proto::Welcome {
+                protocol: Some(muster_daemon_proto::version::PROTOCOL),
+                ..Default::default()
+            };
+            let answer =
+                proto::HelloAnswer { answer: Some(proto::hello_answer::Answer::Welcome(welcome)) };
+            send(&mut stream, &answer).unwrap();
+            let request = receive::<proto::Request>(&mut stream).unwrap().unwrap();
+            let Some(proto::request::Service::Pane(proto::PaneRequest {
+                request: Some(proto::pane_request::Request::Report(report)),
+            })) = request.service
+            else {
+                panic!("expected a report, got {request:?}");
+            };
+            keeping.lock().unwrap().push(report);
+            let mut answer = proto::Answer { id: request.id, ..Default::default() };
+            answer.set_outcome(proto::Outcome::Done);
+            let message = proto::ControlMessage {
+                message: Some(proto::control_message::Message::Answer(answer)),
+            };
+            send(&mut stream, &message).unwrap();
+        }
+    });
+    kept
+}
+
+/// Claude Code 2.1.336 handed a prompt that a second `UserPromptSubmit` hook blocked to Muster's
+/// prompt hook, and nothing after it; the prompt it let through ran a tool and stopped, and each
+/// hook after its submission carried its id. Played through the shipped hooks, the blocked
+/// prompt is reported submitted and never accepted, and the other accepted by its own id
+/// (docs/observations/claude-code-2.1.336.md).
+#[test]
+fn claude_codes_hooks_report_a_blocked_prompt_submitted_and_never_accepted() {
+    let scratch = Scratch::new("claude-prompts");
+    let socket = scratch.0.join("daemon.sock");
+    let kept = reports_kept(&socket);
+    let mut played = 0;
+    for line in CLAUDE_PROMPTS.lines() {
+        let row: serde_json::Value = serde_json::from_str(line).unwrap();
+        let Some(event) = row["hook_event_name"].as_str() else { continue };
+        if !["UserPromptSubmit", "PreToolUse", "Stop"].contains(&event) {
+            continue;
+        }
+        for command in commands(&CLAUDE_CODE, event) {
+            let mut hook = Command::new("/bin/sh")
+                .args(["-c", &command])
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("MUSTER_DAEMON", muster_harness::built_daemon())
+                .env("MUSTER_DAEMON_SOCKET", &socket)
+                .env("MUSTER_PANE", "p1")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut stdin = hook.stdin.take().unwrap();
+            let _ = stdin.write_all(row.to_string().as_bytes());
+            drop(stdin);
+            assert!(hook.wait().unwrap().success(), "a hook never fails a session: {command}");
+            played += 1;
+        }
+    }
+    assert!(played > 0, "the recording played no hook");
+    let reports = kept.lock().unwrap().clone();
+    let submitted: Vec<(String, String)> = reports
+        .iter()
+        .filter_map(|report| {
+            Some((report.submitted_prompt.clone()?, report.submitted_prompt_id.clone()?))
+        })
+        .collect();
+    let accepted: Vec<&str> =
+        reports.iter().filter_map(|report| report.accepted_prompt_id.as_deref()).collect();
+    assert_eq!(submitted.len(), 2, "{reports:?}");
+    let (blocked, through) = (&submitted[0], &submitted[1]);
+    assert!(blocked.0.starts_with("BLOCKME"), "{submitted:?}");
+    assert_ne!(blocked.1, through.1, "each prompt has an id of its own");
+    assert_eq!(accepted, [through.1.as_str(), through.1.as_str()], "its tool call, then its Stop");
+}
+
 #[test]
 fn claude_codes_session_start_reports_its_session_id() {
     let scratch = Scratch::new("claude-session-id");

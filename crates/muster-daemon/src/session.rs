@@ -214,7 +214,7 @@ impl Shared {
                     carried_told: BTreeMap::new(),
                     carried_stalls: Vec::new(),
                     carried_blocks: BTreeMap::new(),
-                    accepted_prompts: Vec::new(),
+                    prompt_reports: Vec::new(),
                     detecting,
                     app_manifests: Vec::new(),
                     manifest_loads: 0,
@@ -437,15 +437,18 @@ pub(crate) struct Orphaned {
     pub(crate) helpers: Vec<(String, String)>,
 }
 
-/// The most accepted prompts kept for the doorbell's thread between its looks.
-const ACCEPTED_PROMPTS_KEPT: usize = 64;
+/// The most prompt reports kept for the doorbell's thread between its looks.
+const PROMPT_REPORTS_KEPT: usize = 64;
 
-/// A prompt a pane's harness said it accepted. Held only until the doorbell's thread matches it
-/// with the wake it typed there, and never written down or logged: it is what was typed.
+/// What a pane's harness said about one of its prompts, by the harness's id for it. Held only
+/// until the doorbell's thread matches it with the wake it typed there, and never written down or
+/// logged: a submitted prompt is what was typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AcceptedPrompt {
-    pub(crate) pane: String,
-    pub(crate) prompt: String,
+pub(crate) enum PromptReport {
+    /// Handed to the harness's prompt hooks, any of which may still block it.
+    Submitted { pane: String, id: String, prompt: String },
+    /// Acted on: a hook later in the turn it started reported it.
+    Accepted { pane: String, id: String },
 }
 
 /// Work on a pane's terminal that a request caused, done once the session is unlocked.
@@ -490,9 +493,9 @@ pub(crate) struct Session {
     /// doorbell's thread to take ([`Session::take_carried_watches`]).
     carried_stalls: Vec<StallTold>,
     carried_blocks: BTreeMap<String, Block>,
-    /// Prompts panes' harnesses said they accepted, for the doorbell's thread to match with the
-    /// wakes it typed ([`Session::take_accepted_prompts`]).
-    accepted_prompts: Vec<AcceptedPrompt>,
+    /// What panes' harnesses said about their prompts, in the order they said it, for the
+    /// doorbell's thread to match with the wakes it typed ([`Session::take_prompt_reports`]).
+    prompt_reports: Vec<PromptReport>,
     /// The manifests every pane's agent is detected by, which each pane's reader reads.
     detecting: Arc<Detecting>,
     /// The manifests the app last sent, by name, which every reload layers in.
@@ -3834,10 +3837,9 @@ impl Session {
                 Some(pane_request::report::ContextTokensUpdate::ContextTokens(_))
             ),
         };
-        let accepted = report.accepted_prompt.take();
-        let accepted = accepted.is_some_and(|prompt| self.prompt_accepted(index, &agent, prompt));
+        let prompt_reported = self.prompt_reported(index, &agent, &mut report);
         let from_adapter = own_state.is_some()
-            || accepted
+            || prompt_reported
             || session_id.is_some()
             || cleared
             || names_a_change
@@ -3895,7 +3897,8 @@ impl Session {
             self.agent_reported_state(index, agent, state);
             return Reply::done();
         }
-        let session_changed = renamed || identified || compacting || harness_compacts || accepted;
+        let session_changed =
+            renamed || identified || compacting || harness_compacts || prompt_reported;
         // Said again, a wait outlasts one more turn, which is a change even in the same words.
         if facts_changed || heard || says_waiting || session_changed {
             Reply::done()
@@ -3904,22 +3907,40 @@ impl Session {
         }
     }
 
-    /// Takes `prompt` as one the harness of the agent in pane `index` accepted, for the doorbell
-    /// to match with a wake it typed there, when `agent` is that pane's agent: a harness that
-    /// says so is one a wake may carry a message's text to. False for any other agent.
-    fn prompt_accepted(&mut self, index: usize, agent: &str, prompt: String) -> bool {
+    /// Takes what `report` says of a prompt of the agent in pane `index`, for the doorbell to
+    /// match with a wake it typed there, when `agent` is that pane's agent: a prompt submitted,
+    /// with its id, and the id of one accepted. A harness that has reported an accepted prompt is
+    /// one a wake may carry a message's text to. False when it took nothing.
+    fn prompt_reported(
+        &mut self,
+        index: usize,
+        agent: &str,
+        report: &mut pane_request::Report,
+    ) -> bool {
+        let submitted = report.submitted_prompt.take().zip(report.submitted_prompt_id.take());
+        let accepted = report.accepted_prompt_id.take();
         let pane = &mut self.panes[index];
-        if pane.record.agent.as_deref() != Some(agent) {
+        if pane.record.agent.as_deref() != Some(agent)
+            || (submitted.is_none() && accepted.is_none())
+        {
             return false;
         }
         let Some(terminal) = pane.body.terminal_mut() else { return false };
-        terminal.confirms_prompts = true;
-        let pane = pane.record.pane.clone();
-        // Taken on the doorbell's next look; bounded in case that thread never runs.
-        if self.accepted_prompts.len() >= ACCEPTED_PROMPTS_KEPT {
-            self.accepted_prompts.remove(0);
+        if accepted.is_some() {
+            terminal.confirms_prompts = true;
         }
-        self.accepted_prompts.push(AcceptedPrompt { pane, prompt });
+        let pane = pane.record.pane.clone();
+        let reports = submitted
+            .map(|(prompt, id)| PromptReport::Submitted { pane: pane.clone(), id, prompt })
+            .into_iter()
+            .chain(accepted.map(|id| PromptReport::Accepted { pane, id }));
+        for report in reports {
+            // Taken on the doorbell's next look; bounded in case that thread never runs.
+            if self.prompt_reports.len() >= PROMPT_REPORTS_KEPT {
+                self.prompt_reports.remove(0);
+            }
+            self.prompt_reports.push(report);
+        }
         true
     }
 
@@ -5234,9 +5255,9 @@ impl Session {
         (std::mem::take(&mut self.carried_stalls), std::mem::take(&mut self.carried_blocks))
     }
 
-    /// The prompts panes' harnesses said they accepted since this was last asked.
-    pub(crate) fn take_accepted_prompts(&mut self) -> Vec<AcceptedPrompt> {
-        std::mem::take(&mut self.accepted_prompts)
+    /// What panes' harnesses said about their prompts since this was last asked.
+    pub(crate) fn take_prompt_reports(&mut self) -> Vec<PromptReport> {
+        std::mem::take(&mut self.prompt_reports)
     }
 
     /// Keeps the stalls of each pane's agent whoever waits was told of, for a handoff to carry.
@@ -8628,11 +8649,14 @@ fn gone_process(report: &pane_request::Report) -> Option<Reply> {
     })
 }
 
-/// A refusal for a report of an accepted prompt that does not name the agent whose harness
-/// accepted it, which is the agent a carried message is read by.
+/// A refusal for a report of a submitted or accepted prompt that does not name the agent whose
+/// harness took it, which is the agent a carried message is read by.
 fn unattributed_prompt(report: &pane_request::Report) -> Option<Reply> {
-    (report.accepted_prompt.is_some() && report.agent.is_empty())
-        .then(|| Reply::refused("an accepted prompt needs the name of the agent reporting it"))
+    let of_a_prompt = report.submitted_prompt.is_some()
+        || report.submitted_prompt_id.is_some()
+        || report.accepted_prompt_id.is_some();
+    (of_a_prompt && report.agent.is_empty())
+        .then(|| Reply::refused("a prompt's report needs the name of the agent reporting it"))
 }
 
 /// Whether a report that says no wait leaves standing the one the agent declared.

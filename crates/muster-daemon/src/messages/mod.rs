@@ -28,7 +28,7 @@ mod waits;
 mod wire;
 
 pub(crate) use compact_nudges::Due as NudgeDue;
-pub(crate) use doorbell::Doorbell;
+pub(crate) use doorbell::{Doorbell, read_accepted};
 pub(crate) use makers::Need;
 
 /// A stall of a pane's agent that whoever waits was told of, which a handoff carries so the new

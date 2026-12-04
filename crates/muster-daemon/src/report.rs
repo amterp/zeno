@@ -24,7 +24,7 @@ use crate::session::HANDING_OVER;
 const STDIN_BYTES: u64 = 1 << 20;
 
 /// The flags `--from` may fill: each one that takes one value.
-const FROM_FLAGS: [&str; 15] = [
+const FROM_FLAGS: [&str; 17] = [
     "context-used",
     "context-tokens",
     "context-session",
@@ -39,7 +39,9 @@ const FROM_FLAGS: [&str; 15] = [
     "context-change-id",
     "agent",
     "state",
-    "accepted-prompt",
+    "submitted-prompt",
+    "submitted-prompt-id",
+    "accepted-prompt-id",
 ];
 
 /// The integer flags `--from-sum` may fill by summing non-negative integer JSON pointers.
@@ -70,7 +72,8 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [
     [--agent NAME [--state working|blocked|idle] [--session-name NAME] \
     [--session-id ID [--session-transcript PATH --session-directory DIRECTORY]] \
     [--compacting] [--context-cleared | --context-compacted | --session-started \
-    [--context-change-id ID]] [--accepted-prompt TEXT]] \
+    [--context-change-id ID]] [--submitted-prompt TEXT --submitted-prompt-id ID] \
+    [--accepted-prompt-id ID]] \
     [--from FLAG=POINTER]... [--from-sum FLAG=POINTER,POINTER,...]...\n\n\
     Tells the daemon that owns this pane what the agent in it says about itself. The pane is \
     $MUSTER_PANE unless --pane names another, by its id, callsign or name, and the daemon is the one at \
@@ -107,10 +110,13 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [
     of the three, and needs --agent. --context-change-id is the harness's own id for that \
     change, by which the daemon takes one change once however many hooks report it. A harness's \
     hooks translate what their harness hands them into these flags: Muster reads no harness's \
-    hook payload. --accepted-prompt is a prompt the agent's harness \
-    accepted, as its prompt hook is handed it: a wake typed carrying a message's text counts that \
-    message read only when its harness says so, and only a pane whose harness has said so once is \
-    sent such wakes. It needs --agent. \
+    hook payload. --submitted-prompt is a prompt submitted to the agent's harness, as its prompt \
+    hook is handed it, and --submitted-prompt-id the harness's id for it, which it needs. \
+    --accepted-prompt-id is the id of a prompt the harness has since acted on, as a hook later in \
+    that prompt's turn is handed it. A wake typed carrying a message's text counts that message \
+    read only once the prompt holding it is reported submitted and then accepted, since another \
+    prompt hook may block a prompt after it was submitted; only a pane whose harness has reported \
+    an accepted prompt is sent such wakes. Each needs --agent. \
     --from fills a flag from the JSON object on stdin, which a harness hands its hooks and \
     statusline: --from context-used=/context_window/used_percentage reads that JSON pointer, a \
     number or text, as --context-used's value. --from-sum FLAG=POINTER,POINTER,... sums non-negative \
@@ -379,7 +385,13 @@ fn parse(
                 report.context_change_id = Some(value("--context-change-id")?);
             }
             "--agent" => report.agent = value("--agent")?,
-            "--accepted-prompt" => report.accepted_prompt = Some(value("--accepted-prompt")?),
+            "--submitted-prompt" => report.submitted_prompt = Some(value("--submitted-prompt")?),
+            "--submitted-prompt-id" => {
+                report.submitted_prompt_id = Some(value("--submitted-prompt-id")?);
+            }
+            "--accepted-prompt-id" => {
+                report.accepted_prompt_id = Some(value("--accepted-prompt-id")?);
+            }
             "--state" => report.set_state(parse_state(&value("--state")?)?),
             "--help" | "-h" => return Ok(Parsed::Help),
             other => return Err(format!("{other} is not an option")),
@@ -499,8 +511,18 @@ fn validate(report: &pane_request::Report) -> Result<(), String> {
     if report.session_id.is_some() && report.agent.is_empty() {
         return Err("--session-id needs --agent, naming the agent that is reporting".to_string());
     }
-    if report.accepted_prompt.is_some() && report.agent.is_empty() {
-        return Err("--accepted-prompt needs --agent, naming the agent that is reporting".into());
+    let reports_a_prompt = report.submitted_prompt.is_some()
+        || report.submitted_prompt_id.is_some()
+        || report.accepted_prompt_id.is_some();
+    if reports_a_prompt && report.agent.is_empty() {
+        return Err("--submitted-prompt, --submitted-prompt-id and --accepted-prompt-id need \
+                    --agent, naming the agent that is reporting"
+            .into());
+    }
+    if report.submitted_prompt.is_some() != report.submitted_prompt_id.is_some() {
+        return Err("--submitted-prompt and --submitted-prompt-id are given together: a \
+                    submission is accepted by its id"
+            .into());
     }
     if report.compacting && report.agent.is_empty() {
         return Err("--compacting needs --agent, naming the agent that is reporting".to_string());
@@ -895,17 +917,34 @@ mod tests {
         assert!(parsed(&unnamed, Some("p1")).unwrap_err().contains("needs the change"));
     }
 
-    /// A prompt hook hands the daemon the prompt it accepted, whatever it holds.
+    /// A prompt hook hands the daemon the prompt submitted, whatever it holds, with its id; a
+    /// hook later in the turn hands it the id of the prompt accepted.
     #[test]
-    fn a_prompt_hook_reports_the_prompt_its_harness_accepted() {
-        let arguments = ["--agent", "claude", "--from", "accepted-prompt=/prompt"];
-        let given = filled(&arguments, r#"{"prompt":"[muster] g: 1 new (#7)\nmore"}"#).unwrap();
-        let report = parsed(&given.iter().map(String::as_str).collect::<Vec<_>>(), Some("p1"));
-        assert_eq!(
-            report.unwrap().accepted_prompt.as_deref(),
-            Some("[muster] g: 1 new (#7)\nmore")
-        );
-        assert!(parsed(&["--accepted-prompt", "hi"], Some("p1")).is_err(), "needs its agent");
+    fn prompt_hooks_report_a_submitted_prompt_and_then_its_acceptance() {
+        let arguments = [
+            "--agent",
+            "claude",
+            "--from",
+            "submitted-prompt=/prompt",
+            "--from",
+            "submitted-prompt-id=/prompt_id",
+        ];
+        let input = r#"{"prompt":"[muster] g: 1 new (#7)\nmore","prompt_id":"a1"}"#;
+        let given = filled(&arguments, input).unwrap();
+        let report =
+            parsed(&given.iter().map(String::as_str).collect::<Vec<_>>(), Some("p1")).unwrap();
+        assert_eq!(report.submitted_prompt.as_deref(), Some("[muster] g: 1 new (#7)\nmore"));
+        assert_eq!(report.submitted_prompt_id.as_deref(), Some("a1"));
+        let accepted =
+            filled(&["--agent", "claude", "--from", "accepted-prompt-id=/prompt_id"], input)
+                .unwrap();
+        let report =
+            parsed(&accepted.iter().map(String::as_str).collect::<Vec<_>>(), Some("p1")).unwrap();
+        assert_eq!(report.accepted_prompt_id.as_deref(), Some("a1"));
+
+        assert!(parsed(&["--accepted-prompt-id", "a1"], Some("p1")).is_err(), "needs its agent");
+        let without_id = ["--agent", "claude", "--submitted-prompt", "hi"];
+        assert!(parsed(&without_id, Some("p1")).unwrap_err().contains("given together"));
         let nothing =
             filled_from(arguments.iter().map(|argument| (*argument).to_string()).collect(), || {
                 Ok("{}".to_string())

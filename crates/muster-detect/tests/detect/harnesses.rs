@@ -92,7 +92,9 @@ fn supplied(manifests: &Manifests, wiring: &str, agent: &Agent) -> Supplied {
         cost: reports(wiring, "cost-usd"),
         subagents: wiring.contains("--subagent-started"),
         fetches_messages: wiring.contains("msg read --if-unread"),
-        carries_messages: manifests.reads_prompt(agent) && reports(wiring, "accepted-prompt"),
+        carries_messages: manifests.reads_prompt(agent)
+            && reports(wiring, "submitted-prompt")
+            && reports(wiring, "accepted-prompt-id"),
         woken_by_command: manifests.session_wake(agent, "id", "wake").is_some()
             && reports(wiring, "session-id"),
         takes_pane_name: manifests.session_rename(agent, "name").is_some(),

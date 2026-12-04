@@ -93,16 +93,20 @@ that never wakes it reads as waiting until it is next prompted. A turn ends at e
 keep going (one that runs the tests before it lets it stop, say) ends the wait at the second
 `Stop`, and the pane reads done while the agent waits.
 
-A second `UserPromptSubmit` hook hands Muster each prompt Claude Code submits. When Muster wakes
-the agent for one short message, it types the message into the wake itself (`director wrote: "Take
-the lexer."`) and counts it read only once this hook reports a prompt holding that wake, never
-because the prompt went empty after Return. Claude Code runs every `UserPromptSubmit` hook at once,
-so a prompt that another hook of yours blocks is still reported, and its carried message still
-counts as read. Muster carries a message only in a pane where this hook has reported a prompt since
-the agent started there; anywhere else every wake names `muster msg read`, as before. Muster
-matches the prompt against the wake it typed and then drops it, without logging it or writing it
-down. The hook is separate from the one that reports working, so a prompt over 1 MiB, which it
-cannot report, costs only the carried message's read.
+A second `UserPromptSubmit` hook hands Muster each prompt Claude Code submits, with Claude Code's
+id for it, and `PreToolUse` and `Stop` hand it the id of the prompt whose turn is running. When
+Muster wakes the agent for one short message, it types the message into the wake itself
+(`director wrote: "Take the lexer."`) and counts it read only once a submitted prompt holding that
+wake is followed by a tool call or a `Stop` with the same id, never because the prompt went empty
+after Return. A submission alone is not enough: Claude Code runs every `UserPromptSubmit` hook at
+once, and another hook of yours may block the prompt, which then fires no `PreToolUse` and no
+`Stop`. `PreToolUse` runs before its tool does, so an agent that answers with `muster msg post` in
+that turn finds the message already read. Muster carries a message only in a pane where these hooks
+have reported an accepted prompt since the agent started there; anywhere else every wake names
+`muster msg read`, as before. Muster matches the prompt against the wake it typed and then drops
+it, without logging it or writing it down. The prompt's hook is separate from the one that reports
+working, so a prompt over 1 MiB, which it cannot report, costs only the carried message's read.
+`PreToolUse` starts one report for each tool call the session makes, and none for a sub-agent's.
 
 A `claude -p` that Claude Code starts from its Bash tool inherits `$MUSTER_PANE`, and with the
 plugin installed at user level its hooks report into the outer session's pane. Muster refuses

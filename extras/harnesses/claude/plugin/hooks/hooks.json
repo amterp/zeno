@@ -70,7 +70,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --from accepted-prompt=/prompt >/dev/null 2>&1 || true"
+            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --from submitted-prompt=/prompt --from submitted-prompt-id=/prompt_id >/dev/null 2>&1 || true"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; input=$(cat); case \"$input\" in *'\"agent_id\":'*|*'\"agent_id\" :'*) exit 0 ;; esac; printf '%s' \"$input\" | \"$MUSTER_DAEMON\" report --agent claude --from accepted-prompt-id=/prompt_id >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -143,7 +153,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --from session-id=/session_id --state idle >/dev/null 2>&1 || true"
+            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --from session-id=/session_id --from accepted-prompt-id=/prompt_id --state idle >/dev/null 2>&1 || true"
           }
         ]
       }

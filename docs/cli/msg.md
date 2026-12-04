@@ -208,16 +208,17 @@ that names the read:
     [muster] review: 3 new (#40-42), 1 to you, from director, critic. Read: muster msg read --group review
 
 **A wake for one short message carries it**, in a pane whose harness says which prompts it
-accepted: Claude Code with `extras/harnesses/claude`'s hooks, once its prompt hook has reported a
+accepted: Claude Code with `extras/harnesses/claude`'s hooks, once they have reported an accepted
 prompt. The message has to be one line of at most 120 characters and offer no answers. It is typed
 in quotes, with any quote or backslash in it escaped, so it cannot pass for the wake's own words:
 
     [muster] review: 1 new (#7), 1 to you, from director. director wrote: "Take the lexer."
 
-The message counts as read only once the harness reports a prompt holding that wake; a wake
-typed and never accepted leaves it unread. Claude Code reports a prompt to every one of its prompt
-hooks at once, so a wake that another of your hooks blocks still counts as read. A message with a character that reorders or hides text,
-such as a bidirectional control, is never carried. A person's reply to the agent's question, when it
+The message counts as read only once the harness reports a prompt holding that wake as submitted,
+and then the same prompt as accepted: Claude Code's hooks report the second from the turn's first
+tool call or its end, which a prompt another of your hooks blocks never reaches. A wake typed and
+never accepted leaves it unread. A message with a character that reorders or hides text, such as a
+bidirectional control, is never carried. A person's reply to the agent's question, when it
 is the answer alone with no note under it, shows the answer and the question's number, and still
 names the read, which marks it read with the question beside it:
 

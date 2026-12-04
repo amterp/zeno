@@ -859,16 +859,24 @@ message PaneRequest {
       ClearContextTokens clear_context_tokens = 22;
     }
     message ClearContextTokens {}
-    // Since 1.20. A prompt the agent's harness accepted, as its prompt hook was handed it. A wake
-    // the daemon typed carrying a message's text counts that message read when the prompt holds
-    // that wake (MIP-4, section 5), and a pane whose harness has reported one is a pane where a
-    // wake may carry a message at all. The daemon keeps it no longer than that match. Needs its
-    // agent.
-    optional string accepted_prompt = 23;
+    // Since 1.20. A prompt submitted to the agent's harness, as its prompt hook was handed it,
+    // with `submitted_prompt_id`, the harness's id for it. Submitted is not accepted: another of
+    // the harness's prompt hooks may still block it. When it holds a wake the daemon typed
+    // carrying a message's text (MIP-4, section 5), that message is read once the harness reports
+    // the same id in `accepted_prompt_id`. The daemon keeps the prompt no longer than that match.
+    // Needs its agent, and is refused without `submitted_prompt_id`.
+    optional string submitted_prompt = 23;
     // Since 1.20. Delegated attachment token (`MUSTER_PANE_TOKEN`). When set, skips the
     // process-group walk and authorizes the report as the token's pane (overriding `pane`).
     // An invalid, revoked, or expired token is refused, never ignored.
     optional string token = 24;
+    // Since 1.20. The id `submitted_prompt_id` gave a prompt.
+    optional string submitted_prompt_id = 25;
+    // Since 1.20. The id of a prompt the agent's harness has acted on, as a hook later in the turn
+    // it started reports it: proof the prompt was accepted, which its submission is not. Reads the
+    // message carried by the wake that prompt held, and a pane whose harness has reported one is
+    // a pane where a wake may carry a message at all. Needs its agent.
+    optional string accepted_prompt_id = 26;
   }
 }
 
