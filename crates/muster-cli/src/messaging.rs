@@ -366,13 +366,13 @@ fn offered_inboxes(environment: &BTreeMap<String, String>) -> Vec<msg_request::I
         .collect()
 }
 
-pub fn parse(
-    verb: &Verb,
+/// Who is asking, as the daemon is told before it chooses the caller's inbox.
+fn caller(
     identity: &Identity,
     environment: &BTreeMap<String, String>,
     here: Option<&Path>,
-) -> Result<Messaging, Failure> {
-    let caller = msg_request::Caller {
+) -> msg_request::Caller {
+    msg_request::Caller {
         as_name: identity.as_name.clone(),
         inbox: None,
         offered: Vec::new(),
@@ -382,7 +382,16 @@ pub fn parse(
         // daemons and the daemon itself refuse it rather than downgrading to MUSTER_PANE.
         token: environment.get(environment::PANE_TOKEN).cloned(),
         harness: identity.harness.clone(),
-    };
+    }
+}
+
+pub fn parse(
+    verb: &Verb,
+    identity: &Identity,
+    environment: &BTreeMap<String, String>,
+    here: Option<&Path>,
+) -> Result<Messaging, Failure> {
+    let caller = caller(identity, environment, here);
     let mut body_from = None;
     let mut policy_from = None;
     let if_unread = matches!(verb, Verb::Read { if_unread: true, .. });
