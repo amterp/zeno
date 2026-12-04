@@ -8,6 +8,7 @@
 //! and the transport adds nothing to it.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use std::path::Path;
@@ -192,7 +193,7 @@ fn a_tab_on_two_machines_keeps_its_place_across_a_relaunch() {
     };
 
     // The laptop answers last, so the devenv's tab is first in the window.
-    let late_laptop = laptop.delaying_answers_where(subscribes, SLOW);
+    let late_laptop = laptop.delaying_answers_where(first_subscription(), SLOW);
     start(&two_machines(late_laptop.socket_path(), devenv.socket_path()), &arrangement);
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
     until(
@@ -223,7 +224,7 @@ fn a_tab_on_two_machines_keeps_its_place_across_a_relaunch() {
 
     // Now the devenv answers last, and the laptop lists the tab after its own.
     turn.relaunch();
-    let late_devenv = devenv.delaying_answers_where(subscribes, SLOW);
+    let late_devenv = devenv.delaying_answers_where(first_subscription(), SLOW);
     start(&two_machines(laptop.socket_path(), late_devenv.socket_path()), &arrangement);
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
     until(
@@ -699,6 +700,13 @@ fn subscribes(request: &daemon_proto::Request) -> bool {
             request: Some(session_request::Request::Subscribe(_)),
         }))
     )
+}
+
+fn first_subscription() -> impl Fn(&daemon_proto::Request) -> bool {
+    let first = AtomicBool::new(true);
+    // The relay lets events overtake a held snapshot. Let recovery snapshots arrive in order
+    // so the window can catch up before it reads the tab's new part.
+    move |request| subscribes(request) && first.swap(false, Ordering::Relaxed)
 }
 
 fn listed_panes() -> usize {
