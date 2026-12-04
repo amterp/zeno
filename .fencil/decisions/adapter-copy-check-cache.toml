@@ -13,3 +13,16 @@ reversibility = "two-way"
 answer = "Reading a window never runs a helper. Each run of a differs helper, by `muster harness install` or `refresh`, writes its answer to `<muster home>/state/adapter-copies/<id>.json` with a SHA-256 of the harness directory's files. A window says a copy differs when the last check said so, and that the adapter changed since its copy was checked when the last check found it matching and the directory's digest has changed since. A harness never checked on this machine gets no line."
 why = "The card says a window read serves a cached result and never runs a helper: `muster window` is read constantly by agents, and a helper may take seconds or touch the harness. The digest is what keeps a Muster update from leaving a stale 'matches' standing silently, which is the case the old in-process check existed for. One file per harness, replaced whole, keeps two commands checking different harnesses from losing each other's answer. The cost, accepted: an adapter installed before this change is not warned about until it is installed or refreshed once."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "0546uhjz"
+base = "13763394"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Reading a window never runs a helper. Each run of a differs helper, by `muster harness install` or `refresh`, writes its answer to `<muster home>/state/adapter-copies/<id>.json` with the harness directory's path and a SHA-256 of its files. A window says a copy differs when the last check said so, and that the adapter changed since its copy was checked when the directory Muster loads for that harness now is another than the one checked, or when the last check found it matching and the directory's digest has changed since. A harness never checked on this machine, or no longer loaded from a directory, gets no line."
+why = "The card says a window read serves a cached result and never runs a helper: `muster window` is read constantly by agents, and a helper may take seconds or touch the harness. The digest is what keeps a Muster update from leaving a stale 'matches' standing silently, which is the case the old in-process check existed for. One file per harness, replaced whole, keeps two commands checking different harnesses from losing each other's answer. The cost, accepted: an adapter installed before this change is not warned about until it is installed or refreshed once."
+change = "A review found the window judged the directory recorded at the check, so a person's own directory shadowing the shipped one, or removed again, left a check standing for a directory no longer in use. A check of another directory than the one in use now reads as unchecked."
+review = "Overnight design decision for morning review"

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Says whether Antigravity's copy of Muster's plugin differs from this directory's: exit 0 when
-it matches, 1 when it differs, 3 when Antigravity has no copy (Fencil harness-adapter-helpers)."""
+it matches, 10 when it differs, 3 when Antigravity has no copy (Fencil harness-adapter-helpers)."""
 
 import sys
 
@@ -14,6 +14,6 @@ try:
     copy = copy_in(root, root / NAME) if root else None
     if copy is None:
         sys.exit(3)
-    sys.exit(1 if differs(copy) else 0)
+    sys.exit(10 if differs(copy) else 0)
 except (OSError, Trouble) as trouble:
     fail(trouble)

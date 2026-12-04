@@ -414,7 +414,11 @@ fn copy_state(directory: &Path, state: &str) {
 }
 
 fn last_check(home: &Home) -> serde_json::Value {
-    let path = home.0.join("home/.muster/state/adapter-copies/sprocket.json");
+    check_of(home, "sprocket")
+}
+
+fn check_of(home: &Home, harness: &str) -> serde_json::Value {
+    let path = home.0.join(format!("home/.muster/state/adapter-copies/{harness}.json"));
     serde_json::from_slice(&std::fs::read(path).expect("the check was written down")).unwrap()
 }
 
@@ -436,7 +440,7 @@ fn a_directory_adapter_refreshes_only_a_copy_that_differs() {
     assert_eq!(text(&matching.stdout), "Sprocket's copy of the adapter matches this Muster's.\n");
     assert!(helper_runs(&directory, "refresh").is_empty(), "a matching copy is left alone");
 
-    copy_state(&directory, "1");
+    copy_state(&directory, "10");
     let ran = home.muster(&["--json", "harness", "refresh", "sprocket"]);
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
     let answer: serde_json::Value = serde_json::from_slice(&ran.stdout).expect("JSON");
@@ -455,7 +459,7 @@ fn a_directory_adapter_refreshes_only_a_copy_that_differs() {
 fn a_refresh_that_does_not_take_is_a_failure() {
     let home = Home::new("refresh-helper-fails");
     let directory = refreshing_sprocket(&home, "echo 'did nothing'");
-    copy_state(&directory, "1");
+    copy_state(&directory, "10");
     let ran = home.muster(&["harness", "refresh", "sprocket"]);
     assert_eq!(ran.status.code(), Some(1));
     assert!(text(&ran.stderr).contains("its copy still differs"), "{}", text(&ran.stderr));
@@ -463,7 +467,7 @@ fn a_refresh_that_does_not_take_is_a_failure() {
 
     let home = Home::new("refresh-helper-errs");
     let directory = refreshing_sprocket(&home, "echo 'no sprocket' >&2; exit 9");
-    copy_state(&directory, "1");
+    copy_state(&directory, "10");
     let said = text(&home.muster(&["harness", "refresh", "sprocket"]).stderr);
     assert!(said.contains("exit status: 9: no sprocket"), "{said}");
     assert!(said.contains("was not refreshed"), "{said}");
@@ -478,7 +482,7 @@ fn a_refresh_that_does_not_take_is_a_failure() {
 fn a_refresh_helper_may_leave_the_copy_alone() {
     let home = Home::new("refresh-helper-declines");
     let directory = refreshing_sprocket(&home, "echo 'Sprocket uses another source.'; exit 4");
-    copy_state(&directory, "1");
+    copy_state(&directory, "10");
     let ran = home.muster(&["harness", "refresh", "sprocket"]);
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
     assert_eq!(text(&ran.stdout), "Sprocket uses another source.\n");
@@ -492,7 +496,7 @@ fn every_refreshable_adapter_is_refreshed_with_all() {
     home.python();
     let directory =
         refreshing_sprocket(&home, "echo 0 > ../copy-state; echo 'Sprocket refreshed.'");
-    copy_state(&directory, "1");
+    copy_state(&directory, "10");
     let ran = home.muster(&["harness", "refresh", "--all"]);
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
     let said = text(&ran.stdout);
@@ -1005,6 +1009,8 @@ fn antigravity_refresh_has_no_first_install() {
     assert_eq!(refresh.status.code(), Some(0), "{}", text(&refresh.stderr));
     assert!(text(&refresh.stdout).contains("not installed"), "{}", text(&refresh.stdout));
     assert_eq!(home.asked("agy"), ["plugin list --json"]);
+    // Its differs helper said the copy differs; the window must not go on saying so.
+    assert_eq!(check_of(&home, "agy")["copy"], "none");
 }
 
 #[test]

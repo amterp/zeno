@@ -438,7 +438,22 @@ pub fn stale_copies(environment: &BTreeMap<String, String>) -> Vec<copies::Stale
         }));
     }
     if let Some(home) = muster_home(environment) {
-        stale.extend(copies::stale(Path::new(&home)));
+        // Loaded only once a check is found, so a window with none reads no harness directory.
+        let directories = std::cell::OnceCell::new();
+        stale.extend(copies::stale(Path::new(&home), |id| {
+            directories
+                .get_or_init(|| {
+                    installable(environment)
+                        .into_iter()
+                        .filter_map(|found| match found {
+                            Installable::Directory { id, found } => Some((id, found.directory)),
+                            Installable::Compiled(_) => None,
+                        })
+                        .collect::<BTreeMap<_, _>>()
+                })
+                .get(id)
+                .cloned()
+        }));
     }
     stale
 }

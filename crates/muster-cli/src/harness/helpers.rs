@@ -224,6 +224,8 @@ pub(super) fn refresh(
     match ran.status.code() {
         Some(0) => {}
         Some(NOT_INSTALLED) => {
+            // Else the window goes on saying the copy differs, and pointing back here.
+            write_down(id, found, Copy::None, false, environment);
             return Ok(said_or(format!(
                 "{display}'s adapter is not installed; nothing to refresh."
             )));

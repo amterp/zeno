@@ -96,7 +96,10 @@ pub(crate) fn read(home: &Path, harness: &str) -> Option<Record> {
 
 /// What a window says of every copy checked on this machine: each that differed when it was
 /// checked, and each whose harness directory has changed since a check found it matching.
-pub(crate) fn stale(home: &Path) -> Vec<Stale> {
+/// `in_use` says which directory Muster loads for a harness now: when that is another than the
+/// one checked, as when a person's own directory comes to shadow the shipped one, the check no
+/// longer says anything about it.
+pub(crate) fn stale(home: &Path, in_use: impl Fn(&str) -> Option<PathBuf>) -> Vec<Stale> {
     let Ok(entries) = std::fs::read_dir(directory(home)) else { return Vec::new() };
     let mut checks: Vec<Record> = entries
         .filter_map(Result::ok)
@@ -110,8 +113,20 @@ pub(crate) fn stale(home: &Path) -> Vec<Stale> {
     checks
         .into_iter()
         .filter_map(|checked| {
+            let directory = in_use(&checked.harness)?;
             let refresh = format!("muster harness refresh {}", checked.harness);
+            let unchecked = || {
+                (
+                    "unchecked",
+                    format!(
+                        "{}'s adapter changed since its copy was checked: {refresh}",
+                        checked.name
+                    ),
+                )
+            };
             let (state, warning) = match checked.copy {
+                Copy::None => return None,
+                _ if directory != checked.directory => unchecked(),
                 Copy::Differs => (
                     "differs",
                     format!(
@@ -123,15 +138,9 @@ pub(crate) fn stale(home: &Path) -> Vec<Stale> {
                     if fingerprint(&checked.directory)
                         .is_ok_and(|now| now != checked.fingerprint) =>
                 {
-                    (
-                        "unchecked",
-                        format!(
-                            "{}'s adapter changed since its copy was checked: {refresh}",
-                            checked.name
-                        ),
-                    )
+                    unchecked()
                 }
-                Copy::Matches | Copy::None => return None,
+                Copy::Matches => return None,
             };
             Some(Stale { harness: checked.harness, warning, state })
         })
@@ -207,7 +216,7 @@ mod tests {
         let scratch = Scratch::new("differs");
         record(&scratch.home(), "sprocket", "Sprocket", &scratch.harness(), Copy::Differs, false)
             .unwrap();
-        let stale = stale(&scratch.home());
+        let stale = stale(&scratch.home(), |_| Some(scratch.harness()));
         assert_eq!(stale.len(), 1);
         assert_eq!(stale[0].state, "differs");
         assert_eq!(
@@ -222,9 +231,9 @@ mod tests {
         let scratch = Scratch::new("unchecked");
         record(&scratch.home(), "sprocket", "Sprocket", &scratch.harness(), Copy::Matches, false)
             .unwrap();
-        assert!(stale(&scratch.home()).is_empty());
+        assert!(stale(&scratch.home(), |_| Some(scratch.harness())).is_empty());
         std::fs::write(scratch.harness().join("plugin/hooks.json"), "{\"new\": 1}").unwrap();
-        let stale = stale(&scratch.home());
+        let stale = stale(&scratch.home(), |_| Some(scratch.harness()));
         assert_eq!(stale[0].state, "unchecked", "{stale:?}");
         assert!(stale[0].warning.contains("changed since its copy was checked"));
     }
@@ -235,11 +244,22 @@ mod tests {
         record(&scratch.home(), "sprocket", "Sprocket", &scratch.harness(), Copy::None, false)
             .unwrap();
         std::fs::write(scratch.harness().join("plugin/hooks.json"), "changed").unwrap();
-        assert!(stale(&scratch.home()).is_empty());
+        assert!(stale(&scratch.home(), |_| Some(scratch.harness())).is_empty());
         record(&scratch.home(), "sprocket", "Sprocket", &scratch.harness(), Copy::Matches, false)
             .unwrap();
         std::fs::remove_dir_all(scratch.harness()).unwrap();
-        assert!(stale(&scratch.home()).is_empty());
+        assert!(stale(&scratch.home(), |_| Some(scratch.harness())).is_empty());
+    }
+
+    #[test]
+    fn a_check_of_another_directory_than_the_one_in_use_is_unchecked() {
+        let scratch = Scratch::new("moved");
+        record(&scratch.home(), "sprocket", "Sprocket", &scratch.harness(), Copy::Matches, false)
+            .unwrap();
+        let elsewhere = scratch.0.join("own/sprocket");
+        let stale = stale(&scratch.home(), |_| Some(elsewhere.clone()));
+        assert_eq!(stale[0].state, "unchecked", "{stale:?}");
+        assert!(super::stale(&scratch.home(), |_| None).is_empty(), "no directory in use");
     }
 
     #[test]

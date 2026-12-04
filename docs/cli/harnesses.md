@@ -307,7 +307,8 @@ The daemon reads the directory when it starts and looks at it every couple of se
   followed.
 
 - a helper (below) is not written `{dir}/<path>`, is not a file, or cannot be executed;
-- it has both `install.run` and `helpers.install`, or `helpers.refresh` without `helpers.differs`.
+- it has both `install.run` and `helpers.install`, or only one of `helpers.differs` and
+  `helpers.refresh`.
 
 One ignored directory leaves the others loading. A key in `adapter.toml` that this Muster does not
 read is listed and left, so a file can serve a newer Muster too.
@@ -372,16 +373,17 @@ Muster runs each with no arguments, except `--dry-run` for `install`, in the dir
 closed and the CLI's environment plus `MUSTER_HARNESS` (the id), `MUSTER_HARNESS_DIR` (the
 directory's absolute path) and `MUSTER_HOME`. Their exit statuses mean:
 
-| Helper | 0 | 1 | 3 | 4 | Time limit |
+| Helper | 0 | 3 | 4 | 10 | Time limit |
 |---|---|---|---|---|---|
 | `install` | installed | | | | 5 minutes |
-| `differs` | the copy matches | the copy differs | no copy is installed | | 10 seconds |
-| `refresh` | refreshed | | nothing is installed | left alone on purpose | 1 minute |
+| `differs` | the copy matches | no copy is installed | | the copy differs | 10 seconds |
+| `refresh` | refreshed | nothing is installed | left alone on purpose | | 1 minute |
 
-Any other status, or a signal, is a failure, and the helper's stderr is the reason Muster gives.
-A helper still running at its limit is stopped with everything it started. `install --dry-run`
-changes nothing and runs no command of the harness's: it prints the commands it would run, one a
-line, and a line starting `#` is a note printed with the `then` lines.
+Any other status, or a signal, is a failure, so a helper that crashes with 1 is not taken for an
+answer, and the helper's stderr is the reason Muster gives. A helper still running at its limit is
+stopped with everything it started. `install --dry-run` changes nothing and runs no command of the
+harness's: it prints the commands it would run, one a line, and a line starting `#` is a note
+printed with the `then` lines.
 
 `muster harness refresh <id>` runs `differs`, then `refresh` only when the copy differs, then
 `differs` again, and fails if the copy still differs. `muster harness refresh --all` does that for

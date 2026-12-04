@@ -13,9 +13,11 @@ pub const INSTALL_HELPER_LIMIT: Duration = Duration::from_mins(5);
 pub const DIFFERS_LIMIT: Duration = Duration::from_secs(10);
 pub const REFRESH_LIMIT: Duration = Duration::from_mins(1);
 
-/// What a `differs` helper's exit status says of the harness's copy of the adapter.
+/// What a `differs` helper's exit status says of the harness's copy of the adapter. Not 1 for
+/// differs: an uncaught Python exception and a `set -e` script exit 1, and a crash must not read
+/// as an answer.
 pub const COPY_MATCHES: i32 = 0;
-pub const COPY_DIFFERS: i32 = 1;
+pub const COPY_DIFFERS: i32 = 10;
 /// From `differs` and `refresh` alike: the harness has no copy of the adapter.
 pub const NOT_INSTALLED: i32 = 3;
 /// From `refresh`: the helper chose not to touch the copy, and its output says why.
@@ -176,10 +178,13 @@ fn parse(text: &str) -> Result<Read, String> {
                     keep one"
             .to_string());
     }
-    if helpers.refresh.is_some() && helpers.differs.is_none() {
-        return Err("has a helpers.refresh but no helpers.differs; Muster asks whether the copy \
-                    differs before a refresh and checks it no longer does after"
-            .to_string());
+    if helpers.refresh.is_some() != helpers.differs.is_some() {
+        return Err(
+            "has only one of helpers.differs and helpers.refresh; Muster asks whether the \
+                    copy differs before a refresh and checks it no longer does after, and a copy \
+                    said to differ needs a refresh to bring it up to date"
+                .to_string(),
+        );
     }
     unknown_keys.extend(table.keys().cloned());
     unknown_keys.sort();
@@ -545,7 +550,10 @@ mod tests {
         assert!(read(&scratch.0).unwrap_err().contains("both install.run and helpers.install"));
         let alone = HELPED.replace("differs = \"{dir}/helpers/differs\"\n", "");
         std::fs::write(scratch.0.join("adapter.toml"), alone).unwrap();
-        assert!(read(&scratch.0).unwrap_err().contains("no helpers.differs"));
+        assert!(read(&scratch.0).unwrap_err().contains("only one of helpers.differs"));
+        let alone = HELPED.replace("refresh = \"{dir}/helpers/refresh\"\n", "");
+        std::fs::write(scratch.0.join("adapter.toml"), alone).unwrap();
+        assert!(read(&scratch.0).unwrap_err().contains("only one of helpers.differs"));
         for written in ["helpers/differs", "/bin/sh", "{dir}/", "{dir}/a/{dir}"] {
             let elsewhere = HELPED.replace("{dir}/helpers/differs", written);
             std::fs::write(scratch.0.join("adapter.toml"), elsewhere).unwrap();
