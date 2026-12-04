@@ -3485,8 +3485,14 @@ fn apply_config(path: &str) {
     session::set_daemon_settings(DaemonSettings::from(&config));
     session::startup::set_configured_daemons(&config.daemons);
     session::attaching::follow_configured(&config);
+    let commands = session::startup::commands_path();
     if config.refresh_adapters_at_launch {
-        crate::adapter_refresh::start(session::startup::commands_path().as_deref());
+        crate::launch_job::start(&crate::launch_job::ADAPTER_REFRESH, commands.as_deref());
+    }
+    // At launch only: `muster package` writes config.toml itself, so updating at every reload
+    // would reach the network at every save.
+    if config.packages.iter().any(|package| package.auto_update) {
+        crate::launch_job::start(&crate::launch_job::PACKAGE_UPDATE, commands.as_deref());
     }
 }
 
