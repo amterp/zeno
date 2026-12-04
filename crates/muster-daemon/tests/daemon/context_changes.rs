@@ -6,7 +6,7 @@
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::claude_code::Scratch;
 use crate::persistence::record;
@@ -337,6 +337,13 @@ fn a_change_from_another_agent_or_none_is_not_the_panes() {
 /// What the shipped `PostCompact` hook makes of a transcript holding what `transcript` writes,
 /// handed the time the hook is about to run (none: no file), as p1's context change.
 fn compaction_reported(transcript: Option<fn(u64) -> String>) -> Option<ContextChangeKind> {
+    compaction_reported_after(transcript).0
+}
+
+/// `compaction_reported`, and how long the hook ran.
+fn compaction_reported_after(
+    transcript: Option<fn(u64) -> String>,
+) -> (Option<ContextChangeKind>, Duration) {
     let (daemon, mut control) = agent_in_p1();
     until(
         "p1 to be identified as claude, whose report the hook makes",
@@ -344,8 +351,9 @@ fn compaction_reported(transcript: Option<fn(u64) -> String>) -> Option<ContextC
         (),
     );
     let scratch = Scratch::new(&format!("context-changes-script-{}", now_ms()));
-    // A directory whose name the hook's JSON has to escape, and a shell has to quote.
-    let directory = scratch.0.join("a session\\here");
+    // A directory whose name the hook's JSON has to escape, one character as `\u000b`, and a
+    // shell has to quote.
+    let directory = scratch.0.join("a session\\here\u{b}");
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("transcript.jsonl");
     if let Some(text) = transcript {
@@ -353,10 +361,13 @@ fn compaction_reported(transcript: Option<fn(u64) -> String>) -> Option<ContextC
     }
     let hooks: serde_json::Value = serde_json::from_str(CLAUDE_HOOKS).unwrap();
     let input = serde_json::json!({ "transcript_path": path.display().to_string() });
+    let started = Instant::now();
     for command in commands(&hooks, "PostCompact", &input) {
         run_report_hook(&command, &input, &daemon);
     }
-    record(&snapshot(&mut control), "p1").context_change.clone().map(|change| change.kind())
+    let took = started.elapsed();
+    let change = record(&snapshot(&mut control), "p1").context_change.clone();
+    (change.map(|change| change.kind()), took)
 }
 
 fn boundary_at(ms: u64) -> String {
@@ -412,6 +423,20 @@ fn a_boundary_inside_another_record_is_not_one() {
 fn a_boundary_cut_off_is_not_one() {
     let cut = |now: u64| boundary_at(now).trim_end().trim_end_matches('}').to_string();
     assert_eq!(compaction_reported(Some(cut)), None);
+}
+
+/// The hook looks at each record that mentions a boundary, as often as it looks, and a tool's
+/// result can be most of a megabyte: reading one takes a moment, not the hook's whole wait.
+#[test]
+fn a_large_record_mentioning_a_boundary_is_read_at_once() {
+    let large = |now: u64| {
+        let result = "\"subtype\":\"compact_boundary\" \\ ".repeat(20_000);
+        let record = serde_json::json!({ "type": "user", "toolUseResult": { "stdout": result } });
+        format!("{record}\n{}", boundary_at(now))
+    };
+    let (change, took) = compaction_reported_after(Some(large));
+    assert_eq!(change, Some(Compacted));
+    assert!(took < Duration::from_secs(3), "the hook took {took:?}");
 }
 
 #[test]

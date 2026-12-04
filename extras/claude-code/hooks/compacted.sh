@@ -17,51 +17,92 @@
 [ -n "$MUSTER_DAEMON" ] || exit 0
 
 # Defines `object(text)`: true when `text` is one whole JSON object, its top-level keys then in
-# `key`, and each top-level string value, unescaped, in `field`. A \u escape reads as `?`, which no
-# field this script compares holds.
+# `key` and each top-level string value, still escaped, in `field`; and `unescape(value)`, which
+# makes a malformed or NUL escape the empty string, since no path or id holds one. The text
+# is split at its quotes and each string is taken whole, so a long string nested in a tool's
+# result costs one pass however often this looks. Run in the C locale, so text is bytes.
 reader='
-function object(text,    n, i, c, depth, quoted, escaped, word, expect, name) {
+function object(text,    n, s, k, j, c, len, depth, quoted, expect, name, start, at) {
     split("", key); split("", field)
-    n = length(text); depth = 0; quoted = 0; escaped = 0
-    for (i = 1; i <= n; i++) {
-        c = substr(text, i, 1)
+    n = split(text, s, "\"")
+    depth = 0; quoted = 0; at = 1
+    for (k = 1; k <= n; k++) {
+        len = length(s[k])
         if (quoted) {
-            if (escaped) {
-                escaped = 0
-                if (c == "n") c = "\n"; else if (c == "t") c = "\t"; else if (c == "r") c = "\r"
-                else if (c == "b") c = "\b"; else if (c == "f") c = "\f"
-                else if (c == "u") { c = "?"; i += 4 }
-                word = word c
-            } else if (c == "\\") escaped = 1
-            else if (c == "\"") {
-                quoted = 0
-                if (depth == 1 && expect == "key") { name = word; key[name] = 1; expect = "colon" }
-                else if (depth == 1 && expect == "value") { field[name] = word; expect = "comma" }
-            } else word = word c
+            # After an odd run of backslashes the quote is escaped, and the string goes on.
+            if (k < n && match(s[k], /\\+$/) && RLENGTH % 2) { at += len + 1; continue }
+            quoted = 0
+            if (depth == 1 && expect == "key") {
+                name = substr(text, start, at + len - start); key[name] = 1; expect = "colon"
+            } else if (depth == 1 && expect == "value") {
+                field[name] = substr(text, start, at + len - start); expect = "comma"
+            }
+            at += len + 1
             continue
         }
-        if (c == "\"") { quoted = 1; word = "" }
-        else if (c == "{" || c == "[") {
-            if (depth == 0 && c != "{") return 0
-            if (depth == 1) expect = "comma"
-            depth++
-            if (depth == 1) expect = "key"
-        } else if (c == "}" || c == "]") {
-            if (--depth == 0) return substr(text, i + 1) !~ /[^ \t\r\n]/
-        } else if (depth == 1 && c == ":") expect = "value"
-        else if (depth == 1 && c == ",") expect = "key"
-        else if (depth == 0 && c !~ /[ \t\r\n]/) return 0
+        for (j = 1; j <= len; j++) {
+            c = substr(s[k], j, 1)
+            if (c == "{" || c == "[") {
+                if (depth == 0 && c != "{") return 0
+                if (depth == 1) expect = "comma"
+                depth++
+                if (depth == 1) expect = "key"
+            } else if (c == "}" || c == "]") {
+                if (--depth == 0) return k == n && substr(s[k], j + 1) !~ /[^ \t\r\n]/
+            } else if (depth == 1 && c == ":") expect = "value"
+            else if (depth == 1 && c == ",") expect = "key"
+            else if (depth == 0 && c !~ /[ \t\r\n]/) return 0
+        }
+        if (k < n && depth == 0) return 0
+        at += len + 1; quoted = 1; start = at
     }
     return 0
+}
+function unescape(value,    out, p, c, code, low) {
+    out = ""
+    while ((p = index(value, "\\")) > 0) {
+        out = out substr(value, 1, p - 1); c = substr(value, p + 1, 1)
+        value = substr(value, p + 2)
+        if (c == "n") out = out "\n"; else if (c == "t") out = out "\t"
+        else if (c == "r") out = out "\r"; else if (c == "b") out = out "\b"
+        else if (c == "f") out = out "\f"
+        else if (c == "u") {
+            code = hex(substr(value, 1, 4)); value = substr(value, 5)
+            if (code <= 0) return ""
+            if (code >= 55296 && code < 56320 && substr(value, 1, 2) == "\\u") {
+                low = hex(substr(value, 3, 4))
+                if (low >= 56320 && low < 57344) {
+                    code = 65536 + (code - 55296) * 1024 + low - 56320; value = substr(value, 7)
+                }
+            }
+            out = out utf8(code)
+        } else out = out c
+    }
+    return out value
+}
+function hex(digits,    i, d, v) {
+    v = 0
+    for (i = 1; i <= 4; i++) {
+        d = index("0123456789abcdef", tolower(substr(digits, i, 1)))
+        if (d == 0) return -1
+        v = v * 16 + d - 1
+    }
+    return v
+}
+function utf8(c) {
+    if (c < 128) return sprintf("%c", c)
+    if (c < 2048) return sprintf("%c%c", 192 + int(c / 64), 128 + c % 64)
+    if (c < 65536) return sprintf("%c%c%c", 224 + int(c / 4096), 128 + int(c / 64) % 64, 128 + c % 64)
+    return sprintf("%c%c%c%c", 240 + int(c / 262144), 128 + int(c / 4096) % 64, 128 + int(c / 64) % 64, 128 + c % 64)
 }'
 
 # The transcript, from a session's own input: none for a sub-agent's, whose input names it by its
 # agent_id. Its lines are joined, since a JSON string holds no raw line break.
-transcript=$(awk "$reader"'
+transcript=$(LC_ALL=C awk "$reader"'
     { text = text $0 " " }
     END {
         if (object(text) && !("agent_id" in key) && field["transcript_path"] != "")
-            print field["transcript_path"]
+            print unescape(field["transcript_path"])
     }')
 [ -n "$transcript" ] || exit 0
 
@@ -75,10 +116,11 @@ since=$(date -u -r "$before" +%Y-%m-%dT%H:%M:%S 2>/dev/null ||
 # The id of the first boundary in the transcript's last megabyte from `since` on. A record is under
 # a kilobyte, and what follows it by the time this looks is the compaction's summary.
 boundary() {
-    tail -c 1048576 "$transcript" 2>/dev/null | awk -v since="$since" "$reader"'
-        index($0, "compact_boundary") && object($0) && field["subtype"] == "compact_boundary" &&
-            field["timestamp"] >= since && field["uuid"] != "" {
-            print field["uuid"]
+    tail -c 1048576 "$transcript" 2>/dev/null | LC_ALL=C awk -v since="$since" "$reader"'
+        index($0, "compact_boundary") && object($0) &&
+            unescape(field["subtype"]) == "compact_boundary" &&
+            unescape(field["timestamp"]) >= since && unescape(field["uuid"]) != "" {
+            print unescape(field["uuid"])
             exit
         }'
 }
