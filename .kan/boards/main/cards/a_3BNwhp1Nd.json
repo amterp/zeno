@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "osc-7577-resume",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796392054133,
+  "creator": "Alexander Terp",
+  "description": "Each daemon now reads `$MUSTER_HOME/config.toml` on every OSC 7577 report and before every launch (crates/muster-daemon/src/program_resume.rs Policy::rule), while docs/configuration.md and docs/architecture.md say no daemon reads a config file. The reason is real: a revocation must apply when a daemon restores before any window attaches, which the app-sent settings path cannot give.\n\nDecision (owner deferred it to the agents, 2026-12-04: \"I'll kind of defer this to you ... You can also revisit it later once everything is built\"): keep the daemon reading the rules itself, but from a file of its own (such as `resume.toml`) rather than half-reading the app's `config.toml`, and name it as the one exception in both docs. Validate the file and warn, not debug-log, when it is malformed, since a bad file denies every resume. Record it in Fencil marked for review (osc-7577-resume-trust), as revisitable once the plugin work is built.\n\nFrom the 2026-12-04 design review, finding F3.",
+  "id": "a_3BNwhp1Nd",
+  "position": "b2J",
+  "provenance": "approved",
+  "title": "OSC 7577 resume rules live in their own file, as a documented exception to daemons reading no config",
+  "type": "chore",
+  "updated_at_millis": 1796392054133,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796392054133}
+  ]
+}

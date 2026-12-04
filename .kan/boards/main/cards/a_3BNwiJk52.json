@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "trust-osc-7501-sets",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796392054463,
+  "creator": "Alexander Terp",
+  "description": "The owner's record osc-7501-and-7577-adoption says a trusted OSC 7501 \"sets primary agent state\". The build narrowed that: it sets only the displayed state, so output from any program in a pane cannot clear a waiting agent for pane wait or a wake (Fencil osc-7501-display-state, recorded with no review mark). The narrowing stands (owner deferred it to the agents, 2026-12-04). Close its gap: on a pane with no agent the display state is the only state, so let `muster pane wait` follow it there - the owner's motivating case, a wrapped `cargo test`, cannot be waited on today. Revise the owner-level record to match and mark osc-7501-display-state for review.\n\nFrom the 2026-12-04 design review, findings F4 and F7.",
+  "id": "a_3BNwiJk52",
+  "position": "b2K",
+  "provenance": "approved",
+  "title": "trust_osc_7501 sets displayed state only, and pane wait follows it on a pane with no agent",
+  "type": "feature",
+  "updated_at_millis": 1796392054463,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796392054463}
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "unattended-adapter",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796392055119,
+  "creator": "Alexander Terp",
+  "description": "Refreshing adapters at app launch can run any effective adapter's refresh helper, including one that arrived later by SSH sync or shadows another, once a global switch is on. Grant unattended refresh per adapter and per source directory instead, so permission for one executable never carries over to a different, newly synced or shadowing one; explicit `muster harness install` and refresh keep using the selected directory. State together, in docs/cli/harnesses.md, what loading, a dry run, a manual run and launch refresh each permit (a helper-based `--dry-run` runs the helper and trusts it to honor the flag), and fix Fencil harness-adapter-helpers and adapter-refresh-at-launch, whose answer and rationale disagree.\n\nOwner agreed 2026-12-04 (\"I think I agree with number four\"). From the design review, review B's helper-permission P2.",
+  "id": "a_3BNwjPcAV",
+  "position": "b2M",
+  "provenance": "approved",
+  "title": "Unattended adapter refresh at launch is granted per adapter and source, not globally",
+  "type": "feature",
+  "updated_at_millis": 1796392055119,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796392055119}
+  ]
+}
