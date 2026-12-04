@@ -2721,7 +2721,7 @@ fn a_carried_message_is_read_only_once_the_harness_accepts_its_wake() {
         "[muster] {}: 1 new (#{}), 1 to you, from integrator. integrator wrote: \"Take the lexer.\"",
         posted.group, posted.seq
     );
-    assert_eq!(rung, [line.clone()]);
+    assert_eq!(rung, [line.as_str()]);
     std::thread::sleep(ANSWER + Duration::from_secs(1));
     assert_eq!(agent.unread().len(), 1, "read with no word from the harness");
 

@@ -3152,7 +3152,7 @@ impl Session {
             Ok(state) => state,
             Err(refused) => return refused,
         };
-        if let Some(refused) = gone_process(&report) {
+        if let Some(refused) = gone_process(&report).or_else(|| unattributed_prompt(&report)) {
             return refused;
         }
         let agent = std::mem::take(&mut report.agent);
@@ -3172,10 +3172,6 @@ impl Session {
         }
         let session_id = report.session_id.take();
         let transcript = report.session_transcript.take();
-        let accepted_prompt = report.accepted_prompt.take();
-        if accepted_prompt.is_some() && agent.is_empty() {
-            return Reply::refused("an accepted prompt needs the name of the agent reporting it");
-        }
         if session_id.is_some() && agent.is_empty() {
             return Reply::refused("a session's id needs the name of the agent reporting it");
         }
@@ -3192,8 +3188,8 @@ impl Session {
         let new_session =
             self.context_session(index, &agent, cleared, report.context_session.take());
         let context_used = report.context_used;
-        let accepted =
-            accepted_prompt.is_some_and(|prompt| self.prompt_accepted(index, &agent, prompt));
+        let accepted = report.accepted_prompt.take();
+        let accepted = accepted.is_some_and(|prompt| self.prompt_accepted(index, &agent, prompt));
         let from_adapter = own_state.is_some()
             || accepted
             || session_id.is_some()
@@ -7137,6 +7133,13 @@ fn gone_process(report: &pane_request::Report) -> Option<Reply> {
              end; no wait is declared"
         ))
     })
+}
+
+/// A refusal for a report of an accepted prompt that does not name the agent whose harness
+/// accepted it, which is the agent a carried message is read by.
+fn unattributed_prompt(report: &pane_request::Report) -> Option<Reply> {
+    (report.accepted_prompt.is_some() && report.agent.is_empty())
+        .then(|| Reply::refused("an accepted prompt needs the name of the agent reporting it"))
 }
 
 /// Whether a report that says no wait leaves standing the one the agent declared.

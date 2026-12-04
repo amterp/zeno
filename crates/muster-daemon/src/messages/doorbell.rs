@@ -1207,6 +1207,9 @@ fn run(shared: &Weak<Shared>) {
     loop {
         std::thread::park_timeout(sleep);
         let Some(shared) = shared.upgrade() else { return };
+        // Before the look, which may return early: a prompt accepted once all is quiet still
+        // counts its carried message read.
+        read_accepted(&shared);
         // Before the look, so a nudge posted is rung on the same pass.
         compact_nudges::look(&shared);
         sleep = look(&shared, &mut before, &mut typing, &mut compacting, &mut moving);
@@ -1233,8 +1236,6 @@ fn look(
     compacting: &mut Compacting,
     moving: &mut Moving,
 ) -> Duration {
-    // Before anything that may return early: a prompt accepted once all is quiet still reads.
-    read_accepted(shared);
     let (quiet, handing_over) = standing(shared);
     if quiet && typing.is_empty() && compacting.is_empty() && !shared.lock().wants_typing() {
         before.clear();
