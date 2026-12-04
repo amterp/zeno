@@ -556,9 +556,9 @@ struct BannerCard: View {
         .onExitCommand { onLeave() }
       }
       if !banner.waitingAuthor.isEmpty {
-        Text("\(banner.waitingAuthor) wrote since\(banner.waitingUrgent ? " - urgent" : "")")
+        Text("\(banner.waitingAuthor) wrote since")
           .font(.caption)
-          .foregroundStyle(banner.waitingUrgent ? look.alert : look.dimText)
+          .foregroundStyle(look.dimText)
       }
       if banner.replyable || banner.sent.state == .refused || banner.sent.state == .unknown {
         BannerReplyField(
@@ -586,9 +586,6 @@ struct BannerCard: View {
         Text(suffix).foregroundStyle(look.dimText).lineLimit(1)
       }
       TagView(text: "To you", foreground: look.accent, fill: look.raised)
-      if banner.urgent {
-        TagView(text: "Urgent", foreground: look.alert, fill: look.raised)
-      }
       Spacer()
       if banner.atMs > 0 {
         Text(BannerTime.shown(atMs: banner.atMs))

@@ -1768,7 +1768,8 @@ message MsgAnswer {
     string author = 1;
     repeated string to = 2;
     string body = 3;
-    // Since 1.3.
+    // Since 1.3. Posted to reach its recipients at once, at work too, as its group delivers or as
+    // its author asked; false when it waited for each to be idle.
     bool urgent = 4;
     // Since 1.8.
     repeated string answers = 5;

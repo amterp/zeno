@@ -34,7 +34,6 @@ pub const SHOWN: usize = 3;
 pub struct Message {
     pub seq: u64,
     pub author: String,
-    pub urgent: bool,
     pub at_ms: u64,
     /// The message's first [`LINES`] lines.
     pub body: Vec<Block>,
@@ -55,7 +54,6 @@ impl Message {
         Message {
             seq,
             author: message.author.clone(),
-            urgent: message.urgent,
             at_ms,
             body,
             more,

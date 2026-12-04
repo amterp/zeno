@@ -431,7 +431,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
                 cursor: usize::try_from(saved.cursor).unwrap_or(usize::MAX),
                 text: saved.text,
                 to: saved.to,
-                urgent: saved.urgent,
+                against_delivery: saved.against_delivery,
                 unaddress: saved.unaddress,
                 complete: Some(saved.complete).filter(|name| !name.is_empty()),
             },

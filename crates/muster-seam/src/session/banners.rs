@@ -126,7 +126,7 @@ pub(crate) fn reply(daemon: &str, group: &str, seq: u64, note: &str) -> Response
     announce();
     let answering = reply.answering.map(|(question, answer)| Answering { question, answer });
     let sent =
-        posting::post_as_human(&key, &reply.to, note, &reply.body, answering.as_ref(), false, seq);
+        posting::post_as_human(&key, &reply.to, note, &reply.body, answering.as_ref(), None, seq);
     let outcome = posting::outcome(&sent);
     let posted = matches!(sent, Sent::Posted { .. });
     let response = posting::response(&sent);

@@ -124,6 +124,12 @@ impl Group {
         given
     }
 
+    /// When a post reaches its recipients unless it asks for the other. A group whose policy has
+    /// not been fetched delivers as a group with no setting does.
+    pub fn delivery(&self) -> Delivery {
+        self.policy.as_ref().map_or(Delivery::Now, |policy| policy.delivery)
+    }
+
     /// Whether a message woke the human: addressed to them, or unaddressed in a group whose
     /// policy rings the human for its author.
     pub fn woke_human(&self, message: &Message) -> bool {
@@ -139,6 +145,45 @@ pub struct Policy {
     /// Whom an unaddressed post wakes, by author; `*` is any author.
     pub ring: BTreeMap<String, Vec<String>>,
     pub paused: bool,
+    /// When a post reaches its recipients unless it asks for the other.
+    pub delivery: Delivery,
+}
+
+/// When a post reaches an agent: at once, at work too, or once it is idle (MIP-4, section 8).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Delivery {
+    #[default]
+    Now,
+    WhenIdle,
+}
+
+impl Delivery {
+    #[must_use]
+    pub fn other(self) -> Delivery {
+        match self {
+            Delivery::Now => Delivery::WhenIdle,
+            Delivery::WhenIdle => Delivery::Now,
+        }
+    }
+
+    /// What the conversation calls a post delivered so in a group that delivers the other way,
+    /// and the message box's toggle that asks for it.
+    pub fn tag(self) -> &'static str {
+        match self {
+            Delivery::Now => "Urgent",
+            Delivery::WhenIdle => "When idle",
+        }
+    }
+
+    /// What a post asking for it does, for the toggle's help.
+    pub fn asked(self) -> &'static str {
+        match self {
+            Delivery::Now => "Reach agents at work, mid-turn; the group's policy may refuse it",
+            Delivery::WhenIdle => {
+                "Reach each agent only once it is idle; the group's policy may refuse it"
+            }
+        }
+    }
 }
 
 impl Policy {

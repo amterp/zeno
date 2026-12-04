@@ -57,14 +57,14 @@
     },
     {
       "name": "a banner the human is writing in is not replaced, and says who wrote since",
-      "why": "A reply goes to the author of the message the human was answering, whatever arrives meanwhile, so the banner keeps that message. The newer one waits behind it and the banner says who wrote it and that it is urgent, so somebody typing is not blind to it.",
+      "why": "A reply goes to the author of the message the human was answering, whatever arrives meanwhile, so the banner keeps that message. The newer one waits behind it and the banner says who wrote it, so somebody typing is not blind to it. A banner says nothing of how a message was delivered: a message for the human notifies at once either way.",
       "given": {
         "steps": [
           { "notice": "g", "last": 4, "count": 1, "from": ["otter"] },
           { "fetched": "g", "seq": 4, "author": "otter", "body": "ok to merge?" },
           { "hold": "g", "seq": 4, "held": true },
           { "notice": "g", "last": 5, "count": 2, "from": ["otter", "heron"] },
-          { "fetched": "g", "seq": 5, "author": "heron", "body": "stop, it breaks the build", "urgent": true }
+          { "fetched": "g", "seq": 5, "author": "heron", "body": "stop, it breaks the build" }
         ]
       },
       "expect": {
@@ -75,7 +75,7 @@
             "seq": 4,
             "author": "otter",
             "held": true,
-            "waiting": "#5 from heron, urgent",
+            "waiting": "#5 from heron",
             "replyable": true
           }
         ]

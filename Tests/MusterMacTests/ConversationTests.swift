@@ -32,7 +32,7 @@ final class ConversationRecorder {
     var draft = Muster_MessageBoxDraft()
     draft.text = edit.text
     draft.cursor = UInt32(edit.cursor)
-    draft.urgent = edit.urgent
+    draft.againstDelivery = edit.againstDelivery
     draft.to = edit.to.map { recipient($0) }
     draft.sendable = !edit.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     return draft
@@ -138,14 +138,14 @@ struct ConversationTests {
   @Test("an edit hands the core the whole box, and its answer is the field's own")
   func anEditSendsTheWholeBox() {
     let (box, recorder) = openBox(to: ["otter"])
-    box.setUrgent(true)
+    box.setAgainstDelivery(true)
     let revision = box.revision
 
     let answer = box.edited(text: "ship it", cursor: 7)
 
     #expect(
       recorder.edits.last
-        == DraftEdit(text: "ship it", cursor: 7, to: ["otter"], urgent: true))
+        == DraftEdit(text: "ship it", cursor: 7, to: ["otter"], againstDelivery: true))
     #expect(answer?.text == "ship it")
     #expect(box.revision == revision, "the field applies an answer to its own edit itself")
   }
@@ -204,11 +204,11 @@ struct ConversationTests {
     #expect(!box.sendable)
     #expect(box.edited(text: "different words", cursor: 15) == nil)
     box.remove(recipient: "otter")
-    box.setUrgent(true)
+    box.setAgainstDelivery(true)
     box.send()
     #expect(box.draft.text == "send these words")
     #expect(box.recipients == ["otter"])
-    #expect(!box.draft.urgent)
+    #expect(!box.draft.againstDelivery)
     #expect(recorder.edits.isEmpty)
     #expect(recorder.sent == ["post review"])
     recorder.postCompletions.first?()

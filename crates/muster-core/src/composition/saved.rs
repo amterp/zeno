@@ -102,7 +102,7 @@ pub struct SavedDraft {
     pub group: String,
     pub text: String,
     pub to: Vec<String>,
-    pub urgent: bool,
+    pub against_delivery: bool,
     /// The answer picked from a question, whole: the question's number and the answer's words.
     pub picked: Option<Answering>,
 }
@@ -488,8 +488,8 @@ fn draft_table(draft: &SavedDraft) -> toml::Value {
         "to".to_string(),
         toml::Value::Array(draft.to.iter().cloned().map(toml::Value::String).collect()),
     );
-    if draft.urgent {
-        table.insert("urgent".to_string(), toml::Value::Boolean(true));
+    if draft.against_delivery {
+        table.insert("against_delivery".to_string(), toml::Value::Boolean(true));
     }
     if let Some(picked) = &draft.picked {
         let mut answering = toml::Table::new();
@@ -792,7 +792,10 @@ fn read_draft(value: &toml::Value) -> Option<SavedDraft> {
             .and_then(toml::Value::as_array)
             .map(|names| names.iter().filter_map(|n| n.as_str().map(str::to_string)).collect())
             .unwrap_or_default(),
-        urgent: table.get("urgent").and_then(toml::Value::as_bool).unwrap_or(false),
+        against_delivery: table
+            .get("against_delivery")
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(false),
         // A pick that will not read is dropped, and the words are kept: they are the human's.
         picked: table.get("answering").and_then(toml::Value::as_table).and_then(|answering| {
             Some(Answering {

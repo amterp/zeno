@@ -75,7 +75,7 @@
         "entries": [
           { "seq": 1, "author": "otter", "to": ["heron"] },
           { "seq": 2, "author": "heron", "to": ["otter"] },
-          { "seq": 3, "author": "heron", "to": ["@human"], "urgent": true },
+          { "seq": 3, "author": "heron", "to": ["@human"] },
           { "seq": 4, "author": "otter", "to": ["heron"] },
           { "seq": 5, "author": "heron", "to": ["otter"] }
         ]
@@ -84,8 +84,43 @@
         "rows": [
           { "divider": "1970-01-01" },
           { "folded": 1, "count": 2 },
-          { "message": 3, "author": "heron", "to": ["you"], "to_you": true, "urgent": true },
+          { "message": 3, "author": "heron", "to": ["you"], "to_you": true },
           { "folded": 4, "count": 2 }
+        ]
+      }
+    },
+    {
+      "name": "a message delivered against its group's delivery says so, and one delivered the group's way says nothing",
+      "why": "Most posts reach their recipients at once, so a mark on each would say nothing. What is worth seeing is a post that interrupted an agent at work in a group that waits for idle, or one that waited in a group that interrupts.",
+      "given": {
+        "policy": { "delivery": "when-idle" },
+        "entries": [
+          { "seq": 1, "author": "heron", "to": ["@human"], "delivery": "now" },
+          { "seq": 2, "author": "otter", "to": ["@human"], "delivery": "when-idle" }
+        ]
+      },
+      "expect": {
+        "rows": [
+          { "divider": "1970-01-01" },
+          { "message": 1, "author": "heron", "to": ["you"], "to_you": true, "against": "Urgent" },
+          { "message": 2, "author": "otter", "to": ["you"], "to_you": true }
+        ]
+      }
+    },
+    {
+      "name": "a group whose policy is not fetched yet marks a message that waited for idle",
+      "why": "A group with no setting delivers at once, and a conversation that has not heard the policy reads it as such a group, so a post asked to wait for idle is the one marked.",
+      "given": {
+        "entries": [
+          { "seq": 1, "author": "heron", "to": ["@human"], "delivery": "when-idle" },
+          { "seq": 2, "author": "otter", "to": ["@human"] }
+        ]
+      },
+      "expect": {
+        "rows": [
+          { "divider": "1970-01-01" },
+          { "message": 1, "author": "heron", "to": ["you"], "to_you": true, "against": "When idle" },
+          { "message": 2, "author": "otter", "to": ["you"], "to_you": true }
         ]
       }
     },

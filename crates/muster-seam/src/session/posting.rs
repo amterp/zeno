@@ -4,7 +4,7 @@
 //! (`muster_core::posting`); this asks the daemon.
 
 use muster_core::attention::GroupKey;
-use muster_core::conversation::{Answering, Log};
+use muster_core::conversation::{Answering, Delivery, Log};
 use muster_core::intent::Refusal;
 use muster_core::posting::{self, Reached, Sent};
 use muster_daemon_client::convert::messaging;
@@ -28,14 +28,15 @@ pub(crate) fn post_as_human(
     typed: &str,
     body: &str,
     answering: Option<&Answering>,
-    urgent: bool,
+    delivery: Option<Delivery>,
     after: u64,
 ) -> Sent {
     let post = msg_request::Post {
         group: Some(group.group.clone()),
         to: to.to_vec(),
         body: body.to_string(),
-        urgent,
+        urgent: delivery == Some(Delivery::Now),
+        when_idle: delivery == Some(Delivery::WhenIdle),
         exact_group: true,
         answering: answering.map(|answering| msg_request::Answering {
             question: answering.question,

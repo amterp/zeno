@@ -442,7 +442,6 @@ fn banner(banner: &Banner) -> proto::Banner {
     match &banner.shown {
         Shown::Message(message) => {
             drawn.author = banner.author(message);
-            drawn.urgent = message.urgent;
             drawn.at_ms = message.at_ms;
             drawn.body = markdown(&message.body);
             drawn.more = message.more;
@@ -460,7 +459,6 @@ fn banner(banner: &Banner) -> proto::Banner {
     }
     if let Some(waiting) = &banner.waiting {
         drawn.waiting_author = banner.named(&waiting.author);
-        drawn.waiting_urgent = waiting.urgent;
     }
     drawn
 }
@@ -586,6 +584,8 @@ pub(crate) fn conversation(
             members_known: header.members.is_some(),
             paused: header.paused,
             behind: header.behind.clone().unwrap_or_default(),
+            against_label: header.delivery.other().tag().to_string(),
+            against_help: header.delivery.other().asked().to_string(),
         }),
         rows: rows.iter().map(|row| conversation_row(row, posted)).collect(),
         ..proto::ConversationChanged::default()
@@ -645,7 +645,7 @@ fn conversation_message(
         to: message.to.clone(),
         to_you: message.to_you,
         by_you: message.by_you,
-        urgent: message.urgent,
+        against: message.against.map(|delivery| delivery.tag().to_string()).unwrap_or_default(),
         body: markdown(&message.blocks),
         more: message.more,
         replyable: message.replyable,
@@ -699,7 +699,7 @@ pub(crate) fn message_box_draft(
             .iter()
             .map(|name| proto::Recipient { name: name.clone(), shown: group.shown(name) })
             .collect(),
-        urgent: draft.urgent,
+        against_delivery: draft.against_delivery,
         cursor: u32::try_from(cursor).unwrap_or(u32::MAX),
         completions: completions
             .iter()

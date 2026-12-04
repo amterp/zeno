@@ -2003,13 +2003,16 @@ message SaveDraft {
   uint32 cursor = 4;
   // The recipients by participant name, as Reply or taking one away left them.
   repeated string to = 5;
-  bool urgent = 6;
+  reserved 6;
   // Backspace was pressed straight after the last recipient.
   bool unaddress = 7;
   // The member, by participant name, to complete the @name at the cursor to: chosen from the
   // draft's completions. Applied before a leading name is taken, so a completion at the start
   // addresses the member and one later stays text. Empty completes nothing.
   string complete = 8;
+  // Posted to reach its recipients the other way from how the group delivers: the message box's
+  // toggle.
+  bool against_delivery = 9;
 }
 
 // Fetches the page of the group's log before the earliest entry the conversation holds, for every
@@ -2031,7 +2034,7 @@ message MessageBoxDraft {
   string text = 1;
   // Empty leaves whom the post wakes to the group's policy, which the message box says.
   repeated Recipient to = 2;
-  bool urgent = 3;
+  reserved 3;
   // Where the cursor goes, in Unicode scalar values.
   uint32 cursor = 4;
   // What the @name at the cursor may complete to.
@@ -2043,6 +2046,8 @@ message MessageBoxDraft {
   // Whether posting it would send anything: words, or an answer picked with none. The core's
   // rule, so that the shell's Send and the post agree.
   bool sendable = 8;
+  // Whether it is posted the other way from how the group delivers: the toggle the header names.
+  bool against_delivery = 9;
 }
 
 message Recipient {
@@ -3027,7 +3032,7 @@ message Banner {
   // The author as the conversation names them: an agent in a pane by its callsign. Every name
   // the banner shows is named so.
   string author = 4;
-  bool urgent = 5;
+  reserved 5;
   // When the daemon kept it, in milliseconds since the Unix epoch.
   uint64 at_ms = 6;
   // The message's first lines, parsed, and whether it goes on past them.
@@ -3048,7 +3053,7 @@ message Banner {
   repeated string from = 14;
   // A newer message waiting behind this banner while it holds a reply. Empty author when none.
   string waiting_author = 15;
-  bool waiting_urgent = 16;
+  reserved 16;
   // The answers the message offers, which make it a question (section 6). Drawn as buttons for as
   // long as the banner stands.
   repeated string answers = 17;
@@ -3120,6 +3125,11 @@ message ConversationHeader {
   // What to call the conversation: the agent's callsign for one between the person and one agent
   // whose pane a window holds, else the group's name.
   string title = 7;
+  // The message box's toggle for posting the other way from how the group delivers, and what it
+  // does: "Urgent" where the group waits for each agent to be idle, "When idle" where it reaches
+  // agents at work.
+  string against_label = 8;
+  string against_help = 9;
 }
 
 message ConversationRow {
@@ -3160,7 +3170,7 @@ message ConversationMessage {
   repeated string to = 7;
   bool to_you = 8;
   bool by_you = 9;
-  bool urgent = 10;
+  reserved 10;
   // The body's first 40 lines, or all of it after ShowWholeMessage, and whether it goes on.
   repeated MarkdownBlock body = 11;
   bool more = 12;
@@ -3183,6 +3193,10 @@ message ConversationMessage {
   bool answered_in_words = 21;
   // Which of its answers its author recommends, from 0, drawn apart from the others.
   optional uint32 recommended = 22;
+  // How it was delivered, when that is not how its group delivers now: "Urgent" for a post that
+  // reached an agent at work in a group that waits for idle, "When idle" for one that waited in a
+  // group that does not. Empty when it was delivered the group's way.
+  string against = 23;
 }
 
 message ConversationMember {

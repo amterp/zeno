@@ -53,10 +53,6 @@ fn main() {
     // a message row carries its body and its answers: boxed, the small rows stay small.
     config.boxed("ConversationRow.kind.message");
     config.message_attribute(
-        "Banner",
-        "#[expect(clippy::struct_excessive_bools, reason = \"independent facts, one each\")]",
-    );
-    config.message_attribute(
         "ConversationMessage",
         "#[expect(clippy::struct_excessive_bools, reason = \"independent facts, one each\")]",
     );

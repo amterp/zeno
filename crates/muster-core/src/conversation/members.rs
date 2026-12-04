@@ -10,7 +10,7 @@
 
 use crate::attention::GroupKey;
 use crate::composition::PaneKey;
-use crate::conversation::{Group, split_machine};
+use crate::conversation::{Delivery, Group, split_machine};
 use crate::posting;
 
 /// One member of a group, as its daemon's `Who` answers.
@@ -86,6 +86,8 @@ pub struct Header {
     /// How many members it has, once `Who` has answered.
     pub members: Option<usize>,
     pub paused: bool,
+    /// How the group delivers a post that asks for neither way.
+    pub delivery: Delivery,
     /// The keeper, while it cannot be reached and the copy here may be missing what was posted
     /// there since.
     pub behind: Option<String>,
@@ -101,6 +103,7 @@ pub fn header(key: &GroupKey, group: &Group, partner: Option<&str>) -> Header {
         keeper,
         members: group.members.as_ref().map(Vec::len),
         paused: group.policy.as_ref().is_some_and(|policy| policy.paused),
+        delivery: group.delivery(),
         behind: group.log.behind.clone(),
     }
 }

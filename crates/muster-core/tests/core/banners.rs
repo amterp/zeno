@@ -83,7 +83,7 @@ fn take(
                     text(step, "author").unwrap_or_default().to_string(),
                     vec!["@human".to_string()],
                     text(step, "body").unwrap_or_default().to_string(),
-                    step.get("urgent").and_then(Value::as_bool).unwrap_or(false),
+                    conversation::Delivery::Now,
                 )
             };
             Ok(Message::of(seq, 0, &message))
@@ -154,9 +154,6 @@ fn banner_json(banner: &Banner) -> Value {
     match &banner.shown {
         Shown::Message(message) => {
             fields.insert("author".into(), json!(banner.author(message)));
-            if message.urgent {
-                fields.insert("urgent".into(), json!(true));
-            }
             if message.more {
                 fields.insert("more".into(), json!(true));
             }
@@ -197,10 +194,9 @@ fn banner_json(banner: &Banner) -> Value {
         fields.insert("sent".into(), json!(sent));
     }
     if let Some(waiting) = &banner.waiting {
-        let urgent = if waiting.urgent { ", urgent" } else { "" };
         fields.insert(
             "waiting".into(),
-            json!(format!("#{} from {}{urgent}", waiting.seq, banner.named(&waiting.author))),
+            json!(format!("#{} from {}", waiting.seq, banner.named(&waiting.author))),
         );
     }
     fields.insert("replyable".into(), json!(banner.replyable));

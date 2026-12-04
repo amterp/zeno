@@ -2,7 +2,9 @@
 //! policy, and whom a post reached. Every view of a group - the banner and the conversation alike
 //! - reads them through here, so a field the daemon adds reaches all of them or none.
 
-use muster_core::conversation::{Answering, Change, Entry, Liveness, Message, Policy, What};
+use muster_core::conversation::{
+    Answering, Change, Delivery, Entry, Liveness, Message, Policy, What,
+};
 use muster_core::posting::{Reach, Reached};
 use muster_daemon_proto::{MsgAnswer, msg_answer, msg_request};
 
@@ -47,7 +49,7 @@ pub fn entry(entry: &msg_answer::Entry) -> Option<Entry> {
                 message.author.clone(),
                 message.to.clone(),
                 message.body.clone(),
-                message.urgent,
+                if message.urgent { Delivery::Now } else { Delivery::WhenIdle },
             )
         }),
         Logged::Created(name) => What::Created(name.clone()),
@@ -76,9 +78,11 @@ pub fn liveness(liveness: msg_answer::Liveness) -> Liveness {
 
 /// The parts of a group's policy a conversation reads.
 pub fn policy(policy: msg_request::Policy) -> Policy {
+    let delivery = if policy.when_idle() { Delivery::WhenIdle } else { Delivery::Now };
     Policy {
         ring: policy.ring.into_iter().map(|(author, names)| (author, names.names)).collect(),
         paused: policy.paused,
+        delivery,
     }
 }
 

@@ -1,13 +1,14 @@
 //! The message box's draft, and whom it addresses (MIP-9, section 3).
 //!
-//! A draft is kept whole per window and group: the text, the recipients and Urgent. It opens
+//! A draft is kept whole per window and group: the text, the recipients and whether it goes
+//! against the group's delivery. It opens
 //! addressed to whoever last wrote to the human, when they can be addressed. A message that
 //! starts with @ and a member's name addresses that member instead, and Backspace straight after
 //! a recipient turns it back into text. A message arriving never changes a draft.
 //!
 //! Cursors count Unicode scalar values, which every shell's strings can count.
 
-use crate::conversation::{Answering, Group, What};
+use crate::conversation::{Answering, Delivery, Group, What};
 use crate::posting;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -15,7 +16,8 @@ pub struct Draft {
     pub text: String,
     /// Participant names, as a post addresses them. Empty leaves it to the group's policy.
     pub to: Vec<String>,
-    pub urgent: bool,
+    /// Whether it is posted to reach its recipients the other way from how its group delivers.
+    pub against_delivery: bool,
     pub addressed: Addressed,
     /// The answer picked from a question in the thread, to go with the text (MIP-9, section 6).
     /// Kept whole, the question's number and the answer's words, so a draft written down never
@@ -30,13 +32,19 @@ impl Draft {
     }
 
     /// Whether the human has done nothing with it since it opened: no words, no answer picked,
-    /// not made urgent, and addressed as it opened. Such a draft is the conversation's, and
+    /// not turned against the group's delivery, and addressed as it opened. Such a draft is the conversation's, and
     /// opening the conversation again opens it afresh.
     pub fn untouched(&self) -> bool {
         self.text.trim().is_empty()
             && self.picked.is_none()
-            && !self.urgent
+            && !self.against_delivery
             && self.addressed == Addressed::Opening
+    }
+
+    /// The delivery a post of it asks for in a group delivering `group`'s way, or `None` to
+    /// leave it to the group.
+    pub fn delivery(&self, group: Delivery) -> Option<Delivery> {
+        self.against_delivery.then(|| group.other())
     }
 
     /// The body a post of it carries: the text, or the picked answer first and the text as its
@@ -67,7 +75,7 @@ pub struct Edit {
     pub text: String,
     pub cursor: usize,
     pub to: Vec<String>,
-    pub urgent: bool,
+    pub against_delivery: bool,
     /// Backspace was pressed straight after the last recipient.
     pub unaddress: bool,
     /// The member, by participant name, to complete the `@name` being typed at the cursor to.
@@ -111,7 +119,7 @@ pub fn edited(draft: &Draft, edit: Edit, group: &Group) -> Edited {
     let mut next = Draft {
         text: edit.text,
         to: edit.to,
-        urgent: edit.urgent,
+        against_delivery: edit.against_delivery,
         addressed,
         picked: draft.picked.clone(),
     };
@@ -262,7 +270,7 @@ mod tests {
         assert!(opened.untouched());
         assert!(Draft { text: " \n".to_string(), ..opened.clone() }.untouched());
         assert!(!Draft { text: "ok".to_string(), ..opened.clone() }.untouched());
-        assert!(!Draft { urgent: true, ..opened.clone() }.untouched());
+        assert!(!Draft { against_delivery: true, ..opened.clone() }.untouched());
         assert!(!Draft { addressed: Addressed::Chosen, ..opened.clone() }.untouched());
         let picked = Answering { question: 4, answer: "Skip it".to_string() };
         assert!(!Draft { picked: Some(picked), ..opened }.untouched());

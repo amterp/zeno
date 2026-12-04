@@ -10,8 +10,8 @@ use conformance::{CaseError, Conformance, fields, strings};
 use muster_core::attention::GroupKey;
 use muster_core::composition::PaneKey;
 use muster_core::conversation::{
-    Addressed, Answering, Change, Draft, Edit, Entry, Group, Liveness, Member, Message, Policy,
-    Row, ThreadView, UtcOffsets, What, draft, members, thread,
+    Addressed, Answering, Change, Delivery, Draft, Edit, Entry, Group, Liveness, Member, Message,
+    Policy, Row, ThreadView, UtcOffsets, What, draft, members, thread,
 };
 use serde_json::{Value, json};
 
@@ -80,7 +80,10 @@ fn message_box_conformance() {
                 .unwrap_or(text.chars().count()),
             text,
             to: edit.get("to").map_or_else(|| before.to.clone(), |_| strings(edit, "to")),
-            urgent: edit.get("urgent").and_then(Value::as_bool).unwrap_or(before.urgent),
+            against_delivery: edit
+                .get("against_delivery")
+                .and_then(Value::as_bool)
+                .unwrap_or(before.against_delivery),
             unaddress: edit.get("unaddress").and_then(Value::as_bool).unwrap_or(false),
             complete: edit.get("complete").and_then(Value::as_str).map(str::to_string),
         };
@@ -90,7 +93,7 @@ fn message_box_conformance() {
             ("to", Some(json!(edited.draft.to))),
             ("cursor", Some(json!(edited.cursor))),
             ("addressed", Some(json!(addressed_name(edited.draft.addressed)))),
-            ("urgent", edited.draft.urgent.then_some(json!(true))),
+            ("against_delivery", edited.draft.against_delivery.then_some(json!(true))),
             ("picked", picked_json(&edited.draft)),
             (
                 "completions",
@@ -146,7 +149,8 @@ fn group(given: &Value) -> Result<Group, CaseError> {
             .map(|(author, _)| (author.clone(), strings(&policy["ring"], author)))
             .collect();
         let paused = policy.get("paused").and_then(Value::as_bool).unwrap_or(false);
-        group.policy = Some(Policy { ring, paused });
+        let delivery = delivery(policy);
+        group.policy = Some(Policy { ring, paused, delivery });
     }
     Ok(group)
 }
@@ -191,7 +195,7 @@ fn entry(given: &Value) -> Result<Entry, CaseError> {
                     .into(),
                 strings(given, "to"),
                 body,
-                given.get("urgent").and_then(Value::as_bool).unwrap_or(false),
+                delivery(given),
             )
         })
     };
@@ -210,7 +214,7 @@ fn row_json(row: &Row) -> Value {
             ("to", (!message.to.is_empty()).then(|| json!(message.to))),
             ("to_you", message.to_you.then_some(json!(true))),
             ("by_you", message.by_you.then_some(json!(true))),
-            ("urgent", message.urgent.then_some(json!(true))),
+            ("against", message.against.map(|delivery| json!(delivery.tag()))),
             ("more", message.more.then_some(json!(true))),
             ("no_reply", (!message.replyable).then_some(json!(true))),
             ("muster", message.from_muster.then_some(json!(true))),
@@ -234,7 +238,7 @@ fn read_draft(given: &Value) -> Draft {
     Draft {
         text: text(given, "text").unwrap_or_default().to_string(),
         to: strings(given, "to"),
-        urgent: given.get("urgent").and_then(Value::as_bool).unwrap_or(false),
+        against_delivery: given.get("against_delivery").and_then(Value::as_bool).unwrap_or(false),
         addressed: match text(given, "addressed") {
             Some("chosen") => Addressed::Chosen,
             Some("at") => Addressed::At,
@@ -289,4 +293,11 @@ fn numbers(given: &Value, key: &str) -> BTreeSet<u64> {
 
 fn text<'a>(given: &'a Value, key: &str) -> Option<&'a str> {
     given.get(key).and_then(Value::as_str)
+}
+
+fn delivery(given: &Value) -> Delivery {
+    match text(given, "delivery") {
+        Some("when-idle") => Delivery::WhenIdle,
+        _ => Delivery::Now,
+    }
 }

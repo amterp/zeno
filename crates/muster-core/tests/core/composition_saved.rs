@@ -531,7 +531,7 @@ fn a_draft_keeps_its_picked_answer_whole_across_a_write() {
         group: "review".to_string(),
         text: "after lunch".to_string(),
         to: vec!["otter".to_string()],
-        urgent: false,
+        against_delivery: true,
         picked: Some(Answering { question: 4, answer: "Skip it".to_string() }),
     };
     let read = drafts_from_toml(&drafts_to_toml(std::slice::from_ref(&draft))).unwrap();

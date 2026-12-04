@@ -19,7 +19,8 @@ use muster_core::composition::saved::{self, SavedDraft};
 use muster_core::composition::{DaemonId, PaneKey};
 use muster_core::conversation::{self, Named};
 use muster_core::conversation::{
-    Draft, Edit, Group, Member, ThreadView, Unread, UtcOffsets, What, draft, members, thread,
+    Delivery, Draft, Edit, Group, Member, ThreadView, Unread, UtcOffsets, What, draft, members,
+    thread,
 };
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
@@ -137,7 +138,7 @@ impl Boxes {
                     group: box_.group.group.clone(),
                     text: draft.text.clone(),
                     to: draft.to.clone(),
-                    urgent: draft.urgent,
+                    against_delivery: draft.against_delivery,
                     picked: draft.picked.clone(),
                 })
             })
@@ -182,7 +183,7 @@ fn restored_draft(kept: SavedDraft) -> (PaneId, MessageBox) {
     let draft = Draft {
         text: kept.text,
         to: kept.to,
-        urgent: kept.urgent,
+        against_delivery: kept.against_delivery,
         addressed: conversation::Addressed::Chosen,
         picked: kept.picked,
     };
@@ -884,7 +885,7 @@ fn clear_if_unchanged(draft: &mut Option<Draft>, sent: &Draft, opening: Draft) {
     let unchanged = draft.as_ref().is_none_or(|held| {
         held.text == sent.text
             && held.to == sent.to
-            && held.urgent == sent.urgent
+            && held.against_delivery == sent.against_delivery
             && held.picked == sent.picked
     });
     if unchanged {
@@ -1147,7 +1148,7 @@ pub(crate) fn save_draft(window: WindowId, daemon: &str, group: &str, edit: Edit
 fn edited_past_outcome(box_: &mut MessageBox, before: &Draft, after: &Draft) -> bool {
     let changed = before.text != after.text
         || before.to != after.to
-        || before.urgent != after.urgent
+        || before.against_delivery != after.against_delivery
         || before.picked != after.picked;
     let past = matches!(
         box_.sending,
@@ -1232,9 +1233,11 @@ pub(crate) fn pick(
 /// Posts `window`'s draft for `group` as the human (MIP-9, sections 3 and 4).
 pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
     let key = GroupKey { daemon: DaemonId::new(daemon), group: group.to_string() };
-    let (pane, draft, after) = {
+    let (pane, draft, after, delivery) = {
         let mut session = poison::lock(&SESSION, "session");
-        let after = session.conversations.get(&key).map_or(0, |shared| shared.group.log.head());
+        let shared = session.conversations.get(&key);
+        let after = shared.map_or(0, |shared| shared.group.log.head());
+        let delivery = shared.map_or(Delivery::Now, |shared| shared.group.delivery());
         let Some(shown) = session.windows[window].conversations.get(&key) else {
             return Response::failure("that conversation pane is no longer in this view");
         };
@@ -1256,7 +1259,7 @@ pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
             draft: draft.clone(),
             after,
         });
-        (pane, draft, after)
+        (pane, draft, after, delivery)
     };
     announce(&[window]);
     let sent = super::posting::post_as_human(
@@ -1265,7 +1268,7 @@ pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
         &draft.text,
         &draft.body(),
         draft.picked.as_ref(),
-        draft.urgent,
+        draft.delivery(delivery),
         after,
     );
     log::info(

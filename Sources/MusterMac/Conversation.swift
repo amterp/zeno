@@ -32,7 +32,7 @@ struct DraftEdit: Equatable {
   /// Where the cursor is, in Unicode scalar values.
   var cursor: Int
   var to: [String]
-  var urgent: Bool
+  var againstDelivery: Bool
   var unaddress = false
   /// The member to complete the @name at the cursor to, by participant name.
   var complete = ""
@@ -311,9 +311,11 @@ final class MessageBox: ObservableObject {
     onFocus()
   }
 
-  func setUrgent(_ urgent: Bool) {
+  /// Posts it the other way from how the group delivers: at once where the group waits for idle,
+  /// or once idle where it delivers at once.
+  func setAgainstDelivery(_ against: Bool) {
     var marking = edit(text: draft.text, cursor: Int(draft.cursor))
-    marking.urgent = urgent
+    marking.againstDelivery = against
     save(marking, fromField: false)
   }
 
@@ -359,7 +361,7 @@ final class MessageBox: ObservableObject {
   }
 
   private func edit(text: String, cursor: Int) -> DraftEdit {
-    DraftEdit(text: text, cursor: cursor, to: recipients, urgent: draft.urgent)
+    DraftEdit(text: text, cursor: cursor, to: recipients, againstDelivery: draft.againstDelivery)
   }
 
   @discardableResult
@@ -968,8 +970,8 @@ struct ConversationMessageView: View {
           if message.toYou {
             TagView(text: "To you", foreground: look.accent, fill: look.raised)
           }
-          if message.urgent {
-            TagView(text: "Urgent", foreground: look.alert, fill: look.raised)
+          if !message.against.isEmpty {
+            TagView(text: message.against, foreground: look.alert, fill: look.raised)
           }
           Spacer()
           time(message.atMs, look: look)
@@ -1198,10 +1200,14 @@ struct MessageBoxView: View {
       .background(RoundedRectangle(cornerRadius: 8).fill(look.raised))
       .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(look.rule))
       HStack(spacing: 10) {
-        Toggle("Urgent", isOn: Binding(get: { box.draft.urgent }, set: { box.setUrgent($0) }))
-          .toggleStyle(.checkbox)
-          .disabled(box.pending)
-          .help("Reach an agent at work, mid-turn; the group's policy may refuse it")
+        Toggle(
+          thread.shown.header.againstLabel,
+          isOn: Binding(
+            get: { box.draft.againstDelivery }, set: { box.setAgainstDelivery($0) })
+        )
+        .toggleStyle(.checkbox)
+        .disabled(box.pending)
+        .help(thread.shown.header.againstHelp)
         AnswerHint(thread: thread)
         Spacer()
         Button(action: { box.send() }) {

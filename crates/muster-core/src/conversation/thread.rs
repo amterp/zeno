@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::composition::PaneKey;
 use crate::conversation::log::{Change, Entry, What};
-use crate::conversation::{Group, Message};
+use crate::conversation::{Delivery, Group, Message};
 use crate::diagnostics::clock;
 use crate::markdown::{self, Block};
 use crate::posting;
@@ -100,7 +100,9 @@ pub struct MessageRow {
     pub to: Vec<String>,
     pub to_you: bool,
     pub by_you: bool,
-    pub urgent: bool,
+    /// How it was delivered, when that is not the way its group delivers now: a post that
+    /// interrupted an agent at work in a group that waits for idle, or the reverse.
+    pub against: Option<Delivery>,
     pub blocks: Vec<Block>,
     /// Whether the body goes on past what is shown.
     pub more: bool,
@@ -237,7 +239,7 @@ fn message_row(made: &Made, entry: &Entry, message: &Message) -> Row {
         to: message.to.iter().map(|to| group.shown(to)).collect(),
         to_you: message.to.iter().any(|to| posting::is_human(to)),
         by_you: posting::is_human(&message.author),
-        urgent: message.urgent,
+        against: (message.delivery != group.delivery()).then_some(message.delivery),
         blocks,
         more,
         replyable: group.addressable(&message.author),

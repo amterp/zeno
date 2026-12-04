@@ -113,7 +113,7 @@
     },
     {
       "name": "claude 2.1.288: at work with its prompt box empty, it is at its prompt",
-      "why": "What is typed into the box while Claude Code works is queued and taken into the running turn, so an urgent ring may be typed here. The request that started the turn is drawn above the box with the same caret, and is not read.",
+      "why": "What is typed into the box while Claude Code works is queued and taken into the running turn, so a ring at work may be typed here. The request that started the turn is drawn above the box with the same caret, and is not read.",
       "given": {
         "agent": "claude",
         "progress": "4;3;",
@@ -313,7 +313,7 @@
     },
     {
       "name": "codex 0.154.0: at work with its composer empty, it is at its prompt",
-      "why": "Codex takes what is typed while it works into the running turn: its composer, below the working line, is read, and empty, so an urgent ring may be typed there.",
+      "why": "Codex takes what is typed while it works into the running turn: its composer, below the working line, is read, and empty, so a ring at work may be typed there.",
       "given": {
         "agent": "codex",
         "progress": "",
@@ -328,7 +328,7 @@
     },
     {
       "name": "codex 0.154.0: at work with a ring typed into its composer, the composer holds it",
-      "why": "An urgent ring typed while Codex works, its Return not yet pressed: the composer holds it alone, which is what the second look must see before pressing Return.",
+      "why": "A ring typed while Codex works, its Return not yet pressed: the composer holds it alone, which is what the second look must see before pressing Return.",
       "given": {
         "agent": "codex",
         "progress": "",
@@ -473,7 +473,7 @@
     },
     {
       "name": "opencode 1.18.34: at work with a draft in the box, it is not at its prompt",
-      "why": "Words typed while OpenCode works are queued for after the turn, not taken into it, so an urgent ring has nothing to gain from typing at work.",
+      "why": "Words typed while OpenCode works are queued for after the turn, not taken into it, so a ring has nothing to gain from typing at work.",
       "given": {
         "agent": "opencode",
         "progress": "",

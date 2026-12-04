@@ -162,14 +162,14 @@
       "expect": { "text": "@", "to": [], "cursor": 1, "addressed": "opening", "completions": ["olive", "otter"] }
     },
     {
-      "name": "Urgent is kept with the draft",
-      "why": "A draft is kept whole; dropping Urgent would send an urgent answer as an ordinary one.",
+      "name": "posting against the group's delivery is kept with the draft",
+      "why": "A draft is kept whole; dropping the toggle would deliver an answer meant to interrupt as the group delivers, or the reverse.",
       "given": {
         "members": ["otter", "@human"],
         "draft": { "text": "now", "to": ["otter"] },
-        "edit": { "text": "now", "urgent": true }
+        "edit": { "text": "now", "against_delivery": true }
       },
-      "expect": { "text": "now", "to": ["otter"], "cursor": 3, "addressed": "opening", "urgent": true }
+      "expect": { "text": "now", "to": ["otter"], "cursor": 3, "addressed": "opening", "against_delivery": true }
     },
     {
       "name": "picking a question's answer addresses its author, and the post is the answer and the note",

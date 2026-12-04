@@ -1492,7 +1492,7 @@ public enum Core {
     save.text = edit.text
     save.cursor = UInt32(clamping: edit.cursor)
     save.to = edit.to
-    save.urgent = edit.urgent
+    save.againstDelivery = edit.againstDelivery
     save.unaddress = edit.unaddress
     save.complete = edit.complete
     var request = Muster_Request()
