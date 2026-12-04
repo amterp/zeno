@@ -360,6 +360,15 @@ pub struct Paged {
     pub earlier: bool,
 }
 
+/// The one message a notice is for, as [`Messaging::sole_message`] finds it: its author, as a
+/// notice names them, its body, and the question it answers, by number, when it is a reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sole<'a> {
+    pub author: &'a str,
+    pub body: &'a str,
+    pub answering: Option<u64>,
+}
+
 /// What a woken participant is told: never a body, since only its own `read` moves its cursor
 /// (MIP-4, section 5).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3585,6 +3594,71 @@ impl<S: Store> Messaging<S> {
             from: Vec::new(),
             again: false,
         })
+    }
+
+    /// The one message `notice` wakes `name` for, which a wake may show in its own text. None for
+    /// a notice of several messages, and for a question, whose answers only a read shows.
+    pub fn sole_message(&self, name: &str, notice: &Notice) -> Option<Sole<'_>> {
+        if notice.count != 1 || notice.first != notice.last {
+            return None;
+        }
+        let kept = self.groups.get(&notice.group)?;
+        let entry = kept.log.iter().find(|entry| entry.seq == notice.first)?;
+        let What::Message { author, body, answers, answering, .. } = &entry.what else {
+            return None;
+        };
+        if author == name || !answers.is_empty() {
+            return None;
+        }
+        Some(Sole {
+            author: self.callsign_of(author).unwrap_or(author),
+            body,
+            answering: answering.as_ref().map(|answering| answering.question),
+        })
+    }
+
+    /// Marks message `seq` in `group` read by `name`, whose harness said it accepted a wake
+    /// carrying that message's text, as `name`'s own read would. Only while it is the one message
+    /// `name` has not read up to there, since a cursor moved past another would let a post
+    /// through the guard over words `name` never saw; and never for a reply to a question, which
+    /// is read with the question's number. True when the cursor moved.
+    pub fn read_carried(&mut self, name: &str, group: &str, seq: u64) -> Result<bool, Refusal> {
+        let Some(participant) = self.participants.get(name) else { return Ok(false) };
+        if participant.removed.contains_key(group) {
+            return Ok(false);
+        }
+        let Some(kept) = self.groups.get(group) else { return Ok(false) };
+        let carriable = kept.log.iter().any(|entry| {
+            entry.seq == seq
+                && matches!(&entry.what, What::Message { answering: None, answers, .. }
+                    if answers.is_empty())
+        });
+        if !carriable {
+            return Ok(false);
+        }
+        let unread: Vec<u64> = self
+            .unread_by_others(name, group, self.cursor(name, group), seq + 1)
+            .filter(|entry| !is_muster_telling_another(entry, name))
+            .map(|entry| entry.seq)
+            .collect();
+        if unread != [seq] {
+            return Ok(false);
+        }
+        let before = self.participants[name].clone();
+        let participant = self.participants.get_mut(name).expect("found above");
+        participant.cursors.insert(group.to_string(), seq);
+        // Still woken for what came after it, which `name` has yet to read.
+        if self.notice(name, group).is_none() {
+            let participant = self.participants.get_mut(name).expect("found above");
+            participant.woken.remove(group);
+            participant.rewoken.remove(group);
+        }
+        // As a read does: a cursor that moved without being kept would come back after a restart.
+        if let Err(refusal) = self.save() {
+            self.participants.insert(name.to_string(), before);
+            return Err(refusal);
+        }
+        Ok(true)
     }
 
     /// Each message waiting for this machine's human in `group`: those [`Self::human_notice`]
