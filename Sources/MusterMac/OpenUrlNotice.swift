@@ -3,12 +3,24 @@ import AppKit
 /// Pure formatting and state for the transient notice shown when a program asks Muster to open
 /// an `http://` or `https://` URL (`muster open`, `BROWSER=muster-open`).
 public enum OpenUrlNotice {
+  /// Cap source labels so an attacker-chosen pane name cannot dominate or displace the origin.
+  public static let maxSourceCharacters = 32
+
   public struct State: Equatable, Sendable {
-    public let text: String
+    /// Always holds `"Opened <origin>"`, rendered in its own label so source text cannot push it
+    /// out or replace it under truncation.
+    public let originText: String
+    /// Optional `"from <capped-source>"` and/or `"(+N)"` burst counter.
+    public let detailText: String
     public let count: Int
 
-    public init(text: String, count: Int) {
-      self.text = text
+    public var text: String {
+      detailText.isEmpty ? originText : "\(originText) \(detailText)"
+    }
+
+    public init(originText: String, detailText: String, count: Int) {
+      self.originText = originText
+      self.detailText = detailText
       self.count = count
     }
   }
@@ -40,17 +52,25 @@ public enum OpenUrlNotice {
       })
   }
 
-  /// Formats one notice, noting how many additional URLs opened while the notice was already up.
+  /// Formats one notice, keeping the origin intact in its own field and capping the source label
+  /// separately so a long pane name cannot spoof a domain.
   public static func format(origin: String, source: String, priorCount: Int = 0) -> State {
     let cleanOrigin = sanitize(origin)
     let cleanSource = sanitize(source)
+    let cappedSource =
+      cleanSource.count > maxSourceCharacters
+      ? String(cleanSource.prefix(maxSourceCharacters - 1)) + "…"
+      : cleanSource
     let count = priorCount + 1
-    let suffix = count > 1 ? " (+\(count - 1))" : ""
-    let base =
-      cleanSource.isEmpty
-      ? "Opened \(cleanOrigin)"
-      : "Opened \(cleanOrigin) from \(cleanSource)"
-    return State(text: base + suffix, count: count)
+    var parts: [String] = []
+    if !cappedSource.isEmpty {
+      parts.append("from \(cappedSource)")
+    }
+    if count > 1 {
+      parts.append("(+\(count - 1))")
+    }
+    return State(
+      originText: "Opened \(cleanOrigin)", detailText: parts.joined(separator: " "), count: count)
   }
 }
 
@@ -61,12 +81,21 @@ final class OpenUrlNoticeView: NSView {
   private static let displaySeconds: UInt64 = 6
 
   private let iconView = NSImageView()
-  private let label = NSTextField(labelWithString: "")
+  private let originLabel = NSTextField(labelWithString: "")
+  private let detailLabel = NSTextField(labelWithString: "")
   private var visibleCount = 0
   private var hideTask: Task<Void, Never>?
+  private(set) var awaitingVisibility = false
 
-  /// Current displayed text, or nil when hidden (for tests).
-  var shownText: String? { isHidden ? nil : label.stringValue }
+  /// Combined displayed text, or nil when hidden (for tests).
+  var shownText: String? {
+    guard !isHidden else { return nil }
+    let detail = detailLabel.stringValue
+    return detail.isEmpty ? originLabel.stringValue : "\(originLabel.stringValue) \(detail)"
+  }
+
+  /// Origin label text alone, or nil when hidden (for tests).
+  var shownOriginText: String? { isHidden ? nil : originLabel.stringValue }
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -82,24 +111,36 @@ final class OpenUrlNoticeView: NSView {
     iconView.contentTintColor = .secondaryLabelColor
     iconView.translatesAutoresizingMaskIntoConstraints = false
 
-    label.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
-    label.textColor = .labelColor
-    label.lineBreakMode = .byTruncatingMiddle
-    label.maximumNumberOfLines = 1
-    label.translatesAutoresizingMaskIntoConstraints = false
+    // Head truncation keeps the registrable domain and port intact if a very long host is clipped.
+    originLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
+    originLabel.textColor = .labelColor
+    originLabel.lineBreakMode = .byTruncatingHead
+    originLabel.maximumNumberOfLines = 1
+    originLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+    originLabel.translatesAutoresizingMaskIntoConstraints = false
 
-    addSubview(iconView)
-    addSubview(label)
+    detailLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+    detailLabel.textColor = .secondaryLabelColor
+    detailLabel.lineBreakMode = .byTruncatingTail
+    detailLabel.maximumNumberOfLines = 1
+    detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    detailLabel.translatesAutoresizingMaskIntoConstraints = false
+
+    let stack = NSStackView(views: [iconView, originLabel, detailLabel])
+    stack.orientation = .horizontal
+    stack.alignment = .centerY
+    stack.spacing = 6
+    stack.translatesAutoresizingMaskIntoConstraints = false
+
+    addSubview(stack)
     NSLayoutConstraint.activate([
-      iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-      iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
       iconView.widthAnchor.constraint(equalToConstant: 14),
       iconView.heightAnchor.constraint(equalToConstant: 14),
-      label.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 6),
-      label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-      label.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-      label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
-      widthAnchor.constraint(lessThanOrEqualToConstant: 460),
+      stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+      stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+      stack.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+      stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
+      widthAnchor.constraint(lessThanOrEqualToConstant: 520),
     ])
   }
 
@@ -109,24 +150,52 @@ final class OpenUrlNoticeView: NSView {
 
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-  func show(origin: String, source: String) {
+  func show(origin: String, source: String, windowVisible: Bool? = nil) {
     let state = OpenUrlNotice.format(
       origin: origin, source: source, priorCount: isHidden ? 0 : visibleCount)
     visibleCount = state.count
-    label.stringValue = state.text
+    originLabel.stringValue = state.originText
+    detailLabel.stringValue = state.detailText
+    detailLabel.isHidden = state.detailText.isEmpty
     isHidden = false
+    hideTask?.cancel()
+    hideTask = nil
+
+    let visible =
+      windowVisible
+      ?? (window.map {
+        $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible)
+      } ?? false)
+    if visible {
+      awaitingVisibility = false
+      scheduleHide()
+    } else {
+      // Hold the notice until the window is actually visible so a minimized or background window
+      // never expires the attribution notice before the person sees it.
+      awaitingVisibility = true
+    }
+  }
+
+  func windowBecameVisible() {
+    guard !isHidden, awaitingVisibility else { return }
+    awaitingVisibility = false
+    scheduleHide()
+  }
+
+  func dismiss() {
+    hideTask?.cancel()
+    hideTask = nil
+    awaitingVisibility = false
+    visibleCount = 0
+    isHidden = true
+  }
+
+  private func scheduleHide() {
     hideTask?.cancel()
     hideTask = Task { [weak self] in
       try? await Task.sleep(nanoseconds: Self.displaySeconds * 1_000_000_000)
       guard !Task.isCancelled else { return }
       self?.dismiss()
     }
-  }
-
-  func dismiss() {
-    hideTask?.cancel()
-    hideTask = nil
-    visibleCount = 0
-    isHidden = true
   }
 }

@@ -146,6 +146,35 @@ import Testing
   #expect(refreshMusterCommand(executable: "/nowhere/muster", commands: nil) == nil)
 }
 
+@Test func preExistingFileOrDirectoryNamedMusterOpenIsPreserved() throws {
+  let scratch = try scratchDirectory()
+  defer { try? FileManager.default.removeItem(at: scratch) }
+  let staged = try stagedCommand(in: scratch)
+
+  // Regular file named `muster-open` must not be deleted or overwritten.
+  let binWithFile = scratch.appendingPathComponent("bin-file", isDirectory: true)
+  try FileManager.default.createDirectory(at: binWithFile, withIntermediateDirectories: true)
+  let customScript = binWithFile.appendingPathComponent("muster-open")
+  try Data("#!/bin/sh\necho custom\n".utf8).write(to: customScript)
+  _ = refreshMusterCommand(
+    executable: scratch.appendingPathComponent("muster").path, commands: binWithFile.path)
+  #expect(
+    try String(data: Data(contentsOf: customScript), encoding: .utf8) == "#!/bin/sh\necho custom\n")
+
+  // Directory named `muster-open` must not be recursively deleted.
+  let binWithDir = scratch.appendingPathComponent("bin-dir", isDirectory: true)
+  let customDir = binWithDir.appendingPathComponent("muster-open", isDirectory: true)
+  try FileManager.default.createDirectory(at: customDir, withIntermediateDirectories: true)
+  let marker = customDir.appendingPathComponent("keep.txt")
+  try Data("keep".utf8).write(to: marker)
+  _ = refreshMusterCommand(
+    executable: scratch.appendingPathComponent("muster").path, commands: binWithDir.path)
+  #expect(try String(data: Data(contentsOf: marker), encoding: .utf8) == "keep")
+  #expect(
+    try FileManager.default.destinationOfSymbolicLink(
+      atPath: binWithDir.appendingPathComponent("muster").path) == staged.path)
+}
+
 private func scratchDirectory() throws -> URL {
   let scratch = URL(fileURLWithPath: NSTemporaryDirectory())
     .appendingPathComponent("muster-commands-\(UUID().uuidString)", isDirectory: true)

@@ -1037,11 +1037,21 @@ extension MusterWindow: OpenUrlWindow {
     switch LinkPolicy.decide(programUrl: asked.url) {
     case .open(let url):
       let origin = asked.origin.isEmpty ? OpenUrlNotice.origin(from: url) : asked.origin
-      openUrlNotice.show(origin: origin, source: asked.source)
-      if !openExternalURL(url) {
+      if openExternalURL(url) {
+        openUrlNotice.show(origin: origin, source: asked.source)
+        Core.info(
+          "open_url.opened",
+          [
+            "window": name,
+            "daemon": asked.daemonID,
+            "pane": asked.paneID,
+            "origin": origin,
+          ])
+      } else {
         Core.warn(
           "open_url.launch_failed",
           [
+            "window": name,
             "daemon": asked.daemonID,
             "pane": asked.paneID,
             "origin": origin,
@@ -1145,6 +1155,7 @@ extension MusterWindow: NSWindowDelegate {
   /// The banners follow the window in front: one stack on screen, with each reply's words.
   public func windowDidBecomeMain(_ notification: Notification) {
     banners.show(true)
+    openUrlNotice.windowBecameVisible()
   }
 
   public func windowDidResignMain(_ notification: Notification) {
@@ -1154,7 +1165,11 @@ extension MusterWindow: NSWindowDelegate {
   /// Hidden, minimized, covered, or on a locked screen. What Ghostty's own window does, so that a
   /// window nobody can see stops drawing.
   public func windowDidChangeOcclusionState(_ notification: Notification) {
-    surfaces.window(visible: window.occlusionState.contains(.visible))
+    let visible = window.occlusionState.contains(.visible)
+    surfaces.window(visible: visible)
+    if visible {
+      openUrlNotice.windowBecameVisible()
+    }
   }
 
   public func windowDidMove(_ notification: Notification) {

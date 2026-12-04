@@ -5295,7 +5295,8 @@ pub(crate) fn open_url_context(
                 let source = if remote { format!("{label}@{daemon}") } else { label };
                 (daemon.to_string(), from_pane.to_string(), source)
             }
-            None => (String::new(), from_pane.to_string(), from_pane.to_string()),
+            // Never echo an unrecognized caller-supplied `MUSTER_PANE` string into the UI notice.
+            None => (String::new(), String::new(), String::new()),
         }
     };
     Ok(OpenUrlContext { window: window_name, daemon_id, pane_id, source })

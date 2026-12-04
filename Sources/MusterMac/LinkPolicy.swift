@@ -135,7 +135,71 @@ public enum LinkPolicy {
     if let port = url.port, port == 0 {
       return .refuse("the URL port is invalid")
     }
+    guard isSafeProgramHost(host) else {
+      return .refuse("the URL uses an invalid or non-canonical host")
+    }
     return .open(url)
+  }
+
+  /// Mirrors `muster_core::open_url` hostname validation so WHATWG and Foundation agree on the
+  /// target host (rejecting shorthand/octal/hex/integer IPv4s, numeric TLDs, and invalid labels).
+  private static func isSafeProgramHost(_ host: String) -> Bool {
+    if host.contains(":") {
+      // IPv6 literal already parsed by Foundation; require hex digits and colons only.
+      return host.unicodeScalars.allSatisfy { scalar in
+        let v = scalar.value
+        return (v >= 0x30 && v <= 0x39)
+          || (v >= 0x41 && v <= 0x46)
+          || (v >= 0x61 && v <= 0x66)
+          || v == 0x3A || v == 0x2E
+      }
+    }
+    guard !host.isEmpty, host.utf8.count <= 253, !host.hasPrefix("."), !host.contains("..") else {
+      return false
+    }
+    guard
+      host.utf8.allSatisfy({ b in
+        (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
+          || b == 0x2E || b == 0x2D || b == 0x5F
+      })
+    else { return false }
+    let trimmed = host.hasSuffix(".") ? String(host.dropLast()) : host
+    let labels = trimmed.split(separator: ".", omittingEmptySubsequences: false)
+    guard !labels.isEmpty else { return false }
+    for label in labels {
+      guard !label.isEmpty, !label.hasPrefix("-"), !label.hasSuffix("-") else { return false }
+    }
+    if let last = labels.last, isNumericHostLabel(last) {
+      return isCanonicalIPv4(host)
+    }
+    return true
+  }
+
+  private static func isNumericHostLabel(_ label: Substring) -> Bool {
+    guard !label.isEmpty else { return false }
+    if label.utf8.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }) { return true }
+    let lower = label.lowercased()
+    if lower.hasPrefix("0x") {
+      let hex = lower.dropFirst(2)
+      return !hex.isEmpty
+        && hex.utf8.allSatisfy { b in
+          (b >= 0x30 && b <= 0x39) || (b >= 0x61 && b <= 0x66)
+        }
+    }
+    return false
+  }
+
+  private static func isCanonicalIPv4(_ host: String) -> Bool {
+    guard !host.hasSuffix(".") else { return false }
+    let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 4 else { return false }
+    for part in parts {
+      guard !part.isEmpty, part.utf8.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }),
+        !(part.count > 1 && part.hasPrefix("0")),
+        let value = UInt16(part), value <= 255
+      else { return false }
+    }
+    return true
   }
 
   /// Whether a group's name says it is kept on another machine: something, an @, and a machine,

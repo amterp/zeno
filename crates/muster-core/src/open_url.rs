@@ -5,10 +5,66 @@
 //! invisible/bidi characters are accepted. Local and remote file paths, `file://`, `javascript:`,
 //! and custom schemes are all refused before any browser is invoked.
 
-use std::net::Ipv6Addr;
+use std::collections::{HashMap, VecDeque};
+use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// Maximum URL length accepted by `muster open`.
 pub const MAX_URL_BYTES: usize = 8192;
+
+/// Sliding window for `muster open` rate limiting.
+pub const RATE_WINDOW_MS: u64 = 10_000;
+/// Maximum opens allowed per source pane within [`RATE_WINDOW_MS`].
+pub const MAX_OPENS_PER_SOURCE: usize = 4;
+/// Maximum opens allowed across the whole app within [`RATE_WINDOW_MS`].
+pub const MAX_OPENS_GLOBAL: usize = 8;
+
+/// Which rate limit rejected an open request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RateLimit {
+    PerSource,
+    Global,
+}
+
+/// Deterministic sliding-window rate limiter bounding how rapidly programs can launch browser
+/// windows on the Mac.
+#[derive(Debug, Default)]
+pub struct RateLimiter {
+    global: VecDeque<u64>,
+    per_source: HashMap<String, VecDeque<u64>>,
+}
+
+impl RateLimiter {
+    /// Checks whether `source` may open a URL at `now_ms`. Records the open only when allowed.
+    pub fn check(&mut self, source: &str, now_ms: u64) -> Result<(), RateLimit> {
+        let cutoff = now_ms.saturating_sub(RATE_WINDOW_MS);
+        while self.global.front().is_some_and(|&ts| ts <= cutoff) {
+            self.global.pop_front();
+        }
+        self.per_source.retain(|_, times| {
+            while times.front().is_some_and(|&ts| ts <= cutoff) {
+                times.pop_front();
+            }
+            !times.is_empty()
+        });
+
+        let source_count = self.per_source.get(source).map_or(0, VecDeque::len);
+        if source_count >= MAX_OPENS_PER_SOURCE {
+            return Err(RateLimit::PerSource);
+        }
+        if self.global.len() >= MAX_OPENS_GLOBAL {
+            return Err(RateLimit::Global);
+        }
+
+        self.global.push_back(now_ms);
+        self.per_source.entry(source.to_string()).or_default().push_back(now_ms);
+        Ok(())
+    }
+
+    pub fn clear(&mut self) {
+        self.global.clear();
+        self.per_source.clear();
+    }
+}
 
 /// A validated `http://` or `https://` URL safe to hand to the system browser.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,7 +268,7 @@ fn validate_hostname(host: &str) -> Result<(), String> {
     if host.len() > 253 {
         return Err("URL host is too long".to_string());
     }
-    if host.starts_with('.') || host.starts_with('-') || host.contains("..") {
+    if host.starts_with('.') || host.contains("..") {
         return Err("URL has an invalid host".to_string());
     }
     if !host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')) {
@@ -221,7 +277,61 @@ fn validate_hostname(host: &str) -> Result<(), String> {
     if !host.bytes().any(|b| b.is_ascii_alphanumeric()) {
         return Err("URL has an invalid host".to_string());
     }
+
+    let trimmed = host.strip_suffix('.').unwrap_or(host);
+    let labels: Vec<&str> = trimmed.split('.').collect();
+    for label in &labels {
+        if label.is_empty() || label.starts_with('-') || label.ends_with('-') {
+            return Err("URL has an invalid host label".to_string());
+        }
+    }
+
+    // WHATWG URL host parsing treats any host whose final label is numeric-looking as an IPv4
+    // number (expanding `127.1`, octal `0177.0.0.1`, hex `0x7f000001`, or rejecting `example.123`),
+    // whereas Foundation leaves those spellings untouched. Require canonical dotted-decimal IPv4
+    // whenever the final label looks numeric so the displayed origin matches the browser target.
+    if let Some(last) = labels.last()
+        && is_numeric_label(last)
+        && !is_canonical_ipv4(host)
+    {
+        return Err(
+            "URL uses a non-canonical numeric host; pass a canonical IPv4 address or hostname"
+                .to_string(),
+        );
+    }
     Ok(())
+}
+
+fn is_numeric_label(label: &str) -> bool {
+    if label.is_empty() {
+        return false;
+    }
+    if label.bytes().all(|b| b.is_ascii_digit()) {
+        return true;
+    }
+    label
+        .strip_prefix("0x")
+        .or_else(|| label.strip_prefix("0X"))
+        .is_some_and(|hex| !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn is_canonical_ipv4(host: &str) -> bool {
+    if host.ends_with('.') {
+        return false;
+    }
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.len() != 4 {
+        return false;
+    }
+    for part in &parts {
+        if part.is_empty()
+            || !part.bytes().all(|b| b.is_ascii_digit())
+            || (part.len() > 1 && part.starts_with('0'))
+        {
+            return false;
+        }
+    }
+    host.parse::<Ipv4Addr>().is_ok()
 }
 
 #[cfg(test)]
@@ -305,7 +415,16 @@ mod tests {
             "https://[not-ipv6]/",
             "https://..evil.com/",
             "https://-bad.com/",
+            "https://bad-.com/",
+            "https://a.-b.com/",
             "https://аpple.com/",
+            "http://127.1/",
+            "http://0177.0.0.1/",
+            "http://0x7f000001/",
+            "http://2130706433/",
+            "http://127.00.0.1/",
+            "http://127.0.0.1./",
+            "https://example.123/",
         ] {
             let err = validate(bad).expect_err(&format!("should refuse {bad:?}"));
             assert!(!err.contains("evil.com"), "error echoed raw URL: {err}");
@@ -317,5 +436,23 @@ mod tests {
     fn refuses_oversized_url() {
         let huge = format!("https://example.com/{}", "a".repeat(MAX_URL_BYTES));
         assert!(validate(&huge).is_err());
+    }
+
+    #[test]
+    fn rate_limiter_bounds_per_source_and_global_bursts_and_recovers_after_window() {
+        let mut limiter = RateLimiter::default();
+        for i in 0..MAX_OPENS_PER_SOURCE {
+            assert_eq!(limiter.check("local:p1", 1000 + i as u64), Ok(()));
+        }
+        assert_eq!(limiter.check("local:p1", 1010), Err(RateLimit::PerSource));
+
+        // Another source can still open up to the global cap.
+        for i in 0..(MAX_OPENS_GLOBAL - MAX_OPENS_PER_SOURCE) {
+            assert_eq!(limiter.check("devenv:p2", 1020 + i as u64), Ok(()));
+        }
+        assert_eq!(limiter.check("devenv:p3", 1030), Err(RateLimit::Global));
+
+        // After the window elapses, opens are allowed again.
+        assert_eq!(limiter.check("local:p1", 1000 + RATE_WINDOW_MS + 100), Ok(()));
     }
 }

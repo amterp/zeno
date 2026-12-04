@@ -1,6 +1,7 @@
 //! `OpenUrl` across the seam: strict `http`/`https` validation, window targeting, source-pane
-//! attribution, `OpenUrlRequested` event emission, and privacy-safe run logging.
+//! attribution, `OpenUrlRequested` event emission, rate limiting, and privacy-safe run logging.
 
+use std::path::Path;
 use std::sync::Mutex;
 
 use muster::proto::{
@@ -28,16 +29,7 @@ fn dispatch_socket(request: &Request) -> Response {
     Response::decode(bytes.as_slice()).expect("core always returns a valid Response")
 }
 
-#[test]
-fn open_url_validates_emits_event_and_logs_origin_without_query_secrets() {
-    let _turn = muster::testing::fresh_session();
-    OPENED.lock().unwrap().clear();
-    muster::ffi::muster_set_event_callback(Some(capture));
-
-    let daemon = Daemon::start_built();
-    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
-    let log = daemon.root().join("run.jsonl");
-
+fn start_window(daemon: &Daemon, log: &Path) {
     let start = dispatch_socket(&Request {
         payload: Some(request::Payload::Startup(Startup {
             config_path: daemon.muster_config().to_string_lossy().into_owned(),
@@ -54,7 +46,6 @@ fn open_url_validates_emits_event_and_logs_origin_without_query_secrets() {
     });
     assert!(matches!(opened_win.payload, Some(response::Payload::Opened(_))), "{opened_win:?}");
 
-    // Wait until the pane reaches the window mirror so `from_pane` resolves its source label.
     until(
         "p1 to reach the window mirror",
         || {
@@ -70,6 +61,18 @@ fn open_url_validates_emits_event_and_logs_origin_without_query_secrets() {
         },
         || "window mirror still empty".to_string(),
     );
+}
+
+#[test]
+fn open_url_validates_emits_event_and_logs_origin_without_query_secrets() {
+    let _turn = muster::testing::fresh_session();
+    OPENED.lock().unwrap().clear();
+    muster::ffi::muster_set_event_callback(Some(capture));
+
+    let daemon = Daemon::start_built();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let log = daemon.root().join("run.jsonl");
+    start_window(&daemon, &log);
 
     let secret = "oauth_secret_token_98765";
     let reply = dispatch_socket(&Request {
@@ -90,7 +93,6 @@ fn open_url_validates_emits_event_and_logs_origin_without_query_secrets() {
     assert_eq!(asked.pane_id, "p1");
     assert!(!asked.source.is_empty());
 
-    // Refused URLs never emit an event and never echo raw paths/tokens into the run log.
     for bad in [
         "file:///etc/passwd",
         "/etc/passwd",
@@ -98,6 +100,8 @@ fn open_url_validates_emits_event_and_logs_origin_without_query_secrets() {
         "ssh://user@host",
         "https://good.com@evil.test/steal?k=supersecret",
         "https://example.com/\nheader",
+        "http://127.1/",
+        "https://example.123/",
     ] {
         let refused = dispatch_socket(&Request {
             payload: Some(request::Payload::OpenUrl(OpenUrl { url: bad.to_string() })),
@@ -111,15 +115,77 @@ fn open_url_validates_emits_event_and_logs_origin_without_query_secrets() {
     }
     assert_eq!(OPENED.lock().unwrap().len(), 1, "refused URLs must not emit OpenUrlRequested");
 
-    let log_text = until_some("open_url.opened in run.jsonl", || {
+    let log_text = until_some("open_url events in run.jsonl", || {
         let content = std::fs::read_to_string(&log).ok()?;
-        (content.contains("\"open_url.opened\"") && content.contains("\"open_url.refused\""))
+        (content.contains("\"open_url.requested\"") && content.contains("\"open_url.refused\""))
             .then_some(content)
     });
     assert!(log_text.contains("\"origin\":\"https://github.com\""), "{log_text}");
     assert!(log_text.contains("\"host\":\"github.com\""), "{log_text}");
     assert!(!log_text.contains(secret), "run log leaked URL query secret: {log_text}");
     assert!(!log_text.contains("supersecret"), "run log leaked refused URL secret: {log_text}");
+
+    muster::ffi::muster_set_event_callback(None);
+}
+
+#[test]
+fn open_url_ignores_unknown_pane_and_enforces_rate_limit() {
+    let _turn = muster::testing::fresh_session();
+    OPENED.lock().unwrap().clear();
+    muster::ffi::muster_set_event_callback(Some(capture));
+
+    let daemon = Daemon::start_built();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let log = daemon.root().join("run.jsonl");
+    start_window(&daemon, &log);
+
+    // Unknown caller-supplied MUSTER_PANE string must not be echoed into the notice source.
+    let unknown_pane = dispatch_socket(&Request {
+        payload: Some(request::Payload::OpenUrl(OpenUrl {
+            url: "https://example.org/docs".to_string(),
+        })),
+        from_pane: "accounts.google.com".to_string(),
+        ..Request::default()
+    });
+    assert!(matches!(unknown_pane.payload, Some(response::Payload::Ok(_))), "{unknown_pane:?}");
+    {
+        let events = OPENED.lock().unwrap();
+        assert_eq!(events.len(), 1);
+        assert!(
+            events[0].1.source.is_empty(),
+            "unknown from_pane echoed into source: {:?}",
+            events[0].1.source
+        );
+    }
+
+    // Exhausting the per-pane rate limit refuses excess opens and logs open_url.throttled.
+    for i in 0..muster_core::open_url::MAX_OPENS_PER_SOURCE {
+        let ok = dispatch_socket(&Request {
+            payload: Some(request::Payload::OpenUrl(OpenUrl {
+                url: format!("https://example.com/step/{i}"),
+            })),
+            from_pane: "p1".to_string(),
+            ..Request::default()
+        });
+        assert!(matches!(ok.payload, Some(response::Payload::Ok(_))), "{ok:?}");
+    }
+    let throttled = dispatch_socket(&Request {
+        payload: Some(request::Payload::OpenUrl(OpenUrl {
+            url: "https://example.com/too-many".to_string(),
+        })),
+        from_pane: "p1".to_string(),
+        ..Request::default()
+    });
+    assert!(
+        matches!(throttled.payload, Some(response::Payload::Failure(_))),
+        "expected rate-limit refusal, got {throttled:?}"
+    );
+
+    let log_text = until_some("open_url.throttled in run.jsonl", || {
+        let content = std::fs::read_to_string(&log).ok()?;
+        content.contains("\"open_url.throttled\"").then_some(content)
+    });
+    assert!(log_text.contains("\"scope\":\"pane\""), "{log_text}");
 
     muster::ffi::muster_set_event_callback(None);
 }

@@ -2388,9 +2388,17 @@ public enum Core {
           pane: pane, canvasRevision: changed.revision, reset: changed.reset)
       }
     case .openURLRequested(let asked):
+      let isVisible: (ShellWindow) -> Bool = {
+        $0.platformWindow.isVisible && !$0.platformWindow.isMiniaturized
+      }
+      let preferred = window(for: event)
       let target =
-        (window(for: event) as? OpenUrlWindow)
-        ?? (Windows.inFront as? OpenUrlWindow)
+        (preferred.flatMap { isVisible($0) ? $0 as? OpenUrlWindow : nil })
+        ?? (Windows.inFront.flatMap { isVisible($0) ? $0 as? OpenUrlWindow : nil })
+        ?? Windows.all.first(where: { isVisible($0) && $0 is OpenUrlWindow }).flatMap {
+          $0 as? OpenUrlWindow
+        }
+        ?? (preferred as? OpenUrlWindow)
         ?? (Windows.all.last as? OpenUrlWindow)
       guard let target else {
         warn(

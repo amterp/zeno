@@ -139,10 +139,12 @@ fn muster_open_and_muster_open_shim_reach_the_attached_window_and_refuse_unsafe_
     assert_eq!(events[2].origin, "https://docs.rs");
     assert_eq!(events[3].origin, "https://github.com");
 
-    // Run log records the opens without leaking query secrets.
-    let log_text = until_some("open_url.opened in run.jsonl", || {
+    // Run log records the requests without leaking query secrets.
+    let log_text = until_some("open_url.requested in run.jsonl", || {
         let text = std::fs::read_to_string(&log).ok()?;
-        text.contains("\"origin\":\"https://github.com\"").then_some(text)
+        (text.contains("\"open_url.requested\"")
+            && text.contains("\"origin\":\"https://github.com\""))
+        .then_some(text)
     });
     assert!(!log_text.contains("secret123"), "run log leaked query secret: {log_text}");
 

@@ -57,6 +57,7 @@ static TURN: Mutex<()> = Mutex::new(());
 pub fn fresh_session() -> Turn {
     let turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     session::reset();
+    crate::handler::reset_open_url_rate_limit();
     Turn { _turn: turn }
 }
 

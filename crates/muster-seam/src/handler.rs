@@ -2902,6 +2902,16 @@ fn split_onto(
     relayed(session::submit_from(window, onto, &intent, keyboard, from.as_ref()).map(made_or_ok))
 }
 
+static OPEN_URL_LIMITER: std::sync::LazyLock<std::sync::Mutex<muster_core::open_url::RateLimiter>> =
+    std::sync::LazyLock::new(
+        || std::sync::Mutex::new(muster_core::open_url::RateLimiter::default()),
+    );
+
+/// Clears the `muster open` rate-limit window between tests in one process.
+pub(crate) fn reset_open_url_rate_limit() {
+    OPEN_URL_LIMITER.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+}
+
 fn open_url(window: WindowId, open: &proto::OpenUrl, from_pane: &str) -> Response {
     let valid = match muster_core::open_url::validate(&open.url) {
         Ok(valid) => valid,
@@ -2922,9 +2932,41 @@ fn open_url(window: WindowId, open: &proto::OpenUrl, from_pane: &str) -> Respons
         Err(reason) => return Response::failure(reason),
     };
     let origin = valid.origin();
+    let bucket_key = if context.pane_id.is_empty() {
+        "unattributed".to_string()
+    } else {
+        format!("{}:{}", context.daemon_id, context.pane_id)
+    };
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    let limited = OPEN_URL_LIMITER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .check(&bucket_key, now_ms);
+    if let Err(limit) = limited {
+        let scope = match limit {
+            muster_core::open_url::RateLimit::PerSource => "pane",
+            muster_core::open_url::RateLimit::Global => "global",
+        };
+        log::warn(
+            "open_url.throttled",
+            fields! {
+                "window" => context.window.as_str(),
+                "daemon" => context.daemon_id.as_str(),
+                "pane" => context.pane_id.as_str(),
+                "origin" => origin.as_str(),
+                "scope" => scope,
+                "impact" => "browser open refused due to rate limit",
+            },
+        );
+        return Response::failure(
+            "too many URLs opened recently; wait a few seconds before opening another",
+        );
+    }
     // Log scheme, host, and origin only: the URL path or query may carry OAuth or login tokens.
     log::info(
-        "open_url.opened",
+        "open_url.requested",
         fields! {
             "window" => context.window.as_str(),
             "daemon" => context.daemon_id.as_str(),

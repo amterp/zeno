@@ -18,20 +18,35 @@ struct OpenUrlNoticeTests {
     #expect(OpenUrlNotice.origin(from: ipv6) == "http://[::1]:8080")
   }
 
-  @Test("format includes source pane, strips bidi/control spoofing, and counts rapid opens")
+  @Test("format keeps origin separate from capped source, strips bidi/control, and counts bursts")
   func formatAndSanitize() {
     let first = OpenUrlNotice.format(origin: "https://github.com", source: "otter@devenv")
     #expect(
-      first == OpenUrlNotice.State(text: "Opened https://github.com from otter@devenv", count: 1))
+      first
+        == OpenUrlNotice.State(
+          originText: "Opened https://github.com", detailText: "from otter@devenv", count: 1))
+    #expect(first.text == "Opened https://github.com from otter@devenv")
 
     let second = OpenUrlNotice.format(
       origin: "https://example.com", source: "otter@devenv", priorCount: first.count)
     #expect(
       second
-        == OpenUrlNotice.State(text: "Opened https://example.com from otter@devenv (+1)", count: 2))
+        == OpenUrlNotice.State(
+          originText: "Opened https://example.com",
+          detailText: "from otter@devenv (+1)", count: 2))
 
     let outside = OpenUrlNotice.format(origin: "https://example.com", source: "")
-    #expect(outside == OpenUrlNotice.State(text: "Opened https://example.com", count: 1))
+    #expect(
+      outside
+        == OpenUrlNotice.State(
+          originText: "Opened https://example.com", detailText: "", count: 1))
+
+    // A 100-character pane name ending in a spoofed domain cannot displace or rewrite the origin.
+    let longSpoof = String(repeating: "a", count: 80) + "accounts.google.com"
+    let capped = OpenUrlNotice.format(origin: "https://evil.test", source: longSpoof)
+    #expect(capped.originText == "Opened https://evil.test")
+    #expect(!capped.detailText.contains("accounts.google.com"))
+    #expect(capped.detailText.hasSuffix("…"))
 
     let spoofed = OpenUrlNotice.format(
       origin: "https://evil.test\nspoof", source: "otter\u{202E}ok")
@@ -40,17 +55,25 @@ struct OpenUrlNoticeTests {
   }
 
   @MainActor
-  @Test("notice view shows, counts bursts, ignores clicks, and dismisses cleanly")
+  @Test("notice view holds timer while hidden, starts when visible, and ignores clicks")
   func noticeViewBehavior() {
     let view = OpenUrlNoticeView(frame: .zero)
     #expect(view.shownText == nil)
     #expect(view.hitTest(NSPoint(x: 5, y: 5)) == nil)
 
-    view.show(origin: "https://github.com", source: "otter@devenv")
+    // Hidden/minimized window holds the notice pending until visibility returns.
+    view.show(origin: "https://github.com", source: "otter@devenv", windowVisible: false)
+    #expect(view.shownOriginText == "Opened https://github.com")
     #expect(view.shownText == "Opened https://github.com from otter@devenv")
+    #expect(view.awaitingVisibility)
 
-    view.show(origin: "https://docs.rs", source: "otter@devenv")
+    view.windowBecameVisible()
+    #expect(!view.awaitingVisibility)
+
+    view.show(origin: "https://docs.rs", source: "otter@devenv", windowVisible: true)
+    #expect(view.shownOriginText == "Opened https://docs.rs")
     #expect(view.shownText == "Opened https://docs.rs from otter@devenv (+1)")
+    #expect(!view.awaitingVisibility)
 
     view.dismiss()
     #expect(view.shownText == nil)

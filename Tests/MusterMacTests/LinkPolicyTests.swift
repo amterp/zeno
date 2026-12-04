@@ -148,6 +148,9 @@ struct LinkPolicyTests {
     let ipv6 = try #require(URL(string: "http://[::1]:8080/oauth"))
     #expect(LinkPolicy.decide(programUrl: "http://[::1]:8080/oauth") == .open(ipv6))
 
+    let ipv4 = try #require(URL(string: "http://127.0.0.1:8080/health"))
+    #expect(LinkPolicy.decide(programUrl: "http://127.0.0.1:8080/health") == .open(ipv4))
+
     for refused in [
       "",
       "file:///etc/passwd",
@@ -166,6 +169,13 @@ struct LinkPolicyTests {
       "https://example.com/\nfoo",
       "https://example.com/\u{202E}gpj.exe",
       "https://example.com:0/",
+      "http://127.1/",
+      "http://0177.0.0.1/",
+      "http://0x7f000001/",
+      "http://2130706433/",
+      "https://example.123/",
+      "https://-bad.com/",
+      "https://bad-.com/",
     ] {
       guard case .refuse = LinkPolicy.decide(programUrl: refused) else {
         Issue.record("expected programUrl refusal for \(refused.debugDescription)")

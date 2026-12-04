@@ -73,14 +73,23 @@ public func refreshMusterCommand(
     try files.createDirectory(at: directory, withIntermediateDirectories: true)
     // Removed and remade rather than checked and left, because the answer to "does this point at
     // the right thing" is the same amount of work as pointing it there.
-    for name in names {
-      let link = directory.appendingPathComponent(name)
-      if (try? files.destinationOfSymbolicLink(atPath: link.path)) != nil
-        || files.fileExists(atPath: link.path)
-      {
-        try files.removeItem(at: link)
-      }
-      try files.createSymbolicLink(at: link, withDestinationURL: staged)
+    let musterLink = directory.appendingPathComponent("muster")
+    if (try? files.destinationOfSymbolicLink(atPath: musterLink.path)) != nil
+      || files.fileExists(atPath: musterLink.path)
+    {
+      try files.removeItem(at: musterLink)
+    }
+    try files.createSymbolicLink(at: musterLink, withDestinationURL: staged)
+
+    // Never delete a pre-existing regular file or directory at `muster-open`: only create or
+    // repoint a symlink there, matching the SSH installer's ownership guard.
+    let openLink = directory.appendingPathComponent("muster-open")
+    let isSymlink = (try? files.destinationOfSymbolicLink(atPath: openLink.path)) != nil
+    if isSymlink {
+      try files.removeItem(at: openLink)
+      try files.createSymbolicLink(at: openLink, withDestinationURL: staged)
+    } else if !files.fileExists(atPath: openLink.path) {
+      try files.createSymbolicLink(at: openLink, withDestinationURL: staged)
     }
   } catch {
     return nil
