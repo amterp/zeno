@@ -421,8 +421,8 @@ of two equal ones winning. A known agent that no rule matches is idle.
 | `all`, `any`, `not` | 1 | Groups of matchers, each a table with the same keys as these three and the three above |
 | `visible_idle`, `visible_blocker`, `visible_working` | 1 | The screen shows chrome drawn only in that state, so the state needs no confirming |
 | `skip_state_update` | 1 | The screen is something to wait out, such as a transcript viewer; needs `state = "unknown"` |
-| `prompt` | 5 | The region holding the prompt on an idle screen, which lets Muster ring the agent with a message |
-| `prompt_region` | 6 | The same for a working rule, where an urgent message is typed |
+| `prompt` | 5 | A regex for where the prompt's text starts on its line, read in the rule's region, which lets Muster ring an idle agent with a message; from engine 6 a working rule may carry one too, where an urgent message is typed. Needs `state = "idle"` or `"working"` |
+| `prompt_region` | 6 | Reads `prompt` in this region instead of the rule's; needs `prompt` |
 | `prompt_margin`, `prompt_placeholder` | 9 | What the harness draws at the start of each prompt line after the first, and what an empty prompt holds |
 | `shows` | 15 | What a screen this rule decides shows over the prompt, in words |
 | `waiting` | 16 | What an agent this idle rule matches is waiting on, in words |
