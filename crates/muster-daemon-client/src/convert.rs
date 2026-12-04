@@ -242,6 +242,10 @@ pub fn pane(record: proto::Pane) -> Pane {
     }
 }
 
+pub(crate) fn conversation_target(group: muster_core::attention::GroupKey) -> proto::Conversation {
+    proto::Conversation { daemon_id: group.daemon.to_string(), group: group.group }
+}
+
 fn canvas_metadata(record: proto::Canvas) -> muster_core::canvas::CanvasMetadata {
     use muster_core::canvas::{CanvasInfo, CanvasMetadata};
     CanvasMetadata {
