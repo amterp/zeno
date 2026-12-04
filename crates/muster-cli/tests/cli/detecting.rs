@@ -216,6 +216,26 @@ fn a_captured_pane_replays_offline_as_it_reads_live() {
     let mode = std::fs::metadata(&saved).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600, "a screen can hold a secret");
 
+    // Over a file anyone could read, the capture is still the owner's alone; and a capture that
+    // cannot be written leaves the file it would have replaced.
+    let earlier = scratch.write("screens/earlier.json", "{}");
+    std::fs::set_permissions(&earlier, std::fs::Permissions::from_mode(0o644)).unwrap();
+    ok(&scratch.muster(
+        &["--no-window", "pane", "capture", "--pane", "p1", earlier.to_str().unwrap()],
+        Some(&daemon),
+    ));
+    let mode = std::fs::metadata(&earlier).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    let screens = scratch.0.join("screens");
+    std::fs::set_permissions(&screens, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let refused = scratch.muster(
+        &["--no-window", "pane", "capture", "--pane", "p1", earlier.to_str().unwrap()],
+        Some(&daemon),
+    );
+    std::fs::set_permissions(&screens, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_ne!(refused.status.code(), Some(0));
+    assert!(written_is_json(&earlier), "the earlier capture is whole");
+
     // Replayed with the manifest the daemon judged by, saved where the daemon would read it.
     let manifest = scratch.write("claude.toml", &fake_agent_manifest("claude"));
     let replayed = json_of(&scratch.muster(
