@@ -61,10 +61,10 @@ CALLSIGN` for the original document, or `--output FILE` to save it. See `muster 
   on the laptop.
 - **Tell an agent something with `muster msg post --to <pane>`, not with `muster pane send`**,
   on this machine or another the window is attached to. A message arrives whole and wakes the
-  agent once it is idle at an empty prompt; `pane send` types into the pane, and is for
-  answering a prompt the agent is blocked on - with `--key` for a dialog, which ignores text.
-  `--urgent` reaches the agent while it works, for what should change what it is doing now
-  rather than once it is done. `--no-reply` marks a message that wants nothing back ("stand by",
+  agent at once, at its next tool call if it is working; `pane send` types into the pane, and is
+  for answering a prompt the agent is blocked on - with `--key` for a dialog, which ignores text.
+  In a group whose policy waits for idle, `--now` reaches the agent while it works, for what
+  should change what it is doing now; `--when-idle` waits in any group. `--no-reply` marks a message that wants nothing back ("stand by",
   "nothing further"), so a helper that reads it and stops is not reported to you as idle.
 - **After posting, end your turn.** An answer wakes you. Exit 6 means nobody live heard the post
   and no answer is coming; a post that says `its prompt cannot be read` reached a harness the

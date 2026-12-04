@@ -559,10 +559,10 @@ keeps its hooks quiet whatever Muster can tell.
 Muster tells a nested agent's `muster msg` apart the same way, once it has identified the pane's
 own agent and the process group it runs in; until then a nested agent's msg requests are taken as
 the pane's, as its reports are. Told apart, its posts are the pane's, since it speaks for the agent
-that started it, and its `read` and `wait` are refused, because its messaging hooks run them after
-every tool call and around each turn: taken, they would hand the pane's messages to the nested
-session and mark them read, and its wait would take the pane's agent's wake. The hooks treat the
-refusal as nothing to read. What it is taken for gives the pane none of its own addresses: a nested
+that started it, and its `read` and `wait` are refused: taken, a read would hand the pane's
+messages to the nested session and mark them read, and its wait would take the pane's agent's wake.
+Its plugin hooks read nothing either, since they read only once their report is taken, and its
+report is refused. What it is taken for gives the pane none of its own addresses: a nested
 `claude -p` has an inbox of its own, and a wake sent there would end with it. One that names
 another participant, with `--as` or `join --name`, is a session of its own and leaves the pane where
 it was. Once a nested session has joined under a name of its own, everything it runs is that

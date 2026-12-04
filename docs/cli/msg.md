@@ -143,12 +143,13 @@ its id; it never reaches the pane, since a name a rename freed is free for anoth
 
 ## A group's policy
 
-A group made with `group new G --policy F` has the policy in file F, TOML with five keys:
+A group made with `group new G --policy F` has the policy in file F, TOML with six keys:
 
     # a director and members who answer to it
     ring = { director = ["*"], "*" = ["director"] }
     allow = { director = ["*"], "@human" = ["*"], "*" = ["director", "@human"] }
     membership = ["director", "@human"]
+    delivery = "when-idle"
     urgent = ["director", "@human"]
     paused = false
 
@@ -167,15 +168,19 @@ A group made with `group new G --policy F` has the policy in file F, TOML with f
   director`), or make the group from the human's own shell, where you are `@human`. `group set`
   refuses one whose `membership` names neither whoever runs it nor any member, for the same
   reason: add a member holding one of those names first.
-- **`urgent`** says who may post with `--urgent` (below). Here only the director and the human
-  may interrupt an agent at work; a member's urgent post is refused, and the refusal names who
-  may. It is refused rather than sent as an ordinary post, which would arrive later than its
-  author was told.
+- **`delivery`** says when a post reaches an agent in a pane: `"now"`, the default, reaches it at
+  once, at work too, and `"when-idle"` waits until it is idle. A post may ask for the other with
+  `--now` or `--when-idle` (below). Here the members talk without breaking into each other's work.
+- **`urgent`** says who may post against `delivery`, either way. Here only the director and the
+  human may reach a member at work; a member's `--now` post is refused, and the refusal names who
+  may. It is refused rather than delivered the group's way, which would reach its recipients
+  later than its author was told.
 - **`paused`** makes a new group paused, as `pause` does. `group set` leaves whether a group is
   paused alone, and refuses a file saying `paused = true`: `pause` and `resume` change it.
 
 A key left out keeps its default, which lets anyone do anything: `ring` of
-`{ "*" = ["*", "@human"] }`, `allow` of `{ "*" = ["*"] }`, `membership` and `urgent` of `["*"]`. A key no
+`{ "*" = ["*", "@human"] }`, `allow` of `{ "*" = ["*"] }`, `membership` and `urgent` of `["*"]`,
+`delivery` of `"now"`. A key no
 field reads is refused, so a misspelled key is not quietly the default. Names are participants' names, `*`, or `@human`. A group made by
 `join` or by a post has the default. `group set` replaces the rest of the policy with a file's, and
 every change of policy, and every pause and resume, is a line in the group's log.
@@ -217,8 +222,7 @@ in quotes, with any quote or backslash in it escaped, so it cannot pass for the 
 The message counts as read only once the harness reports a prompt holding that wake as submitted,
 and then the same prompt as accepted: Claude Code's hooks report the second from the turn's first
 tool call or its end, which a prompt another of your hooks blocks never reaches. A wake typed and
-never accepted leaves it unread. A wake typed into a running turn, for an urgent post, carries no
-message. A message with a character that reorders or hides text, such as a
+never accepted leaves it unread. A wake typed into a running turn carries no message. A message with a character that reorders or hides text, such as a
 bidirectional control, is never carried. A person's reply to the agent's question, when it
 is the answer alone with no note under it, shows the answer and the question's number, and still
 names the read, which marks it read with the question beside it:
@@ -240,12 +244,13 @@ allows.
 **Only Claude Code, Codex and OpenCode are rung.** Reading an empty prompt needs a rule for it in
 the harness's manifest, and so far only theirs have one; `muster docs harnesses` says what Muster
 gets from each harness. An agent of any other harness in a pane is not woken, and the post says
-`its prompt cannot be read`. An urgent post rings Claude Code or Codex at work; OpenCode holds a
-line typed at work until its turn ends, so it is rung once idle.
+`its prompt cannot be read`. A post delivered at once rings Claude Code or Codex at work unless
+their hooks hand it over (below); OpenCode holds a line typed at work until its turn ends, so it
+is rung once idle.
 
 **Codex wakes are typed into its visible composer.** A draft holds the ring until it is sent or
-cleared, as it does for any typed wake (`muster docs limits`). An urgent post at work still joins
-the running turn. The adapter's session id is kept for resuming the conversation after a restart.
+cleared, as it does for any typed wake (`muster docs limits`). A ring at work still joins the
+running turn. The adapter's session id is kept for resuming the conversation after a restart.
 
 Muster does not queue Codex wakes by that id. After `/new`, Codex keeps the old conversation
 loaded and reports the new id only with its first prompt. A queued wake can therefore reach the
@@ -278,14 +283,20 @@ unread` on the end, and then not again until it reads.
 A post to an agent that is idle with an earlier wake unread rings it again, saying everything
 that waits. Its turn ended without reading, or `/new` or `/clear` threw the wake away with its
 session, and nothing else would reach it. A post while a ring is still on its way is left to that
-ring. A post to an agent at work keeps the rule, and the agent is woken once more as it goes idle.
+ring. A post that waits for an agent at work keeps the rule, and the agent is woken once more as it
+goes idle.
 
-**An urgent post reaches an agent at work.** `post --urgent` is for what should change what an
-agent is doing now, not once it is done:
+**A post reaches an agent at work, unless its group waits for idle.** A group whose policy says
+`delivery = "when-idle"` holds each post until the agent it rings is idle, so a council can talk
+without breaking into anyone's work. In such a group `post --now` reaches an agent at work, and in
+a group that delivers at once `post --when-idle` waits; the policy's `urgent` key says who may do
+either:
 
-    muster msg post --urgent --to builder "Stop: the schema changed under you. Read #41."
+    muster msg post --now --to builder "Stop: the schema changed under you. Read #41."
 
-Its ring may be typed while the agent works. Claude Code queues a line typed into its prompt box
+An agent whose hooks hand it its messages at each tool call gets a post delivered at once there,
+and nothing is typed into its pane (below). For any other agent the ring may be typed while it
+works. Claude Code queues a line typed into its prompt box
 during a turn, and hands it to the model once the tool call it is in returns, with a reminder to
 address it before going on (`docs/observations/claude-code-2.1.288.md`). Codex holds it as a
 message "to be submitted after next tool call" (`docs/observations/codex-0.154.0.md`). Everything else above
@@ -310,13 +321,13 @@ again, however long that takes. If the agent reads the group meanwhile, by itsel
 paused, the ring is erased from the box once it shows again rather than sent: sent, it would wake
 the agent for nothing, and left, whatever is typed next would be submitted with it. Only a box
 holding the ring and nothing else is erased. A dialog drawn in the instant between that second look
-and the Return is the one case left unguarded (MIP-4, section 6). The wake counts what is urgent and
-says to read now:
+and the Return is the one case left unguarded (MIP-4, section 6). The wake says to read now:
 
-    [muster] review: 2 new (#41-42), 1 urgent, 1 to you, from director. Read it now, before you go on: muster msg read --group review
+    [muster] review: 2 new (#41-42), 1 to you, from director. Read it now, before you go on: muster msg read --group review
 
-An urgent post wakes even an agent already woken for the group and not yet read, so each one
-rings: once per batch is the rule for what can wait until a turn ends. A ring rung at work counts
+A post delivered at once wakes an agent already woken for the group and not yet read when that wake
+was only for posts waiting for idle. Otherwise the agent is woken once per batch, however many of
+its posts are delivered at once. A ring rung at work counts
 as taken once the prompt box is empty again, which is how Claude Code shows a queued line. One
 whose Returns are not taken - the box still holds the ring and nothing else after a few presses -
 has Return pressed again while the agent works, ever further apart, up to two minutes, for about
@@ -328,26 +339,20 @@ agent as woken, so it is rung `still unread` as it goes idle. Whether
 the model stops to read is its call: Claude Code's reminder asks it to, Sonnet does, and Haiku
 4.5 has been seen finishing its task first.
 
-Urgency changes nothing where messages already arrive mid-turn. A session whose hooks fetch its
-messages reads it at its next tool call, as it would any post, and is still not rung; a session
-outside a pane is sent it on its inbox. Nor does it change anything for the human, whom every
-post that wakes them notifies at once.
+Delivery changes nothing for a session outside a pane, which is sent every post on its inbox, nor
+for the human, whom every post that wakes them notifies at once.
 
-**A Claude Code session can fetch its own messages with hooks** instead of being rung.
-`extras/harnesses/claude/plugin/messaging-hooks.json` holds two: after every tool call, `read --if-unread`
-hands the model any message that arrived, and when a turn ends, `wait --due` waits in the
-background and starts the next turn when a wake is due. Merge them into the session's settings or
-pass the file with `--settings`. While a session's hooks are running, nothing is typed into its
-pane: while it works, if one of its `muster msg` commands ran in the last five minutes, and
-between turns while its `wait` is waiting. A session idle with no `wait` waiting ended its turn
-without its `Stop` hook - an API error, or Esc - and is rung for what it has unread, as any agent
-in a pane is.
-
-**A Codex session can fetch its own messages with hooks** too, from
-`extras/harnesses/codex/plugin/messaging-hooks.json`: after every tool call, and as each turn
-starts, what arrived is handed to the model as context. Codex has nothing like the background `Stop`
-hook, so between turns it is rung as any agent in a pane is, and the turn the ring starts begins
-with the messages it was rung for - which reach a sandboxed Codex that cannot run `muster` itself.
+**Claude Code and Codex hand an agent at work its messages at its next tool call.** The plugins in
+`extras/harnesses/claude` and `extras/harnesses/codex` report every tool call with `muster-daemon
+report --read-messages at-work`, which also reads the agent's messages from each group holding one
+delivered at once and hands them to the model: Claude Code's hook as feedback the model reads
+before going on, Codex's as added context. A group whose unread posts all wait for idle is left
+unread, and the agent is rung for it once idle. A sub-agent's tool call reads nothing, since the
+messages are the session's. While a pane's hooks have reported a tool call in the last five
+minutes and its agent is not idle, nothing is typed into the pane; an agent that makes no tool
+call for five minutes is rung at work as above. Codex's hook as each turn starts reads everything
+unread, so the turn a ring starts begins with the messages it was rung for, which reaches a
+sandboxed Codex that cannot run `muster` itself. OpenCode and Antigravity have no such hook yet.
 
 A Claude Code session outside any pane is woken through its inbox socket, and a wake reaches it
 between tool calls or starts a turn if it was idle. **A session started with
@@ -369,16 +374,15 @@ reason.
     not woken: scout (gone), p3w3r07bsd (no agent in its pane), @human (notified when a window opens)
 
 "woke" means the wake was handed over - rung, or sent to the session - not that it was read. A
-ring still to come says what it waits for: the agent to be idle, an urgent post's agent to be
-out of its dialog, a draft left in its prompt to be sent or cleared, a `stuck` agent's program to
+ring still to come says what it waits for: the agent to be idle, an agent at work to be out of its
+dialog, a draft left in its prompt to be sent or cleared, a `stuck` agent's program to
 read its input again, or an agent to start in a pane opened under 30 seconds ago, or in one whose
 agent `muster pane restart` is ending or resumed that long ago. A post that found no agent, or
 whose agent left before it was rung, is rung once an agent is found in the pane later, started
 again or found after a dialog, if it is still unread then. A ring the doorbell tried as the
 post was made, and held, says what held it: a draft, or what covers the agent's prompt, such as
 a menu. A ring typed into an agent whose program then stops reading is not counted as having
-woken it: the ring ends, and the next post rings again. An urgent post's first line says so:
-`posted #42 to review, urgent`. A pane with no agent past that, or whose agent's prompt cannot be
+woken it: the ring ends, and the next post rings again. A pane with no agent past that, or whose agent's prompt cannot be
 read, is not woken.
 
 A post that woke nobody live - nobody woken, to be rung, already woken, held until a group is
@@ -387,8 +391,7 @@ to tell is not there to hear it, and no answer is coming. With `--json` the same
 of names under `woke`, `deferred`, `already_woken`, `waiting`, `gone`, `no_agent`, `no_doorbell`,
 `paused` and `unreachable`, what each agent in a pane is doing under
 `doing`, what each deferred ring waits for under `until`: `idle`, `unblocked`, `prompt`,
-`reading` or `agent`, what held a ring under `held`, and whether the post was urgent under
-`urgent`.
+`reading` or `agent`, and what held a ring under `held`.
 
 **A group held up on a member is said so, once.** When a message by somebody else has waited
 unread for 2 minutes on an agent in a pane that is not working, its daemon records the stall in
@@ -416,8 +419,8 @@ another tab keeps the size it last had on screen, and nothing resizes it until i
 
 An agent that is working is not held up, however long its turn. But once a message has waited 30
 minutes on one that has read as working at every look, whoever posted it is told that too, once,
-since an agent whose screen is misread as working would otherwise never be rung, and an urgent
-post reaches it at work. When a ring for it still sits unsent in its prompt, that is what it says,
+since an agent whose screen is misread as working would otherwise never be rung, and a post
+delivered at once reaches it at work. When a ring for it still sits unsent in its prompt, that is what it says,
 with the command that sends it.
 
 That message wakes whoever it is for as any message does, so a director that ended its turn to
@@ -525,7 +528,6 @@ place past them. It skips your own messages and shows joins and leaves as one li
     --- end review #41 | director ---
     --- review #43 | scout joined ---
 
-An urgent message says so on its first line: `--- review #44 | director -> builder, urgent ---`.
 A question prints the answers it offers after its body, and a reply to one says which question it
 answers on its first line (next section).
 
@@ -600,22 +602,10 @@ of its own either (`answer_offers_answers`): the next question is a post of its 
 `wait [--group G] [--timeout S]` blocks until you have an unread message that would wake you,
 then prints what a wake would say and exits 0. It returns at once if you already have one. A
 newer `wait` by the same participant ends the older, which exits 1, as does one whose participant
-leaves. So does one run from a pane that has since closed, within a second: a harness's `Stop` hook
-runs `wait`, and its session cannot finish exiting while the hook runs. With `--timeout` it exits 5
+leaves. So does one run from a pane that has since closed, within a second: a `Stop` hook may
+run `wait`, and its session cannot finish exiting while the hook runs. With `--timeout` it exits 5
 when nothing arrived. A wait survives Muster updating its daemon: it asks the new one and goes on
 waiting.
-
-With `--due` it returns only for a wake you are due: once for each batch of messages, and once
-more `still unread` if you have not read them, as the doorbell would. That is what a `Stop` hook
-needs, since plain `wait` would return at the end of every turn that left a message unread.
-`--due`, like `join --pull`, also says your hooks fetch your messages, so you are not rung while
-they are running.
-
-A `--due` wait also ends, exit 1, once its agent starts another turn, naming that as the reason.
-The wait a `Stop` hook started at the end of one turn runs on into the next, where the hook that
-reads after each tool call already hands the agent what arrives, and an answer from the old wait
-told it twice. The next `Stop` hook waits again, and a message that arrived in between is returned
-at once. A plain `wait` is not tied to the agent's turns.
 
 **Do not run it in the foreground of an agent's turn**: that is the blocking loop this exists to
 remove. It is for hooks and scripts.
@@ -695,16 +685,16 @@ the human's alone: an agent running it is refused, since it reads its own with `
 
 | verb | does |
 |---|---|
-| `join [--name N] [--group G] [--pull]` | registers you, and joins a group, creating it if absent |
+| `join [--name N] [--group G]` | registers you, and joins a group, creating it if absent |
 | `leave [--group G]` | leaves a group; with none, leaves every group and stops taking part |
 | `who [--group G]` | who takes part: alive, gone, unreachable or the human, what each in a pane is doing, their groups, and what waits on each unread and why |
-| `post [--group G] [--to A,B] [--urgent] [--no-reply] [--option A]... [--recommend N] [TEXT \| --file F \| -]` | appends a message and wakes whom it is for; `--urgent` reaches agents at work; `--no-reply` asks for nothing back; `--option` offers an answer; `--recommend` marks the Nth as yours |
+| `post [--group G] [--to A,B] [--now \| --when-idle] [--no-reply] [--option A]... [--recommend N] [TEXT \| --file F \| -]` | appends a message and wakes whom it is for; `--now` reaches agents at work and `--when-idle` waits until each is idle, against the group's `delivery`; `--no-reply` asks for nothing back; `--option` offers an answer; `--recommend` marks the Nth as yours |
 | `post --group G --answer Q:N [TEXT \| --file F \| -]` | answers question #Q with its Nth offered answer, TEXT as a note |
 | `post --group G --answer Q TEXT \| --file F \| -` | answers question #Q in your own words, picking none of its answers |
 | `read [--group G] [--if-unread]` | prints your unread messages and moves your place |
 | `ack G --through N` | marks the human's messages in G read through #N and no further |
 | `log --group G [--since N] [--last N] [--before N] [--follow]` | the group's log, moving nothing; `--last` and `--before` page it, `--follow` keeps printing |
-| `wait [--group G] [--timeout S] [--due]` | blocks until a message would wake you |
+| `wait [--group G] [--timeout S]` | blocks until a message would wake you |
 | `groups` | every group, its members, and whether it is paused; `--json` has each policy |
 | `group new G [--policy F]` | makes a group with that policy, and joins it as its first member |
 | `group set G --policy F` | replaces a group's policy |
@@ -825,12 +815,13 @@ records who posted how many bytes where.
 
 ## Not yet
 
-An urgent post needs this machine's daemon, and the daemon of the machine its group is kept on,
-to be from a Muster that knows it; either being older refuses it, saying which, as
+A post with `--now` needs this machine's daemon, and the daemon of the machine its group is kept
+on, to be from a Muster that knows it; either being older refuses it, saying which, as
 `urgent_unsupported` in `--json`: updating Muster there is the answer, not asking whoever may post
-urgently, which is `not_urgent`. A member on a machine whose daemon is older is rung for it as for
-an ordinary post. A `group set` from an older Muster, which knows nothing of `urgent`, leaves the
-group's list as it was.
+against the group's delivery, which is `not_urgent`. A daemon from before `delivery` delivers every
+post as one that waits for idle, and drops `--when-idle`, which asks for that anyway: a group kept
+on such a machine, and a member on one, gets posts once idle. A `group set` from an older Muster,
+which knows nothing of `urgent` or `delivery`, leaves the group's as they were.
 
 A question, a reply picking an answer, and `log --last` or `--before` need a daemon from a Muster
 that knows them, on this machine and, for a post, on the machine its group is kept on; an older

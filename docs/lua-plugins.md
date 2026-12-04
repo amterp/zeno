@@ -186,7 +186,7 @@ stay compiled in for v1.
 Plugins reach it only through three requests: a post, which the daemon delivers by whichever path
 reaches the recipient (`message-delivery-path`); `wake_again`; and `type_when_ready`, which runs the
 same typist compaction uses. "Messaging behaviors" in the ruling means the decisions around these,
-such as which posts are urgent and what a group's policy does. Those ports come after helpers and
+such as when a post is delivered and what a group's policy does. Those ports come after helpers and
 stalls and need no primitive this document does not already have.
 
 ## 4. Crates and threads
@@ -601,7 +601,7 @@ pub struct Observation {
 | `pane.moved` | pane | `directory` | The working directory changed. |
 | `pane.rest` | pane | `since_ms` or nil | The pane came to rest or left it (`rest_since_ms`, section 11.2). |
 | `pane.orphaned` | pane | `maker`, `orphan` | A helper's maker closed, or somebody kept or adopted the helper since. `orphan` is the pane's field of that name (section 11.2), nil once it is no longer one. |
-| `msg.posted` | group | `group`, `seq`, `from`, `to`, `urgent`, `body` (first 4 KiB) | A message was stored. |
+| `msg.posted` | group | `group`, `seq`, `from`, `to`, `urgent`, `body` (first 4 KiB) | A message was stored. `urgent` is true when it was delivered at once, at work too. |
 | `msg.read` | group | `group`, `by`, `through` | A member's read cursor moved. |
 | `msg.holding` | group | `group`, `member`, `holding` or nil | What a member holds unread changed: it began or stopped holding, a partial read moved its first unread message, or its wake state or reach changed. `holding` is the entry `muster.holding` returns (section 11.2). |
 | `busy.changed` | none | `participant`, `busy` | An answer about a participant's busyness arrived or expired. |
@@ -681,8 +681,8 @@ pub enum Intent {
                     give_up_after: Duration },
     /// Takes back this plugin's own queued Compact, Clear or TypeWhenReady, if not yet typed.
     Cancel { pane: PaneId, op: String },
-    Post { to: Vec<Recipient>, group: Option<GroupId>, body: String, urgent: bool, alone: bool,
-           options: Vec<String>, guards: Guards },
+    Post { to: Vec<Recipient>, group: Option<GroupId>, body: String,
+           delivery: Option<Delivery>, alone: bool, options: Vec<String>, guards: Guards },
     TellMaker { helper: PaneId, body: String },
     TellPerson { body: String, about: Option<PaneId>, options: Vec<String>, key: Option<String>,
                  block: Option<u64> },  // the `block_since_ms` this notice is about
@@ -1289,7 +1289,7 @@ those cards.
 | `pane:type_when_ready(text, { as, expect_session, give_up_after, op })` | `TypeWhenReady`. `as` is `"ring"` (the default) or `"chore"`. |
 | `pane:cancel(op)` | `Cancel` |
 | `pane:close_orphan{ op }` | `CloseOrphan` |
-| `muster.post{ to, group, body, urgent, alone, options, expect_session, unless_pending, op }` | `Post`. `to` is a pane, a participant's name, or a list of names in `group`. |
+| `muster.post{ to, group, body, delivery, alone, options, expect_session, unless_pending, op }` | `Post`. `to` is a pane, a participant's name, or a list of names in `group`. `delivery` is `'now'` or `'when-idle'`, against the group's own; left out, the group decides. |
 | `pane:tell_maker{ body, op }` | `TellMaker`, about this helper. |
 | `muster.tell_person{ body, about, options, key, block, op }` | `TellPerson` |
 | `muster.wake_again{ member, group, expect_first, op }` | `WakeAgain` |

@@ -125,7 +125,7 @@ Read across the daemon, the CLI, the messaging crate and `extras/`, before this 
 | `muster-daemon report` | A pane's state, facts and sub-agents from the agent itself | No: `--agent` takes any manifest's id | Generic. Keep; it is every harness's reporting verb. |
 | Report precedence (`detector/reporting.rs`) | When a reported state outranks the screen, and when it lapses | No | Generic, though its timings were measured on Claude Code. Keep. |
 | Doorbell (`messages/doorbell.rs`, `prompt.rs`) | Typing a wake into a pane | No: it rings any agent whose manifest reads its prompt | Generic in mechanism, Claude-only in fact: only `claude.toml` had a prompt rule. This MIP adds Codex's. |
-| Hooks route (`msg join --pull`, `msg read --if-unread`, `msg wait --due`) | An agent's own hooks fetch its messages | No | Generic verbs; only Claude Code's hooks call them. |
+| Hooks route (`report --read-messages`; until 2026-12 `msg join --pull`, `msg read --if-unread`, `msg wait --due`) | An agent's own hooks fetch its messages | No | Generic flags; Claude Code's and Codex's plugin hooks call them. |
 | Inbox route (`messages/inbox.rs`, the CLI's `CLAUDE_CODE_MESSAGING_SOCKET`) | Writing a wake into Claude Code's own socket | Yes | Claude Code's by nature: no other harness has the socket. Keep, as Claude Code's adapter's one piece of Rust. |
 | `extras/claude-code` | Plugin hooks, statusline, messaging hooks | Yes, by design | Claude Code's adapter. `extras/codex` beside it. |
 | `./dev --claude-code`, `corpus/claude-code-*` | Live checks and recordings | Yes, by design | Claude Code's adapter. A tier and recordings per harness. |
@@ -173,8 +173,8 @@ alias of it (`claude-code` for `claude`), and `<id>` for the manifest id itself.
 | Context, model, cost | Shows the pane's context used, model and spend | Not shown | A statusline or hook calling `report --context-used` and the rest |
 | Sub-agents | How many sub-agents run | Not shown | Hooks calling `report --subagent-started` and `--subagent-stopped` |
 | Readable prompt | The doorbell rings the agent, idle at an empty prompt | A post to it says its prompt cannot be read | A manifest rule carrying `prompt` |
-| Prompt at work | An urgent post rings the agent while it works | An urgent post waits for idle | A working rule carrying `prompt` (detection engine 6 and later) |
-| Messages fetched by hooks | The agent reads its messages between tool calls and is woken at a turn's end | It is rung instead | Hooks calling `msg read --if-unread` and `msg wait --due` |
+| Prompt at work | A post delivered at once rings the agent while it works | Such a post waits for idle | A working rule carrying `prompt` (detection engine 6 and later) |
+| Messages fetched by hooks | The agent at work is handed what was delivered at once between tool calls, with nothing typed into its pane | It is rung instead | Tool-call hooks calling `report --read-messages at-work` |
 | Inbox | A wake written to the harness's own socket, for a session the doorbell cannot ring | A session outside a pane is not woken | Rust: Claude Code's wire format |
 | Session named after the pane | Naming a pane types the harness's rename at the agent's idle, empty prompt | The session keeps its own name | A manifest's `[session] rename` (detection engine 8) |
 | Pane named after the session | A session renamed in its harness renames the pane | The pane keeps the name it has | A statusline or hook calling `report --agent <id> --session-name` |
@@ -600,3 +600,8 @@ conversation after `/new`, no stale turn on resume, and urgent delivery within a
 - 2026-11-05 Codex wakes typed again, reversing the `codex queue` route (kan `a_2pOzlEw3G`,
   `a_2pPidIbLL`): see "Addendum, 2026-11-05". The open question about queueing a wake for a
   Codex at work is moot.
+- 2026-12-04 Every session with Claude Code's or Codex's plugin fetches its messages at work:
+  each tool call's report reads them (`report --read-messages at-work`), and the opt-in
+  `messaging-hooks.json`, `join --pull` and `wait --due` are gone. A post is delivered at once
+  unless its group waits for idle, so "urgent" in this document's earlier entries means a post
+  delivered at once (MIP-4, History).

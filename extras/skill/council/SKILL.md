@@ -76,6 +76,9 @@ learns of another's answer only when you wake it, and the human only when you ad
 Presets sit beside this file. `directed.toml` is a director with members who answer to it,
 and either the director or the human may add members. `roundtable.toml` lets everyone address
 and wake everyone, and only the human changes who is in it, so only the human can convene one.
+Both hold each post until the member it rings is idle, so the council's talk does not break into
+a member's work. Under `directed.toml` the director and the human may post with `--now` to reach
+a member at work, and under `roundtable.toml` only the human.
 
 `directed.toml` names its director `director-{group}`, and `group new` fills in the group's
 name, so the director of `review` is `director-review`. A name belongs to one live session on a

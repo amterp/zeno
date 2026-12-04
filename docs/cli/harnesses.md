@@ -23,7 +23,7 @@ harness has an adapter that has stayed silent.
 | Cost | no | yes | no | yes | no |
 | Sub-agents counted | no | yes | yes | no | no |
 | Rung at an empty prompt | yes | yes | yes | yes | no |
-| Rung while it works, for an urgent post | no | yes | yes | no | no |
+| Rung while it works, for a post delivered at once | no | yes | yes | no | no |
 | Messages fetched by its hooks | no | yes | yes | no | no |
 | A short message carried in its wake | no | yes | no | no | no |
 | Woken by its own command, typing nothing | no | no | no | no | no |
@@ -85,8 +85,9 @@ hook that ends a turn, so Muster has no compaction receipt.
 - **Rung at an empty prompt**: `muster msg post` types a one-line wake into the agent's pane once
   it is idle at an empty prompt (`muster docs msg`). Muster can read the prompt from the screen
   alone, so this needs no adapter.
-- **Rung while it works, for an urgent post**: `muster msg post --urgent` types the wake into the
-  prompt of an agent at work, which takes it into the turn it is running: Claude Code once the
+- **Rung while it works, for a post delivered at once**: a post that is not held for idle by its
+  group's `delivery` or `--when-idle` types the wake into the prompt of an agent at work whose
+  hooks are not handing it its messages, which takes it into the turn it is running: Claude Code once the
   tool call it is in returns, Codex as a message held for after its next tool call. OpenCode holds
   a line typed at work until the turn ends, so it is not rung at work. Its Return is
   pressed only once a second look sees the wake alone in the prompt, never at a dialog.
@@ -95,11 +96,10 @@ hook that ends a turn, so Muster has no compaction receipt.
   adapter reports a prompt holding that wake as submitted and then the same prompt as accepted
   (`muster docs msg`, "Being woken"). Needs the adapter, and only a pane whose adapter has reported
   an accepted prompt since its agent started there.
-- **Messages fetched by its hooks**: the session is handed what arrived after each tool call, with
-  nothing typed into its pane. Needs the adapter's messaging hooks. Claude Code's are also woken
-  when a turn ends, by a hook waiting in the background. Codex has no such hook, so between turns
-  it is rung, and its hooks hand it what it was rung for as the ring's turn starts - which reaches
-  a sandboxed Codex that cannot run `muster` itself.
+- **Messages fetched by its hooks**: at work, the session is handed what was delivered at once
+  after each tool call, with nothing typed into its pane. Needs the adapter's plugin. Between turns
+  it is rung, and Codex's hooks hand it what it was rung for as the ring's turn starts, which
+  reaches a sandboxed Codex that cannot run `muster` itself.
 - **Woken by its own command, typing nothing**: a post to an idle agent runs the harness's own
   command to start a turn in its session, rather than typing a wake into its pane, so it reaches
   an agent holding a draft and never mixes with what a person is typing. No bundled harness
@@ -215,17 +215,17 @@ daemon on has them too, linked at `~/.muster/extras`, which keeps its path acros
 a source checkout, they are its `extras/`. Each is a harness directory in `<extras>/harnesses/`,
 laid out as one of your own is (below), and so installs the way yours does.
 
-**Claude Code**: a plugin for its hooks, then a statusline and optional messaging hooks by hand,
-since Claude Code takes a statusline only from its settings.
+**Claude Code**: a plugin for its hooks, then a statusline by hand, since Claude Code takes a
+statusline only from its settings.
 
     claude plugin marketplace add <extras>/harnesses/claude
     claude plugin install muster@muster
 
-`extras/harnesses/claude/README.md` has the statusline and the messaging hooks. A `muster`
+`extras/harnesses/claude/README.md` has the statusline. A `muster`
 marketplace Claude Code already has from elsewhere, such as an earlier Muster's `<extras>`, makes
 the first command fail; `claude plugin marketplace remove muster` makes room for this one.
 
-**Codex**: a plugin for its hooks, optional messaging hooks, and its shared app-server turned off.
+**Codex**: a plugin for its hooks, and its shared app-server turned off.
 
     codex plugin marketplace add <extras>/harnesses/codex
     codex plugin add muster-codex@muster
@@ -261,7 +261,7 @@ with the repair command in Muster's run log. `muster window` still says when the
 current environment. `muster harness install codex` reinstalls it explicitly.
 
 Its sandbox refuses a command connecting to Muster's daemon, so a sandboxed Codex cannot run `muster
-msg read` or `post` itself unless its sandbox may use the network; the messaging hooks hand it what
+msg read` or `post` itself unless its sandbox may use the network; the plugin's hooks hand it what
 it is sent regardless. `extras/harnesses/codex/README.md` has both, and the setting's cost.
 
 **OpenCode**: a plugin for its state, context and cost. OpenCode's `plugin` command installs npm

@@ -122,6 +122,14 @@ posting is not reported to its maker as gone idle without posting. History gives
 post. A daemon that serves it lists the option `msg.post.no_reply` in its Welcome; one before 0.5
 ignores the field.
 
+Since 0.8, a post asking for neither `urgent` nor `when_idle` is delivered as its group's policy
+says, which is at once, at work too, unless the policy's `when_idle` is set. `urgent` reaches
+agents at work in a group that waits for idle, and `when_idle` waits in one that does not; the
+policy's `urgent` list says who may do either, and anyone else is refused. A daemon that serves it
+lists the option `msg.post.when_idle` in its Welcome. One before 0.8 delivers every post without
+`urgent` once its agents are idle, so `when_idle` asks it for what it does anyway. A history entry's
+`urgent` is set only for a post that reached agents at work in a group that waits for idle.
+
 It carries a required operation id, as `pane.new` does. The group's home keeps it in the post's
 own log entry, so a repeat is ALREADY_SO with the first post's group and number, across a
 reconnect, a handoff and a restart, and after the group is deleted. A post to a group kept on

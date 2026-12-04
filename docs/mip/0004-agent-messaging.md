@@ -214,7 +214,7 @@ a skill.
 `muster msg join --name critic --group review` registers the caller as participant `critic` and
 adds it to `review`, creating the group if it does not exist. The caller hands over every wake
 address in its own environment: Claude Code's `CLAUDE_CODE_MESSAGING_SOCKET` and `MUSTER_PANE`;
-`--pull` says its hooks fetch messages (section 6). Not `CLAUDE_CODE_MESSAGING_TOKEN`: it
+Not `CLAUDE_CODE_MESSAGING_TOKEN`: it
 verifies nothing when the daemon sends it (`docs/observations/claude-code-2.1.283.md`), so the
 daemon never holds the secret. The verb runs inside the agent's session and inherits the
 addresses, so the daemon never has to map panes to processes. Any other verb from a caller that
@@ -350,16 +350,18 @@ It carries the range because Claude Code drops identical repeats arriving within
 would vanish. It carries no body because only the agent's own `read` moves the cursor, and the
 inbox and doorbell adapters cannot tell whether their text reached the model.
 
-**An urgent post is the exception to one wake per batch.** Added after stage 5: `post --urgent`
-wakes its addressees even when they were woken for the group and have not read since, because
-once per batch is the rule for what can wait until a turn ends, and an urgent post is one that
-cannot. Each urgent post wakes; the doorbell keeps one ring per participant and group waiting, so
-a burst before the ring lands costs one ring. Urgency is kept on the message in the log, so it
-crosses machines with it and survives a restart. The wake counts it and asks for a read now, since
-it lands in the middle of a task:
+**A post delivered at once is the exception to one wake per batch.** Added after stage 5 as
+`post --urgent`; since 2026-12 every post is delivered at once unless its group's `delivery` says
+`when-idle` or its author asks for the other with `--when-idle` (section 8). Such a post wakes an
+addressee woken for the group and not read since when that wake was only for posts that wait for
+idle, since once per batch is the rule for what can wait until a turn ends. One batch is woken
+once however many of its posts are delivered at once; the doorbell keeps one ring per participant
+and group waiting, so a burst before the ring lands costs one ring. How a post was delivered is
+kept on the message in the log, so it crosses machines with it and survives a restart. Its wake
+asks for a read now, since it lands in the middle of a task:
 
 ```
-[muster] review: 2 new (#41-42), 1 urgent, 1 to you, from director. Read it now, before you go on: muster msg read --group review
+[muster] review: 2 new (#41-42), 1 to you, from director. Read it now, before you go on: muster msg read --group review
 ```
 
 ### 6. Wake adapters
@@ -375,52 +377,36 @@ inbox message for a person's approval (`docs/observations/claude-code-2.1.283.md
 cannot tell which sessions do, and agents in panes are usually started that way. The inbox
 remains the adapter for a session outside any pane.
 
-**Hooks (`--pull`).** For a harness whose hooks can run a command and hand its output to the
-model. For Claude Code the configuration is two hooks, shipped as a snippet in `extras/`, not as
-Muster code:
+**Hooks.** For a harness whose hooks can run a command and hand its output to the model. As
+built since 2026-12, the hooks are each harness's plugin hooks in `extras/harnesses/`, in every
+session that has the plugin, not an opt-in snippet. After every tool call the plugin's report,
+`muster-daemon report --read-messages at-work`, reads on the same connection the agent's messages
+from each group holding one delivered at once (section 8) and prints them, which the hook hands
+the model: Claude Code's exits 2 with them on stderr, Codex's returns them as
+`additionalContext`. A group whose unread posts all wait for idle stays unread for the doorbell.
+Codex's `UserPromptSubmit` hook reads everything unread, so the turn a ring starts begins with
+what it was rung for. A sub-agent's tool call, one whose hook input has a top-level `agent_id`,
+reports and reads nothing. The read looks its caller up and never registers it, so a session in
+no group pays a lookup per tool call: about 3 ms for the report and 0.15 ms for the read,
+measured by `./dev --perf`.
 
-- `PostToolUse` runs `muster msg read --if-unread` and returns its output as
-  `additionalContext`, so messages arrive between tool calls during a turn.
-- `Stop` runs `muster msg wait >&2; exit 2` as an `asyncRewake` hook. `wait` blocks until the
-  caller has waking messages unread, then prints the notice and exits 0, like every other verb
-  that succeeded; the hook moves it to stderr and exits 2, which the hooks documentation says
-  wakes the session with that text as a system reminder. A script waiting on a message reads
-  stdout and an exit code of 0, and should not have to know Claude's hook convention.
+Because the hook runs the read itself, this is the one adapter that delivers bodies, and the
+cursor moves because the text did reach the model. A hook is the session's own child, so Claude
+Code does not hold its output for approval, as it may hold an inbox message ("What is not yet
+verified").
 
-Because the hook runs `read` itself, this is the one adapter that delivers bodies, and the cursor
-moves because the text did reach the model. A hook is the session's own child, so Claude Code does
-not hold its output for approval, as it may hold an inbox message ("What is not yet verified").
-It costs setup the other two do not.
+The daemon notes the pane each such read comes from. A pane whose hooks read within the last five
+minutes, and whose agent is not idle, is never rung at work: its next tool call delivers the
+message. Waking it marks the group woken without telling anyone, and if the agent then goes idle
+unread it is rung as for a new wake, not "still unread". A pane with no read for five minutes, an
+agent whose harness has no such hook, and an idle agent fall back to the doorbell. When a pane
+last read is kept in memory only, so after a daemon restart its next tool call counts again.
 
-As built in stage 4, the snippet is `extras/claude-code/messaging-hooks.json`, left out of the
-plugin's own hooks so that only a session given it fetches its messages this way. It differs from
-the design above in three places:
-
-- **`PostToolUse` writes to stderr and exits 2** rather than returning `additionalContext`. Claude
-  Code 2.1.283 hands the model either (`crates/muster-daemon/tests/daemon/claude_code_hooks.rs`),
-  and JSON would mean escaping a message body from a shell one-liner, which has no JSON encoder.
-- **`Stop` runs `muster msg wait --due`**, not plain `wait`. Plain `wait` answers whenever a waking
-  message is unread, so an agent that ended a turn with one unread would be woken at the end of
-  every turn after. `--due` answers only a wake section 5 would deliver: once per batch, once more
-  "still unread", then nothing until the agent reads. Answering marks the agent woken, as a ring
-  would.
-- **The hook sets `timeout`** to a day. Claude Code ends a hook at its `timeout`, or at a default
-  when it has none, and an `asyncRewake` hook is no exception.
-
-`--due`, like `join --pull`, marks the participant as fetching with hooks. Its hooks count as
-live while a `wait` of its own is connected, or while it is working and any verb of its own ran
-in the last five minutes; a participant with no pane, whose activity nobody sees, is taken at its
-last verb. A post to a participant whose hooks are live answers its waiting `wait`, or, when none
-waits because a turn is running, marks it woken and sends nothing: the turn's next `PostToolUse`
-delivers the message, or its `Stop` hook's `wait --due` returns "still unread". Such a
-participant is never rung. A ring queued for it when its hooks come alive goes to its `wait`
-instead, or is dropped when none is connected. A participant whose hooks are not live falls back
-to the doorbell and the inbox: the hook was ended or never installed, or its turn ended without a
-`Stop` hook, in an API error or at Esc, which leaves it idle with no `wait`. Seen idle so, it is
-rung "still unread" for what its hooks were counted on to fetch, after two seconds in which a
-`Stop` hook that starts late can connect and be told instead. When a verb last ran is kept in memory only, so after a
-daemon restart a participant's hooks count as live again once its `wait` reconnects, which the
-CLI does by itself, or once one of its verbs runs.
+Superseded: until 2026-12 the hooks were a snippet a session opted into, `messaging-hooks.json`,
+with a `Stop` hook running `muster msg wait --due` as an `asyncRewake` hook to start the next turn,
+and `join --pull` marking a participant as fetching. Every session reporting with the plugin made
+the per-pane rule above possible, and the doorbell already wakes an idle agent, so `--pull`,
+`--due` and the `Stop` hook went.
 
 **Claude Code's inbox socket.** When a wake is due the daemon connects to the participant's
 `CLAUDE_CODE_MESSAGING_SOCKET`, sends one `{"type":"user","message":...}` line carrying the
@@ -453,7 +439,7 @@ starts. Immediately before each write the doorbell checks, in order:
   seconds, since a keystroke may not have reached the screen yet;
 - the agent has drawn nothing for half a second, since a harness that has only just drawn its
   prompt may not read input yet as it will: Codex 0.154 takes a paste the moment its composer
-  first appears as typed keys (`docs/observations/codex-0.154.0.md`). An urgent ring at work
+  first appears as typed keys (`docs/observations/codex-0.154.0.md`). A ring at work
   skips this, since a working agent animates, and so does an idle agent whose screen has kept
   moving for five seconds since the doorbell first found it otherwise ready - an animated
   statusline, a clock - which would otherwise never be rung;
@@ -495,7 +481,7 @@ forgotten so that the next post rings afresh.
 read as empty just before the write. It repeats nothing but Return, and only while the prompt
 shows that line unsent and nothing has been typed into the pane since, so a repeated Return can
 send nothing but the wake. It never rings a
-blocked agent, a working one but for an urgent wake (below), a menu or dialog detection
+blocked agent, a working one but for a post delivered at once (below), a menu or dialog detection
 recognizes, a prompt holding a draft, a pane typed into in the last three seconds, an idle agent
 that drew something in the last half second, the shell an agent exited to, or an agent whose
 manifest has no prompt rule.
@@ -508,10 +494,11 @@ Text a harness draws faint reads as not typed, so a harness that drew a person's
 would have it read as an empty prompt. And "woke" says the wake was typed, not that the agent
 read it.
 
-**An urgent wake may ring an agent at work.** Claude Code keeps its prompt box on screen while it
+**A post delivered at once may ring an agent at work.** Claude Code keeps its prompt box on screen while it
 works; a line typed there with Return is queued, and handed to the model once the tool call it is
 in returns, as a reminder to address it before going on
-(`docs/observations/claude-code-2.1.288.md`). So for a wake whose messages include an urgent one,
+(`docs/observations/claude-code-2.1.288.md`). So for a wake whose messages include one delivered at
+once, to an agent whose hooks do not deliver it (section 6),
 the first check above also lets the agent be working, and the last also takes the prompt box of an
 agent at work. Every other check is unchanged, and a blocked agent waits until it is out of its
 dialog, which the post's answer says.
@@ -574,14 +561,15 @@ entry. Nothing is replicated that could go stale.
 
 ### 8. Groups and policy
 
-A group's policy is five fields. `ring` and `allow` are keyed by author. Every group gets the
+A group's policy is six fields. `ring` and `allow` are keyed by author. Every group gets the
 permissive default unless its creator passes a policy:
 
 ```toml
 ring = { "*" = ["*", "@human"] }  # an unaddressed post wakes every member but its author
 allow = { "*" = ["*"] }           # anyone may address anyone
 membership = ["*"]        # anyone may join, and any member may leave
-urgent = ["*"]            # anyone may post urgently
+delivery = "now"          # a post reaches an agent at once, at work too
+urgent = ["*"]            # anyone may post against delivery, either way
 paused = false
 ```
 
@@ -634,11 +622,15 @@ As built in stage 4:
   counts as heard, since a wake is coming. Pausing forgets which members were woken, so `resume`
   wakes each member with waking messages unread once, including one woken before the pause, and
   its answer lists them as a post's does.
-- **`urgent` says who may post urgently**, added after stage 5. An urgent post interrupts an
-  agent mid-turn, so a directed council can keep that to its director and the human. A post it
-  does not allow is refused as `not_urgent`, naming who may, rather than sent as an ordinary
-  post, which would arrive later than its author was told. A policy from a daemon older than
-  the key says nothing about it, which is the default.
+- **`delivery` says when a post reaches an agent**, added 2026-12: `now`, the default, at once,
+  at work too, or `when-idle`. A post may ask for the other with `--now` or `--when-idle`. A
+  group with no setting interrupts every member it rings, and a group made for talk that should
+  wait, such as a council, says `when-idle`.
+- **`urgent` says who may post against `delivery`**, added after stage 5 as who may post
+  urgently. A post it does not allow is refused as `not_urgent`, naming who may, rather than
+  delivered the group's way, which would reach its recipients later or sooner than its author
+  was told. A policy from a daemon older than the key says nothing about it, which is the
+  default.
 - **`group delete` takes the group and its log**, added after stage 5. `membership` decides
   it, as every other change, and only the group's home does it. Each member stays a
   participant, losing only its place in the group: its cursor, what it was woken for, and a
@@ -897,13 +889,13 @@ All under `muster msg` (Decision 3), each with `--json`:
 
 | verb | does |
 |---|---|
-| `join [--name N] [--group G] [--pull]` | registers the caller; joins a group, creating it if absent |
+| `join [--name N] [--group G]` | registers the caller; joins a group, creating it if absent |
 | `leave [--group G]` | leaves a group, or with no group stops being a participant |
 | `who [--group G]` | members and their presence |
-| `post [--group G] [--to A,B] [TEXT \| --file F \| -]` | appends and wakes |
+| `post [--group G] [--to A,B] [--now \| --when-idle] [TEXT \| --file F \| -]` | appends and wakes |
 | `read [--group G] [--if-unread]` | prints unread messages and moves the cursor |
 | `log --group G [--since N] [--follow]` | the transcript; moves nothing |
-| `wait [--group G] [--timeout S] [--due]` | blocks until the caller has waking messages unread |
+| `wait [--group G] [--timeout S]` | blocks until the caller has waking messages unread |
 | `groups` | every group, its members, and whether it is paused |
 | `group new G [--policy F]`, `group set G --policy F` | makes a group with a policy, or replaces its policy |
 | `group add G NAME...`, `group remove G NAME...` | adds or removes members, by participant or pane name |
@@ -911,9 +903,7 @@ All under `muster msg` (Decision 3), each with `--json`:
 | `group delete G` | deletes a group and its log, letting every member go |
 | `open --group G` | shows a group's conversation in the window (MIP-9); asks the window, not the daemon |
 
-`wait` is for a hook running in the background and for scripts. With `--due` it answers only a
-wake section 5 would deliver, as the `Stop` hook needs (section 6); without it, it answers
-whenever a waking message is unread, which a script expects. A new `wait` for a participant
+`wait` is for scripts: it answers whenever a waking message is unread. A new `wait` for a participant
 ends the older one, so at most one runs. An agent that runs `wait` in the foreground has rebuilt
 v1's `await`, and the skill says so.
 
@@ -1293,3 +1283,10 @@ bind.
 - 2026-10-25 Corrected for MIP-9: a group is read in its conversation, which the banner, the
   sidebar's row, ⌘⇧A and `muster msg open` all show, and the transcript pane is gone (section
   10). A pane running `muster msg log --follow` reads nothing for the human.
+- 2026-12-04 A post reaches its recipients at once unless its group's `delivery` says
+  `when-idle`, and `post --now` and `--when-idle` go against it, which the policy's `urgent` says
+  who may do; `--urgent` is gone (sections 5, 8 and 13). Each harness's plugin hooks hand an agent
+  at work what was delivered at once at its next tool call, and a pane whose hooks read in the
+  last five minutes is not rung while its agent works; `join --pull`, `wait --due` and the
+  `Stop` hook are gone (sections 3 and 6). Fencil: `message-delivery-path`,
+  `message-urgency-default`.

@@ -12,7 +12,7 @@ then = [
   "daemon_auto_start is now off, so each Codex session runs its own commands and hooks. Left on, Codex runs every session's in one shared app-server that carries the first session's pane, and Muster refuses the reports that come through it. `codex agents` needs that server; `codex features enable daemon_auto_start` turns it back on.",
   "An app-server already running still takes new sessions until `codex app-server daemon stop`, which ends the sessions running in it.",
   "Codex keeps its own copy of the plugin: after updating Muster, `muster harness refresh codex` brings it up to date, as launching Muster does with refresh_adapters_at_launch = true in config.toml. Review changed hooks in /hooks after restarting Codex.",
-  "{dir}/README.md has the messaging hooks and what its sandbox needs. The helpers need Python 3.",
+  "{dir}/README.md has how its hooks hand it messages and what its sandbox needs. The helpers need Python 3.",
 ]
 on_failure = "If it says a `muster` marketplace is already added from somewhere else, such as a checkout of Muster's source, `codex plugin marketplace remove muster` makes room for this one."
 

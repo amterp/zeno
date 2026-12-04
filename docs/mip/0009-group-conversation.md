@@ -120,8 +120,9 @@ The conversation has four parts:
 
 The thread is built so the human finds what was for them without reading the rest:
 
-- **Messages to the human stand out**: tinted, marked "to you", and marked urgent when posted
-  urgently.
+- **Messages to the human stand out**: tinted and marked "to you". A message delivered against
+  its group's current delivery (MIP-4, section 8) is marked with how it was: "Urgent" in a group
+  that waits for idle, "When idle" in one that delivers at once.
 - **A run of consecutive messages that woke nobody but agents folds into one line**: "6 messages
   between agents, none to you", with their time span, opened in place by choosing it. A message
   that woke the human through its group's policy, without naming them, does not fold.
@@ -174,14 +175,16 @@ Backspace straight after one turns it back into text. An @ later in a message co
 and stays text. Only the message box reads a leading @. The post it sends names its recipients,
 as `--to` does, and the daemon never reads an @ in a body.
 
-**Urgent** is a toggle. A group whose policy does not let the human post urgently refuses the
-post, and the message box says so (section 4). MIP-4's stale-context guard never holds the
+**Posting against the group's delivery** is a toggle, named for the other way: "Urgent" in a
+group that waits for idle, "When idle" in one that delivers at once. A group whose policy does not
+let the human post against its delivery refuses the post, and the message box says so (section
+4). MIP-4's stale-context guard never holds the
 human's post (MIP-4, section 4), so no post is refused for messages the human has not read.
 
 **Send** is ⌘↩ on macOS, a binding in the core's keymap like every other.
 
-**A draft belongs to its conversation pane.** It keeps the text, the recipients, Urgent and a
-picked answer (section 6). The app saves it beside the tab-holding record so it survives a move
+**A draft belongs to its conversation pane.** It keeps the text, the recipients, the delivery
+toggle and a picked answer (section 6). The app saves it beside the tab-holding record so it survives a move
 between windows, a reopen, or an app restart. A kept post clears it. A refused or unknown post
 (section 4) leaves it in the box. An incoming message leaves its recipients as they are.
 
@@ -194,7 +197,7 @@ A post has four outcomes, and the message box shows each:
   the answer's `reached`: "woke otter", or that nobody live heard it, which is the CLI's exit 6.
 - **Refused**: the daemon said no, in its own words, which say what would let the post through: a
   group kept on a machine that cannot be reached, an addressee that left, a policy that refuses
-  the human urgent posts. The text stays.
+  the human posting against its delivery. The text stays.
 - **Unknown**: the daemon took the request and never answered, which is the seam's `Unanswered`
   and the CLI's exit 4. The post may have been kept. The text stays, marked as perhaps sent, and
   is never sent again on its own, because a post carries no key the daemon could use to refuse a
@@ -206,7 +209,7 @@ A post has four outcomes, and the message box shows each:
 
 While Muster is in front, a message that wakes the human raises a banner Muster draws at the top
 right of the window's pane area, unless that group's conversation is already on screen in that
-window. The banner shows the group, the author, the urgent mark, the message's first lines with
+window. The banner shows the group, the author, the message's first lines with
 their Markdown drawn, a reply field addressed to the author, and Open conversation. Offered
 answers appear as buttons (section 6).
 
@@ -454,3 +457,7 @@ terminals behind them today.
 - 2026-10-24 Accepted by amterp, with `--option` (Decision A) as proposed
 - 2026-10-25 Implemented, all three stages; corrected to describe what was built: one protocol
   minor for both changes, the thread sent whole, Tab's reach, and the CLI's spellings
+- 2026-12-04 A post is delivered at once unless its group waits for idle (MIP-4, History), so the
+  Urgent mark and toggle follow the group: a message is marked only when delivered against its
+  group's current delivery, the toggle asks for the other way, and the banner carries no mark,
+  since a message for the human notifies at once either way (sections 1, 3 and 5).

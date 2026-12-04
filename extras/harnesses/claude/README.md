@@ -109,7 +109,7 @@ have reported an accepted prompt since the agent started there; anywhere else ev
 it, without logging it or writing it down. The prompt's hook is separate from the one that reports
 working, so a prompt over 1 MiB, which it cannot report, costs only the carried message's read.
 `PreToolUse` starts one report for each tool call, a sub-agent's included. A wake typed into a
-running turn, for an urgent post, carries no message, since Claude Code reports a prompt typed
+running turn carries no message, since Claude Code reports a prompt typed
 mid-turn under the running turn's id.
 
 A `claude -p` that Claude Code starts from its Bash tool inherits `$MUSTER_PANE`, and with the
@@ -155,34 +155,17 @@ and a Linux devenv may not.
 
 ## Messages through hooks
 
-`messaging-hooks.json` is for a session that takes part in `muster msg` (`muster docs msg`): its
-own hooks fetch its messages, so nothing has to be typed into its pane or held for approval at
-its inbox. Pass it to the sessions that should use it, `claude --settings
-/path/to/muster/extras/harnesses/claude/plugin/messaging-hooks.json`, or merge it into a project's
-`.claude/settings.json`. It is not in the plugin, because every session with the plugin would
-then take part in messaging.
+The plugin's `PostToolUse` and `PostToolUseFailure` hooks hand the session its messages while it
+works (`muster docs msg`). Their report runs `muster-daemon report --read-messages at-work`, which
+on the same connection reads the agent's messages from each group holding one delivered at once,
+and the hook prints them on stderr with exit 2, which Claude Code hands the model as the hook's
+feedback before it goes on. A sub-agent's call reads nothing, leaving the messages for the main
+agent. A group whose unread posts all wait for idle stays unread, and the daemon rings the session
+for it once its turn ends.
 
-- `PostToolUse` runs `muster msg read --if-unread` after each tool call. A sub-agent's call, whose
-  input carries an `agent_id`, reads nothing, leaving the messages for the main agent, as the
-  plugin's own hooks skip a sub-agent's input. The main agent receives anything unread on stderr
-  with exit 2. Claude Code shows that to you as the hook's feedback. The snippet needs no JSON
-  tool.
-- `Stop` runs `muster msg wait --due` in the background (`asyncRewake`) once a turn ends. When a
-  message arrives for the session, the wait prints the wake and the hook exits 2, which starts a
-  turn with that wake. Its `timeout` of a day is what keeps it waiting: without one, Claude Code
-  ends the hook after its default (`docs/observations/claude-code-2.1.283.md`, section 4). The
-  daemon ends the wait, with exit 1 and so no wake, once the session starts its next turn, since
-  the read hook hands it what arrives while it works. `--due` answers only a wake the session is
-  due, so a session that ends its turn without reading is woken once more and then not again until
-  it reads.
-- Both pass `--harness claude`, which says the session's inbox is the socket in
-  `$CLAUDE_CODE_MESSAGING_SOCKET`. Without it, a Claude Code session started inside a session of
-  another harness with an inbox could be taken for that outer session.
-
-While a session's hooks run - a wait of its own is connected, or it is working and ran a `muster
-msg` command in the last five minutes - the daemon types nothing into its pane. A turn that ends
-without its `Stop` hook, in an API error or at Esc, leaves the session idle with no wait, and the
-daemon rings it for what it has unread.
+While those hooks have run in the last five minutes and the session is not idle, the daemon types
+nothing into its pane. A session that makes no tool call for five minutes is rung at work for a
+post delivered at once, as a session without the plugin is.
 
 ## What was checked
 

@@ -74,7 +74,7 @@ since no turn ends to report it (`docs/observations/codex-0.167.0.md`, section 3
 `SessionStart` also reports the session's id, which lets Muster resume it after a restart. It
 needs nothing installed, since `muster-daemon report` reads the id out of the hook's input itself.
 Wakes are typed into Codex's visible composer. A draft holds the wake until it is sent or cleared;
-an urgent post at work still joins the running turn (`muster docs msg`).
+a ring at work still joins the running turn (`muster docs msg`).
 
 Muster does not use `codex queue`: `/new` keeps the old conversation loaded and leaves its id
 reported until the first new prompt, so a queued wake can start a turn in that old conversation.
@@ -105,27 +105,24 @@ Codex up. When a turn ends, the hook also reports the reasoning effort the model
 transcript's last `turn_context`: Codex hands its hooks the model but not the effort, and writes the
 effort only as a turn starts, so the hook searches the whole transcript, once a turn rather than
 after every tool call. It needs `jq`, which macOS ships in `/usr/bin` and a Linux devenv may not,
-since it works the percent out of the transcript rather than reading one field; so do the messaging
-hooks below, which hand the model JSON they build.
+since it works the percent out of the transcript rather than reading one field; so do the hooks
+that hand the model its messages (below), as JSON they build.
 
 ## Messages through hooks
 
-`plugin/messaging-hooks.json` is for a session that takes part in `muster msg` (`muster docs msg`),
-and is not among the plugin's hooks, so that only the sessions you choose take part. Merge its
-events into a trusted project's `.codex/hooks.json`, beside the plugin's or
-`plugin/hooks/hooks.json`:
+The plugin's hooks hand the session its messages (`muster docs msg`), as context the model reads:
 
-- `PostToolUse` hands the model anything that arrived, after each tool call, as context.
-- `UserPromptSubmit` does the same when a turn starts, so the turn a ring starts begins with the
-  messages it was rung for already in the model's context.
-- `SessionStart` runs `muster msg join --pull`, which tells the daemon these hooks fetch the
-  session's messages, so nothing is typed into its pane while it works.
+- `PostToolUse` reports the tool call with `muster-daemon report --read-messages at-work`, which on
+  the same connection reads the agent's messages from each group holding one delivered at once. A
+  sub-agent's call reads nothing. While these hooks have run in the last five minutes and the
+  session is not idle, the daemon types nothing into its pane.
+- `UserPromptSubmit` reads everything unread when a turn starts, so the turn a ring starts begins
+  with the messages it was rung for already in the model's context.
 
-Codex has nothing like Claude Code's background `Stop` hook: a `Stop` hook that waits holds the
-session at "Running hook", taking typing only as queued messages, for as long as it waits. So
-between turns Codex is still rung by the doorbell, and the ring's turn is where these hooks hand
-over what it was rung for. A hook's output reaches the model as `additionalContext`; exiting 2, as
-Claude Code's hooks do, would replace the tool call's result instead.
+Between turns Codex is rung by the doorbell, and the ring's turn is where these hooks hand over
+what it was rung for. A hook's output reaches the model as `additionalContext`; exiting 2, as
+Claude Code's hooks do, would replace the tool call's result instead. Without `jq` the hooks still
+report, and read nothing.
 
 ## Codex's shared app-server
 
@@ -134,7 +131,7 @@ With its defaults, Codex 0.160 runs the commands and hooks of every session on t
 the first session, so everything it runs carries the first session's `$MUSTER_PANE`. A hook's
 report, or the model's `report --waiting`, would name the wrong pane, so Muster refuses every
 report that comes through it, and says why. It refuses `muster msg` through it too, so the
-messaging hooks below deliver nothing to a session in it.
+hooks deliver no messages to a session in it.
 
 `codex features disable daemon_auto_start`, which the install runs, makes each session run its own
 commands and hooks again; `codex features enable daemon_auto_start` turns it back on. What needs
@@ -149,7 +146,7 @@ Codex's `workspace-write` and `read-only` sandboxes refuse a command connecting 
 the daemon's included. The hooks are not affected, but what the model runs is: its own `report
 --waiting`, `muster msg read` and `muster msg post`, and `muster window` and the `pane` verbs, all
 fail with "Operation not permitted", which `muster` reports as the sandbox refusing the socket.
-With the messaging hooks a sandboxed Codex is still handed what it is sent, since the hooks run
+With the plugin a sandboxed Codex is still handed what it is sent, since the hooks run
 outside the sandbox, but it cannot answer. To let the model's own commands through, allow the
 sandbox the network in `~/.codex/config.toml`:
 
@@ -180,8 +177,8 @@ session's commands and hooks, its dialogs before a session starts, and what it r
 marketplace added through a symlink (`docs/observations/codex-0.160.0.md`). `./dev --codex` checks,
 against whatever Codex is installed, that a pane with these hooks reads working and then idle from
 them and reports its context, that a draft holds delivery, that a post after `/new` reaches the new
-conversation without replay on resume, that an urgent post reaches Codex at work, and that the
-messaging hooks hand a sandboxed Codex what it was sent.
+conversation without replay on resume, that a post reaches Codex at work, and that the plugin's
+hooks hand a sandboxed Codex what it was sent.
 
 The tier uses the installed default model. Set `MUSTER_CODEX_MODEL` to run its probes with a
 specific model, for example when choosing a faster model for these short scripted tasks.

@@ -329,8 +329,8 @@ that checked nothing has not passed.
 `./dev --codex` is the same for the Codex installed here, and reaches OpenAI: a pane with `extras/harnesses/codex`'s
 hooks and one without read working and then idle, the hooked one reporting its context, Esc mid-turn reads idle from
 Codex's own report, a message posted to an idle Codex rings it in its pane and is answered, a draft holds its wake
-until cleared, a post after `/new` reaches the new conversation without a stale wake on resume, an urgent post reaches
-it at work, and its messaging hooks hand a sandboxed Codex what it was sent. Each harness with an adapter gets a tier
+until cleared, a post after `/new` reaches the new conversation without a stale wake on resume, a post reaches it at
+work, and its plugin's hooks hand a sandboxed Codex what it was sent. Each harness with an adapter gets a tier
 of its own (MIP-5), since each reaches a different vendor with a different login.
 
 `./dev --opencode` is the same for OpenCode, on a free model, `opencode/big-pickle`, with each pane's data and

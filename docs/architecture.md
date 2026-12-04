@@ -1274,19 +1274,19 @@ reads every pane's agent and state with the session held, lets it go, and only t
 two are never held together. The wake is typed in only when, just before the write, the
 pane's screen reads as its agent at an empty prompt: detection's winning rule for the screen carries a `prompt`
 pattern, and only text drawn faint follows it. So only a harness whose manifest has such a rule is ever rung, which
-today is Claude Code and Codex. A wake for an urgent post may also be typed into a working agent's prompt box, read the
-same way by a working rule, since Claude Code takes a line queued there into the turn it is running; Codex has no
-such rule yet. A wake that
+today is Claude Code and Codex. A wake for a post delivered at once may also be typed into a working agent's prompt
+box, read the same way by a working rule, since Claude Code and Codex take a line queued there into the turn they are
+running. A wake that
 cannot be rung yet waits in the daemon for a thread of its own, woken by posts and agent state changes and otherwise
 by the next deadline - a quiet period ending, a Return due again, or five seconds while a prompt holds a draft (MIP-4,
 section 6).
 
-**An agent whose own hooks fetch its messages is never rung while they run.** A Claude Code session given
-`extras/harnesses/claude/plugin/messaging-hooks.json` reads what arrived after each tool call and, when its turn ends, waits in
-the background with `muster msg wait --due`, whose answer starts its next turn. While that wait is connected, or it is
-working and one of its verbs ran in the last five minutes, a post marks it woken and types nothing; otherwise it is
-rung as any agent in a pane is. An agent seen idle with no wait connected is rung for what its hooks were counted
-on to fetch, after two seconds in which a `Stop` hook starting late can connect and be told instead.
+**An agent whose own hooks fetch its messages is never rung while it works.** Claude Code's and Codex's plugin hooks
+report every tool call with `muster-daemon report --read-messages at-work`, which reads, on the same connection, the
+agent's messages from each group holding one delivered at once, and hands them to the model. The daemon notes the pane
+each such read comes from: while a pane's hooks read in the last five minutes and its agent is not idle, a post marks it
+woken and types nothing, and if the agent goes idle unread it is rung as for a new wake. The read looks its caller up
+and never registers it, so a session in no group pays one lookup per tool call (MIP-4, section 6).
 
 **A group is kept on the daemon it was made on, and other machines hold replicas of it** (MIP-4, section 11).
 The local daemon opens a peer connection through each configured SSH forward. The two daemons call each

@@ -13,7 +13,7 @@ then = [
   "Claude Code takes a statusline only from its settings, which Muster does not edit. To report context, model and cost, and to name the pane after the session, add this to your settings yourself:",
   "  \"statusLine\": {\"type\": \"command\", \"refreshInterval\": 2, \"command\": \"{dir:json}/plugin/statusline.sh\"}",
   "Sessions already running take the plugin up when they restart.",
-  "{dir}/README.md has the statusline and the messaging hooks.",
+  "{dir}/README.md has the statusline and how its hooks hand it messages.",
 ]
 on_failure = "If it says a `muster` marketplace is already added from somewhere else, such as a checkout of Muster's source or an earlier Muster that kept it elsewhere, `claude plugin marketplace remove muster` makes room for this one."
 
