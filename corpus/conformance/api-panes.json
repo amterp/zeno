@@ -80,7 +80,7 @@
                         "facts": {},
                         "context": "?",
                         "adapter": "*",
-                        "displayState": "PANE_STATE_UNKNOWN",
+                        "displayState": "DISPLAY_STATE_UNKNOWN",
                         "terminal": {}
                       }
                     ]
@@ -163,7 +163,7 @@
                       "facts": {},
                       "context": "?",
                       "adapter": "*",
-                      "displayState": "PANE_STATE_UNKNOWN",
+                      "displayState": "DISPLAY_STATE_UNKNOWN",
                       "terminal": {}
                     }
                   }
@@ -294,7 +294,7 @@
                       "facts": {},
                       "context": "?",
                       "adapter": "*",
-                      "displayState": "PANE_STATE_IDLE",
+                      "displayState": "DISPLAY_STATE_IDLE",
                       "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
@@ -341,7 +341,7 @@
                       "facts": {},
                       "context": "?",
                       "adapter": "*",
-                      "displayState": "PANE_STATE_BLOCKED",
+                      "displayState": "DISPLAY_STATE_BLOCKED",
                       "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
@@ -356,7 +356,7 @@
     },
     {
       "name": "an OSC 7501 error report sets display state and program status without changing detector state",
-      "why": "On a plain pane, an OSC 7501 report drives display_state, display_state_source, display_program_status_id and program_status - including PANE_STATE_ERROR - while leaving detector state at PANE_STATE_UNKNOWN (0.8; proto/muster_api.proto, Panes).",
+      "why": "On a plain pane, an OSC 7501 error reports DISPLAY_STATE_ERROR and a program status with STATE_ERROR, while the detector state reads PANE_STATE_UNKNOWN. The display also identifies the report and its source (0.8; proto/muster_api.proto, Panes).",
       "given": {"daemon": {}},
       "expect": {
         "conversation": [
@@ -405,7 +405,7 @@
                   "epoch": "$epoch",
                   "number": "1",
                   "source": "*",
-                  "paneAppeared": {"pane": {"pane": "$pane", "source": "*", "callsign": "*", "title": "?", "directory": "*", "state": "PANE_STATE_UNKNOWN", "sinceMs": "*", "facts": {}, "context": "?", "adapter": "*", "displayState": "PANE_STATE_UNKNOWN", "terminal": {}}}
+                  "paneAppeared": {"pane": {"pane": "$pane", "source": "*", "callsign": "*", "title": "?", "directory": "*", "state": "PANE_STATE_UNKNOWN", "sinceMs": "*", "facts": {}, "context": "?", "adapter": "*", "displayState": "DISPLAY_STATE_UNKNOWN", "terminal": {}}}
                 }
               }
             ]
@@ -433,13 +433,13 @@
                       "facts": {},
                       "context": "?",
                       "adapter": "*",
-                      "displayState": "PANE_STATE_ERROR",
+                      "displayState": "DISPLAY_STATE_ERROR",
                       "displayStateSource": "STATE_SOURCE_OSC7501",
                       "displayProgramStatusId": "build/test",
                       "programStatus": [
                         {
                           "id": "build/test",
-                          "state": "PANE_STATE_ERROR",
+                          "state": "STATE_ERROR",
                           "app": "ci",
                           "message": "Failed",
                           "sinceMs": "*",
@@ -536,7 +536,7 @@
                       "context": "*",
                       "adapter": "*",
                       "stateSource": "STATE_SOURCE_PROCESS",
-                      "displayState": "PANE_STATE_UNKNOWN",
+                      "displayState": "DISPLAY_STATE_UNKNOWN",
                       "displayStateSource": "STATE_SOURCE_PROCESS"
                     }
                   }
@@ -575,12 +575,12 @@
                       "context": "*",
                       "adapter": "*",
                       "stateSource": "STATE_SOURCE_PROCESS",
-                      "displayState": "PANE_STATE_ERROR",
+                      "displayState": "DISPLAY_STATE_ERROR",
                       "displayStateSource": "STATE_SOURCE_OSC7501",
                       "displayProgramStatusId": "",
                       "programStatus": [
                         {
-                          "state": "PANE_STATE_ERROR",
+                          "state": "STATE_ERROR",
                           "message": "Failed",
                           "sinceMs": "*",
                           "source": "STATE_SOURCE_OSC7501"
@@ -623,11 +623,11 @@
                       "context": "*",
                       "adapter": "*",
                       "stateSource": "STATE_SOURCE_SCREEN",
-                      "displayState": "PANE_STATE_WORKING",
+                      "displayState": "DISPLAY_STATE_WORKING",
                       "displayStateSource": "STATE_SOURCE_SCREEN",
                       "programStatus": [
                         {
-                          "state": "PANE_STATE_ERROR",
+                          "state": "STATE_ERROR",
                           "message": "Failed",
                           "sinceMs": "*",
                           "source": "STATE_SOURCE_OSC7501"
@@ -687,7 +687,7 @@
                       "context": "*",
                       "adapter": "*",
                       "stateSource": "STATE_SOURCE_SCREEN",
-                      "displayState": "PANE_STATE_IDLE",
+                      "displayState": "DISPLAY_STATE_IDLE",
                       "displayStateSource": "STATE_SOURCE_SCREEN"
                     }
                   }
@@ -722,7 +722,7 @@
                       "context": "*",
                       "adapter": "*",
                       "stateSource": "STATE_SOURCE_SCREEN",
-                      "displayState": "PANE_STATE_WORKING",
+                      "displayState": "DISPLAY_STATE_WORKING",
                       "displayStateSource": "STATE_SOURCE_SCREEN"
                     }
                   }
@@ -757,7 +757,7 @@
                       "context": "*",
                       "adapter": "*",
                       "stateSource": "STATE_SOURCE_SCREEN",
-                      "displayState": "PANE_STATE_DONE",
+                      "displayState": "DISPLAY_STATE_DONE",
                       "displayStateSource": "STATE_SOURCE_SCREEN"
                     }
                   }
@@ -793,7 +793,7 @@
                       "context": "*",
                       "adapter": "*",
                       "stateSource": "STATE_SOURCE_SCREEN",
-                      "displayState": "PANE_STATE_IDLE",
+                      "displayState": "DISPLAY_STATE_IDLE",
                       "displayStateSource": "STATE_SOURCE_SCREEN"
                     }
                   }
@@ -828,7 +828,7 @@
                       "context": "*",
                       "adapter": "ADAPTER_REPORTING",
                       "stateSource": "STATE_SOURCE_HOOK",
-                      "displayState": "PANE_STATE_WORKING",
+                      "displayState": "DISPLAY_STATE_WORKING",
                       "displayStateSource": "STATE_SOURCE_HOOK"
                     }
                   }
@@ -874,7 +874,7 @@
                       "state": "PANE_STATE_UNKNOWN",
                       "facts": {},
                       "adapter": "ADAPTER_UNSAID",
-                      "displayState": "PANE_STATE_UNKNOWN",
+                      "displayState": "DISPLAY_STATE_UNKNOWN",
                       "conversation": {"daemonId": "$home", "group": "review"}
                     }
                   }
@@ -1004,7 +1004,7 @@
                         "state": "PANE_STATE_UNKNOWN",
                         "adapter": "ADAPTER_UNSAID",
                         "facts": {},
-                        "displayState": "PANE_STATE_UNKNOWN",
+                        "displayState": "DISPLAY_STATE_UNKNOWN",
                         "title": "review",
                         "conversation": {
                           "daemonId": "$home",
@@ -1018,7 +1018,7 @@
                         "state": "PANE_STATE_UNKNOWN",
                         "adapter": "ADAPTER_UNSAID",
                         "facts": {},
-                        "displayState": "PANE_STATE_UNKNOWN",
+                        "displayState": "DISPLAY_STATE_UNKNOWN",
                         "canvas": {
                           "revision": "1",
                           "kind": "CANVAS_KIND_MARKDOWN",

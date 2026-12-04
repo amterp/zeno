@@ -1,5 +1,29 @@
 import Foundation
 
+extension Muster_ProgramStatus.State {
+  fileprivate var label: String {
+    switch self {
+    case .idle: "idle"
+    case .working: "working"
+    case .done: "done"
+    case .blocked: "blocked"
+    case .error: "error"
+    case .unspecified, .UNRECOGNIZED: ""
+    }
+  }
+}
+
+extension Muster_ProgramStatus.Kind {
+  fileprivate var label: String {
+    switch self {
+    case .permission: "permission"
+    case .question: "question"
+    case .auth: "auth"
+    case .unspecified, .UNRECOGNIZED: ""
+    }
+  }
+}
+
 /// One pane's agent as the core paints it: what it is doing, and what else is known of it.
 ///
 /// Arrives on the same message as the state, and for the same reason: the roster is stable and
@@ -112,7 +136,7 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
     displayProgramStatusID = programs.hasDisplayID ? programs.displayID : nil
     programStatus = programs.records.map {
       ProgramStatus(
-        id: $0.id, state: $0.state, kind: $0.kind,
+        id: $0.id, state: $0.state.label, kind: $0.kind.label,
         progressPercent: $0.hasProgressPercent ? $0.progressPercent : nil, app: $0.app,
         title: $0.title, message: $0.message, sinceMS: $0.sinceMs)
     }

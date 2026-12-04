@@ -3368,6 +3368,7 @@ message Handoff {
     // twice. Absent: not at a dialog, or a daemon that sends none.
     optional Block block = 18;
     // Foreground job whose departure can expire a surviving pane's active program status.
+    // The process group holding active OSC 7501 records when this pane was handed over.
     optional int32 program_status_group = 19;
     // Private OSC 7577 state for the existing PTY, including its live credential.
     // It must never be copied to a regular pane record or saved state.

@@ -1529,8 +1529,8 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> muster_proto::PaneS
                     .into_iter()
                     .map(|report| muster_proto::ProgramStatus {
                         id: report.id,
-                        state: report.state.to_string(),
-                        kind: report.kind.to_string(),
+                        state: muster_proto::program_status::State::from_label(report.state).into(),
+                        kind: muster_proto::program_status::Kind::from_label(report.kind).into(),
                         progress_percent: report.progress_percent,
                         app: report.app,
                         title: report.title,

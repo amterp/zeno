@@ -53,7 +53,7 @@ fn program_status_api_shows_changes_and_handoff_keeps_records_live() {
     let Some(Event::PaneChanged(changed)) = event.event else { unreachable!() };
     let pane = changed.pane.unwrap();
     assert_eq!(pane.state(), api::PaneState::Unknown);
-    assert_eq!(pane.display_state(), api::PaneState::Blocked);
+    assert_eq!(pane.display_state(), api::DisplayState::Blocked);
     assert_eq!(pane.display_state_source(), api::StateSource::Osc7501);
     assert_eq!(pane.display_program_status_id.as_deref(), Some("build/review"));
     let report = &pane.program_status[2];

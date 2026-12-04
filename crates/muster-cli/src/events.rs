@@ -672,7 +672,6 @@ fn pane_state(state: api::PaneState) -> &'static str {
         api::PaneState::Stuck => "stuck",
         api::PaneState::Done => "done",
         api::PaneState::Unreachable => "unreachable",
-        api::PaneState::Error => "error",
     }
 }
 
@@ -696,7 +695,7 @@ mod tests {
             since_ms: 1_700_000_006_000,
             ..api::ProgramStatus::default()
         };
-        status.set_state(api::PaneState::Error);
+        status.set_state(api::program_status::State::Error);
         status.set_kind(api::program_status::Kind::Permission);
         status.set_source(api::StateSource::Osc7501);
         let mut pane = api::Pane {
@@ -734,7 +733,7 @@ mod tests {
         };
         pane.set_state(api::PaneState::Idle);
         pane.set_state_source(api::StateSource::Hook);
-        pane.set_display_state(api::PaneState::Error);
+        pane.set_display_state(api::DisplayState::Error);
         pane.set_display_state_source(api::StateSource::Osc7501);
         pane.set_adapter(api::Adapter::Reporting);
         pane

@@ -16,7 +16,7 @@ struct SidebarTests {
     changed.state = "unknown"
     changed.programStatus.displayID = ""
     var report = Muster_ProgramStatus()
-    report.state = "error"
+    report.state = .error
     report.message = "Tests failed"
     changed.programStatus.records = [report]
     let agent = PaneAgent(changed)

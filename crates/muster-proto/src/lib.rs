@@ -39,6 +39,50 @@ impl PaneStateSource {
     }
 }
 
+impl program_status::State {
+    pub fn from_label(label: &str) -> Self {
+        match label {
+            "idle" => Self::Idle,
+            "working" => Self::Working,
+            "done" => Self::Done,
+            "blocked" => Self::Blocked,
+            "error" => Self::Error,
+            _ => Self::Unspecified,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Working => "working",
+            Self::Done => "done",
+            Self::Blocked => "blocked",
+            Self::Error => "error",
+            Self::Unspecified => "",
+        }
+    }
+}
+
+impl program_status::Kind {
+    pub fn from_label(label: &str) -> Self {
+        match label {
+            "permission" => Self::Permission,
+            "question" => Self::Question,
+            "auth" => Self::Auth,
+            _ => Self::Unspecified,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Permission => "permission",
+            Self::Question => "question",
+            Self::Auth => "auth",
+            Self::Unspecified => "",
+        }
+    }
+}
+
 /// Whether a request only asks a question.
 ///
 /// Here rather than beside either reader, because two things decide on it and they are separate

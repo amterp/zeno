@@ -121,7 +121,7 @@
                       "context": "?",
                       "adapter": "*",
                       "name": "made",
-                      "displayState": "PANE_STATE_UNKNOWN",
+                      "displayState": "DISPLAY_STATE_UNKNOWN",
                       "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
@@ -165,7 +165,7 @@
                       "context": "?",
                       "adapter": "*",
                       "name": "made",
-                      "displayState": "PANE_STATE_UNKNOWN",
+                      "displayState": "DISPLAY_STATE_UNKNOWN",
                       "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
@@ -267,7 +267,7 @@
                         "facts": {},
                         "context": "?",
                         "adapter": "*",
-                        "displayState": "PANE_STATE_UNKNOWN",
+                        "displayState": "DISPLAY_STATE_UNKNOWN",
                         "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
@@ -287,7 +287,7 @@
                         "maker": "p1",
                         "hidden": true,
                         "quiet": true,
-                        "displayState": "PANE_STATE_UNKNOWN",
+                        "displayState": "DISPLAY_STATE_UNKNOWN",
                         "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
@@ -651,7 +651,7 @@
                         "context": "?",
                         "adapter": "*",
                         "name": "once",
-                        "displayState": "PANE_STATE_UNKNOWN",
+                        "displayState": "DISPLAY_STATE_UNKNOWN",
                         "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
@@ -694,7 +694,7 @@
                       "context": "?",
                       "adapter": "*",
                       "name": "once",
-                      "displayState": "PANE_STATE_UNKNOWN",
+                      "displayState": "DISPLAY_STATE_UNKNOWN",
                       "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
@@ -816,7 +816,7 @@
                       "context": "?",
                       "adapter": "*",
                       "name": "once",
-                      "displayState": "PANE_STATE_UNKNOWN",
+                      "displayState": "DISPLAY_STATE_UNKNOWN",
                       "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
@@ -920,7 +920,7 @@
                         "context": "?",
                         "adapter": "*",
                         "name": "once",
-                        "displayState": "PANE_STATE_UNKNOWN",
+                        "displayState": "DISPLAY_STATE_UNKNOWN",
                         "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
@@ -1074,7 +1074,7 @@
                         "context": "?",
                         "adapter": "*",
                         "name": "once",
-                        "displayState": "PANE_STATE_UNKNOWN",
+                        "displayState": "DISPLAY_STATE_UNKNOWN",
                         "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"

@@ -164,7 +164,7 @@
                       "facts": {},
                       "context": "?",
                       "adapter": "*",
-                      "displayState": "PANE_STATE_UNKNOWN",
+                      "displayState": "DISPLAY_STATE_UNKNOWN",
                       "terminal": {}
                     }
                   }
@@ -187,7 +187,7 @@
                       "facts": {},
                       "context": "?",
                       "adapter": "*",
-                      "displayState": "PANE_STATE_UNKNOWN",
+                      "displayState": "DISPLAY_STATE_UNKNOWN",
                       "terminal": {}
                     }
                   }
@@ -390,7 +390,7 @@
                       "facts": {},
                       "context": "?",
                       "adapter": "*",
-                      "displayState": "PANE_STATE_UNKNOWN",
+                      "displayState": "DISPLAY_STATE_UNKNOWN",
                       "terminal": {}
                     }
                   }
@@ -434,7 +434,7 @@
                         "facts": {},
                         "context": "?",
                         "adapter": "*",
-                        "displayState": "PANE_STATE_UNKNOWN",
+                        "displayState": "DISPLAY_STATE_UNKNOWN",
                         "terminal": {}
                       }
                     ]

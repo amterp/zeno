@@ -4189,9 +4189,23 @@ message PaneProgramStatus {
 }
 
 message ProgramStatus {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_IDLE = 1;
+    STATE_WORKING = 2;
+    STATE_DONE = 3;
+    STATE_BLOCKED = 4;
+    STATE_ERROR = 5;
+  }
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_PERMISSION = 1;
+    KIND_QUESTION = 2;
+    KIND_AUTH = 3;
+  }
   string id = 1;
-  string state = 2;
-  string kind = 3;
+  State state = 2;
+  Kind kind = 3;
   optional uint32 progress_percent = 4;
   string app = 5;
   string title = 6;

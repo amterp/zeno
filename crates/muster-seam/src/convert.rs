@@ -41,8 +41,8 @@ pub(crate) fn pane_state(agent: &PaneAgent) -> proto::PaneStateChanged {
                     .iter()
                     .map(|report| proto::ProgramStatus {
                         id: report.id.clone(),
-                        state: report.state.to_string(),
-                        kind: report.kind.to_string(),
+                        state: proto::program_status::State::from_label(report.state).into(),
+                        kind: proto::program_status::Kind::from_label(report.kind).into(),
                         progress_percent: report.progress_percent,
                         app: report.app.clone(),
                         title: report.title.clone(),

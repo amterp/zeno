@@ -963,7 +963,7 @@ message Pane {
   StateSource state_source = 24;
   // Since 0.8. The pane's program status overlay, or state when there is no overlay.
   // Use state for automation that needs the agent's own condition.
-  PaneState display_state = 25;
+  DisplayState display_state = 25;
   StateSource display_state_source = 26;
   // Empty string selects the root record. Absent when display_state follows state.
   optional string display_program_status_id = 27;
@@ -1000,6 +1000,14 @@ enum StateSource {
 }
 
 message ProgramStatus {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_IDLE = 1;
+    STATE_WORKING = 2;
+    STATE_DONE = 3;
+    STATE_BLOCKED = 4;
+    STATE_ERROR = 5;
+  }
   enum Kind {
     KIND_UNSPECIFIED = 0;
     KIND_PERMISSION = 1;
@@ -1008,7 +1016,7 @@ message ProgramStatus {
   }
   // The empty id names the root record.
   string id = 1;
-  PaneState state = 2;
+  State state = 2;
   Kind kind = 3;
   optional uint32 progress_percent = 4;
   // Inherits from the nearest ancestor with an app when omitted by this record.
@@ -1072,8 +1080,20 @@ enum PaneState {
   // Since 0.8. Its machine's daemon cannot be reached, so what it is doing now is not known:
   // `last_state` says what it was last heard doing.
   PANE_STATE_UNREACHABLE = 8;
-  // Since 0.8. A program reported failure. Only used for display_state and program_status.
-  PANE_STATE_ERROR = 9;
+}
+
+// Since 0.8. The pane's visible state, including an OSC 7501 program's reported error.
+enum DisplayState {
+  DISPLAY_STATE_UNSPECIFIED = 0;
+  DISPLAY_STATE_UNKNOWN = 1;
+  DISPLAY_STATE_WORKING = 2;
+  DISPLAY_STATE_BLOCKED = 3;
+  DISPLAY_STATE_IDLE = 4;
+  DISPLAY_STATE_WAITING = 5;
+  DISPLAY_STATE_STUCK = 6;
+  DISPLAY_STATE_DONE = 7;
+  DISPLAY_STATE_UNREACHABLE = 8;
+  DISPLAY_STATE_ERROR = 9;
 }
 
 // What a pane's agent says about itself. Each field is absent or empty until it says it.

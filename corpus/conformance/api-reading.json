@@ -322,7 +322,7 @@
                         "facts": {},
                         "context": "?",
                         "adapter": "*",
-                        "displayState": "PANE_STATE_DONE",
+                        "displayState": "DISPLAY_STATE_DONE",
                         "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
@@ -414,7 +414,7 @@
                         "facts": {},
                         "context": "?",
                         "adapter": "*",
-                        "displayState": "PANE_STATE_DONE",
+                        "displayState": "DISPLAY_STATE_DONE",
                         "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"

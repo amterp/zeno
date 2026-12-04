@@ -360,7 +360,7 @@ fn pane_state<'a>(
 }
 
 fn display_state(agent: &muster_proto::PaneStateChanged) -> &str {
-    displayed_program(agent).map_or(&agent.state, |report| &report.state)
+    displayed_program(agent).map_or(&agent.state, |report| report.state().as_str())
 }
 
 fn displayed_program(
@@ -1705,8 +1705,8 @@ fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) ->
             json!({
                 "id": record.id,
                 "source": "osc7501",
-                "state": record.state,
-                "kind": Some(&record.kind).filter(|kind| !kind.is_empty()),
+                "state": record.state().as_str(),
+                "kind": Some(record.kind().as_str()).filter(|kind| !kind.is_empty()),
                 "app": Some(&record.app).filter(|app| !app.is_empty()),
                 "title": Some(&record.title).filter(|title| !title.is_empty()),
                 "message": Some(&record.message).filter(|message| !message.is_empty()),

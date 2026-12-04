@@ -19,7 +19,9 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         harness: record.agent.clone().unwrap_or_default(),
         state: state.into(),
         state_source: state_source.into(),
-        display_state: display.map_or(state, |report| program_state(report.state())).into(),
+        display_state: display
+            .map_or_else(|| display_state(state), |report| program_display_state(report.state()))
+            .into(),
         display_state_source: display.map_or(state_source, |_| api::StateSource::Osc7501).into(),
         display_program_status_id: display.map(|report| report.id.clone()),
         program_status: record
@@ -104,15 +106,41 @@ fn program(pane: &proto::Pane, status: &proto::ProgramStatus) -> api::ProgramSta
     }
 }
 
-fn program_state(state: proto::program_status::State) -> api::PaneState {
+fn program_state(state: proto::program_status::State) -> api::program_status::State {
     use proto::program_status::State;
     match state {
-        State::Unspecified => api::PaneState::Unspecified,
-        State::Idle => api::PaneState::Idle,
-        State::Working => api::PaneState::Working,
-        State::Done => api::PaneState::Done,
-        State::Blocked => api::PaneState::Blocked,
-        State::Error => api::PaneState::Error,
+        State::Unspecified => api::program_status::State::Unspecified,
+        State::Idle => api::program_status::State::Idle,
+        State::Working => api::program_status::State::Working,
+        State::Done => api::program_status::State::Done,
+        State::Blocked => api::program_status::State::Blocked,
+        State::Error => api::program_status::State::Error,
+    }
+}
+
+fn program_display_state(state: proto::program_status::State) -> api::DisplayState {
+    use proto::program_status::State;
+    match state {
+        State::Unspecified => api::DisplayState::Unspecified,
+        State::Idle => api::DisplayState::Idle,
+        State::Working => api::DisplayState::Working,
+        State::Done => api::DisplayState::Done,
+        State::Blocked => api::DisplayState::Blocked,
+        State::Error => api::DisplayState::Error,
+    }
+}
+
+pub(super) fn display_state(state: api::PaneState) -> api::DisplayState {
+    match state {
+        api::PaneState::Unspecified => api::DisplayState::Unspecified,
+        api::PaneState::Unknown => api::DisplayState::Unknown,
+        api::PaneState::Working => api::DisplayState::Working,
+        api::PaneState::Blocked => api::DisplayState::Blocked,
+        api::PaneState::Idle => api::DisplayState::Idle,
+        api::PaneState::Waiting => api::DisplayState::Waiting,
+        api::PaneState::Stuck => api::DisplayState::Stuck,
+        api::PaneState::Done => api::DisplayState::Done,
+        api::PaneState::Unreachable => api::DisplayState::Unreachable,
     }
 }
 
