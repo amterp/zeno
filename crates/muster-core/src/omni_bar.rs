@@ -11,9 +11,10 @@
 
 use std::cmp::Reverse;
 
-/// The most a search answers with. A person reads the first few rows, and a search with
-/// hundreds of panes behind it should not send them all on every keystroke.
-pub const MOST_HITS: usize = 50;
+/// The most panes a search answers with. A person reads the first few rows, and a search with
+/// hundreds of panes behind it should not send them all on every keystroke. Actions are never
+/// cut: there are only as many as the menu holds, and `>` alone is how somebody browses them.
+pub const MOST_PANES: usize = 50;
 
 /// What the omni bar knows about a pane, in the words it is searched by.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -47,7 +48,7 @@ pub enum Hit {
     Action(usize),
 }
 
-/// Ranks the candidates for `query`, best first, at most [`MOST_HITS`] of them.
+/// Ranks the candidates for `query`, best first, with at most [`MOST_PANES`] panes.
 ///
 /// An empty query lists every pane and then every action, in the order given. Ties keep that
 /// order too, so the caller's order - this window's tabs before another window's - is the
@@ -76,7 +77,19 @@ pub fn rank(query: &str, panes: &[PaneCandidate], actions: &[ActionCandidate]) -
         }
     }
     ranked.sort_by_key(|&(tier, score, _)| (tier, Reverse(score)));
-    ranked.into_iter().take(MOST_HITS).map(|(_, _, hit)| hit).collect()
+    let mut panes_left = MOST_PANES;
+    ranked
+        .into_iter()
+        .map(|(_, _, hit)| hit)
+        .filter(|hit| match hit {
+            Hit::Pane(_) if panes_left == 0 => false,
+            Hit::Pane(_) => {
+                panes_left -= 1;
+                true
+            }
+            Hit::Action(_) => true,
+        })
+        .collect()
 }
 
 /// A pane whose callsign is the query, then one whose callsign starts with it, then one whose
@@ -125,8 +138,8 @@ fn action_score(tokens: &[&str], action: &ActionCandidate) -> Option<u32> {
     if tokens.is_empty() {
         return Some(0);
     }
-    let name = action.name.replace('_', " ");
-    total(tokens, &[(&action.title, 100), (&name, 90)])
+    let spaced = action.name.replace('_', " ");
+    total(tokens, &[(&action.title, 100), (&spaced, 90), (&action.name, 90)])
 }
 
 /// The sum over tokens of each token's best weighted match, or `None` when any token matches

@@ -380,6 +380,582 @@
       "expect": {
         "hits": []
       }
+    },
+    {
+      "name": "an action is found by its config name spelled as the config spells it",
+      "why": "Somebody who knows `toggle_sidebar` from their config file types it with the underscore.",
+      "given": {
+        "query": "> toggle_sidebar",
+        "panes": [],
+        "actions": [
+          {
+            "name": "split_right",
+            "title": "Split Right"
+          },
+          {
+            "name": "toggle_sidebar",
+            "title": "Show Agents"
+          },
+          {
+            "name": "close_pane",
+            "title": "Close Pane"
+          }
+        ]
+      },
+      "expect": {
+        "hits": [
+          "action:toggle_sidebar"
+        ]
+      }
+    },
+    {
+      "name": "> alone lists every action, however many there are",
+      "why": "The cap on answers is for panes, which can number in the hundreds. The actions are as many as the menu holds, and listing them all is how the bar is browsed, so none is cut off.",
+      "given": {
+        "query": ">",
+        "panes": [],
+        "actions": [
+          {
+            "name": "action_0",
+            "title": "Action 0"
+          },
+          {
+            "name": "action_1",
+            "title": "Action 1"
+          },
+          {
+            "name": "action_2",
+            "title": "Action 2"
+          },
+          {
+            "name": "action_3",
+            "title": "Action 3"
+          },
+          {
+            "name": "action_4",
+            "title": "Action 4"
+          },
+          {
+            "name": "action_5",
+            "title": "Action 5"
+          },
+          {
+            "name": "action_6",
+            "title": "Action 6"
+          },
+          {
+            "name": "action_7",
+            "title": "Action 7"
+          },
+          {
+            "name": "action_8",
+            "title": "Action 8"
+          },
+          {
+            "name": "action_9",
+            "title": "Action 9"
+          },
+          {
+            "name": "action_10",
+            "title": "Action 10"
+          },
+          {
+            "name": "action_11",
+            "title": "Action 11"
+          },
+          {
+            "name": "action_12",
+            "title": "Action 12"
+          },
+          {
+            "name": "action_13",
+            "title": "Action 13"
+          },
+          {
+            "name": "action_14",
+            "title": "Action 14"
+          },
+          {
+            "name": "action_15",
+            "title": "Action 15"
+          },
+          {
+            "name": "action_16",
+            "title": "Action 16"
+          },
+          {
+            "name": "action_17",
+            "title": "Action 17"
+          },
+          {
+            "name": "action_18",
+            "title": "Action 18"
+          },
+          {
+            "name": "action_19",
+            "title": "Action 19"
+          },
+          {
+            "name": "action_20",
+            "title": "Action 20"
+          },
+          {
+            "name": "action_21",
+            "title": "Action 21"
+          },
+          {
+            "name": "action_22",
+            "title": "Action 22"
+          },
+          {
+            "name": "action_23",
+            "title": "Action 23"
+          },
+          {
+            "name": "action_24",
+            "title": "Action 24"
+          },
+          {
+            "name": "action_25",
+            "title": "Action 25"
+          },
+          {
+            "name": "action_26",
+            "title": "Action 26"
+          },
+          {
+            "name": "action_27",
+            "title": "Action 27"
+          },
+          {
+            "name": "action_28",
+            "title": "Action 28"
+          },
+          {
+            "name": "action_29",
+            "title": "Action 29"
+          },
+          {
+            "name": "action_30",
+            "title": "Action 30"
+          },
+          {
+            "name": "action_31",
+            "title": "Action 31"
+          },
+          {
+            "name": "action_32",
+            "title": "Action 32"
+          },
+          {
+            "name": "action_33",
+            "title": "Action 33"
+          },
+          {
+            "name": "action_34",
+            "title": "Action 34"
+          },
+          {
+            "name": "action_35",
+            "title": "Action 35"
+          },
+          {
+            "name": "action_36",
+            "title": "Action 36"
+          },
+          {
+            "name": "action_37",
+            "title": "Action 37"
+          },
+          {
+            "name": "action_38",
+            "title": "Action 38"
+          },
+          {
+            "name": "action_39",
+            "title": "Action 39"
+          },
+          {
+            "name": "action_40",
+            "title": "Action 40"
+          },
+          {
+            "name": "action_41",
+            "title": "Action 41"
+          },
+          {
+            "name": "action_42",
+            "title": "Action 42"
+          },
+          {
+            "name": "action_43",
+            "title": "Action 43"
+          },
+          {
+            "name": "action_44",
+            "title": "Action 44"
+          },
+          {
+            "name": "action_45",
+            "title": "Action 45"
+          },
+          {
+            "name": "action_46",
+            "title": "Action 46"
+          },
+          {
+            "name": "action_47",
+            "title": "Action 47"
+          },
+          {
+            "name": "action_48",
+            "title": "Action 48"
+          },
+          {
+            "name": "action_49",
+            "title": "Action 49"
+          },
+          {
+            "name": "action_50",
+            "title": "Action 50"
+          },
+          {
+            "name": "action_51",
+            "title": "Action 51"
+          },
+          {
+            "name": "action_52",
+            "title": "Action 52"
+          },
+          {
+            "name": "action_53",
+            "title": "Action 53"
+          },
+          {
+            "name": "action_54",
+            "title": "Action 54"
+          },
+          {
+            "name": "action_55",
+            "title": "Action 55"
+          },
+          {
+            "name": "action_56",
+            "title": "Action 56"
+          },
+          {
+            "name": "action_57",
+            "title": "Action 57"
+          },
+          {
+            "name": "action_58",
+            "title": "Action 58"
+          },
+          {
+            "name": "action_59",
+            "title": "Action 59"
+          }
+        ]
+      },
+      "expect": {
+        "hits": [
+          "action:action_0",
+          "action:action_1",
+          "action:action_2",
+          "action:action_3",
+          "action:action_4",
+          "action:action_5",
+          "action:action_6",
+          "action:action_7",
+          "action:action_8",
+          "action:action_9",
+          "action:action_10",
+          "action:action_11",
+          "action:action_12",
+          "action:action_13",
+          "action:action_14",
+          "action:action_15",
+          "action:action_16",
+          "action:action_17",
+          "action:action_18",
+          "action:action_19",
+          "action:action_20",
+          "action:action_21",
+          "action:action_22",
+          "action:action_23",
+          "action:action_24",
+          "action:action_25",
+          "action:action_26",
+          "action:action_27",
+          "action:action_28",
+          "action:action_29",
+          "action:action_30",
+          "action:action_31",
+          "action:action_32",
+          "action:action_33",
+          "action:action_34",
+          "action:action_35",
+          "action:action_36",
+          "action:action_37",
+          "action:action_38",
+          "action:action_39",
+          "action:action_40",
+          "action:action_41",
+          "action:action_42",
+          "action:action_43",
+          "action:action_44",
+          "action:action_45",
+          "action:action_46",
+          "action:action_47",
+          "action:action_48",
+          "action:action_49",
+          "action:action_50",
+          "action:action_51",
+          "action:action_52",
+          "action:action_53",
+          "action:action_54",
+          "action:action_55",
+          "action:action_56",
+          "action:action_57",
+          "action:action_58",
+          "action:action_59"
+        ]
+      }
+    },
+    {
+      "name": "at most fifty panes are listed",
+      "why": "A search with hundreds of panes behind it should not send them all on every keystroke; nobody reads past the first screen.",
+      "given": {
+        "query": "",
+        "panes": [
+          {
+            "callsign": "p0"
+          },
+          {
+            "callsign": "p1"
+          },
+          {
+            "callsign": "p2"
+          },
+          {
+            "callsign": "p3"
+          },
+          {
+            "callsign": "p4"
+          },
+          {
+            "callsign": "p5"
+          },
+          {
+            "callsign": "p6"
+          },
+          {
+            "callsign": "p7"
+          },
+          {
+            "callsign": "p8"
+          },
+          {
+            "callsign": "p9"
+          },
+          {
+            "callsign": "p10"
+          },
+          {
+            "callsign": "p11"
+          },
+          {
+            "callsign": "p12"
+          },
+          {
+            "callsign": "p13"
+          },
+          {
+            "callsign": "p14"
+          },
+          {
+            "callsign": "p15"
+          },
+          {
+            "callsign": "p16"
+          },
+          {
+            "callsign": "p17"
+          },
+          {
+            "callsign": "p18"
+          },
+          {
+            "callsign": "p19"
+          },
+          {
+            "callsign": "p20"
+          },
+          {
+            "callsign": "p21"
+          },
+          {
+            "callsign": "p22"
+          },
+          {
+            "callsign": "p23"
+          },
+          {
+            "callsign": "p24"
+          },
+          {
+            "callsign": "p25"
+          },
+          {
+            "callsign": "p26"
+          },
+          {
+            "callsign": "p27"
+          },
+          {
+            "callsign": "p28"
+          },
+          {
+            "callsign": "p29"
+          },
+          {
+            "callsign": "p30"
+          },
+          {
+            "callsign": "p31"
+          },
+          {
+            "callsign": "p32"
+          },
+          {
+            "callsign": "p33"
+          },
+          {
+            "callsign": "p34"
+          },
+          {
+            "callsign": "p35"
+          },
+          {
+            "callsign": "p36"
+          },
+          {
+            "callsign": "p37"
+          },
+          {
+            "callsign": "p38"
+          },
+          {
+            "callsign": "p39"
+          },
+          {
+            "callsign": "p40"
+          },
+          {
+            "callsign": "p41"
+          },
+          {
+            "callsign": "p42"
+          },
+          {
+            "callsign": "p43"
+          },
+          {
+            "callsign": "p44"
+          },
+          {
+            "callsign": "p45"
+          },
+          {
+            "callsign": "p46"
+          },
+          {
+            "callsign": "p47"
+          },
+          {
+            "callsign": "p48"
+          },
+          {
+            "callsign": "p49"
+          },
+          {
+            "callsign": "p50"
+          },
+          {
+            "callsign": "p51"
+          },
+          {
+            "callsign": "p52"
+          },
+          {
+            "callsign": "p53"
+          },
+          {
+            "callsign": "p54"
+          }
+        ],
+        "actions": [
+          {
+            "name": "split_right",
+            "title": "Split Right"
+          }
+        ]
+      },
+      "expect": {
+        "hits": [
+          "pane:p0",
+          "pane:p1",
+          "pane:p2",
+          "pane:p3",
+          "pane:p4",
+          "pane:p5",
+          "pane:p6",
+          "pane:p7",
+          "pane:p8",
+          "pane:p9",
+          "pane:p10",
+          "pane:p11",
+          "pane:p12",
+          "pane:p13",
+          "pane:p14",
+          "pane:p15",
+          "pane:p16",
+          "pane:p17",
+          "pane:p18",
+          "pane:p19",
+          "pane:p20",
+          "pane:p21",
+          "pane:p22",
+          "pane:p23",
+          "pane:p24",
+          "pane:p25",
+          "pane:p26",
+          "pane:p27",
+          "pane:p28",
+          "pane:p29",
+          "pane:p30",
+          "pane:p31",
+          "pane:p32",
+          "pane:p33",
+          "pane:p34",
+          "pane:p35",
+          "pane:p36",
+          "pane:p37",
+          "pane:p38",
+          "pane:p39",
+          "pane:p40",
+          "pane:p41",
+          "pane:p42",
+          "pane:p43",
+          "pane:p44",
+          "pane:p45",
+          "pane:p46",
+          "pane:p47",
+          "pane:p48",
+          "pane:p49",
+          "action:split_right"
+        ]
+      }
     }
   ]
 }

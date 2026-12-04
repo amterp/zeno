@@ -32,7 +32,11 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
             }
         }
     }
-    for tab in &now.roster.hidden {
+    // Every window's hidden list, since each lists only what its own daemons hold and another
+    // window may be attached to a machine this one is not.
+    let hidden =
+        now.roster.hidden.iter().chain(now.others.iter().flat_map(|other| &other.roster.hidden));
+    for tab in hidden {
         for pane in &tab.panes {
             listed.push((pane, "hidden".to_owned()));
         }
@@ -51,7 +55,7 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
             label: pane.label.clone(),
             agent: pane.agent.clone().unwrap_or_default(),
             directory: pane.directory.clone(),
-            state: state_word(states.get(&pane.key).copied()),
+            state: state_word(pane, states.get(&pane.key).copied()),
             subtitle: pane.subtitle.clone().unwrap_or_default(),
             place: place.clone(),
         })
@@ -92,7 +96,10 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
 }
 
 /// The word a pane header paints. A pane no daemon has described yet reads `unknown`, as it
-/// does in `muster window`.
-fn state_word(state: Option<AgentState>) -> String {
+/// does in `muster window`. A canvas has no agent and so no state, and says none.
+fn state_word(pane: &RosterPane, state: Option<AgentState>) -> String {
+    if pane.canvas.is_some() {
+        return String::new();
+    }
     state.unwrap_or(AgentState::Unknown).as_str().to_owned()
 }

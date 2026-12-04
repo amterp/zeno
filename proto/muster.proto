@@ -478,8 +478,6 @@ message Reopened {
   string name_taken = 6;
 }
 
-// Every closed pane a ReopenPane can bring back, on every machine this window is attached to.
-// Answered with ClosedPanes.
 // What the omni bar finds for what somebody typed: every pane in every window, open, closed or
 // hidden, and the actions it was handed, best first (muster_core::omni_bar). Reads and changes
 // nothing; picking a pane is a FocusPane, and picking an action is the shell's, as its menu
@@ -502,7 +500,7 @@ message OmniBarAction {
   string title = 2;
 }
 
-// Best first, at most fifty.
+// Best first: at most fifty panes, and every action that matches.
 message OmniBarResults {
   repeated OmniBarItem items = 1;
 }
@@ -530,7 +528,8 @@ message OmniBarPane {
   // Where it is: `Tab 2`, `window-2 · Tab 1`, or `hidden`.
   string place = 5;
 
-  // The state word a pane header paints: `working`, `blocked`, `idle`.
+  // The state word a pane header paints: `working`, `blocked`, `idle`. Empty for a canvas,
+  // which runs no agent.
   string state = 6;
 
   // What its agent is working on, empty when it says nothing.
@@ -541,6 +540,8 @@ message OmniBarPane {
   string directory = 9;
 }
 
+// Every closed pane a ReopenPane can bring back, on every machine this window is attached to.
+// Answered with ClosedPanes.
 message ReadClosedPanes {}
 
 // Newest first.
