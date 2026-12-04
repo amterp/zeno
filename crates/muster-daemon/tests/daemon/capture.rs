@@ -6,7 +6,7 @@ use proto::answer::Detail;
 use proto::{Outcome, pane_request as p};
 
 fn capturing(name: &str) -> proto::request::Service {
-    pane(p::Request::Capture(p::Capture { pane: name.into() }))
+    pane(p::Request::Capture(p::Capture { pane: name.into(), base: None }))
 }
 
 #[test]
