@@ -368,6 +368,7 @@ public final class PaneChrome: NSView {
   public func apply(focused: Bool) {
     guard focused != isFocused else { return }
     isFocused = focused
+    header.apply(focused: focused)
     applyAppearance()
   }
 

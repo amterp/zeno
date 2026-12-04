@@ -82,6 +82,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   private var keys: [KeycapView] = []
   private var contextBar: ContextBar?
   private var shown: SidebarModel.Row?
+  private var focused = false
   private var canvasTitle: String?
   private var hovering = false
   private(set) var dragging = false
@@ -150,6 +151,11 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     draw()
   }
 
+  func apply(focused: Bool) {
+    self.focused = focused
+    if PaneAppearance.configured.colors.header.raised != nil { recolor() }
+  }
+
   private func draw() {
     for layer in [tintLayer, edgeBar, icon] { layer.removeFromSuperlayer() }
     callsignChip?.removeFromSuperview()
@@ -169,7 +175,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     let chrome = ChromePalette.current(for: effectiveAppearance)
     let palette = chrome.header
     let overrides = PaneAppearance.configured.colors.header
-    let usesRaised = shown?.hasKeyboard == true && overrides.raised != nil
+    let usesRaised = focused && overrides.raised != nil
     let background = usesRaised ? palette.raised : palette.background
     let accent = overrides.accent == nil ? palette.dimText : palette.accentText
     fillColor = background.color

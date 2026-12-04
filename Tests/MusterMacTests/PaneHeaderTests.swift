@@ -58,15 +58,12 @@ func focusedHeaderTintFollowsTheRaisedColor() throws {
       colors: .init(
         header: .init(
           background: RGB(hex: "#111111"), raised: RGB(hex: "#333333"), text: .white))))
-  var row = testHeaderRow("p1", state: "blocked")
-  let header = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: 240, height: 24))
-  header.show(row)
-  let ordinary = try #require(header.tintColor)
+  let chrome = header(row: testHeaderRow("p1", state: "blocked"))
+  let ordinary = try #require(chrome.header.tintColor)
 
-  row.hasKeyboard = true
-  header.show(row)
-  #expect(header.fillColor.map { RGB($0).hex } == "#333333")
-  #expect(header.tintColor != ordinary)
+  chrome.apply(focused: true)
+  #expect(chrome.header.fillColor.map { RGB($0).hex } == "#333333")
+  #expect(chrome.header.tintColor != ordinary)
 }
 
 @MainActor
