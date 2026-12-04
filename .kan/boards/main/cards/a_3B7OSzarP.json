@@ -11,14 +11,14 @@
   "column": "backlog-lo",
   "created_at_millis": 1796352605484,
   "creator": "Alexander Terp",
-  "description": "Ruled by the owner on 2026-12-03, after reading both reviews. After compaction, the rest of Muster's agent policies are rebuilt on the same primitives: what a helper is and when its maker is told about it, when a group held up on a member is noticed, and how a group conversation behaves.\n\nEach is a card of its own when its turn comes, in an order the compaction port informs. For each: the mechanism with a guarantee stays in Rust (delivery, typing into a pane only when ready, the durable log), the decision moves, and the existing tests pass unchanged against the replacement. A feature whose port needs something the primitives cannot say is evidence the primitives are short, and the primitive is added for everyone.\n\nEndorsed, not approved: the direction is the owner's; the order and the line between mechanism and decision for each feature wait on the compaction port.",
+  "description": "Ruled by the owner on 2026-12-03, after reading both reviews. After compaction, the rest of Muster's agent policies are rebuilt on the same primitives: what a helper is and when its maker is told about it, when a group held up on a member is noticed, and how a group conversation behaves.\n\nEach is a card of its own when its turn comes, in an order the compaction port informs. For each: the mechanism with a guarantee stays in Rust (delivery, typing into a pane only when ready, the durable log), the decision moves, and the existing tests pass against the replacement. Tests are not weakened to get a policy into Lua. They may change where the port changes what is true, each change saying why, and the port should leave more tests than it found (the owner, 2026-12-03). A feature whose port needs something the primitives cannot say is evidence the primitives are short, and the primitive is added for everyone.\n\nEndorsed, not approved: the direction is the owner's; the order and the line between mechanism and decision for each feature wait on the compaction port.",
   "id": "a_3B7OSzarP",
   "parent": "a_3B65IZ4md",
   "position": "b3v",
   "provenance": "endorsed",
   "title": "Helpers, stall notices and messaging policy move to shipped Lua, one at a time",
   "type": "chore",
-  "updated_at_millis": 1796352605484,
+  "updated_at_millis": 1796353314679,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796352605484}
   ]
