@@ -208,6 +208,9 @@ message SessionRequest {
     ForwardRequest forward = 35;
     // Since 1.20. Hold a reverse listener for the life of this control connection.
     ForwardLeaseRequest forward_lease = 36;
+    // Since 1.20. Replaces every plugin the app pushes - packages, ~/.muster/plugins/ and
+    // init.lua - and their settings (docs/lua-plugins.md, section 10.2).
+    SetPlugins set_plugins = 37;
     // Since 1.20. Lists runnable Lua actions.
     ListPluginActions list_plugin_actions = 38;
     // Since 1.20. Runs a Lua action on its daemon's plugin worker.
@@ -240,6 +243,36 @@ message SessionRequest {
   // whose state is what it runs on.
   message ForgetPlugin {
     string name = 1;
+  }
+
+  // A whole replacement: a plugin the push leaves out stops. Checked whole before anything is
+  // written, and refused whole on the first problem. Answered with Plugins, as they stand after.
+  message SetPlugins {
+    repeated PushedPlugin plugins = 1;
+    // The plugin settings in config.toml, as JSON placed as the file places them: `plugins`
+    // holds each `[plugins.<name>]` table by name, `harness` each `[harness.<h>]`'s plugin
+    // tables by harness, and `directory` a list of each `[[directory]]`'s `path` and `plugins`.
+    // The daemon resolves them for each pane. Empty for none.
+    string settings_json = 2;
+    // Which app pushed it, for `muster plugin status`: the last push wins.
+    string pushed_by = 3;
+  }
+
+  message PushedPlugin {
+    // PACKAGE, LOCAL or USER. A built-in plugin ships with the daemon and is never pushed.
+    PluginSourceKind source = 1;
+    string name = 2;
+    // For PACKAGE: the package and its pinned commit.
+    string package = 3;
+    repeated PluginFile files = 4;
+  }
+
+  message PluginFile {
+    // Relative to the plugin's directory, with `/` between parts: `init.lua`, `lib/util.lua`.
+    string path = 1;
+    bytes content = 2;
+    // The SHA-256 of content, checked before anything is written.
+    bytes sha256 = 3;
   }
 
   // The callsigns the asker's other machines hold, which the daemon passes over for every pane

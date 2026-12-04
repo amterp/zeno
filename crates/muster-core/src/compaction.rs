@@ -230,7 +230,7 @@ impl Effective {
 }
 
 /// A `[[directory]]` path with a leading `~` replaced by `home`.
-fn expanded(path: &str, home: &Path) -> PathBuf {
+pub fn expanded(path: &str, home: &Path) -> PathBuf {
     match path.strip_prefix('~') {
         Some("") => home.to_path_buf(),
         Some(rest) if rest.starts_with('/') => home.join(rest.trim_start_matches('/')),

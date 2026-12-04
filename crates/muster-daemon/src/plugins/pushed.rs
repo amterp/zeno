@@ -1,0 +1,516 @@
+//! The plugins an app pushes (`SetPlugins`): checked whole, written as a generation under
+//! `<socket>.plugins/code/`, and read back by a daemon that starts with no app attached
+//! (`docs/lua-plugins.md`, section 10.2).
+//!
+//! A generation is named for the SHA-256 of its `manifest.json` and never changes once
+//! installed. It is written under `.staging-*` and renamed into place, so a directory under a
+//! generation's name is always complete; `current`, written as `persist::write` writes, says
+//! which one runs.
+
+use std::collections::{BTreeMap, HashSet};
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use muster_core::diagnostics::log;
+use muster_core::fields;
+use muster_daemon_proto as proto;
+use muster_lua::host::PluginId;
+use muster_lua::loader::{ALL_FILES_BYTES, FILE_BYTES, Layer, PLUGIN_FILES, PluginSource};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use super::settings::Pushed as PushedSettings;
+use crate::persist;
+
+/// How many plugins one push may hold.
+const PLUGINS: usize = 64;
+
+/// A push that passed every check.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Push {
+    pub(crate) plugins: Vec<Plugin>,
+    pub(crate) settings: PushedSettings,
+    pub(crate) pushed_by: String,
+}
+
+/// One pushed plugin and its files' bytes, by path.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Plugin {
+    layer: Layer,
+    name: String,
+    package: String,
+    files: BTreeMap<String, Vec<u8>>,
+}
+
+impl Push {
+    /// What the runtime loads.
+    pub(crate) fn sources(&self) -> Vec<PluginSource> {
+        // Every plugin was built once in `check`, so none fails here.
+        self.plugins.iter().filter_map(|plugin| plugin.source().ok()).collect()
+    }
+}
+
+/// Checks `set` whole, as section 10.2 lists, and refuses it on the first problem.
+pub(crate) fn check(set: proto::session_request::SetPlugins) -> Result<Push, String> {
+    if set.plugins.len() > PLUGINS {
+        return Err(format!(
+            "the push holds {} plugins, and a daemon takes at most {PLUGINS}",
+            set.plugins.len()
+        ));
+    }
+    let settings = PushedSettings::parse(&set.settings_json)?;
+    let mut total_bytes = 0u64;
+    let mut seen = HashSet::new();
+    let mut plugins = Vec::with_capacity(set.plugins.len());
+    for pushed in set.plugins {
+        let layer = match pushed.source() {
+            proto::PluginSourceKind::Package => Layer::Package,
+            proto::PluginSourceKind::Local => Layer::Local,
+            proto::PluginSourceKind::User => Layer::User,
+            other => {
+                return Err(format!(
+                    "the plugin `{}` is pushed as {}; a push holds package, local and user \
+                     plugins, and a built-in one ships with the daemon",
+                    pushed.name,
+                    other.as_str_name()
+                ));
+            }
+        };
+        let name = PluginId::new(&pushed.name)?;
+        if (layer == Layer::User) != (name.as_str() == PluginId::USER) {
+            return Err(format!(
+                "the plugin `{name}` is pushed as {}; the user plugin, and only it, is named \
+                 `user`",
+                layer.as_str()
+            ));
+        }
+        if !seen.insert((layer, name.to_string())) {
+            return Err(format!("the push holds the {} plugin `{name}` twice", layer.as_str()));
+        }
+        if pushed.files.len() > PLUGIN_FILES {
+            return Err(format!(
+                "the plugin `{name}` has {} files, and a plugin may have at most {PLUGIN_FILES}",
+                pushed.files.len()
+            ));
+        }
+        let mut paths = HashSet::new();
+        let mut files = BTreeMap::new();
+        for file in pushed.files {
+            let path = &file.path;
+            check_path(path).map_err(|why| format!("the plugin `{name}`'s file {path:?} {why}"))?;
+            if !paths.insert(path.to_lowercase()) {
+                return Err(format!(
+                    "the plugin `{name}` has two files at {path:?}, once case is ignored, and \
+                     a Mac's disk cannot hold both"
+                ));
+            }
+            let bytes = file.content.len() as u64;
+            if bytes > FILE_BYTES {
+                return Err(format!(
+                    "the plugin `{name}`'s file {path:?} is {bytes} bytes, and a file may be at \
+                     most {FILE_BYTES}"
+                ));
+            }
+            total_bytes += bytes;
+            if total_bytes > ALL_FILES_BYTES {
+                return Err(format!(
+                    "the push is over {ALL_FILES_BYTES} bytes, which is all a daemon takes"
+                ));
+            }
+            if Sha256::digest(&file.content).as_slice() != file.sha256.as_slice() {
+                return Err(format!(
+                    "the plugin `{name}`'s file {path:?} does not match its SHA-256, so it \
+                     changed on the way"
+                ));
+            }
+            files.insert(file.path, file.content);
+        }
+        let plugin = Plugin { layer, name: name.to_string(), package: pushed.package, files };
+        plugin.source()?;
+        plugins.push(plugin);
+    }
+    Ok(Push { plugins, settings, pushed_by: set.pushed_by })
+}
+
+/// Why `path` cannot name a file inside a plugin, if it cannot.
+fn check_path(path: &str) -> Result<(), &'static str> {
+    if path.is_empty() {
+        return Err("has no name");
+    }
+    if path.starts_with('/') {
+        return Err("is absolute, and a plugin's files are named from its own directory");
+    }
+    if path.contains('\\') {
+        return Err("holds a `\\`; a path's parts are joined with `/`");
+    }
+    for part in path.split('/') {
+        match part {
+            "" => return Err("has an empty part"),
+            "." | ".." => return Err("has a `.` or `..` part"),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+impl Plugin {
+    /// The plugin as the runtime loads it: its manifest, or the user plugin's, and its Lua.
+    fn source(&self) -> Result<PluginSource, String> {
+        let name = &self.name;
+        let mut lua = Vec::new();
+        for (path, bytes) in &self.files {
+            if Path::new(path).extension().is_some_and(|extension| extension == "lua") {
+                let text = std::str::from_utf8(bytes)
+                    .map_err(|_| format!("the plugin `{name}`'s {path} is not UTF-8"))?;
+                lua.push((path.as_str(), text));
+            }
+        }
+        let built = if self.layer == Layer::User {
+            PluginSource::user(&lua)
+        } else {
+            let manifest = self.files.get("plugin.toml").ok_or_else(|| {
+                format!("the plugin `{name}` has no plugin.toml; only the user plugin may lack one")
+            })?;
+            let manifest = std::str::from_utf8(manifest)
+                .map_err(|_| format!("the plugin `{name}`'s plugin.toml is not UTF-8"))?;
+            PluginSource::in_memory(manifest, &lua, self.layer)
+        };
+        let source = built.map_err(|error| format!("the plugin `{name}`: {error}"))?;
+        if source.id().as_str() != name {
+            return Err(format!(
+                "the plugin pushed as `{name}` is named `{}` in its plugin.toml",
+                source.id()
+            ));
+        }
+        Ok(source)
+    }
+
+    fn directory(&self) -> PathBuf {
+        Path::new(self.layer.as_str()).join(&self.name)
+    }
+}
+
+/// What `manifest.json` holds: every file's SHA-256, the settings, and which app pushed.
+#[derive(Serialize, Deserialize)]
+struct Manifest {
+    pushed_by: String,
+    settings: serde_json::Value,
+    plugins: Vec<ManifestPlugin>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ManifestPlugin {
+    source: String,
+    name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    package: String,
+    /// Each file's SHA-256 in hex, by path.
+    files: BTreeMap<String, String>,
+}
+
+impl Manifest {
+    fn of(push: &Push) -> Manifest {
+        Manifest {
+            pushed_by: push.pushed_by.clone(),
+            settings: push.settings.to_json(),
+            plugins: push
+                .plugins
+                .iter()
+                .map(|plugin| ManifestPlugin {
+                    source: plugin.layer.as_str().to_string(),
+                    name: plugin.name.clone(),
+                    package: plugin.package.clone(),
+                    files: plugin
+                        .files
+                        .iter()
+                        .map(|(path, bytes)| (path.clone(), hex(&Sha256::digest(bytes))))
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut text, byte| {
+        let _ = write!(text, "{byte:02x}");
+        text
+    })
+}
+
+fn layer_named(name: &str) -> Option<Layer> {
+    [Layer::Package, Layer::Local, Layer::User].into_iter().find(|layer| layer.as_str() == name)
+}
+
+/// The generations of pushed code a daemon keeps, in `<socket>.plugins/code/`.
+#[derive(Clone, Debug)]
+pub(crate) struct Code {
+    directory: PathBuf,
+}
+
+impl Code {
+    pub(crate) fn new(directory: PathBuf) -> Code {
+        Code { directory }
+    }
+
+    fn current_file(&self) -> PathBuf {
+        self.directory.join("current")
+    }
+
+    /// The generation `current` names, if it names one.
+    fn current_name(&self) -> Option<String> {
+        let name = fs::read_to_string(self.current_file()).ok()?;
+        let name = name.trim();
+        is_generation_name(name).then(|| name.to_string())
+    }
+
+    /// The push `current` names, or None when nothing was ever pushed here.
+    pub(crate) fn current(&self) -> Option<Result<Push, String>> {
+        let name = self.current_name()?;
+        Some(read_generation(&self.directory.join(&name)))
+    }
+
+    /// Writes `push` as a generation, points `current` at it, and removes every generation but
+    /// it and the one it replaced. Answers with the generation's name.
+    pub(crate) fn install(&self, push: &Push) -> io::Result<String> {
+        fs::create_dir_all(&self.directory)?;
+        let manifest = serde_json::to_vec_pretty(&Manifest::of(push)).map_err(io::Error::other)?;
+        let name = hex(&Sha256::digest(&manifest))[..16].to_string();
+        let path = self.directory.join(&name);
+        if path.exists() && read_generation(&path).as_ref() != Ok(push) {
+            fs::remove_dir_all(&path)?;
+        }
+        if !path.exists() {
+            let staging = self.directory.join(format!(".staging-{}", random_suffix()));
+            let written = write_generation(&staging, push, &manifest)
+                .and_then(|()| fs::rename(&staging, &path))
+                .and_then(|()| sync_directory(&self.directory));
+            if let Err(error) = written {
+                let _ = fs::remove_dir_all(&staging);
+                return Err(error);
+            }
+        }
+        let previous = self.current_name();
+        persist::write(&self.current_file(), name.as_bytes())?;
+        self.sweep(&[Some(name.clone()), previous]);
+        Ok(name)
+    }
+
+    /// Removes staging directories, and every generation `current` does not name, as a daemon
+    /// starting does.
+    pub(crate) fn sweep_at_start(&self) {
+        self.sweep(&[self.current_name()]);
+    }
+
+    fn sweep(&self, keep: &[Option<String>]) {
+        let Ok(entries) = fs::read_dir(&self.directory) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let stale = name.starts_with(".staging-")
+                || (is_generation_name(&name) && !keep.iter().flatten().any(|kept| *kept == name));
+            if stale && let Err(error) = fs::remove_dir_all(entry.path()) {
+                log::warn(
+                    "plugin.pushed.unswept",
+                    fields! {
+                        "path" => entry.path().display(),
+                        "error" => error,
+                        "impact" => "an old generation of pushed plugins stays on disk; nothing \
+                                     loads it",
+                        "check" => "the permissions of the daemon's plugins directory",
+                    },
+                );
+            }
+        }
+    }
+}
+
+fn is_generation_name(name: &str) -> bool {
+    name.len() == 16 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn random_suffix() -> String {
+    let mut bytes = [0u8; 8];
+    if getrandom::fill(&mut bytes).is_err() {
+        return format!("{}", std::process::id());
+    }
+    hex(&bytes)
+}
+
+fn write_generation(staging: &Path, push: &Push, manifest: &[u8]) -> io::Result<()> {
+    fs::create_dir_all(staging)?;
+    let mut directories = vec![staging.to_path_buf()];
+    for plugin in &push.plugins {
+        for (path, bytes) in &plugin.files {
+            let file = staging.join(plugin.directory()).join(path);
+            let mut parent = file.parent().map(Path::to_path_buf);
+            if let Some(parent) = &parent {
+                fs::create_dir_all(parent)?;
+            }
+            write_synced(&file, bytes)?;
+            while let Some(directory) = parent {
+                if directory == staging || directories.contains(&directory) {
+                    break;
+                }
+                parent = directory.parent().map(Path::to_path_buf);
+                directories.push(directory);
+            }
+        }
+    }
+    write_synced(&staging.join("manifest.json"), manifest)?;
+    // Deepest first, so each directory is synced after everything in it.
+    directories.sort_by_key(|directory| std::cmp::Reverse(directory.components().count()));
+    for directory in directories {
+        sync_directory(&directory)?;
+    }
+    Ok(())
+}
+
+fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+fn sync_directory(path: &Path) -> io::Result<()> {
+    File::open(path)?.sync_all()
+}
+
+/// Reads a generation back, checking every file against its manifest.
+fn read_generation(path: &Path) -> Result<Push, String> {
+    let manifest_path = path.join("manifest.json");
+    let text = fs::read(&manifest_path)
+        .map_err(|error| format!("{} could not be read: {error}", manifest_path.display()))?;
+    let manifest: Manifest = serde_json::from_slice(&text)
+        .map_err(|error| format!("{} is not a manifest: {error}", manifest_path.display()))?;
+    let settings = PushedSettings::from_json(manifest.settings)
+        .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
+    let mut plugins = Vec::with_capacity(manifest.plugins.len());
+    for listed in manifest.plugins {
+        let layer = layer_named(&listed.source).ok_or_else(|| {
+            format!("{} names the source `{}`", manifest_path.display(), listed.source)
+        })?;
+        let mut plugin =
+            Plugin { layer, name: listed.name, package: listed.package, files: BTreeMap::new() };
+        let directory = path.join(plugin.directory());
+        for (file, sha256) in listed.files {
+            check_path(&file)
+                .map_err(|why| format!("{} lists {file:?}, which {why}", path.display()))?;
+            let bytes = fs::read(directory.join(&file)).map_err(|error| {
+                format!("{} could not be read: {error}", directory.join(&file).display())
+            })?;
+            if hex(&Sha256::digest(&bytes)) != sha256 {
+                return Err(format!(
+                    "{} does not match its manifest",
+                    directory.join(&file).display()
+                ));
+            }
+            plugin.files.insert(file, bytes);
+        }
+        plugin.source()?;
+        plugins.push(plugin);
+    }
+    Ok(Push { plugins, settings, pushed_by: manifest.pushed_by })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(path: &str, content: &str) -> proto::session_request::PluginFile {
+        proto::session_request::PluginFile {
+            path: path.to_string(),
+            content: content.as_bytes().to_vec(),
+            sha256: Sha256::digest(content.as_bytes()).to_vec(),
+        }
+    }
+
+    fn user(
+        files: Vec<proto::session_request::PluginFile>,
+    ) -> proto::session_request::PushedPlugin {
+        proto::session_request::PushedPlugin {
+            source: proto::PluginSourceKind::User.into(),
+            name: "user".to_string(),
+            package: String::new(),
+            files,
+        }
+    }
+
+    fn set(
+        plugins: Vec<proto::session_request::PushedPlugin>,
+    ) -> proto::session_request::SetPlugins {
+        proto::session_request::SetPlugins {
+            plugins,
+            settings_json: String::new(),
+            pushed_by: "test".to_string(),
+        }
+    }
+
+    const RULE: &str = "muster.on('pane.facts', function() end)\n";
+
+    #[test]
+    fn a_push_is_refused_whole_for_one_bad_file() {
+        let refused = |files| check(set(vec![user(files)])).unwrap_err();
+        assert!(refused(vec![file("../init.lua", RULE)]).contains("`..`"));
+        assert!(refused(vec![file("/init.lua", RULE)]).contains("absolute"));
+        assert!(refused(vec![file("a//b.lua", RULE), file("init.lua", RULE)]).contains("empty"));
+        assert!(
+            refused(vec![file("init.lua", RULE), file("INIT.lua", RULE)]).contains("case"),
+            "two paths a Mac's disk holds as one"
+        );
+        let mut tampered = file("init.lua", RULE);
+        tampered.content.push(b' ');
+        assert!(refused(vec![tampered]).contains("SHA-256"));
+        assert!(refused(vec![file("helpers.lua", RULE)]).contains("init.lua"), "no init.lua");
+    }
+
+    #[test]
+    fn only_the_user_plugin_is_named_user_and_no_builtin_is_pushed() {
+        let mut local = user(vec![file("init.lua", RULE)]);
+        local.source = proto::PluginSourceKind::Local.into();
+        assert!(check(set(vec![local])).unwrap_err().contains("only it"));
+        let mut builtin = user(vec![file("init.lua", RULE)]);
+        builtin.source = proto::PluginSourceKind::Builtin.into();
+        assert!(check(set(vec![builtin])).unwrap_err().contains("ships with the daemon"));
+    }
+
+    #[test]
+    fn a_generation_is_read_back_as_it_was_pushed_and_the_old_ones_go() {
+        let root = std::env::temp_dir().join(format!("muster-pushed-{}", random_suffix()));
+        let code = Code::new(root.clone());
+        assert!(code.current().is_none(), "nothing pushed yet");
+
+        let first = check(set(vec![user(vec![file("init.lua", RULE)])])).unwrap();
+        let first_name = code.install(&first).unwrap();
+        assert_eq!(code.current().unwrap().unwrap(), first);
+        assert_eq!(code.install(&first).unwrap(), first_name, "the same push, the same name");
+
+        let second = check(set(vec![user(vec![file("init.lua", "-- changed\n")])])).unwrap();
+        let second_name = code.install(&second).unwrap();
+        let third = check(set(vec![user(vec![file("init.lua", "-- again\n")])])).unwrap();
+        code.install(&third).unwrap();
+        assert_eq!(code.current().unwrap().unwrap(), third);
+        assert!(root.join(&second_name).exists(), "the one before stays");
+        assert!(!root.join(&first_name).exists(), "older ones go");
+
+        fs::create_dir_all(root.join(".staging-left")).unwrap();
+        code.sweep_at_start();
+        assert!(!root.join(".staging-left").exists());
+        assert!(!root.join(&second_name).exists(), "at start only the current one stays");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_generation_whose_file_changed_on_disk_is_not_loaded() {
+        let root = std::env::temp_dir().join(format!("muster-pushed-{}", random_suffix()));
+        let code = Code::new(root.clone());
+        let push = check(set(vec![user(vec![file("init.lua", RULE)])])).unwrap();
+        let name = code.install(&push).unwrap();
+        fs::write(root.join(&name).join("user/user/init.lua"), "-- edited\n").unwrap();
+        assert!(code.current().unwrap().unwrap_err().contains("does not match"));
+        code.install(&push).unwrap();
+        assert_eq!(code.current().unwrap().unwrap(), push, "written again whole");
+        let _ = fs::remove_dir_all(root);
+    }
+}

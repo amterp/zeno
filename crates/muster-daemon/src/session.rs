@@ -236,6 +236,8 @@ impl Shared {
                     home,
                     resume_policy,
                     placed_rules: None,
+                    pushed_plugin_settings: crate::plugins::PlacedPluginSettings::default(),
+                    plugin_placements: HashMap::new(),
                     data,
                     reachable,
                     executable,
@@ -545,6 +547,11 @@ pub(crate) struct Session {
     /// The compaction rules in force as [`Session::placed_rules`] last worked them out, with
     /// the settings they were worked out from.
     placed_rules: Option<PlacedRules>,
+    /// The plugin settings an app last pushed, with their directories placed on this machine.
+    pushed_plugin_settings: crate::plugins::PlacedPluginSettings,
+    /// The harness and directory each pane's plugin settings were last worked out for, while
+    /// the pushed settings depend on them.
+    plugin_placements: HashMap<String, (Option<String>, String)>,
     /// What the daemon gives its shells: the terminfo entry and the shell integration.
     data: Data,
     /// How a pane's programs reach this daemon, which every pane's environment says.
@@ -1753,7 +1760,8 @@ impl Session {
                 | S::PluginStatus(_)
                 | S::DisablePlugin(_)
                 | S::EnablePlugin(_)
-                | S::ForgetPlugin(_)) => {
+                | S::ForgetPlugin(_)
+                | S::SetPlugins(_)) => {
                     return crate::plugins::Asked::of(request)
                         .map_or_else(|| Handled::Reply(Reply::unsupported()), Handled::Plugin);
                 }
@@ -4723,11 +4731,42 @@ impl Session {
     }
 
     /// Every plugin's settings, resolved for each pane here.
+    /// Every plugin's settings for every pane: what an app pushed, resolved for each pane's
+    /// harness and directory, with the compaction thresholds this daemon applies laid over it.
     pub(crate) fn plugin_settings(&self) -> muster_lua::host::Settings {
-        crate::plugins::compaction_settings(
-            compaction_rules(&self.settings).root,
-            self.panes.iter().map(|pane| &pane.record),
+        let records = || self.panes.iter().map(|pane| &pane.record);
+        let pushed =
+            self.pushed_plugin_settings.resolve(records().map(|record| {
+                (record.pane.as_str(), record.agent.as_deref(), Path::new(&record.cwd))
+            }));
+        crate::plugins::with_compaction(
+            pushed,
+            crate::plugins::compaction_settings(compaction_rules(&self.settings).root, records()),
         )
+    }
+
+    /// Takes the plugin settings an app pushed. The worker loads with them next, so it is not
+    /// told.
+    pub(crate) fn set_pushed_plugin_settings(
+        &mut self,
+        pushed: &crate::plugins::PushedPluginSettings,
+    ) {
+        self.pushed_plugin_settings = pushed.placed(&self.home, physical);
+        self.plugin_placements.clear();
+    }
+
+    /// Tells the plugins their settings may have changed when pane `index` has moved to another
+    /// harness or directory and the pushed settings depend on those.
+    fn refresh_plugin_placement(&mut self, index: usize) {
+        if !self.pushed_plugin_settings.is_scoped() {
+            return;
+        }
+        let record = &self.panes[index].record;
+        let placement = (record.agent.clone(), record.cwd.clone());
+        if self.plugin_placements.get(&record.pane) != Some(&placement) {
+            self.plugin_placements.insert(record.pane.clone(), placement);
+            self.plugins.settings_changed();
+        }
     }
 
     /// Every pane this daemon runs, and every closed one it can still reopen, as a plugin reads
@@ -4989,6 +5028,7 @@ impl Session {
     fn forget(&mut self, pane: &str, reason: proto::CloseReason, exit_status: Option<i32>) {
         let Some(index) = self.pane_index(pane) else { return };
         let mut removed = self.panes.remove(index);
+        self.plugin_placements.remove(pane);
         if let Some(terminal) = removed.body.terminal_mut() {
             terminal.compaction.pane_closed();
             terminal.ready.pane_closed();
@@ -5942,6 +5982,7 @@ impl Session {
     fn refresh_compaction(&mut self, index: usize) {
         let rules = self.placed_rules();
         self.refresh_compaction_under(&rules, index);
+        self.refresh_plugin_placement(index);
     }
 
     /// The compaction rules in force, with their directories as this machine names them. Worked

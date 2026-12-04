@@ -1,14 +1,167 @@
-//! The `compaction` plugin's settings, worked out from the thresholds this daemon already applies
-//! to each pane (`record.compaction`), until plugin settings are pushed to the daemon on their own
-//! (`docs/lua-plugins.md`, section 13).
+//! Every plugin's settings, resolved for each pane (`docs/lua-plugins.md`, section 13).
+//!
+//! An app pushes the `[plugins]` settings as `config.toml` places them ([`Pushed`]), and each key
+//! resolves on its own for a pane: the longest `[[directory]]` holding its directory, then its
+//! harness, then the root. The `compaction` plugin's thresholds are not pushed that way yet:
+//! they come from what this daemon already applies to each pane (`record.compaction`).
 //!
 //! A pane's table is laid over the root's, so a threshold off for one pane and set at the root is
 //! said as `"none"`, which is how an optional setting is turned off (`Manifest::settle`).
 
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
 use muster_core::compaction::{Setting, Thresholds};
 use muster_daemon_proto as proto;
 use muster_lua::host::{JsonMap, PluginSettings, Settings};
+use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
+
+/// Plugin settings by plugin name.
+type Tables = BTreeMap<String, JsonMap>;
+
+/// The `[plugins]` settings an app pushed (`SetPlugins.settings_json`): `[plugins.<name>]` at
+/// `plugins`, `plugins.<name>` in `[harness.<h>]` at `harness`, and in each `[[directory]]` at
+/// `directory`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Pushed {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    plugins: Tables,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    harness: BTreeMap<String, Tables>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    directory: Vec<Directory>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Directory {
+    /// Absolute, or under `~`, as `[[directory]]`'s `path` is.
+    path: String,
+    #[serde(default)]
+    plugins: Tables,
+}
+
+impl Pushed {
+    /// The settings in `json`; none for an empty string.
+    pub(crate) fn parse(json: &str) -> Result<Pushed, String> {
+        if json.trim().is_empty() {
+            return Ok(Pushed::default());
+        }
+        let value = serde_json::from_str(json)
+            .map_err(|error| format!("the pushed plugin settings are not JSON: {error}"))?;
+        Pushed::from_json(value)
+    }
+
+    pub(crate) fn from_json(value: Json) -> Result<Pushed, String> {
+        if !value.is_object() {
+            return Err(format!("the pushed plugin settings are {value}, not a JSON object"));
+        }
+        let pushed: Pushed = serde_json::from_value(value)
+            .map_err(|error| format!("the pushed plugin settings are malformed: {error}"))?;
+        if let Some(block) = pushed
+            .directory
+            .iter()
+            .find(|block| !muster_core::compaction::is_directory_path(&block.path))
+        {
+            return Err(format!(
+                "a pushed `[[directory]]` has the path {:?}, which is neither absolute nor under \
+                 `~`",
+                block.path
+            ));
+        }
+        Ok(pushed)
+    }
+
+    pub(crate) fn to_json(&self) -> Json {
+        serde_json::to_value(self).unwrap_or_default()
+    }
+
+    /// These settings on a machine whose home is `home`, with each directory as `physical`
+    /// names it, as a pane's directory is reported.
+    pub(crate) fn placed(&self, home: &Path, physical: impl Fn(PathBuf) -> PathBuf) -> Placed {
+        let paths = self
+            .directory
+            .iter()
+            .map(|block| physical(muster_core::compaction::expanded(&block.path, home)))
+            .collect();
+        Placed { pushed: self.clone(), paths }
+    }
+}
+
+/// [`Pushed`] with its directories placed on this machine.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Placed {
+    pushed: Pushed,
+    /// One for each of `pushed.directory`, in order.
+    paths: Vec<PathBuf>,
+}
+
+impl Placed {
+    /// Whether a pane's harness or directory can change what its settings are.
+    pub(crate) fn is_scoped(&self) -> bool {
+        !self.pushed.harness.is_empty() || !self.pushed.directory.is_empty()
+    }
+
+    /// Every plugin's settings: the root's, and for each pane in `panes` - its id, its
+    /// harness and its directory - the keys its harness and directories set.
+    pub(crate) fn resolve<'a>(
+        &self,
+        panes: impl IntoIterator<Item = (&'a str, Option<&'a str>, &'a Path)>,
+    ) -> Settings {
+        let mut settings = Settings::default();
+        for (name, root) in &self.pushed.plugins {
+            settings.plugins.entry(name.clone()).or_default().root.clone_from(root);
+        }
+        for (pane, harness, cwd) in panes {
+            for (name, table) in self.for_pane(harness, cwd) {
+                settings.plugins.entry(name).or_default().panes.insert(pane.to_string(), table);
+            }
+        }
+        settings
+    }
+
+    /// The keys that resolve differently for a pane running `harness` in `cwd`, by plugin.
+    fn for_pane(&self, harness: Option<&str>, cwd: &Path) -> Tables {
+        let mut tables = Tables::new();
+        let mut lay = |from: &Tables| {
+            for (name, table) in from {
+                let into = tables.entry(name.clone()).or_default();
+                into.extend(table.iter().map(|(key, value)| (key.clone(), value.clone())));
+            }
+        };
+        if let Some(from) = harness.and_then(|harness| self.pushed.harness.get(harness)) {
+            lay(from);
+        }
+        let mut holding: Vec<(&PathBuf, &Directory)> = self
+            .paths
+            .iter()
+            .zip(&self.pushed.directory)
+            .filter(|(path, _)| cwd.starts_with(path))
+            .collect();
+        // The longest last, so that its keys are the ones left standing.
+        holding.sort_by_key(|(path, _)| path.components().count());
+        for (_, block) in holding {
+            lay(&block.plugins);
+        }
+        tables
+    }
+}
+
+/// `settings` with the `compaction` plugin's thresholds from `compaction` laid over it: the
+/// thresholds come from the daemon's own rules, and every other key, `enabled` among them, from
+/// the push.
+pub(crate) fn with_compaction(mut settings: Settings, compaction: Settings) -> Settings {
+    for (name, from) in compaction.plugins {
+        let into = settings.plugins.entry(name).or_default();
+        into.root.extend(from.root);
+        for (pane, table) in from.panes {
+            into.panes.entry(pane).or_default().extend(table);
+        }
+    }
+    settings
+}
 
 /// The id the shipped compaction plugin is known by.
 pub(crate) const COMPACTION: &str = "compaction";
@@ -80,6 +233,60 @@ mod tests {
         assert_eq!(compaction.panes["p1"]["nudge_at"], Json::from("none"));
         assert_eq!(compaction.panes["p2"]["compact_at"], Json::from("none"), "off beats the root");
         assert_eq!(compaction.panes["p2"]["nudge_at"], Json::from(60));
+    }
+
+    fn pushed(json: &str) -> Placed {
+        Pushed::parse(json).unwrap().placed(Path::new("/Users/somebody"), |path| path)
+    }
+
+    #[test]
+    fn each_key_resolves_on_its_own_most_specific_first() {
+        let placed = pushed(
+            r#"{
+                "plugins": { "tidy": { "after": "10m", "loud": true } },
+                "harness": { "claude": { "tidy": { "after": "20m", "loud": false } } },
+                "directory": [
+                    { "path": "~/src", "plugins": { "tidy": { "after": "30m" } } },
+                    { "path": "~/src/muster", "plugins": { "tidy": { "enabled": false } } }
+                ]
+            }"#,
+        );
+        let deep = Path::new("/Users/somebody/src/muster/crates");
+        let settings = placed.resolve([
+            ("p1", Some("claude"), deep),
+            ("p2", Some("codex"), Path::new("/Users/somebody/src/other")),
+            ("p3", Some("codex"), Path::new("/tmp")),
+        ]);
+        let tidy = &settings.plugins["tidy"];
+        assert_eq!(tidy.root["after"], Json::from("10m"));
+        let p1 = &tidy.panes["p1"];
+        assert_eq!(p1["after"], Json::from("30m"), "a directory beats the harness");
+        assert_eq!(p1["loud"], Json::from(false), "the harness answers what no directory says");
+        assert_eq!(p1["enabled"], Json::from(false), "the longest directory adds its own");
+        assert_eq!(tidy.panes["p2"].get("enabled"), None, "only under ~/src/muster");
+        assert!(!tidy.panes.contains_key("p3"), "nothing differs from the root");
+    }
+
+    #[test]
+    fn pushed_settings_are_refused_when_malformed() {
+        assert!(Pushed::parse("[]").is_err());
+        assert!(Pushed::parse(r#"{ "plugin": {} }"#).is_err(), "an unknown table");
+        assert!(Pushed::parse(r#"{ "directory": [{ "path": "src" }] }"#).is_err(), "relative");
+        assert_eq!(Pushed::parse("").unwrap(), Pushed::default());
+    }
+
+    #[test]
+    fn the_daemons_thresholds_join_the_pushed_compaction_settings() {
+        let placed = pushed(
+            r#"{ "directory": [{ "path": "/w", "plugins": { "compaction": { "enabled": false } } }] }"#,
+        );
+        let mut record = pane("p1", Some(50), None);
+        record.cwd = "/w".to_string();
+        let resolved = placed.resolve([("p1", None, Path::new("/w"))]);
+        let settings = with_compaction(resolved, compaction(Thresholds::default(), [&record]));
+        let p1 = &settings.plugins[COMPACTION].panes["p1"];
+        assert_eq!(p1["enabled"], Json::from(false));
+        assert_eq!(p1["compact_at"], Json::from(50));
     }
 
     #[test]

@@ -11,6 +11,7 @@ pub(crate) mod actions;
 mod host;
 mod intents;
 mod observe;
+mod pushed;
 mod settings;
 mod store;
 mod worker;
@@ -33,6 +34,9 @@ pub(crate) use intents::StepEnded;
 pub(crate) use intents::{Intents, Origin, Progress, Step as IntentStep, Subjected, Taken};
 pub(crate) use observe::{MessageObserver, PaneObserver};
 pub(crate) use settings::compaction as compaction_settings;
+pub(crate) use settings::{
+    Placed as PlacedPluginSettings, Pushed as PushedPluginSettings, with_compaction,
+};
 pub(crate) use world::{group as plugin_group, mirrored as mirrored_pane, pane as plugin_pane};
 
 use crate::session::{Reply, Shared};
@@ -86,9 +90,14 @@ pub(crate) enum Asked {
     PublicationsReady,
     RunAction(actions::Invocation),
     Status(String),
-    Disable { name: String, all_user: bool },
+    Disable {
+        name: String,
+        all_user: bool,
+    },
     Enable(String),
     Forget(String),
+    /// Checked by the worker, which alone writes the pushed code, so two pushes never interleave.
+    Push(Box<muster_daemon_proto::session_request::SetPlugins>),
 }
 
 impl Asked {
@@ -105,6 +114,7 @@ impl Asked {
             }
             S::EnablePlugin(asked) => Asked::Enable(asked.name),
             S::ForgetPlugin(asked) => Asked::Forget(asked.name),
+            S::SetPlugins(set) => Asked::Push(Box::new(set)),
             _ => return None,
         })
     }
@@ -234,6 +244,17 @@ pub(crate) struct Plugins {
     state: PathBuf,
     /// Where the built-in plugins are read from.
     builtin: PathBuf,
+    /// Where the plugins an app pushed are kept.
+    code: PathBuf,
+}
+
+/// Set by `muster-daemon --no-scripts`: only the built-in plugins run, as they do with
+/// `MUSTER_NO_SCRIPTS=1`, so that a broken `init.lua` is out of the way.
+pub(crate) static NO_SCRIPTS: AtomicBool = AtomicBool::new(false);
+
+fn no_scripts() -> bool {
+    NO_SCRIPTS.load(Ordering::Relaxed)
+        || std::env::var("MUSTER_NO_SCRIPTS").is_ok_and(|on| on == "1")
 }
 
 impl Plugins {
@@ -250,6 +271,7 @@ impl Plugins {
             worker: Mutex::new(None),
             publications_ready: AtomicBool::new(false),
             state: socket.with_extension("plugins").join("state"),
+            code: socket.with_extension("plugins").join("code"),
             builtin,
         }
     }
@@ -294,6 +316,8 @@ impl Plugins {
             feed: Arc::clone(&self.feed),
             state: self.state.clone(),
             builtin: self.builtin.clone(),
+            code: self.code.clone(),
+            no_scripts: no_scripts(),
             how,
             carried,
         };

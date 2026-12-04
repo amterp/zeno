@@ -95,7 +95,7 @@ const API_FLUSH: Duration = Duration::from_secs(1);
 /// thread to finish telling its subscribers: that thread's own flush, and its requester's.
 const HANDED_OFF_FLUSH: Duration = Duration::from_secs(4);
 
-const USAGE: &str = "usage: muster-daemon [--socket PATH] [--data DIR] [--extras DIR] [--launch TOKEN]\n       muster-daemon report ...\n       \
+const USAGE: &str = "usage: muster-daemon [--socket PATH] [--data DIR] [--extras DIR] [--launch TOKEN] [--no-scripts]\n       muster-daemon report ...\n       \
     muster-daemon delegate ...\n       \
     muster-daemon replace ...\n\n\
     Serves Muster's panes on this machine. Without --socket, listens where this install's \
@@ -107,7 +107,8 @@ const USAGE: &str = "usage: muster-daemon [--socket PATH] [--data DIR] [--extras
     beside it. MUSTER_DAEMON_ENDS_WITH=<pid> \
     stops it once that process exits, as a test harness asks. --launch \
     is repeated to every client in its welcome, so whoever started it can tell it from a \
-    daemon somebody else started on the same socket. `report` \
+    daemon somebody else started on the same socket. --no-scripts, or MUSTER_NO_SCRIPTS=1, runs \
+    the built-in plugins only, to put a broken init.lua out of the way. `report` \
     tells the daemon of the pane it runs in what the agent there says about itself; \
     `muster-daemon report --help` says how. `delegate` mints or revokes a delegated attachment \
     token (`MUSTER_PANE_TOKEN`) for an out-of-process-group worker; `muster-daemon delegate \
@@ -154,6 +155,9 @@ fn main() -> ExitCode {
                 Some(fd) => handoff = Some(fd),
                 None => return usage("--handoff needs a descriptor number"),
             },
+            "--no-scripts" => {
+                plugins::NO_SCRIPTS.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             "--version" => {
                 println!("muster-daemon {} ({})", env!("CARGO_PKG_VERSION"), install::INSTALL);
                 return ExitCode::SUCCESS;

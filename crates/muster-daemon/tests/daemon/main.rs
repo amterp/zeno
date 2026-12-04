@@ -51,6 +51,7 @@ mod persistence;
 mod plugins;
 mod program_resume;
 mod program_status;
+mod pushed_plugins;
 mod relay;
 mod reopen;
 mod restart;

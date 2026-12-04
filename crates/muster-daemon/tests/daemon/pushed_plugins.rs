@@ -1,0 +1,199 @@
+//! Plugins an app pushes to a daemon (`docs/lua-plugins.md`, sections 10.2 and 13): a push is
+//! checked whole, written as the generation that runs, kept for a daemon that restarts with no
+//! app attached, and its settings resolved for each pane.
+
+use proto::session_request::{ListPlugins, PluginFile, PushedPlugin, Request as S, SetPlugins};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::plugins::saved_when;
+use crate::support::*;
+
+/// Counts its loads in its store.
+const COUNTING: &str = r#"muster.store:set("loads", (muster.store:get("loads") or 0) + 1)"#;
+
+fn file(path: &str, content: &str) -> PluginFile {
+    PluginFile {
+        path: path.to_string(),
+        content: content.as_bytes().to_vec(),
+        sha256: Sha256::digest(content.as_bytes()).to_vec(),
+    }
+}
+
+/// The user plugin, from an `init.lua` holding `init`.
+fn init_lua(init: &str) -> PushedPlugin {
+    PushedPlugin {
+        source: proto::PluginSourceKind::User.into(),
+        name: "user".to_string(),
+        package: String::new(),
+        files: vec![file("init.lua", init)],
+    }
+}
+
+fn push(control: &mut Control, plugins: Vec<PushedPlugin>, settings: &Value) -> proto::Answer {
+    let set = SetPlugins {
+        plugins,
+        settings_json: if settings.is_null() { String::new() } else { settings.to_string() },
+        pushed_by: "a test".to_string(),
+    };
+    control.ask(session(S::SetPlugins(set))).answer
+}
+
+fn pushed(control: &mut Control, plugins: Vec<PushedPlugin>, settings: &Value) -> proto::Plugins {
+    let answer = push(control, plugins, settings);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    match answer.detail {
+        Some(proto::answer::Detail::Plugins(plugins)) => plugins,
+        other => panic!("answered with {other:?} rather than the plugins"),
+    }
+}
+
+fn listed(control: &mut Control) -> proto::Plugins {
+    match expect(control, session(S::ListPlugins(ListPlugins {})), proto::Outcome::Done)
+        .answer
+        .detail
+    {
+        Some(proto::answer::Detail::Plugins(plugins)) => plugins,
+        other => panic!("answered with {other:?} rather than the plugins"),
+    }
+}
+
+fn report<'a>(plugins: &'a proto::Plugins, name: &str) -> &'a proto::PluginReport {
+    let found = plugins.plugins.iter().rev().find(|report| report.name == name);
+    found.unwrap_or_else(|| panic!("no plugin {name} in {plugins:?}"))
+}
+
+fn loads(daemon: &Daemon, count: u64) {
+    saved_when(daemon, "user", &format!("the user plugin to have loaded {count} times"), |state| {
+        state["global"]["loads"] == count
+    });
+}
+
+#[test]
+fn a_pushed_init_lua_runs_after_the_built_in_plugins_and_is_listed_as_the_users() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let plugins = pushed(&mut control, vec![init_lua(COUNTING)], &Value::Null);
+    let user = report(&plugins, "user");
+    assert_eq!(user.source(), proto::PluginSourceKind::User);
+    assert_eq!(user.health(), proto::PluginHealth::Running, "{plugins:?}");
+    assert_eq!(report(&plugins, "compaction").health(), proto::PluginHealth::Running);
+    loads(&daemon, 1);
+}
+
+/// A push that fails a check is refused before anything is written, and what ran goes on.
+#[test]
+fn a_push_with_one_bad_file_is_refused_whole_and_changes_nothing() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, vec![init_lua(COUNTING)], &Value::Null);
+    loads(&daemon, 1);
+
+    let mut tampered = init_lua("-- replaced\n");
+    tampered.files.push(file("lib/../escape.lua", "-- out of the plugin\n"));
+    let answer = push(&mut control, vec![tampered], &Value::Null);
+    assert_eq!(answer.outcome(), proto::Outcome::Refused);
+    assert!(answer.reason.contains("`..`"), "{}", answer.reason);
+
+    let mut changed = init_lua("-- replaced\n");
+    changed.files[0].content.push(b' ');
+    let answer = push(&mut control, vec![changed], &Value::Null);
+    assert!(answer.reason.contains("SHA-256"), "{}", answer.reason);
+
+    let generations: Vec<String> = std::fs::read_dir(code_directory(&daemon))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name != "current")
+        .collect();
+    assert_eq!(generations.len(), 1, "{generations:?}");
+    assert_eq!(report(&listed(&mut control), "user").health(), proto::PluginHealth::Running);
+}
+
+/// The same push again, as an app attaching again sends it, leaves the plugins running.
+#[test]
+fn a_push_that_changes_no_plugin_reloads_none() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, vec![init_lua(COUNTING)], &Value::Null);
+    loads(&daemon, 1);
+    pushed(&mut control, vec![init_lua(COUNTING)], &Value::Null);
+    pushed(&mut control, vec![init_lua(&format!("{COUNTING}\n-- edited"))], &Value::Null);
+    loads(&daemon, 2);
+}
+
+/// A daemon that starts with no app attached - after a reboot, or on an SSH machine - runs what
+/// was last pushed to it.
+#[test]
+fn a_restarted_daemon_runs_the_last_push_with_no_app_attached() {
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, vec![init_lua(COUNTING)], &Value::Null);
+    loads(&daemon, 1);
+
+    crate::persistence::stop(&mut daemon, &mut control);
+    daemon.restart();
+    let mut control = daemon.connect();
+    loads(&daemon, 2);
+    assert_eq!(report(&listed(&mut control), "user").health(), proto::PluginHealth::Running);
+}
+
+/// `MUSTER_NO_SCRIPTS=1` puts a broken `init.lua` out of the way and keeps the built-in plugins.
+#[test]
+fn with_no_scripts_a_broken_init_lua_stays_off_and_the_built_in_plugins_run() {
+    let broken = init_lua("this is not Lua (");
+    let daemon = Daemon::start_with(env!("CARGO_BIN_EXE_muster-daemon"), &[]);
+    let mut control = daemon.connect();
+    let plugins = pushed(&mut control, vec![broken.clone()], &Value::Null);
+    assert_eq!(report(&plugins, "user").health(), proto::PluginHealth::Failed, "{plugins:?}");
+
+    let daemon = daemon_with(&[("MUSTER_NO_SCRIPTS", "1")]);
+    let mut control = daemon.connect();
+    let plugins = pushed(&mut control, vec![broken], &Value::Null);
+    assert_eq!(report(&plugins, "user").health(), proto::PluginHealth::Disabled, "{plugins:?}");
+    assert_eq!(report(&plugins, "compaction").health(), proto::PluginHealth::Running);
+    assert!(plugins.user_disabled);
+}
+
+fn code_directory(daemon: &Daemon) -> std::path::PathBuf {
+    daemon.socket_path().with_extension("plugins").join("code")
+}
+
+/// What the pushed rule writes down: the setting it read for each pane, at load and on each
+/// change.
+const SETTING_READER: &str = r#"
+local function read()
+  for _, pane in ipairs(muster.panes{ owned = true }) do
+    muster.store:set(pane.id, pane:config().greeting or "none")
+  end
+end
+muster.on("config.changed", read)
+read()
+"#;
+
+/// Each key resolves for a pane on its own: the longest `[[directory]]` holding its directory,
+/// then its harness, then `[plugins.<name>]`.
+#[test]
+fn pushed_settings_resolve_for_each_pane_by_its_directory() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    std::fs::create_dir_all(daemon.root().join("work/deep")).unwrap();
+    let work = canonical(&daemon.root().join("work"));
+    let deep = work.join("deep");
+    let mut p1 = create("p1", in_new_tab("t1"));
+    p1.cwd = Some(deep.display().to_string());
+    make(&mut control, p1);
+    make(&mut control, create("p2", in_new_tab("t2")));
+
+    let settings = serde_json::json!({
+        "plugins": { "user": { "greeting": "hello" } },
+        "directory": [
+            { "path": work.display().to_string(), "plugins": { "user": { "greeting": "work" } } },
+            { "path": deep.display().to_string(), "plugins": { "user": { "greeting": "deep" } } },
+        ],
+    });
+    pushed(&mut control, vec![init_lua(SETTING_READER)], &settings);
+    saved_when(&daemon, "user", "each pane to read its greeting", |state| {
+        state["global"]["p1"] == "deep" && state["global"]["p2"] == "hello"
+    });
+}

@@ -18,6 +18,7 @@ use muster_lua::{Limits, Runtime};
 
 use super::host::DaemonHost;
 use super::intents::Intents;
+use super::pushed::{Code, Push, check};
 use super::store::FilePluginStore;
 use super::{Asked, Feed, Started};
 use crate::session::{Reply, Shared};
@@ -73,6 +74,8 @@ pub(super) struct Starting {
     pub(super) feed: Arc<Feed>,
     pub(super) state: PathBuf,
     pub(super) builtin: PathBuf,
+    pub(super) code: PathBuf,
+    pub(super) no_scripts: bool,
     pub(super) how: Started,
     pub(super) carried: Vec<(PluginId, Vec<u8>)>,
     pub(super) intents: Arc<Intents>,
@@ -123,10 +126,18 @@ struct Worker {
     sweep_at: Instant,
     /// Completions that arrived while quiesced, delivered if it resumes.
     held: Vec<Observation>,
+    /// The generations of pushed code.
+    code: Code,
+    /// What an app last pushed, which runs after the built-in plugins.
+    pushed: Option<Push>,
+    /// The sources the runtime last loaded, so that a push changing none of them reconfigures
+    /// rather than reloads.
+    loaded: Vec<PluginSource>,
 }
 
 pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
-    let Starting { shared, feed, state, builtin, how, carried, intents } = starting;
+    let Starting { shared, feed, state, builtin, code, no_scripts, how, carried, intents } =
+        starting;
     let store = FilePluginStore::in_directory(state.clone());
     if !carried.is_empty() {
         let plugins = carried.len();
@@ -170,7 +181,15 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         store,
         sweep_at: Instant::now() + SWEEP,
         held: Vec::new(),
+        code: Code::new(code),
+        pushed: None,
+        loaded: Vec::new(),
     };
+    if no_scripts {
+        worker.runtime.disable_all_user();
+        worker.user_disabled = true;
+    }
+    worker.pushed = worker.last_pushed();
     worker.load();
     worker.publish_actions();
     let now_ms = crate::state_since::now_ms();
@@ -229,12 +248,75 @@ fn builtin_sources(builtin: &Path) -> (Vec<PluginSource>, Vec<Unreadable>) {
 }
 
 impl Worker {
+    /// Loads the built-in plugins and what an app last pushed. A plugin that is not built in
+    /// stays off while `disable --all-user` or `--no-scripts` is in force.
     fn load(&mut self) {
-        let (sources, unreadable) = builtin_sources(&self.builtin);
+        let (mut sources, unreadable) = builtin_sources(&self.builtin);
         self.unreadable = unreadable;
+        if let Some(pushed) = &self.pushed {
+            sources.extend(pushed.sources());
+        }
         let settings = self.settings();
-        self.runtime.load(&sources, &settings);
+        if sources == self.loaded {
+            self.runtime.configure(&settings);
+        } else {
+            self.runtime.load(&sources, &settings);
+            self.loaded = sources;
+        }
         self.listened();
+    }
+
+    /// What `code/current` names, read at start: a daemon with no app attached runs it too.
+    fn last_pushed(&self) -> Option<Push> {
+        self.code.sweep_at_start();
+        match self.code.current()? {
+            Ok(push) => {
+                self.pushed_settings(&push);
+                Some(push)
+            }
+            Err(error) => {
+                log::error(
+                    "plugin.pushed.unreadable",
+                    fields! {
+                        "error" => error,
+                        "impact" => "only the built-in plugins run until an app pushes its \
+                                     plugins again, which it does when it attaches",
+                        "check" => "the disk the daemon's state is on",
+                    },
+                );
+                None
+            }
+        }
+    }
+
+    fn pushed_settings(&self, push: &Push) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.lock().set_pushed_plugin_settings(&push.settings);
+        }
+    }
+
+    /// Writes what an app pushed as the generation that runs, and loads it.
+    fn push(&mut self, set: proto::session_request::SetPlugins) -> Reply {
+        let push = match check(set) {
+            Ok(push) => push,
+            Err(why) => return Reply::refused(why),
+        };
+        if let Err(error) = self.code.install(&push) {
+            log::error(
+                "plugin.pushed.unwritten",
+                fields! {
+                    "error" => error,
+                    "impact" => "the plugins pushed before go on running; the ones just pushed \
+                                 do not",
+                    "check" => "the disk the daemon's state is on: is it full or read-only?",
+                },
+            );
+            return Reply::refused(format!("the pushed plugins could not be written: {error}"));
+        }
+        self.pushed_settings(&push);
+        self.pushed = Some(push);
+        self.load();
+        self.plugins()
     }
 
     fn settings(&self) -> Settings {
@@ -527,6 +609,7 @@ impl Worker {
                 self.listened();
                 self.plugins()
             }
+            Asked::Push(set) => self.push(*set),
             Asked::Forget(name) => {
                 let id = match named(&name) {
                     Ok(id) => id,
