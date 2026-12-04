@@ -24,7 +24,7 @@ use crate::session::HANDING_OVER;
 const STDIN_BYTES: u64 = 1 << 20;
 
 /// The flags `--from` may fill: each one that takes one value.
-const FROM_FLAGS: [&str; 15] = [
+const FROM_FLAGS: [&str; 16] = [
     "context-used",
     "context-tokens",
     "context-session",
