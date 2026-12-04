@@ -232,7 +232,8 @@ fn a_pane_opened_in_a_directory_is_heard_of_with_its_settings() {
     });
 }
 
-const MY_COMPACTION: &str = "name = \"compaction\"\nversion = \"9.0.0\"\napi = 1\n";
+const MY_COMPACTION: &str = "name = \"compaction\"\nversion = \"9.0.0\"\napi = 1\n\n\
+    [settings]\nmode = { type = \"string\", optional = true }\n";
 
 /// A local plugin of the built-in one's name: `compaction` from the `plugins/` beside a config.
 fn my_compaction() -> PushedPlugin {
@@ -256,13 +257,35 @@ fn a_local_plugin_named_compaction_replaces_the_built_in_one() {
     assert_eq!(running.health(), proto::PluginHealth::Running, "{plugins:?}");
 }
 
+/// A setting only the local `compaction` declares, which the built-in one would refuse.
+fn my_setting() -> Value {
+    serde_json::json!({ "plugins": { "compaction": { "mode": "eager" } } })
+}
+
 /// With every plugin but the built-in ones off, the built-in `compaction` runs rather than the
-/// one replacing it.
+/// one replacing it, and the settings only the replacement declares are not put to it.
 #[test]
 fn with_no_scripts_the_built_in_compaction_runs_in_place_of_a_local_one() {
     let daemon = daemon_with(&[("MUSTER_NO_SCRIPTS", "1")]);
     let mut control = daemon.connect();
-    let plugins = pushed(&mut control, vec![my_compaction()], &Value::Null);
+    let plugins = pushed(&mut control, vec![my_compaction()], &my_setting());
+    let running = report(&plugins, "compaction");
+    assert_eq!(running.source(), proto::PluginSourceKind::Builtin, "{plugins:?}");
+    assert_eq!(running.health(), proto::PluginHealth::Running, "{plugins:?}");
+}
+
+/// `muster plugin disable --all-user` on a running daemon does the same.
+#[test]
+fn disabling_every_user_plugin_brings_back_the_built_in_compaction() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let plugins = pushed(&mut control, vec![my_compaction()], &my_setting());
+    assert_eq!(report(&plugins, "compaction").source(), proto::PluginSourceKind::Local);
+    let disable = proto::session_request::DisablePlugin { name: String::new(), all_user: true };
+    let answer = expect(&mut control, session(S::DisablePlugin(disable)), proto::Outcome::Done);
+    let Some(proto::answer::Detail::Plugins(plugins)) = answer.answer.detail else {
+        panic!("answered with no plugins");
+    };
     let running = report(&plugins, "compaction");
     assert_eq!(running.source(), proto::PluginSourceKind::Builtin, "{plugins:?}");
     assert_eq!(running.health(), proto::PluginHealth::Running, "{plugins:?}");

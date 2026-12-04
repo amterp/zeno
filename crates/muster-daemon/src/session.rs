@@ -2190,11 +2190,12 @@ impl Session {
             Payload::PaneClosed(_) => self.closed_by.take(),
             _ => None,
         };
-        // A pane that opens gets settings of its own wherever the pushed ones depend on its
-        // harness or directory. Marked stale before its opening is queued, so that the plugins
-        // take them before they hear of it.
-        if matches!(payload, Payload::PaneOpened(_)) && self.pushed_plugin_settings.is_scoped() {
-            self.plugins.settings_changed();
+        if self.pushed_plugin_settings.is_scoped()
+            && let Payload::PaneOpened(proto::PaneOpened { pane: Some(record) })
+            | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload
+        {
+            let placement = (record.pane.clone(), record.agent.clone(), record.cwd.clone());
+            self.place_for_plugins(placement);
         }
         self.plugins.observe(&payload, self.seq + 1, closed_by.as_deref());
         if let Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload {
@@ -4764,16 +4765,17 @@ impl Session {
         self.plugin_placements.clear();
     }
 
-    /// Tells the plugins their settings may have changed when pane `index` has moved to another
-    /// harness or directory and the pushed settings depend on those.
-    fn refresh_plugin_placement(&mut self, index: usize) {
+    /// Tells the plugins their settings may have changed when a pane opened, or moved to
+    /// another harness or directory, while the pushed settings depend on those. Called as the
+    /// record is published and before the plugins are told of it, so that they take the
+    /// settings before they hear of the change.
+    fn place_for_plugins(&mut self, (pane, agent, cwd): (String, Option<String>, String)) {
         if !self.pushed_plugin_settings.is_scoped() {
             return;
         }
-        let record = &self.panes[index].record;
-        let placement = (record.agent.clone(), record.cwd.clone());
-        if self.plugin_placements.get(&record.pane) != Some(&placement) {
-            self.plugin_placements.insert(record.pane.clone(), placement);
+        let placement = (agent, cwd);
+        if self.plugin_placements.get(&pane) != Some(&placement) {
+            self.plugin_placements.insert(pane, placement);
             self.plugins.settings_changed();
         }
     }
@@ -5991,7 +5993,6 @@ impl Session {
     fn refresh_compaction(&mut self, index: usize) {
         let rules = self.placed_rules();
         self.refresh_compaction_under(&rules, index);
-        self.refresh_plugin_placement(index);
     }
 
     /// The compaction rules in force, with their directories as this machine names them. Worked

@@ -133,6 +133,9 @@ struct Worker {
     /// The sources the runtime last loaded, so that a push changing none of them reconfigures
     /// rather than reloads.
     loaded: Vec<PluginSource>,
+    /// Pushed plugins left out so that the built-in one of the same name runs, while every
+    /// plugin but the built-in ones is off.
+    left_out: Vec<String>,
 }
 
 pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
@@ -184,6 +187,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         code: Code::new(code),
         pushed: None,
         loaded: Vec::new(),
+        left_out: Vec::new(),
     };
     if no_scripts {
         worker.runtime.disable_all_user();
@@ -253,15 +257,14 @@ impl Worker {
     fn load(&mut self) {
         let (mut sources, unreadable) = builtin_sources(&self.builtin);
         self.unreadable = unreadable;
-        if let Some(pushed) = &self.pushed {
-            let mut pushed = pushed.sources();
-            // With every plugin but the built-in ones off, a pushed one must not take a built-in
-            // one's place, or neither would run.
-            if self.user_disabled {
-                pushed.retain(|source| !sources.iter().any(|builtin| builtin.id() == source.id()));
-            }
-            sources.extend(pushed);
-        }
+        let pushed = self.pushed.as_ref().map(Push::sources).unwrap_or_default();
+        // With every plugin but the built-in ones off, a pushed one must not take a built-in one's
+        // place, or neither would run.
+        let (left_out, kept): (Vec<_>, Vec<_>) = pushed.into_iter().partition(|source| {
+            self.user_disabled && sources.iter().any(|builtin| builtin.id() == source.id())
+        });
+        self.left_out = left_out.iter().map(|source| source.id().to_string()).collect();
+        sources.extend(kept);
         let settings = self.settings_for(&sources);
         if sources == self.loaded {
             self.runtime.configure(&settings);
@@ -335,10 +338,26 @@ impl Worker {
             .max_by_key(|source| source.layer);
         let builtin_compaction =
             runs_compaction.is_some_and(|source| source.layer == Layer::Builtin);
-        self.shared
+        let mut settings = self
+            .shared
             .upgrade()
             .map(|shared| shared.lock().plugin_settings(builtin_compaction))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // The settings pushed for a plugin left out are its own, which the built-in one of the
+        // same name may not declare; only `enabled`, and the daemon's own thresholds, are for both.
+        for name in &self.left_out {
+            let Some(plugin) = settings.plugins.get_mut(name) else { continue };
+            let kept = |key: &String| {
+                key == "enabled"
+                    || (name == super::settings::COMPACTION
+                        && (key == "compact_at" || key == "nudge_at"))
+            };
+            plugin.root.retain(|key, _| kept(key));
+            for table in plugin.panes.values_mut() {
+                table.retain(|key, _| kept(key));
+            }
+        }
+        settings
     }
 
     /// Reads every plugin's settings again if the session said they may have changed, which
@@ -610,7 +629,8 @@ impl Worker {
             Asked::Disable { all_user: true, .. } => {
                 self.runtime.disable_all_user();
                 self.user_disabled = true;
-                self.feed.set_wanted(self.runtime.wanted());
+                // Loaded again so that a built-in plugin a pushed one replaced runs in its place.
+                self.load();
                 self.plugins()
             }
             Asked::Disable { name, all_user: false } => {
