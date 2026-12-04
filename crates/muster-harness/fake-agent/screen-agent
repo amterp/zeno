@@ -55,6 +55,12 @@
 # in $HOME/fake-agent-served-said or $HOME/fake-agent-nested-said; the nested copy's stdout is in
 # $HOME/fake-agent-nested-out.
 #
+# `prompt-hooks` has it report, from then on, every line it reads as a prompt it accepted, as
+# Claude Code's UserPromptSubmit hook does with extras/claude-code's hooks: the line as JSON on the
+# stdin of `"$MUSTER_DAEMON" report --agent claude --from accepted-prompt=/prompt`, run as `hook`
+# runs its report, before the line is acted on. Each appends `prompted <status>` to
+# $HOME/fake-agent-reported. The `prompt-hooks` line is the first it reports.
+#
 # Every line it reads is also appended to $HOME/fake-agent-heard, which is how a test sees what
 # was typed into it (a daemon's doorbell, say) after the screen has been painted over.
 #
@@ -118,6 +124,7 @@ placeholder=
 signalled=
 heedless=
 animator=
+prompt_hooks=
 case "$1" in
     dialog) state=blocked ;;
     working) state=working ;;
@@ -149,6 +156,15 @@ animate() {
         (while :; do printf '\0337\033[2;1Hframe %s\033[K\0338' "$(date +%s)"; sleep 0.2; done) &
         animator=$!
     fi
+}
+
+# Reports $1 as a prompt it accepted, as a harness's prompt hook does: as JSON on the report's
+# stdin, with its backslashes and quotes escaped.
+accepted() {
+    escaped=$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')
+    printf '{"prompt":"%s"}' "$escaped" |
+        sh -c '"$MUSTER_DAEMON" report --agent claude --from accepted-prompt=/prompt >/dev/null 2>&1'
+    printf 'prompted %s\n' "$?" >> "$HOME/fake-agent-reported"
 }
 
 # The state's line alone, the cursor put back where typing goes on.
@@ -194,7 +210,12 @@ while :; do
     draft=
     placeholder=
     printf '%s\n' "$line" >> "$HOME/fake-agent-heard"
+    [ "$line" = prompt-hooks ] && prompt_hooks=yes
+    [ -n "$prompt_hooks" ] && accepted "$line"
     case "$line" in
+        prompt-hooks)
+            printf '\033[1A\r\033[KPROBE-PROMPT> '
+            continue ;;
         say\ *)
             printf '\033[1A\r\033[K%s\n\033[KPROBE-PROMPT> ' "${line#say }"
             continue ;;

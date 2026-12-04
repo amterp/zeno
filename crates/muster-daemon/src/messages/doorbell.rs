@@ -425,6 +425,8 @@ pub(crate) fn ring_all(shared: &Shared, ringing: Vec<(Wake, Seen)>) -> Vec<Came>
             AtPrompt::Empty { at_work } => {
                 let (line, carried) = ring_line(shared, &wake, &seen);
                 let text = prompt::as_typed(&line);
+                // Kept before the wake is typed: its harness can report taking it at once.
+                expect_carried(shared, &wake, carried, &line);
                 let wait = waits::MessageWait::for_notice(
                     shared,
                     &wake.name,
@@ -440,20 +442,6 @@ pub(crate) fn ring_all(shared: &Shared, ringing: Vec<(Wake, Seen)>) -> Vec<Came>
                     messages.left.remove(pane_of(&wake));
                     messages.held.remove(pane_of(&wake));
                     messages.type_instead.remove(&(wake.name.clone(), wake.notice.group.clone()));
-                    match carried {
-                        Some(seq) => {
-                            let carried = Carried {
-                                name: wake.name.clone(),
-                                group: wake.notice.group.clone(),
-                                seq,
-                                line: line.clone(),
-                            };
-                            messages.carried.insert(pane_of(&wake).to_string(), carried);
-                        }
-                        None => {
-                            messages.carried.remove(pane_of(&wake));
-                        }
-                    }
                     drop(messages);
                     rung.push(Rung {
                         wake,
@@ -470,6 +458,7 @@ pub(crate) fn ring_all(shared: &Shared, ringing: Vec<(Wake, Seen)>) -> Vec<Came>
                     });
                     came.push(Came::Rang);
                 } else {
+                    shared.messages().carried.remove(pane_of(&wake));
                     came.push(Came::Refused);
                 }
             }
@@ -1034,9 +1023,11 @@ fn ring_line(shared: &Shared, wake: &Wake, seen: &Seen) -> (String, Option<u64>)
             }
             None => plain(),
         },
+        // Only an answer that is the whole reply: a note under it, which may hold a condition on
+        // it, is read with it or not shown at all.
         Some(question) if muster_msg::is_human(sole.author) => {
-            let answer = sole.body.lines().next().filter(|line| line.starts_with("Answer: "));
-            match answer.and_then(messaging::inlined) {
+            let answer = messaging::inlined(sole.body).filter(|body| body.starts_with("Answer: "));
+            match answer {
                 Some(answer) => (
                     messaging::wake_text_previewing_answer(&notice, sole.author, question, answer),
                     None,
@@ -1045,6 +1036,22 @@ fn ring_line(shared: &Shared, wake: &Wake, seen: &Seen) -> (String, Option<u64>)
             }
         }
         Some(_) => plain(),
+    }
+}
+
+/// Keeps `carried`, the message the line typed for `wake` carries, as the one its pane's harness
+/// may report taking; a line carrying nothing forgets any kept for that pane before.
+fn expect_carried(shared: &Shared, wake: &Wake, carried: Option<u64>, line: &str) {
+    let pane = pane_of(wake).to_string();
+    let mut messages = shared.messages();
+    match carried {
+        Some(seq) => {
+            let (name, group) = (wake.name.clone(), wake.notice.group.clone());
+            messages.carried.insert(pane, Carried { name, group, seq, line: line.to_string() });
+        }
+        None => {
+            messages.carried.remove(&pane);
+        }
     }
 }
 
@@ -1057,6 +1064,11 @@ fn read_accepted(shared: &Shared) {
         return;
     }
     let mut messages = shared.messages();
+    // A daemon handing its panes over writes no more messages: the next one has read the store.
+    // What it was told is dropped, which leaves the messages unread.
+    if messages.handing_over {
+        return;
+    }
     for AcceptedPrompt { pane, prompt } in accepted {
         let holds_it =
             messages.carried.get(&pane).is_some_and(|carried| prompt.contains(carried.line.trim()));

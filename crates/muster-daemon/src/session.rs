@@ -3125,7 +3125,10 @@ impl Session {
         (pane.body.terminal()?.io.agent_group()? != sender.group).then_some(own)
     }
 
-    pub(crate) fn can_report_transcript(
+    /// Whether `report` comes from the agent it names, running in the process group of the
+    /// pane's agent while that group is in the foreground: its harness's own hook, which alone may
+    /// say where its transcript is or which prompt it took.
+    pub(crate) fn is_from_its_harness(
         &self,
         report: &pane_request::Report,
         sender: Option<&crate::attribution::Sender>,

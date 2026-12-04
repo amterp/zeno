@@ -553,10 +553,11 @@ pub(crate) fn handle(
     if let Service::Pane(proto::PaneRequest {
         request: Some(pane_request::Request::Report(report)),
     }) = &mut service
-        && report.session_transcript.is_some()
-        && !session.can_report_transcript(report, sender)
+        && (report.session_transcript.is_some() || report.accepted_prompt.is_some())
+        && !session.is_from_its_harness(report, sender)
     {
         report.session_transcript = None;
+        report.accepted_prompt = None;
     }
     let wakes_doorbell = matches!(
         &service,
