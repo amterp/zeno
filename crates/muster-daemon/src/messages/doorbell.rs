@@ -458,7 +458,7 @@ pub(crate) fn ring_all(shared: &Shared, ringing: Vec<(Wake, Seen)>) -> Vec<Came>
                     });
                     came.push(Came::Rang);
                 } else {
-                    shared.messages().carried.remove(pane_of(&wake));
+                    forget_carried(shared, &wake, &line);
                     came.push(Came::Refused);
                 }
             }
@@ -1052,6 +1052,16 @@ fn expect_carried(shared: &Shared, wake: &Wake, carried: Option<u64>, line: &str
         None => {
             messages.carried.remove(&pane);
         }
+    }
+}
+
+/// Forgets the message the line typed for `wake` carries, which its pane refused, unless a later
+/// wake there has been kept since: another ring may have reached the pane in between.
+fn forget_carried(shared: &Shared, wake: &Wake, line: &str) {
+    let mut messages = shared.messages();
+    let pane = pane_of(wake);
+    if messages.carried.get(pane).is_some_and(|carried| carried.line == line) {
+        messages.carried.remove(pane);
     }
 }
 
