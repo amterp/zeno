@@ -46,6 +46,13 @@ pub fn synced_harnesses(muster_home: &Path) -> PathBuf {
     muster_home.join("synced").join("harnesses")
 }
 
+/// Where a machine keeps the harness directories of the packages installed on the machine an
+/// app runs on, synced to it under a Muster home: `<name>/harnesses/` for each package. Apart
+/// from `packages/`, which holds what was installed on the machine itself.
+pub fn synced_packages(muster_home: &Path) -> PathBuf {
+    muster_home.join("synced").join("packages")
+}
+
 /// Where Muster keeps everything of its own on this machine: `MUSTER_HOME`, else `~/.muster`.
 ///
 /// The rule `docs/configuration.md` states and the shell applies (`MusterHome.swift`), asked of

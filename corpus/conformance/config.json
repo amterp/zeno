@@ -1050,7 +1050,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, name_sessions, compact_at, compact_nudge_at, harness, directory, resume_agents, reopen_closed_minutes, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications."
+        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, name_sessions, compact_at, compact_nudge_at, harness, directory, resume_agents, reopen_closed_minutes, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, packages."
       }
     },
     {
@@ -2007,6 +2007,59 @@
         "appearance": [
           "colors.bold=#e5c07b"
         ]
+      }
+    },
+    {
+      "name": "packages are named and pinned in config.toml",
+      "why": "`[packages.<name>]` names a repository and the commit it is pinned to (Fencil: package-fetching-and-pinning). `branch` and `auto_update` are optional, and auto-update is off unless a block opts in, since an update runs code nobody reviewed.",
+      "given": {
+        "file": [
+          "[packages.widgets]",
+          "source = \"https://example.com/widgets.git\"",
+          "commit = \"0123456789abcdef0123456789abcdef01234567\"",
+          "",
+          "[packages.mine]",
+          "source = \"~/src/mine\"",
+          "commit = \"0123456789abcdef0123456789abcdef01234567\"",
+          "branch = \"dev\"",
+          "auto_update = true"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "packages": [
+          {
+            "auto_update": true,
+            "branch": "dev",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "name": "mine",
+            "source": "~/src/mine"
+          },
+          {
+            "auto_update": false,
+            "branch": null,
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "name": "widgets",
+            "source": "https://example.com/widgets.git"
+          }
+        ],
+        "text": []
+      }
+    },
+    {
+      "name": "a package pinned to a branch name is refused",
+      "why": "A pin is a whole commit id: a branch name would move under the person without a command of theirs, which is what pinning exists to prevent.",
+      "given": {
+        "file": [
+          "[packages.widgets]",
+          "source = \"https://example.com/widgets.git\"",
+          "commit = \"main\""
+        ]
+      },
+      "expect": {
+        "refused": "the config file's [packages.widgets] pins `commit` to \"main\", which is not a whole commit id: 40 or 64 lowercase hex digits. None of the file was applied. Each package is a block, `[packages.<name>]`, with `source` and `commit`; `muster package add` writes one."
       }
     }
   ]

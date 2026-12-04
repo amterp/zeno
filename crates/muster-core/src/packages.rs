@@ -1,0 +1,318 @@
+//! Packages: repositories a person named in `config.toml`'s `[packages]`, each pinned to a
+//! commit, holding any of `harnesses/`, `plugins/` and `themes/` (Fencil:
+//! `package-fetching-and-pinning`).
+//!
+//! What this module knows is what every reader shares: what `[packages]` may say, and how an
+//! installed package lies on disk. Fetching is the CLI's, since only a person's command fetches.
+//!
+//! `~/.muster/packages/<name>` is a link to `.versions/<name>/<commit>/`, an export of that
+//! commit with [`RECORD`] beside its files. Replacing a package renames a new link over the old
+//! one, so a reader finds one version or the other. The names starting with a dot under
+//! `packages/` are the store, and are never read as packages.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// The manifest at a package's root.
+pub const MANIFEST: &str = "muster-package.toml";
+
+/// The record an install leaves at an installed package's root, naming what it is. Hidden, so
+/// nothing that reads a package's directories takes it for one.
+pub const RECORD: &str = ".muster-package";
+
+/// What each kind of content is called inside a package.
+pub const HARNESSES: &str = "harnesses";
+pub const PLUGINS: &str = "plugins";
+pub const THEMES: &str = "themes";
+
+/// The keys a `[packages.<name>]` block may carry.
+const SPEC_KEYS: [&str; 4] = ["source", "commit", "branch", "auto_update"];
+
+/// One `[packages.<name>]` block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageSpec {
+    pub name: String,
+    /// A git URL, or the path of a git repository on this machine.
+    pub source: String,
+    /// The commit the package is pinned to, as 40 or 64 hex digits.
+    pub commit: String,
+    /// The branch `muster package update` moves the pin along; the source's default when none.
+    pub branch: Option<String>,
+    /// Whether the app updates the package when it launches. Off unless the block says so.
+    pub auto_update: bool,
+}
+
+/// Reads `[packages]` from a config file's root table: none when it is absent.
+pub fn read(root: &toml::Table) -> Result<Vec<PackageSpec>, String> {
+    let Some(value) = root.get("packages") else { return Ok(Vec::new()) };
+    let refused = |problem: String| {
+        format!(
+            "{problem} None of the file was applied. Each package is a block, \
+             `[packages.<name>]`, with `source` and `commit`; `muster package add` writes one."
+        )
+    };
+    let table = value
+        .as_table()
+        .ok_or_else(|| refused("`packages` in the config file is not a table.".into()))?;
+    let mut specs = Vec::new();
+    for (name, block) in table {
+        let scope = format!("the config file's [packages.{name}]");
+        check_name(name).map_err(|problem| refused(format!("{scope}: {problem}.")))?;
+        let block = block
+            .as_table()
+            .ok_or_else(|| refused(format!("{scope} is not a block of settings.")))?;
+        if let Some(unknown) = block.keys().find(|key| !SPEC_KEYS.contains(&key.as_str())) {
+            return Err(refused(format!(
+                "{scope} has a key called {unknown:?}, which Muster does not read. Known keys \
+                 there: {}.",
+                SPEC_KEYS.join(", ")
+            )));
+        }
+        let text = |key: &str| -> Result<Option<String>, String> {
+            match block.get(key) {
+                None => Ok(None),
+                Some(toml::Value::String(text)) if !text.trim().is_empty() => {
+                    Ok(Some(text.clone()))
+                }
+                Some(_) => {
+                    Err(refused(format!("{scope} sets `{key}` to something other than text.")))
+                }
+            }
+        };
+        let source = text("source")?.ok_or_else(|| refused(format!("{scope} has no `source`.")))?;
+        let commit = text("commit")?.ok_or_else(|| refused(format!("{scope} has no `commit`.")))?;
+        if !is_commit(&commit) {
+            return Err(refused(format!(
+                "{scope} pins `commit` to {commit:?}, which is not a whole commit id: 40 or 64 \
+                 lowercase hex digits."
+            )));
+        }
+        let auto_update = match block.get("auto_update") {
+            None => false,
+            Some(toml::Value::Boolean(on)) => *on,
+            Some(_) => {
+                return Err(refused(format!(
+                    "{scope} sets `auto_update` to something other than \
+                                            true or false."
+                )));
+            }
+        };
+        specs.push(PackageSpec {
+            name: name.clone(),
+            source,
+            commit,
+            branch: text("branch")?,
+            auto_update,
+        });
+    }
+    Ok(specs)
+}
+
+/// Why `name` cannot name a package, if it cannot: `[a-z][a-z0-9_-]{0,63}`, so it is a
+/// directory name on every machine and a word in a command.
+pub fn check_name(name: &str) -> Result<(), String> {
+    let mut chars = name.chars();
+    let first_ok = chars.next().is_some_and(|first| first.is_ascii_lowercase());
+    let rest_ok =
+        chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
+    if first_ok && rest_ok && name.len() <= 64 {
+        return Ok(());
+    }
+    Err(format!(
+        "{name:?} is not a package name: a lowercase letter, then up to 63 lowercase letters, \
+         digits, `_` or `-`"
+    ))
+}
+
+/// Whether `text` is a whole commit id, SHA-1 or SHA-256.
+pub fn is_commit(text: &str) -> bool {
+    matches!(text.len(), 40 | 64)
+        && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Where packages are installed, under a Muster home.
+pub fn root(muster_home: &Path) -> PathBuf {
+    muster_home.join("packages")
+}
+
+/// What an install records about the package it installed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    pub name: String,
+    pub source: String,
+    pub commit: String,
+}
+
+impl Record {
+    pub fn to_toml(&self) -> String {
+        toml::to_string(self).unwrap_or_default()
+    }
+
+    /// Reads the record at the root of the installed package `directory`.
+    pub fn read(directory: &Path) -> Option<Record> {
+        let text = muster_adapters::directory::read_regular(&directory.join(RECORD)).ok()?;
+        toml::from_str(&text).ok()
+    }
+
+    /// The commit as a person reads it: its first 12 digits.
+    pub fn short(&self) -> &str {
+        short(&self.commit)
+    }
+
+    /// `name@commit`, shortened: how every listing names a package's version.
+    pub fn label(&self) -> String {
+        format!("{}@{}", self.name, self.short())
+    }
+}
+
+pub fn short(commit: &str) -> &str {
+    commit.get(..12).unwrap_or(commit)
+}
+
+/// A package installed under some root, by the link that names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installed {
+    /// `<root>/<name>`, which the readers follow.
+    pub directory: PathBuf,
+    pub record: Record,
+}
+
+impl Installed {
+    /// Where its content of one kind is: `harnesses/`, `plugins/` or `themes/`.
+    pub fn kind(&self, kind: &str) -> PathBuf {
+        self.directory.join(kind)
+    }
+}
+
+/// Every package installed under `root` whose record names it, in name order. A directory
+/// without a record, or with one naming another package, is not an install and is passed
+/// over: whatever put it there, no install did.
+pub fn installed(root: &Path) -> Vec<Installed> {
+    let Ok(found) = muster_adapters::directory::directories(root) else { return Vec::new() };
+    found
+        .into_iter()
+        .filter_map(|directory| {
+            let record = Record::read(&directory)?;
+            let named = directory.file_name()?.to_str()? == record.name;
+            named.then_some(Installed { directory, record })
+        })
+        .collect()
+}
+
+/// A plugin an installed package holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackagePlugin {
+    pub package: Record,
+    /// The plugin's directory: `plugins/<name>/`.
+    pub directory: PathBuf,
+}
+
+/// Every plugin directory the packages installed under `muster_home` hold, by package then by
+/// directory name: what the app pushes to a daemon as the `package` layer, each with the
+/// package and commit it came from.
+pub fn plugin_sources(muster_home: &Path) -> Vec<PackagePlugin> {
+    installed(&root(muster_home))
+        .into_iter()
+        .flat_map(|package| {
+            let directories =
+                muster_adapters::directory::directories(&package.kind(PLUGINS)).unwrap_or_default();
+            let record = package.record;
+            directories
+                .into_iter()
+                .map(move |directory| PackagePlugin { package: record.clone(), directory })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+
+    fn parsed(text: &str) -> Result<Vec<PackageSpec>, String> {
+        read(&text.parse::<toml::Table>().unwrap())
+    }
+
+    #[test]
+    fn a_package_block_reads_with_its_defaults() {
+        let specs = parsed(&format!(
+            "[packages.widgets]\nsource = \"https://example.com/w.git\"\ncommit = \"{SHA}\"\n\
+             [packages.mine]\nsource = \"~/src/mine\"\ncommit = \"{SHA}\"\nbranch = \"dev\"\n\
+             auto_update = true\n"
+        ))
+        .unwrap();
+        assert_eq!(specs.len(), 2);
+        let widgets = specs.iter().find(|spec| spec.name == "widgets").unwrap();
+        assert_eq!((widgets.branch.as_deref(), widgets.auto_update), (None, false));
+        let mine = specs.iter().find(|spec| spec.name == "mine").unwrap();
+        assert_eq!((mine.branch.as_deref(), mine.auto_update), (Some("dev"), true));
+    }
+
+    #[test]
+    fn a_package_block_is_refused_for_what_would_be_misread() {
+        for (text, said) in [
+            (format!("[packages.Bad]\nsource = \"x\"\ncommit = \"{SHA}\""), "not a package name"),
+            (format!("[packages.a]\ncommit = \"{SHA}\""), "has no `source`"),
+            ("[packages.a]\nsource = \"x\"\ncommit = \"main\"".into(), "not a whole commit id"),
+            (format!("[packages.a]\nsource = \"x\"\ncommit = \"{SHA}\"\nauto = 1"), "\"auto\""),
+            (
+                format!("[packages.a]\nsource = \"x\"\ncommit = \"{SHA}\"\nauto_update = 1"),
+                "true or false",
+            ),
+            ("packages = 3".into(), "not a table"),
+        ] {
+            let refused = parsed(&text).unwrap_err();
+            assert!(refused.contains(said), "{text}: {refused}");
+            assert!(refused.contains("None of the file was applied"), "{refused}");
+        }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("muster-packages-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn install(home: &Path, name: &str, plugins: &[&str]) {
+        let version = root(home).join(".versions").join(name).join(SHA);
+        for plugin in plugins {
+            std::fs::create_dir_all(version.join(PLUGINS).join(plugin)).unwrap();
+        }
+        std::fs::create_dir_all(&version).unwrap();
+        let record = Record { name: name.into(), source: "src".into(), commit: SHA.into() };
+        std::fs::write(version.join(RECORD), record.to_toml()).unwrap();
+        std::os::unix::fs::symlink(&version, root(home).join(name)).unwrap();
+    }
+
+    /// The store and a directory no install made are passed over; each plugin carries its
+    /// package and commit.
+    #[test]
+    fn installed_packages_are_read_through_their_links_with_their_records() {
+        let home = scratch("installed");
+        install(&home, "beta", &["two"]);
+        install(&home, "alpha", &["one", "three"]);
+        std::fs::create_dir_all(root(&home).join("stray/plugins/x")).unwrap();
+        let names: Vec<_> =
+            installed(&root(&home)).into_iter().map(|package| package.record.name).collect();
+        assert_eq!(names, ["alpha", "beta"]);
+        let plugins: Vec<_> = plugin_sources(&home)
+            .into_iter()
+            .map(|plugin| {
+                format!(
+                    "{} {}",
+                    plugin.package.label(),
+                    plugin.directory.file_name().unwrap().to_string_lossy()
+                )
+            })
+            .collect();
+        assert_eq!(
+            plugins,
+            ["alpha@0123456789ab one", "alpha@0123456789ab three", "beta@0123456789ab two"]
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+}

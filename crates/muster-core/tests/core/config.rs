@@ -241,6 +241,11 @@ fn config_conformance() {
                     Some(json!(notifications(parsed.notifications)))
                         .filter(|set| set != &json!([])),
                 ),
+                (
+                    "packages",
+                    Some(json!(parsed.packages.iter().map(package).collect::<Vec<_>>()))
+                        .filter(|set| set != &json!([])),
+                ),
             ]),
             // The refusal itself, not a code. Whether the sentence names the key somebody
             // mistyped is the whole of what this file is protecting, and a taxonomy of error
@@ -426,4 +431,14 @@ fn a_config_override_does_not_hide_an_invalid_theme_key() {
     })
     .unwrap_err();
     assert!(error.contains("example.toml") && error.contains("foreground"), "{error}");
+}
+
+fn package(spec: &muster_core::packages::PackageSpec) -> Value {
+    json!({
+        "name": spec.name,
+        "source": spec.source,
+        "commit": spec.commit,
+        "branch": spec.branch,
+        "auto_update": spec.auto_update,
+    })
 }

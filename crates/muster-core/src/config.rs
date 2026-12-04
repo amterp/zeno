@@ -71,6 +71,8 @@ pub struct Config {
     /// (`refresh_adapters_at_launch`). Off unless the file says `true`, since a refresh runs
     /// programs a harness directory ships, unasked.
     pub refresh_adapters_at_launch: bool,
+    /// The packages `[packages]` names, each pinned to a commit.
+    pub packages: Vec<crate::packages::PackageSpec>,
     /// Default chords the file took for something of its own, which the actions they shipped
     /// on gave up. Empty for almost every file; the caller logs each one.
     pub given_up: Vec<GivenUp>,
@@ -584,7 +586,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 28] = [
+const ROOT_KEYS: [&str; 29] = [
     "theme",
     "chrome",
     "daemon",
@@ -613,6 +615,7 @@ const ROOT_KEYS: [&str; 28] = [
     "cursor",
     "shell",
     "notifications",
+    "packages",
 ];
 
 /// The keys a `[harness.<name>]` block may carry.
@@ -739,6 +742,7 @@ pub fn parse_with_theme(
             "refresh_adapters_at_launch",
             "refreshes, when Muster launches, each harness's copy of its adapter that differs",
         )?,
+        packages: crate::packages::read(root)?,
     })
 }
 
