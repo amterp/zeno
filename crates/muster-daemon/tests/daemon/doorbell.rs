@@ -38,7 +38,7 @@ impl Agent {
         let home = agent.daemon.root().join("home");
         let path = home.join(".muster/agent-detection/claude.toml");
         let fake = std::fs::read_to_string(&path).unwrap();
-        let codex = include_str!("../../../muster-detect/manifests/codex.toml");
+        let codex = include_str!("../../../../extras/harnesses/codex/manifest.toml");
         let commands = codex.split_once("[session]").unwrap().1.split_once("[[rules]]").unwrap().0;
         let (prefix, rest) = fake.split_once("[session]").unwrap();
         let rules = rest.split_once("[[rules]]").unwrap().1;

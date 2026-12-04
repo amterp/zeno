@@ -537,12 +537,6 @@ fn installing(verb: &HarnessVerb, here: Option<&Path>) -> Result<Asking, Failure
         HarnessVerb::Refresh { harness, all: _, login } => {
             Ok(Asking::RefreshAdapter { harness: harness.clone(), login: *login })
         }
-        HarnessVerb::BundledAssets => Ok(Asking::Print(
-            muster_adapters::catalog::adapters()
-                .flat_map(|(_, adapter)| adapter.assets.iter().copied())
-                .collect::<Vec<_>>()
-                .join("\n"),
-        )),
         HarnessVerb::CopyReminders => Ok(Asking::CopyReminders),
     }
 }
@@ -592,8 +586,6 @@ pub enum HarnessVerb {
         #[arg(value_name = "PATH")]
         file: String,
     },
-    #[command(hide = true)]
-    BundledAssets,
     #[command(hide = true)]
     CopyReminders,
 }

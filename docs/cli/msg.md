@@ -342,10 +342,10 @@ without its `Stop` hook - an API error, or Esc - and is rung for what it has unr
 in a pane is.
 
 **A Codex session can fetch its own messages with hooks** too, from
-`extras/codex/messaging-hooks.json`: after every tool call, and as each turn starts, what arrived
-is handed to the model as context. Codex has nothing like the background `Stop` hook, so between
-turns it is rung as any agent in a pane is, and the turn the ring starts begins with the messages
-it was rung for - which reach a sandboxed Codex that cannot run `muster` itself.
+`extras/harnesses/codex/plugin/messaging-hooks.json`: after every tool call, and as each turn
+starts, what arrived is handed to the model as context. Codex has nothing like the background `Stop`
+hook, so between turns it is rung as any agent in a pane is, and the turn the ring starts begins
+with the messages it was rung for - which reach a sandboxed Codex that cannot run `muster` itself.
 
 A Claude Code session outside any pane is woken through its inbox socket, and a wake reaches it
 between tool calls or starts a turn if it was idle. **A session started with

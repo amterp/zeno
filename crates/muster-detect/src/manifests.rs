@@ -18,7 +18,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use muster_adapters::catalog::{self, BUNDLED};
+use muster_adapters::catalog::BUNDLED;
 use muster_adapters::directory::{self, AdapterFile};
 use muster_adapters::inbox::InboxSpec;
 
@@ -138,8 +138,8 @@ pub struct Listed {
     /// The manifests for the same agent this one is in use over, lowest layer first.
     pub shadowed: Vec<Source>,
     /// What a person calls the adapter the agent's harness has, when it has one, and the
-    /// harness directory it is in when it is not compiled in.
-    pub adapter: Option<(String, Option<PathBuf>)>,
+    /// harness directory it is in.
+    pub adapter: Option<(String, PathBuf)>,
     /// The harness its manifest extends, when it extends one.
     pub extends: Option<String>,
 }
@@ -176,36 +176,15 @@ pub struct DirectoryAdapter {
     pub directory: PathBuf,
 }
 
-/// The adapter an agent's harness has: from a harness directory, or one compiled into Muster.
-#[derive(Debug, Clone, Copy)]
-pub enum Adapter<'a> {
-    Directory(&'a DirectoryAdapter),
-    Compiled(&'static catalog::Adapter),
-}
-
-impl<'a> Adapter<'a> {
+impl DirectoryAdapter {
     /// What a person calls it: "OpenCode".
     pub fn name(&self) -> &str {
-        match self {
-            Adapter::Directory(found) => &found.adapter.name,
-            Adapter::Compiled(adapter) => adapter.name,
-        }
+        &self.adapter.name
     }
 
     /// The session's inbox, for a harness that has one.
-    pub fn inbox(&self) -> Option<&'a InboxSpec> {
-        match self {
-            Adapter::Directory(found) => found.adapter.inbox.as_ref(),
-            Adapter::Compiled(_) => None,
-        }
-    }
-
-    /// The harness directory it is in, when it is in one.
-    pub fn directory(&self) -> Option<&Path> {
-        match self {
-            Adapter::Directory(found) => Some(&found.directory),
-            Adapter::Compiled(_) => None,
-        }
+    pub fn inbox(&self) -> Option<&InboxSpec> {
+        self.adapter.inbox.as_ref()
     }
 }
 
@@ -429,9 +408,9 @@ impl Manifests {
                 min_engine: Manifest::required_engine(&entry.text),
                 aliases: entry.manifest.aliases().to_vec(),
                 shadowed: entry.shadowed.clone(),
-                adapter: self.adapter_for(entry.agent.id()).map(|adapter| {
-                    (adapter.name().to_string(), adapter.directory().map(Path::to_path_buf))
-                }),
+                adapter: self
+                    .adapter_for(entry.agent.id())
+                    .map(|adapter| (adapter.name().to_string(), adapter.directory.clone())),
                 extends: entry.bases.first().map(|base| base.id().to_string()),
             })
             .collect();
@@ -509,18 +488,13 @@ impl Manifests {
     }
 
     /// The adapter the harness with id `agent` has: the one its harness directory holds, a
-    /// person's over Muster's, else one compiled in. None for a harness with no adapter, whose
-    /// agents are read off their screens alone.
+    /// person's over Muster's. None for a harness with no adapter, whose agents are read off their
+    /// screens alone.
     ///
     /// A harness whose manifest extends another's runs that harness's hooks, so with no adapter
     /// of its own it has the nearest base's.
-    pub fn adapter_for(&self, agent: &str) -> Option<Adapter<'_>> {
-        let own = |id: &str| match self.adapters.get(id) {
-            Some(found) => Some(Adapter::Directory(found)),
-            None => catalog::adapters()
-                .find(|(compiled, _)| *compiled == id)
-                .map(|(_, adapter)| Adapter::Compiled(adapter)),
-        };
+    pub fn adapter_for(&self, agent: &str) -> Option<&DirectoryAdapter> {
+        let own = |id: &str| self.adapters.get(id);
         own(agent).or_else(|| {
             let entry = self.entries.iter().find(|entry| entry.agent.id() == agent)?;
             entry.bases.iter().find_map(|base| own(base.id()))
@@ -572,17 +546,9 @@ impl Manifests {
     }
 
     /// Every agent whose harness has an adapter, with it, by id.
-    pub fn adapters(&self) -> Vec<(&str, Adapter<'_>)> {
-        let mut found: Vec<(&str, Adapter<'_>)> = self
-            .adapters
-            .iter()
-            .map(|(id, found)| (id.as_str(), Adapter::Directory(found)))
-            .chain(
-                catalog::adapters()
-                    .filter(|(id, _)| !self.adapters.contains_key(*id))
-                    .map(|(id, adapter)| (id, Adapter::Compiled(adapter))),
-            )
-            .collect();
+    pub fn adapters(&self) -> Vec<(&str, &DirectoryAdapter)> {
+        let mut found: Vec<(&str, &DirectoryAdapter)> =
+            self.adapters.iter().map(|(id, found)| (id.as_str(), found)).collect();
         found.sort_by_key(|(id, _)| *id);
         found
     }

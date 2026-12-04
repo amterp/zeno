@@ -71,6 +71,12 @@ impl Home {
         self.0.join("home/.muster/extras")
     }
 
+    /// Codex's harness directory as Muster finds it in this home, which is also the marketplace
+    /// it registers.
+    fn codex_directory(&self) -> PathBuf {
+        self.extras().join("harnesses/codex")
+    }
+
     fn muster(&self, arguments: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_muster"))
             .args(arguments)
@@ -118,6 +124,7 @@ fn claude_code_is_installed_through_its_own_plugin_commands() {
 #[test]
 fn a_dry_run_prints_what_would_run_and_runs_nothing() {
     let home = Home::new("dry");
+    home.python();
     home.harness("codex", 0);
     let ran = home.muster(&["harness", "install", "codex", "--dry-run"]);
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
@@ -131,7 +138,7 @@ fn a_dry_run_prints_what_would_run_and_runs_nothing() {
     assert_eq!(
         commands,
         [
-            format!("codex plugin marketplace add {}", home.extras().display()),
+            format!("codex plugin marketplace add {}", home.codex_directory().display()),
             "codex plugin add muster-codex@muster".to_string(),
             "codex features disable daemon_auto_start".to_string()
         ],
@@ -142,6 +149,7 @@ fn a_dry_run_prints_what_would_run_and_runs_nothing() {
 #[test]
 fn a_command_that_fails_stops_the_install_and_says_what_is_left() {
     let home = Home::new("fails");
+    home.python();
     home.harness("codex", 1);
     let ran = home.muster(&["harness", "install", "codex"]);
     assert_eq!(ran.status.code(), Some(1));
@@ -149,7 +157,7 @@ fn a_command_that_fails_stops_the_install_and_says_what_is_left() {
         home.asked("codex"),
         [
             "plugin marketplace list --json",
-            &format!("plugin marketplace add {}", home.extras().display())
+            &format!("plugin marketplace add {}", home.codex_directory().display())
         ],
         "nothing ran after the failure"
     );
@@ -163,6 +171,7 @@ fn a_command_that_fails_stops_the_install_and_says_what_is_left() {
 #[test]
 fn codex_is_installed_again_over_an_earlier_musters_marketplace() {
     let home = Home::new("stale");
+    home.python();
     let earlier = home.0.join("home/.muster/daemon/0.13.0/extras");
     home.codex(&Home::listing(&earlier), "exit 0");
     let ran = home.muster(&["harness", "install", "codex"]);
@@ -172,7 +181,7 @@ fn codex_is_installed_again_over_an_earlier_musters_marketplace() {
         [
             "plugin marketplace list --json".to_string(),
             "plugin marketplace remove muster".to_string(),
-            format!("plugin marketplace add {}", home.extras().display()),
+            format!("plugin marketplace add {}", home.codex_directory().display()),
             "plugin add muster-codex@muster".to_string(),
             "features disable daemon_auto_start".to_string(),
         ]
@@ -180,10 +189,23 @@ fn codex_is_installed_again_over_an_earlier_musters_marketplace() {
     assert!(text(&ran.stdout).contains("refresh_adapters_at_launch = true"));
 }
 
+/// Before Codex's adapter was a harness directory, Muster registered the `extras` it sits in, and
+/// a checkout's own registration is replaced like an install's.
+#[test]
+fn the_extras_codex_was_registered_from_before_it_was_a_directory_is_replaced() {
+    let home = Home::new("before-directories");
+    home.python();
+    home.codex(&Home::listing(&Path::new(EXTRAS).canonicalize().unwrap()), "exit 0");
+    let ran = home.muster(&["harness", "install", "codex"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    assert_eq!(home.asked("codex")[1], "plugin marketplace remove muster");
+}
+
 /// One added from anywhere else is somebody's choice: the add is left to fail, saying so.
 #[test]
 fn a_marketplace_added_from_a_checkout_is_left_alone() {
     let home = Home::new("checkout");
+    home.python();
     let checkout = home.0.join("src/muster/extras");
     std::fs::create_dir_all(&checkout).unwrap();
     home.codex(&Home::listing(&checkout.canonicalize().unwrap()), "exit 0");
@@ -196,6 +218,7 @@ fn a_marketplace_added_from_a_checkout_is_left_alone() {
 #[test]
 fn a_codex_without_the_app_server_setting_is_installed_all_the_same() {
     let home = Home::new("old-codex");
+    home.python();
     let unknown = "echo 'Error: Unknown feature flag: daemon_auto_start' >&2; exit 1";
     home.codex(r#"{"marketplaces": []}"#, unknown);
     let ran = home.muster(&["harness", "install", "codex"]);
@@ -488,8 +511,8 @@ fn a_refresh_helper_may_leave_the_copy_alone() {
     assert_eq!(text(&ran.stdout), "Sprocket uses another source.\n");
 }
 
-/// `--all` refreshes every adapter that can be, compiled in or in a directory, and a harness
-/// that cannot be refreshed is refused naming those that can.
+/// `--all` refreshes every adapter that can be, and a harness that cannot be refreshed is refused
+/// naming those that can.
 #[test]
 fn every_refreshable_adapter_is_refreshed_with_all() {
     let home = Home::new("refresh-all");
@@ -501,7 +524,7 @@ fn every_refreshable_adapter_is_refreshed_with_all() {
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
     let said = text(&ran.stdout);
     assert!(said.contains("Sprocket refreshed.\n"), "{said}");
-    assert!(said.contains("Codex plugin not installed"), "{said}");
+    assert!(said.contains("Codex's adapter is not installed"), "{said}");
 
     let refused = home.muster(&["harness", "refresh", "opencode"]);
     assert_eq!(refused.status.code(), Some(1));
@@ -615,6 +638,7 @@ fn the_json_answer_lists_the_commands_and_whether_they_ran() {
 #[test]
 fn a_codex_json_dry_run_never_queries_the_harness() {
     let home = Home::new("codex-json-dry");
+    home.python();
     home.harness("codex", 0);
     let ran = home.muster(&["--json", "harness", "install", "codex", "--dry-run"]);
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
@@ -628,10 +652,10 @@ fn a_codex_json_dry_run_never_queries_the_harness() {
 fn a_harness_with_no_adapter_is_refused_naming_every_harness_with_one() {
     let home = Home::new("help");
     let said = text(&home.muster(&["harness", "install", "gemini"]).stderr);
-    for (_, harness) in muster_adapters::catalog::adapters() {
-        assert!(said.contains(harness.dir), "the refusal leaves out {}: {said}", harness.dir);
+    for shipped in std::fs::read_dir(Path::new(EXTRAS).join("harnesses")).unwrap() {
+        let id = shipped.unwrap().file_name().into_string().unwrap();
+        assert!(said.contains(&id), "the refusal leaves out {id}: {said}");
     }
-    assert!(said.contains("opencode"), "and the ones in harness directories: {said}");
 }
 
 impl Home {
@@ -639,14 +663,12 @@ impl Home {
         self.0.join("home/.codex/plugins/cache/muster/muster-codex/local")
     }
 
+    /// Muster's Codex plugin as Codex installs it, over any copy already there, and the
+    /// `python3` Codex's helpers run under.
     fn copied_plugin(&self) {
-        for name in
-            [".codex-plugin/plugin.json", "hooks/hooks.json", "messaging-hooks.json", "README.md"]
-        {
-            let path = self.copy().join(name);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::copy(Path::new(EXTRAS).join("codex").join(name), path).unwrap();
-        }
+        self.python();
+        let _ = std::fs::remove_dir_all(self.copy());
+        copy_directory(&Path::new(EXTRAS).join("harnesses/codex/plugin"), &self.copy());
     }
 
     fn refresh_codex(&self, listing: &str) {
@@ -656,7 +678,7 @@ impl Home {
         write!(
             script,
             "\nif [ \"$*\" = 'plugin add muster-codex@muster' ]; then\n\
-             /bin/cp -R '{EXTRAS}/codex/.' '{}'\nfi\n",
+             /bin/cp -R '{EXTRAS}/harnesses/codex/plugin/.' '{}'\nfi\n",
             self.copy().display()
         )
         .unwrap();
@@ -671,6 +693,7 @@ impl Home {
 #[test]
 fn refresh_leaves_a_codex_without_a_plugin_alone() {
     let home = Home::new("refresh-no-plugin");
+    home.python();
     home.harness("codex", 0);
     let ran = home.refresh();
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
@@ -704,13 +727,13 @@ fn refresh_updates_changed_hooks_without_changing_codex_features() {
         [
             "plugin marketplace list --json".to_string(),
             "plugin marketplace remove muster".to_string(),
-            format!("plugin marketplace add {}", home.extras().display()),
+            format!("plugin marketplace add {}", home.codex_directory().display()),
             "plugin add muster-codex@muster".to_string(),
         ]
     );
     assert_eq!(
         std::fs::read(home.copy().join("hooks/hooks.json")).unwrap(),
-        std::fs::read(Path::new(EXTRAS).join("codex/hooks/hooks.json")).unwrap()
+        std::fs::read(Path::new(EXTRAS).join("harnesses/codex/plugin/hooks/hooks.json")).unwrap()
     );
     assert!(text(&ran.stdout).contains("refreshed"), "{}", text(&ran.stdout));
 }
@@ -751,7 +774,7 @@ fn a_failed_refresh_reports_which_command_failed_and_preserves_the_copy() {
     assert_eq!(ran.status.code(), Some(1));
     let said = text(&ran.stderr);
     assert!(said.contains("codex plugin marketplace list --json"), "{said}");
-    assert!(said.contains("muster harness install codex"), "{said}");
+    assert!(said.contains("muster harness refresh codex"), "{said}");
     assert_eq!(std::fs::read_to_string(home.copy().join("hooks/hooks.json")).unwrap(), "{}");
 }
 
@@ -789,7 +812,7 @@ fn codex_success_without_a_refreshed_copy_is_reported_as_a_failure() {
     let home = Home::new("refresh-still-stale");
     home.copied_plugin();
     std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
-    home.codex(&Home::listing(&home.extras().canonicalize().unwrap()), "exit 93");
+    home.codex(&Home::listing(&home.codex_directory().canonicalize().unwrap()), "exit 93");
     let ran = home.refresh();
     assert_eq!(ran.status.code(), Some(1));
     assert!(text(&ran.stderr).contains("still differs"), "{}", text(&ran.stderr));
@@ -801,7 +824,7 @@ fn automatic_refresh_uses_the_login_profiles_path_and_codex_home() {
     let home = Home::new("refresh-login");
     home.copied_plugin();
     std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
-    home.refresh_codex(&Home::listing(&home.extras().canonicalize().unwrap()));
+    home.refresh_codex(&Home::listing(&home.codex_directory().canonicalize().unwrap()));
     let custom = home.0.join("custom-codex");
     std::fs::rename(home.0.join("home/.codex"), &custom).unwrap();
     let copy = custom.join("plugins/cache/muster/muster-codex/local");
@@ -837,16 +860,116 @@ fn automatic_refresh_uses_the_login_profiles_path_and_codex_home() {
     assert!(!text(&ran.stdout).contains("login profile output"));
     assert_eq!(
         std::fs::read(copy.join("hooks/hooks.json")).unwrap(),
-        std::fs::read(Path::new(EXTRAS).join("codex/hooks/hooks.json")).unwrap()
+        std::fs::read(Path::new(EXTRAS).join("harnesses/codex/plugin/hooks/hooks.json")).unwrap()
     );
     assert_eq!(
         home.asked("codex"),
         [
             "plugin marketplace list --json".to_string(),
-            format!("plugin marketplace add {}", home.extras().display()),
+            format!("plugin marketplace add {}", home.codex_directory().display()),
             "plugin add muster-codex@muster".to_string(),
         ]
     );
+}
+
+/// Adding the plugin again turns it on (Codex 0.173), so a refresh puts back a plugin the person
+/// had turned off.
+#[test]
+fn a_refresh_leaves_a_turned_off_plugin_turned_off() {
+    let home = Home::new("refresh-turned-off");
+    home.copied_plugin();
+    std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
+    home.refresh_codex(&Home::listing(&home.codex_directory().canonicalize().unwrap()));
+    let config = home.0.join("home/.codex/config.toml");
+    std::fs::write(
+        &config,
+        "model = \"x\"\n\n[plugins.\"muster-codex@muster\"]\nenabled = false\n\n[features]\n",
+    )
+    .unwrap();
+    let codex = home.0.join("bin/codex");
+    let mut script = std::fs::read_to_string(&codex).unwrap();
+    write!(
+        script,
+        "if [ \"$*\" = 'plugin add muster-codex@muster' ]; then\n\
+         /usr/bin/sed -i '' 's/enabled = false/enabled = true/' '{}'\nfi\n",
+        config.display()
+    )
+    .unwrap();
+    std::fs::write(codex, script).unwrap();
+    let ran = home.refresh();
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    assert!(text(&ran.stdout).contains("stays turned off"), "{}", text(&ran.stdout));
+    assert_eq!(
+        std::fs::read_to_string(&config).unwrap(),
+        "model = \"x\"\n\n[plugins.\"muster-codex@muster\"]\nenabled = false\n\n[features]\n"
+    );
+}
+
+impl Home {
+    /// What Codex's `differs` helper answers about the copy in this home, run as Muster runs it.
+    fn codex_differs(&self, codex_home: Option<&Path>) -> Option<i32> {
+        let mut command = Command::new(Path::new(EXTRAS).join("harnesses/codex/helpers/differs"));
+        command
+            .env_clear()
+            .env("HOME", self.0.join("home"))
+            .env("PATH", self.0.join("bin"))
+            .env("MUSTER_HARNESS_DIR", Path::new(EXTRAS).join("harnesses/codex"));
+        if let Some(codex_home) = codex_home {
+            command.env("CODEX_HOME", codex_home);
+        }
+        command.output().unwrap().status.code()
+    }
+}
+
+/// Codex's copy is compared file by file with the plugin this directory ships, documentation
+/// aside, and the newest copy is the one Codex runs.
+#[test]
+fn codexs_copy_differs_when_a_shipped_file_is_missing_or_changed() {
+    let home = Home::new("codex-differs");
+    home.python();
+    assert_eq!(home.codex_differs(None), Some(3), "no copy");
+    home.copied_plugin();
+    assert_eq!(home.codex_differs(None), Some(0), "the shipped plugin");
+    std::fs::write(home.copy().join("README.md"), "# an older readme").unwrap();
+    assert_eq!(home.codex_differs(None), Some(0), "documentation alone");
+    std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
+    assert_eq!(home.codex_differs(None), Some(10), "other hooks");
+    home.copied_plugin();
+    std::fs::remove_file(home.copy().join("messaging-hooks.json")).unwrap();
+    assert_eq!(home.codex_differs(None), Some(10), "a file missing");
+
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    let newer = home.copy().with_file_name("0.2");
+    copy_directory(&Path::new(EXTRAS).join("harnesses/codex/plugin"), &newer);
+    assert_eq!(home.codex_differs(None), Some(0), "the older copy is not what Codex runs");
+
+    let elsewhere = home.0.join("custom-codex");
+    assert_eq!(home.codex_differs(Some(&elsewhere)), Some(3), "CODEX_HOME is where it looks");
+}
+
+/// A step of Codex's helpers that runs past its limit is stopped with everything it started, and
+/// said by the command it was.
+#[test]
+fn a_codex_step_past_its_limit_is_stopped_with_what_it_started() {
+    let home = Home::new("codex-step-limit");
+    let leader = home.0.join("leader");
+    let script = format!(
+        "import sys\nsys.dont_write_bytecode = True\nfrom codex_plugin import Steps, StepFailed\n\
+         try:\n    Steps(1, 60).run(['/bin/sh', '-c', 'echo $$ > {}; sleep 30 & sleep 30'])\n\
+         except StepFailed as failed:\n    print(failed)\n",
+        leader.display()
+    );
+    let ran = Command::new("/bin/sh")
+        .args(["-c", "exec python3 -c \"$0\"", &script])
+        .current_dir(Path::new(EXTRAS).join("harnesses/codex/helpers"))
+        .output()
+        .unwrap();
+    let said = text(&ran.stdout);
+    assert!(said.contains("`/bin/sh -c echo"), "{said}{}", text(&ran.stderr));
+    assert!(said.contains("timed out after 1 seconds"), "{said}");
+    let group: i32 = std::fs::read_to_string(&leader).unwrap().trim().parse().unwrap();
+    // SAFETY: signal 0 only asks whether the group has a member.
+    assert_eq!(unsafe { libc::kill(-group, 0) }, -1, "the step's group is empty");
 }
 
 impl Home {
@@ -910,7 +1033,10 @@ impl Home {
             .output()
             .expect("a python3 for Antigravity's helpers");
         let python = String::from_utf8(python.stdout).unwrap();
-        std::os::unix::fs::symlink(python.trim(), self.0.join("bin/python3")).unwrap();
+        let linked = self.0.join("bin/python3");
+        if !linked.exists() {
+            std::os::unix::fs::symlink(python.trim(), linked).unwrap();
+        }
     }
 
     fn agy_copy(&self) -> PathBuf {

@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Says whether Codex's copy of Muster's plugin differs from this directory's: exit 0 when it
+matches, 10 when it differs, 3 when Codex has no copy (Fencil harness-adapter-helpers). Codex
+copies the plugin into its cache when it is installed and never again, so the copy keeps whatever
+Muster it came from. Content is compared rather than a version, because development builds share
+one."""
+
+import sys
+
+# A cache written beside this file would change the directory Muster fingerprints.
+sys.dont_write_bytecode = True
+
+from codex_plugin import codex_home, copy_now, differs
+
+home = codex_home()
+copy = copy_now(home) if home else None
+if copy is None:
+    sys.exit(3)
+sys.exit(10 if differs(copy) else 0)

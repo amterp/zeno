@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Adds Muster's Codex plugin again over the copy Codex keeps, keeping whether the person had it
+turned off. Muster runs this only once `differs` says the copy differs, and checks it afterwards
+(Fencil harness-adapter-helpers). Exit 0 when refreshed, 3 when nothing is installed, 4 when the
+copy was left alone on purpose."""
+
+import fcntl
+import sys
+
+# A cache written beside this file would change the directory Muster fingerprints.
+sys.dont_write_bytecode = True
+
+from codex_plugin import (
+    LISTING, Steps, Trouble, codex_home, copy_now, differs, disable_again,
+    is_ours, is_stale, plugin_commands, plugin_disabled, registered, say_stopped,
+)
+
+# Ten seconds a command, as many as fit in the minute Muster gives a refresh helper.
+STEPS = Steps(step_seconds=10, helper_seconds=60)
+
+
+def left_alone(why):
+    print(why)
+    sys.exit(4)
+
+
+home = codex_home()
+copy = copy_now(home) if home else None
+if copy is None:
+    print("Codex plugin not installed; nothing to refresh.")
+    sys.exit(3)
+try:
+    (home / "plugins").mkdir(parents=True, exist_ok=True)
+    lock = open(home / "plugins/.muster-refresh.lock", "a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        left_alone("Another Muster is already refreshing Codex's plugin.")
+    copy = copy_now(home)
+    if copy is None:
+        print("Codex plugin not installed; nothing to refresh.")
+        sys.exit(3)
+    if not differs(copy):
+        print("Codex plugin matches this Muster; another launch refreshed it.")
+        sys.exit(0)
+    root = registered(STEPS.require(LISTING))
+    if root is None:
+        left_alone("Codex's muster marketplace is not registered; nothing was installed.")
+    replace = is_stale(root)
+    if not replace and not is_ours(root):
+        left_alone("Codex's muster marketplace uses another source; it was left alone.")
+    turned_off = plugin_disabled(home)
+    for words in plugin_commands(replace):
+        STEPS.require(words)
+    if turned_off:
+        disable_again(home)
+    off = " It stays turned off, as it was." if turned_off else ""
+    print(f"Codex plugin refreshed; restart Codex and review changed hooks in /hooks.{off}")
+# Muster says what a failure leaves and what to run, around the reason given here.
+except (OSError, Trouble) as trouble:
+    say_stopped(trouble)

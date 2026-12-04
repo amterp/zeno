@@ -384,7 +384,6 @@ impl AdapterFile {
                 .iter()
                 .map(|words| Step {
                     words: words.iter().map(|word| word.replace(PLACEHOLDER, &raw)).collect(),
-                    done_if_said: None,
                 })
                 .collect(),
             then: self.then.iter().map(|line| line.replace(PLACEHOLDER, &quoted)).collect(),

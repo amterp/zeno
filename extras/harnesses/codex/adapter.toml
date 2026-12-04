@@ -1,0 +1,24 @@
+# How Muster installs Codex's adapter (`muster harness install codex`), and checks and refreshes
+# the copy Codex keeps of it (`muster harness refresh codex`). `{dir}` is this directory, wherever
+# Muster or a person keeps it; it is also the `muster` marketplace Codex adds, whose one plugin is
+# `plugin/`.
+contract = 1
+name = "Codex"
+
+[install]
+then = [
+  "Codex runs a hook only once you trust it: review them in /hooks in a session.",
+  "Sessions already running take the plugin up when they restart.",
+  "daemon_auto_start is now off, so each Codex session runs its own commands and hooks. Left on, Codex runs every session's in one shared app-server that carries the first session's pane, and Muster refuses the reports that come through it. `codex agents` needs that server; `codex features enable daemon_auto_start` turns it back on.",
+  "An app-server already running still takes new sessions until `codex app-server daemon stop`, which ends the sessions running in it.",
+  "Codex keeps its own copy of the plugin: after updating Muster, `muster harness refresh codex` brings it up to date, as launching Muster does with refresh_adapters_at_launch = true in config.toml. Review changed hooks in /hooks after restarting Codex.",
+  "{dir}/README.md has the messaging hooks and what its sandbox needs. The helpers need Python 3.",
+]
+on_failure = "If it says a `muster` marketplace is already added from somewhere else, such as a checkout of Muster's source, `codex plugin marketplace remove muster` makes room for this one."
+
+# Codex copies the plugin into its own cache when it is installed, and keeps that copy until it
+# is added again. Adding it again also turns it back on, which the refresh helper undoes.
+[helpers]
+install = "{dir}/helpers/install"
+differs = "{dir}/helpers/differs"
+refresh = "{dir}/helpers/refresh"

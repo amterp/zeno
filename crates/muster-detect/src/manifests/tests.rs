@@ -7,9 +7,9 @@ use std::path::PathBuf;
 use super::*;
 use crate::State;
 
-fn codex(version: &str, state: &str, contains: &str) -> String {
+fn cursor(version: &str, state: &str, contains: &str) -> String {
     format!(
-        "id = \"codex\"\nversion = \"{version}\"\nmin_engine_version = 1\n\n\
+        "id = \"cursor\"\nversion = \"{version}\"\nmin_engine_version = 1\n\n\
          [[rules]]\nid = \"test\"\nstate = \"{state}\"\ncontains = [\"{contains}\"]\n"
     )
 }
@@ -134,21 +134,21 @@ fn script_paths_find_an_agent_inside_its_package() {
 #[test]
 fn an_app_manifest_replaces_the_built_in_one() {
     let (manifests, warnings) =
-        load(&[("codex.toml".into(), codex("9999.01.01.1", "blocked", "app-ready"))], None);
+        load(&[("cursor.toml".into(), cursor("9999.01.01.1", "blocked", "app-ready"))], None);
     assert_eq!(warnings, []);
-    assert_eq!(detect(&manifests, "codex", "app-ready").state, State::Blocked);
+    assert_eq!(detect(&manifests, "cursor", "app-ready").state, State::Blocked);
     assert_eq!(
-        manifests.source(&Agent::new("codex")),
-        Some(&Source::App("codex.toml".to_string()))
+        manifests.source(&Agent::new("cursor")),
+        Some(&Source::App("cursor.toml".to_string()))
     );
 }
 
 #[test]
 fn an_older_app_manifest_does_not_shadow_a_newer_built_in_one() {
     let (manifests, warnings) =
-        load(&[("codex.toml".into(), codex("2026.06.10.0", "blocked", "app-ready"))], None);
-    assert_eq!(detect(&manifests, "codex", "app-ready").state, State::Idle);
-    assert_eq!(manifests.source(&Agent::new("codex")), Some(&Source::BuiltIn));
+        load(&[("cursor.toml".into(), cursor("2026.06.10.0", "blocked", "app-ready"))], None);
+    assert_eq!(detect(&manifests, "cursor", "app-ready").state, State::Idle);
+    assert_eq!(manifests.source(&Agent::new("cursor")), Some(&Source::BuiltIn));
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].problem.contains("older than"), "{}", warnings[0]);
 }
@@ -156,9 +156,9 @@ fn an_older_app_manifest_does_not_shadow_a_newer_built_in_one() {
 #[test]
 fn an_app_manifest_must_be_versioned_and_gated() {
     let unversioned =
-        "id = \"codex\"\nmin_engine_version = 1\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
+        "id = \"cursor\"\nmin_engine_version = 1\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
     let ungated =
-        "id = \"codex\"\nversion = \"9999.1\"\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
+        "id = \"cursor\"\nversion = \"9999.1\"\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
     let (_, warnings) =
         load(&[("a.toml".into(), unversioned.into()), ("b.toml".into(), ungated.into())], None);
     assert_eq!(warnings.len(), 2);
@@ -168,46 +168,46 @@ fn an_app_manifest_must_be_versioned_and_gated() {
 
 #[test]
 fn a_manifest_for_a_newer_engine_is_refused_for_that_rather_than_its_new_keys() {
-    let newer = "id = \"codex\"\nversion = \"9999.1\"\nmin_engine_version = 99\nnew_key = 1\n\
+    let newer = "id = \"cursor\"\nversion = \"9999.1\"\nmin_engine_version = 99\nnew_key = 1\n\
                  [[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
-    let (manifests, warnings) = load(&[("codex.toml".into(), newer.into())], None);
-    assert_eq!(manifests.source(&Agent::new("codex")), Some(&Source::BuiltIn));
+    let (manifests, warnings) = load(&[("cursor.toml".into(), newer.into())], None);
+    assert_eq!(manifests.source(&Agent::new("cursor")), Some(&Source::BuiltIn));
     assert!(warnings[0].problem.contains("needs detection engine 99"), "{}", warnings[0]);
 }
 
 #[test]
 fn a_local_override_shadows_the_app_manifest() {
     let overrides =
-        Overrides::new("shadows", &[("codex.toml", &codex("1", "idle", "local-ready"))]);
+        Overrides::new("shadows", &[("cursor.toml", &cursor("1", "idle", "local-ready"))]);
     let (manifests, warnings) = load(
-        &[("codex.toml".into(), codex("9999.01.01.1", "blocked", "app-ready"))],
+        &[("cursor.toml".into(), cursor("9999.01.01.1", "blocked", "app-ready"))],
         Some(&overrides.0),
     );
     assert_eq!(warnings, []);
-    assert_eq!(detect(&manifests, "codex", "local-ready").rule.as_deref(), Some("test"));
-    assert_eq!(detect(&manifests, "codex", "app-ready").rule, None);
-    assert!(matches!(manifests.source(&Agent::new("codex")), Some(Source::Override(_))));
+    assert_eq!(detect(&manifests, "cursor", "local-ready").rule.as_deref(), Some("test"));
+    assert_eq!(detect(&manifests, "cursor", "app-ready").rule, None);
+    assert!(matches!(manifests.source(&Agent::new("cursor")), Some(Source::Override(_))));
 }
 
 #[test]
 fn an_invalid_override_falls_back_to_the_app_manifest() {
-    let overrides = Overrides::new("invalid", &[("codex.toml", "id = ")]);
+    let overrides = Overrides::new("invalid", &[("cursor.toml", "id = ")]);
     let (manifests, warnings) = load(
-        &[("codex.toml".into(), codex("9999.01.01.1", "blocked", "app-ready"))],
+        &[("cursor.toml".into(), cursor("9999.01.01.1", "blocked", "app-ready"))],
         Some(&overrides.0),
     );
-    assert_eq!(detect(&manifests, "codex", "app-ready").state, State::Blocked);
+    assert_eq!(detect(&manifests, "cursor", "app-ready").state, State::Blocked);
     assert_eq!(warnings.len(), 1);
     assert!(matches!(warnings[0].source, Source::Override(_)));
 }
 
 #[test]
 fn an_override_named_for_another_agent_is_refused() {
-    let overrides = Overrides::new("misnamed", &[("gemini.toml", &codex("1", "blocked", "x"))]);
+    let overrides = Overrides::new("misnamed", &[("gemini.toml", &cursor("1", "blocked", "x"))]);
     let (manifests, warnings) = load(&[], Some(&overrides.0));
-    assert_eq!(manifests.source(&Agent::new("codex")), Some(&Source::BuiltIn));
+    assert_eq!(manifests.source(&Agent::new("cursor")), Some(&Source::BuiltIn));
     assert_eq!(manifests.source(&Agent::new("gemini")), Some(&Source::BuiltIn));
-    assert!(warnings[0].problem.contains("name it codex.toml"), "{}", warnings[0]);
+    assert!(warnings[0].problem.contains("name it cursor.toml"), "{}", warnings[0]);
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn no_agent_is_unknown_and_a_vanished_one_is_idle() {
 
 #[test]
 fn loading_the_same_manifests_again_changes_no_agent() {
-    let app = [("codex.toml".to_string(), codex("9999.1.1.1", "working", "x"))];
+    let app = [("cursor.toml".to_string(), cursor("9999.1.1.1", "working", "x"))];
     let (before, _) = load(&app, None);
     let (after, _) = load(&app, None);
     assert_eq!(after.changed_since(&before), []);
@@ -248,9 +248,9 @@ fn loading_the_same_manifests_again_changes_no_agent() {
 
 #[test]
 fn an_app_manifest_shadowed_by_an_override_changes_nothing_in_use() {
-    let overrides = Overrides::new("shadowed", &[("codex.toml", &codex("1", "blocked", "o"))]);
+    let overrides = Overrides::new("shadowed", &[("cursor.toml", &cursor("1", "blocked", "o"))]);
     let (before, _) = load(&[], Some(&overrides.0));
-    let app = [("codex.toml".to_string(), codex("9999.1.1.1", "working", "x"))];
+    let app = [("cursor.toml".to_string(), cursor("9999.1.1.1", "working", "x"))];
     let (after, _) = load(&app, Some(&overrides.0));
     assert_eq!(after.changed_since(&before), []);
 }
@@ -258,9 +258,9 @@ fn an_app_manifest_shadowed_by_an_override_changes_nothing_in_use() {
 #[test]
 fn a_changed_added_or_removed_manifest_is_that_agents_change_alone() {
     let (before, _) = load(&[], None);
-    let app = [("codex.toml".to_string(), codex("9999.1.1.1", "working", "x"))];
+    let app = [("cursor.toml".to_string(), cursor("9999.1.1.1", "working", "x"))];
     let (changed, _) = load(&app, None);
-    assert_eq!(changed.changed_since(&before), [Agent::new("codex")]);
+    assert_eq!(changed.changed_since(&before), [Agent::new("cursor")]);
 
     let sprite = "id = \"sprite\"\n\
                   [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"busy\"]\n";
@@ -329,15 +329,15 @@ fn a_claude_suggestion_notice_leaves_its_idle_prompt_readable() {
 /// `muster harness list` says of where a manifest came from must not depend on its text.
 #[test]
 fn an_override_equal_to_the_built_in_is_the_override() {
-    let codex = BUNDLED.iter().find(|harness| harness.id == "codex").unwrap().manifest;
-    let overrides = Overrides::new("equal", &[("codex.toml", codex)]);
+    let cursor = BUNDLED.iter().find(|harness| harness.id == "cursor").unwrap().manifest;
+    let overrides = Overrides::new("equal", &[("cursor.toml", cursor)]);
     let (manifests, warnings) = load(&[], Some(&overrides.0));
     assert_eq!(warnings, []);
-    let path = overrides.0.join("codex.toml");
-    assert_eq!(manifests.source(&Agent::new("codex")), Some(&Source::Override(path.clone())));
+    let path = overrides.0.join("cursor.toml");
+    assert_eq!(manifests.source(&Agent::new("cursor")), Some(&Source::Override(path.clone())));
     let listed = manifests.listing();
-    let codex = listed.iter().find(|listed| listed.agent.id() == "codex").unwrap();
-    assert_eq!(codex.source, Source::Override(path));
+    let cursor = listed.iter().find(|listed| listed.agent.id() == "cursor").unwrap();
+    assert_eq!(cursor.source, Source::Override(path));
     assert!(listed.windows(2).all(|pair| pair[0].agent.id() < pair[1].agent.id()), "by id");
 }
 
@@ -346,11 +346,11 @@ fn an_override_equal_to_the_built_in_is_the_override() {
 #[test]
 fn reading_one_override_says_what_loading_says() {
     let newer =
-        "id = \"codex\"\nmin_engine_version = 99\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
+        "id = \"cursor\"\nmin_engine_version = 99\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
     for (name, file, text) in [
-        ("parse", "codex.toml", "id = "),
-        ("misnamed", "claude.toml", codex("1", "blocked", "x").as_str()),
-        ("engine", "codex.toml", newer),
+        ("parse", "cursor.toml", "id = "),
+        ("misnamed", "claude.toml", cursor("1", "blocked", "x").as_str()),
+        ("engine", "cursor.toml", newer),
     ] {
         let overrides = Overrides::new(&format!("read-{name}"), &[(file, text)]);
         let (_, warnings) = load(&[], Some(&overrides.0));
@@ -471,7 +471,7 @@ fn a_person_s_harness_directory_is_over_muster_s_and_says_what_it_shadows() {
     let listed = listed.expect("sprocket is listed");
     assert_eq!(listed.source, Source::Directory(mine.0.join("sprocket")));
     assert_eq!(listed.shadowed, [Source::Shipped(shipped.0.join("sprocket"))]);
-    assert_eq!(listed.adapter, Some(("My Sprocket".to_string(), Some(mine.0.join("sprocket")))));
+    assert_eq!(listed.adapter, Some(("My Sprocket".to_string(), mine.0.join("sprocket"))));
 }
 
 /// A synced copy sits between Muster's own and the machine's own: it beats the shipped
@@ -506,11 +506,11 @@ fn a_synced_harness_directory_is_over_muster_s_and_under_the_machine_s_own() {
         sprocket.shadowed,
         [Source::Shipped(shipped.0.join("sprocket")), Source::Synced(synced.0.join("sprocket"))]
     );
-    assert_eq!(sprocket.adapter, Some(("My Sprocket".to_string(), Some(mine.0.join("sprocket")))));
+    assert_eq!(sprocket.adapter, Some(("My Sprocket".to_string(), mine.0.join("sprocket"))));
 
     let widget = listed("widget");
     assert_eq!(widget.source, Source::Synced(synced.0.join("widget")));
-    assert_eq!(widget.adapter, Some(("Widget".to_string(), Some(synced.0.join("widget")))));
+    assert_eq!(widget.adapter, Some(("Widget".to_string(), synced.0.join("widget"))));
 
     let (without_mine, _) = Manifests::load(&Sources {
         shipped: Some(&shipped.0),
@@ -561,8 +561,8 @@ fn an_override_file_is_over_a_harness_directory_whose_adapter_stays() {
     );
     let adapter = manifests.adapter_for("sprocket").expect("the directory's adapter stays");
     assert_eq!(
-        (adapter.name(), adapter.directory()),
-        ("My Sprocket", Some(&*mine.0.join("sprocket")))
+        (adapter.name(), adapter.directory.as_path()),
+        ("My Sprocket", mine.0.join("sprocket").as_path())
     );
 }
 
@@ -589,7 +589,7 @@ fn a_harness_directory_without_an_adapter_leaves_the_one_below_in_place() {
 #[test]
 fn a_compiled_adapter_is_an_adapter_too_and_a_harness_without_one_has_none() {
     let manifests = shipped_in_checkout();
-    assert!(matches!(manifests.adapter_for("codex"), Some(Adapter::Compiled(_))));
+    assert_eq!(manifests.adapter_for("codex").map(DirectoryAdapter::name), Some("Codex"));
     assert!(manifests.adapter_for("gemini").is_none());
 }
 
@@ -938,19 +938,20 @@ fn a_chain_of_eight_bases_loads_and_a_ninth_is_refused_in_whichever_order_they_a
 
 #[test]
 fn a_cycle_refuses_the_manifest_that_closes_it_whichever_is_read_first() {
-    // An override of codex extends v, and v extends codex: v over the built-in codex is a
+    // An override of cursor extends v, and v extends cursor: v over the built-in cursor is a
     // manifest; the override is the one that makes the loop.
-    let dir = Overrides::new("cycle-v", &[("v/manifest.toml", &variant("v", "codex", "v waits"))]);
-    let overrides = Overrides::new("cycle-codex", &[("codex.toml", &variant("codex", "v", "x"))]);
+    let dir = Overrides::new("cycle-v", &[("v/manifest.toml", &variant("v", "cursor", "v waits"))]);
+    let overrides =
+        Overrides::new("cycle-cursor", &[("cursor.toml", &variant("cursor", "v", "x"))]);
     let (manifests, warnings) = Manifests::load(&Sources {
         harnesses: Some(&dir.0),
         overrides: Some(&overrides.0),
         ..Sources::default()
     });
-    assert_eq!(manifests.source(&Agent::new("codex")), Some(&Source::BuiltIn));
-    assert_eq!(manifests.bases(&Agent::new("v")), [Agent::new("codex")]);
+    assert_eq!(manifests.source(&Agent::new("cursor")), Some(&Source::BuiltIn));
+    assert_eq!(manifests.bases(&Agent::new("v")), [Agent::new("cursor")]);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert_eq!(warnings[0].source, Source::Override(overrides.0.join("codex.toml")));
+    assert_eq!(warnings[0].source, Source::Override(overrides.0.join("cursor.toml")));
     assert!(warnings[0].problem.contains("extends it in turn"), "{warnings:?}");
 }
 

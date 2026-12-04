@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::process::Command;
 
-use super::{REFRESH_PATIENCE, run_within};
+use super::{LOGIN_PATIENCE, run_within};
 
 const MARKER: &[u8] = b"\0MUSTER_REFRESH_ENV\0";
 
@@ -23,7 +23,7 @@ pub(super) fn environment(
         .args(["-l", "-i", "-c", "printf '\\000MUSTER_REFRESH_ENV\\000'; exec /usr/bin/env -0"])
         .env_clear()
         .envs(inherited);
-    let output = run_within(&mut command, REFRESH_PATIENCE)
+    let output = run_within(&mut command, LOGIN_PATIENCE)
         .map_err(|error| failed(&shell, &error.to_string()))?
         .ok_or_else(|| failed(&shell, "it timed out after 10 seconds and was stopped"))?;
     if !output.status.success() {

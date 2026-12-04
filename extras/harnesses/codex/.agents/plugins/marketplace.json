@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "muster-codex",
-      "source": "./codex",
+      "source": "./plugin",
       "description": "Reports Codex's state and sub-agents to the Muster daemon that owns its pane."
     }
   ]

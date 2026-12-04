@@ -207,9 +207,8 @@ Sessions already running take an adapter up when they restart.
 
 The adapters are in `Muster.app/Contents/Resources/extras/`. An SSH machine Muster installed a
 daemon on has them too, linked at `~/.muster/extras`, which keeps its path across an update. From
-a source checkout, they are its `extras/`. Claude Code's, Antigravity's and OpenCode's are harness
-directories in `<extras>/harnesses/`, laid out as one of your own is (below), and so they install
-the way yours does.
+a source checkout, they are its `extras/`. Each is a harness directory in `<extras>/harnesses/`,
+laid out as one of your own is (below), and so installs the way yours does.
 
 **Claude Code**: a plugin for its hooks, then a statusline and optional messaging hooks by hand,
 since Claude Code takes a statusline only from its settings.
@@ -223,36 +222,37 @@ the first command fail; `claude plugin marketplace remove muster` makes room for
 
 **Codex**: a plugin for its hooks, optional messaging hooks, and its shared app-server turned off.
 
-    codex plugin marketplace add <extras>
+    codex plugin marketplace add <extras>/harnesses/codex
     codex plugin add muster-codex@muster
     codex features disable daemon_auto_start
 
 Codex runs a hook only once you trust it, in `/hooks`. Left on, `daemon_auto_start` runs every Codex
 session's commands and hooks in one app-server that carries the first session's pane, and Muster
-refuses every report and `muster msg` request that comes through it (`muster docs limits`);
-`codex features enable daemon_auto_start` turns it back on, at the cost of those. An app-server already running
-still takes new sessions until `codex app-server daemon stop`, which install leaves to you because
-it ends the sessions running there. Codex installs a copy of the plugin, recorded against the
-resolved path of `<extras>`. With `refresh_adapters_at_launch = true` in `config.toml`, the Muster
-app reads your login-shell environment at launch, checks its local copy in the background and
-refreshes it when its content changes; without it, `muster harness refresh codex` does the same
-when you run it. An unchanged
-copy, including one differing only in Markdown, is left alone so it does not ask you to trust the
-same hooks again. Refresh only runs for an installed plugin whose `muster` marketplace is still
-registered. It replaces a marketplace an earlier Muster install left and leaves one added from
-another source, such as a checkout, alone. It never changes `daemon_auto_start`.
+refuses every report and `muster msg` request that comes through it (`muster docs limits`); `codex
+features enable daemon_auto_start` turns it back on, at the cost of those. An app-server already
+running still takes new sessions until `codex app-server daemon stop`, which install leaves to you
+because it ends the sessions running there. Codex installs a copy of the plugin, recorded against
+the resolved path of `<extras>/harnesses/codex`. With `refresh_adapters_at_launch = true` in
+`config.toml`, the Muster app reads your login-shell environment at launch, checks its local copy in
+the background and refreshes it when its content changes; without it, `muster harness refresh codex`
+does the same when you run it. An unchanged copy, including one differing only in Markdown, is left
+alone so it does not ask you to trust the same hooks again. Refresh only runs for an installed
+plugin whose `muster` marketplace is still registered. It replaces a marketplace an earlier Muster
+install left, and the `<extras>` a Muster registered before Codex's adapter was a harness directory,
+and leaves one added from another source, such as another checkout, alone. Adding the plugin again
+turns it on, so a refresh turns a plugin you had turned off back off. It never changes
+`daemon_auto_start`. Codex's helpers need Python 3.
 
 After a refresh, restart Codex and review the changed hooks in `/hooks` before trusting them.
-Sessions already running keep their loaded adapter until they restart. Reading the login
-environment and each refresh command have separate 10-second limits. A failure leaves a warning
+Sessions already running keep their loaded adapter until they restart. Reading the login environment
+and each Codex command a refresh runs have separate 10-second limits. A failure leaves a warning
 with the repair command in Muster's run log. `muster window` still says when the copy differs.
 `muster harness refresh codex --login` runs the same check by hand; without `--login` it uses the
 current environment. `muster harness install codex` reinstalls it explicitly.
 
-Its sandbox refuses a command connecting to Muster's daemon, so a sandboxed
-Codex cannot run `muster msg read` or `post` itself unless its sandbox may use the network; the
-messaging hooks hand it what it is sent regardless. `extras/codex/README.md` has both, and the
-setting's cost.
+Its sandbox refuses a command connecting to Muster's daemon, so a sandboxed Codex cannot run `muster
+msg read` or `post` itself unless its sandbox may use the network; the messaging hooks hand it what
+it is sent regardless. `extras/harnesses/codex/README.md` has both, and the setting's cost.
 
 **OpenCode**: a plugin for its state, context and cost. OpenCode's `plugin` command installs npm
 modules rather than a file, so `muster harness install opencode` runs nothing and prints these:

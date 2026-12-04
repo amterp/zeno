@@ -2535,7 +2535,7 @@ mod tests {
             stale_adapter_copies: vec![crate::harness::copies::Stale {
                 harness: "codex".to_string(),
                 warning: "Codex's copy of Muster's adapter differs from this Muster's: muster \
-                          harness install codex"
+                          harness refresh codex"
                     .to_string(),
                 state: "differs",
             }],
@@ -2545,7 +2545,7 @@ mod tests {
             text.split("\n\n").map(str::to_string).collect()
         };
         let note = "Codex's copy of Muster's adapter differs from this Muster's: muster harness \
-                    install codex";
+                    refresh codex";
         let stale_blocks = blocks(&stale);
         assert!(stale_blocks[0].contains(note), "{stale_blocks:?}");
         assert!(!stale_blocks[1].contains("Codex"), "{stale_blocks:?}");
@@ -2590,7 +2590,7 @@ mod tests {
             stale_adapter_copies: vec![crate::harness::copies::Stale {
                 harness: "codex".to_string(),
                 warning: "Codex's copy of Muster's adapter differs from this Muster's: muster \
-                          harness install codex"
+                          harness refresh codex"
                     .to_string(),
                 state: "differs",
             }],

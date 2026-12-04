@@ -132,7 +132,7 @@ const CODEX: Harness = Harness {
     extras: "codex",
     hooks: include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../extras/codex/hooks/hooks.json"
+        "/../../extras/harnesses/codex/plugin/hooks/hooks.json"
     )),
     reports: &[
         ("SessionStart", "[report][--clear]"),
@@ -552,8 +552,10 @@ fn claude_codes_session_start_exposes_the_report_error() {
     }
 }
 
-const CODEX_MESSAGING: &str =
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/codex/messaging-hooks.json"));
+const CODEX_MESSAGING: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../extras/harnesses/codex/plugin/messaging-hooks.json"
+));
 
 /// Codex hands the model a hook's `additionalContext`, where a `PostToolUse` hook's exit 2 would
 /// replace the tool's result (docs/observations/codex-0.154.0.md, section 7): what its messaging

@@ -94,7 +94,6 @@ VENDORED = (
             DETECT_MANIFESTS + name
             for name in (
                 "cline.toml",
-                "codex.toml",
                 "cursor.toml",
                 "github-copilot.toml",
                 "grok.toml",
@@ -102,7 +101,10 @@ VENDORED = (
                 "pi.toml",
             )
         )
-        + (HARNESS_DIRECTORIES + "claude/manifest.toml",),
+        + (
+            HARNESS_DIRECTORIES + "claude/manifest.toml",
+            HARNESS_DIRECTORIES + "codex/manifest.toml",
+        ),
     },
 )
 

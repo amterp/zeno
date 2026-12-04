@@ -1,6 +1,6 @@
-//! The Codex installed on this machine, in panes of a daemon: a pane with `extras/codex`'s hooks
-//! reads working and then idle from Codex's own reports and a pane without them reads the same off
-//! its screen; Esc mid-turn reads idle from the hooks at once; and a message posted to an idle
+//! The Codex installed on this machine, in panes of a daemon: a pane with
+//! `extras/harnesses/codex`'s hooks reads working and then idle from Codex's own reports and a
+//! pane without them reads the same off its screen; Esc mid-turn reads idle from the hooks at once; and a message posted to an idle
 //! Codex rings it in its pane, and is read and answered. This is what says whether a Codex update
 //! has broken any of it.
 //!
@@ -20,11 +20,15 @@ use crate::support::*;
 use muster_harness::Input;
 use proto::input_event::{self, Input as Event};
 
-const HOOKS: &str =
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/codex/hooks/hooks.json"));
+const HOOKS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../extras/harnesses/codex/plugin/hooks/hooks.json"
+));
 
-const MESSAGING_HOOKS: &str =
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/codex/messaging-hooks.json"));
+const MESSAGING_HOOKS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../extras/harnesses/codex/plugin/messaging-hooks.json"
+));
 
 /// libghostty's number for the Escape key, as a window sends it.
 const KEY_ESCAPE: u32 = 120;
@@ -72,7 +76,7 @@ fn codex_daemon() -> Daemon {
     daemon_with(&environment)
 }
 
-/// A scratch folder for one pane, with `extras/codex`'s hooks as its project hooks when
+/// A scratch folder for one pane, with `extras/harnesses/codex`'s hooks as its project hooks when
 /// `hooked`, and the command that runs Codex there with `extra` arguments.
 fn project(daemon: &Daemon, name: &str, hooked: bool, extra: &[&str]) -> (String, String) {
     project_with(daemon, name, if hooked { &[HOOKS] } else { &[] }, extra)
@@ -477,7 +481,7 @@ fn esc_mid_turn_reads_idle_from_codexs_own_report() {
 
 /// A message posted to Codex idle in a pane rings it there; it reads the message whole and
 /// answers with one of its own. Its sandbox is let reach the network, which is how a sandboxed
-/// Codex reaches the daemon (extras/codex/README.md).
+/// Codex reaches the daemon (extras/harnesses/codex/README.md).
 #[test]
 #[ignore = "reaches the network with the real Codex; run through ./dev --codex"]
 fn a_message_posted_to_an_idle_codex_pane_is_rung_read_and_answered() {
@@ -611,8 +615,8 @@ fn an_urgent_post_reaches_codex_within_its_running_turn() {
     assert!(events.iter().all(|event| event["turn_id"] == first), "{events:?}");
 }
 
-/// With `extras/codex/messaging-hooks.json`, the ring's turn starts with the message already in
-/// the model's context, handed over by a hook running outside Codex's sandbox: a Codex whose
+/// With `extras/harnesses/codex/plugin/messaging-hooks.json`, the ring's turn starts with the
+/// message already in the model's context, handed over by a hook running outside Codex's sandbox: a Codex whose
 /// sandbox may not reach the daemon still reads what it was sent.
 #[test]
 #[ignore = "reaches the network with the real Codex; run through ./dev --codex"]

@@ -40,19 +40,16 @@ cost are in `--json`.
 A machine's own block reports stale adapter copies for the machine running the command. For
 example, it may say
 
-    Codex's copy of Muster's adapter differs from this Muster's: muster harness install codex
+    Codex's copy of Muster's adapter differs from this Muster's: muster harness refresh codex
 
 With `refresh_adapters_at_launch = true` in `config.toml` the Muster app refreshes these copies at
 launch (`docs/configuration.md`). The note still appears while a copy differs, including after a
-failed refresh. For Codex it is shown only when Codex has Muster's plugin installed and a file the
-plugin ships, other than its documentation, is not the one in the copy. For a harness directory
-with a `differs` helper, it repeats what the helper said when `muster harness install` or
-`refresh` last ran it - reading a window never runs a helper - and says the adapter changed since
-its copy was checked when the directory has changed since a check found the copy matching, as
-after an update. The adapters are compared by content, since development
-builds share a version. Antigravity's stale-copy notice points to `muster harness refresh agy`.
-Sessions already running take the new adapter when they restart. Codex asks you to trust its
-hooks again only if they changed.
+failed refresh. For a harness directory with a `differs` helper, as Antigravity's and Codex's are,
+it repeats what the helper said when `muster harness install` or `refresh` last ran it - reading a
+window never runs a helper - and says the adapter changed since its copy was checked when the
+directory has changed since a check found the copy matching, as after an update. The adapters are
+compared by content, since development builds share a version. Sessions already running take the new
+adapter when they restart. Codex asks you to trust its hooks again only if they changed.
 
 The tabs come first because that is what the window is: it holds an ordered list of them and
 shows one. The machines follow rather than heading the list, because a tab can hold panes on more

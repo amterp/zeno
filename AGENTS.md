@@ -323,12 +323,12 @@ a message from outside the session to the newest recording in `corpus/claude-cod
 `ANTHROPIC_API_KEY` or `claude`'s own login, and fails saying which is missing when it has neither, since a tier
 that checked nothing has not passed.
 
-`./dev --codex` is the same for the Codex installed here, and reaches OpenAI: a pane with `extras/codex`'s hooks and one
-without read working and then idle, the hooked one reporting its context, Esc mid-turn reads idle from Codex's own
-report, a message posted to an idle Codex rings it in its pane and is answered, a draft holds its wake until cleared, a
-post after `/new` reaches the new conversation without a stale wake on resume, an urgent post reaches it at work, and
-its messaging hooks hand a sandboxed Codex what it was sent. Each harness with an adapter gets a tier of its own
-(MIP-5), since each reaches a different vendor with a different login.
+`./dev --codex` is the same for the Codex installed here, and reaches OpenAI: a pane with `extras/harnesses/codex`'s
+hooks and one without read working and then idle, the hooked one reporting its context, Esc mid-turn reads idle from
+Codex's own report, a message posted to an idle Codex rings it in its pane and is answered, a draft holds its wake
+until cleared, a post after `/new` reaches the new conversation without a stale wake on resume, an urgent post reaches
+it at work, and its messaging hooks hand a sandboxed Codex what it was sent. Each harness with an adapter gets a tier
+of its own (MIP-5), since each reaches a different vendor with a different login.
 
 `./dev --opencode` is the same for OpenCode, on a free model, `opencode/big-pickle`, with each pane's data and
 config in scratch and no credential in reach: a pane with `extras/harnesses/opencode`'s plugin and one without read
@@ -430,10 +430,10 @@ regenerates on demand; a normal build does it only when the schema's hash change
   message is recorded there (the `fencil` skill), at the level the owner's words support.
 - `extras/` holds things that are Muster-adjacent rather than Muster: a Claude Code skill pointing an agent at
   `muster docs`, each harness's wiring that reports a session's state and its context to the daemon that owns
-  its pane - `extras/codex`, a plugin Codex installs from this directory (MIP-5) - `extras/harnesses/`,
-  the harnesses Muster ships as directories in the format a person's `~/.muster/harnesses/` uses,
-  Claude Code, Antigravity and OpenCode among them (Fencil: `harness-catalog`), and `extras/api-client-go`, a client of
-  the API generated from its published schema, which the gate neither builds nor runs.
+  its pane - `extras/harnesses/`, the harnesses Muster ships as directories in the format a person's
+  `~/.muster/harnesses/` uses, Claude Code, Codex, Antigravity and OpenCode among them (Fencil:
+  `harness-catalog`) - and `extras/api-client-go`, a client of the API generated from its published schema,
+  which the gate neither builds nor runs.
 - `packaging/` is everything that exists only so that Muster can leave this machine: the icon and its source, the
   entitlements a release is signed with, the Homebrew cask - which lives here rather than only in the tap because
   it changes when the app does, and should be reviewed beside it - and `release-notes/<version>.md`, what somebody

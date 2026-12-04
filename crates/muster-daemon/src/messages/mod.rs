@@ -2395,7 +2395,7 @@ fn declared_wake(
     };
     let (harness, from) = harness_from(&inbox.harness, in_its_pane);
     let declared = harness.as_deref().and_then(|harness| manifests.adapter_for(harness));
-    let Some(declared) = declared.as_ref().and_then(muster_detect::Adapter::inbox) else {
+    let Some(declared) = declared.and_then(muster_detect::DirectoryAdapter::inbox) else {
         log::warn(
             "msg.wake.unencoded",
             fields! {

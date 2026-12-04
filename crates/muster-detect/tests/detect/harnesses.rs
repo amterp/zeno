@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use muster_detect::{Adapter, Agent, Manifests};
+use muster_detect::{Agent, Manifests};
 
 /// What a harness's adapter supplies, as far as files can say.
 #[allow(clippy::struct_excessive_bools)] // one flag per capability
@@ -119,7 +119,6 @@ fn reports(wiring: &str, flag: &str) -> bool {
 fn generated() -> Vec<String> {
     let manifests = crate::shipped();
     let named = manifests.adapters();
-    let extras = conformance::repo_root().join("extras");
     let mut others: Vec<Agent> = manifests
         .agents()
         .filter(|agent| !named.iter().any(|(id, _)| *id == agent.id()))
@@ -128,13 +127,7 @@ fn generated() -> Vec<String> {
     others.sort_by(|a, b| a.id().cmp(b.id()));
     let installed: Vec<_> = named
         .iter()
-        .map(|(id, adapter)| {
-            let directory = match adapter {
-                Adapter::Directory(found) => found.directory.clone(),
-                Adapter::Compiled(compiled) => extras.join(compiled.dir),
-            };
-            supplied(&manifests, &wiring(&directory), &Agent::new(id))
-        })
+        .map(|(id, adapter)| supplied(&manifests, &wiring(&adapter.directory), &Agent::new(id)))
         .collect();
     let rest: Vec<(Agent, Supplied)> =
         others.iter().map(|agent| (agent.clone(), supplied(&manifests, "", agent))).collect();

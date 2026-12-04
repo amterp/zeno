@@ -425,7 +425,7 @@ fn migrated_regions_slice_recorded_screens_like_legacy_regions() {
         ),
         (
             "codex",
-            include_str!("../../manifests/codex.toml"),
+            include_str!("../../../../extras/harnesses/codex/manifest.toml"),
             &[
                 ("composer", "current_prompt"),
                 ("after_last_composer_marker", "after_last_prompt_marker"),

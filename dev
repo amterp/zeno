@@ -959,10 +959,6 @@ fn check_bundle_is_whole(contents):
         "{contents}/Library/{DAEMON_BUNDLE}/Contents/Info.plist",
     ]
     cli = "{contents}/MacOS/muster-cli"
-    if get_path(cli).exists:
-        assets = quiet $`{cli} harness bundled-assets`.stdout.trim().split("\n")
-        for asset in assets:
-            required += ["{contents}/Resources/extras/{asset}"]
     // Every harness directory the checkout ships, which the app's daemon detects with and its
     // CLI installs from: present, and read by the bundle's own CLI as the daemon would read it.
     shipped = quiet $`ls extras/harnesses`.stdout.trim().split("\n")

@@ -16,13 +16,13 @@ the session's environment, so they reach the daemon whatever sandbox the session
 Muster carries, and turns off Codex's shared app-server (below). By hand, from this checkout:
 
 ```sh
-codex plugin marketplace add /path/to/muster/extras
+codex plugin marketplace add /path/to/muster/extras/harnesses/codex
 codex plugin add muster-codex@muster
 codex features disable daemon_auto_start
 ```
 
 Codex runs a hook only once it is trusted: a session asks about new hooks before it starts,
-"Hooks need review", or review them in `/hooks`. Or copy `hooks/hooks.json` to a trusted
+"Hooks need review", or review them in `/hooks`. Or copy `plugin/hooks/hooks.json` to a trusted
 project's `.codex/hooks.json`, which is the same format.
 
 With `refresh_adapters_at_launch = true` in `config.toml`, the Muster app refreshes its local Codex
@@ -33,11 +33,13 @@ left alone. On an SSH machine, run the install again after updating Muster, or u
 
 Codex records the marketplace by its resolved path, which on an SSH machine is the version
 `~/.muster/extras` pointed at. Install and refresh remove a marketplace an earlier Muster install
-left; one added from another source, such as a checkout, is left for you to remove.
+left, including the `extras/` a Muster registered before Codex's adapter was this directory; one
+added from another source, such as another checkout, is left for you to remove. Adding the plugin
+again turns it on, so a refresh turns a plugin you had turned off back off.
 
-`extras/` holds Claude Code's plugin too. Codex reads `.agents/plugins/marketplace.json` before
-`.claude-plugin/marketplace.json`, so it is offered only `muster-codex`, and Claude Code only
-`muster`.
+This directory is the `muster` marketplace: `.agents/plugins/marketplace.json` offers Codex one
+plugin, `plugin/`, which is what Codex copies. `adapter.toml` says how Muster installs it, and the
+install, refresh and copy-check programs in `helpers/` need Python 3 (`muster docs harnesses`).
 
 ## What the hooks report
 
@@ -105,9 +107,10 @@ hooks below, which hand the model JSON they build.
 
 ## Messages through hooks
 
-`messaging-hooks.json` is for a session that takes part in `muster msg` (`muster docs msg`), and
-is not in the plugin, so that only the sessions you choose take part. Merge its events into a
-trusted project's `.codex/hooks.json`, beside the plugin's or `hooks/hooks.json`:
+`plugin/messaging-hooks.json` is for a session that takes part in `muster msg` (`muster docs msg`),
+and is not among the plugin's hooks, so that only the sessions you choose take part. Merge its
+events into a trusted project's `.codex/hooks.json`, beside the plugin's or
+`plugin/hooks/hooks.json`:
 
 - `PostToolUse` hands the model anything that arrived, after each tool call, as context.
 - `UserPromptSubmit` does the same when a turn starts, so the turn a ring starts begins with the

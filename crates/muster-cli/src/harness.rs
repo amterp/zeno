@@ -7,9 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use muster_adapters::catalog::{self, Adapter, Refresh};
 use muster_adapters::directory::Helper;
-use muster_adapters::install::{InstallContext, PATIENCE, Plan, REFRESH_PATIENCE, extras_beside};
+use muster_adapters::install::extras_beside;
 use muster_detect::{DirectoryAdapter, Manifests, Sources};
 use serde_json::json;
 
@@ -21,30 +20,32 @@ mod helpers;
 pub mod listing;
 mod login;
 
-/// An adapter `muster harness install` can install.
+/// How long one of an adapter's `install.run` commands may take.
+const PATIENCE: Duration = Duration::from_mins(2);
+/// How long reading the login shell's environment may take.
+const LOGIN_PATIENCE: Duration = Duration::from_secs(10);
+
+/// An adapter `muster harness install` can install: the one a harness directory holds, Muster's
+/// own or a person's.
 #[derive(Debug, Clone)]
-pub enum Installable {
-    /// One compiled into Muster, installed from the adapters beside this CLI.
-    Compiled(&'static Adapter),
-    /// One a harness directory holds: Muster's own or a person's.
-    Directory { id: String, found: Box<DirectoryAdapter> },
+pub struct Installable {
+    /// The harness's id, the word `muster harness install` names it by.
+    id: String,
+    found: Box<DirectoryAdapter>,
 }
 
 impl Installable {
-    /// The word `muster harness install` names it by.
-    fn named(&self) -> &str {
-        match self {
-            Installable::Compiled(adapter) => adapter.dir,
-            Installable::Directory { id, .. } => id,
-        }
+    fn new(id: &str, found: &DirectoryAdapter) -> Installable {
+        Installable { id: id.to_string(), found: Box::new(found.clone()) }
     }
 
     /// What a person calls it: "OpenCode".
     pub fn name(&self) -> &str {
-        match self {
-            Installable::Compiled(adapter) => adapter.name,
-            Installable::Directory { found, .. } => &found.adapter.name,
-        }
+        self.found.name()
+    }
+
+    fn helper(&self, helper: Helper) -> Option<PathBuf> {
+        self.found.adapter.helper(&self.found.directory, helper)
     }
 }
 
@@ -100,12 +101,7 @@ pub fn installable(environment: &BTreeMap<String, String>) -> Vec<Installable> {
     loaded(environment)
         .adapters()
         .into_iter()
-        .map(|(id, adapter)| match adapter {
-            muster_detect::Adapter::Compiled(compiled) => Installable::Compiled(compiled),
-            muster_detect::Adapter::Directory(found) => {
-                Installable::Directory { id: id.to_string(), found: Box::new(found.clone()) }
-            }
-        })
+        .map(|(id, found)| Installable::new(id, found))
         .collect()
 }
 
@@ -120,7 +116,7 @@ pub fn display_names(environment: &BTreeMap<String, String>) -> String {
     }
 }
 
-/// The adapter `name` installs: a harness's id or alias, or a compiled adapter's directory.
+/// The adapter `name` installs: a harness's id or alias.
 fn installing(name: &str, environment: &BTreeMap<String, String>) -> Result<Installable, Trouble> {
     let manifests = loaded(environment);
     // A harness's own id first: another harness may claim it as an alias in a higher layer.
@@ -131,17 +127,15 @@ fn installing(name: &str, environment: &BTreeMap<String, String>) -> Result<Inst
     };
     let found = id
         .as_deref()
-        .and_then(|id| manifests.adapter_for(id).map(|adapter| (id, adapter)))
-        .map(|(id, adapter)| match adapter {
-            muster_detect::Adapter::Compiled(compiled) => Installable::Compiled(compiled),
-            muster_detect::Adapter::Directory(found) => {
-                Installable::Directory { id: id.to_string(), found: Box::new(found.clone()) }
-            }
-        })
-        .or_else(|| catalog::named(name).map(Installable::Compiled));
+        .and_then(|id| manifests.adapter_for(id).map(|found| Installable::new(id, found)));
     found.ok_or_else(|| {
         let known: Vec<String> =
-            installable(environment).iter().map(|found| found.named().to_string()).collect();
+            installable(environment).into_iter().map(|found| found.id).collect();
+        if known.is_empty()
+            && let Err(missing) = extras(environment, std::env::current_exe().ok())
+        {
+            return missing;
+        }
         Trouble::Refused(format!(
             "Muster has no adapter for {name:?}, so there is nothing to install. It has one for \
              {}; every other harness is read off its screen (`muster docs harnesses`), and a \
@@ -196,39 +190,23 @@ pub fn install(
     errors: &mut impl Write,
 ) -> Result<(), Trouble> {
     let installable = installing(name, environment)?;
-    if let Installable::Directory { id, found } = &installable
-        && let Some(helper) = found.adapter.helper(&found.directory, Helper::Install)
-    {
+    let Installable { id, found } = &installable;
+    if let Some(helper) = installable.helper(Helper::Install) {
         return helpers::install(id, found, &helper, dry_run, json, environment, out, errors);
     }
     let display = installable.name().to_string();
-    let (plan, failure, from): (Plan, String, (&str, PathBuf)) = match &installable {
-        Installable::Compiled(adapter) => {
-            let extras = extras(environment, std::env::current_exe().ok())?;
-            let home = muster_home(environment).map(PathBuf::from);
-            let context =
-                InstallContext { extras: &extras, environment, muster_home: home.as_deref() };
-            let plan = (adapter.install)(&context, dry_run, &mut |words, limit| {
-                run(environment, words, limit)
-            });
-            (plan, adapter.install_failure.to_string(), ("extras", extras))
-        }
-        Installable::Directory { found, .. } => {
-            let plan = found.adapter.plan(&found.directory);
-            let failure = found.adapter.failure_line(&found.directory);
-            let failure = failure.map(|line| format!(" {line}")).unwrap_or_default();
-            (plan, failure, ("directory", found.directory.clone()))
-        }
-    };
+    let plan = found.adapter.plan(&found.directory);
+    let failure = found.adapter.failure_line(&found.directory);
+    let failure = failure.map(|line| format!(" {line}")).unwrap_or_default();
     let printed = |out: &mut dyn Write, ran: bool| {
         let _ = if json {
-            let mut answer = json!({
-                "harness": installable.named(),
+            let answer = json!({
+                "harness": id,
                 "commands": plan.printed(),
                 "ran": ran,
                 "then": plan.then,
+                "directory": found.directory.display().to_string(),
             });
-            answer[from.0] = from.1.display().to_string().into();
             writeln!(out, "{answer}")
         } else if !dry_run {
             writeln!(out, "{}", plan.then.join("\n"))
@@ -273,13 +251,6 @@ pub fn install(
                 ))
             })?;
         let _ = if json { errors.write_all(&ran.stdout) } else { out.write_all(&ran.stdout) };
-        let said = String::from_utf8_lossy(&ran.stderr);
-        if let Some((_, meaning)) =
-            step.done_if_said.filter(|(text, _)| !ran.status.success() && said.contains(text))
-        {
-            let _ = if json { writeln!(errors, "{meaning}") } else { writeln!(out, "{meaning}") };
-            continue;
-        }
         let _ = errors.write_all(&ran.stderr);
         if !ran.status.success() {
             return Err(Trouble::Refused(format!(
@@ -291,38 +262,9 @@ pub fn install(
         }
     }
     printed(out, true);
-    if let Installable::Directory { id, found } = &installable {
-        // Written down for the window to read; a failed check leaves nothing to say there.
-        let _ = helpers::check(id, found, environment);
-    }
+    // Written down for the window to read; a failed check leaves nothing to say there.
+    let _ = helpers::check(id, found, environment);
     Ok(())
-}
-
-/// An adapter `muster harness refresh` can refresh.
-enum Refreshable {
-    Compiled(&'static Adapter, &'static Refresh),
-    Directory { id: String, found: Box<DirectoryAdapter> },
-}
-
-impl Refreshable {
-    fn of(installable: Installable) -> Option<Refreshable> {
-        match installable {
-            Installable::Compiled(adapter) => {
-                adapter.refresh.as_ref().map(|refresh| Refreshable::Compiled(adapter, refresh))
-            }
-            Installable::Directory { id, found } => found
-                .adapter
-                .helper(&found.directory, Helper::Refresh)
-                .map(|_| Refreshable::Directory { id, found }),
-        }
-    }
-
-    fn named(&self) -> &str {
-        match self {
-            Refreshable::Compiled(adapter, _) => adapter.dir,
-            Refreshable::Directory { id, .. } => id,
-        }
-    }
 }
 
 /// Refreshes the adapter `harness` names, or with none every adapter this machine can refresh,
@@ -348,13 +290,15 @@ pub fn refresh(
     } else {
         environment
     };
-    let refreshable = || installable(environment).into_iter().filter_map(Refreshable::of);
-    let targets: Vec<Refreshable> = match harness {
+    // Only an adapter whose harness keeps a copy of it refreshes.
+    let refreshes = |found: &Installable| found.helper(Helper::Refresh).is_some();
+    let refreshable = || installable(environment).into_iter().filter(refreshes);
+    let targets: Vec<Installable> = match harness {
         None => refreshable().collect(),
         Some(name) => {
-            let found = installing(name, environment).ok().and_then(Refreshable::of);
+            let found = installing(name, environment).ok().filter(refreshes);
             vec![found.ok_or_else(|| {
-                let known: Vec<String> = refreshable().map(|r| r.named().to_string()).collect();
+                let known: Vec<String> = refreshable().map(|found| found.id).collect();
                 Trouble::Refused(format!(
                     "Muster has no adapter for {name:?} that it can refresh: only an adapter whose \
                      harness keeps a copy of it refreshes. It can refresh {}; `muster harness \
@@ -366,13 +310,9 @@ pub fn refresh(
     };
     let mut answers = Vec::new();
     let mut failed = 0;
-    for target in &targets {
-        let outcome = match target {
-            Refreshable::Compiled(_, refresh) => refresh_compiled(refresh, environment),
-            Refreshable::Directory { id, found } => helpers::refresh(id, found, environment),
-        };
-        match outcome {
-            Ok(said) if json => answers.push(json!({"harness": target.named(), "outcome": said})),
+    for Installable { id, found } in &targets {
+        match helpers::refresh(id, found, environment) {
+            Ok(said) if json => answers.push(json!({"harness": id, "outcome": said})),
             Ok(said) => {
                 let _ = writeln!(out, "{said}");
             }
@@ -380,7 +320,7 @@ pub fn refresh(
             Err(reason) => {
                 failed += 1;
                 let _ = if json {
-                    answers.push(json!({"harness": target.named(), "error": reason}));
+                    answers.push(json!({"harness": id, "error": reason}));
                     Ok(())
                 } else {
                     writeln!(errors, "muster: {reason}")
@@ -404,66 +344,25 @@ pub fn refresh(
     Ok(())
 }
 
-/// Refreshes an adapter compiled into Muster through its own Rust, saying what happened.
-fn refresh_compiled(
-    refresh: &Refresh,
-    environment: &BTreeMap<String, String>,
-) -> Result<String, String> {
-    let extras = match extras(environment, std::env::current_exe().ok()) {
-        Ok(extras) => extras,
-        Err(Trouble::Refused(reason)) => return Err(reason),
-        Err(other) => return Err(format!("{other:?}")),
-    };
-    let home = muster_home(environment).map(PathBuf::from);
-    let context = InstallContext { extras: &extras, environment, muster_home: home.as_deref() };
-    let mut said = Vec::new();
-    (refresh.run)(&context, &mut said, &mut |words, limit| run(environment, words, limit))?;
-    Ok(String::from_utf8_lossy(&said).trim().to_string())
-}
-
-/// What a window says of the copies harnesses keep of their adapters on this machine: those
-/// compiled in, checked here, and those in harness directories, as their last check found them.
+/// What a window says of the copies harnesses keep of their adapters on this machine, as their
+/// last check found them.
 pub fn stale_copies(environment: &BTreeMap<String, String>) -> Vec<copies::Stale> {
-    let mut stale = Vec::new();
-    if let Ok(extras) = extras(environment, std::env::current_exe().ok()) {
-        let home = muster_home(environment).map(PathBuf::from);
-        let context = InstallContext { extras: &extras, environment, muster_home: home.as_deref() };
-        stale.extend(catalog::adapters().filter_map(|(id, adapter)| {
-            let copy = adapter.copy?;
-            (copy.differs)(&context).then(|| copies::Stale {
-                harness: id.to_string(),
-                warning: copy.warning.to_string(),
-                state: "differs",
+    let Some(home) = muster_home(environment) else { return Vec::new() };
+    // Loaded only once a check is found, so a window with none reads no harness directory.
+    let directories = std::cell::OnceCell::new();
+    copies::stale(Path::new(&home), |id| {
+        directories
+            .get_or_init(|| {
+                installable(environment)
+                    .into_iter()
+                    // One that no longer checks its copy has nothing a check can say.
+                    .filter(|found| found.helper(Helper::Differs).is_some())
+                    .map(|found| (found.id, found.found.directory))
+                    .collect::<BTreeMap<_, _>>()
             })
-        }));
-    }
-    if let Some(home) = muster_home(environment) {
-        // Loaded only once a check is found, so a window with none reads no harness directory.
-        let directories = std::cell::OnceCell::new();
-        stale.extend(copies::stale(Path::new(&home), |id| {
-            directories
-                .get_or_init(|| {
-                    installable(environment)
-                        .into_iter()
-                        .filter_map(|found| match found {
-                            // One that no longer checks its copy has nothing a check can say.
-                            Installable::Directory { id, found }
-                                if found
-                                    .adapter
-                                    .helper(&found.directory, Helper::Differs)
-                                    .is_some() =>
-                            {
-                                Some((id, found.directory))
-                            }
-                            _ => None,
-                        })
-                        .collect::<BTreeMap<_, _>>()
-                })
-                .get(id)
-                .cloned()
-        }));
-    }
-    stale
+            .get(id)
+            .cloned()
+    })
 }
 
 /// A line for each adapter whose harness keeps a copy of it, saying how to bring that copy up to
@@ -471,15 +370,13 @@ pub fn stale_copies(environment: &BTreeMap<String, String>) -> Vec<copies::Stale
 pub fn copy_reminders(environment: &BTreeMap<String, String>) -> String {
     installable(environment)
         .iter()
-        .filter_map(|found| match found {
-            Installable::Compiled(adapter) => Some(adapter.copy?.install_reminder.to_string()),
-            Installable::Directory { id, found } => {
-                found.adapter.helper(&found.directory, Helper::Differs)?;
-                Some(format!(
-                    "{} keeps its own copy of Muster's adapter: muster harness refresh {id}.",
-                    found.adapter.name
-                ))
-            }
+        .filter(|found| found.helper(Helper::Differs).is_some())
+        .map(|found| {
+            format!(
+                "{} keeps its own copy of Muster's adapter: muster harness refresh {}.",
+                found.name(),
+                found.id
+            )
         })
         .collect::<Vec<_>>()
         .join("\n")

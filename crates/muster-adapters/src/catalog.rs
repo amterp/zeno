@@ -1,80 +1,21 @@
-//! Harness manifests and adapters compiled into Muster. A harness Muster ships as a directory,
-//! under `extras/harnesses/`, is read by the manifest loader instead, as a person's is.
-
-use std::io::Write;
-
-use crate::codex;
-use crate::install::{InstallContext, Plan, Run};
+//! Harness manifests compiled into Muster: harnesses it reads off their screens and has no
+//! adapter for. A harness with an adapter, and every harness Muster ships as a directory under
+//! `extras/harnesses/`, is read by the manifest loader instead, as a person's is (Fencil
+//! harness-catalog).
 
 #[derive(Debug)]
 pub struct Harness {
     pub id: &'static str,
     pub manifest_file: &'static str,
     pub manifest: &'static str,
-    pub adapter: Option<Adapter>,
 }
-
-#[derive(Debug)]
-pub struct Adapter {
-    pub dir: &'static str,
-    pub name: &'static str,
-    /// Required paths relative to the root of extras, including marketplace files.
-    pub assets: &'static [&'static str],
-    pub install: fn(&InstallContext<'_>, bool, &mut Run<'_>) -> Plan,
-    pub install_failure: &'static str,
-    pub copy: Option<CopyInspection>,
-    pub refresh: Option<Refresh>,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct CopyInspection {
-    pub differs: fn(&InstallContext<'_>) -> bool,
-    pub warning: &'static str,
-    pub install_reminder: &'static str,
-}
-
-type RefreshRun = fn(&InstallContext<'_>, &mut dyn Write, &mut Run<'_>) -> Result<(), String>;
-
-#[derive(Debug)]
-pub struct Refresh {
-    pub run: RefreshRun,
-}
-
-const CODEX: Adapter = Adapter {
-    dir: "codex",
-    name: "Codex",
-    assets: &[
-        ".agents/plugins/marketplace.json",
-        "codex/.codex-plugin/plugin.json",
-        "codex/hooks/hooks.json",
-        "codex/messaging-hooks.json",
-        "codex/README.md",
-    ],
-    install: codex::install::install,
-    install_failure: " If it says a `muster` marketplace is already added from somewhere else, \
-                      such as a checkout of Muster's source, `codex plugin marketplace remove muster` \
-                      makes room for this one.",
-    copy: Some(CopyInspection {
-        differs: codex::install::copy_differs,
-        warning: "Codex's copy of Muster's adapter differs from this Muster's: muster harness install codex",
-        install_reminder: "Codex keeps its own copy of Muster's adapter: muster harness install codex.",
-    }),
-    refresh: Some(Refresh { run: codex::install::refresh }),
-};
 
 macro_rules! bundled {
     ($id:literal, $file:literal) => {
-        bundled!(@entry $id, $file, None)
-    };
-    ($id:literal, $file:literal, $adapter:ident) => {
-        bundled!(@entry $id, $file, Some($adapter))
-    };
-    (@entry $id:literal, $file:literal, $adapter:expr) => {
         Harness {
             id: $id,
             manifest_file: $file,
             manifest: include_str!(concat!("../../muster-detect/manifests/", $file)),
-            adapter: $adapter,
         }
     };
 }
@@ -82,7 +23,6 @@ macro_rules! bundled {
 pub static BUNDLED: &[Harness] = &[
     bundled!("amp", "amp.toml"),
     bundled!("cline", "cline.toml"),
-    bundled!("codex", "codex.toml", CODEX),
     bundled!("cursor", "cursor.toml"),
     bundled!("devin", "devin.toml"),
     bundled!("droid", "droid.toml"),
@@ -98,14 +38,6 @@ pub static BUNDLED: &[Harness] = &[
     bundled!("qodercli", "qodercli.toml"),
 ];
 
-pub fn adapters() -> impl Iterator<Item = (&'static str, &'static Adapter)> {
-    BUNDLED.iter().filter_map(|harness| Some((harness.id, harness.adapter.as_ref()?)))
-}
-
-pub fn named(name: &str) -> Option<&'static Adapter> {
-    adapters().find(|(id, adapter)| *id == name || adapter.dir == name).map(|(_, adapter)| adapter)
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -113,8 +45,10 @@ mod tests {
 
     use super::*;
 
+    /// Every compiled manifest is in the catalog once, and no harness is both compiled in and
+    /// shipped as a directory, where the directory would shadow it unseen.
     #[test]
-    fn the_catalog_covers_all_shipped_manifests_and_adapters() {
+    fn the_catalog_covers_every_compiled_manifest_and_no_shipped_directory() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let entries = |dir: &Path| -> BTreeSet<String> {
             std::fs::read_dir(dir)
@@ -128,31 +62,11 @@ mod tests {
         assert_eq!(files, entries(&repo.join("crates/muster-detect/manifests")));
         let ids: BTreeSet<_> = BUNDLED.iter().map(|harness| harness.id).collect();
         assert_eq!(ids.len(), BUNDLED.len(), "duplicate harness ID");
-
-        let extras = repo.join("extras");
-        let shipped: BTreeSet<_> = entries(&extras)
-            .into_iter()
-            .filter(|name| {
-                !name.starts_with('.')
-                    && !["skill", "api-client-go", "harnesses"].contains(&name.as_str())
-            })
-            .collect();
-        for directory in entries(&extras.join("harnesses")) {
+        for directory in entries(&repo.join("extras/harnesses")) {
             assert!(
                 !ids.contains(directory.as_str()),
                 "{directory} is both compiled in and a shipped harness directory"
             );
-        }
-        let listed: BTreeSet<_> = adapters().map(|(_, adapter)| adapter.dir.to_string()).collect();
-        assert_eq!(listed.len(), adapters().count(), "duplicate adapter directory");
-        assert_eq!(shipped, listed);
-        for (id, adapter) in adapters() {
-            assert_eq!(named(adapter.dir).map(|found| found.dir), Some(adapter.dir));
-            assert_eq!(named(id).map(|found| found.dir), Some(adapter.dir));
-            assert!(!adapter.assets.is_empty(), "{id} ships no adapter files");
-            for file in adapter.assets {
-                assert!(extras.join(file).is_file(), "missing extras/{file}");
-            }
         }
     }
 }

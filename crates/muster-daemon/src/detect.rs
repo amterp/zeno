@@ -263,9 +263,7 @@ impl Detecting {
                     min_engine_version: listed.min_engine,
                     aliases: listed.aliases,
                     adapter,
-                    adapter_directory: adapter_directory
-                        .map(|dir| dir.display().to_string())
-                        .unwrap_or_default(),
+                    adapter_directory: adapter_directory.display().to_string(),
                     shadowed: listed
                         .shadowed
                         .iter()
