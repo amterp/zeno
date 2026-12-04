@@ -38,7 +38,16 @@ pub(crate) const DAEMON_SOCKET: &str = "MUSTER_DAEMON_SOCKET";
 
 /// Whether `name` is one of the variables the daemon sets on every pane itself.
 pub(crate) fn is_reserved(name: &str) -> bool {
-    [PANE_NAME, PANE_CALLED, CALLSIGN, PANE_COMMAND, DAEMON, DAEMON_SOCKET].contains(&name)
+    [
+        PANE_NAME,
+        PANE_CALLED,
+        CALLSIGN,
+        PANE_COMMAND,
+        DAEMON,
+        DAEMON_SOCKET,
+        crate::program_resume::TOKEN_ENV,
+    ]
+    .contains(&name)
 }
 
 /// How a pane's programs reach the daemon that owns it.
@@ -56,7 +65,7 @@ pub(crate) struct Reachable {
 /// `MUSTER_SOCKET`; the daemon supplies the others. `MUSTER_LOG_FILE` names the log of the run
 /// that started the daemon, which the daemon outlives: a `muster` run in a pane would write
 /// into that run's file, so only a pane's create may name one.
-const NOT_INHERITED: [&str; 8] = [
+const NOT_INHERITED: [&str; 9] = [
     PANE_NAME,
     PANE_CALLED,
     CALLSIGN,
@@ -65,6 +74,7 @@ const NOT_INHERITED: [&str; 8] = [
     DAEMON,
     DAEMON_SOCKET,
     "MUSTER_LOG_FILE",
+    crate::program_resume::TOKEN_ENV,
 ];
 
 /// Where Ghostty's integration finds the `ghostty` its ssh features run, and the directory its
@@ -86,7 +96,7 @@ pub(crate) fn start(
 ) -> (Vec<String>, Vec<(OsString, OsString)>) {
     let integration = shell_integration::for_shell(shell, &environment, scripts);
     let commands = environment.iter().any(|(name, value)| name == BIN_DIR && !value.is_empty());
-    let argv = argv(shell, login, runs_command, commands, &integration);
+    let argv = argv(shell, login, runs_command, commands, &integration, None);
     // A command's shell runs it clean; the integration is for the shell it becomes, and the
     // exec line carries it there (`argv`).
     if !runs_command {
@@ -95,6 +105,18 @@ pub(crate) fn start(
         }
     }
     (argv, environment)
+}
+
+pub(crate) fn resume(
+    shell: &str,
+    login: bool,
+    environment: &[(OsString, OsString)],
+    scripts: &Path,
+    arguments: Vec<String>,
+) -> Vec<String> {
+    let integration = shell_integration::for_shell(shell, environment, scripts);
+    let commands = environment.iter().any(|(name, value)| name == BIN_DIR && !value.is_empty());
+    argv(shell, login, true, commands, &integration, Some(arguments))
 }
 
 /// The argv a pane starts with.
@@ -127,6 +149,7 @@ fn argv(
     runs_command: bool,
     commands: bool,
     integration: &Integration,
+    arguments: Option<Vec<String>>,
 ) -> Vec<String> {
     let flags: &[&str] = if login { &["-l", "-i"] } else { &["-i"] };
     let mut argv = vec![shell.to_string()];
@@ -137,7 +160,11 @@ fn argv(
         if commands {
             script.push(language.append_to_path(BIN_DIR));
         }
-        script.push(format!("{} \"${PANE_COMMAND}\"", language.evaluate()));
+        if arguments.is_some() {
+            script.push(language.positional().to_string());
+        } else {
+            script.push(format!("{} \"${PANE_COMMAND}\"", language.evaluate()));
+        }
         script.extend(
             integration.environment.iter().map(|(name, value)| language.export(name, value)),
         );
@@ -147,6 +174,12 @@ fn argv(
         script.push(exec.join(" "));
         argv.push("-c".to_string());
         argv.push(script.join("\n"));
+        if let Some(arguments) = arguments {
+            if language != Language::Fish {
+                argv.push(shell.to_string());
+            }
+            argv.extend(arguments);
+        }
     } else {
         argv.extend(integration.arguments.iter().cloned());
         argv.extend(flags.iter().map(|flag| (*flag).to_string()));
@@ -182,6 +215,12 @@ pub(crate) fn with_variables(shell: &str, variables: &[(&str, &str)], command: &
 }
 
 impl Language {
+    fn positional(self) -> &'static str {
+        match self {
+            Self::Fish => "command $argv",
+            Self::Posix | Self::Zsh => "command \"$@\"",
+        }
+    }
     fn of(shell: &str) -> Language {
         match shell.rsplit('/').next() {
             Some("zsh") => Language::Zsh,
@@ -430,11 +469,11 @@ mod tests {
     #[test]
     fn a_shell_alone_is_interactive_and_login_unless_asked_otherwise() {
         assert_eq!(
-            argv("/bin/zsh", true, false, false, &Integration::default()),
+            argv("/bin/zsh", true, false, false, &Integration::default(), None),
             ["/bin/zsh", "-l", "-i"]
         );
         assert_eq!(
-            argv("/bin/zsh", false, false, false, &Integration::default()),
+            argv("/bin/zsh", false, false, false, &Integration::default(), None),
             ["/bin/zsh", "-i"]
         );
     }
@@ -442,11 +481,11 @@ mod tests {
     #[test]
     fn a_command_is_evaluated_and_then_the_shell_becomes_itself() {
         assert_eq!(
-            argv("/bin/zsh", true, true, false, &Integration::default()),
+            argv("/bin/zsh", true, true, false, &Integration::default(), None),
             ["/bin/zsh", "-l", "-i", "-c", "eval \"$MUSTER_PANE_COMMAND\"\nexec '/bin/zsh' -l -i"]
         );
         assert_eq!(
-            argv("/opt/it's/fish", false, true, false, &Integration::default()),
+            argv("/opt/it's/fish", false, true, false, &Integration::default(), None),
             [
                 "/opt/it's/fish",
                 "-i",
@@ -455,7 +494,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            argv("/bin/sh", true, true, false, &Integration::default()),
+            argv("/bin/sh", true, true, false, &Integration::default(), None),
             [
                 "/bin/sh",
                 "-l",

@@ -2893,9 +2893,17 @@ message Handoff {
     optional Block block = 18;
     // Foreground job whose departure can expire a surviving pane's active program status.
     optional int32 program_status_group = 19;
+    // Private OSC 7577 state for the existing PTY, including its live credential.
+    // It must never be copied to a regular pane record or saved state.
+    ProgramResume program_resume = 20;
     // Since 1.20. Active delegated attachments bound to this pane, carrying only SHA-256 token
     // hashes (never plaintext tokens) so live workers stay authorized across a daemon replacement.
     repeated DelegatedAttachment delegations = 21;
+  }
+
+  message ProgramResume {
+    bytes live = 1;
+    bytes framing = 2;
   }
 
   message DelegatedAttachment {

@@ -29,12 +29,36 @@ pub struct Progress {
 
 impl Progress {
     pub fn observe(&mut self, bytes: &[u8]) {
+        self.observe_with_resume(bytes, |_| {});
+    }
+
+    pub fn observe_with_resume(&mut self, bytes: &[u8], mut resume: impl FnMut(&[u8])) {
         let latest = &mut self.latest;
         self.collector.observe(bytes, |body| {
             if let Some(payload) = body.strip_prefix(b"9;") {
                 *latest = Some(sanitize(payload));
             }
+            if let Some(payload) = body.strip_prefix(b"7577;")
+                && !payload.iter().any(|&byte| matches!(byte, 0x18 | 0x1a | ESC))
+            {
+                resume(payload);
+            }
         });
+    }
+
+    pub fn framing(&self) -> Vec<u8> {
+        let mut state = vec![self.collector.state as u8];
+        state.extend_from_slice(&self.collector.body);
+        state
+    }
+
+    pub fn restore_framing(&mut self, framing: &[u8]) {
+        let Some((&tag, body)) = framing.split_first() else { return };
+        let Some(&state) = State::ALL.get(usize::from(tag)) else { return };
+        if body.len() <= Collector::MAX_BODY_BYTES {
+            self.collector.state = state;
+            self.collector.body = body.to_vec();
+        }
     }
 
     /// The last payload, or empty when there has been none since the last `clear`.
@@ -57,13 +81,14 @@ const ESC: u8 = 0x1b;
 const BEL: u8 = 0x07;
 
 /// Complete OSC bodies out of a byte stream, across chunk boundaries.
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Collector {
     state: State,
     body: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u8)]
 enum State {
     #[default]
     Ground,
@@ -76,6 +101,25 @@ enum State {
     /// An OSC past the size cap, dropped up to its terminator.
     Discarding,
     DiscardingEscape,
+}
+
+impl State {
+    const ALL: [Self; 8] = [
+        Self::Ground,
+        Self::Escape,
+        Self::Body,
+        Self::BodyEscape,
+        Self::IgnoringString,
+        Self::IgnoringStringEscape,
+        Self::Discarding,
+        Self::DiscardingEscape,
+    ];
+}
+
+impl std::fmt::Debug for Collector {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Collector").field("state", &self.state).finish_non_exhaustive()
+    }
 }
 
 impl Collector {
@@ -98,6 +142,17 @@ impl Collector {
 
     #[expect(clippy::match_same_arms, reason = "grouped by state, it reads as the state table")]
     fn step(&mut self, byte: u8, receive: &mut impl FnMut(&[u8])) {
+        if (matches!(byte, 0x18 | 0x1a) && matches!(self.state, State::Body | State::BodyEscape))
+            && self.body.starts_with(b"7577;")
+        {
+            self.state = State::Ground;
+            self.body.clear();
+            return;
+        }
+        if self.state == State::BodyEscape && byte != b'\\' && self.body.starts_with(b"7577;") {
+            self.state = State::Escape;
+            self.body.clear();
+        }
         self.state = match (self.state, byte) {
             (State::Ground | State::Escape, ESC) => State::Escape,
             (State::Escape, b']') => {
@@ -154,6 +209,18 @@ impl Collector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_partial_resume_frame_continues_after_handoff() {
+        let mut progress = Progress::default();
+        progress.observe_with_resume(b"\x1b]7577;partial\x1b", |_| panic!("incomplete"));
+        let mut adopted = Progress::default();
+        adopted.restore_framing(&progress.framing());
+        let mut bodies = Vec::new();
+        adopted.observe_with_resume(b"\\\x1b]9;4;3;\x07", |body| bodies.push(body.to_vec()));
+        assert_eq!(bodies, [b"partial".to_vec()]);
+        assert_eq!(adopted.get(), "4;3;");
+    }
 
     fn progress_after(chunks: &[&[u8]]) -> String {
         let mut progress = Progress::default();

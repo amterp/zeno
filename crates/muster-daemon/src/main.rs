@@ -31,6 +31,7 @@ mod pane;
 mod persist;
 mod priority;
 mod process;
+mod program_resume;
 mod program_status;
 mod pty;
 mod replace;
@@ -111,6 +112,7 @@ fn main() -> ExitCode {
         Some("delegate") => return delegate::run(std::env::args().skip(2)),
         Some("replace") => return replace::run(std::env::args().skip(2)),
         Some("ssh") => return ssh::run(std::env::args().skip(2)),
+        Some("exec-resume") => return program_resume::exec(std::env::args_os().skip(2)),
         _ => {}
     }
     let mut arguments = std::env::args().skip(1);

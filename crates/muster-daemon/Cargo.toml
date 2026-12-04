@@ -9,7 +9,9 @@ name = "muster-daemon"
 path = "src/main.rs"
 
 [dependencies]
+base64 = "0.22"
 flexid.workspace = true
+getrandom = "0.4"
 libc.workspace = true
 muster-adapters.workspace = true
 muster-api.workspace = true
@@ -25,6 +27,7 @@ prost.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+subtle = "2.6"
 
 [target.'cfg(target_env = "musl")'.dependencies]
 mimalloc.workspace = true

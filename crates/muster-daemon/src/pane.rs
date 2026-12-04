@@ -30,6 +30,7 @@ use crate::hold::{Hold, Leaving};
 use crate::messages::{Block, Need, StallTold};
 use crate::persist::Persister;
 use crate::process;
+use crate::program_resume;
 use crate::pty;
 use crate::pty::Grid;
 use crate::screen::{Cleared, Screen, Settled};
@@ -152,6 +153,8 @@ pub(crate) struct PaneIo {
     deferred: Mutex<Deferred>,
     /// Where the reader's agent detection stood when it was last held.
     carried: Mutex<Option<proto::handoff::Detection>>,
+    program_resume: Mutex<program_resume::Live>,
+    osc_framing: Mutex<Vec<u8>>,
     /// What the pane's agent last said about its own state, for the reader to hand detection.
     self_report: Mutex<Option<(String, muster_detect::State)>>,
     /// A Return or Esc somebody typed, for the reader to tell detection: it may have answered a
@@ -326,6 +329,23 @@ impl Flow {
 }
 
 impl PaneIo {
+    pub(crate) fn program_resume(&self, reopening: bool) -> Option<program_resume::Record> {
+        poison::lock(&self.program_resume, "daemon.pane.program_resume").record(reopening)
+    }
+
+    pub(crate) fn program_resume_handoff(&self) -> Option<proto::handoff::ProgramResume> {
+        let live = poison::lock(&self.program_resume, "daemon.pane.program_resume").handoff()?;
+        let framing = poison::lock(&self.osc_framing, "daemon.pane.osc_framing").clone();
+        Some(proto::handoff::ProgramResume { live, framing })
+    }
+
+    pub(crate) fn harness_resume(&self, takes_precedence: bool) {
+        let changed = poison::lock(&self.program_resume, "daemon.pane.program_resume")
+            .harness(takes_precedence);
+        if changed && let Some(persister) = &self.persister {
+            persister.changed();
+        }
+    }
     pub(crate) fn screen(&self) -> MutexGuard<'_, Screen> {
         poison::lock(&self.screen, "daemon.pane.screen")
     }
@@ -1185,6 +1205,9 @@ pub(crate) struct Watching<'a> {
     pub(crate) detection: Option<&'a proto::handoff::Detection>,
     /// Where a pane handed over had got to in its agent's turns.
     pub(crate) turns: Turns,
+    pub(crate) resume_policy: &'a program_resume::Policy,
+    pub(crate) program_resume: program_resume::Live,
+    pub(crate) osc_framing: &'a [u8],
 }
 
 /// Starts the thread that waits for a pane's child to end, and says how it ended.
@@ -1213,16 +1236,18 @@ impl Pane {
         screen: Screen,
         grid: Grid,
         process: Option<Process>,
-        watching: &Watching<'_>,
+        watching: Watching<'_>,
     ) -> io::Result<Pane> {
         let child = matches!(process, Some(Process::Child(_)));
         let process = process.map(|process| process.pid());
-        let detection = match watching.detection {
+        let mut detection = match watching.detection {
             Some(carried) => {
                 Detection::resumed(process, carried, Instant::now(), screen.title_writes())
             }
             None => Detection::new(process, Instant::now()),
         };
+        detection.restore_osc_framing(watching.osc_framing);
+        let resume_token = watching.program_resume.token.clone();
         // Every way this can fail leaves a started process nobody will wait for, so each one
         // ends and reaps it before saying so. An adopted one is still its own daemon's.
         let failed = |error: io::Error| {
@@ -1260,6 +1285,8 @@ impl Pane {
             hold,
             deferred: Mutex::new(Deferred::default()),
             carried: Mutex::new(None),
+            program_resume: Mutex::new(watching.program_resume),
+            osc_framing: Mutex::default(),
             self_report: Mutex::new(None),
             answered: AtomicBool::new(false),
             agent_group: AtomicU32::new(0),
@@ -1308,6 +1335,8 @@ impl Pane {
             image_paste_published: None,
             detection,
             detecting: Arc::clone(watching.detecting),
+            resume_policy: watching.resume_policy.clone(),
+            resume_token,
             unsent: None,
             program_status_published: 0,
             unread: if record.unread_input.is_some() {
@@ -1544,6 +1573,8 @@ struct Reader {
     heard: Heard,
     detection: Detection,
     detecting: Arc<Detecting>,
+    resume_policy: program_resume::Policy,
+    resume_token: Option<program_resume::Token>,
     /// What detection published that the queue dropped, to send again at the next tick.
     unsent: Option<Reported>,
     program_status_published: u64,
@@ -1580,6 +1611,8 @@ impl Reader {
                         detection.report(&agent, state, Instant::now());
                     }
                     io.carry(detection.carried(Instant::now()));
+                    *poison::lock(&io.osc_framing, "daemon.pane.osc_framing") =
+                        detection.osc_framing();
                 },
             );
             if let Some((agent, state)) = self.io.take_self_report() {
@@ -1621,6 +1654,9 @@ impl Reader {
                 let foreground = self.io.foreground_group();
                 self.detect(now, foreground);
                 self.publish_program_status(foreground, watched[0].revents == 0);
+                if self.resume_token.is_some() {
+                    self.check_resume_owner();
+                }
             }
             // Ridden on detection's ticks, which come at least twice a second.
             self.look_at_input(now);
@@ -1638,7 +1674,15 @@ impl Reader {
                 let chunk = &buffer[..read.cast_unsigned()];
                 self.io.drew(Instant::now());
                 self.io.wait_for_room(stream::GRACE);
-                self.detection.observe(chunk);
+                let mut resume_reports = Vec::new();
+                self.detection.observe(chunk, |body| {
+                    if self.resume_token.is_some() {
+                        resume_reports.push(body.to_vec());
+                    }
+                });
+                for body in &resume_reports {
+                    self.program_resume(body);
+                }
                 let happened = self.io.output(chunk, self.process);
                 self.io.dispatch(happened, &mut self.heard, &self.reports);
                 if !self.heard.reports_directory && due.is_none() {
@@ -1660,6 +1704,66 @@ impl Reader {
             }
             return;
         }
+    }
+
+    fn check_resume_owner(&self) {
+        let changed = poison::lock(&self.io.program_resume, "daemon.pane.program_resume")
+            .check_owner(crate::state_since::now_ms());
+        if changed && let Some(persister) = &self.io.persister {
+            persister.changed();
+        }
+    }
+
+    fn program_resume(&self, body: &[u8]) {
+        let Some(token) = &self.resume_token else { return };
+        let now_seconds = program_resume::now_seconds();
+        let Some(report) =
+            program_resume::Report::read(body, token).filter(|report| report.fresh(now_seconds))
+        else {
+            return;
+        };
+        let Some(uid) = program_resume::uid() else { return };
+        let Some(session) = pty::session_of(self.io.master.as_fd()) else { return };
+        let Some(owner) = program_resume::Owner::of(report.pid, session, uid) else { return };
+        let existing = {
+            let mut held = poison::lock(&self.io.program_resume, "daemon.pane.program_resume");
+            if !held.permit(owner, &report, now_seconds) {
+                return;
+            }
+            held.owner()
+        };
+        if existing.is_some_and(|existing| owner.descends_from(existing)) {
+            return;
+        }
+        if self.foreground_harness_resumes(session) {
+            self.io.harness_resume(true);
+            return;
+        }
+        let record = report.record(token, &self.resume_policy.home, uid).filter(|record| {
+            let permitted = self.resume_policy.permits(record);
+            if !permitted {
+                log::debug("daemon.program_resume.denied", fields! { "pane" => &self.pane });
+            }
+            permitted
+        });
+        let changed = poison::lock(&self.io.program_resume, "daemon.pane.program_resume")
+            .register(owner, record);
+        if changed && let Some(persister) = &self.io.persister {
+            persister.changed();
+        }
+    }
+
+    fn foreground_harness_resumes(&self, session: i32) -> bool {
+        use muster_detect::Processes as _;
+        let Some(manifests) = self.detecting.manifests() else { return false };
+        let Some(group) = self.io.foreground_group().and_then(|pid| u32::try_from(pid).ok()) else {
+            return false;
+        };
+        let Some(job) = muster_detect::System.job(session.cast_unsigned(), group) else {
+            return false;
+        };
+        muster_detect::agent_process(&job, &manifests)
+            .is_some_and(|(agent, _)| manifests.has_session_resume(&agent))
     }
 
     fn publish_program_status(&mut self, foreground: Option<i32>, drained: bool) {
@@ -1949,6 +2053,8 @@ impl PaneIo {
             hold: Hold::new(false).expect("a pipe"),
             deferred: Mutex::new(Deferred::default()),
             carried: Mutex::new(None),
+            program_resume: Mutex::default(),
+            osc_framing: Mutex::default(),
             self_report: Mutex::new(None),
             answered: AtomicBool::new(false),
             agent_group: AtomicU32::new(0),

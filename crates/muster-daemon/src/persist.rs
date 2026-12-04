@@ -249,6 +249,8 @@ pub(crate) struct Pane {
     /// What starts its agent's session again, when its agent reported one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) resume: Option<Resume>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) program_resume: Option<crate::program_resume::Record>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) quiet: bool,
     /// The pane that made it as its helper (`proto::Pane::maker`).
@@ -503,12 +505,15 @@ fn validate_pane(pane: &Pane, version: u32) -> Result<(), String> {
         if pane.grid.is_some()
             || !pane.cwd.as_os_str().is_empty()
             || pane.resume.is_some()
+            || pane.program_resume.is_some()
             || pane.maker.is_some()
         {
             return Err(format!("canvas {} carries terminal state", pane.name));
         }
     } else if pane.grid.is_none_or(|grid| grid.cols == 0 || grid.rows == 0) {
         return Err(format!("pane {} has no cells", pane.name));
+    } else if pane.program_resume.as_ref().is_some_and(|resume| !resume.valid()) {
+        return Err(format!("pane {} has an invalid program resume record", pane.name));
     }
     Ok(())
 }
@@ -1006,6 +1011,7 @@ mod tests {
             grid: Some(Grid { cols: 80, rows: 24, width_px: 800, height_px: 480 }),
             canvas: None,
             resume: None,
+            program_resume: None,
             quiet: false,
             maker: None,
             maker_closed: false,
@@ -1205,7 +1211,7 @@ mod tests {
 
     /// Every fixture, and the settings it holds at something other than their defaults. Each
     /// setting is held by exactly one, the first written after it was added.
-    const FIXTURES: [(&str, &[&str]); 14] = [
+    const FIXTURES: [(&str, &[&str]); 15] = [
         ("state-v1.json", &["shell", "scrollback_bytes", "palette", "clipboard_write", "cursor"]),
         ("state-v1-scroll-multiplier.json", &["scroll_multiplier"]),
         ("state-v1-name-sessions.json", &["name_sessions"]),
@@ -1230,6 +1236,7 @@ mod tests {
         // Also the first to hold a pane's own compaction thresholds.
         ("state-v2-compaction.json", &["compaction_rules"]),
         ("state-v3-canvas.json", &[]),
+        ("state-v1-program-resume.json", &[]),
     ];
 
     fn fixture(name: &str) -> PathBuf {
@@ -1255,6 +1262,7 @@ mod tests {
             grid: Some(grid),
             canvas: None,
             resume: None,
+            program_resume: None,
             quiet: false,
             maker: None,
             maker_closed: false,

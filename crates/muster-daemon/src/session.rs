@@ -24,7 +24,6 @@ use std::ffi::OsString;
 use std::ops::{Deref, DerefMut};
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
-use std::process::Child;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, RwLockWriteGuard, Weak};
 
@@ -58,6 +57,7 @@ use crate::messages::{
 use crate::operations::{Operations, Record};
 use crate::pane::{Ended, Pane, PaneBody, PaneIo, Process, TerminalPane, Turns, TypedBy, Watching};
 use crate::persist::{self, Persister};
+use crate::program_resume;
 use crate::pty::{self, Grid, Launch};
 use crate::screen::{self, Appearance, Screen, Settled};
 use crate::server::Socket;
@@ -73,6 +73,7 @@ pub(crate) struct Places {
     pub(crate) home: PathBuf,
     /// A person's detection manifests, `~/.muster/agent-detection/`.
     pub(crate) overrides: Option<PathBuf>,
+    pub(crate) config: Option<PathBuf>,
     pub(crate) reachable: spawn::Reachable,
     /// The daemon's own executable, which a `replace` starts unless told otherwise.
     pub(crate) executable: Option<PathBuf>,
@@ -143,7 +144,8 @@ impl Shared {
         saved: Saved,
         socket: Socket,
     ) -> Arc<Shared> {
-        let Places { home, overrides, reachable, executable, data, log } = places;
+        let Places { home, overrides, config, reachable, executable, data, log } = places;
+        let resume_policy = program_resume::Policy::new(config, home.clone());
         let Saved { persister, settings, pane_operations, closed_panes, restoring } = saved;
         let built = Arc::new_cyclic(|shared: &Weak<Shared>| {
             let (reports, received) = Reports::channel();
@@ -218,6 +220,7 @@ impl Shared {
                     joined,
                     inherited,
                     home,
+                    resume_policy,
                     placed_rules: None,
                     data,
                     reachable,
@@ -358,12 +361,14 @@ impl Places {
         log: Option<Arc<DaemonLog>>,
     ) -> Places {
         let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
-        let overrides = muster_daemon_proto::install::muster_home(|name| std::env::var(name).ok())
-            .map(|muster_home| muster_home.join("agent-detection"));
+        let muster_home =
+            muster_daemon_proto::install::muster_home(|name| std::env::var(name).ok());
+        let overrides = muster_home.as_ref().map(|home| home.join("agent-detection"));
+        let config = muster_home.map(|home| home.join("config.toml"));
         let executable = std::env::current_exe().ok();
         let reachable =
             spawn::Reachable { daemon: executable.clone(), socket: socket.to_path_buf() };
-        Places { home, overrides, reachable, executable, data, log }
+        Places { home, overrides, config, reachable, executable, data, log }
     }
 }
 
@@ -503,6 +508,7 @@ pub(crate) struct Session {
     joined: crate::messages::Joined,
     /// The daemon's own environment, which every pane's starts from.
     inherited: Vec<(OsString, OsString)>,
+    resume_policy: program_resume::Policy,
     /// Where a pane starts when nothing says where.
     home: PathBuf,
     /// The compaction rules in force as [`Session::placed_rules`] last worked them out, with
@@ -699,6 +705,7 @@ pub(crate) struct Handing {
 pub(crate) struct Resuming<'a> {
     pub(crate) detection: Option<&'a proto::handoff::Detection>,
     pub(crate) program_status_group: Option<i32>,
+    pub(crate) program_resume: Option<&'a proto::handoff::ProgramResume>,
     pub(crate) turns: Turns,
     pub(crate) session_id: Option<&'a str>,
     pub(crate) resume: Option<&'a persist::Resume>,
@@ -827,7 +834,7 @@ impl Reading {
 }
 
 /// A process started for a pane, or why it did not.
-type Started = std::io::Result<(OwnedFd, Child)>;
+type Started = std::io::Result<pty::Started>;
 
 /// What a pane's process starts as: its argv and environment.
 type Launched = (Vec<String>, Vec<(OsString, OsString)>);
@@ -851,12 +858,40 @@ struct RestoringPane {
 struct RestoringTerminal {
     /// What starts its agent's session again, when it starts with that rather than a shell.
     resume: Option<persist::Resume>,
+    program_resume: Option<ProgramLaunch>,
     /// The configured shell, running the resume when there is one.
     launch: Launched,
     /// The configured shell running nothing, for a resume whose directory is gone.
     plain: Launched,
     /// The default shell, for when the configured one will not start.
     fallback: Launched,
+}
+
+#[derive(Debug)]
+struct ProgramLaunch {
+    record: program_resume::Record,
+    policy: program_resume::Policy,
+    daemon: PathBuf,
+    shell: String,
+    login: bool,
+    scripts: PathBuf,
+    environment: Vec<(OsString, OsString)>,
+}
+
+impl ProgramLaunch {
+    fn start(&self, name: &str, grid: Grid) -> Option<Restarted> {
+        let first = self.policy.launch_args(&self.record, &self.daemon).map(|(cwd, arguments)| {
+            let argv =
+                spawn::resume(&self.shell, self.login, &self.environment, &self.scripts, arguments);
+            start_launched(&(argv, self.environment.clone()), &cwd, grid)
+        });
+        if first.as_ref().is_some_and(|first| first.started.is_ok()) {
+            first
+        } else {
+            log::warn("daemon.program_resume.skipped", fields! { "pane" => name });
+            None
+        }
+    }
 }
 
 /// A saved pane's shell once it has started, or failed to: where, and which program.
@@ -908,6 +943,11 @@ impl Restoring {
         directories: &HashMap<PathBuf, Option<bool>>,
     ) -> Restarted {
         let grid = pane.grid.expect("the state file checked this terminal's grid");
+        if let Some(first) =
+            terminal.program_resume.as_ref().and_then(|launch| launch.start(&pane.name, grid))
+        {
+            return first;
+        }
         let saved = &pane.cwd;
         let cwd = match directories.get(saved).copied().flatten() {
             Some(true) => saved.clone(),
@@ -1094,6 +1134,7 @@ fn saved_pane(pane: &Pane) -> persist::Pane {
             .as_ref()
             .map(|canvas| persist::Canvas { opened_by: canvas.opened_by.clone() }),
         resume: terminal.and_then(|terminal| terminal.resume.clone()),
+        program_resume: terminal.and_then(|terminal| terminal.io.program_resume(false)),
         quiet: pane.record.quiet,
         maker: pane.record.maker.clone(),
         maker_closed: pane.record.maker_closed,
@@ -1345,6 +1386,7 @@ struct Reopening {
     home: PathBuf,
     /// What starts its agent's session again, when it starts with that.
     resume: Option<persist::Resume>,
+    program_resume: Option<ProgramLaunch>,
     /// Its callsign and its given name as it closed, when an open pane holds either now.
     callsign_taken: Option<String>,
     name_taken: Option<String>,
@@ -1405,7 +1447,7 @@ impl Starting {
     /// directory a moment after it starts, with nobody moving it. Resolving it touches the
     /// filesystem, so it happens here, outside the lock, and only after the process has already
     /// changed into it.
-    pub(crate) fn start(&mut self) -> std::io::Result<(OwnedFd, Child)> {
+    pub(crate) fn start(&mut self) -> Started {
         let started = self.start_somewhere();
         if started.is_ok()
             && let Ok(resolved) = std::fs::canonicalize(&self.cwd)
@@ -1415,9 +1457,17 @@ impl Starting {
         started
     }
 
-    fn start_somewhere(&mut self) -> std::io::Result<(OwnedFd, Child)> {
+    fn start_somewhere(&mut self) -> Started {
         if let Some(reopening) = self.reopening.as_deref_mut() {
             reopening.wait_for_closing(&self.pane);
+            if let Some(first) = reopening
+                .program_resume
+                .take()
+                .and_then(|launch| launch.start(&self.pane, self.grid))
+            {
+                self.cwd = first.cwd;
+                return first.started;
+            }
             if !self.cwd.is_dir() {
                 log::warn(
                     "daemon.pane.reopened_elsewhere",
@@ -1459,7 +1509,7 @@ impl Starting {
         self.start_in_cwd()
     }
 
-    fn start_in_cwd(&self) -> std::io::Result<(OwnedFd, Child)> {
+    fn start_in_cwd(&self) -> Started {
         let launch = Launch {
             argv: &self.argv,
             environment: &self.environment,
@@ -2376,6 +2426,11 @@ impl Session {
             .map(|resume| resume.line(&pty::shell(shell.command.as_deref(), &self.inherited)));
         let (argv, environment) = self.launch_with(&shell, which, line.as_deref(), &HashMap::new());
         let plain = self.launch_with(&shell, which, None, &HashMap::new());
+        let program_resume = saved
+            .resume
+            .is_none()
+            .then(|| self.program_launch(&shell, which, saved.program_resume.as_ref()))
+            .flatten();
 
         Ok(Handled::Start(Box::new(Starting {
             pane,
@@ -2396,6 +2451,7 @@ impl Session {
                 plain,
                 home: self.home.clone(),
                 resume,
+                program_resume,
                 callsign_taken,
                 name_taken,
                 with_maker,
@@ -2510,13 +2566,34 @@ impl Session {
         )
     }
 
+    fn program_launch(
+        &self,
+        shell: &proto::Shell,
+        which: spawn::Which<'_>,
+        record: Option<&program_resume::Record>,
+    ) -> Option<ProgramLaunch> {
+        Some(ProgramLaunch {
+            record: record?.clone(),
+            policy: self.resume_policy.clone(),
+            daemon: self.reachable.daemon.clone()?,
+            shell: pty::shell(shell.command.as_deref(), &self.inherited),
+            login: shell.mode() != proto::ShellMode::NonLogin,
+            scripts: self.data.shell_integration(),
+            environment: spawn::environment(
+                &self.inherited,
+                &HashMap::new(),
+                which,
+                None,
+                &self.data,
+                &self.reachable,
+                spawn::Settings { shell, cursor: self.settings.cursor.as_ref() },
+            ),
+        })
+    }
+
     /// Finishes a create once its process has started, or failed to. The names it reserved are
     /// released either way, and a pane whose place went away while it started is ended again.
-    pub(crate) fn started(
-        &mut self,
-        mut starting: Starting,
-        started: std::io::Result<(OwnedFd, Child)>,
-    ) -> Reply {
+    pub(crate) fn started(&mut self, mut starting: Starting, started: Started) -> Reply {
         self.release_pane(&starting.pane, &starting.target);
         let reopening = starting.reopening.take();
         // A reopen that does not come to a pane leaves the pane to be reopened again.
@@ -2527,7 +2604,7 @@ impl Session {
             reply
         };
         let program = &starting.argv[0];
-        let (master, child) = match started {
+        let started = match started {
             Ok(started) => started,
             Err(error) => {
                 let reply = Self::could_not_start(&starting.pane, program, &starting.cwd, &error);
@@ -2535,8 +2612,8 @@ impl Session {
             }
         };
         if let Some(reply) = self.starting_refusal(&starting.pane, &starting.target) {
-            drop(master);
-            pty::abandon(child.id().cast_signed());
+            drop(started.master);
+            pty::abandon(started.child.id().cast_signed());
             return unopened(self, reply);
         }
 
@@ -2555,15 +2632,15 @@ impl Session {
             ..proto::Pane::default()
         };
         let Some(reopening) = reopening else {
-            if let Err(reply) = self.open(record, starting.grid, master, child, program) {
+            if let Err(reply) = self.open(record, starting.grid, started, program) {
                 return reply;
             }
             self.place(&starting.pane, starting.target);
             return Reply { detail: Some(Box::new(Detail::Created(created))), ..Reply::done() };
         };
 
-        let started = StartedPane { grid: starting.grid, program, target: starting.target };
-        self.finish_reopen(record, started, *reopening, master, child)
+        let placement = StartedPane { grid: starting.grid, program, target: starting.target };
+        self.finish_reopen(record, placement, *reopening, started)
     }
 
     /// Opens and places a reopened pane once its process has started: joined with its maker again
@@ -2574,8 +2651,7 @@ impl Session {
         mut record: proto::Pane,
         started: StartedPane<'_>,
         reopening: Reopening,
-        master: OwnedFd,
-        child: Child,
+        process: pty::Started,
     ) -> Reply {
         let StartedPane { grid, program, target } = started;
         let saved = &reopening.closed.pane;
@@ -2612,7 +2688,7 @@ impl Session {
             record.state_since_ms = None;
         }
         record.own_compaction = saved.compaction;
-        if let Err(reply) = self.open(record.clone(), grid, master, child, program) {
+        if let Err(reply) = self.open(record.clone(), grid, process, program) {
             self.reopen_failed(&reopening.closed);
             return reply;
         }
@@ -2745,10 +2821,10 @@ impl Session {
         &mut self,
         mut record: proto::Pane,
         grid: Grid,
-        master: OwnedFd,
-        child: Child,
+        started: pty::Started,
         program: &str,
     ) -> Result<(), Reply> {
+        let pty::Started { master, child, resume_token } = started;
         let (effective, withheld) = applying(&self.placed_rules(), &record);
         record.compaction = Some(thresholds::applied(&effective, withheld));
         let name = record.pane.clone();
@@ -2772,6 +2848,9 @@ impl Session {
             held: false,
             detection: None,
             turns: Turns::default(),
+            resume_policy: &self.resume_policy,
+            program_resume: program_resume::Live::new(resume_token),
+            osc_framing: &[],
         };
         let pane = Pane::start(
             record,
@@ -2780,7 +2859,7 @@ impl Session {
             screen,
             grid,
             Some(Process::Child(child)),
-            &watching,
+            watching,
         )
         .map_err(|error| Self::could_not_start(&name, program, &cwd, &error))?;
         log::info("daemon.pane.started", fields! { "pane" => name, "serial" => serial });
@@ -3400,6 +3479,12 @@ impl Session {
         if facts_changed || heard {
             let record = live_record(&self.panes[index]);
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+        if from_adapter
+            && harness_has_resume(self.detecting.manifests().as_deref(), Some(&agent))
+            && let Some(terminal) = self.panes[index].body.terminal()
+        {
+            terminal.io.harness_resume(true);
         }
         let renamed = self.session_named(index, cleared, &agent, session_name.as_deref());
         let identified = self.session_and_context(index, &agent, session_id, transcript, change);
@@ -4205,10 +4290,15 @@ impl Session {
         let (held, tab) = (&self.panes[index], &self.tabs[tab]);
         let closed_at_ms = state_since::now_ms();
         let mut saved = saved_pane(held);
+        saved.program_resume =
+            held.body.terminal().and_then(|terminal| terminal.io.program_resume(true));
         // A restart ended its agent to resume this session, which the pane still showed.
         let restarted = held.body.terminal().and_then(|terminal| terminal.resume_left.as_ref());
         if let Some(left) = restarted.filter(|left| left.restarted && saved.resume.is_none()) {
             saved.resume = Some(left.resume.clone());
+        }
+        if saved.resume.is_some() {
+            saved.program_resume = None;
         }
         let closed = persist::ClosedPane {
             pane: saved,
@@ -4354,6 +4444,9 @@ impl Session {
                 let before = record.clone();
                 let answered = std::mem::replace(&mut terminal.answering, answering) && !answering;
                 let manifests = self.detecting.manifests();
+                terminal
+                    .io
+                    .harness_resume(harness_has_resume(manifests.as_deref(), agent.as_deref()));
                 let resumed = resumed_by_restart(terminal, manifests.as_deref(), agent.as_deref());
                 if agent_changing(record, terminal, &name, agent.as_deref(), resumed) {
                     self.persister.changed();
@@ -5580,6 +5673,9 @@ impl Session {
         let mut changed = Vec::new();
         for pane in &mut self.panes {
             let agent = pane.record.agent.as_deref();
+            if let Some(terminal) = pane.body.terminal() {
+                terminal.io.harness_resume(harness_has_resume(manifests.as_deref(), agent));
+            }
             let compacts = agent_compacts(manifests.as_deref(), agent);
             let clears = agent_clears(manifests.as_deref(), agent);
             let trusts = agent_trusts_osc_7501(manifests.as_deref(), agent);
@@ -5619,6 +5715,9 @@ impl Session {
             let left = pane.body.terminal().and_then(|terminal| terminal.resume_left.as_ref());
             if let Some(left) = left.filter(|_| saved.resume.is_none()) {
                 saved.resume = Some(left.resume.clone());
+            }
+            if saved.resume.is_some() {
+                saved.program_resume = None;
             }
         }
         state
@@ -5782,11 +5881,20 @@ impl Session {
                 .map(|resume| resume.line(&pty::shell(shell.command.as_deref(), &self.inherited)));
             let launch = self.launch_with(&shell, which, command.as_deref(), &HashMap::new());
             let plain = self.launch_with(&shell, which, None, &HashMap::new());
+            let program_resume = (pane.resume.is_none() && self.resumes_agents())
+                .then(|| self.program_launch(&shell, which, pane.program_resume.as_ref()))
+                .flatten();
             let fallback = proto::Shell { command: None, ..shell };
             let fallback = self.launch_with(&fallback, which, None, &HashMap::new());
             panes.push(RestoringPane {
                 saved: pane,
-                terminal: Some(RestoringTerminal { resume, launch, plain, fallback }),
+                terminal: Some(RestoringTerminal {
+                    resume,
+                    program_resume,
+                    launch,
+                    plain,
+                    fallback,
+                }),
             });
         }
         self.reserved.insert(tab.name.clone());
@@ -5825,7 +5933,7 @@ impl Session {
         let program = &program;
         let RestoringPane { saved, terminal } = pane;
         let name = saved.name;
-        let (master, child) = match started {
+        let started = match started {
             Ok(started) => started,
             Err(error) => {
                 Self::could_not_start(&name, program, &cwd, &error);
@@ -5833,8 +5941,8 @@ impl Session {
             }
         };
         if self.stopping {
-            drop(master);
-            pty::abandon(child.id().cast_signed());
+            drop(started.master);
+            pty::abandon(started.child.id().cast_signed());
             return false;
         }
         let resume = terminal.expect("a terminal was started").resume.filter(|_| resumed);
@@ -5861,8 +5969,7 @@ impl Session {
             .open(
                 record,
                 saved.grid.expect("the state file checked this terminal's grid"),
-                master,
-                child,
+                started,
                 program,
             )
             .is_err()
@@ -6181,6 +6288,12 @@ impl Session {
             held: true,
             detection: resuming.detection,
             turns: resuming.turns,
+            resume_policy: &self.resume_policy,
+            program_resume: resuming
+                .program_resume
+                .and_then(|carried| program_resume::Live::adopted(&carried.live))
+                .unwrap_or_default(),
+            osc_framing: resuming.program_resume.map_or(&[], |carried| carried.framing.as_slice()),
         };
         let name = record.pane.clone();
         let mut pane = Pane::start(
@@ -6190,10 +6303,18 @@ impl Session {
             screen,
             grid,
             process.map(Process::Adopted),
-            &watching,
+            watching,
         )
         .map_err(|error| format!("pane {name}: {error}"))?;
         let terminal = pane.body.terminal_mut().expect("just adopted a terminal pane");
+        if resuming.resume.is_some()
+            || harness_has_resume(
+                self.detecting.manifests().as_deref(),
+                pane.record.agent.as_deref(),
+            )
+        {
+            terminal.io.harness_resume(true);
+        }
         terminal.session_id = resuming.session_id.map(str::to_string);
         terminal.resume = resuming.resume.cloned();
         if let Some(resume) = resuming.resume {
@@ -6802,6 +6923,12 @@ fn agent_compacts(manifests: Option<&Manifests>, agent: Option<&str>) -> bool {
 fn agent_clears(manifests: Option<&Manifests>, agent: Option<&str>) -> bool {
     manifests.zip(agent).is_some_and(|(manifests, agent)| {
         manifests.session_clear(&muster_detect::Agent::new(agent)).is_some()
+    })
+}
+
+fn harness_has_resume(manifests: Option<&Manifests>, agent: Option<&str>) -> bool {
+    manifests.zip(agent).is_some_and(|(manifests, agent)| {
+        manifests.has_session_resume(&muster_detect::Agent::new(agent))
     })
 }
 
@@ -7520,6 +7647,7 @@ mod tests {
         let places = Places {
             home: PathBuf::from("/"),
             overrides: None,
+            config: None,
             reachable: spawn::Reachable { daemon: None, socket: file.with_extension("sock") },
             executable: None,
             data: Data::unchecked(PathBuf::from("/nonexistent")),
@@ -7570,9 +7698,9 @@ mod tests {
             "while IFS= read -r line; do printf 'received: %s\\n' \"$line\"; done".into(),
         ];
         let grid = Grid::FALLBACK;
-        let (master, child) =
+        let started =
             pty::start(&Launch { argv: &argv, environment: &[], cwd: dir, grid }).unwrap();
-        let pid = child.id().cast_signed();
+        let pid = started.child.id().cast_signed();
         let mut session = shared.lock();
         session.restoring = false;
         session
@@ -7583,8 +7711,7 @@ mod tests {
                     ..Default::default()
                 },
                 grid,
-                master,
-                child,
+                started,
                 "/bin/sh",
             )
             .unwrap();
@@ -7803,6 +7930,7 @@ mod tests {
                 Resuming {
                     detection: None,
                     program_status_group: None,
+                    program_resume: None,
                     turns: Turns::default(),
                     session_id: None,
                     resume: None,

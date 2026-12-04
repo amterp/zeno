@@ -526,8 +526,16 @@ impl Detection {
     }
 
     /// Every chunk of the pane's output, in order.
-    pub(crate) fn observe(&mut self, bytes: &[u8]) {
-        self.progress.observe(bytes);
+    pub(crate) fn observe(&mut self, bytes: &[u8], resume: impl FnMut(&[u8])) {
+        self.progress.observe_with_resume(bytes, resume);
+    }
+
+    pub(crate) fn osc_framing(&self) -> Vec<u8> {
+        self.progress.framing()
+    }
+
+    pub(crate) fn restore_osc_framing(&mut self, framing: &[u8]) {
+        self.progress.restore_framing(framing);
     }
 
     /// Whether what the last tick published came after a Return or Esc left its dialog

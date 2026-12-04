@@ -31,3 +31,28 @@ pub(crate) fn cwd(pid: i32) -> Option<PathBuf> {
 pub(crate) fn cwd(pid: i32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
 }
+
+/// Effective uid and parent, without reading argv or environment.
+#[cfg(target_os = "macos")]
+pub(crate) fn uid_and_parent(pid: i32) -> Option<(u32, i32)> {
+    let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let size = i32::try_from(size_of::<libc::proc_bsdinfo>()).ok()?;
+    // SAFETY: the destination holds exactly the buffer this query is allowed to write.
+    let written = unsafe {
+        libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, info.as_mut_ptr().cast(), size)
+    };
+    if written != size {
+        return None;
+    }
+    // SAFETY: proc_pidinfo filled the struct.
+    let info = unsafe { info.assume_init() };
+    Some((info.pbi_uid, i32::try_from(info.pbi_ppid).ok()?))
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn uid_and_parent(pid: i32) -> Option<(u32, i32)> {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let uid = status.lines().find_map(|line| line.strip_prefix("Uid:"))?;
+    let parent = status.lines().find_map(|line| line.strip_prefix("PPid:"))?;
+    Some((uid.split_whitespace().nth(1)?.parse().ok()?, parent.trim().parse().ok()?))
+}

@@ -364,6 +364,10 @@ impl Manifests {
         self.entry(agent).is_some_and(|entry| entry.manifest.trusts_osc_7501())
     }
 
+    pub fn has_session_resume(&self, agent: &Agent) -> bool {
+        self.entry(agent).is_some_and(|entry| entry.manifest.has_session_resume())
+    }
+
     /// Whether the agent's manifest can read its prompt while it works.
     pub fn reads_prompt_at_work(&self, agent: &Agent) -> bool {
         self.entry(agent).is_some_and(|entry| entry.manifest.reads_prompt_at_work())

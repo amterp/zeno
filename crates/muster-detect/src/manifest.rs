@@ -399,6 +399,10 @@ impl Manifest {
     /// agent was running with - can be carried. `named` is the agent's `MUSTER_RESUME`, which is
     /// the command when it is one, and the manifest's is when it is not. None when the manifest
     /// does not say how: only its flags tell which arguments a named command could carry.
+    pub(crate) fn has_session_resume(&self) -> bool {
+        self.resume.is_some()
+    }
+
     pub fn session_resume(
         &self,
         session: &str,

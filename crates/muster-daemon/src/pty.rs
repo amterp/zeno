@@ -63,7 +63,14 @@ pub(crate) struct Launch<'a> {
 
 /// Opens a PTY at `launch.grid` and starts the program on it, in a session of its own with the
 /// PTY as its controlling terminal. Returns the master and the child.
-pub(crate) fn start(launch: &Launch<'_>) -> io::Result<(OwnedFd, Child)> {
+#[derive(Debug)]
+pub(crate) struct Started {
+    pub(crate) master: OwnedFd,
+    pub(crate) child: Child,
+    pub(crate) resume_token: Option<crate::program_resume::Token>,
+}
+
+pub(crate) fn start(launch: &Launch<'_>) -> io::Result<Started> {
     let (master, slave) = open(launch.grid)?;
     let (program, arguments) =
         launch.argv.split_first().ok_or_else(|| io::Error::other("an empty argv"))?;
@@ -76,6 +83,12 @@ pub(crate) fn start(launch: &Launch<'_>) -> io::Result<(OwnedFd, Child)> {
         .stdin(Stdio::from(slave.try_clone()?))
         .stdout(Stdio::from(slave.try_clone()?))
         .stderr(Stdio::from(slave));
+    use crate::program_resume::{TOKEN_ENV, Token};
+    let resume_token = Token::new();
+    command.env_remove(TOKEN_ENV);
+    if let Some(token) = &resume_token {
+        command.env(TOKEN_ENV, token.environment());
+    }
     let mut sealing = Sealing::prepare();
     // SAFETY: the closure runs in the child between fork and exec, where only async-signal-safe
     // calls are allowed. sigemptyset, sigprocmask, setsid, ioctl and what `seal` calls all are,
@@ -107,7 +120,7 @@ pub(crate) fn start(launch: &Launch<'_>) -> io::Result<(OwnedFd, Child)> {
         });
     }
     let child = command.spawn()?;
-    Ok((master, child))
+    Ok(Started { master, child, resume_token })
 }
 
 fn open(grid: Grid) -> io::Result<(OwnedFd, OwnedFd)> {

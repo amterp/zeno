@@ -854,6 +854,7 @@ fn adopt_terminal(
         Resuming {
             detection: pane.detection.as_ref(),
             program_status_group: pane.program_status_group,
+            program_resume: pane.program_resume.as_ref(),
             turns: Turns {
                 wait_declared: pane.wait_declared.unwrap_or(Turns::default().wait_declared),
                 reports_turns: pane.reports_turns,
@@ -943,6 +944,7 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane) -> Result<(), String> {
         handoff::Message::Pane(Box::new(handoff::Pane {
             record: Some(record),
             program_status_group,
+            program_resume: pane.io.program_resume_handoff(),
             grid: Some(grid),
             process: pane.process,
             replay_length: replay.len() as u64,

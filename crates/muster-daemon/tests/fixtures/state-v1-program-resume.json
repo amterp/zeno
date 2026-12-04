@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "daemon": "0.30.0",
+  "settings": {},
+  "tabs": [
+    {
+      "tab": "t1",
+      "label": { "generation": 1 },
+      "root": { "pane": "p1" }
+    }
+  ],
+  "panes": [
+    {
+      "pane": "p1",
+      "cwd": "/tmp",
+      "grid": { "cols": 80, "rows": 24, "width_px": 800, "height_px": 480 },
+      "program_resume": {
+        "argv": ["pi", "--session", "saved-session"],
+        "cwd": "/tmp",
+        "uid": 501
+      }
+    }
+  ]
+}
