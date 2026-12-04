@@ -349,6 +349,552 @@
           }
         ]
       }
+    },
+    {
+      "name": "an OSC 7501 error report sets display state and program status without changing detector state",
+      "why": "On a plain pane, an OSC 7501 report drives display_state, display_state_source, display_program_status_id and program_status - including PANE_STATE_ERROR - while leaving detector state at PANE_STATE_UNKNOWN (0.8; proto/muster_api.proto, Panes).",
+      "given": {"daemon": {}},
+      "expect": {
+        "conversation": [
+          {
+            "as": "a",
+            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "corpus"}},
+            "heard": [{"welcome": "*"}]
+          },
+          {
+            "as": "a",
+            "send": {"correlation": "1", "api": {"subscribe": {"topics": ["TOPIC_PANES"]}}},
+            "heard": [{"answer": {"correlation": "1", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "snapshot": "*"}}]
+          },
+          {
+            "as": "a",
+            "send": {
+              "correlation": "2",
+              "pane": {
+                "new": {
+                  "operation": "op-osc-error",
+                  "run": "printf '\\033]7501;state=error:id=build/test:app=ci:msg=RmFpbGVk\\007'; exec sleep 86400"
+                }
+              }
+            },
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "1",
+                  "source": "*",
+                  "correlation": "2",
+                  "paneAppeared": {"pane": {"pane": "$pane", "source": "*", "callsign": "*", "title": "?", "directory": "*", "state": "PANE_STATE_UNKNOWN", "sinceMs": "*", "facts": {}, "context": "?", "adapter": "*", "displayState": "PANE_STATE_UNKNOWN"}}
+                }
+              },
+              {
+                "answer": {
+                  "correlation": "2",
+                  "outcome": "OUTCOME_DONE",
+                  "epoch": "$epoch",
+                  "through": "1",
+                  "made": {"pane": "$pane", "callsign": "*"}
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "$pane",
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "state": "PANE_STATE_UNKNOWN",
+                      "sinceMs": "*",
+                      "facts": {},
+                      "context": "?",
+                      "adapter": "*",
+                      "displayState": "PANE_STATE_ERROR",
+                      "displayStateSource": "STATE_SOURCE_OSC7501",
+                      "displayProgramStatusId": "build/test",
+                      "programStatus": [
+                        {
+                          "id": "build/test",
+                          "state": "PANE_STATE_ERROR",
+                          "app": "ci",
+                          "message": "Failed",
+                          "sinceMs": "*",
+                          "source": "STATE_SOURCE_OSC7501"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a harness with trust_osc_7501 uses root OSC 7501 only while state comes from process, then gives way to screen",
+      "why": "A recognized harness that opts in with trust_osc_7501 falls back to its root OSC 7501 record (empty display_program_status_id) while detector state is still process-only, leaving state_source at STATE_SOURCE_PROCESS, and gives way once a screen rule matches (0.8).",
+      "given": {"daemon": {"detecting": true, "trust_osc_7501": true}},
+      "expect": {
+        "conversation": [
+          {
+            "as": "a",
+            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "corpus"}},
+            "heard": [{"welcome": "*"}]
+          },
+          {
+            "as": "a",
+            "send": {"correlation": "1", "api": {"subscribe": {"topics": ["TOPIC_PANES"]}}},
+            "heard": [{"answer": {"correlation": "1", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "snapshot": "*"}}]
+          },
+          {
+            "as": "a",
+            "send": {
+              "correlation": "2",
+              "pane": {
+                "new": {
+                  "operation": "op-trusted-osc",
+                  "run": "exec \"$HOME/.muster/bin/claude\""
+                }
+              }
+            },
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "1",
+                  "source": "*",
+                  "correlation": "2",
+                  "paneAppeared": {"pane": "*"}
+                }
+              },
+              {
+                "answer": {
+                  "correlation": "2",
+                  "outcome": "OUTCOME_DONE",
+                  "epoch": "$epoch",
+                  "through": "1",
+                  "made": {"pane": "$pane", "callsign": "*"}
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "$pane",
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_UNKNOWN",
+                      "sinceMs": "*",
+                      "facts": {},
+                      "context": "*",
+                      "adapter": "*",
+                      "stateSource": "STATE_SOURCE_PROCESS",
+                      "displayState": "PANE_STATE_UNKNOWN",
+                      "displayStateSource": "STATE_SOURCE_PROCESS"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "send": {"correlation": "3", "pane": {"send": {"pane": "$pane", "text": "program-status state=error:msg=RmFpbGVk", "enter": true}}},
+            "heard": [{"answer": {"correlation": "3", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "through": "*"}}]
+          },
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "$pane",
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_UNKNOWN",
+                      "sinceMs": "*",
+                      "lastInputMs": "*",
+                      "facts": {},
+                      "context": "*",
+                      "adapter": "*",
+                      "stateSource": "STATE_SOURCE_PROCESS",
+                      "displayState": "PANE_STATE_ERROR",
+                      "displayStateSource": "STATE_SOURCE_OSC7501",
+                      "displayProgramStatusId": "",
+                      "programStatus": [
+                        {
+                          "state": "PANE_STATE_ERROR",
+                          "message": "Failed",
+                          "sinceMs": "*",
+                          "source": "STATE_SOURCE_OSC7501"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "send": {"correlation": "4", "pane": {"send": {"pane": "$pane", "text": "working", "enter": true}}},
+            "heard": [{"answer": {"correlation": "4", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "through": "*"}}]
+          },
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "$pane",
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_WORKING",
+                      "sinceMs": "*",
+                      "lastInputMs": "*",
+                      "facts": {},
+                      "context": "*",
+                      "adapter": "*",
+                      "stateSource": "STATE_SOURCE_SCREEN",
+                      "displayState": "PANE_STATE_WORKING",
+                      "displayStateSource": "STATE_SOURCE_SCREEN",
+                      "programStatus": [
+                        {
+                          "state": "PANE_STATE_ERROR",
+                          "message": "Failed",
+                          "sinceMs": "*",
+                          "source": "STATE_SOURCE_OSC7501"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "real agent transitions report stateSource and date idleSinceMs only while shown idle",
+      "why": "state_source distinguishes screen detection from hook reports, and idle_since_ms dates when the pane enters shown state IDLE - absent while working or under the unseen DONE overlay, and set again once seen (0.8).",
+      "given": {"daemon": {"detecting": true}},
+      "expect": {
+        "conversation": [
+          {"pane": "p1", "made": true},
+          {
+            "as": "a",
+            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "corpus"}},
+            "heard": [{"welcome": "*"}]
+          },
+          {
+            "as": "a",
+            "send": {"correlation": "1", "api": {"subscribe": {"topics": ["TOPIC_PANES"]}}},
+            "heard": [{"answer": {"correlation": "1", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "snapshot": "*"}}]
+          },
+          {"pane": "p1", "agent": "started"},
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "p1",
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_IDLE",
+                      "sinceMs": "*",
+                      "idleSinceMs": "*",
+                      "lastInputMs": "?",
+                      "facts": {},
+                      "context": "*",
+                      "adapter": "*",
+                      "stateSource": "STATE_SOURCE_SCREEN",
+                      "displayState": "PANE_STATE_IDLE",
+                      "displayStateSource": "STATE_SOURCE_SCREEN"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {"pane": "p1", "agent": "working"},
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "p1",
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_WORKING",
+                      "sinceMs": "*",
+                      "lastInputMs": "*",
+                      "facts": {},
+                      "context": "*",
+                      "adapter": "*",
+                      "stateSource": "STATE_SOURCE_SCREEN",
+                      "displayState": "PANE_STATE_WORKING",
+                      "displayStateSource": "STATE_SOURCE_SCREEN"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {"pane": "p1", "agent": "idle"},
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "p1",
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_DONE",
+                      "sinceMs": "*",
+                      "lastInputMs": "*",
+                      "facts": {},
+                      "context": "*",
+                      "adapter": "*",
+                      "stateSource": "STATE_SOURCE_SCREEN",
+                      "displayState": "PANE_STATE_DONE",
+                      "displayStateSource": "STATE_SOURCE_SCREEN"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {"pane": "p1", "seen": true},
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "p1",
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_IDLE",
+                      "sinceMs": "*",
+                      "idleSinceMs": "*",
+                      "lastInputMs": "*",
+                      "facts": {},
+                      "context": "*",
+                      "adapter": "*",
+                      "stateSource": "STATE_SOURCE_SCREEN",
+                      "displayState": "PANE_STATE_IDLE",
+                      "displayStateSource": "STATE_SOURCE_SCREEN"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {"pane": "p1", "report": {"agent": "claude", "state": "working"}},
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "p1",
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_WORKING",
+                      "sinceMs": "*",
+                      "lastInputMs": "*",
+                      "facts": {},
+                      "context": "*",
+                      "adapter": "ADAPTER_REPORTING",
+                      "stateSource": "STATE_SOURCE_HOOK",
+                      "displayState": "PANE_STATE_WORKING",
+                      "displayStateSource": "STATE_SOURCE_HOOK"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a conversation pane carries its conversation target and refuses terminal reads",
+      "why": "Since 0.8, a conversation pane carries Pane.conversation naming its messaging daemon and group, reports PANE_STATE_UNKNOWN with no terminal or agent state, and refuses api.read_pane as INVALID.",
+      "given": {"daemon": {}},
+      "expect": {
+        "conversation": [
+          {
+            "as": "a",
+            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "corpus"}},
+            "heard": [{"welcome": {"api": "$api", "machine": {"source": "$here", "name": "*", "version": "*", "features": "*"}}}]
+          },
+          {
+            "as": "a",
+            "send": {"correlation": "1", "api": {"subscribe": {"topics": ["TOPIC_PANES"]}}},
+            "heard": [{"answer": {"correlation": "1", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "snapshot": "*"}}]
+          },
+          {"pane": "c1", "conversation": {"daemon_id": "local", "group": "review"}},
+          {
+            "as": "a",
+            "read": 1,
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "1",
+                  "source": "$here",
+                  "paneAppeared": {
+                    "pane": {
+                      "pane": "c1",
+                      "source": "$here",
+                      "callsign": "*",
+                      "title": "review",
+                      "state": "PANE_STATE_UNKNOWN",
+                      "facts": {},
+                      "adapter": "ADAPTER_UNSAID",
+                      "displayState": "PANE_STATE_UNKNOWN",
+                      "conversation": {"daemonId": "local", "group": "review"}
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "send": {"correlation": "2", "api": {"readPane": {"pane": "c1"}}},
+            "heard": [
+              {
+                "answer": {
+                  "correlation": "2",
+                  "outcome": "OUTCOME_REFUSED",
+                  "epoch": "$epoch",
+                  "through": "1",
+                  "refusal": "REFUSAL_INVALID",
+                  "reason": "*"
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "send": {"correlation": "3", "pane": {"close": {"pane": "c1"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "2",
+                  "source": "$here",
+                  "correlation": "3",
+                  "paneClosed": {"pane": "c1"}
+                }
+              },
+              {
+                "answer": {
+                  "correlation": "3",
+                  "outcome": "OUTCOME_DONE",
+                  "epoch": "$epoch",
+                  "through": "2",
+                  "closed": {"reopenUntilMs": "*"}
+                }
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

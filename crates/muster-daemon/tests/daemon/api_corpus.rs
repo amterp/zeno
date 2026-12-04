@@ -472,7 +472,33 @@ impl<'a> Conversation<'a> {
     fn start(case: &Case, schema: &'a Schema) -> Result<Conversation<'a>, CaseError> {
         let given = case.given.get("daemon").cloned().unwrap_or_else(|| json!({}));
         let detecting = given.get("detecting").and_then(Value::as_bool).unwrap_or(false);
+        let trust_osc_7501 = given.get("trust_osc_7501").and_then(Value::as_bool).unwrap_or(false);
         let daemon = if detecting { Daemon::start_detecting() } else { daemon() };
+        if trust_osc_7501 {
+            let manifest_path = daemon.root().join("home/.muster/agent-detection/claude.toml");
+            let manifest = std::fs::read_to_string(&manifest_path).map_err(|error| {
+                CaseError::new(format!("trust_osc_7501 needs detecting: true ({error})"))
+            })?;
+            let updated = format!(
+                "trust_osc_7501 = true\n{}",
+                manifest
+                    .replace("min_engine_version = 20", "min_engine_version = 22")
+                    .replace("probe-state:idle", "no idle marker")
+                    .replace("^PROBE-PROMPT>", "^no idle prompt>")
+            );
+            std::fs::write(&manifest_path, updated)
+                .map_err(|error| CaseError::new(error.to_string()))?;
+            let mut control = daemon.connect();
+            let send =
+                session(proto::session_request::Request::SendManifests(proto::SendManifests {
+                    engine: 0,
+                    manifests: Vec::new(),
+                }));
+            let outcome = control.ask(send).outcome();
+            if !matches!(outcome, proto::Outcome::Done | proto::Outcome::AlreadySo) {
+                return Err(CaseError::new(format!("SendManifests returned {outcome:?}")));
+            }
+        }
         // Under the daemon's root, so it goes with it, and as the kernel names it, which is how
         // a pane's directory comes back.
         let scratch = daemon.root().join("scratch");
@@ -649,32 +675,7 @@ impl<'a> Conversation<'a> {
         }
         if let Some(pane) = text("pane") {
             let pane = substitute(&json!(pane), &self.bound)?;
-            let pane = pane.as_str().unwrap_or_default();
-            let mut control = self.daemon.connect();
-            if step.get("made").and_then(Value::as_bool) == Some(true) {
-                make(&mut control, create(pane, in_new_tab(&format!("t-{pane}"))));
-            } else if step.get("closed").and_then(Value::as_bool) == Some(true) {
-                expect(&mut control, close_request(pane), proto::Outcome::Done);
-            } else if let Some(shown) = text("shows") {
-                until_text(&mut control, pane, shown);
-            } else if let Some(state) = text("agent") {
-                self.agent_in(pane, state)?;
-            } else if let Some(session) = text("session") {
-                // As the agent's adapter reports it, which is what makes the agent restartable.
-                let report = proto::pane_request::Report {
-                    pane: pane.to_string(),
-                    agent: "claude".to_string(),
-                    session_id: Some(session.to_string()),
-                    ..Default::default()
-                };
-                let report = proto::pane_request::Request::Report(report);
-                expect(&mut control, crate::support::pane(report), DONE);
-            } else {
-                return Err(CaseError::new(
-                    "a pane's step says neither made, closed, shows, agent nor session",
-                ));
-            }
-            return Ok(());
+            return self.pane_step(pane.as_str().unwrap_or_default(), step);
         }
         if let Some(agent) = text("agent") {
             return self.agent_acts(agent, step);
@@ -701,6 +702,92 @@ impl<'a> Conversation<'a> {
             }
             _ => Err(CaseError::new("a step names no client, daemon, agent, pane or app")),
         }
+    }
+
+    /// One pane action driven through the daemon's control connection.
+    fn pane_step(&mut self, pane: &str, step: &Value) -> Result<(), CaseError> {
+        let text = |key: &str| step.get(key).and_then(Value::as_str);
+        let mut control = self.daemon.connect();
+        if step.get("made").and_then(Value::as_bool) == Some(true) {
+            make(&mut control, create(pane, in_new_tab(&format!("t-{pane}"))));
+        } else if step.get("closed").and_then(Value::as_bool) == Some(true) {
+            expect(&mut control, close_request(pane), proto::Outcome::Done);
+        } else if let Some(shown) = text("shows") {
+            until_text(&mut control, pane, shown);
+        } else if let Some(state) = text("agent") {
+            self.agent_in(pane, state)?;
+        } else if step.get("seen").and_then(Value::as_bool) == Some(true) {
+            let seen = proto::pane_request::Seen { panes: vec![pane.to_string()] };
+            expect(
+                &mut control,
+                crate::support::pane(proto::pane_request::Request::Seen(seen)),
+                DONE,
+            );
+        } else if let Some(report) = step.get("report").and_then(Value::as_object) {
+            let agent = report
+                .get("agent")
+                .and_then(Value::as_str)
+                .ok_or_else(|| CaseError::new("a pane report step needs `agent`"))?;
+            let state = match report.get("state").and_then(Value::as_str) {
+                Some("working") => Some(proto::AgentState::Working.into()),
+                Some("blocked") => Some(proto::AgentState::Blocked.into()),
+                Some("idle") => Some(proto::AgentState::Idle.into()),
+                Some(other) => {
+                    return Err(CaseError::new(format!("no reported agent state `{other}`")));
+                }
+                None => None,
+            };
+            let report = proto::pane_request::Report {
+                pane: pane.to_string(),
+                agent: agent.to_string(),
+                state,
+                ..Default::default()
+            };
+            expect(
+                &mut control,
+                crate::support::pane(proto::pane_request::Request::Report(report)),
+                DONE,
+            );
+        } else if let Some(conversation) = step.get("conversation").and_then(Value::as_object) {
+            let daemon_id = conversation
+                .get("daemon_id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| CaseError::new("a conversation step needs `daemon_id`"))?;
+            let group = conversation
+                .get("group")
+                .and_then(Value::as_str)
+                .ok_or_else(|| CaseError::new("a conversation step needs `group`"))?;
+            let request = proto::pane_request::CreateConversation {
+                pane: pane.to_string(),
+                placement: Some(in_new_tab(&format!("t-{pane}"))),
+                conversation: Some(proto::Conversation {
+                    daemon_id: daemon_id.to_string(),
+                    group: group.to_string(),
+                }),
+                ..Default::default()
+            };
+            expect(
+                &mut control,
+                crate::support::pane(proto::pane_request::Request::CreateConversation(request)),
+                DONE,
+            );
+        } else if let Some(session) = text("session") {
+            // As the agent's adapter reports it, which is what makes the agent restartable.
+            let report = proto::pane_request::Report {
+                pane: pane.to_string(),
+                agent: "claude".to_string(),
+                session_id: Some(session.to_string()),
+                ..Default::default()
+            };
+            let report = proto::pane_request::Request::Report(report);
+            expect(&mut control, crate::support::pane(report), DONE);
+        } else {
+            return Err(CaseError::new(
+                "a pane's step says neither made, closed, shows, agent, seen, report, \
+                 conversation nor session",
+            ));
+        }
+        Ok(())
     }
 
     /// An agent, or the desk as `@human`, joining, posting to, reading or deleting a group.

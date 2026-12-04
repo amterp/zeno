@@ -321,7 +321,8 @@ other over the API (MIP-10), one file per concept. Requests and answers are writ
 `muster_api.proto`, which every protobuf library reads, so a daemon or client written in another language can be held
 to the same cases with its own `protojson`. The driver, `crates/muster-daemon/tests/daemon/api_corpus.rs`, encodes and
 decodes through the schema alone rather than through the generated Rust types. A case's `given` is the daemon it starts
-on, `{"daemon": {}}` or `{"daemon": {"detecting": true}}` for one that detects agents, and its `expect` is the
+on, `{"daemon": {}}` or `{"daemon": {"detecting": true}}` (with optional `"trust_osc_7501": true` to
+opt the fake agent into OSC 7501 fallback while process-only) for one that detects agents, and its `expect` is the
 conversation, played in order:
 
 - `{"as": "a", "hello": {...}, "heard": [...]}` dials a new connection for client `a` and reads its HelloAnswer.
@@ -334,7 +335,9 @@ conversation, played in order:
   `{"daemon": "hand_off"}`, `{"daemon": "restart"}` (an orderly stop, then a start), `{"pane": "p1", "made": true}`,
   `{"pane": "p1", "closed": true}`, `{"pane": "p1", "shows": "text"}`, which waits until the pane's screen holds the
   text, `{"pane": "p1", "agent": "started"}` and the states `working`, `blocked` and `idle`, `{"pane": "p1",
-  "session": "s-1"}`, the pane's agent reporting its session as its adapter does, `{"agent": "a", "joins": "g"}`,
+  "seen": true}` to mark a finished pane seen, `{"pane": "p1", "report": {"agent": "claude", "state": "working"}}`
+  for a hook state report, `{"pane": "c1", "conversation": {"daemon_id": "local", "group": "review"}}` to open a
+  conversation pane, `{"pane": "p1", "session": "s-1"}`, the pane's agent reporting its session as its adapter does, `{"agent": "a", "joins": "g"}`,
   `{"agent": "a", "posts": "body", "to": [...]}`, which may also offer `"answers": [...]` or answer with
   `"answering": {"question": 4, "answer": "Yes"}`, and as `"agent": "@human"` is the desk's post, `{"agent": "a",
   "reads": "g"}`, `{"agent": "a", "deletes": "g"}`, `{"human": "reads", "group": "g"}` at the desk, and `{"app": "attending"}` and `{"app": "gone"}`.
