@@ -6,7 +6,7 @@
 
 use crate::AgentState;
 use crate::attention::HumanNotice;
-use crate::mirror::backend::{ClosedPane, Pane, PaneId, Progress, Tab, TabId};
+use crate::mirror::backend::{ClosedPane, Pane, PaneId, PluginAction, Progress, Tab, TabId};
 
 /// One thing a daemon says happened.
 ///
@@ -15,6 +15,7 @@ use crate::mirror::backend::{ClosedPane, Pane, PaneId, Progress, Tab, TabId};
 #[derive(Debug, Clone, PartialEq)]
 pub enum BackendEvent {
     MessagingChanged,
+    PluginActionsChanged(Vec<PluginAction>),
     /// A pane exists. Its tab is whichever tree names it; the daemon names a pane in a tree only
     /// after it has opened it.
     PaneOpened(Pane),
@@ -84,6 +85,7 @@ pub struct Restored {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     MessagingChanged,
+    PluginActionsChanged,
     PaneAdded(PaneId),
     CanvasChanged {
         pane: PaneId,
@@ -178,6 +180,7 @@ impl Change {
     pub fn kind(&self) -> &'static str {
         match self {
             Change::MessagingChanged => "messaging_changed",
+            Change::PluginActionsChanged => "plugin_actions_changed",
             Change::PaneAdded(_) => "pane_added",
             Change::CanvasChanged { .. } => "canvas_changed",
             Change::PaneRemoved { .. } => "pane_removed",
@@ -231,6 +234,7 @@ impl Change {
                 | Change::HumanNoticed(_)
                 | Change::ConversationRouteChanged
                 | Change::MessagingChanged
+                | Change::PluginActionsChanged
         )
     }
 

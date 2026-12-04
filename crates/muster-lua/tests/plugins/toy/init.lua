@@ -58,8 +58,8 @@ muster.on("pane.opened", { scope = "all" }, function(ev)
   pane:set_record("seen", "first", { callsign = pane.callsign, owned = pane.owned })
 end)
 
-muster.on("plugin.other.ping", function(ev)
-  muster.emit("pong", { n = ev.n })
+muster.on("plugin.other.test.ping", function(ev)
+  muster.emit("test", "pong", { n = ev.n })
 end)
 
 muster.every("1m", function()

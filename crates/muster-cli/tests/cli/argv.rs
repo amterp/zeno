@@ -557,6 +557,7 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         Asking::Plugin(_) => Some(json!("reading a plugin's files on this machine")),
         Asking::Package(_) => Some(json!("fetching and installing packages on this machine")),
         Asking::ListThemes => Some(json!("reading the themes on this machine")),
+        Asking::Action(_) => Some(json!("asking this machine's daemon about plugin actions")),
         Asking::Forward(_) => Some(json!("asking the SSH coordinator for a forward")),
         Asking::OpenForward(_) => Some(json!("opening a pane's port in the browser")),
         Asking::Copy { .. } => Some(json!("copying a file over the SSH coordinator's master")),

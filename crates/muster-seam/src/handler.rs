@@ -456,6 +456,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::ReopenPane(reopen) => reopen_pane(window, &reopen),
         request::Payload::ReadClosedPanes(_) => read_closed_panes(window),
         request::Payload::SearchOmniBar(search) => crate::omni_bar::search(window, &search),
+        request::Payload::RunAction(asked) => run_plugin_action(window, &asked),
         request::Payload::HidePane(hide) => hide_pane(window, &hide),
         request::Payload::ShowPane(show) => show_pane(window, &show),
         request::Payload::ShowHelpers(show) => show_helpers(window, &show),
@@ -2554,6 +2555,27 @@ fn claim_app(claim: proto::ClaimApp) -> Response {
     }
 }
 
+fn run_plugin_action(window: WindowId, asked: &proto::RunAction) -> Response {
+    use muster_core::intent::Refusal;
+
+    match session::run_plugin_action(window, asked) {
+        Ok(outcome) if outcome.exit == 0 => Response::noted(outcome.stdout),
+        Ok(outcome) => {
+            let reason = if outcome.stderr.is_empty() {
+                format!("The action exited with status {}.", outcome.exit)
+            } else {
+                outcome.stderr
+            };
+            Response::failure(format!(
+                "{reason}\n\nRun with arguments using `muster action run {}`.",
+                asked.action
+            ))
+        }
+        Err(Refusal::Unanswered { detail, .. }) => Response::unanswered(detail),
+        Err(refusal) => Response::failure(refusal.to_string()),
+    }
+}
+
 /// Every action and the chord asking for it, for a shell to build a menu from.
 ///
 /// Answered from the config rather than from a table in the shell, which is what makes
@@ -2686,27 +2708,38 @@ fn places(view: &View) -> Vec<proto::PanePlace> {
 /// One builder for the read and the event, so the answer a launch gets and the answer a reload
 /// sends cannot drift into two shapes.
 fn bindings_message() -> proto::Bindings {
+    let bindings = session::startup::bindings();
     proto::Bindings {
-        // An action on no chord is published with an empty key rather than left out. It
-        // is still a menu item - a shortcut is not the only way to pick one - and on
-        // macOS an action with no item is an action nothing can reach.
-        bindings: session::startup::bindings()
+        bindings: bindings
             .all()
-            .map(|(action, chord)| proto::Binding {
-                action: action.as_str().to_string(),
-                key: chord.map(|chord| chord.key.as_str().to_string()).unwrap_or_default(),
-                modifiers: chord
-                    .into_iter()
-                    .flat_map(|chord| {
-                        Modifiers::ALL_NAMES.into_iter().filter(move |(_, bit)| {
-                            Modifiers::CHORD.contains(*bit) && chord.modifiers.contains(*bit)
-                        })
-                    })
-                    .map(|(name, _)| name.to_string())
-                    .collect(),
-                in_text_field: action.in_text_field(),
-            })
+            .map(|(action, chord)| binding_message(action.as_str(), chord, action.in_text_field()))
+            .chain(
+                bindings
+                    .plugins()
+                    .map(|(action, chord)| binding_message(action, Some(chord), false)),
+            )
             .collect(),
+    }
+}
+
+fn binding_message(
+    name: &str,
+    chord: Option<muster_core::input::Chord>,
+    in_text_field: bool,
+) -> proto::Binding {
+    proto::Binding {
+        action: name.to_string(),
+        key: chord.map(|chord| chord.key.as_str().to_string()).unwrap_or_default(),
+        modifiers: chord
+            .into_iter()
+            .flat_map(|chord| {
+                Modifiers::ALL_NAMES.into_iter().filter(move |(_, bit)| {
+                    Modifiers::CHORD.contains(*bit) && chord.modifiers.contains(*bit)
+                })
+            })
+            .map(|(name, _)| name.to_string())
+            .collect(),
+        in_text_field,
     }
 }
 
@@ -3582,6 +3615,7 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
                 let taken_by = match given_up.taken_by {
                     config::TakenBy::Text => "[text]",
                     config::TakenBy::Action(action) => action.as_str(),
+                    config::TakenBy::PluginAction => "plugin action",
                 };
                 log::info(
                     "config.keymap.default_given_up",

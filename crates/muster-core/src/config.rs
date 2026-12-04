@@ -101,6 +101,7 @@ pub enum TakenBy {
     Text,
     /// Another action, in `[keymap]`.
     Action(Action),
+    PluginAction,
 }
 
 /// What Muster looks like.
@@ -1462,7 +1463,7 @@ fn read_keymap(
     let mut bindings = Bindings::default();
     // What each chord this block binds was written as, so a refusal can quote the spelling
     // somebody typed rather than a canonical one they would have to recognise.
-    let mut claimed: BTreeMap<Binding, (Action, String)> = BTreeMap::new();
+    let mut claimed: BTreeMap<Binding, (TakenBy, String, String)> = BTreeMap::new();
     let mut named = BTreeSet::new();
     let Some(value) = root.get("keymap") else {
         let given_up = give_up_taken_defaults(&mut bindings, &named, &claimed, text);
@@ -1478,33 +1479,18 @@ fn read_keymap(
     })?;
 
     for (name, chord) in block {
-        // Ghostty spells some actions with an argument, `goto_split:left`, and a line carried
-        // over from a Ghostty config is answered by the action's name alone.
-        let bare = name.split_once(':').map_or(name.as_str(), |(bare, _)| bare);
-        let action = Action::parse(name).ok_or_else(|| match ghostty_equivalent(bare) {
-            _ if let Some(now) = renamed_action(name) => format!(
-                "`{name}` in the config file's [keymap] is the old name of `{now}`, which is the \
-                 same chord under a name that says what it does: the first press names a tab and \
-                 the press after it a pane inside that tab. None of the file was applied. Rename \
-                 it `{now}`."
-            ),
-            _ if bare != name && Action::parse(bare).is_some() => format!(
-                "`{name}` in the config file's [keymap] gives `{bare}` an argument, and \
-                 Muster's actions take none. None of the file was applied. Write it as \
-                 `{bare}`."
-            ),
-            Some(ours) => format!(
-                "`{name}` in the config file's [keymap] is Ghostty's name, and Muster's is \
-                 {ours}. None of the file was applied."
-            ),
-            None => format!(
-                "`{name}` in the config file's [keymap] is not something Muster does, so \
-                 none of the file was applied. What it does: {}. Ghostty's binding actions \
-                 outside that list are not offered: they are about Ghostty's own windows, tabs \
-                 and clipboard.",
-                Action::ALL.map(Action::as_str).join(", ")
-            ),
-        })?;
+        let action = if let Some(plugin) = name.strip_prefix("action:") {
+            if !plugin.split_once('.').is_some_and(|(plugin, action)| {
+                plugin_word(plugin, false) && plugin_word(action, true)
+            }) {
+                return Err(format!(
+                    "`{name}` in [keymap] needs an action ID like `action:wake.snooze`."
+                ));
+            }
+            None
+        } else {
+            Some(read_keymap_action(name)?)
+        };
         let chord = chord.as_str().ok_or_else(|| {
             format!(
                 "`{name}` in the config file's [keymap] is {}, and a binding is a string like \
@@ -1512,17 +1498,22 @@ fn read_keymap(
                 described(chord)
             )
         })?;
-        named.insert(action);
+        if let Some(action) = action {
+            named.insert(action);
+            if chord.trim().is_empty() {
+                bindings.unbind(action);
+            } else {
+                bindings.bind(action, chord).map_err(|refusal| {
+                    format!(
+                        "the config file binds `{name}` to `{chord}`, which Muster cannot read: \
+                         {refusal} None of the file was applied."
+                    )
+                })?;
+            }
+        }
         if chord.trim().is_empty() {
-            bindings.unbind(action);
             continue;
         }
-        bindings.bind(action, chord).map_err(|refusal| {
-            format!(
-                "the config file binds `{name}` to `{chord}`, which Muster cannot read: \
-                 {refusal} None of the file was applied."
-            )
-        })?;
 
         // Three ways one chord can end up meaning two things, refused here rather than left
         // to whichever table happens to be consulted first. On macOS a `[keymap]` action is a
@@ -1533,8 +1524,7 @@ fn read_keymap(
             .map(|Chord { key, modifiers }| Binding::new(key, modifiers))
             .map_err(|refusal| format!("{refusal} None of the file was applied."))?;
 
-        if let Some((held, spelling)) = claimed.get(&binding) {
-            let held = held.as_str();
+        if let Some((_, held, spelling)) = claimed.get(&binding) {
             return Err(format!(
                 "the config file's [keymap] binds both `{held}` and `{name}` to `{chord}`, and \
                  only one menu item can hold a shortcut - which of them the key reaches is not \
@@ -1567,10 +1557,58 @@ fn read_keymap(
                  put `{chord}` in [text] to say what it should send instead."
             ));
         }
-        claimed.insert(binding, (action, chord.to_string()));
+        if action.is_none() {
+            bindings.bind_plugin(
+                name.clone(),
+                Chord { key: binding.key, modifiers: binding.modifiers },
+            );
+        }
+        let taken_by = action.map_or(TakenBy::PluginAction, TakenBy::Action);
+        claimed.insert(binding, (taken_by, name.clone(), chord.to_string()));
     }
     let given_up = give_up_taken_defaults(&mut bindings, &named, &claimed, text);
     Ok((bindings, given_up))
+}
+
+fn read_keymap_action(name: &str) -> Result<Action, String> {
+    // A Ghostty binding copied with its argument still looks up the bare action name.
+    let bare = name.split_once(':').map_or(name, |(bare, _)| bare);
+    Action::parse(name).ok_or_else(|| match ghostty_equivalent(bare) {
+        _ if let Some(now) = renamed_action(name) => format!(
+            "`{name}` in the config file's [keymap] is the old name of `{now}`, which is the \
+                 same chord under a name that says what it does: the first press names a tab and \
+                 the press after it a pane inside that tab. None of the file was applied. Rename \
+                 it `{now}`."
+        ),
+        _ if bare != name && Action::parse(bare).is_some() => format!(
+            "`{name}` in the config file's [keymap] gives `{bare}` an argument, and \
+                 Muster's actions take none. None of the file was applied. Write it as \
+                 `{bare}`."
+        ),
+        Some(ours) => format!(
+            "`{name}` in the config file's [keymap] is Ghostty's name, and Muster's is \
+                 {ours}. None of the file was applied."
+        ),
+        None => format!(
+            "`{name}` in the config file's [keymap] is not something Muster does, so \
+                 none of the file was applied. What it does: {}. Ghostty's binding actions \
+                 outside that list are not offered: they are about Ghostty's own windows, tabs \
+                 and clipboard.",
+            Action::ALL.map(Action::as_str).join(", ")
+        ),
+    })
+}
+
+fn plugin_word(word: &str, allow_hyphen: bool) -> bool {
+    let mut letters = word.bytes();
+    word.len() <= 32
+        && letters.next().is_some_and(|first| first.is_ascii_lowercase())
+        && letters.all(|byte| {
+            byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || byte == b'_'
+                || (allow_hyphen && byte == b'-')
+        })
 }
 
 /// Unbinds each default the file did not name whose chord it gave to `[text]` or to another
@@ -1578,7 +1616,7 @@ fn read_keymap(
 fn give_up_taken_defaults(
     bindings: &mut Bindings,
     named: &BTreeSet<Action>,
-    claimed: &BTreeMap<Binding, (Action, String)>,
+    claimed: &BTreeMap<Binding, (TakenBy, String, String)>,
     text: &BTreeMap<Binding, Vec<u8>>,
 ) -> Vec<GivenUp> {
     let taken: Vec<GivenUp> = bindings
@@ -1587,11 +1625,8 @@ fn give_up_taken_defaults(
         .filter_map(|(action, chord)| {
             let chord = chord?;
             let binding = Binding::new(chord.key, chord.modifiers);
-            let taken_by = if text.contains_key(&binding) {
-                TakenBy::Text
-            } else {
-                TakenBy::Action(claimed.get(&binding)?.0)
-            };
+            let taken_by =
+                if text.contains_key(&binding) { TakenBy::Text } else { claimed.get(&binding)?.0 };
             Some(GivenUp { action, chord, taken_by })
         })
         .collect();

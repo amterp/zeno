@@ -1,0 +1,342 @@
+//! Plugin publications and the PLUGINS subscription topic.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use muster_api as api;
+use muster_core::diagnostics::{log, poison};
+use muster_core::fields;
+use muster_lua::host::{Clock, PluginId, Publication, RecordPane, Refused, World, caps};
+
+use super::hub::Joining;
+use super::{Api, Cause};
+
+#[derive(Debug, Default)]
+pub(super) struct Publications {
+    plugins: BTreeMap<PluginId, Published>,
+    size_bytes: usize,
+}
+
+#[derive(Debug, Default)]
+struct Published {
+    records: BTreeMap<RecordKey, Held>,
+    size_bytes: usize,
+    rate: caps::PublicationRate,
+    last_refusal: Option<Duration>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct RecordKey {
+    namespace: String,
+    key: String,
+    pane: Option<String>,
+}
+
+#[derive(Debug)]
+struct Held {
+    record: api::PluginRecord,
+    size_bytes: usize,
+    visible: bool,
+    persist: bool,
+}
+
+impl Api {
+    pub(super) fn join_plugins(&self, joining: &Joining, snapshot: &mut api::Snapshot) {
+        let published = poison::lock(&self.publications, "daemon.api.plugins");
+        snapshot.plugin_records = published
+            .plugins
+            .values()
+            .flat_map(|plugin| plugin.records.values())
+            .filter(|held| held.visible)
+            .map(|held| held.record.clone())
+            .collect();
+        self.join(joining, api::Topic::Plugins);
+    }
+
+    pub(crate) fn plugin_publication(
+        &self,
+        plugin: &PluginId,
+        publication: Publication,
+        clock: &dyn Clock,
+        restore: bool,
+        visible: bool,
+        cause: Option<&Cause>,
+    ) -> Result<(), Refused> {
+        caps::check(&publication)?;
+        let mut book = poison::lock(&self.publications, "daemon.api.plugins");
+        let mut total_bytes = book.size_bytes;
+        let published = book.plugins.entry(plugin.clone()).or_default();
+        let now = clock.monotonic();
+        let result = match publication {
+            Publication::Decoration { .. } => Ok(None),
+            Publication::Event { namespace, name, payload } => {
+                published.rate.take(true, now).map(|()| {
+                    Some(api::event::Event::PluginEvent(api::PluginEvent {
+                        plugin: plugin.to_string(),
+                        namespace,
+                        name,
+                        json: payload.to_string(),
+                        at_ms: clock.now_ms(),
+                    }))
+                })
+            }
+            Publication::Record { namespace, key, pane, value, persist } => {
+                let key = RecordKey { namespace, key, pane };
+                let record = value
+                    .as_ref()
+                    .map(|value| Held::new(self, plugin, &key, value, persist, visible, clock));
+                let rate = if restore { Ok(()) } else { published.rate.take(false, now) };
+                rate.and_then(|()| published.set(key, record, &mut total_bytes, plugin))
+            }
+        };
+        match result {
+            Ok(event) => {
+                book.size_bytes = total_bytes;
+                if let Some(event) = event {
+                    self.publish(api::Topic::Plugins, cause, || event);
+                }
+                Ok(())
+            }
+            Err(reason) => {
+                if published
+                    .last_refusal
+                    .is_none_or(|last| now.saturating_sub(last) >= Duration::from_mins(1))
+                {
+                    published.last_refusal = Some(now);
+                    log::warn(
+                        "plugin.rate_limited",
+                        fields! {
+                            "plugin" => plugin.as_str(),
+                            "reason" => reason.reason,
+                            "impact" => "the plugin's publication was refused",
+                            "check" => "the plugin's record and event sizes and publication rate",
+                        },
+                    );
+                }
+                Err(reason)
+            }
+        }
+    }
+
+    pub(crate) fn remove_plugin_records(&self, plugin: &PluginId) {
+        let mut book = poison::lock(&self.publications, "daemon.api.plugins");
+        if let Some(published) = book.plugins.remove(plugin) {
+            book.size_bytes -= published.size_bytes;
+            for (key, held) in published.records {
+                if held.visible {
+                    self.publish(api::Topic::Plugins, None, || removed(plugin, key));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn plugin_pane_records(&self, pane: &str, state: RecordPane) {
+        self.update_plugin_panes(|id| (id == pane).then_some(state));
+    }
+
+    pub(crate) fn reconcile_plugin_records(&self, world: &World) {
+        self.update_plugin_panes(|pane| {
+            Some(if world.panes.iter().any(|open| open.id == pane && open.owned) {
+                RecordPane::Open
+            } else if world.closed.iter().any(|closed| closed == pane) {
+                RecordPane::Closed
+            } else {
+                RecordPane::Forgotten
+            })
+        });
+    }
+
+    fn update_plugin_panes(&self, state: impl Fn(&str) -> Option<RecordPane>) {
+        let mut book = poison::lock(&self.publications, "daemon.api.plugins");
+        let mut released_bytes = 0;
+        for (plugin, published) in &mut book.plugins {
+            published.records.retain(|key, held| {
+                let Some(state) = key.pane.as_deref().and_then(&state) else { return true };
+                let visible = state == RecordPane::Open;
+                if held.visible != visible {
+                    self.publish(api::Topic::Plugins, None, || {
+                        if visible {
+                            api::event::Event::PluginRecordSet(held.record.clone())
+                        } else {
+                            removed(plugin, key.clone())
+                        }
+                    });
+                    held.visible = visible;
+                }
+                let keep = visible || (held.persist && state == RecordPane::Closed);
+                if !keep {
+                    released_bytes += held.size_bytes;
+                    published.size_bytes -= held.size_bytes;
+                }
+                keep
+            });
+        }
+        book.size_bytes -= released_bytes;
+    }
+}
+
+impl Published {
+    fn set(
+        &mut self,
+        key: RecordKey,
+        record: Option<Held>,
+        total_bytes: &mut usize,
+        plugin: &PluginId,
+    ) -> Result<Option<api::event::Event>, Refused> {
+        let before = self.records.get(&key);
+        let count =
+            self.records.len() - usize::from(before.is_some()) + usize::from(record.is_some());
+        let released_bytes = before.map_or(0, |held| held.size_bytes);
+        let added_bytes = record.as_ref().map_or(0, |held| held.size_bytes);
+        let own_bytes = self.size_bytes - released_bytes + added_bytes;
+        let all_bytes = *total_bytes - released_bytes + added_bytes;
+        caps::check_record_usage(count, own_bytes)?;
+        if all_bytes > caps::RECORD_BYTES_PER_DAEMON {
+            return Err(Refused::because("records_full"));
+        }
+        self.size_bytes = own_bytes;
+        *total_bytes = all_bytes;
+        let previously_visible = before.is_some_and(|held| held.visible);
+        let visible = record.as_ref().is_some_and(|held| held.visible);
+        let event = match &record {
+            Some(held) if visible => Some(api::event::Event::PluginRecordSet(held.record.clone())),
+            _ if previously_visible => Some(removed(plugin, key.clone())),
+            _ => None,
+        };
+        if let Some(held) = record {
+            self.records.insert(key, held);
+        } else {
+            self.records.remove(&key);
+        }
+        Ok(event)
+    }
+}
+
+impl Held {
+    fn new(
+        api: &Api,
+        plugin: &PluginId,
+        key: &RecordKey,
+        value: &serde_json::Value,
+        persist: bool,
+        visible: bool,
+        clock: &dyn Clock,
+    ) -> Held {
+        let json = value.to_string();
+        let size_bytes = caps::record_bytes(
+            plugin.as_str(),
+            &key.namespace,
+            &key.key,
+            key.pane.as_deref(),
+            json.len(),
+        );
+        Held {
+            record: api::PluginRecord {
+                source: Some(api.source()),
+                plugin: plugin.to_string(),
+                namespace: key.namespace.clone(),
+                key: key.key.clone(),
+                pane: key.pane.clone(),
+                json,
+                set_at_ms: clock.now_ms(),
+            },
+            size_bytes,
+            visible,
+            persist,
+        }
+    }
+}
+
+fn removed(plugin: &PluginId, key: RecordKey) -> api::event::Event {
+    api::event::Event::PluginRecordRemoved(api::PluginRecordRemoved {
+        plugin: plugin.to_string(),
+        namespace: key.namespace,
+        key: key.key,
+        pane: key.pane,
+    })
+}
+
+pub(super) fn run_action(
+    shared: &crate::session::Shared,
+    caller: &super::Caller,
+    correlation: String,
+    asked: api::RunPluginAction,
+) {
+    use crate::plugins::{ASK_TIMED_OUT, Asked, actions::Invocation};
+
+    let reply = (|| {
+        let session = shared.lock();
+        if let Some(why) = session.unavailable() {
+            return Err((api::Refusal::Unavailable, why.to_string()));
+        }
+        if caller.reach == super::hub::Reach::OwnOnly && asked.pane.is_none() {
+            return Err((
+                api::Refusal::Invalid,
+                "a linked daemon must name a pane owned here".to_string(),
+            ));
+        }
+        let pane = asked
+            .pane
+            .as_deref()
+            .map(|pane| session.resolve_pane_name(pane))
+            .transpose()
+            .map_err(|reply| (api::Refusal::NotFound, reply.reason))?;
+        Ok(Invocation {
+            action: asked.action,
+            args_json: asked.args_json,
+            pane,
+            caller: muster_lua::runtime::Caller::Api,
+            cause: Some(Cause { connection: caller.connection, correlation: correlation.clone() }),
+        })
+    })();
+    let answer = match reply {
+        Err((refusal, reason)) => super::refused(correlation, refusal, reason),
+        Ok(invocation) => {
+            let reply = shared.plugins.ask(Asked::RunAction(invocation));
+            match reply.detail.map(|detail| *detail) {
+                Some(muster_daemon_proto::answer::Detail::PluginActionOutcome(outcome)) => {
+                    api::Answer {
+                        correlation,
+                        outcome: api::Outcome::Done.into(),
+                        detail: Some(api::answer::Detail::PluginActionOutcome(
+                            api::PluginActionOutcome {
+                                stdout: outcome.stdout,
+                                stderr: outcome.stderr,
+                                exit: outcome.exit,
+                                json: outcome.json,
+                            },
+                        )),
+                        ..api::Answer::default()
+                    }
+                }
+                _ if reply.reason == ASK_TIMED_OUT => api::Answer {
+                    correlation,
+                    outcome: api::Outcome::Unknown.into(),
+                    reason: reply.reason,
+                    ..api::Answer::default()
+                },
+                _ => super::refused(correlation, api::Refusal::Unspecified, reply.reason),
+            }
+        }
+    };
+    shared.api.answer(caller.connection, answer);
+}
+
+pub(crate) fn carry_plugin_action(
+    shared: &crate::session::Shared,
+    asked: &crate::plugins::actions::Invocation,
+) -> Option<api::Answer> {
+    let pane = asked.pane.as_ref()?;
+    let reaching = shared.api.linked.holding(pane)?;
+    let request = api::Request {
+        correlation: String::new(),
+        request: Some(api::request::Request::Plugin(api::PluginRequest {
+            request: Some(api::plugin_request::Request::RunAction(api::RunPluginAction {
+                action: asked.action.clone(),
+                args_json: asked.args_json.clone(),
+                pane: Some(pane.clone()),
+            })),
+        })),
+    };
+    Some(super::carrying::carry(0, "", request, "plugin.run_action", &reaching))
+}

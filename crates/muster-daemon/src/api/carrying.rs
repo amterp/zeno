@@ -55,6 +55,9 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
         api::request::Request::Api(api::ApiRequest {
             request: Some(api::api_request::Request::ReadPane(asked)),
         }) => Some(("api.read_pane", About::Pane(&asked.pane))),
+        api::request::Request::Plugin(api::PluginRequest {
+            request: Some(api::plugin_request::Request::RunAction(asked)),
+        }) => Some(("plugin.run_action", About::Pane(asked.pane.as_deref()?))),
         api::request::Request::Pane(api::PaneRequest { request: Some(asked) }) => match asked {
             Pane::New(asked) if !asked.machine.is_empty() => {
                 Some(("pane.new", About::Machine(&asked.machine)))
@@ -128,7 +131,7 @@ pub(super) fn history(
 }
 
 /// Carries `request`, the request `name` from `client` on `connection`, to `reaching`.
-fn carry(
+pub(super) fn carry(
     connection: u64,
     client: &str,
     mut request: api::Request,

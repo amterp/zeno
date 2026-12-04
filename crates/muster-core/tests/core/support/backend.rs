@@ -67,6 +67,7 @@ pub(crate) fn read_snapshot(given: &Value) -> Snapshot {
             .map(|(group, notice)| (group.clone(), read_human_notice(notice)))
             .collect(),
         closed: collect(given, "closed", read_closed),
+        plugin_actions: Vec::new(),
     }
 }
 

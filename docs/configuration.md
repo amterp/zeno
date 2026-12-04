@@ -110,6 +110,10 @@ modifiers and a key, in any order and any case, spelled the way you would say th
 platform dispatches a key equivalent from - so a rebound action moves in the menu too, and
 System Settings can move it again.
 
+Bind a Lua plugin action by quoting its qualified ID in `[keymap]`, for example
+`"action:wake.snooze" = "cmd+shift+s"`. The binding uses the action's defaults. To pass arguments
+explicitly, use `muster action run wake.snooze minutes=20`.
+
 **Ghostty's own binding actions are here, on Ghostty's macOS chords.** Scrolling to the top
 or bottom (`cmd+home`, `cmd+end`) and by a page (`cmd+pageup`, `cmd+pagedown`), jumping to the
 prompt above or below (`cmd+shift+up`, `cmd+shift+down`, which needs Ghostty's shell integration

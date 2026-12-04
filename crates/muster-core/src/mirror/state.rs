@@ -13,7 +13,8 @@ use std::collections::BTreeMap;
 use crate::AgentState;
 use crate::attention::HumanNotice;
 use crate::mirror::backend::{
-    CLOSED_PANES_KEPT, ClosedPane, Health, LayoutNode, Pane, PaneId, Progress, Snapshot, Tab, TabId,
+    CLOSED_PANES_KEPT, ClosedPane, Health, LayoutNode, Pane, PaneId, PluginAction, Progress,
+    Snapshot, Tab, TabId,
 };
 use crate::mirror::event::{BackendEvent, Change};
 use crate::mirror::ordered::Ordered;
@@ -47,6 +48,7 @@ pub struct Mirror {
     /// The closed panes the daemon remembers for a reopen, newest first. One stays here past its
     /// time; [`Mirror::closed`] leaves it out.
     closed: Vec<ClosedPane>,
+    plugin_actions: Vec<PluginAction>,
     health: Health,
     /// Why the health is what it is, for anyone who has to say so out loud. Empty when
     /// connected, because a live connection needs no excuse.
@@ -106,7 +108,7 @@ impl Mirror {
             }
         }
 
-        let mut changes = Vec::new();
+        let mut changes = self.set_plugin_actions(snapshot.plugin_actions);
         for id in self.tabs.keys() {
             if !previous_tabs.contains_key(id) {
                 changes.push(Change::TabAdded(id.clone()));
@@ -209,6 +211,18 @@ impl Mirror {
         changes
     }
 
+    pub fn plugin_actions(&self) -> &[PluginAction] {
+        &self.plugin_actions
+    }
+
+    fn set_plugin_actions(&mut self, actions: Vec<PluginAction>) -> Vec<Change> {
+        if self.plugin_actions == actions {
+            return Vec::new();
+        }
+        self.plugin_actions = actions;
+        vec![Change::PluginActionsChanged]
+    }
+
     fn apply_event(&mut self, event: BackendEvent) -> Vec<Change> {
         match event {
             BackendEvent::PaneOpened(pane) => {
@@ -265,6 +279,7 @@ impl Mirror {
                 if before == progress { Vec::new() } else { vec![Change::ProgressChanged(pane)] }
             }
             BackendEvent::MessagingChanged => vec![Change::MessagingChanged],
+            BackendEvent::PluginActionsChanged(actions) => self.set_plugin_actions(actions),
             BackendEvent::HumanNotice { group, notice } => {
                 let before = if notice.listed() {
                     self.human.insert(group.clone(), notice.clone())

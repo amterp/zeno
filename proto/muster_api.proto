@@ -375,6 +375,8 @@ message Request {
     ApiRequest api = 10;
     PaneRequest pane = 11;
     MsgRequest msg = 12;
+    // Since 0.8. Lua plugin actions.
+    PluginRequest plugin = 13;
   }
 }
 
@@ -406,6 +408,29 @@ enum Topic {
   TOPIC_ATTENTION = 4;
   // Since 0.3. Where each member of each group has read.
   TOPIC_PLACES = 5;
+  // Since 0.8. Records and events published by this daemon's plugins.
+  TOPIC_PLUGINS = 6;
+}
+
+message PluginRequest {
+  oneof request {
+    // "plugin.run_action": answered with a PluginActionOutcome when the Lua call returns.
+    RunPluginAction run_action = 1;
+  }
+}
+
+message RunPluginAction {
+  string action = 1;
+  // A JSON object keyed by argument name. Empty means no arguments.
+  string args_json = 2;
+  optional string pane = 3;
+}
+
+message PluginActionOutcome {
+  string stdout = 1;
+  string stderr = 2;
+  int32 exit = 3;
+  optional string json = 4;
 }
 
 // Requests about panes.
@@ -814,6 +839,7 @@ message Answer {
     // "pane.type_when_ready", "pane.close_orphan", "msg.wake_again", "msg.tell_person", and
     // "pane.compact" and "pane.clear" with a submission.
     IntentOutcome intent_outcome = 19;
+    PluginActionOutcome plugin_action_outcome = 20;
   }
 }
 
@@ -868,6 +894,8 @@ message Snapshot {
   // TOPIC_MACHINES, since 0.8: the daemon's configured SSH links, including hosts whose
   // daemon has never answered and therefore has no Source yet.
   repeated MachineLink machine_links = 16;
+  // TOPIC_PLUGINS, since 0.8. The current records, without past events.
+  repeated PluginRecord plugin_records = 17;
 }
 
 message SourceStatus {
@@ -925,7 +953,36 @@ message Event {
     MachineLinkChanged machine_link_changed = 63;
     // Whatever the topics, since 0.8.
     MachineRemoved machine_removed = 64;
+    // TOPIC_PLUGINS, since 0.8.
+    PluginRecord plugin_record_set = 65;
+    PluginRecordRemoved plugin_record_removed = 66;
+    PluginEvent plugin_event = 67;
   }
+}
+
+message PluginRecord {
+  Source source = 1;
+  string plugin = 2;
+  string namespace = 3;
+  string key = 4;
+  optional string pane = 5;
+  string json = 6;
+  uint64 set_at_ms = 7;
+}
+
+message PluginRecordRemoved {
+  string plugin = 1;
+  string namespace = 2;
+  string key = 3;
+  optional string pane = 4;
+}
+
+message PluginEvent {
+  string plugin = 1;
+  string namespace = 2;
+  string name = 3;
+  string json = 4;
+  uint64 at_ms = 5;
 }
 
 // A daemon this one answers for, whole: one linked for the first time, or one whose daemon now

@@ -625,6 +625,9 @@ pub(crate) fn serve(
             Handled::ReopenConversation(starting) => locked().reopen_conversation(*starting),
             Handled::Read(reading) => reading.read(),
             Handled::Capture(capturing) => capturing.capture(),
+            Handled::Plugin(crate::plugins::Asked::RunAction(asked)) => {
+                crate::plugins::actions::control(shared, asked)
+            }
             Handled::Plugin(asked) => shared.plugins.ask(asked),
             // Outside the lock too: compiling reads the override directory, which can hang.
             Handled::Manifests(loading) => {

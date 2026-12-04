@@ -519,6 +519,11 @@ fn is_name(name: &str) -> bool {
         && name.len() <= 64
 }
 
+pub(crate) fn is_plugin_event(name: &str) -> bool {
+    let mut parts = name.split('.');
+    parts.next() == Some("plugin") && parts.clone().count() == 3 && parts.all(is_name)
+}
+
 fn listener_pattern(kind: &str) -> mlua::Result<Pattern> {
     let known = || Kind::NAMED.iter().map(|kind| kind.name()).collect::<Vec<_>>().join(", ");
     if let Some(prefix) = kind.strip_suffix('*') {
@@ -535,7 +540,7 @@ fn listener_pattern(kind: &str) -> mlua::Result<Pattern> {
         };
     }
     let well_formed = match Kind::parse(kind) {
-        Some(Kind::Plugin) => kind.split('.').count() == 3 && kind.split('.').all(is_name),
+        Some(Kind::Plugin) => is_plugin_event(kind),
         Some(_) => true,
         None => false,
     };
@@ -544,7 +549,7 @@ fn listener_pattern(kind: &str) -> mlua::Result<Pattern> {
     } else {
         Err(wrong(format!(
             "muster.on: `{kind}` is not a kind of event. The kinds are {}, and \
-             plugin.<id>.<name> for another plugin's",
+             plugin.<id>.<namespace>.<name> for another plugin's",
             known()
         )))
     }
@@ -1355,7 +1360,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "emit",
-        located(lua, move |lua, (name, payload): (String, Value)| {
+        located(lua, move |lua, (namespace, name, payload): (String, String, Value)| {
+            if !is_name(&namespace) {
+                return Err(wrong("muster.emit: invalid namespace"));
+            }
             if !is_name(&name) {
                 return Err(wrong(format!(
                     "muster.emit: `{name}` is not an event name: lowercase letters, digits and \
@@ -1367,12 +1375,16 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 payload @ Json::Object(_) => payload,
                 _ => return Err(wrong("muster.emit: the payload must be a table of named values")),
             };
-            let publication = Publication::Event { name: name.clone(), payload: payload.clone() };
+            let publication = Publication::Event {
+                namespace: namespace.clone(),
+                name: name.clone(),
+                payload: payload.clone(),
+            };
             let published = caps::check(&publication)
                 .and_then(|()| this.env.host().publish(this.id(), publication));
             match published {
                 Ok(()) => {
-                    this.state().emitted.push((name, payload));
+                    this.state().emitted.push((format!("{namespace}.{name}"), payload));
                     Ok(done(Value::Boolean(true)))
                 }
                 Err(reason) => refused(lua, reason),

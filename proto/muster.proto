@@ -132,6 +132,7 @@ message Request {
     SetFloatingPane set_floating_pane = 123;
     OpenUrl open_url = 124;
     PrepareForwardOpen prepare_forward_open = 125;
+    RunAction run_action = 126;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -540,7 +541,25 @@ message OmniBarItem {
 
     // An action's name, one of those SearchOmniBar was handed.
     string action = 2;
+    OmniBarPluginAction plugin_action = 3;
   }
+}
+
+message OmniBarPluginAction {
+  string id = 1;
+  string title = 2;
+  string daemon_id = 3;
+  string source_title = 4;
+}
+
+message RunAction {
+  string action = 1;
+  string args_json = 2;
+  // The pane focused when the action was picked, if the pick applies to that daemon.
+  string pane = 3;
+  // The daemon named by an omni bar result. A keybinding uses the captured pane's owner, or the
+  // local daemon if there was no pane.
+  string daemon_id = 4;
 }
 
 message OmniBarPane {
@@ -3271,12 +3290,15 @@ message Event {
     AskingListChanged asking_list_changed = 102;
     CanvasChanged canvas_changed = 103;
     OpenUrlRequested open_url_requested = 104;
+    PluginActionsChanged plugin_actions_changed = 105;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the
   // config says, agent states, attention. A shell with one window can ignore it.
   string window = 100;
 }
+
+message PluginActionsChanged {}
 
 // A canvas's document moved independently of its place in the tree. A parked canvas can
 // also receive this event. On reset, discard replies from the previous attachment and

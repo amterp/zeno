@@ -810,6 +810,7 @@ fn named_key(name: &str) -> Option<Key> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bindings {
     chords: BTreeMap<Action, Chord>,
+    plugin_chords: BTreeMap<String, Chord>,
 }
 
 impl Default for Bindings {
@@ -819,6 +820,7 @@ impl Default for Bindings {
                 .into_iter()
                 .filter_map(|action| Some((action, action.default_chord()?)))
                 .collect(),
+            plugin_chords: BTreeMap::new(),
         }
     }
 }
@@ -834,6 +836,14 @@ impl Bindings {
     /// macOS invisible means unreachable - the menu is the dispatch.
     pub fn all(&self) -> impl Iterator<Item = (Action, Option<Chord>)> + '_ {
         Action::ALL.into_iter().map(|action| (action, self.chords.get(&action).copied()))
+    }
+
+    pub fn plugins(&self) -> impl Iterator<Item = (&str, Chord)> + '_ {
+        self.plugin_chords.iter().map(|(name, chord)| (name.as_str(), *chord))
+    }
+
+    pub(crate) fn bind_plugin(&mut self, name: String, chord: Chord) {
+        self.plugin_chords.insert(name, chord);
     }
 
     pub fn chord(&self, action: Action) -> Option<Chord> {

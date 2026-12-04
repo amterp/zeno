@@ -1,0 +1,15 @@
+id = "plugin-publication-budgets"
+question = "Where does Muster limit the records and events a plugin can publish?"
+tags = ["lua", "plugins", "api"]
+paths = ["crates/muster-lua/src/host.rs", "crates/muster-daemon/src/api/plugins.rs", "docs/lua-plugins.md"]
+
+[[revisions]]
+id = "mkb99fzg"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The recording host and the daemon enforce per-plugin caps on value size, record count, total record size and record and event rates. The daemon also caps all records in one snapshot. Closed panes keep the budget reserved for their durable records until they reopen or are forgotten. Removing or restoring records for a lifecycle transition uses no rate tokens."
+why = "The combined budget leaves room for other topics within the subscription frame. A plugin can test its response to a refused publication without running a daemon. Reserving durable records at close means a reopen can publish them again even if other plugins have filled the remaining budget."
+review = "Overnight design decision for morning review"

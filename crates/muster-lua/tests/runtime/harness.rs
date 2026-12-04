@@ -35,7 +35,7 @@ fn a_case_fails_when_the_plugin_was_not_loaded() {
 #[test]
 fn a_read_is_delivered_after_the_holding_it_changed() {
     passes(
-        "muster.on('msg.read', function() muster.emit('saw', { first = muster.holding()[1].first }) end)",
+        "muster.on('msg.read', function() muster.emit('test', 'saw', { first = muster.holding()[1].first }) end)",
         "t.case('read', function()
            t.pane{ callsign = 'otter' }
            local group = t.group{ members = { 'otter' } }
@@ -43,7 +43,7 @@ fn a_read_is_delivered_after_the_holding_it_changed() {
            t.post{ group = group.id, from = 'heron', body = 'two' }
            t.holding('otter', group, { first = 1 })
            t.read('otter', group, 1)
-           t.eq(t.emitted(), { { name = 'saw', payload = { first = 2 } } })
+           t.eq(t.emitted(), { { namespace = 'test', name = 'saw', payload = { first = 2 } } })
          end)",
     );
 }
@@ -51,7 +51,7 @@ fn a_read_is_delivered_after_the_holding_it_changed() {
 #[test]
 fn a_state_set_to_what_it_already_is_tells_the_plugin_nothing() {
     passes(
-        "muster.on('pane.state', function(ev) muster.emit('state', { to = ev.to }) end)",
+        "muster.on('pane.state', function(ev) muster.emit('test', 'state', { to = ev.to }) end)",
         "t.case('state', function()
            local otter = t.pane{ callsign = 'otter' }
            t.state(otter, 'working')

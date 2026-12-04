@@ -602,6 +602,21 @@ pub struct Snapshot {
     pub human: BTreeMap<String, HumanNotice>,
     /// The closed panes a reopen can still bring back, newest first.
     pub closed: Vec<ClosedPane>,
+    pub plugin_actions: Vec<PluginAction>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginAction {
+    pub id: String,
+    pub title: String,
+    pub pane: PluginPaneUse,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PluginPaneUse {
+    None,
+    Optional,
+    Required,
 }
 
 /// The most closed panes a daemon remembers, which forgets the oldest past it without saying so

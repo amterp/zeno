@@ -7,6 +7,7 @@
 //! session or the messages lock: a request that needs the worker's answer is carried out once
 //! the session is let go ([`crate::session::Handled::Plugin`]).
 
+pub(crate) mod actions;
 mod host;
 mod intents;
 mod observe;
@@ -74,10 +75,16 @@ impl Started {
     }
 }
 
+pub(crate) const ASK_TIMED_OUT: &str =
+    "this daemon's plugins did not answer within 30 s; the queued request's outcome is unknown";
+
 /// What a request asks of the plugins (`SessionRequest.ListPlugins` and the rest).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) enum Asked {
     List,
+    ListActions,
+    PublicationsReady,
+    RunAction(actions::Invocation),
     Status(String),
     Disable { name: String, all_user: bool },
     Enable(String),
@@ -90,6 +97,8 @@ impl Asked {
         use muster_daemon_proto::session_request::Request as S;
         Some(match request {
             S::ListPlugins(_) => Asked::List,
+            S::ListPluginActions(_) => Asked::ListActions,
+            S::RunPluginAction(asked) => Asked::RunAction(asked.into()),
             S::PluginStatus(asked) => Asked::Status(asked.name),
             S::DisablePlugin(asked) => {
                 Asked::Disable { name: asked.name, all_user: asked.all_user }
@@ -220,6 +229,7 @@ pub(crate) struct Plugins {
     sender: Sender<ToWorker>,
     receiver: Mutex<Option<Receiver<ToWorker>>>,
     worker: Mutex<Option<JoinHandle<()>>>,
+    publications_ready: AtomicBool,
     /// Where each plugin's store is kept.
     state: PathBuf,
     /// Where the built-in plugins are read from.
@@ -238,6 +248,7 @@ impl Plugins {
             sender,
             receiver: Mutex::new(Some(receiver)),
             worker: Mutex::new(None),
+            publications_ready: AtomicBool::new(false),
             state: socket.with_extension("plugins").join("state"),
             builtin,
         }
@@ -307,6 +318,18 @@ impl Plugins {
         poison::lock(&self.worker, "daemon.plugins.worker").is_some()
     }
 
+    pub(crate) fn finish_publication_startup(&self) {
+        self.publications_ready.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn wait_for_publications(&self) -> Result<(), String> {
+        if self.publications_ready.load(Ordering::Acquire) || !self.started() {
+            return Ok(());
+        }
+        let ready = self.ask(Asked::PublicationsReady);
+        if ready.outcome == muster_daemon_proto::Outcome::Done { Ok(()) } else { Err(ready.reason) }
+    }
+
     /// Asks the worker and waits for its answer. Never called with the session or messages lock
     /// held.
     pub(crate) fn ask(&self, asked: Asked) -> Reply {
@@ -317,12 +340,7 @@ impl Plugins {
         if self.sender.send(ToWorker::Ask { asked, reply }).is_err() {
             return Reply::refused("this daemon's plugins have stopped");
         }
-        answer.recv_timeout(ASKING).unwrap_or_else(|_| {
-            Reply::refused(
-                "this daemon's plugins did not answer within 30 s; a handler may be stuck. The \
-                 request is still queued, and its outcome is in the daemon's log",
-            )
-        })
+        answer.recv_timeout(ASKING).unwrap_or_else(|_| Reply::refused(ASK_TIMED_OUT))
     }
 
     /// Stops carrying plugins' intents out, for a handoff, and waits for the one being carried

@@ -13,7 +13,7 @@ use muster_daemon_proto::{self as daemon_proto, ConnectionKind};
 use muster_lua::loader::PluginSource;
 use serde_json::{Value, json};
 
-use crate::args::PluginTask;
+use crate::args::{ActionTask, PluginTask};
 use crate::render::{NAME, QUIET};
 use crate::{Trouble, daemon, dial, windowless};
 
@@ -381,6 +381,109 @@ fn report_json(report: &daemon_proto::PluginReport, machine: &str, socket: &str)
             "last_error": handler.last_error,
         })).collect::<Vec<_>>(),
     })
+}
+
+pub(crate) fn action(
+    task: &ActionTask,
+    environment: &BTreeMap<String, String>,
+    json_mode: bool,
+    out: &mut impl Write,
+    errors: &mut impl Write,
+) -> i32 {
+    match action_reply(task, environment) {
+        Ok(daemon_proto::answer::Detail::PluginActions(catalog)) if json_mode => {
+            let actions: Vec<_> = catalog
+                .actions
+                .iter()
+                .map(|spec| json!({ "id": spec.id, "title": spec.title }))
+                .collect();
+            let _ = writeln!(out, "{}", json!({ "actions": actions }));
+            0
+        }
+        Ok(daemon_proto::answer::Detail::PluginActions(catalog)) => {
+            for spec in catalog.actions {
+                let _ = writeln!(out, "{}  {}", spec.id, spec.title);
+            }
+            0
+        }
+        Ok(daemon_proto::answer::Detail::PluginActionOutcome(outcome)) => {
+            if json_mode {
+                let value = outcome
+                    .json
+                    .as_deref()
+                    .and_then(|json| serde_json::from_str::<Value>(json).ok());
+                let _ = writeln!(
+                    out,
+                    "{}",
+                    json!({
+                        "stdout": outcome.stdout,
+                        "stderr": outcome.stderr,
+                        "exit": outcome.exit,
+                        "json": value,
+                    })
+                );
+            } else {
+                if !outcome.stdout.is_empty() {
+                    let _ = writeln!(out, "{}", outcome.stdout.trim_end_matches('\n'));
+                }
+                if !outcome.stderr.is_empty() {
+                    let _ = writeln!(errors, "{}", outcome.stderr.trim_end_matches('\n'));
+                }
+            }
+            outcome.exit
+        }
+        Ok(_) => crate::report(
+            &Trouble::Unanswered("the daemon sent the wrong action answer".to_string()),
+            json_mode,
+            errors,
+        ),
+        Err(trouble) => crate::report(&trouble, json_mode, errors),
+    }
+}
+
+fn action_reply(
+    task: &ActionTask,
+    environment: &BTreeMap<String, String>,
+) -> Result<daemon_proto::answer::Detail, Trouble> {
+    use daemon_proto::session_request::Request;
+
+    let request = match task {
+        ActionTask::List => Request::ListPluginActions(daemon_proto::ListPluginActions {}),
+        ActionTask::Run { action, pane, arguments } => {
+            let mut args = serde_json::Map::new();
+            for argument in arguments {
+                let (name, value) = argument
+                    .split_once('=')
+                    .filter(|(name, _)| !name.is_empty())
+                    .ok_or_else(|| {
+                    Trouble::Refused(format!("an action argument needs NAME=VALUE: {argument}"))
+                })?;
+                if args.insert(name.to_string(), Value::String(value.to_string())).is_some() {
+                    return Err(Trouble::Refused(format!(
+                        "action argument {name} was given twice"
+                    )));
+                }
+            }
+            Request::RunPluginAction(daemon_proto::RunPluginAction {
+                action: action.clone(),
+                args_json: Value::Object(args).to_string(),
+                pane: pane.clone(),
+                caller: daemon_proto::PluginCaller::Cli.into(),
+            })
+        }
+    };
+    let target = Target {
+        machine: "this machine".to_string(),
+        socket: daemon::socket_or_refusal(environment)?,
+    };
+    let answer = ask(&target, request)?;
+    if answer.outcome() != daemon_proto::Outcome::Done {
+        if let Some(reason) = answer.reason.strip_prefix(daemon_proto::PLUGIN_ACTION_UNKNOWN) {
+            return Err(Trouble::Unanswered(reason.to_string()));
+        }
+        return Err(Trouble::Refused(answer.reason));
+    }
+    answer.detail.ok_or_else(|| Trouble::Unanswered("the daemon sent no action result".to_string()))
 }
 
 #[cfg(test)]

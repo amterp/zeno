@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use muster_core::diagnostics::poison;
 
 use crate::host::{
-    Busy, Decoration, Holding, Host, Intent, Json, JsonMap, Kind, Observation, OpKey, PluginId,
-    Publication, Refused, Subject, World, caps,
+    Busy, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap, Kind, Observation,
+    OpKey, PluginId, Publication, RecordPane, Refused, Subject, World, caps,
 };
 
 /// One call a plugin made that reached the host.
@@ -42,6 +42,19 @@ pub struct Record {
     pub pane: Option<String>,
     pub value: Json,
     pub persist: bool,
+    pub visible: bool,
+}
+
+impl Record {
+    fn size_bytes(&self) -> usize {
+        caps::record_bytes(
+            self.plugin.as_str(),
+            &self.namespace,
+            &self.key,
+            self.pane.as_deref(),
+            caps::bytes(&self.value),
+        )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -61,7 +74,8 @@ pub struct Recorded {
     pub submissions: Vec<Submission>,
     /// How many submissions a test has already asserted on.
     pub asserted: usize,
-    pub events: Vec<(PluginId, String, Json)>,
+    pub events: Vec<(PluginId, String, String, Json)>,
+    rates: BTreeMap<PluginId, caps::PublicationRate>,
     pub records: Vec<Record>,
     pub decorations: Vec<Drawn>,
     /// Machines whose link is down.
@@ -184,11 +198,16 @@ impl Recorded {
 #[derive(Clone, Debug, Default)]
 pub struct RecordingHost {
     recorded: Arc<Mutex<Recorded>>,
+    clock: Arc<FakeClock>,
 }
 
 impl RecordingHost {
     pub fn new() -> RecordingHost {
         RecordingHost::default()
+    }
+
+    pub fn with_clock(clock: Arc<FakeClock>) -> RecordingHost {
+        RecordingHost { clock, ..RecordingHost::default() }
     }
 
     /// A host that refuses every intent with `disabled`.
@@ -287,28 +306,85 @@ impl Host for RecordingHost {
     }
 
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused> {
+        self.publish_with_rate(plugin, publication, true)
+    }
+
+    fn restore_record(&self, plugin: &PluginId, record: Publication) -> Result<(), Refused> {
+        self.publish_with_rate(plugin, record, false)
+    }
+
+    fn remove_plugin_records(&self, plugin: &PluginId) {
+        let mut recorded = self.recorded();
+        recorded.records.retain(|record| record.plugin != *plugin);
+        recorded.rates.remove(plugin);
+    }
+
+    fn pane_records(&self, pane: &str, state: RecordPane) {
+        self.recorded().records.retain_mut(|record| {
+            if record.pane.as_deref() != Some(pane) {
+                return true;
+            }
+            record.visible = state == RecordPane::Open;
+            record.visible || (record.persist && state == RecordPane::Closed)
+        });
+    }
+
+    fn reconcile_records(&self, world: &World) {
+        self.recorded().records.retain_mut(|record| {
+            let Some(pane) = &record.pane else { return true };
+            record.visible = world.panes.iter().any(|open| open.id == *pane);
+            record.visible || (record.persist && world.closed.contains(pane))
+        });
+    }
+}
+
+impl RecordingHost {
+    fn publish_with_rate(
+        &self,
+        plugin: &PluginId,
+        publication: Publication,
+        rate: bool,
+    ) -> Result<(), Refused> {
         caps::check(&publication)?;
         let mut recorded = self.recorded();
+        let now = self.clock.monotonic();
         match publication {
-            Publication::Event { name, payload } => {
-                recorded.events.push((plugin.clone(), name, payload));
+            Publication::Event { namespace, name, payload } => {
+                recorded.rates.entry(plugin.clone()).or_default().take(true, now)?;
+                recorded.events.push((plugin.clone(), namespace, name, payload));
             }
             Publication::Record { namespace, key, pane, value, persist } => {
-                recorded.records.retain(|record| {
-                    !(record.plugin == *plugin
+                if rate {
+                    recorded.rates.entry(plugin.clone()).or_default().take(false, now)?;
+                }
+                let same = |record: &Record| {
+                    record.plugin == *plugin
                         && record.namespace == namespace
                         && record.key == key
-                        && record.pane == pane)
-                });
-                let Some(value) = value else { return Ok(()) };
-                let own = || recorded.records.iter().filter(|record| record.plugin == *plugin);
-                if own().count() >= caps::RECORDS_PER_PLUGIN {
-                    return Err(Refused::because("too_many_records"));
-                }
-                let held: usize = own().map(|record| caps::bytes(&record.value)).sum();
-                if held + caps::bytes(&value) > caps::RECORD_BYTES_PER_PLUGIN {
-                    return Err(Refused::because("records_full"));
-                }
+                        && record.pane == pane
+                };
+                let Some(value) = value else {
+                    recorded.records.retain(|record| !same(record));
+                    return Ok(());
+                };
+                let own = || {
+                    recorded
+                        .records
+                        .iter()
+                        .filter(|record| record.plugin == *plugin && !same(record))
+                };
+                let held_bytes = own().map(Record::size_bytes).sum::<usize>();
+                let size_bytes = caps::record_bytes(
+                    plugin.as_str(),
+                    &namespace,
+                    &key,
+                    pane.as_deref(),
+                    caps::bytes(&value),
+                );
+                caps::check_record_usage(own().count() + 1, held_bytes + size_bytes)?;
+                let visible =
+                    pane.as_ref().is_none_or(|pane| !recorded.world.closed.contains(pane));
+                recorded.records.retain(|record| !same(record));
                 recorded.records.push(Record {
                     plugin: plugin.clone(),
                     namespace,
@@ -316,6 +392,7 @@ impl Host for RecordingHost {
                     pane,
                     value,
                     persist,
+                    visible,
                 });
             }
             Publication::Decoration { pane, key, decoration } => {

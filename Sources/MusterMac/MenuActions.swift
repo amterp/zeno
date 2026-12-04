@@ -28,6 +28,7 @@ public enum MenuActions {
     case tab = "Tab"
     case pane = "Pane"
     case view = "View"
+    case plugins = "Plugins"
     case help = "Help"
   }
 

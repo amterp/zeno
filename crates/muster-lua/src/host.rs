@@ -69,6 +69,12 @@ pub trait Host: Send {
     /// Queues a record, an event or a decoration and returns at once. Returns the cap it broke,
     /// if it broke one.
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused>;
+    fn restore_record(&self, plugin: &PluginId, record: Publication) -> Result<(), Refused> {
+        self.publish(plugin, record)
+    }
+    fn remove_plugin_records(&self, _plugin: &PluginId) {}
+    fn pane_records(&self, _pane: &str, _state: RecordPane) {}
+    fn reconcile_records(&self, _world: &World) {}
 }
 
 pub trait Clock: Send + Sync {
@@ -500,7 +506,7 @@ macro_rules! kinds {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Kind {
             $($variant,)+
-            /// `plugin.<id>.<name>`: another plugin called `muster.emit`.
+            /// `plugin.<id>.<namespace>.<name>`: another plugin called `muster.emit`.
             Plugin,
         }
 
@@ -597,7 +603,7 @@ pub enum Subject {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Observation {
     pub kind: Kind,
-    /// The full name of a `Kind::Plugin` observation, `plugin.<id>.<name>`. Unused otherwise.
+    /// The full name of a `Kind::Plugin` observation, `plugin.<id>.<namespace>.<name>`. Unused otherwise.
     pub name: Option<String>,
     pub subject: Subject,
     /// False for a pane or group mirrored from a linked daemon.
@@ -857,7 +863,7 @@ impl Refused {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Publication {
     /// `muster.emit`: fire and forget.
-    Event { name: String, payload: Json },
+    Event { namespace: String, name: String, payload: Json },
     /// `set_record` and `delete_record`. No value deletes the record.
     Record {
         namespace: String,
@@ -868,6 +874,13 @@ pub enum Publication {
     },
     /// `pane:decorate` and `pane:undecorate`. No decoration removes it.
     Decoration { pane: String, key: String, decoration: Option<Decoration> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordPane {
+    Open,
+    Closed,
+    Forgotten,
 }
 
 /// One thing a plugin draws on a pane's row or header (section 12.3).
@@ -903,6 +916,8 @@ impl DecorationKind {
 /// so a test's host and a daemon's refuse the same things. The counts need what the host holds,
 /// and each host checks them against these numbers.
 pub mod caps {
+    use std::time::Duration;
+
     use super::{Json, Publication, Refused};
 
     pub const RECORD_VALUE_BYTES: usize = 16 * 1024;
@@ -913,6 +928,68 @@ pub mod caps {
     pub const DECORATIONS_PER_PLUGIN_PER_PANE: usize = 4;
     pub const DECORATIONS_PER_PANE: usize = 12;
     pub const INTENTS_WAITING_PER_PLUGIN: usize = 256;
+
+    pub fn check_record_usage(count: usize, size_bytes: usize) -> Result<(), Refused> {
+        if count > RECORDS_PER_PLUGIN {
+            return Err(Refused::because("too_many_records"));
+        }
+        if size_bytes > RECORD_BYTES_PER_PLUGIN {
+            return Err(Refused::because("records_full"));
+        }
+        Ok(())
+    }
+
+    pub fn record_bytes(
+        plugin: &str,
+        namespace: &str,
+        key: &str,
+        pane: Option<&str>,
+        json_bytes: usize,
+    ) -> usize {
+        // Leave room for the source, timestamp and protobuf field headers.
+        128 + plugin.len() + namespace.len() + key.len() + pane.map_or(0, str::len) + json_bytes
+    }
+
+    #[derive(Debug, Default)]
+    pub struct PublicationRate {
+        records: Bucket,
+        events: Bucket,
+    }
+
+    impl PublicationRate {
+        pub fn take(&mut self, event: bool, now: Duration) -> Result<(), Refused> {
+            let bucket = if event { &mut self.events } else { &mut self.records };
+            bucket.take(now)
+        }
+    }
+
+    #[derive(Debug)]
+    struct Bucket {
+        credit_ns: u128,
+        last: Duration,
+    }
+
+    const TOKEN_NS: u128 = 1_000_000_000;
+    const BURST_NS: u128 = 40 * TOKEN_NS;
+
+    impl Default for Bucket {
+        fn default() -> Self {
+            Self { credit_ns: BURST_NS, last: Duration::ZERO }
+        }
+    }
+
+    impl Bucket {
+        fn take(&mut self, now: Duration) -> Result<(), Refused> {
+            self.credit_ns =
+                (self.credit_ns + 20 * now.saturating_sub(self.last).as_nanos()).min(BURST_NS);
+            self.last = now;
+            if self.credit_ns < TOKEN_NS {
+                return Err(Refused::because("rate_limited"));
+            }
+            self.credit_ns -= TOKEN_NS;
+            Ok(())
+        }
+    }
 
     pub fn bytes(value: &Json) -> usize {
         serde_json::to_vec(value).map_or(usize::MAX, |encoded| encoded.len())

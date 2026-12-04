@@ -39,6 +39,23 @@ A plugin's store is `~/.muster/daemon/<install>.plugins/state/<plugin>.json`, sa
 second of a write and whenever its daemon stops. A daemon handing its panes to a newer one hands
 over each plugin's state as held in memory, so nothing waits on a save.
 
+## Actions and publications
+
+Use `muster action list` to list runnable actions on this daemon. Run one by its qualified ID, with
+a pane when the action takes one and arguments in `name=value` form.
+
+    muster action list
+    muster action run standup.snooze --pane otter minutes=20
+
+The CLI interprets each value using the plugin's declared argument type and returns the action's
+exit status. With `--json`, the run prints `stdout`, `stderr`, `exit`, and the plugin's optional
+`json` result. The same action can run from the omni bar, a keybinding, or the daemon API. If the CLI reports
+an unknown outcome, the invocation may already have run.
+
+`muster events --json` prints the daemon's current plugin records in its first snapshot, then
+record changes and custom events. A plugin can keep a record through a restart or handoff by
+setting it with `persist = true`. Custom events go to current subscribers.
+
 ## Checking and testing a plugin
 
 `muster plugin check` and `muster plugin test` run a plugin's code on this machine, in the
@@ -146,7 +163,7 @@ and what it was told cannot disagree.
 | `t.reach(in_reach)` | Whether the person can be reached. |
 | `t.link(machine, up)` | Take the link to a machine down or bring it up. While it is down that machine's panes read `unreachable`, and an intent for one ends `refused` with `unreachable`. |
 | `t.lose_next()` | The next intent for a machine whose link is down ends `lost` instead. |
-| `t.emit(name, payload)` | Another plugin's event, named `plugin.<id>.<name>`. |
+| `t.emit(name, payload)` | Another plugin's event, named `plugin.<id>.<namespace>.<name>`. |
 | `t.drop_observations(n)` | Lose the next `n` events, then deliver `resync`. |
 | `t.advance(duration)` | Move the clock, running each timer when it comes due. |
 | `t.config{...}`, `t.pane_config(pane, {...})` | Set the plugin's settings, for every pane or for one. |

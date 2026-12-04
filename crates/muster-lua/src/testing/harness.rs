@@ -82,7 +82,7 @@ impl Harness {
     pub fn new(source: &PluginSource) -> Result<Harness, String> {
         let clock = Arc::new(FakeClock::new());
         let store = MemoryStore::new();
-        let host = RecordingHost::new();
+        let host = RecordingHost::with_clock(Arc::clone(&clock));
         {
             let mut recorded = host.recorded();
             recorded.world.machine = Machine {
@@ -693,10 +693,9 @@ impl Harness {
     }
 
     pub fn emit(&mut self, name: &str, payload: JsonMap) -> Result<(), String> {
-        let parts: Vec<&str> = name.split('.').collect();
-        if parts.len() != 3 || parts[0] != "plugin" || parts.iter().any(|part| part.is_empty()) {
+        if !crate::plugin::is_plugin_event(name) {
             return Err(format!(
-                "t.emit: `{name}` is not another plugin's event, which is named plugin.<id>.<name>"
+                "t.emit: `{name}` is not another plugin's event, which is named plugin.<id>.<namespace>.<name>"
             ));
         }
         let emitted = Observation {
@@ -854,6 +853,7 @@ impl Harness {
             .recorded()
             .records
             .iter()
+            .filter(|record| record.visible)
             .map(|record| {
                 serde_json::json!({
                     "namespace": record.namespace,
@@ -886,13 +886,15 @@ impl Harness {
             .collect())
     }
 
-    /// Every event the plugin emitted, as `{ name, payload }`.
+    /// Every event the plugin emitted, as `{ namespace, name, payload }`.
     pub fn emitted(&self) -> Vec<Json> {
         self.host
             .recorded()
             .events
             .iter()
-            .map(|(_, name, payload)| serde_json::json!({ "name": name, "payload": payload }))
+            .map(|(_, namespace, name, payload)| {
+                serde_json::json!({ "namespace": namespace, "name": name, "payload": payload })
+            })
             .collect()
     }
 

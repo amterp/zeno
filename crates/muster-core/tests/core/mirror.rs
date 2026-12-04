@@ -244,6 +244,7 @@ fn describe(change: &Change) -> String {
         Change::HumanNoticed(group) => format!("humanNoticed:{group}"),
         Change::ConversationRouteChanged => "conversationRouteChanged".to_string(),
         Change::MessagingChanged => "messagingChanged".to_string(),
+        Change::PluginActionsChanged => "pluginActionsChanged".to_string(),
     }
 }
 

@@ -290,6 +290,7 @@ pub fn named(event: &proto::Event) -> String {
         E::Presence(_) => "presence".to_string(),
         E::Shown(_) => "shown".to_string(),
         E::MessagingChanged(_) => "messaging_changed".to_string(),
+        E::PluginActionsChanged(_) => "plugin_actions_changed".to_string(),
     }
 }
 

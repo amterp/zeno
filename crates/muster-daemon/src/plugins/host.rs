@@ -1,9 +1,12 @@
 //! What the runtime asks of the daemon (`muster_lua::host::Host`).
 
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
+
+use muster_core::diagnostics::poison;
 
 use muster_lua::host::{
-    Busy, Holding, Host, Intent, Machine, OpKey, PluginId, Publication, Refused, World, caps,
+    Busy, Clock, Holding, Host, Intent, Machine, OpKey, PluginId, Publication, RecordPane, Refused,
+    World,
 };
 
 use super::intents::{Intents, Subjected};
@@ -13,6 +16,8 @@ pub(super) struct DaemonHost {
     pub(super) shared: Weak<Shared>,
     pub(super) machine: Machine,
     pub(super) intents: Arc<Intents>,
+    pub(super) clock: Arc<dyn Clock>,
+    pub(super) cause: Arc<Mutex<Option<crate::api::Cause>>>,
 }
 
 impl Host for DaemonHost {
@@ -68,9 +73,66 @@ impl Host for DaemonHost {
         self.intents.retry(plugin, id)
     }
 
-    /// Checks the caps. An event reaches the other plugins inside the runtime; records and
-    /// decorations reach nothing outside it yet (section 20.1, steps 6 and 8).
-    fn publish(&self, _plugin: &PluginId, publication: Publication) -> Result<(), Refused> {
-        caps::check(&publication)
+    fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused> {
+        self.publish_record_or_event(plugin, publication, false)
+    }
+
+    fn restore_record(&self, plugin: &PluginId, record: Publication) -> Result<(), Refused> {
+        self.publish_record_or_event(plugin, record, true)
+    }
+
+    fn remove_plugin_records(&self, plugin: &PluginId) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.api.remove_plugin_records(plugin);
+        }
+    }
+
+    fn pane_records(&self, pane: &str, state: RecordPane) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.api.plugin_pane_records(pane, state);
+        }
+    }
+
+    fn reconcile_records(&self, world: &World) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.api.reconcile_plugin_records(world);
+        }
+    }
+}
+
+impl DaemonHost {
+    fn publish_record_or_event(
+        &self,
+        plugin: &PluginId,
+        publication: Publication,
+        restore: bool,
+    ) -> Result<(), Refused> {
+        let shared = self.shared.upgrade().ok_or_else(|| Refused::because("unavailable"))?;
+        let visible = match &publication {
+            Publication::Record { pane: Some(pane), value: Some(_), persist, .. } => {
+                let session = shared.lock();
+                if session.intent_subject(pane).is_some() {
+                    true
+                } else if *persist
+                    && (session.reopen_until(pane).is_some() || (restore && session.restoring()))
+                {
+                    false
+                } else if restore {
+                    return Ok(());
+                } else {
+                    return Err(Refused::because("no_pane"));
+                }
+            }
+            _ => true,
+        };
+        let cause = poison::lock(&self.cause, "daemon.plugin.action_cause").clone();
+        shared.api.plugin_publication(
+            plugin,
+            publication,
+            self.clock.as_ref(),
+            restore,
+            visible,
+            cause.as_ref(),
+        )
     }
 }

@@ -44,7 +44,7 @@ impl Bench {
 
     pub(crate) fn with(limits: Limits, store: MemoryStore) -> Bench {
         let clock = Arc::new(FakeClock::new());
-        let host = RecordingHost::new();
+        let host = RecordingHost::with_clock(Arc::clone(&clock));
         let reads: Arc<dyn Clock> = clock.clone();
         let mut runtime =
             Runtime::new(Box::new(host.clone()), reads, Box::new(store.clone()), limits);

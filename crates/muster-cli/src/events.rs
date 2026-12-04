@@ -40,12 +40,20 @@ pub fn run(
     let (mut stream, welcome) = connect(&socket)?;
     let daemon_api = welcome.api.unwrap_or(api::version::API);
 
+    let mut topics = vec![api::Topic::Panes.into()];
+    if json_mode
+        && welcome
+            .machine
+            .as_ref()
+            .and_then(|machine| machine.features.as_ref())
+            .is_some_and(|features| features.topics.contains(&api::Topic::Plugins.into()))
+    {
+        topics.push(api::Topic::Plugins.into());
+    }
     let subscribe = api::Request {
         correlation: "1".to_string(),
         request: Some(api::request::Request::Api(api::ApiRequest {
-            request: Some(api::api_request::Request::Subscribe(api::Subscribe {
-                topics: vec![api::Topic::Panes.into()],
-            })),
+            request: Some(api::api_request::Request::Subscribe(api::Subscribe { topics })),
         })),
     };
     connection::send(&mut stream, &subscribe).map_err(|error| {
@@ -404,7 +412,7 @@ fn ended_reason(reason: api::ended::Reason) -> &'static str {
 }
 
 pub(crate) fn snapshot_json(snapshot: &api::Snapshot, daemon_api: api::Version) -> Value {
-    json!({
+    let mut document = json!({
         "type": "snapshot",
         "api": api::version::API.to_string(),
         "daemon_api": daemon_api.to_string(),
@@ -412,7 +420,17 @@ pub(crate) fn snapshot_json(snapshot: &api::Snapshot, daemon_api: api::Version) 
         "through": snapshot.through,
         "sources": snapshot.sources.iter().map(source_status_json).collect::<Vec<_>>(),
         "panes": snapshot.panes.iter().map(pane_json).collect::<Vec<_>>(),
-    })
+    });
+    if snapshot.topics.contains(&api::Topic::Plugins.into()) {
+        document["plugin_records"] = json!(
+            snapshot
+                .plugin_records
+                .iter()
+                .map(|record| message_json("muster.api.PluginRecord", record))
+                .collect::<Vec<_>>()
+        );
+    }
+    document
 }
 
 pub(crate) fn event_json(event: &api::Event) -> Option<Value> {
@@ -452,6 +470,27 @@ pub(crate) fn event_json(event: &api::Event) -> Option<Value> {
             "number": event.number,
             "source": source,
             "removed_source": removed.source.as_ref().map(source_json),
+        })),
+        api::event::Event::PluginRecordSet(record) => Some(json!({
+            "type": "plugin_record_set",
+            "epoch": event.epoch,
+            "number": event.number,
+            "source": source,
+            "record": message_json("muster.api.PluginRecord", record),
+        })),
+        api::event::Event::PluginRecordRemoved(record) => Some(json!({
+            "type": "plugin_record_removed",
+            "epoch": event.epoch,
+            "number": event.number,
+            "source": source,
+            "record": message_json("muster.api.PluginRecordRemoved", record),
+        })),
+        api::event::Event::PluginEvent(publication) => Some(json!({
+            "type": "plugin_event",
+            "epoch": event.epoch,
+            "number": event.number,
+            "source": source,
+            "event": message_json("muster.api.PluginEvent", publication),
         })),
         // Other topics are not subscribed here; unknown future arms are skipped per API contract.
         _ => None,

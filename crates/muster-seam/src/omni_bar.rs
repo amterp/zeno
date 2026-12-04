@@ -60,12 +60,20 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
         .collect();
     // Only what the bar offers, so a shell that sent every action still gets none of the ones
     // that mean nothing from here, and none the core does not know.
-    let actions: Vec<ActionCandidate> = search
+    let mut actions: Vec<ActionCandidate> = search
         .actions
         .iter()
         .filter(|action| Action::parse(&action.name).is_some_and(Action::in_omni_bar))
         .map(|action| ActionCandidate { name: action.name.clone(), title: action.title.clone() })
         .collect();
+
+    let built_in = actions.len();
+    let plugin_actions = session::plugin_actions(window);
+    actions.extend(
+        plugin_actions
+            .iter()
+            .map(|action| ActionCandidate { name: action.id.clone(), title: action.title.clone() }),
+    );
 
     let items = omni_bar::rank(&search.query, &candidates, &actions)
         .into_iter()
@@ -86,7 +94,12 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
                         directory: candidate.directory.clone(),
                     })
                 }
-                Hit::Action(index) => omni_bar_item::Item::Action(actions[index].name.clone()),
+                Hit::Action(index) if index < built_in => {
+                    omni_bar_item::Item::Action(actions[index].name.clone())
+                }
+                Hit::Action(index) => {
+                    omni_bar_item::Item::PluginAction(plugin_actions[index - built_in].clone())
+                }
             }),
         })
         .collect();

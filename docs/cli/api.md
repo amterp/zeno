@@ -236,6 +236,14 @@ intent ends and does not survive a restart. What `done` means for each is the pl
 (`docs/lua-plugins.md`, section 6.2): the agent took the line, the pane closed, or the wake was
 queued. A request about a pane on another machine is not carried there, and is answered NOT_FOUND.
 
+### plugin.run_action
+
+Runs a Lua action by its qualified ID, such as `wake.snooze`. Send the named arguments in
+`args_json`, a JSON object. A linked pane is routed to the daemon that owns it. An action with no
+pane runs on the daemon that received the request. A DONE answer carries the handler's stdout,
+stderr, exit status, and optional JSON. An UNKNOWN answer means the invocation may have run.
+Use Welcome to check for `plugin.run_action` before sending it.
+
 ### pane.restart
 
 Ends the agent in a pane and resumes its session at the shell left behind, with the flags it ran
@@ -395,6 +403,14 @@ Joining starts a member's place at its Joined entry, past what came before, so p
 by member M when `places[M]` is at least N and no Joined entry for M follows N. A member on another
 machine is absent, its place unknown here: its own daemon keeps it.
 
+### Plugins
+
+Subscribe to `TOPIC_PLUGINS` on the daemon running a plugin. The first snapshot carries every
+current record on that daemon. Later events set or remove individual records, identified by
+daemon, plugin, namespace, key, and optional pane. Values and event payloads are JSON strings.
+Custom events have no history. Reconnect with a new subscription after a handoff, when the new
+daemon republishes the durable records.
+
 ## Other machines
 
 Since 0.8, a daemon whose Welcome lists the field `machines.linked` answers for every machine
@@ -479,9 +495,9 @@ when the client stopped reading and more than 4096 messages or 32 MiB waited for
 number of the last event it was sent. A client ended for falling behind subscribes again and
 fetches the pages it lacks.
 
-## Streaming pane events from a shell (`muster events --json`)
+## Streaming pane and plugin events from a shell (`muster events --json`)
 
-A shell script or tool that wants `api.subscribe` (`TOPIC_PANES`) without generating a protobuf
+A shell script or tool that wants pane and plugin updates without generating a protobuf
 client can run `muster events --json`. It connects directly to this machine's daemon socket
 (`$MUSTER_DAEMON_SOCKET`, else the install default), does not start a daemon if none is listening,
 and prints one JSON object per line (NDJSON), flushed per line, until stopped:
@@ -493,6 +509,8 @@ and prints one JSON object per line (NDJSON), flushed per line, until stopped:
   `source_changed`, or `machine_removed`, carrying `epoch`, `number`, `source`, and the event's
   payload. Each `pane` object carries the full `muster.api.Pane` record, including linked machines'
   panes with their `source` identity.
+- When Welcome advertises `TOPIC_PLUGINS`, the first line also includes `plugin_records`. The
+  stream then includes `plugin_record_set`, `plugin_record_removed`, and `plugin_event` lines.
 - When the daemon ends the stream cleanly, the last line is `{"type":"ended","reason":...,
   "epoch":...,"reached":...,"detail":...,"resubscribe":true|false}` and the command exits 3.
 

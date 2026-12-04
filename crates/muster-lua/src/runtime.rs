@@ -277,6 +277,7 @@ pub struct Runtime {
     env: Arc<Env>,
     store: Box<dyn PluginStore>,
     slots: Vec<Slot>,
+    action_revision: u64,
     shadowed: Vec<LoadReport>,
     settings: Settings,
     quiesced: bool,
@@ -342,6 +343,7 @@ impl Runtime {
             env: Arc::new(Env::new(host, clock, limits)),
             store,
             slots: Vec::new(),
+            action_revision: 0,
             shadowed: Vec::new(),
             settings: Settings::default(),
             quiesced: false,
@@ -544,6 +546,10 @@ impl Runtime {
     /// for the plugin's next load, so a reload during a full disk loses nothing.
     fn unload(&mut self, index: usize) {
         let Some(mut loaded) = self.slots[index].loaded.take() else { return };
+        self.env.host().remove_plugin_records(loaded.shared.id());
+        if !loaded.shared.state().actions.is_empty() {
+            self.action_revision += 1;
+        }
         if !loaded.shared.state().kept.is_dirty() {
             return;
         }
@@ -581,6 +587,9 @@ impl Runtime {
         let (outcome, loaded) = match outcome {
             Ok(loaded) => {
                 let state = loaded.shared.state();
+                if !state.actions.is_empty() {
+                    self.action_revision += 1;
+                }
                 let counts = LoadOutcome::Loaded {
                     listeners: state.listeners.len(),
                     timers: state.tickers.len(),
@@ -706,7 +715,7 @@ impl Runtime {
         for record in persisted {
             // Published again before any of the plugin's code runs, so a client that joins
             // after a restart sees the records an earlier one did.
-            let _ = self.env.host().publish(
+            let _ = self.env.host().restore_record(
                 id,
                 Publication::Record {
                     namespace: record.namespace,
@@ -729,9 +738,11 @@ impl Runtime {
             (state.budget.spent, state.out_of_memory)
         };
         if let Err(error) = &ran {
+            self.env.host().remove_plugin_records(id);
             return Err(failed(describe(error)));
         }
         if spent.is_some() || out_of_memory {
+            self.env.host().remove_plugin_records(id);
             return Err(failed("init.lua ran past its budget".to_string()));
         }
         let mut loaded = Loaded {
@@ -815,6 +826,7 @@ impl Runtime {
         };
         match (observation.kind, subject_pane) {
             (Kind::PaneOpened, Some(pane)) => {
+                self.env.host().pane_records(pane, crate::host::RecordPane::Open);
                 for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
                     loaded.shared.state().kept.reopen_pane(pane);
                     loaded.waiting.clear();
@@ -897,27 +909,39 @@ impl Runtime {
             }
         }
 
-        match (observation.kind, subject_pane) {
+        self.finish_pane_event(observation.kind, subject_pane);
+        self.mark_dirty_stores();
+        total
+    }
+
+    fn finish_pane_event(&mut self, kind: Kind, pane: Option<&str>) {
+        match (kind, pane) {
             (Kind::PaneClosed, Some(pane)) => {
+                self.env.host().pane_records(pane, crate::host::RecordPane::Closed);
                 for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
                     loaded.shared.state().kept.close_pane(pane);
                 }
             }
             (Kind::PaneForgotten, Some(pane)) => {
+                self.env.host().pane_records(pane, crate::host::RecordPane::Forgotten);
                 for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
                     loaded.shared.state().kept.forget_panes(|kept| kept != pane);
                 }
             }
             _ => {}
         }
-        self.mark_dirty_stores();
-        total
     }
 
     /// Drops what plugins keep for panes that are neither open nor reopenable, which is what
     /// a `pane.forgotten` that never arrived would have done.
+    pub fn reconcile_records(&self) {
+        let world = self.env.host().world();
+        self.env.host().reconcile_records(&world);
+    }
+
     fn forget_unknown_panes(&mut self) {
         let world = self.env.host().world();
+        self.env.host().reconcile_records(&world);
         for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
             loaded.shared.state().kept.forget_panes(|pane| world.knows_pane(pane));
         }
@@ -948,11 +972,15 @@ impl Runtime {
             return;
         }
         loaded.stopped = Some(format!("it ran out of its {} MiB of memory", limit / 1024 / 1024));
+        self.env.host().remove_plugin_records(loaded.shared.id());
         {
             let mut state = loaded.shared.state();
             state.listeners.clear();
             state.tickers.clear();
-            state.actions.clear();
+            if !state.actions.is_empty() {
+                self.action_revision += 1;
+                state.actions.clear();
+            }
             state.commands.clear();
             state.emitted.clear();
         }
@@ -1088,6 +1116,9 @@ impl Runtime {
             return;
         };
         let newly_disabled = breaker.failed(now, error);
+        if newly_disabled && matches!(handler, Handler::Action(_)) {
+            self.action_revision += 1;
+        }
         let failures = breaker.failures();
         drop(state);
         let common = |extra: Vec<(&str, String)>| {
@@ -1364,6 +1395,10 @@ impl Runtime {
         }
     }
 
+    pub fn action_revision(&self) -> u64 {
+        self.action_revision
+    }
+
     pub fn actions(&self) -> Vec<ActionSpec> {
         self.running()
             .flat_map(|loaded| {
@@ -1372,6 +1407,7 @@ impl Runtime {
                     .state()
                     .actions
                     .iter()
+                    .filter(|action| !action.breaker.is_disabled())
                     .map(|action| action.spec.clone())
                     .collect::<Vec<_>>()
             })

@@ -5324,6 +5324,75 @@ pub(crate) fn raise(window: WindowId) {
     ffi::emit(&Event::new(event::Payload::RaiseWindow(RaiseWindow {})).for_window(name));
 }
 
+pub(crate) fn plugin_actions(window: WindowId) -> Vec<crate::proto::OmniBarPluginAction> {
+    let session = poison::lock(&SESSION, "session");
+    let mut actions = Vec::new();
+    for daemon in session.windows[window].composition.daemons() {
+        let Some(backend) = session.backends.get(&daemon.id) else { continue };
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        if mirror.health() != Health::Connected {
+            continue;
+        }
+        actions.extend(mirror.plugin_actions().iter().map(|action| {
+            crate::proto::OmniBarPluginAction {
+                id: action.id.clone(),
+                title: if action.title.is_empty() {
+                    action.id.clone()
+                } else {
+                    action.title.clone()
+                },
+                daemon_id: daemon.id.to_string(),
+                source_title: backend.remote_host.clone().unwrap_or_else(|| daemon.id.to_string()),
+            }
+        }));
+    }
+    actions
+}
+
+pub(crate) fn run_plugin_action(
+    window: WindowId,
+    asked: &crate::proto::RunAction,
+) -> Result<muster_core::intent::PluginActionOutcome, Refusal> {
+    use muster_core::mirror::backend::PluginPaneUse;
+
+    let keybinding = asked.daemon_id.is_empty();
+    let selected = (!asked.pane.is_empty()).then(|| PaneId::new(&asked.pane));
+    let fallback = if keybinding && selected.is_none() { first_local_daemon(window) } else { None };
+    let (channel, pane) = {
+        let session = poison::lock(&SESSION, "session");
+        let daemon = if !keybinding {
+            Some(DaemonId::new(&asked.daemon_id))
+        } else if let Some(pane) = &selected {
+            session.locate(pane).map(|(daemon, _)| daemon)
+        } else {
+            fallback
+        };
+        let Some(daemon) = daemon else {
+            return Err(Refusal::Declined("no daemon holds the pane for this action".to_string()));
+        };
+        let Some(backend) = session.backends.get(&daemon) else {
+            return Err(Refusal::Declined(format!("{daemon} is no longer attached")));
+        };
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        let action = mirror.plugin_actions().iter().find(|action| action.id == asked.action);
+        let Some(action) = action.filter(|_| mirror.health() == Health::Connected) else {
+            return Err(Refusal::Declined(format!(
+                "action {} is unavailable on {daemon}; `muster action list` lists available actions",
+                asked.action
+            )));
+        };
+        let pane = selected.filter(|_| action.pane != PluginPaneUse::None);
+        if action.pane == PluginPaneUse::Required && pane.is_none() {
+            return Err(Refusal::Declined(format!(
+                "action {} needs a focused pane on {daemon}",
+                asked.action,
+            )));
+        }
+        (Arc::clone(&backend.channel), pane)
+    };
+    channel.run_plugin_action(&asked.action, &asked.args_json, pane.as_ref(), keybinding)
+}
+
 /// The daemon this window's keyboard is on.
 ///
 /// What a request naming no daemon means, for the same reason an empty pane id means the
@@ -6917,7 +6986,7 @@ fn report(daemon: &DaemonId, change: &Change) {
         human_noticed(daemon, group);
         announce_groups();
     }
-    messaging_change(daemon, change);
+    announce_daemon_metadata(daemon, change);
 
     if let Some(pane) = change.announces_agent_state() {
         announce_state(&PaneKey::new(daemon, pane));
@@ -6938,16 +7007,22 @@ fn report(daemon: &DaemonId, change: &Change) {
     }
 }
 
-fn messaging_change(daemon: &DaemonId, change: &Change) {
-    if matches!(change, Change::MessagingChanged) {
-        partners::changed_on(daemon);
-    } else if let Change::HumanNoticed(group) = change {
-        partners::noticed(&GroupKey { daemon: daemon.clone(), group: group.clone() });
-    } else if matches!(change, Change::PaneAdded(_) | Change::PaneRemoved { .. }) {
-        partners::dirty();
-    }
-    if matches!(change, Change::MessagingChanged) {
-        conversation::messaging_changed();
+fn announce_daemon_metadata(daemon: &DaemonId, change: &Change) {
+    match change {
+        Change::MessagingChanged => {
+            partners::changed_on(daemon);
+            conversation::messaging_changed();
+        }
+        Change::HumanNoticed(group) => {
+            partners::noticed(&GroupKey { daemon: daemon.clone(), group: group.clone() });
+        }
+        Change::PaneAdded(_) | Change::PaneRemoved { .. } => partners::dirty(),
+        Change::PluginActionsChanged => {
+            ffi::emit(&Event::new(event::Payload::PluginActionsChanged(
+                crate::proto::PluginActionsChanged {},
+            )));
+        }
+        _ => {}
     }
 }
 

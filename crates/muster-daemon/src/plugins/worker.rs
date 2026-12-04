@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use muster_core::diagnostics::log;
+use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_lua::host::{
@@ -103,6 +103,8 @@ enum Phase {
 
 struct Worker {
     runtime: Runtime,
+    cause: Arc<std::sync::Mutex<Option<crate::api::Cause>>>,
+    action_revision: u64,
     feed: Arc<Feed>,
     shared: Weak<Shared>,
     builtin: PathBuf,
@@ -143,15 +145,20 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
             );
         }
     }
-    let host = DaemonHost { shared: shared.clone(), machine: machine_of(&shared), intents };
-    let runtime = Runtime::new(
-        Box::new(host),
-        Arc::new(SystemClock::new()),
-        Box::new(store.clone()),
-        Limits::default(),
-    );
+    let clock = Arc::new(SystemClock::new());
+    let cause = Arc::new(std::sync::Mutex::new(None));
+    let host = DaemonHost {
+        shared: shared.clone(),
+        machine: machine_of(&shared),
+        intents,
+        clock: clock.clone(),
+        cause: Arc::clone(&cause),
+    };
+    let runtime = Runtime::new(Box::new(host), clock, Box::new(store.clone()), Limits::default());
     let mut worker = Worker {
         runtime,
+        cause,
+        action_revision: 0,
         feed,
         shared,
         builtin,
@@ -165,10 +172,14 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         held: Vec::new(),
     };
     worker.load();
+    worker.publish_actions();
     let now_ms = crate::state_since::now_ms();
     worker.runtime.deliver(
         Observation::new(Kind::DaemonStarted, Subject::None, now_ms).with("how", how.as_str()),
     );
+    if let Some(shared) = worker.shared.upgrade() {
+        shared.plugins.finish_publication_startup();
+    }
     worker.serve(receiver);
 }
 
@@ -270,6 +281,7 @@ impl Worker {
             self.deliver_queued(receiver);
             if self.phase == Phase::Serving {
                 sleep = self.maintain();
+                self.publish_actions();
             }
         }
     }
@@ -280,6 +292,7 @@ impl Worker {
                 return true;
             }
             self.restored = true;
+            self.runtime.reconcile_records();
         }
         false
     }
@@ -406,6 +419,7 @@ impl Worker {
             ToWorker::Wake => {}
             ToWorker::Ask { asked, reply } => {
                 let answer = self.answer(asked);
+                self.publish_actions();
                 let _ = reply.send(answer);
             }
             ToWorker::Quiesce { reply } => {
@@ -448,6 +462,27 @@ impl Worker {
         let named = |name: &str| PluginId::new(name).map_err(Reply::refused);
         match asked {
             Asked::List => self.plugins(),
+            Asked::PublicationsReady => Reply::done(),
+            Asked::ListActions => Reply {
+                detail: Some(Box::new(proto::answer::Detail::PluginActions(self.actions()))),
+                ..Reply::done()
+            },
+            Asked::RunAction(asked) => {
+                let call = match asked.call() {
+                    Ok(call) => call,
+                    Err(reply) => return reply,
+                };
+                *poison::lock(&self.cause, "daemon.plugin.action_cause") = asked.cause;
+                let outcome = self.runtime.run_action(&asked.action, &call);
+                *poison::lock(&self.cause, "daemon.plugin.action_cause") = None;
+                Reply {
+                    detail: Some(Box::new(proto::answer::Detail::PluginActionOutcome(
+                        super::actions::outcome(outcome),
+                    ))),
+                    ..Reply::done()
+                }
+            }
+
             Asked::Status(name) => {
                 // Everything queued before the question is handled before it is answered, so a
                 // status read after an observation was queued says what that observation did.
@@ -512,6 +547,24 @@ impl Worker {
         }
     }
 
+    fn actions(&self) -> proto::PluginActions {
+        proto::PluginActions {
+            actions: self.runtime.actions().into_iter().map(super::actions::describe).collect(),
+        }
+    }
+
+    fn publish_actions(&mut self) {
+        let revision = self.runtime.action_revision();
+        if self.action_revision == revision {
+            return;
+        }
+        self.action_revision = revision;
+        if let Some(shared) = self.shared.upgrade() {
+            let actions = self.actions();
+            shared.lock().set_plugin_actions(actions);
+        }
+    }
+
     fn plugins(&self) -> Reply {
         let plugins = proto::Plugins {
             running: true,
@@ -555,6 +608,12 @@ fn no_plugin(name: &str) -> Reply {
 /// What the daemon answers before its plugins have started.
 pub(super) fn not_running(asked: &Asked, builtin: &Path) -> Reply {
     match asked {
+        Asked::ListActions => Reply {
+            detail: Some(Box::new(proto::answer::Detail::PluginActions(
+                proto::PluginActions::default(),
+            ))),
+            ..Reply::done()
+        },
         Asked::List => Reply {
             detail: Some(Box::new(proto::answer::Detail::Plugins(proto::Plugins {
                 running: false,

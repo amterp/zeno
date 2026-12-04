@@ -32,6 +32,17 @@ struct OmniBarTests {
     #expect(selection.index == nil)
   }
 
+  @Test("a background refresh can keep a highlight or clear one that disappeared")
+  func refreshPreservesTheChosenResult() {
+    var selection = PickerSelection()
+    selection.replace(count: 3, selected: 2)
+    #expect(selection.index == 2)
+    selection.replace(count: 3, selected: nil)
+    #expect(selection.index == nil)
+    selection.move(by: 1)
+    #expect(selection.index == 0)
+  }
+
   @MainActor
   @Test("it offers the actions the menu would enable, titled and spelled as the menu has them")
   func offersWhatTheMenuEnables() {
@@ -114,5 +125,21 @@ struct OmniBarTests {
     #expect(MusterWindow.chord(choosing: picked, in: enter) == nil, "the omni bar's Return")
     #expect(MusterWindow.chord(choosing: menuItem, in: enter) == nil, "a menu walked by keyboard")
     #expect(MusterWindow.chord(choosing: nil, in: chord) == nil)
+  }
+
+  @MainActor
+  @Test("a plugin action row names its daemon and its binding uses the native menu")
+  func pluginActionRowAndBinding() {
+    let item = Core.OmniBarItem.pluginAction(
+      Core.OmniBarPluginAction(
+        id: "wake.snooze", title: "Snooze", daemonID: "remote", sourceTitle: "devenv"))
+    let row = OmniBar.row(for: item, offered: [:])
+    #expect(row.title == "Snooze")
+    #expect(row.detail == "devenv")
+
+    let binding = Core.Binding(action: "action:wake.snooze", key: "KeyD", modifiers: ["super"])
+    let menu = AppMenu.paneItems([binding])
+    #expect(menu.first?.action == #selector(MusterWindow.runBoundPluginAction(_:)))
+    #expect(menu.first?.key == "d")
   }
 }

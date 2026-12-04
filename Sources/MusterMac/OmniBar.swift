@@ -32,6 +32,13 @@ final class OmniBar {
 
   var isShown: Bool { picker.isShown }
 
+  func refresh() {
+    let selected = picker.selection.index.flatMap { items.indices.contains($0) ? items[$0] : nil }
+    picker.refresh {
+      selected.flatMap { item in items.firstIndex { item.identifies($0) } }
+    }
+  }
+
   /// Opens it over the window, or closes it if it is open: ⌘K again is a way out, as ⌘F is for
   /// the find bar.
   func toggle() {
@@ -87,6 +94,8 @@ final class OmniBar {
       return PickerRow(
         lead: pane.callsign, title: pane.title, detail: detail,
         accessory: pane.state.isEmpty ? .none : .state(pane.state))
+    case .pluginAction(let action):
+      return PickerRow(title: action.title, detail: action.sourceTitle)
     case .action(let name):
       let action = offered[name]
       let chord = action?.chord ?? ""
@@ -100,6 +109,9 @@ final class OmniBar {
     switch items[index] {
     case .pane(let pane):
       owner.speaking { Core.focus(daemonID: pane.daemonID, paneID: pane.paneID) }
+    case .pluginAction(let action):
+      Core.debug(BoundAction.event, BoundAction.record(omniBar: action.id))
+      owner.runPluginAction(action.id, daemonID: action.daemonID)
     case .action(let name):
       guard let action = offered[name] else { return }
       let item = NSMenuItem(title: action.title, action: action.selector, keyEquivalent: "")

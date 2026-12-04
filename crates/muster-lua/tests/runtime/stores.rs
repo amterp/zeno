@@ -148,12 +148,18 @@ fn a_reload_while_saves_fail_keeps_what_the_plugin_stored() {
 #[test]
 fn a_record_the_host_refused_is_not_kept() {
     let mut bench = Bench::running(
-        "muster.on('pane.facts', function() \
-           for n = 1, 256 do assert(muster.set_record('fill', 'k' .. n, n)) end \
-           print(muster.set_record('wakes', 'one', 1, { persist = true })) end)",
+        "local filled = 0 \
+         muster.on('pane.facts', function() \
+           for n = filled + 1, filled + 32 do assert(muster.set_record('fill', 'k' .. n, n)) end \
+           filled = filled + 32 \
+           if filled == 256 then print(muster.set_record('wakes', 'one', 1, { persist = true })) end \
+         end)",
     );
     let otter = bench.pane("otter");
-    bench.facts(&otter, json!({}));
+    for batch in 0..8 {
+        bench.facts(&otter, json!({ "count": batch }));
+        bench.advance(Duration::from_secs(2));
+    }
     assert_eq!(bench.printed(), ["nil\ttoo_many_records"]);
     assert_eq!(bench.stored("subject")["records"], json!([]));
 }
@@ -165,4 +171,29 @@ fn what_init_stored_is_written_within_the_second() {
     assert_eq!(bench.store.file(&subject), None);
     bench.advance(Duration::from_secs(1));
     assert!(bench.store.file(&subject).is_some());
+}
+
+#[test]
+fn record_and_event_bursts_are_independent_and_a_refused_write_keeps_its_value() {
+    let mut bench = Bench::running(
+        "local batch = 0 \
+         muster.on('resync', function() \
+           batch = batch + 1 \
+           if batch == 1 then \
+             for n = 1, 40 do assert(muster.set_record('test', 'count', n, { persist = true })) end \
+             assert(muster.emit('test', 'published', { count = 40 })) \
+           end \
+           print(muster.set_record('test', 'count', 41, { persist = true })) \
+         end)",
+    );
+    bench.tell(Kind::Resync);
+    assert_eq!(bench.printed(), ["nil\trate_limited"]);
+    assert_eq!(bench.host.recorded().records[0].value, json!(40));
+    assert_eq!(bench.stored("subject")["records"][0]["value"], json!(40));
+    assert_eq!(bench.host.recorded().events.len(), 1);
+
+    bench.advance(Duration::from_millis(50));
+    bench.tell(Kind::Resync);
+    assert_eq!(bench.printed(), ["nil\trate_limited", "true"]);
+    assert_eq!(bench.host.recorded().records[0].value, json!(41));
 }

@@ -47,6 +47,13 @@ public enum Shortcuts {
     var byGroup: [MenuActions.Group: [Row]] = [:]
     var unknown: [Row] = []
     for binding in bindings {
+      if binding.action.hasPrefix("action:") {
+        byGroup[.plugins, default: []].append(
+          Row(
+            title: String(binding.action.dropFirst("action:".count)), chord: spell(binding),
+            note: ""))
+        continue
+      }
       guard let described = MenuActions.byName[binding.action] else {
         // An action the core names and this shell does not. Listed under its own name rather
         // than dropped: somebody pressing the chord and finding it works deserves to be able

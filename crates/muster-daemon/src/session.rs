@@ -264,6 +264,7 @@ impl Shared {
                     pane_operations: Operations::from_saved(pane_operations),
                     delegations: crate::delegation::Delegations::default(),
                     plugins: crate::plugins::PaneObserver::new(plugins.feed()),
+                    plugin_actions: proto::PluginActions::default(),
                     intents: plugins.intents(),
                 }),
                 stopping,
@@ -596,6 +597,7 @@ pub(crate) struct Session {
     delegations: crate::delegation::Delegations,
     /// What the Lua plugins were last told of each pane.
     plugins: crate::plugins::PaneObserver,
+    plugin_actions: proto::PluginActions,
     /// The plugins' intents in flight, which learn here how the typing they asked for ended.
     intents: Arc<crate::plugins::Intents>,
 }
@@ -788,6 +790,7 @@ fn changes_anything(service: &Service) -> bool {
                     | S::ReadGrids(_)
                     | S::ReadHarnesses(_)
                     | S::ListPlugins(_)
+                    | S::ListPluginActions(_)
                     | S::PluginStatus(_)
             )
         }) | Service::Pane(proto::PaneRequest { request: Some(P::Read(_)) })
@@ -1745,6 +1748,8 @@ impl Session {
                     ..Reply::done()
                 },
                 request @ (S::ListPlugins(_)
+                | S::ListPluginActions(_)
+                | S::RunPluginAction(_)
                 | S::PluginStatus(_)
                 | S::DisablePlugin(_)
                 | S::EnablePlugin(_)
@@ -1897,6 +1902,13 @@ impl Session {
         }
     }
 
+    pub(crate) fn set_plugin_actions(&mut self, actions: proto::PluginActions) {
+        if self.plugin_actions != actions {
+            self.plugin_actions = actions.clone();
+            self.emit_volatile(Payload::PluginActionsChanged(actions));
+        }
+    }
+
     fn snapshot(&self) -> proto::Snapshot {
         let (asking, presence) = self.attention_now();
         proto::Snapshot {
@@ -1907,6 +1919,8 @@ impl Session {
             settings: Some(self.settings.clone()),
             restoring: self.restoring,
             restored_from_file: self.restored_from_file,
+            plugin_actions: (!self.plugin_actions.actions.is_empty())
+                .then(|| self.plugin_actions.clone()),
             asking,
             presence: Some(presence),
             human: self
@@ -7523,7 +7537,7 @@ impl Session {
         Ok(())
     }
 
-    fn resolve_pane_name(&self, name: &str) -> Result<String, Reply> {
+    pub(crate) fn resolve_pane_name(&self, name: &str) -> Result<String, Reply> {
         use muster_core::pane_address::{self, Address, Candidate};
         if self.pane_index(name).is_some() {
             return Ok(name.to_string());

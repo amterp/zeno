@@ -36,8 +36,8 @@ t.case("every pane that opens is recorded, mirrored ones too", function()
 end)
 
 t.case("another plugin's event is answered", function()
-  t.emit("plugin.other.ping", { n = 7 })
-  t.eq(t.emitted(), { { name = "pong", payload = { n = 7 } } })
+  t.emit("plugin.other.test.ping", { n = 7 })
+  t.eq(t.emitted(), { { namespace = "test", name = "pong", payload = { n = 7 } } })
 end)
 
 t.case("lost observations are followed by a resync", function()

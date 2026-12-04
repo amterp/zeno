@@ -505,3 +505,56 @@ fn events_text_mode_prints_readable_lines() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+#[test]
+fn action_cli_lists_and_runs_a_lua_action_and_events_stream_its_publications() {
+    const PLUGIN: &[(&str, &str)] = &[
+        ("plugin.toml", "name = \"test\"\nversion = \"1.0.0\"\napi = 1\n"),
+        (
+            "init.lua",
+            r#"
+muster.action("publish", { title = "Publish", args = { count = { type = "int", required = true } } }, function(ctx)
+  assert(muster.set_record("status", "count", ctx.args.count))
+  assert(muster.emit("status", "changed", { count = ctx.args.count }))
+  return { text = "published", json = { caller = ctx.caller, count = ctx.args.count } }
+end)
+"#,
+        ),
+    ];
+    let daemon = Daemon::start_with_plugins(muster_harness::built_daemon(), &[("test", PLUGIN)]);
+    let home = daemon.root();
+    let listing =
+        command(daemon.socket_path(), home, &["action", "list", "--json"]).output().unwrap();
+    assert!(listing.status.success(), "{listing:?}");
+    let published: Value = serde_json::from_slice(&listing.stdout).unwrap();
+    assert_eq!(published["actions"][0]["id"], "test.publish");
+
+    let mut stream = command(daemon.socket_path(), home, &["events", "--json"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let lines = spawn_lines(&mut stream);
+    let snapshot = recv_json(&lines, "first plugin snapshot");
+    assert_eq!(snapshot["plugin_records"], serde_json::json!([]));
+    let run = command(
+        daemon.socket_path(),
+        home,
+        &["action", "run", "test.publish", "count=4", "--json"],
+    )
+    .output()
+    .unwrap();
+    assert!(run.status.success(), "{run:?}");
+    let ran: Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(ran["json"], serde_json::json!({ "caller": "cli", "count": 4 }));
+
+    let record = recv_json(&lines, "record set");
+    assert_eq!(record["type"], "plugin_record_set");
+    assert_eq!(record["record"]["json"], "4");
+    let event = recv_json(&lines, "plugin event");
+    assert_eq!(event["type"], "plugin_event");
+    assert_eq!(event["event"]["name"], "changed");
+    assert_eq!(event["event"]["namespace"], "status");
+
+    stream.kill().unwrap();
+    stream.wait().unwrap();
+}

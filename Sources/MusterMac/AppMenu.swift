@@ -43,6 +43,14 @@ public enum AppMenu {
   /// forgotten what something is called.
   public static func paneItems(_ bindings: [Core.Binding]) -> [Item] {
     bindings.compactMap { binding in
+      if binding.action.hasPrefix("action:") {
+        return Item(
+          title: String(binding.action.dropFirst("action:".count)),
+          action: #selector(MusterWindow.runBoundPluginAction(_:)),
+          key: menuKeyEquivalent(forKeyNamed: binding.key) ?? "",
+          modifiers: menuModifiers(binding.modifiers),
+          group: .plugins, tag: 0, name: binding.action)
+      }
       guard let described = MenuActions.byName[binding.action] else {
         // A core that names an action this shell has never heard of. Skipped rather than
         // guessed at, and said out loud: the symptom otherwise is a menu quietly missing a

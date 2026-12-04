@@ -29,9 +29,9 @@ struct PickerSelection: Equatable {
   private(set) var count = 0
   private(set) var index: Int?
 
-  mutating func replace(count: Int) {
+  mutating func replace(count: Int, selected: Int? = 0) {
     self.count = count
-    index = count > 0 ? 0 : nil
+    index = selected.flatMap { (0..<count).contains($0) ? $0 : nil }
   }
 
   mutating func move(by step: Int) {
@@ -102,9 +102,14 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     parent?.makeKey()
   }
 
-  private func refresh(query: String) {
+  func refresh(keepingSelection find: () -> Int?) {
+    guard isShown else { return }
+    refresh(query: field.currentEditor()?.string ?? field.stringValue, selected: find)
+  }
+
+  private func refresh(query: String, selected: () -> Int? = { 0 }) {
     rows = onQuery(query)
-    selection.replace(count: rows.count)
+    selection.replace(count: rows.count, selected: selected())
     table.reloadData()
     showSelection()
     resize()

@@ -896,3 +896,172 @@ fn a_panes_compaction_thresholds_reach_the_compaction_plugin_as_its_settings() {
         "told each change: {state}"
     );
 }
+
+const PUBLISHER_INIT: &str = r#"
+muster.action("publish", {
+  title = "Publish a record", pane = "optional", args = { count = { type = "int", default = 3 } }
+}, function(ctx)
+  local value = { count = ctx.args.count, caller = ctx.caller }
+  if ctx.pane then
+    assert(ctx.pane:set_record("status", "current", value, { persist = true }))
+  else
+    assert(muster.set_record("status", "current", value, { persist = true }))
+  end
+  assert(muster.set_record("status", "transient", true))
+  assert(muster.emit("status", "changed", { count = ctx.args.count }))
+  return { text = "published", json = value }
+end)
+"#;
+
+#[test]
+fn plugin_api_streams_records_and_events_and_restores_durable_records() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", PUBLISHER_INIT)];
+    let mut daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut control = daemon.connect();
+    let catalog = expect(
+        &mut control,
+        session(S::ListPluginActions(proto::ListPluginActions {})),
+        proto::Outcome::Done,
+    );
+    let Some(proto::answer::Detail::PluginActions(catalog)) = catalog.answer.detail else {
+        panic!("the daemon did not send an action catalog");
+    };
+    assert_eq!(catalog.actions[0].id, "fixture.publish");
+
+    let topics = [api::Topic::Plugins];
+    let mut subscriber = daemon.api();
+    let first = subscriber.ask(publish("2", None));
+    assert_eq!(first.outcome(), api::Outcome::Done, "{:?}", first.answer);
+    let first_snapshot = subscriber.subscribe(&topics);
+    let initial = first_snapshot.snapshot();
+    let record = initial.plugin_records.iter().find(|record| record.key == "current").unwrap();
+    assert_eq!((&*record.plugin, &*record.namespace), ("fixture", "status"));
+    assert_eq!(record.json, r#"{"caller":"api","count":2}"#);
+
+    let updated = subscriber.ask(publish("5", None));
+    let Some(api::answer::Detail::PluginActionOutcome(outcome)) = updated.answer.detail else {
+        panic!("action answered with {:?}", updated.answer);
+    };
+    assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "published"));
+    assert_eq!(outcome.json.as_deref(), Some(r#"{"caller":"api","count":5}"#));
+    assert_eq!(updated.events.len(), 3);
+    for (index, change) in updated.events.iter().enumerate() {
+        assert_eq!((change.epoch, change.number), (initial.epoch, index as u64 + 1));
+        assert_eq!(change.correlation, updated.answer.correlation);
+    }
+    let Some(api::event::Event::PluginRecordSet(record)) = &updated.events[0].event else {
+        panic!("missing the record update: {:?}", updated.events);
+    };
+    assert_eq!(record.json, r#"{"caller":"api","count":5}"#);
+    let Some(api::event::Event::PluginEvent(event)) = &updated.events[2].event else {
+        panic!("missing the custom event: {:?}", updated.events);
+    };
+    assert_eq!((&*event.plugin, &*event.namespace, &*event.name), ("fixture", "status", "changed"));
+    assert_eq!(event.json, r#"{"count":5}"#);
+
+    let switched = daemon.replace(None);
+    assert_eq!(switched.outcome(), proto::Outcome::Done, "{}", switched.reason);
+    assert_eq!(subscriber.ended().0.reason(), api::ended::Reason::Replaced);
+    let mut successor = daemon.api();
+    let after = successor.subscribe(&topics);
+    assert_ne!(after.snapshot().epoch, initial.epoch);
+    assert_eq!(after.snapshot().plugin_records.len(), 1);
+    assert_eq!(after.snapshot().plugin_records[0].json, record.json);
+    assert!(after.events.is_empty());
+    drop(successor);
+    let mut fresh_control = daemon.connect();
+    crate::persistence::stop(&mut daemon, &mut fresh_control);
+    daemon.restart();
+    let mut restarted = daemon.api();
+    let after_restart = restarted.subscribe(&topics);
+    assert_eq!(after_restart.snapshot().plugin_records.len(), 1);
+    assert_eq!(after_restart.snapshot().plugin_records[0].json, record.json);
+}
+
+fn publish(count: &str, pane: Option<&str>) -> api::request::Request {
+    api::request::Request::Plugin(api::PluginRequest {
+        request: Some(api::plugin_request::Request::RunAction(api::RunPluginAction {
+            action: "fixture.publish".to_string(),
+            args_json: format!(r#"{{"count":{count}}}"#),
+            pane: pane.map(str::to_owned),
+        })),
+    })
+}
+
+#[test]
+fn an_action_for_a_linked_pane_runs_on_its_owner() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", PUBLISHER_INIT)];
+    let far =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    make(&mut far.connect(), create("owned", in_new_tab("t")));
+    let near = daemon();
+    let mut near_log = following(&near);
+    let mut api = near.api();
+    api.subscribe(&[api::Topic::Panes]);
+    let _link = crate::linked::link(&near, &far, &mut near_log, 1);
+    api.event_matching("owned pane", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "owned"))
+    });
+
+    let published = api.ask(publish("7", Some("owned")));
+    assert_eq!(published.outcome(), api::Outcome::Done, "{:?}", published.answer);
+    let mut far_client = far.api();
+    let read = far_client.subscribe(&[api::Topic::Plugins]);
+    let record =
+        read.snapshot().plugin_records.iter().find(|record| record.key == "current").unwrap();
+    assert_eq!(
+        (record.pane.as_deref(), record.json.as_str()),
+        (Some("owned"), r#"{"caller":"api","count":7}"#)
+    );
+    let local = api.subscribe(&[api::Topic::Plugins]);
+    assert!(local.snapshot().plugin_records.is_empty());
+}
+
+#[test]
+fn closing_a_pane_hides_its_durable_record_and_reopening_publishes_it() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", PUBLISHER_INIT)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut control = daemon.connect();
+    make(&mut control, create("subject", in_new_tab("t")));
+    let mut api = daemon.api();
+    api.subscribe(&[api::Topic::Plugins]);
+    let published = api.ask(publish("9", Some("subject")));
+    assert_eq!(published.outcome(), api::Outcome::Done);
+
+    expect(&mut control, close_request("subject"), proto::Outcome::Done);
+    api.event_matching("pane record removed", |event| {
+        matches!(&event.event, Some(api::event::Event::PluginRecordRemoved(removed)) if removed.pane.as_deref() == Some("subject"))
+    });
+    let mut late = daemon.api();
+    assert!(
+        late.subscribe(&[api::Topic::Plugins])
+            .snapshot()
+            .plugin_records
+            .iter()
+            .all(|record| record.pane.is_none())
+    );
+
+    crate::reopen::reopened(&mut control, "subject", "t");
+    api.event_matching("pane record republished", |event| {
+        matches!(&event.event, Some(api::event::Event::PluginRecordSet(record))
+            if record.pane.as_deref() == Some("subject") && record.json.contains("\"count\":9"))
+    });
+    expect(
+        &mut control,
+        session(S::DisablePlugin(DisablePlugin { name: "fixture".to_string(), all_user: false })),
+        proto::Outcome::Done,
+    );
+    let catalog = expect(
+        &mut control,
+        session(S::ListPluginActions(proto::ListPluginActions {})),
+        proto::Outcome::Done,
+    );
+    let Some(proto::answer::Detail::PluginActions(catalog)) = catalog.answer.detail else {
+        panic!("the daemon did not send an action catalog");
+    };
+    assert!(catalog.actions.is_empty());
+    assert!(api.subscribe(&[api::Topic::Plugins]).snapshot().plugin_records.is_empty());
+}

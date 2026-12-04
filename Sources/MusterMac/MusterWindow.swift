@@ -1481,6 +1481,28 @@ extension MusterWindow {
     (findBar ?? makeFindBar()).toggle(over: chrome)
   }
 
+  func pluginActionsChanged() {
+    omniBar.refresh()
+  }
+
+  @objc public func runBoundPluginAction(_ sender: NSMenuItem) {
+    guard NSApp.currentEvent?.isARepeat != true,
+      let binding = sender.representedObject as? String, binding.hasPrefix("action:")
+    else { return }
+    runPluginAction(String(binding.dropFirst("action:".count)))
+  }
+
+  func runPluginAction(_ id: String, daemonID: String = "") {
+    let pane = keyboardKey.flatMap { key in
+      daemonID.isEmpty || daemonID == key.daemon ? key.pane : nil
+    }
+    speaking {
+      Core.runPluginAction(id, daemonID: daemonID, pane: pane) { [weak self] refused in
+        if let refused { self?.tell("Muster couldn’t run the plugin action", refused) }
+      }
+    }
+  }
+
   /// Opens the omni bar over this window, or closes it if it is open.
   @objc public func showOmniBar(_ sender: Any?) {
     omniBar.toggle()

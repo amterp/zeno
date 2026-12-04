@@ -1,0 +1,15 @@
+id = "plugin-publication-identity"
+question = "How does a client identify records and events from Lua plugins?"
+tags = ["lua", "plugins", "api"]
+paths = ["proto/muster_api.proto", "docs/lua-plugins.md"]
+
+[[revisions]]
+id = "41dgg1fh"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A plugin publishes under its own ID and supplies a namespace. A record is addressed by the daemon, plugin ID, namespace, key and optional pane. Events carry that daemon, plugin ID, namespace and event name. Lua listeners name the same event as plugin.<id>.<namespace>.<name>. The PLUGINS topic publishes the records from the daemon serving the subscription."
+why = "Two plugins can use the same namespace and record key without sharing state or colliding with typed Muster fields. The same event name reaches a Lua listener and a program without a separate registration scheme. A daemon supplies its own identity and the plugin ID, so a plugin cannot write under another producer's name."
+review = "Overnight design decision for morning review"

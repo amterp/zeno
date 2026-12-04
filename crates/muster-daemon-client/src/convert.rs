@@ -10,8 +10,8 @@ use muster_core::daemon_settings::{DaemonSettings, Palette};
 use muster_core::input::{InputEvent, KeyAction, MouseAction, MouseButton, OptionAsAlt};
 use muster_core::intent::{Branch, Side};
 use muster_core::mirror::backend::{
-    Adapter, AgentFacts, ClosedPane, CopyNode, Pane, PaneId, PendingCompaction, Progress,
-    ProgressState, Resume, SplitAxis, Tab, TabId, UnreadInput,
+    Adapter, AgentFacts, ClosedPane, CopyNode, Pane, PaneId, PendingCompaction, PluginAction,
+    PluginPaneUse, Progress, ProgressState, Resume, SplitAxis, Tab, TabId, UnreadInput,
 };
 use muster_core::mirror::{BackendEvent, Restored, Snapshot};
 use muster_daemon_proto::{self as proto, event, input_event, pane_effect};
@@ -44,6 +44,7 @@ pub fn snapshot(snapshot: proto::Snapshot) -> (Snapshot, usize) {
             .filter(|(_, notice)| notice.listed())
             .collect(),
         closed: snapshot.closed.into_iter().map(closed).collect(),
+        plugin_actions: plugin_actions(snapshot.plugin_actions.unwrap_or_default()),
     };
     (converted, unreadable)
 }
@@ -77,6 +78,9 @@ pub fn closed(record: proto::ClosedPane) -> ClosedPane {
 pub fn event(event: proto::Event) -> Option<BackendEvent> {
     Some(match event.event? {
         event::Event::MessagingChanged(_) => BackendEvent::MessagingChanged,
+        event::Event::PluginActionsChanged(actions) => {
+            BackendEvent::PluginActionsChanged(plugin_actions(actions))
+        }
         event::Event::PaneOpened(opened) => BackendEvent::PaneOpened(pane(opened.pane?)),
         event::Event::PaneChanged(changed) => BackendEvent::PaneChanged(pane(changed.pane?)),
         event::Event::PaneClosed(gone) => {
@@ -119,6 +123,22 @@ pub fn event(event: proto::Event) -> Option<BackendEvent> {
             BackendEvent::HumanNotice { group: notice.group.clone(), notice: human(notice) }
         }
     })
+}
+
+fn plugin_actions(actions: proto::PluginActions) -> Vec<PluginAction> {
+    actions
+        .actions
+        .into_iter()
+        .filter_map(|action| {
+            let pane = match action.pane() {
+                proto::PluginPaneUse::None => PluginPaneUse::None,
+                proto::PluginPaneUse::Optional => PluginPaneUse::Optional,
+                proto::PluginPaneUse::Required => PluginPaneUse::Required,
+                proto::PluginPaneUse::Unspecified => return None,
+            };
+            Some(PluginAction { id: action.id, title: action.title, pane })
+        })
+        .collect()
 }
 
 /// What the daemon says waits for the human in one group (MIP-4, section 10).

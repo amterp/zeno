@@ -705,6 +705,42 @@ impl BackendChannel for DaemonBackend {
         }
     }
 
+    fn run_plugin_action(
+        &self,
+        action: &str,
+        args_json: &str,
+        pane: Option<&PaneId>,
+        keybinding: bool,
+    ) -> Result<muster_core::intent::PluginActionOutcome, Refusal> {
+        let caller = if keybinding { proto::PluginCaller::Key } else { proto::PluginCaller::Omni };
+        let answer = self
+            .ask(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::RunPluginAction(proto::RunPluginAction {
+                    action: action.to_string(),
+                    args_json: args_json.to_string(),
+                    pane: pane.map(ToString::to_string),
+                    caller: caller.into(),
+                })),
+            }))
+            .map_err(|refusal| {
+                match refusal.detail().strip_prefix(proto::PLUGIN_ACTION_UNKNOWN) {
+                    Some(detail) => Refusal::Unanswered { detail: detail.to_string(), made: None },
+                    None => refusal,
+                }
+            })?;
+        let Some(answer::Detail::PluginActionOutcome(outcome)) = answer.detail else {
+            return Err(Refusal::Unanswered {
+                detail: "the daemon did not send an action result".to_string(),
+                made: None,
+            });
+        };
+        Ok(muster_core::intent::PluginActionOutcome {
+            stdout: outcome.stdout,
+            stderr: outcome.stderr,
+            exit: outcome.exit,
+        })
+    }
+
     fn read_canvas(&self, pane: &PaneId) -> Result<CanvasRead, Refusal> {
         self.speaks_since(proto::version::CANVASES, "read a canvas")?;
         let answer =

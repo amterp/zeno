@@ -13,12 +13,14 @@ mod messages;
 pub(crate) mod over_link;
 mod pane;
 pub(crate) mod panes;
+mod plugins;
 mod posting;
 mod reading;
 mod topics;
 
 pub(crate) use hub::{Api, Cause};
 pub(crate) use messages::Published;
+pub(crate) use plugins::carry_plugin_action;
 pub(crate) use topics::attention_event;
 
 use std::collections::BTreeSet;
@@ -40,7 +42,7 @@ use crate::control::{Budget, Farewell, Outbox};
 use crate::session::Shared;
 
 /// Every request this daemon serves, by the name a client tests for in Welcome's features.
-const REQUESTS: [&str; 20] = [
+const REQUESTS: [&str; 21] = [
     "api.read_pane",
     "api.subscribe",
     "msg.ack",
@@ -61,15 +63,17 @@ const REQUESTS: [&str; 20] = [
     "pane.send",
     "pane.type_when_ready",
     "pane.write_canvas",
+    "plugin.run_action",
 ];
 
 /// Every topic a subscription may name.
-const TOPICS: [api::Topic; 5] = [
+const TOPICS: [api::Topic; 6] = [
     api::Topic::Panes,
     api::Topic::Machines,
     api::Topic::Messages,
     api::Topic::Attention,
     api::Topic::Places,
+    api::Topic::Plugins,
 ];
 
 /// What a connection another machine's daemon opened over the link may ask for: its panes, and
@@ -298,6 +302,9 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
         })) => {
             subscribe(shared, caller, correlation, &asked);
         }
+        Some(Namespace::Plugin(api::PluginRequest {
+            request: Some(api::plugin_request::Request::RunAction(asked)),
+        })) => plugins::run_action(shared, caller, correlation, asked),
         Some(Namespace::Pane(api::PaneRequest { request: Some(asked) })) => {
             pane_request(shared, caller, correlation, asked);
         }
@@ -400,6 +407,12 @@ fn subscribe(shared: &Shared, caller: &Caller, correlation: String, asked: &api:
             return shared.api.answer(connection, answer);
         }
     };
+    if topics.contains(&api::Topic::Plugins)
+        && let Err(reason) = shared.plugins.wait_for_publications()
+    {
+        let answer = refused(correlation, api::Refusal::Unavailable, reason);
+        return shared.api.answer(connection, answer);
+    }
     let mut snapshot = api::Snapshot {
         topics: topics.iter().map(|topic| (*topic).into()).collect(),
         ..api::Snapshot::default()
@@ -424,6 +437,9 @@ fn subscribe(shared: &Shared, caller: &Caller, correlation: String, asked: &api:
     };
     let Some(joining) = joining else { return };
     topics::join_under_messages(shared, &joining, reach, &topics, &mut snapshot);
+    if topics.contains(&api::Topic::Plugins) {
+        shared.api.join_plugins(&joining, &mut snapshot);
+    }
     shared.api.linked.join(&shared.api, &joining, reach, &topics, &mut snapshot);
     shared.api.go_live(&joining, correlation, snapshot);
 }

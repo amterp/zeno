@@ -102,6 +102,7 @@ pub enum Asking {
     Plugin(PluginTask),
     Package(PackageTask),
     ListThemes,
+    Action(ActionTask),
     Forward(crate::forward::Command),
     OpenForward(Box<Request>),
     Copy {
@@ -468,10 +469,33 @@ enum What {
         doing: WithTheme,
     },
 
+    /// List or run Lua plugin actions
+    Action {
+        #[command(subcommand)]
+        doing: ActionTask,
+    },
+
     /// Print a completion script for a shell
     Completions {
         /// The shell to write for
         shell: Shell,
+    },
+}
+
+#[derive(Clone, Debug, Subcommand)]
+pub enum ActionTask {
+    /// List actions registered on this daemon
+    List,
+    /// Run an action with optional arguments
+    Run {
+        /// The qualified action ID, such as wake.snooze
+        action: String,
+        /// The pane the action runs about
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+        /// An action argument, interpreted by the plugin's spec
+        #[arg(value_name = "NAME=VALUE")]
+        arguments: Vec<String>,
     },
 }
 
@@ -1877,6 +1901,7 @@ pub fn parse(
         What::Plugin { doing } => Asking::Plugin(plugin_task(doing)),
         What::Package { doing } => Asking::Package(package_task(doing)),
         What::Theme { doing: WithTheme::List } => Asking::ListThemes,
+        What::Action { doing } => Asking::Action(doing.clone()),
         What::Completions { shell } => Asking::Print(completions(*shell)),
     };
 
@@ -2078,6 +2103,7 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         | Asking::Plugin(_)
         | Asking::Package(_)
         | Asking::ListThemes
+        | Asking::Action(_)
         | Asking::Forward(_)
         | Asking::Copy { .. }
         | Asking::CloseWindow(_)

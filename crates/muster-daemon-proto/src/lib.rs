@@ -28,6 +28,9 @@ pub use pane_state::PaneState;
 /// sends no event for it, so a client keeping the list keeps no more than this either.
 pub const CLOSED_PANES_KEPT: usize = 64;
 
+/// A control refusal carrying an action result that could not be learned.
+pub const PLUGIN_ACTION_UNKNOWN: &str = "plugin action outcome unknown: ";
+
 include!(concat!(env!("OUT_DIR"), "/muster.daemon.rs"));
 
 macro_rules! redact_resume_debug {
@@ -118,6 +121,8 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::StopLinkedDaemon(_)) => "session.stop_linked_daemon",
             Some(session_request::Request::ReadHarnesses(_)) => "session.read_harnesses",
             Some(session_request::Request::ListPlugins(_)) => "session.list_plugins",
+            Some(session_request::Request::ListPluginActions(_)) => "session.list_plugin_actions",
+            Some(session_request::Request::RunPluginAction(_)) => "session.run_plugin_action",
             Some(session_request::Request::PluginStatus(_)) => "session.plugin_status",
             Some(session_request::Request::DisablePlugin(_)) => "session.disable_plugin",
             Some(session_request::Request::EnablePlugin(_)) => "session.enable_plugin",

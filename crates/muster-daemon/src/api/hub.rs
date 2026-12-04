@@ -37,6 +37,7 @@ use crate::control::{Outbox, Position};
 pub(crate) struct Api {
     machine: api::Machine,
     connections: Mutex<Connections>,
+    pub(super) publications: Mutex<super::plugins::Publications>,
     /// The machines linked to this daemon, under a lock of its own that is taken before this
     /// one's, and after the messages lock when both are held.
     pub(crate) linked: super::linked::Linked,
@@ -163,6 +164,7 @@ impl Api {
         Arc::new(Api {
             machine,
             connections: Mutex::default(),
+            publications: Mutex::default(),
             linked: super::linked::Linked::default(),
         })
     }

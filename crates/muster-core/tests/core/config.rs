@@ -174,6 +174,7 @@ fn describe_given_up(given_up: GivenUp) -> String {
     let taken_by = match given_up.taken_by {
         TakenBy::Text => "[text]",
         TakenBy::Action(action) => action.as_str(),
+        TakenBy::PluginAction => "plugin action",
     };
     format!("{}={} to {taken_by}", given_up.action.as_str(), spell(given_up.chord))
 }
@@ -441,4 +442,16 @@ fn package(spec: &muster_core::packages::PackageSpec) -> Value {
         "branch": spec.branch,
         "auto_update": spec.auto_update,
     })
+}
+
+#[test]
+fn plugin_actions_share_binding_conflicts_with_core_actions() {
+    let config =
+        config::parse("[keymap]\n\"action:wake.snooze\" = \"cmd+d\"\n").expect("a plugin chord");
+    let plugin = config.bindings.plugins().next().expect("the named plugin action");
+    assert_eq!(plugin.0, "action:wake.snooze");
+    assert!(config.bindings.chord(Action::SplitRight).is_none());
+
+    let collision = "[keymap]\n\"action:wake.snooze\" = \"cmd+d\"\nsplit_right = \"cmd+d\"\n";
+    assert!(config::parse(collision).unwrap_err().contains("binds both"));
 }

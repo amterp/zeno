@@ -205,7 +205,7 @@ fn a_refusal_is_returned_as_nil_and_its_reason() {
            end \
            print(pane:decorate('long', { badge = string.rep('x', 25) })) \
            print(muster.set_record('big', 'k', string.rep('x', 17000))) \
-           print(muster.emit('big', { text = string.rep('x', 17000) })) \
+           print(muster.emit('test', 'big', { text = string.rep('x', 17000) })) \
            print(muster.retry{ id = 99999 }) \
          end)",
     );
@@ -237,7 +237,7 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
         ("pane:decorate('k', { badge = 'a', status = 'b' })", "and this has two"),
         ("pane:decorate('k', { badge = 'a', progress_percent = 50 })", "goes with a status"),
         ("muster.schedule{ key = 'k' }", "give `after`, a duration, or `at_ms`"),
-        ("muster.emit('Not A Name')", "is not an event name"),
+        ("muster.emit('test', 'Not A Name')", "is not an event name"),
         ("muster.set_record('ns', 'k', nil)", "a record needs a value"),
     ] {
         let mut bench = Bench::running(&format!(

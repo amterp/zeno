@@ -1,0 +1,15 @@
+id = "plugin-action-discovery"
+question = "How do the omni bar and CLI discover and run Lua actions?"
+tags = ["lua", "plugins", "ui", "cli"]
+paths = ["proto/muster_daemon.proto", "proto/muster.proto", "docs/lua-plugins.md"]
+
+[[revisions]]
+id = "c9zbsbod"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The daemon publishes the runnable action list in the control snapshot and sends a replacement when the set changes. The omni bar searches the lists the core mirrors for its attached daemons. The CLI reads the list directly from the pane's daemon, or the local daemon outside a pane. All entry points use the plugin runtime's argument parsing and action dispatch. The app passes defaults, and the CLI accepts explicit arguments."
+why = "The picker can keep up with plugin loads, disables and breaker trips without waiting for a linked daemon during a search. The CLI works with no window. Sharing one invocation path keeps an action's pane policy and argument types consistent between the API, CLI and app."
+review = "Overnight design decision for morning review"

@@ -677,6 +677,13 @@ pub struct Grid {
     pub rows: u32,
 }
 
+#[derive(Debug)]
+pub struct PluginActionOutcome {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit: i32,
+}
+
 /// A way to ask one backend for a change.
 ///
 /// One per daemon rather than one per pane, unlike the input channels: these are about
@@ -684,6 +691,16 @@ pub struct Grid {
 pub trait BackendChannel: Send + Sync + std::fmt::Debug {
     /// Asks, and says why not.
     fn submit(&self, intent: &BackendIntent) -> Result<Outcome, Refusal>;
+
+    fn run_plugin_action(
+        &self,
+        _action: &str,
+        _args_json: &str,
+        _pane: Option<&PaneId>,
+        _keybinding: bool,
+    ) -> Result<PluginActionOutcome, Refusal> {
+        Err(Refusal::Declined("this backend does not run plugin actions".to_string()))
+    }
 
     /// Reads a pane's history back, and changes nothing: its last `rows` rows, or as far back as
     /// the daemon holds for zero.

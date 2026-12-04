@@ -613,7 +613,7 @@ pub struct Observation {
 | `banner.answered` | none | `key`, `picked`, `text` | The person answered a banner this plugin raised. Delivered to that plugin only. |
 | `config.changed` | none | | The plugin's resolved settings changed. A reload follows unless the plugin registered for this. |
 | `daemon.started` | none | `how` | Once, after load: `fresh`, `restored` (after a restart) or `handoff`. |
-| `plugin.<id>.<name>` | none | the payload | Another plugin called `muster.emit`. |
+| `plugin.<id>.<namespace>.<name>` | none | the payload | Another plugin called `muster.emit`. |
 
 **The status source.** `osc-7501-and-7577-adoption` requires every status event to say where the
 state came from. Today the pane record has one boolean, `state_reported`. We add
@@ -1312,7 +1312,7 @@ or `false` to require that the pane has no session; leaving it out sets no guard
 | `pane:config()` | This plugin's settings resolved for that pane (section 13). |
 | `pane:decorate(key, spec)`, `pane:undecorate(key)` | Section 12.3. |
 | `muster.set_record(ns, key, value, [opts])`, `pane:set_record(...)`, `muster.delete_record(ns, key)` | Section 14.3. |
-| `muster.emit(name, payload)` | Section 14.3. |
+| `muster.emit(namespace, name, payload)` | Section 14.3. |
 | `muster.log.debug`, `.info`, `.warn`, `.error(event, fields)` | Writes `plugin.<id>.<event>` to the run log. |
 | `ui.banner`, `ui.pick`, `ui.input` | Section 12. |
 
@@ -1623,7 +1623,7 @@ end)
 An action's id is `<plugin>.<name>`. It can be run four ways, all of which reach
 `Runtime::run_action`:
 
-- **The omni bar**, which lists actions from every attached daemon by `title`.
+- **The omni bar**, which lists actions from the attached daemons by title and qualified ID.
 - **A keybinding**: `[keymap]` binds a chord to `action:<plugin>.<name>`.
 - **The CLI**: `muster action run wake.snooze [--pane otter] [minutes=20]`, and
   `muster action list`. It asks the daemon directly, so it works with no window.
@@ -1633,13 +1633,16 @@ An action or command given a pane runs on the daemon that owns the pane, so that
 schedules lives where the pane does. A daemon asked to run one for a pane it only mirrors forwards
 the request over the link as `plugin.run_action` or `plugin.run_command`, which join the requests
 an `ApiFrame` connection serves (section 17.2), and relays the answer. A forwarded invocation is
-never interactive. If the other daemon's `Features` do not list the request, the caller is told the
+never interactive and reads as `ctx.caller == "api"` on the receiving daemon. If its `Features` do not list the request, the caller is told the
 other machine's Muster is older than plugins. An action returns `{ text, json, exit }` or a string,
 or raises. It has the handler budget of section 7.2, so an action that needs longer starts the work
 and returns.
 
-The omni bar also runs Muster's own built-in actions, which live in the app. `muster action list`
-shows those under `core.` when a window is attached. That half belongs to the omni bar card.
+Omni bar selections and keybindings use the focused pane when the action accepts one and apply
+the action's defaults. Use `muster action run` to pass additional arguments. A pane-free selection
+runs on the daemon shown in its row, and a pane-free keybinding runs on the focused pane's daemon
+or the local daemon when no pane has focus. The CLI lists actions on the pane's daemon, or the
+local daemon outside a pane. Every invocation is non-interactive until Lua prompts ship.
 
 ### 14.2 CLI commands
 
@@ -1689,7 +1692,7 @@ Two plugins that register one name: the later in layering order wins, and the ot
 muster.set_record("wake", "next", { at_ms = t, prompt = p }, { persist = true })
 pane:set_record("wake", "pending", { count = 2 })
 muster.delete_record("wake", "next")
-muster.emit("fired", { pane = pane.id })
+muster.emit("wake", "fired", { pane = pane.id })
 ```
 
 A record is identified by (daemon, plugin, namespace, key, pane or none). The plugin's id is always
@@ -1717,12 +1720,14 @@ Past a cap the call returns `nil, reason` and the daemon logs `plugin.rate_limit
 minute per plugin.
 
 `persist = true` keeps the record in the plugin's store file, and it is published again at load
-before `init.lua` runs. Other records end when the plugin unloads. A pane's records end with the
-pane.
+before `init.lua` runs. Plugin records leave the subscription when that plugin unloads. A pane's
+records leave when the pane closes. Its durable records return on reopen, and the daemon forgets
+them when the pane can no longer reopen.
 
 `muster.emit` is fire and forget: subscribers on `PLUGINS` receive it, other plugins receive it as
-`plugin.<id>.<name>`, and nobody who was not connected ever sees it. `muster events --json` (card
-`a_3B65JRAhI`) prints both records and events.
+`plugin.<id>.<namespace>.<name>`, and nobody who was not connected ever sees it.
+`muster events --json` prints both records and events. Subscribe to the daemon that runs the plugin
+to read its records.
 
 ## 15. Testing
 
@@ -1763,7 +1768,7 @@ end)
 | `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.session(pane, id, change)`, `t.turn(pane, {...})`, `t.orphan(pane, maker)` | Change a pane. |
 | `t.post{...}`, `t.read(member, group, through)`, `t.holding(member, group, {...})`, `t.busy(participant, answer)`, `t.reach(in_reach)` | Change messaging. `t.read` part way moves a member's first unread message. |
 | `t.link(machine, up)` | Take a link down or bring it up: mirrored panes become `unreachable`, holdings from that machine `stale`, and intents for it end `refused` or `lost` as `t.lose_next()` chooses. |
-| `t.emit(name, payload)` | Another plugin's event, `plugin.<id>.<name>`. It cannot forge a daemon's observation. |
+| `t.emit(name, payload)` | Another plugin's event, `plugin.<id>.<namespace>.<name>`. It cannot forge a daemon's observation. |
 | `t.drop_observations(n)` | Lose the next `n` observations and deliver `resync`, as a full queue does. |
 | `t.handoff()`, `t.handoff_refused()` | Quiesce, export, and either load a fresh `Runtime` from the import or resume this one (section 8.2). |
 | `t.advance(duration)` | Move the clock and run every timer that comes due. |
@@ -1990,7 +1995,11 @@ pane elsewhere travels as an API request over `ApiFrame`. `MemberHolding` and `M
 are the new peer frames, with `IntentEnded`, and a daemon sends them only to a peer at `PLUGINS`
 or later: an older one would drop them unread (section 9 says what that pair loses).
 
-### 17.2 MIP-10 API, 0.9
+### 17.2 MIP-10 API
+
+Records, events, and `plugin.run_action` ship on API 0.8. The schema in
+`proto/muster_api.proto` gives their allocated fields. Plugin commands and banners below are
+planned.
 
 ```proto
 enum Topic { /* ... */ TOPIC_PLUGINS = <n>; }
@@ -2006,11 +2015,11 @@ message PluginRecord {
 PluginRecord plugin_record_set = <n>;
 PluginRecordRemoved plugin_record_removed = <n>;    // the same identity, no value
 PluginEvent plugin_event = <n>;
-message PluginEvent { Source source = 1; string plugin = 2; string name = 3; string json = 4; uint64 at_ms = 5; }
+message PluginEvent { string plugin = 1; string namespace = 2; string name = 3; string json = 4; uint64 at_ms = 5; }
 
 // Requests
 message RunPluginAction { string action = 1; string args_json = 2; optional string pane = 3; }
-// answered with: bool ok, string text, string json, string error
+// answered with PluginActionOutcome: stdout, stderr, exit, optional json
 message RunPluginCommand { repeated string argv = 1; string cwd = 2; optional string pane = 3; bool json = 4; }
 // answered with: string stdout, string stderr, int32 exit, string json
 message TypeWhenReady {
@@ -2143,7 +2152,7 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    from the signatures of section 4.2 in these ways, each of which step 2 builds on: `Host` has `retry`,
    which carries `muster.retry`; `Clock` has `utc_offset_s`, for `os.date` and a command's `time`
    argument; `Observation` has `to`, naming the one plugin it is for, and `name`, the full name of
-   a `plugin.<id>.<name>` event; `World` lists the closed panes that can still be reopened, and
+   a `plugin.<id>.<namespace>.<name>` event; `World` lists the closed panes that can still be reopened, and
    its machine has a `home`; a handler's snapshot is taken at its first read; and an event from
    `muster.emit` reaches the other plugins inside the runtime, with a chain cut off at 256. A
    tripped breaker shows in `status()` and the log, and its banner waits for step 9. `./dev` does
@@ -2219,6 +2228,8 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    test in `crates/muster-lua` rather than with `muster plugin check`, so a shipped plugin with
    no tests of its own fails it.
 6. **Records, events and actions on the API** (`a_3B7OTP69P`), with `muster action`.
+   **Built** on daemon 1.20 and API 0.8. The control snapshot and its ordered events carry the
+   runnable action list for the omni bar. All entry points use the daemon's Lua worker.
 7. **Plugin CLI commands.**
 8. **Decorations**: daemon, API, seam, then the shell.
 9. **`ui.banner`**, then `ui.pick` and `ui.input` once the omni bar exists.

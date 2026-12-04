@@ -186,6 +186,9 @@ fn run_command<W: Write>(
         args::Asking::ListThemes => {
             return finish(themes::list(environment, json), json, out, errors);
         }
+        args::Asking::Action(task) => {
+            return plugins::action(&task, environment, json, out, errors);
+        }
         args::Asking::Forward(task) => {
             let rendered = forward::run(task, environment, json);
             return finish(rendered, json, out, errors);

@@ -801,6 +801,11 @@ public enum Core {
             agent: pane.agent, directory: pane.directory))
       case .action(let name):
         return .action(name)
+      case .pluginAction(let action):
+        return .pluginAction(
+          OmniBarPluginAction(
+            id: action.id, title: action.title, daemonID: action.daemonID,
+            sourceTitle: action.sourceTitle))
       case nil:
         return nil
       }
@@ -811,6 +816,48 @@ public enum Core {
     case pane(OmniBarPane)
     /// An action, by the config file's name for it.
     case action(String)
+    case pluginAction(OmniBarPluginAction)
+
+    func identifies(_ other: OmniBarItem) -> Bool {
+      switch (self, other) {
+      case (.pane(let lhs), .pane(let rhs)):
+        lhs.daemonID == rhs.daemonID && lhs.paneID == rhs.paneID
+      case (.action(let lhs), .action(let rhs)):
+        lhs == rhs
+      case (.pluginAction(let lhs), .pluginAction(let rhs)):
+        lhs.daemonID == rhs.daemonID && lhs.id == rhs.id
+      default:
+        false
+      }
+    }
+  }
+
+  public struct OmniBarPluginAction: Equatable, Sendable {
+    var id: String
+    var title: String
+    var daemonID: String
+    var sourceTitle: String
+  }
+
+  @MainActor
+  static func runPluginAction(
+    _ id: String, daemonID: String, pane: String?,
+    then: @escaping @MainActor @Sendable (String?) -> Void
+  ) {
+    var asked = Muster_RunAction()
+    asked.action = id
+    asked.daemonID = daemonID
+    asked.pane = pane ?? ""
+    var request = Muster_Request()
+    request.runAction = asked
+    sendLater(request) { answer in
+      switch answer {
+      case .ok: then(nil)
+      case .failure(let failure): then(failure.reason)
+      case .unanswered(let unanswered): then(unanswered.reason)
+      default: then("Muster did not receive an action result.")
+      }
+    }
   }
 
   public struct OmniBarPane: Equatable, Sendable {
@@ -2073,6 +2120,7 @@ public enum Core {
     case .reopenPane: return "reopen_pane"
     case .readClosedPanes: return "read_closed_panes"
     case .searchOmniBar: return "search_omni_bar"
+    case .runAction: return "run_action"
     case .capturePane: return "capture_pane"
     case .prepareForwardOpen: return "prepare_forward_open"
     case .readImagePasteTarget: return "read_image_paste_target"
@@ -2189,6 +2237,11 @@ public enum Core {
     case .backendHealth(let backend):
       for window in windows(for: event) {
         window.apply(daemon: backend.daemonID, health: backend.state, detail: backend.detail)
+        (window as? MusterWindow)?.pluginActionsChanged()
+      }
+    case .pluginActionsChanged:
+      for window in windows(for: event) {
+        (window as? MusterWindow)?.pluginActionsChanged()
       }
     case .viewChanged(let changed):
       // The shape is already in the log beside this line, written by the core when it

@@ -107,7 +107,7 @@ fn a_kind_nobody_sends_is_refused_when_the_plugin_loads() {
 #[test]
 fn the_runtime_says_which_kinds_its_listeners_want() {
     let mut bench = Bench::running(
-        "muster.on('pane.facts', print) muster.on('msg.*', print) muster.on('plugin.a.b', print)",
+        "muster.on('pane.facts', print) muster.on('msg.*', print) muster.on('plugin.a.test.b', print)",
     );
     let wanted = bench.runtime.wanted();
     for (kind, wants) in [
@@ -144,17 +144,17 @@ fn an_emitted_event_reaches_the_other_plugins_after_the_handler_returns() {
     bench.load(&[
         plugin(
             "asker",
-            "muster.on('resync', function() muster.emit('ping', { n = 1 }) print('asked') end) \
-             muster.on('plugin.asker.ping', function() print('heard my own') end) \
-             muster.on('plugin.answerer.pong', function(ev) print('answered ' .. ev.n) end)",
+            "muster.on('resync', function() muster.emit('test', 'ping', { n = 1 }) print('asked') end) \
+             muster.on('plugin.asker.test.ping', function() print('heard my own') end) \
+             muster.on('plugin.answerer.test.pong', function(ev) print('answered ' .. ev.n) end)",
         ),
         plugin(
             "answerer",
-            "muster.on('plugin.asker.*', function(ev) print(ev.kind) muster.emit('pong', { n = ev.n + 1 }) end)",
+            "muster.on('plugin.asker.*', function(ev) print(ev.kind) muster.emit('test', 'pong', { n = ev.n + 1 }) end)",
         ),
     ]);
     bench.tell(Kind::Resync);
-    assert_eq!(bench.printed(), ["asked", "plugin.asker.ping", "answered 2"]);
+    assert_eq!(bench.printed(), ["asked", "plugin.asker.test.ping", "answered 2"]);
     assert_eq!(bench.host.recorded().events.len(), 2);
 }
 
@@ -162,11 +162,11 @@ fn an_emitted_event_reaches_the_other_plugins_after_the_handler_returns() {
 fn two_plugins_that_answer_each_other_forever_are_cut_off() {
     let mut bench = Bench::new();
     bench.load(&[
-        plugin("ping", "muster.on('resync', function() muster.emit('go') end) muster.on('plugin.pong.go', function() muster.emit('go') end)"),
-        plugin("pong", "muster.on('plugin.ping.go', function() muster.emit('go') end)"),
+        plugin("ping", "muster.on('resync', function() muster.emit('test', 'go') end) muster.on('plugin.pong.test.go', function() muster.emit('test', 'go') end)"),
+        plugin("pong", "muster.on('plugin.ping.test.go', function() muster.emit('test', 'go') end)"),
     ]);
     bench.tell(Kind::Resync);
-    assert_eq!(bench.logged("plugin.rate_limited").len(), 1);
+    assert_eq!(bench.host.recorded().events.len(), 80, "each plugin uses one burst");
 }
 
 #[test]
