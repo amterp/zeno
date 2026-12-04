@@ -8,6 +8,9 @@ use muster_daemon_proto as proto;
 use crate::pane::PaneIo;
 use crate::session::{Reply, Shared};
 
+#[cfg(target_os = "linux")]
+mod sock_diag;
+
 const MAX_DESCENDANTS: usize = 4096;
 
 pub(crate) fn read(shared: &Shared, pane: &str, io: &Arc<PaneIo>) -> Reply {
@@ -77,7 +80,19 @@ fn processes() -> io::Result<Vec<i32>> {
 fn listeners(pids: &[i32]) -> io::Result<BTreeSet<SocketAddr>> {
     use std::fs::{read_dir, read_link, read_to_string};
 
-    let mut by_inode = HashMap::<u64, SocketAddr>::new();
+    let has_ipv6_loopback = read_to_string("/proc/net/if_inet6").is_ok_and(|interfaces| {
+        interfaces.lines().any(|line| line.starts_with("00000000000000000000000000000001 "))
+    });
+    let mut owned = BTreeSet::new();
+    for pid in pids {
+        let Ok(files) = read_dir(format!("/proc/{pid}/fd")) else { continue };
+        owned.extend(files.flatten().filter_map(|file| {
+            let target = read_link(file.path()).ok()?;
+            socket_inode(target.to_str()?)
+        }));
+    }
+    let mut ports = BTreeSet::new();
+    let mut dual_stack = None;
     for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
         let data = match read_to_string(table) {
             Ok(data) => data,
@@ -90,21 +105,23 @@ fn listeners(pids: &[i32]) -> io::Result<BTreeSet<SocketAddr>> {
             let columns: Vec<_> = row.split_whitespace().take(10).collect();
             let [_, local, _, "0A", _, _, _, _, _, inode] = columns.as_slice() else { continue };
             let Some((address, port)) = local.split_once(':') else { continue };
-            let Some(address) = procfs_address(address).and_then(loopback_for) else { continue };
+            let Some(address) = procfs_address(address) else { continue };
             if let (Ok(inode), Ok(port)) = (inode.parse(), u16::from_str_radix(port, 16)) {
-                by_inode.insert(inode, SocketAddr::new(address, port));
-            }
-        }
-    }
-    let mut ports = BTreeSet::new();
-    for pid in pids {
-        let Ok(fds) = read_dir(format!("/proc/{pid}/fd")) else { continue };
-        for fd in fds.filter_map(Result::ok) {
-            if let Ok(link) = read_link(fd.path())
-                && let Some(inode) = link.to_str().and_then(socket_inode)
-                && let Some(port) = by_inode.get(&inode)
-            {
-                ports.insert(*port);
+                if !owned.contains(&inode) {
+                    continue;
+                }
+                let address = if address == IpAddr::V6(Ipv6Addr::UNSPECIFIED)
+                    && dual_stack
+                        .get_or_insert_with(sock_diag::dual_stack_listeners)
+                        .contains(&inode)
+                {
+                    Some(Ipv4Addr::LOCALHOST.into())
+                } else {
+                    loopback_for(address).filter(|ip| has_ipv6_loopback || ip.is_ipv4())
+                };
+                if let Some(address) = address {
+                    ports.insert(SocketAddr::new(address, port));
+                }
             }
         }
     }
@@ -256,14 +273,27 @@ mod tests {
     #[test]
     fn port_lookup_finds_each_local_listener_for_its_process() {
         let v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let v6 = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).unwrap();
+        let v6 = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).ok();
         let wildcard = TcpListener::bind((Ipv6Addr::UNSPECIFIED, 0)).unwrap();
         let process = i32::try_from(std::process::id()).unwrap();
         let ports = listeners(&[process]).unwrap();
         assert!(ports.contains(&v4.local_addr().unwrap()));
-        assert!(ports.contains(&v6.local_addr().unwrap()));
-        let wildcard_loopback = (Ipv6Addr::LOCALHOST, wildcard.local_addr().unwrap().port());
-        assert!(ports.contains(&wildcard_loopback.into()));
+        if let Some(v6) = v6 {
+            assert!(ports.contains(&v6.local_addr().unwrap()));
+        }
+        let port = wildcard.local_addr().unwrap().port();
+        #[cfg(target_os = "macos")]
+        assert!(ports.contains(&(Ipv6Addr::LOCALHOST, port).into()));
+        #[cfg(target_os = "linux")]
+        {
+            let ipv4 = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+            let ipv6 = SocketAddr::from((Ipv6Addr::LOCALHOST, port));
+            if std::net::TcpStream::connect(ipv4).is_ok() {
+                assert!(ports.contains(&ipv4));
+            } else if std::net::TcpStream::connect(ipv6).is_ok() {
+                assert!(ports.contains(&ipv6));
+            }
+        }
     }
 
     #[cfg(target_os = "macos")]

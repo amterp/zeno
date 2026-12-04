@@ -43,3 +43,26 @@ named. Asking for an explicit port lets the caller choose between several servic
 the listener's address family makes both dual-stack and IPv6-only services reachable.'''
 change = "Discover IPv6 wildcard and loopback listeners and preserve their address family."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "j40x6hf8"
+base = "dpppfpa3"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The pane's owning daemon reports TCP listeners reachable through IPv4 or IPv6 loopback in
+the pane's process tree, including background children. Muster opens a sole port or asks for
+an explicit port when several match. It uses IPv4 when both loopback addresses reach a
+listener on that port. For an SSH pane, the desktop creates or reuses a local IPv4 forward to
+the discovered target. Muster's browser opener opens the local HTTP address.'''
+why = '''
+Looking only at the selected pane's process tree scopes discovery to the work the caller
+named. Asking for an explicit port lets the caller choose between several services. Linux
+can keep a dual-stack socket's IPv4 listener when IPv6 loopback is disabled. Reading the
+socket's IPv6-only flag lets Muster choose a working address without connecting to the
+service during discovery.'''
+change = "Distinguish dual-stack Linux sockets from IPv6-only sockets."
+review = "Overnight design decision for morning review"
