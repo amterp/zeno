@@ -993,6 +993,7 @@
                         "source": "$here",
                         "callsign": "*",
                         "state": "PANE_STATE_UNKNOWN",
+                        "adapter": "ADAPTER_UNSAID",
                         "facts": {},
                         "displayState": "PANE_STATE_UNKNOWN",
                         "title": "review",
@@ -1006,6 +1007,7 @@
                         "source": "$here",
                         "callsign": "*",
                         "state": "PANE_STATE_UNKNOWN",
+                        "adapter": "ADAPTER_UNSAID",
                         "facts": {},
                         "displayState": "PANE_STATE_UNKNOWN",
                         "canvas": {
