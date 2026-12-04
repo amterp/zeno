@@ -363,10 +363,16 @@ fn a_pane_whose_shell_exits_after_a_handoff_closes_and_its_process_is_reaped() {
     assert_eq!(tab_shape(&mut control, "t1"), "p2");
 }
 
-/// The log's file holds the old daemon's records up to its commit, then the new one's, from its
-/// first: none lost, and never the two interleaved.
+/// The log's file holds the old daemon's records up to its commit, then the new one's from its
+/// first, with the old daemon's post-commit records written by the new daemon as one contiguous
+/// block immediately followed by `daemon.handoff.predecessor_log`: none lost, and never the two
+/// daemons interleaved.
 #[test]
 fn the_log_holds_the_old_daemon_up_to_its_commit_and_then_the_new_one() {
+    fn event_of(rec: &serde_json::Value) -> &str {
+        rec["event"].as_str().expect("every record has an event")
+    }
+
     let mut daemon = daemon();
     let (_control, _input) = two_panes(&daemon);
     let old = daemon.pid();
@@ -378,32 +384,62 @@ fn the_log_holds_the_old_daemon_up_to_its_commit_and_then_the_new_one() {
         let log = std::fs::read_to_string(daemon.root().join("daemon.log")).ok()?;
         log.contains("daemon.handoff.serving").then_some(log)
     });
-    let records: Vec<(u32, &str)> = log
+    let records: Vec<serde_json::Value> = log
         .lines()
         .map(|line| {
-            let pid = line
-                .split("\"pid\":")
-                .nth(1)
-                .and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok());
-            let event = line.split("\"event\":\"").nth(1).and_then(|rest| rest.split('"').next());
-            (pid.expect("every record has a pid"), event.expect("every record has an event"))
+            serde_json::from_str(line)
+                .unwrap_or_else(|error| panic!("invalid JSON line {line:?}: {error}"))
         })
         .collect();
-    let first_new = records.iter().position(|(pid, _)| *pid == new).expect("the new daemon's");
+    let pid_of = |rec: &serde_json::Value| {
+        u32::try_from(rec["pid"].as_u64().expect("every record has a pid")).unwrap()
+    };
+
+    let first_new = records.iter().position(|rec| pid_of(rec) == new).expect("the new daemon's");
     let (before, after) = records.split_at(first_new);
-    assert!(before.iter().all(|(pid, _)| *pid == old), "only the old daemon before: {log}");
-    assert!(after.iter().all(|(pid, _)| *pid == new), "only the new daemon after: {log}");
-    let events = |records: &[(u32, &str)]| records.iter().map(|(_, e)| e.to_string()).collect();
-    let old_events: Vec<String> = events(before);
-    assert_eq!(old_events.first().map(String::as_str), Some("daemon.started"));
-    assert_eq!(old_events.last().map(String::as_str), Some("daemon.handoff.committed"));
-    let new_events: Vec<String> = events(after);
+    assert!(before.iter().all(|rec| pid_of(rec) == old), "only the old daemon before:\n{log}");
+    assert_eq!(before.first().map(event_of), Some("daemon.started"));
+    assert_eq!(before.last().map(event_of), Some("daemon.handoff.committed"));
+
     assert_eq!(
-        new_events.first().map(String::as_str),
+        after.first().map(event_of),
         Some("daemon.handoff.taking_over"),
         "the new daemon's records from its first, kept until the commit"
     );
-    assert!(new_events.iter().any(|event| event == "daemon.handoff.serving"));
+    assert!(
+        after.iter().any(|rec| pid_of(rec) == new && event_of(rec) == "daemon.handoff.serving")
+    );
+
+    // The old daemon's post-commit records sit in `after` as one contiguous block ending with
+    // `daemon.handoff.done`, immediately followed by the successor's `predecessor_log` marker.
+    let first_trailing = after
+        .iter()
+        .position(|rec| pid_of(rec) == old)
+        .unwrap_or_else(|| panic!("old daemon's post-commit records missing:\n{log}"));
+    let last_trailing = after.iter().rposition(|rec| pid_of(rec) == old).unwrap();
+    let trailing = &after[first_trailing..=last_trailing];
+    assert!(
+        trailing.iter().all(|rec| pid_of(rec) == old),
+        "old daemon's post-commit records were interleaved with the new daemon's:\n{log}"
+    );
+    assert_eq!(trailing.last().map(event_of), Some("daemon.handoff.done"));
+
+    let marker = after
+        .get(last_trailing + 1)
+        .unwrap_or_else(|| panic!("missing predecessor_log marker after trailing block:\n{log}"));
+    assert_eq!(pid_of(marker), new, "marker belongs to the successor:\n{marker}");
+    assert_eq!(event_of(marker), "daemon.handoff.predecessor_log");
+    assert_eq!(marker["from_pid"].as_str(), Some(old.to_string().as_str()));
+    assert_eq!(marker["records"].as_str(), Some(trailing.len().to_string().as_str()));
+
+    assert!(
+        after[..first_trailing].iter().all(|rec| pid_of(rec) == new),
+        "only the new daemon before the trailing block:\n{log}"
+    );
+    assert!(
+        after[last_trailing + 1..].iter().all(|rec| pid_of(rec) == new),
+        "only the new daemon after the trailing block:\n{log}"
+    );
 }
 
 /// A connection made while the old daemon has stopped accepting waits for whichever daemon
@@ -1120,6 +1156,14 @@ fn an_old_daemons_post_commit_warnings_reach_the_log_after_a_successful_handoff(
             "{fault}: unexpected order (committed={committed}, taking_over={taking_over}, \
              dropped={dropped}, done={done}) in:\n{log}"
         );
+        if !fault.contains("accept-1.16") {
+            let marker = find(new_pid, "daemon.handoff.predecessor_log");
+            assert_eq!(
+                marker,
+                done + 1,
+                "{fault}: predecessor_log marker should immediately follow daemon.handoff.done:\n{log}"
+            );
+        }
     }
 }
 

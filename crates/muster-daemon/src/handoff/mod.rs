@@ -744,7 +744,7 @@ fn confirm_and_receive_logs(
         && theirs.minor >= TRAILING_LOGS
         && let Some(log) = shared.lock().log()
     {
-        receive_trailing_logs(link, log);
+        receive_trailing_logs(link, log, predecessor);
     }
 }
 
@@ -784,12 +784,12 @@ fn confirm_serving(
 
 /// Receives the retiring daemon's post-commit log lines on a short-lived thread so the successor
 /// starts serving immediately while keeping single-writer ownership of `daemon.log`.
-fn receive_trailing_logs(mut link: UnixStream, log: Arc<DaemonLog>) {
+fn receive_trailing_logs(mut link: UnixStream, log: Arc<DaemonLog>, predecessor: u32) {
     let _ = std::thread::Builder::new().name("handoff-log".to_string()).spawn(move || {
         let _ = link.set_read_timeout(Some(STEP * 2));
         let _ = link.set_write_timeout(Some(STEP));
         if let Ok(handoff::Message::TrailingLogs(trailing)) = receive(&mut link, "trailing logs") {
-            log.take_in_lines(&trailing.lines);
+            log.take_in_predecessor_log(&trailing.lines, predecessor);
             let _ = send(
                 &mut link,
                 handoff::Message::TrailingLogs(handoff::TrailingLogs { lines: Vec::new() }),
