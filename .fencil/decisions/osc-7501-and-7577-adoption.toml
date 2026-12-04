@@ -18,3 +18,22 @@ why = "Adopting Rex's OSC protocols gives plain CLI tools and future harnesses n
   date = 2026-12-03
   quote = "yeah, agreed on point two as well for both of those protocols"
   note = "Approving the proposed OSC 7501 rules (plain panes show state directly; agent panes rank hook > screen > 7501 with manifest opt-in and source provenance; no upstream extension proposal) and OSC 7577 rules (manifest resume wins; 7577 fallback with editable trust rules; bundled adapters do not emit 7577)."
+
+[[revisions]]
+id = "kkpflm8n"
+base = "pcgyuv1m"
+date = 2026-12-04
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Muster adopts OSC 7501 (Program Status Protocol) and OSC 7577 (Program Resume Protocol) as published without proposing upstream extensions. On non-agent panes, OSC 7501 directly drives displayed state (`working`, `blocked`, `done`, `error`, and status message) and `muster pane wait --until` follows that displayed state, cleared on the next shell prompt (`OSC 133 A`) or process exit (`done` and `error` persist per spec). On recognized agent panes, precedence is hook `report` > screen manifest > OSC 7501; `trust_osc_7501 = true` lets OSC 7501 drive displayed state only while detector state continues to govern `pane wait`, automatic typing, adapter health, turn accounting, notifications and stall detection; all status events carry provenance (`source = \"osc7501\"`). For OSC 7577, a harness manifest's `[session]` resume takes precedence and 7577 serves as fallback under user-editable trust rules in `resume.toml` beside `config.toml` (the one local file a daemon reads itself, revisitable once plugin work is built); bundled harness adapters do not emit 7577."
+why = "Adopting Rex's OSC protocols gives plain CLI tools and future harnesses native sidebar status and signed resume support without per-program adapters, while preserving hook attribution and screen arbitration so untrusted stdout cannot spoof an active coding agent."
+change = "Align the adoption record with both 2026-12-04 narrowings deferred to the agents: trust_osc_7501 sets displayed state only (with non-agent pane wait following displayed state), and OSC 7577 trust rules live in resume.toml beside config.toml."
+review = "Owner deferred both 2026-12-04 narrowings to the agents; confirm the revised adoption summary."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-04
+  quote = "I'll kind of defer this to you ... You can also revisit it later once everything is built"
+  note = "During the 2026-12-04 design review, the owner deferred to the agents both keeping `trust_osc_7501` narrowed to displayed state (with non-agent `pane wait` following displayed state) and keeping the daemon reading OSC 7577 trust rules from its own dedicated file (`resume.toml`) rather than `config.toml`."

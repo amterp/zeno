@@ -124,8 +124,10 @@ that took its settings from a stranger's config file would not be a daemon of Mu
 `default_shell` somebody set for their own terminal decided what every Muster pane ran. So the shell a pane runs, how
 much scrollback it keeps, its palette, its cursor, whether a program may write the clipboard, and how far a wheel
 notch scrolls are read from Muster's file and sent as requests on the control connection - each one when it changes,
-and all of them on every connect (MIP-3, section 9). No daemon reads a config file, so there is nothing for a pane to
-inherit and nothing to hand back. The daemon saves what it was sent with its tabs, so one that restarts with no window
+and all of them on every connect (MIP-3, section 9). No daemon reads `config.toml` or a general config file, so there
+is nothing for a pane to inherit and nothing to hand back. The one exception is `resume.toml` beside `config.toml` for
+OSC 7577 trust rules, which the owning daemon reads directly so revocations apply on restore before any window attaches.
+The daemon saves what it was sent with its tabs, so one that restarts with no window
 attached starts panes the way a window last asked (MIP-3, section 2).
 
 **The guarantee reaches the far machine too, by putting the daemon there.** For a while a remote daemon was
@@ -1698,7 +1700,8 @@ an agent started by hand at the shell has them too.
 Programs without a harness resume can register one through OSC 7577. The owning daemon verifies
 the report with a token it placed in that PTY's initial environment, checks the owning process, and
 stores the authenticated command in its private pane state. It checks the owning machine's
-`config.toml` at registration and before launching the command. A live replacement takes over the
+`resume.toml` (beside `config.toml`) at startup, at registration, and before launching the command,
+and logs a warning while denying all resumes if the file is malformed. A live replacement takes over the
 token and replay checks along with the existing PTY. A restore or reopen starts a new PTY with a
 new token and passes the approved arguments to the program without evaluating them as shell text.
 

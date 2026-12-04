@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::{ROOT_KEYS, block, known_keys, string};
+use super::{known_keys, string};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResumeRule {
@@ -24,19 +24,14 @@ pub enum ResumeAction {
     Refuse,
 }
 
-/// The part of the local config a headless daemon needs to authorize an OSC resume.
+/// Parses a daemon's `resume.toml` file of OSC 7577 resume trust rules.
 pub fn parse_resume_rules(text: &str) -> Result<Vec<ResumeRule>, String> {
     let root: toml::Table = toml::from_str(text).map_err(|error| error.to_string())?;
-    known_keys(root.keys(), &ROOT_KEYS, "the config file")?;
-    read_rules(&root)
-}
-
-pub(super) fn read_rules(root: &toml::Table) -> Result<Vec<ResumeRule>, String> {
-    let Some(resume) = block(root, "resume", &["rules"])? else { return Ok(Vec::new()) };
-    let Some(rules) = resume.get("rules") else { return Ok(Vec::new()) };
+    known_keys(root.keys(), &["rules"], "resume.toml")?;
+    let Some(rules) = root.get("rules") else { return Ok(Vec::new()) };
     rules
         .as_array()
-        .ok_or_else(|| "`resume.rules` must be an array of tables.".to_string())?
+        .ok_or_else(|| "`rules` in resume.toml must be an array of tables.".to_string())?
         .iter()
         .enumerate()
         .map(|(index, rule)| {
@@ -119,22 +114,32 @@ fn read_flag(name: &str, value: &toml::Value, location: &str) -> Result<ResumeFl
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn both_config_readers_apply_the_same_resume_rules() {
-        let config = r#"
-            [[resume.rules]]
+    fn resume_toml_parses_top_level_rules_and_rejects_unknown_keys() {
+        let rules = r#"
+            [[rules]]
             command = "pi"
             executable = "/opt/homebrew/bin/pi"
             directory = "/src/work"
-            [resume.rules.flags]
+            [rules.flags]
             "--session" = { action = "keep", value = true }
         "#;
-        assert_eq!(
-            super::parse_resume_rules(config).unwrap(),
-            super::super::parse(config).unwrap().resume_rules
-        );
-        let typo = config.replace("action", "actoin");
-        assert!(super::parse_resume_rules(&typo).is_err());
-        assert!(super::super::parse(&typo).is_err());
+        let parsed = parse_resume_rules(rules).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].command, "pi");
+        assert_eq!(parsed[0].executable, PathBuf::from("/opt/homebrew/bin/pi"));
+        assert_eq!(parsed[0].directory, PathBuf::from("/src/work"));
+
+        assert!(parse_resume_rules("").unwrap().is_empty());
+        assert!(parse_resume_rules(&rules.replace("action", "actoin")).is_err());
+        assert!(parse_resume_rules("[[resume.rules]]\ncommand = \"pi\"\n").is_err());
+
+        let in_config = rules
+            .replace("[[rules]]", "[[resume.rules]]")
+            .replace("[rules.flags]", "[resume.rules.flags]");
+        let error = super::super::parse(&in_config).unwrap_err();
+        assert!(error.contains("resume.toml"), "{error}");
     }
 }

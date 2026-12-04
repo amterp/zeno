@@ -14,6 +14,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use muster_core::config::{ResumeAction, ResumeRule, parse_resume_rules};
+use muster_core::diagnostics::log;
+use muster_core::fields;
 use muster_daemon_proto::handoff::program_resume as wire;
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
@@ -444,16 +446,56 @@ impl Policy {
         Self { config: config.and_then(|path| std::path::absolute(path).ok()), home }
     }
 
+    /// Validates `resume.toml` when present so a malformed file warns immediately on startup.
+    pub(crate) fn validate(&self) {
+        let _ = self.load_rules();
+    }
+
+    fn load_rules(&self) -> Option<Vec<ResumeRule>> {
+        let path = self.config.as_ref()?;
+        let source = match std::fs::read_to_string(path) {
+            Ok(source) => source,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
+            Err(error) => {
+                log::warn(
+                    "daemon.program_resume.invalid_rules",
+                    fields! {
+                        "path" => path.display().to_string(),
+                        "error" => error,
+                        "impact" => "every OSC 7577 resume is denied until the file can be read",
+                        "check" => "whether resume.toml is readable by this daemon",
+                    },
+                );
+                return None;
+            }
+        };
+        match parse_resume_rules(&source) {
+            Ok(rules) => Some(rules),
+            Err(error) => {
+                log::warn(
+                    "daemon.program_resume.invalid_rules",
+                    fields! {
+                        "path" => path.display().to_string(),
+                        "error" => error,
+                        "impact" => "every OSC 7577 resume is denied until resume.toml is valid",
+                        "check" => "fix the syntax or rule fields in resume.toml",
+                    },
+                );
+                None
+            }
+        }
+    }
+
     fn rule(&self, record: &Record) -> Option<(ResumeRule, PathBuf)> {
         if !record.valid() || uid()? != record.uid {
             return None;
         }
-        let config = std::fs::read_to_string(self.config.as_ref()?).ok()?;
+        let rules = self.load_rules()?;
         let cwd = record.cwd.canonicalize().ok()?;
         if !cwd.is_dir() {
             return None;
         }
-        let rule = parse_resume_rules(&config).ok()?.into_iter().find(|rule| {
+        let rule = rules.into_iter().find(|rule| {
             rule.command == record.argv[0]
                 && rule.directory.canonicalize().is_ok_and(|directory| cwd.starts_with(directory))
         })?;
@@ -816,10 +858,10 @@ mod tests {
     #[test]
     fn the_policy_path_is_anchored_before_the_shell_changes_directory() {
         let policy =
-            Policy::new(Some("relative-home/config.toml".into()), "/another-directory".into());
+            Policy::new(Some("relative-home/resume.toml".into()), "/another-directory".into());
         assert_eq!(
             policy.config.unwrap(),
-            std::env::current_dir().unwrap().join("relative-home/config.toml")
+            std::env::current_dir().unwrap().join("relative-home/resume.toml")
         );
     }
 

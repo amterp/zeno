@@ -705,21 +705,26 @@ answer as a setting, as `name_sessions` is.
 
 Programs can also register a resume command using the
 [OSC 7577 Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume).
-Muster requires a signed report from the pane's PTY and a matching `[[resume.rules]]` entry.
-A recognized harness whose manifest declares how to resume takes precedence.
+Muster requires a signed report from the pane's PTY and a matching `[[rules]]` entry in
+`resume.toml`. A recognized harness whose manifest declares how to resume takes precedence.
 
-Put the rules in `config.toml` on the machine that owns the pane. For a pane on an SSH daemon,
-edit `~/.muster/config.toml` on that machine or use its `MUSTER_HOME` if you set one. The daemon
-reads the rules when it accepts a report and again before it runs the saved command. Delete or
-tighten a rule to withdraw permission for a saved report. By default there are no rules.
+Put the rules in `resume.toml` beside `config.toml` on the machine that owns the pane
+(`~/.muster/resume.toml`, or `$MUSTER_HOME/resume.toml` if set). The daemon does not read resume
+rules from `config.toml`; `resume.toml` is the one local file a daemon reads itself, so a
+revocation applies when a daemon restores before any window attaches, including on a remote
+machine. The daemon validates `resume.toml` at startup, when it accepts a report, and again before
+it runs the saved command. Delete or tighten a rule to withdraw permission for a saved report. By
+default there are no rules. If `resume.toml` exists and is malformed or unreadable, the daemon logs
+a warning (`daemon.program_resume.invalid_rules`) and denies every OSC 7577 resume until the file
+is fixed.
 
 ```toml
-[[resume.rules]]
+[[rules]]
 command = "pi"
 executable = "/opt/homebrew/bin/pi"
 directory = "/Users/me/src/project"
 
-[resume.rules.flags]
+[rules.flags]
 "--session" = { action = "keep", value = true }
 "--verbose" = { action = "drop", value = false }
 "--unsafe" = { action = "refuse", value = false }
@@ -764,7 +769,9 @@ shows is you.
 and how much of it you can scroll back through belong to the daemon that makes the pane - so
 Muster hands them to the daemon as settings over its own connection, as it hands `[font]` and
 `[colors]` to the renderer, and sends them again whenever the file changes or the daemon
-reconnects. No daemon reads a config file of its own. When Muster ran herdr, you had to learn
+reconnects. No daemon reads `config.toml` or a general config file of its own; the one exception is
+`resume.toml` beside `config.toml` for OSC 7577 trust rules, which a daemon must check locally on
+restore before any window attaches. When Muster ran herdr, you had to learn
 that herdr existed and find its config file, and a `default_shell` set for your own terminal
 quietly decided what every Muster pane ran.
 

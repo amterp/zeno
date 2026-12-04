@@ -386,7 +386,7 @@ tab the keyboard is in, which is what the menu item means.
 its scrollback is gone. What comes back is what its daemon wrote down as it closed: its id,
 callsign, name, directory and place, and the session its agent's harness reported, which the
 harness resumes with the conversation in it. A program without a harness resume can register an
-OSC 7577 resume. It comes back if the owning daemon's current [`resume.rules`](../configuration.md)
+OSC 7577 resume. It comes back if the owning daemon's current [`resume.toml`](../configuration.md)
 allow the saved command and its directory is available. In other cases a pane starts a shell.
 
 `muster pane restart` restarts an agent using its harness resume. Daemon restore and pane reopen

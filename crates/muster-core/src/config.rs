@@ -57,7 +57,6 @@ pub struct Config {
     pub appearance: Appearance,
     /// What a pane is, for the daemon that makes one.
     pub panes: Panes,
-    pub resume_rules: Vec<ResumeRule>,
     /// Which agent states are worth interrupting somebody for.
     pub notifications: Notifications,
     /// What messages between agents call you where they show you (`human_name`), beside the
@@ -585,7 +584,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 29] = [
+const ROOT_KEYS: [&str; 28] = [
     "theme",
     "chrome",
     "daemon",
@@ -605,7 +604,6 @@ const ROOT_KEYS: [&str; 29] = [
     "harness",
     "directory",
     "resume_agents",
-    "resume",
     "reopen_closed_minutes",
     "human_name",
     "sync_harnesses",
@@ -688,6 +686,11 @@ pub fn parse_with_theme(
          file."
             .to_string()
     })?;
+    if root.contains_key("resume") {
+        return Err("OSC 7577 resume rules live in `resume.toml` beside `config.toml`, not in \
+             `config.toml`. Move them to `resume.toml` under `[[rules]]`."
+            .to_string());
+    }
     known_keys(root.keys(), &ROOT_KEYS, "the config file")?;
 
     let mut daemons: Vec<Daemon> = Vec::new();
@@ -723,7 +726,6 @@ pub fn parse_with_theme(
         feel: read_feel(root)?,
         appearance: Appearance { machine_colors, ..read_appearance(root, load_theme)? },
         panes: read_panes(root)?,
-        resume_rules: resume::read_rules(root)?,
         notifications: read_notifications(block(root, "notifications", &NOTIFICATION_KEYS)?)?,
         human_name: read_human_name(root)?,
         sync_harnesses: read_switch(

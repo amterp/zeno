@@ -77,7 +77,7 @@ pub(crate) struct Places {
     pub(crate) home: PathBuf,
     /// Where detection reads harness directories and a person's overrides from.
     pub(crate) detection: detect::Directories,
-    pub(crate) config: Option<PathBuf>,
+    pub(crate) resume_rules: Option<PathBuf>,
     pub(crate) reachable: spawn::Reachable,
     /// The daemon's own executable, which a `replace` starts unless told otherwise.
     pub(crate) executable: Option<PathBuf>,
@@ -150,8 +150,9 @@ impl Shared {
         saved: Saved,
         socket: Socket,
     ) -> Arc<Shared> {
-        let Places { home, detection, config, reachable, executable, data, log } = places;
-        let resume_policy = program_resume::Policy::new(config, home.clone());
+        let Places { home, detection, resume_rules, reachable, executable, data, log } = places;
+        let resume_policy = program_resume::Policy::new(resume_rules, home.clone());
+        resume_policy.validate();
         let Saved { persister, settings, pane_operations, closed_panes, restoring } = saved;
         let plugins = crate::plugins::Plugins::new(&socket.path, data.plugins());
         let built = Arc::new_cyclic(|shared: &Weak<Shared>| {
@@ -375,7 +376,7 @@ impl Places {
         let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
         let muster_home =
             muster_daemon_proto::install::muster_home(|name| std::env::var(name).ok());
-        let config = muster_home.as_ref().map(|home| home.join("config.toml"));
+        let resume_rules = muster_home.as_ref().map(|home| home.join("resume.toml"));
         let executable = std::env::current_exe().ok();
         let detection = detect::Directories {
             shipped: detect::shipped_harnesses(executable.as_deref()),
@@ -385,7 +386,7 @@ impl Places {
         };
         let reachable =
             spawn::Reachable { daemon: executable.clone(), socket: socket.to_path_buf() };
-        Places { home, detection, config, reachable, executable, data, log }
+        Places { home, detection, resume_rules, reachable, executable, data, log }
     }
 }
 
@@ -8837,7 +8838,7 @@ mod tests {
         let places = Places {
             home: PathBuf::from("/"),
             detection: detect::Directories::default(),
-            config: None,
+            resume_rules: None,
             reachable: spawn::Reachable { daemon: None, socket: file.with_extension("sock") },
             executable: None,
             data: Data::unchecked(PathBuf::from("/nonexistent")),

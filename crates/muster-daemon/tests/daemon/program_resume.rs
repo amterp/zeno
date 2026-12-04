@@ -57,10 +57,10 @@ impl Reporter {
     }
 }
 
-fn config(daemon: &Daemon, source: &str) {
+fn resume_rules(daemon: &Daemon, source: &str) {
     let directory = daemon.root().join("home/.muster");
     fs::create_dir_all(&directory).unwrap();
-    fs::write(directory.join("config.toml"), source).unwrap();
+    fs::write(directory.join("resume.toml"), source).unwrap();
 }
 
 fn trusted(daemon: &Daemon, directory: &Path, command: &str) {
@@ -69,15 +69,15 @@ fn trusted(daemon: &Daemon, directory: &Path, command: &str) {
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
     let path = program.to_str().unwrap();
     let cwd = directory.to_str().unwrap();
-    config(
+    resume_rules(
         daemon,
         &format!(
             r#"
-        [[resume.rules]]
+        [[rules]]
         command = {command:?}
         executable = {path:?}
         directory = {cwd:?}
-        [resume.rules.flags]
+        [rules.flags]
         "--session" = {{ action = "keep", value = true }}
         "--noise" = {{ action = "drop", value = true }}
     "#
@@ -179,7 +179,7 @@ fn handoff_carries_a_partial_report_and_reopen_rechecks_the_current_rules() {
     until_saved(&daemon, "program_resume");
 
     close(&mut control, "p1");
-    config(&daemon, "[resume]\nrules = []\n");
+    resume_rules(&daemon, "rules = []\n");
     reopened(&mut control, "p1", "t2");
     let shell = reporter.directory.join("shell-ready");
     daemon.type_into("p1", &format!("echo ready > '{}'", shell.display()));
@@ -266,4 +266,75 @@ fn a_trusted_program_comes_back_when_its_pane_is_reopened() {
         || written(&parents).lines().count() == 2,
         (),
     );
+}
+
+#[test]
+fn malformed_resume_toml_warns_and_denies_and_config_toml_is_ignored() {
+    if !running_without_privileges() {
+        return;
+    }
+    let daemon = Daemon::start_with_files(&[(
+        "resume.toml",
+        "[[rules]]\ncommand = \"resume-probe\"\n[rules.flags]\n\"--session\" = { actoin = \"keep\", value = true }\n",
+    )]);
+    until(
+        "daemon startup warning for malformed resume.toml",
+        || {
+            let log = fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
+            log.lines().any(|line| {
+                line.contains("\"event\":\"daemon.program_resume.invalid_rules\"")
+                    && line.contains("\"level\":\"warn\"")
+            })
+        },
+        || fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default(),
+    );
+
+    let mut control = daemon.connect();
+    let reporter = Reporter::start(&daemon, &mut control, "p1", "t1");
+    let program = reporter.directory.join("resume-probe");
+    fs::write(&program, "#!/bin/sh\nprintf '%s\\n' \"$@\" > resumed-arguments\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Malformed resume.toml denies registration.
+    let frame = reporter.frame(
+        reporter.pid,
+        &reporter.token,
+        &[program.to_str().unwrap(), "--session", "blocked-by-malformed"],
+    );
+    reporter.emit(&daemon, "p1", format!("{frame}\nmalformed checked\n").as_bytes());
+    until_text(&mut control, "p1", "malformed checked");
+    assert!(!state(&daemon).contains("program_resume"));
+
+    // Rules placed only in config.toml are never read (no fallback).
+    let muster_dir = daemon.root().join("home/.muster");
+    fs::remove_file(muster_dir.join("resume.toml")).unwrap();
+    fs::write(
+        muster_dir.join("config.toml"),
+        format!(
+            "[[resume.rules]]\ncommand = {:?}\nexecutable = {:?}\ndirectory = {:?}\n\
+             [resume.rules.flags]\n\"--session\" = {{ action = \"keep\", value = true }}\n",
+            program.to_str().unwrap(),
+            program.to_str().unwrap(),
+            reporter.directory.to_str().unwrap(),
+        ),
+    )
+    .unwrap();
+    let frame = reporter.frame(
+        reporter.pid,
+        &reporter.token,
+        &[program.to_str().unwrap(), "--session", "config-toml-ignored"],
+    );
+    reporter.emit(&daemon, "p1", format!("{frame}\nconfig checked\n").as_bytes());
+    until_text(&mut control, "p1", "config checked");
+    assert!(!state(&daemon).contains("program_resume"));
+
+    // Fixing resume.toml allows registration.
+    trusted(&daemon, &reporter.directory, program.to_str().unwrap());
+    let frame = reporter.frame(
+        reporter.pid,
+        &reporter.token,
+        &[program.to_str().unwrap(), "--session", "allowed-now"],
+    );
+    reporter.emit(&daemon, "p1", frame.as_bytes());
+    until_saved(&daemon, "program_resume");
 }

@@ -24,3 +24,33 @@ authenticated terminal output from making arbitrary commands eligible for later 
 Reapplying the current policy lets an operator withdraw or narrow an earlier authorization.
 '''
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "sndqp4rq"
+base = "jpq1y8xa"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+An OSC 7577 resume requires an explicit `[[rules]]` entry in the owning daemon's `resume.toml`
+beside `config.toml` (with no fallback to `config.toml`), validated at daemon startup, at
+registration, and at launch. A malformed or unreadable `resume.toml` emits a warning
+(`daemon.program_resume.invalid_rules`) and denies every resume. The first rule matching the exact
+command spelling and a canonical directory subtree wins. Bare command names bind to an absolute
+executable, checked against the launch shell's PATH. Flags are individually kept, dropped, or
+refused with declared value arity. Unknown arguments deny the record. The defaults contain no allow
+rules. A recognized harness with a resume takes precedence.
+'''
+why = '''
+The daemon can restore before any window attaches, so it needs to see revocations from a local file
+at launch, including on a remote machine. Keeping these rules in a dedicated `resume.toml` avoids
+half-reading the app's `config.toml` and documents `resume.toml` as the one exception to daemons
+reading no config file (revisitable once the Lua plugin work is built). Warning on a malformed file
+surfaces a broken policy because every resume is denied while the file is invalid. An explicit
+executable binding and flag allowlist prevent authenticated terminal output from making arbitrary
+commands eligible for later unattended execution.
+'''
+change = "Move OSC 7577 resume trust rules out of config.toml into a dedicated resume.toml beside config.toml, validate and warn when malformed, and note that this exception is revisitable once plugins are built."
+review = "Overnight design decision for morning review"
