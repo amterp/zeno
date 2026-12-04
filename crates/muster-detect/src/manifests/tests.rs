@@ -1004,11 +1004,22 @@ fn a_variant_that_cannot_be_used_lends_its_adapter_to_nobody() {
 
 #[test]
 fn an_id_that_differs_only_by_an_executable_suffix_is_another_agent() {
+    let shipped = Overrides::new(
+        "suffix-id-shipped",
+        &[("sprocket/manifest.toml", &harness("sprocket", "1"))],
+    );
     let overrides =
-        Overrides::new("suffix-id", &[("claude.exe.toml", &harness("claude.exe", "1"))]);
-    let (manifests, _) = load(&[], Some(&overrides.0));
-    assert_eq!(manifests.source(&Agent::new("claude")), Some(&Source::BuiltIn));
-    assert!(manifests.source(&Agent::new("claude.exe")).is_some());
+        Overrides::new("suffix-id", &[("sprocket.exe.toml", &harness("sprocket.exe", "1"))]);
+    let (manifests, _) = Manifests::load(&Sources {
+        shipped: Some(&shipped.0),
+        overrides: Some(&overrides.0),
+        ..Sources::default()
+    });
+    assert_eq!(
+        manifests.source(&Agent::new("sprocket")),
+        Some(&Source::Shipped(shipped.0.join("sprocket")))
+    );
+    assert!(manifests.source(&Agent::new("sprocket.exe")).is_some());
 }
 
 #[test]
