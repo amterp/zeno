@@ -15,7 +15,9 @@ use muster_daemon_proto::{self as proto, messaging, session_request};
 use muster_harness::requests::{
     beside, close_request, create, expect, in_new_tab, make, session, snapshot, until_text,
 };
-use muster_harness::{Daemon, FAKE_INBOX, Input, Layout, until_some};
+use muster_harness::{
+    Daemon, FAKE_INBOX, Input, Layout, fake_agent_manifest, until_some, variant_manifest,
+};
 use serde_json::{Value, json};
 
 fn muster(daemon: &Daemon, arguments: &[&str]) -> Output {
@@ -1214,6 +1216,35 @@ fn ack_marks_the_humans_messages_read_through_one_message() {
     assert_eq!(read, "--- review #5 | a -> @human ---\nthe eleventh\n--- end review #5 | a ---");
 }
 
+/// The first line a connection to `listener` carries, failing rather than waiting for one that
+/// never comes; connections with nothing on them are the daemon asking whether the session is
+/// there.
+fn first_line(listener: &std::os::unix::net::UnixListener) -> String {
+    listener.set_nonblocking(true).unwrap();
+    until_some("the daemon to write a wake to the inbox", || {
+        let (connection, _) = listener.accept().ok()?;
+        connection.set_nonblocking(false).unwrap();
+        // macOS refuses a timeout on a connection its peer has closed, whose read ends at once.
+        let _ = connection.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(connection), &mut line).ok()?;
+        Some(line).filter(|line| !line.is_empty())
+    })
+}
+
+/// `muster` run as a session outside any pane, with `variable` naming `inbox`.
+fn as_session(daemon: &Daemon, variable: &str, inbox: &Path, arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_muster"))
+        .args(arguments)
+        .env_clear()
+        .env("HOME", daemon.root().join("home"))
+        .env("PATH", "/usr/bin:/bin")
+        .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+        .env(variable, inbox)
+        .output()
+        .unwrap()
+}
+
 /// A session outside any pane, of a harness whose adapter declares its inbox, is the caller its
 /// inbox names and is woken with the line its adapter declares: nothing about the harness is
 /// Muster's own.
@@ -1223,34 +1254,72 @@ fn a_session_is_known_and_woken_by_the_inbox_its_harness_declares() {
         Daemon::start_detecting_laid_out("sprocket", Layout::Directory { adapter: true }, &[]);
     let inbox = daemon.root().join("sprocket.inbox");
     let listener = std::os::unix::net::UnixListener::bind(&inbox).unwrap();
-    let as_the_session = |arguments: &[&str], inbox: &Path| {
-        Command::new(env!("CARGO_BIN_EXE_muster"))
-            .args(arguments)
-            .env_clear()
-            .env("HOME", daemon.root().join("home"))
-            .env("PATH", "/usr/bin:/bin")
-            .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
-            .env(FAKE_INBOX, inbox)
-            .output()
-            .unwrap()
-    };
-    ok(&as_the_session(&["msg", "join", "--name", "receiver", "--group", "review"], &inbox));
-    // Set but empty is no inbox, so the same command is somebody else: the human here.
-    let unset = as_the_session(&["msg", "who", "--group", "review"], Path::new(""));
-    ok(&unset);
+    let joined = as_session(&daemon, FAKE_INBOX, &inbox, &["msg", "join", "--name", "receiver"]);
+    assert!(ok(&joined).contains("receiver"), "{}", ok(&joined));
+    ok(&as_session(&daemon, FAKE_INBOX, &inbox, &["msg", "join", "--group", "review"]));
     ok(&muster(&daemon, &["msg", "--as", "sender", "join", "--group", "review"]));
     ok(&muster(&daemon, &["msg", "--as", "sender", "post", "for the session"]));
 
-    // A connection with nothing on it is the daemon asking whether the session is there.
-    let line = std::iter::repeat_with(|| {
-        let (connection, _) = listener.accept().unwrap();
-        let mut line = String::new();
-        std::io::BufRead::read_line(&mut std::io::BufReader::new(connection), &mut line).unwrap();
-        line
-    })
-    .find(|line| !line.is_empty())
-    .unwrap();
+    let line = first_line(&listener);
     let wake: Value = serde_json::from_str(&line).unwrap();
     let said = wake["to_the_fake_agent"].as_str().unwrap_or_default();
     assert!(said.contains("review") && said.contains("sender"), "{line}");
+}
+
+/// Which harness declares an inbox is the daemon's to say, with every layer it loads: a variant
+/// whose base is a person's override file has the inbox its own adapter declares.
+#[test]
+fn a_variant_over_an_overridden_base_is_known_by_its_own_inbox() {
+    let adapter = "contract = 1\nname = \"Cog\"\n\n[inbox]\ntransport = \"unix-line\"\n\
+                   environment = \"COG_INBOX\"\nwake = '{\"cog\":{text:json}}'\n";
+    let base = fake_agent_manifest("sprocket");
+    let variant = variant_manifest("cog", "sprocket");
+    let daemon = Daemon::start_with_files(&[
+        ("agent-detection/sprocket.toml", &base),
+        ("harnesses/cog/manifest.toml", &variant),
+        ("harnesses/cog/adapter.toml", adapter),
+    ]);
+    let inbox = daemon.root().join("cog.inbox");
+    let listener = std::os::unix::net::UnixListener::bind(&inbox).unwrap();
+    let joined = as_session(
+        &daemon,
+        "COG_INBOX",
+        &inbox,
+        &["msg", "join", "--name", "receiver", "--group", "g"],
+    );
+    assert!(!ok(&joined).contains("@human"), "{}", ok(&joined));
+    ok(&muster(&daemon, &["msg", "--as", "sender", "join", "--group", "g"]));
+    ok(&muster(&daemon, &["msg", "--as", "sender", "post", "for cog"]));
+
+    let wake: Value = serde_json::from_str(&first_line(&listener)).unwrap();
+    assert!(wake["cog"].is_string(), "{wake}");
+}
+
+/// A msg command reads no harness definitions of its own, so one that cannot be read, here an
+/// adapter file that is a FIFO nobody writes, does not hold it up.
+#[test]
+fn a_msg_command_waits_on_no_harness_file() {
+    let daemon = Daemon::start_built();
+    let home = daemon.root().join("blocked-home");
+    std::fs::create_dir_all(home.join("harnesses/sprocket")).unwrap();
+    std::fs::write(home.join("harnesses/sprocket/manifest.toml"), fake_agent_manifest("sprocket"))
+        .unwrap();
+    let fifo =
+        std::ffi::CString::new(home.join("harnesses/sprocket/adapter.toml").to_str().unwrap())
+            .unwrap();
+    // SAFETY: mkfifo reads a NUL-terminated path the test owns.
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    let mut reading = Command::new(env!("CARGO_BIN_EXE_muster"))
+        .args(["msg", "read", "--if-unread"])
+        .env_clear()
+        .env("MUSTER_HOME", &home)
+        .env("PATH", "/usr/bin:/bin")
+        .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let finished =
+        until_some("the read to finish without the adapter file", || reading.try_wait().unwrap());
+    assert!(finished.success() || finished.code().is_some());
 }

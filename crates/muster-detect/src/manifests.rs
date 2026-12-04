@@ -571,17 +571,6 @@ impl Manifests {
         Ok((manifest, bases))
     }
 
-    /// The harness whose inbox the process with `environment` was given, by id, with the socket:
-    /// the first by id when more than one is set, as when one harness runs inside another.
-    pub fn inbox_in<'e>(
-        &self,
-        environment: &'e std::collections::BTreeMap<String, String>,
-    ) -> Option<(&str, &'e str)> {
-        self.adapters().into_iter().find_map(|(id, adapter)| {
-            adapter.inbox()?.discover(environment).map(|socket| (id, socket))
-        })
-    }
-
     /// The only harness in use that declares an inbox, by id: none when no harness or several do.
     pub fn sole_inbox(&self) -> Option<&str> {
         let mut declaring =

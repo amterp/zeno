@@ -1531,6 +1531,17 @@ impl<S: Store> Messaging<S> {
 
     /// What became of the wakes a post returned: a participant whose inbox would not take one
     /// is gone until it joins again.
+    /// A wake that could not be tried, rather than one the participant's inbox refused: it is
+    /// woken again by the next message, and not taken for gone.
+    pub fn not_tried(&mut self, wake: &Wake) -> Result<(), Refusal> {
+        let Some(participant) = self.participants.get_mut(&wake.name) else {
+            return Ok(());
+        };
+        participant.woken.remove(&wake.notice.group);
+        participant.rewoken.remove(&wake.notice.group);
+        self.save()
+    }
+
     pub fn delivered(&mut self, wake: &Wake, reached: bool) -> Result<(), Refusal> {
         if reached {
             return Ok(());
@@ -2791,8 +2802,18 @@ impl<S: Store> Messaging<S> {
             participant.woken.clear();
             participant.rewoken.clear();
         }
-        if caller.inbox.is_some() {
-            participant.inbox.clone_from(&caller.inbox);
+        if let Some(inbox) = &caller.inbox {
+            // A caller that does not say its harness, as an older one does, leaves the harness
+            // known for the same address.
+            let known = participant
+                .inbox
+                .as_ref()
+                .filter(|kept| *kept == inbox && inbox.harness.is_empty())
+                .map(|kept| kept.harness.clone());
+            participant.inbox = Some(Inbox {
+                harness: known.unwrap_or_else(|| inbox.harness.clone()),
+                ..inbox.clone()
+            });
             participant.gone = false;
         }
         if caller.pane.is_some() {

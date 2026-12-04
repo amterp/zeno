@@ -364,7 +364,7 @@ pub(crate) fn serve(
     let mut forward_lease = None;
 
     loop {
-        let request = match connection::receive::<proto::Request>(&mut stream) {
+        let mut request = match connection::receive::<proto::Request>(&mut stream) {
             Ok(Some(request)) => request,
             Ok(None) => break,
             Err(error) => {
@@ -400,6 +400,9 @@ pub(crate) fn serve(
         // the next, once letting go of this one has done the work it left on panes' terminals,
         // so an answer still means the request has taken effect. A snapshot leaves no such work,
         // and its answer goes under this lock, beside the state it describes.
+        if let Some(Service::Msg(message)) = request.service.as_mut() {
+            messages::choose_inbox(shared, message);
+        }
         let sender = sender_of(peer, request.service.as_ref(), shared);
         let handled = match request.service {
             Some(Service::Pane(proto::PaneRequest {

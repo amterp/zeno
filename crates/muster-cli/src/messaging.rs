@@ -8,12 +8,12 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Read;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use clap::{Args, Subcommand};
-use muster_adapters::inbox;
 use muster_daemon_proto::connection;
 use muster_daemon_proto::messaging::{
     self as spelling, ACK, CLOSE, GROUP, GROUPS, JOIN, LEAVE, LOG, OPEN, PAUSE, POST, READ, RESUME,
@@ -348,14 +348,23 @@ fn post_body(
     }
 }
 
-/// The inbox of the session this runs in: the one whose variable an adapter in use declares is
-/// set, as that adapter's harness's. The inode tells this session's socket from a later one bound
-/// to the same path, so a socket that cannot be looked at is no inbox anyone can wake.
-fn inbox_in(environment: &BTreeMap<String, String>) -> Option<msg_request::Inbox> {
-    let manifests = crate::harness::adapters_loaded(environment);
-    let (harness, socket) = manifests.inbox_in(environment)?;
-    let inode = inbox::inode(socket).ok()?;
-    Some(msg_request::Inbox { socket: socket.to_owned(), inode, harness: harness.to_owned() })
+/// Every Unix socket the environment names, with the variable naming it: the daemon takes the
+/// caller's inbox from among them, by which variable a harness's adapter declares. Only absolute
+/// paths are looked at, and only their metadata, so a FIFO is never opened.
+fn offered_inboxes(environment: &BTreeMap<String, String>) -> Vec<msg_request::Inbox> {
+    environment
+        .iter()
+        .filter(|(_, path)| path.starts_with('/'))
+        .filter_map(|(variable, path)| {
+            let found = std::fs::metadata(path).ok()?;
+            found.file_type().is_socket().then(|| msg_request::Inbox {
+                socket: path.clone(),
+                inode: found.ino(),
+                harness: String::new(),
+                variable: variable.clone(),
+            })
+        })
+        .collect()
 }
 
 pub fn parse(
@@ -367,6 +376,7 @@ pub fn parse(
     let caller = msg_request::Caller {
         as_name: identity.as_name.clone(),
         inbox: None,
+        offered: Vec::new(),
         pane: environment.get(environment::PANE_NAME).filter(|pane| !pane.is_empty()).cloned(),
         directory: here.map(|here| here.display().to_string()),
         // Distinguish unset from present-but-empty: an empty MUSTER_PANE_TOKEN is sent so older
@@ -503,7 +513,7 @@ pub fn run(
         }
     }
     if let Some(caller) = messaging.request.caller.as_mut() {
-        caller.inbox = inbox_in(environment);
+        caller.offered = offered_inboxes(environment);
     }
     let socket = daemon::socket_or_refusal(environment)?;
     if let Some(pick) = messaging.answer

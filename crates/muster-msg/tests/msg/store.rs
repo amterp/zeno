@@ -365,3 +365,20 @@ fn an_inbox_kept_without_its_harness_is_the_same_address() {
     assert_eq!(kept, named);
     assert_ne!(kept, Inbox { inode: 8, ..named });
 }
+
+/// A caller that does not say its harness, as an older one does, leaves the harness known for
+/// the same inbox; one that says another changes it.
+#[test]
+fn a_caller_not_saying_its_harness_keeps_the_one_known() {
+    let mut service = Messaging::new(Memory::default());
+    let saying = |harness: &str| Caller {
+        inbox: Some(Inbox { harness: harness.to_string(), ..session("a").inbox.unwrap() }),
+        ..Caller::default()
+    };
+    service.join(&saying("sprocket"), Some("a"), Some("g"), &Everyone, 1).unwrap();
+    service.read(&saying(""), None, &Everyone).unwrap();
+    let kept = |service: &Messaging<Memory>| service.participant("a").unwrap().inbox.clone();
+    assert_eq!(kept(&service).unwrap().harness, "sprocket");
+    service.read(&saying("gear"), None, &Everyone).unwrap();
+    assert_eq!(kept(&service).unwrap().harness, "gear");
+}

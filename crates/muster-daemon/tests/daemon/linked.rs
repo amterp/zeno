@@ -313,6 +313,7 @@ impl Inbox {
                 socket: self.path.display().to_string(),
                 inode,
                 harness: "claude".to_string(),
+                variable: String::new(),
             }),
             ..msg_request::Caller::default()
         }

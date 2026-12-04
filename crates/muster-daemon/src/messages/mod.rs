@@ -767,6 +767,41 @@ pub(crate) fn as_nested(mut request: proto::MsgRequest, its_own: bool) -> proto:
     request
 }
 
+/// Takes the caller's inbox from the sockets its environment named: the one whose variable the
+/// adapter of a harness in use declares, the first such harness by id, as that harness's. Before
+/// the manifests load, nothing can say which socket is an inbox, and the caller has none.
+pub(crate) fn choose_inbox(shared: &Shared, request: &mut proto::MsgRequest) {
+    let Some(caller) = request.caller.as_mut() else { return };
+    let offered = std::mem::take(&mut caller.offered);
+    if caller.inbox.is_some() || offered.is_empty() {
+        return;
+    }
+    let Some(manifests) = shared.detecting.manifests_within(crate::control::MANIFESTS_PATIENCE)
+    else {
+        log::warn(
+            "msg.inbox.unread",
+            fields! {
+                "error" => "the harness definitions have not loaded, so no adapter can say which \
+                            of the caller's sockets is its session's inbox",
+                "impact" => "a session outside a pane is taken for the human, or its pane's \
+                             agent, for this one request",
+                "check" => "the daemon's log for why its harness definitions are slow to load",
+            },
+        );
+        return;
+    };
+    caller.inbox = manifests.adapters().into_iter().find_map(|(id, adapter)| {
+        let declared = adapter.inbox()?;
+        let offer = offered.iter().find(|offer| offer.variable == declared.environment)?;
+        Some(proto::msg_request::Inbox {
+            socket: offer.socket.clone(),
+            inode: offer.inode,
+            harness: id.to_string(),
+            variable: offer.variable.clone(),
+        })
+    });
+}
+
 /// Whether `inbox`, a nested agent's own, is that of a participant other than the one in `pane`:
 /// a nested session that joined under a name of its own. A store from before nested agents were
 /// told apart may have given the pane's participant that inbox, and that one is the pane's.
@@ -1269,10 +1304,15 @@ fn ring(shared: &Shared, holding: Holding) -> Rang {
     }
     // Rung, or left for the doorbell: either way it has something to look at.
     shared.doorbell.nudge();
-    let failed = wake(shared, &sending);
-    if !failed.is_empty() || !refused_rings.is_empty() {
+    let (failed, untried) = wake(shared, &sending);
+    if !failed.is_empty() || !untried.is_empty() || !refused_rings.is_empty() {
         let mut messages = shared.messages();
         if !messages.handing_over {
+            for wake in &untried {
+                if let Err(refusal) = messages.service.not_tried(wake) {
+                    kept_nothing(&refusal);
+                }
+            }
             for wake in &failed {
                 if let Err(refusal) = messages.service.delivered(wake, false) {
                     kept_nothing(&refusal);
@@ -2109,17 +2149,32 @@ fn changed(what: &str, changed: Changed, telling: &mut Vec<Tell>) -> (String, An
     (changed.by, answer)
 }
 
-/// Delivers each wake, returning those that could not be.
-fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> Vec<&'a Wake> {
-    let mut failed = Vec::new();
+/// Delivers each wake, returning those that could not be, and those that could not be tried
+/// yet.
+fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> (Vec<&'a Wake>, Vec<&'a Wake>) {
+    let (mut failed, mut untried) = (Vec::new(), Vec::new());
     let mut manifests = None;
     for wake in wakes {
         let Via::Inbox(inbox) = &wake.via else { continue };
         let manifests = manifests.get_or_insert_with(|| {
             shared.detecting.manifests_within(crate::control::MANIFESTS_PATIENCE)
         });
+        let Some(manifests) = manifests.as_deref() else {
+            log::warn(
+                "msg.wake.untried",
+                fields! {
+                    "name" => wake.name,
+                    "error" => "the harness definitions have not loaded, so no adapter can say \
+                                what a wake on its inbox is",
+                    "impact" => "it is not woken for this message; the next message tries again",
+                    "check" => "the daemon's log for why its harness definitions are slow to load",
+                },
+            );
+            untried.push(wake);
+            continue;
+        };
         let Some((line, harness)) =
-            declared_wake(shared, manifests.as_deref(), &wake.name, inbox, &wake.notice)
+            declared_wake(shared, manifests, &wake.name, inbox, &wake.notice)
         else {
             failed.push(wake);
             continue;
@@ -2161,32 +2216,18 @@ fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> Vec<&'a Wake> {
             }
         }
     }
-    failed
+    (failed, untried)
 }
 
 /// The line that wakes the participant `name` on `inbox`, as its harness's adapter declares it,
 /// with that harness's name; none, said in the log, when no adapter in use says.
 fn declared_wake(
     shared: &Shared,
-    manifests: Option<&muster_detect::Manifests>,
+    manifests: &muster_detect::Manifests,
     name: &str,
     inbox: &Inbox,
     notice: &muster_msg::Notice,
 ) -> Option<(String, String)> {
-    let Some(manifests) = manifests else {
-        log::warn(
-            "msg.wake.unencoded",
-            fields! {
-                "name" => name,
-                "error" => "the harness definitions have not loaded, so no adapter can say what \
-                            a wake on its inbox is",
-                "impact" => "the participant is marked gone and is not woken again until it \
-                             joins or runs a msg command",
-                "check" => "the daemon's log for why its harness definitions are slow to load",
-            },
-        );
-        return None;
-    };
     let (harness, from) = inbox_harness(shared, manifests, name, inbox);
     let adapter = harness.as_deref().and_then(|harness| manifests.adapter_for(harness));
     let Some((adapter, declared)) = adapter.and_then(|adapter| Some((adapter, adapter.inbox()?)))
@@ -3235,6 +3276,7 @@ mod tests {
             socket: "/tmp/nested.sock".to_string(),
             inode: 7,
             harness: String::new(),
+            variable: String::new(),
         };
         let nested = |as_name: Option<&str>, inbox: Option<asked::Inbox>, request, its_own| {
             let caller = Called {
@@ -3243,6 +3285,7 @@ mod tests {
                 pane: Some("p1".to_string()),
                 directory: None,
                 token: None,
+                offered: Vec::new(),
             };
             let request = proto::MsgRequest { caller: Some(caller), request: Some(request) };
             let caller = as_nested(request, its_own).caller.unwrap();
