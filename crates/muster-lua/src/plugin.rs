@@ -17,8 +17,8 @@ use crate::command::{ActionSpec, CommandSpec};
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
 use crate::duration;
 use crate::host::{
-    Clock, Decoration, DecorationKind, Expect, Guards, Host, Intent, Json, JsonMap, Kind, OpKey,
-    PluginId, Publication, Refused, Tone, TypedAs, World, caps,
+    Clock, Decoration, DecorationKind, Delivery, Expect, Guards, Host, Intent, Json, JsonMap, Kind,
+    OpKey, PluginId, Publication, Refused, Tone, TypedAs, World, caps,
 };
 use crate::loader::PluginSource;
 use crate::sandbox;
@@ -627,7 +627,17 @@ fn intent_from(name: &str, pane: Option<String>, opts: &mut Opts) -> mlua::Resul
                 to,
                 group,
                 body: opts.required("body")?,
-                urgent: opts.flag("urgent")?,
+                delivery: match opts.string("delivery")?.as_deref() {
+                    None => None,
+                    Some("now") => Some(Delivery::Now),
+                    Some("when-idle") => Some(Delivery::WhenIdle),
+                    Some(other) => {
+                        return Err(wrong(format!(
+                            "{}: `delivery` is 'now' or 'when-idle', and is '{other}'",
+                            opts.what
+                        )));
+                    }
+                },
                 alone: opts.flag("alone")?,
                 options: opts.strings("options")?,
                 guards,

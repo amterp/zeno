@@ -20,9 +20,9 @@ use crate::service::{
     renamed,
 };
 use crate::{
-    Action, AnsweredWait, Answering, Caller, Change, Entry, HUMAN, Joined, Left, Liveness, MUSTER,
-    Member, Messaging, Policy, Posted, Presence, Reach, Refusal, Removed, Store, Unread, Via, Wake,
-    What,
+    Action, AnsweredWait, Answering, Caller, Change, Delivery, Entry, HUMAN, Joined, Left,
+    Liveness, MUSTER, Member, Messaging, Policy, Posted, Presence, Reach, Refusal, Removed, Store,
+    Unread, Via, Wake, What,
 };
 
 /// Another machine's daemon, as a link to it knows it.
@@ -141,6 +141,7 @@ impl Peer {
             allow: table(policy.allow),
             membership: names(policy.membership),
             urgent: names(policy.urgent),
+            delivery: policy.delivery,
             paused: policy.paused,
         }
     }
@@ -242,7 +243,9 @@ pub enum Call {
         group: String,
         to: Vec<String>,
         body: String,
-        urgent: bool,
+        /// When it reaches its recipients, against the group's own delivery.
+        #[serde(default)]
+        delivery: Option<Delivery>,
         no_reply: bool,
         answers: Vec<String>,
         recommended: Option<String>,
@@ -871,7 +874,7 @@ impl<S: Store> Messaging<S> {
             author,
             to: addressees,
             body: draft.body.to_string(),
-            urgent: draft.urgent,
+            delivery: draft.delivery,
             no_reply: draft.no_reply,
             answers: draft.answers.to_vec(),
             recommended: draft.recommended.map(str::to_string),
@@ -1462,6 +1465,7 @@ impl<S: Store> Messaging<S> {
             allow: table(policy.allow),
             membership: names(policy.membership),
             urgent: names(policy.urgent),
+            delivery: policy.delivery,
             paused: policy.paused,
         }
     }
@@ -1515,7 +1519,7 @@ impl<S: Store> Messaging<S> {
                 group,
                 to,
                 body,
-                urgent,
+                delivery,
                 no_reply,
                 answers,
                 recommended,
@@ -1529,7 +1533,7 @@ impl<S: Store> Messaging<S> {
                     group,
                     to,
                     body,
-                    urgent,
+                    delivery,
                     no_reply,
                     answers,
                     recommended,
@@ -1769,7 +1773,7 @@ impl<S: Store> Messaging<S> {
             group,
             to,
             body,
-            urgent,
+            delivery,
             no_reply,
             answers,
             recommended,
@@ -1797,7 +1801,7 @@ impl<S: Store> Messaging<S> {
         let from = Some(peer.name.as_str());
         let content = Content {
             body: &body,
-            urgent,
+            delivery,
             no_reply,
             answers: &answers,
             recommended: recommended.as_deref(),
@@ -1971,7 +1975,7 @@ struct Forwarded {
     group: String,
     to: Vec<String>,
     body: String,
-    urgent: bool,
+    delivery: Option<Delivery>,
     no_reply: bool,
     answers: Vec<String>,
     recommended: Option<String>,

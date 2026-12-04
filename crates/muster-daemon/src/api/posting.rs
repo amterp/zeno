@@ -59,6 +59,7 @@ pub(super) fn post(
             to,
             body,
             urgent: asked.urgent,
+            when_idle: asked.when_idle,
             no_reply: asked.no_reply,
             answers: asked.answers.clone(),
             answering: asked.answering.as_ref().map(|answering| proto::msg_request::Answering {

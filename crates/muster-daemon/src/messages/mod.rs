@@ -93,10 +93,10 @@ use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_daemon_proto::messaging::{self, GROUP, JOIN, LOG, READ, WHO};
 use muster_msg::{
-    Action, Activity, AnsweredWait, Answering, Away, Caller, Change, Changed, Draft, Entry, Found,
-    Inbox, LARGEST_BODY, LONGEST_ANSWER, LONGEST_GROUP, Liveness, MOST_ANSWERS, Messaging,
-    Operation, Page, Paged, Participant, Policy, Presence, Reach, Refusal, Repeat, Ringable, Route,
-    Settled, Tell, Via, Wake, What,
+    Action, Activity, AnsweredWait, Answering, Away, Caller, Change, Changed, Delivery, Draft,
+    Entry, Found, Inbox, LARGEST_BODY, LONGEST_ANSWER, LONGEST_GROUP, Liveness, MOST_ANSWERS,
+    Messaging, Operation, Page, Paged, Participant, Policy, Presence, Reach, Refusal, Repeat,
+    Ringable, Route, Settled, Tell, Via, Wake, What,
 };
 use proto::answer::Detail;
 use proto::msg_answer::{self, Answer};
@@ -564,10 +564,17 @@ impl Messages {
                 let asked = set.policy.unwrap_or_default();
                 // A client or a machine from before 1.3 says nothing of urgent posts; leaving
                 // them as they were keeps a restriction it cannot see from being lifted.
+                // Likewise for a group's delivery, from before 1.20.
                 let unsaid = asked.urgent.is_none();
+                let delivery_unsaid = asked.when_idle.is_none();
                 let mut policy = policy_from(asked);
-                if unsaid && let Some(kept) = self.service.policy(&set.group) {
-                    policy.urgent.clone_from(&kept.urgent);
+                if let Some(kept) = self.service.policy(&set.group) {
+                    if unsaid {
+                        policy.urgent.clone_from(&kept.urgent);
+                    }
+                    if delivery_unsaid {
+                        policy.delivery = kept.delivery;
+                    }
                 }
                 let changed_it =
                     self.service.group_set(caller, &set.group, policy, panes, now_ms())?;
@@ -1901,7 +1908,8 @@ fn unsupported(
     }
     if post.urgent && speaks.minor < URGENT_SINCE {
         let words = format!(
-            "{kept_on}, which cannot post urgently. Update Muster there, or post without --urgent"
+            "{kept_on}, which cannot post to reach an agent at work. Update Muster there, or post \
+             without --now"
         );
         return Some(("urgent_unsupported", words));
     }
@@ -1947,7 +1955,7 @@ fn draft_of<'a>(
         to: &post.to,
         found,
         body: &post.body,
-        urgent: post.urgent,
+        delivery: delivery_asked(post.urgent, post.when_idle),
         no_reply: post.no_reply,
         answers: &post.answers,
         recommended: post.recommended.as_deref(),
@@ -2868,8 +2876,8 @@ pub(super) fn words(refusal: &Refusal) -> String {
             names(allowed)
         ),
         Refusal::NotUrgent { group, urgent } => format!(
-            "{group}'s policy does not let you post urgently; only {} may. Post without \
-             --urgent, and whom it is for are woken once they are idle",
+            "{group}'s policy lets only {} post against its delivery. Post without --now and \
+             --when-idle, and it reaches whom it is for when the group delivers",
             names(urgent)
         ),
         Refusal::NotPermitted { name, group, action: Action::Make, permitted } => format!(
@@ -3144,6 +3152,7 @@ pub(super) fn policy_of(policy: &Policy) -> proto::msg_request::Policy {
         membership: policy.membership.clone(),
         paused: policy.paused,
         urgent: Some(proto::msg_request::Names { names: policy.urgent.clone() }),
+        when_idle: Some(policy.delivery == Delivery::WhenIdle),
     }
 }
 
@@ -3157,8 +3166,23 @@ pub(super) fn policy_from(policy: proto::msg_request::Policy) -> Policy {
         membership: policy.membership,
         // A policy from before 1.3 says nothing about it, which is the default.
         urgent: policy.urgent.map_or_else(|| Policy::default().urgent, |names| names.names),
+        delivery: if policy.when_idle == Some(true) { Delivery::WhenIdle } else { Delivery::Now },
         paused: policy.paused,
     }
+}
+
+/// The delivery a post asks for, against its group's; none for the group's own.
+pub(super) fn delivery_asked(now: bool, when_idle: bool) -> Option<Delivery> {
+    match (now, when_idle) {
+        (true, _) => Some(Delivery::Now),
+        (false, true) => Some(Delivery::WhenIdle),
+        (false, false) => None,
+    }
+}
+
+/// [`delivery_asked`] as a post's two flags.
+pub(super) fn delivery_flags(delivery: Option<Delivery>) -> (bool, bool) {
+    (delivery == Some(Delivery::Now), delivery == Some(Delivery::WhenIdle))
 }
 
 pub(super) fn activity_of(activity: Option<Activity>) -> msg_answer::Activity {

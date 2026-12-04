@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use muster_api as api;
-use muster_msg::{Entry, GroupSummary, Messaging, Policy, Store, What};
+use muster_msg::{Delivery, Entry, GroupSummary, Messaging, Policy, Store, What};
 use prost::Message;
 
 use super::hub::{Api, Cause, Feed, ForPeers};
@@ -171,10 +171,11 @@ impl Published {
             .filter(|entry| entry.seq > asked.after && entry.seq <= through)
             .collect();
         let answers = answers(entries);
+        let delivery = delivery_of(service, &group);
         let mut page = Vec::new();
         let mut bytes = 0;
         for entry in range.iter().rev() {
-            let entry = entry_of(entry, answers.get(&entry.seq).copied());
+            let entry = entry_of(entry, answers.get(&entry.seq).copied(), delivery);
             // A field's tag and length come to a few bytes past the entry's own.
             bytes += entry.encoded_len() + 8;
             if !page.is_empty() && bytes > PAGE_BYTES {
@@ -309,11 +310,12 @@ fn deleted(api: &Telling<'_>, kept: Kept) {
 fn logged<S: Store>(api: &Telling<'_>, service: &Messaging<S>, group: &str, after: u64) {
     let entries = service.entries(group).unwrap_or_default();
     let new = entries.partition_point(|entry| entry.seq <= after);
+    let delivery = delivery_of(service, group);
     for entry in &entries[new..] {
         api.publish(api::Topic::Messages, || {
             api::event::Event::Logged(api::Logged {
                 group: group.to_string(),
-                entry: Some(entry_of(entry, None)),
+                entry: Some(entry_of(entry, None, delivery)),
             })
         });
     }
@@ -345,6 +347,7 @@ fn unread<S: Store>(
 fn unread_of<S: Store>(service: &Messaging<S>, group: &str, place: Option<u64>) -> api::Unread {
     let waiting = service.human_waiting(group);
     let listed = &waiting[waiting.len().saturating_sub(WAITING_LISTED)..];
+    let delivery = delivery_of(service, group);
     api::Unread {
         group: group.to_string(),
         place,
@@ -356,7 +359,7 @@ fn unread_of<S: Store>(service: &Messaging<S>, group: &str, place: Option<u64>) 
                 at_ms: post.at_ms,
                 author: post.author.clone(),
                 addressed: post.addressed,
-                urgent: post.urgent,
+                urgent: against(post.urgent, delivery),
             })
             .collect(),
     }
@@ -374,7 +377,20 @@ fn answers(entries: &[Entry]) -> BTreeMap<u64, u64> {
     answers
 }
 
-fn entry_of(entry: &Entry, answered_by: Option<u64>) -> api::Entry {
+/// The delivery of `group`, which this daemon holds.
+fn delivery_of<S: Store>(service: &Messaging<S>, group: &str) -> Delivery {
+    service.policy(group).map(|policy| policy.delivery).unwrap_or_default()
+}
+
+/// What the API calls urgent: a post that reached its addressees at once in a group that
+/// delivers once they are idle. Since a post reaches them at once unless its group says
+/// otherwise, a mark on every such post would say nothing, and a client from before groups
+/// had a delivery would read each as one its author asked to interrupt with.
+fn against(reached_at_once: bool, delivery: Delivery) -> bool {
+    reached_at_once && delivery == Delivery::WhenIdle
+}
+
+fn entry_of(entry: &Entry, answered_by: Option<u64>, delivery: Delivery) -> api::Entry {
     use api::entry::What as Is;
     let what = match &entry.what {
         What::Message {
@@ -393,7 +409,7 @@ fn entry_of(entry: &Entry, answered_by: Option<u64>) -> api::Entry {
             author: author.clone(),
             to: to.clone(),
             body: body.clone(),
-            urgent: *urgent,
+            urgent: against(*urgent, delivery),
             no_reply: *no_reply,
             answers: answers.clone(),
             answering: answering.as_ref().map(|answering| api::Answering {
@@ -433,5 +449,6 @@ fn policy_of(policy: &Policy) -> api::Policy {
         allow: names(&policy.allow),
         membership: policy.membership.clone(),
         urgent: policy.urgent.clone(),
+        when_idle: policy.delivery == Delivery::WhenIdle,
     }
 }

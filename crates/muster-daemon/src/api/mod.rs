@@ -85,7 +85,7 @@ const PEER_TOPICS: [api::Topic; 3] =
 
 /// Every option of a request that came in a later minor than the request: what a client of that
 /// minor tests for before relying on it, since a daemon before it refuses or misreads it.
-const OPTIONS: [&str; 6] = [
+const OPTIONS: [&str; 7] = [
     // 0.3: `msg.post` answering a question with no answer picked, in its own words.
     "msg.post.answer_in_words",
     // 0.3: `msg.post` naming the offered answer its author recommends.
@@ -97,6 +97,8 @@ const OPTIONS: [&str; 6] = [
     // 0.8: `pane.compact` and `pane.clear` as a plugin's intent, answered with IntentOutcome.
     "pane.compact.submission",
     "pane.clear.submission",
+    // 0.8: `msg.post` asking to reach its addressees once they are idle.
+    "msg.post.when_idle",
 ];
 
 /// The longest correlation id a request may carry, which the schema promises. Its answer and its

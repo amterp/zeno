@@ -60,9 +60,11 @@ pub fn offered_inboxes<'a>(
 /// command that reads them. It carries the range because Claude Code drops a message identical
 /// to one it received shortly before. It carries no body: [`wake_text_carrying`] is the wake
 /// that does, typed only where the agent's harness says which prompts it accepted, since only
-/// that, or the agent's own read, may move its cursor (MIP-4, section 5). An urgent one says to
-/// read now: it lands in the middle of a task, and a model told only how to read it finishes the
-/// task first.
+/// that, or the agent's own read, may move its cursor (MIP-4, section 5). One for a message
+/// posted to reach it at once says to read now: it may land in the middle of a task, and a model
+/// told only how to read it finishes the task first. It does not count those messages, which
+/// are most of them, since a post reaches its recipients at once unless its group says
+/// otherwise.
 pub fn wake_text(notice: &crate::msg_answer::Notice) -> String {
     format!("{}. {}", wake_head(notice), read_now_or_later(notice))
 }
@@ -143,9 +145,6 @@ fn wake_head(notice: &crate::msg_answer::Notice) -> String {
         format!("#{}-{}", notice.first, notice.last)
     };
     let mut parts = vec![format!("{} new ({range})", notice.count)];
-    if notice.urgent > 0 {
-        parts.push(format!("{} urgent", notice.urgent));
-    }
     if notice.to_you > 0 {
         parts.push(format!("{} to you", notice.to_you));
     }
@@ -158,7 +157,8 @@ fn wake_head(notice: &crate::msg_answer::Notice) -> String {
     format!("[{COMMAND}] {}: {}", notice.group, parts.join(", "))
 }
 
-/// `Read: muster msg read --group review`, or for an urgent wake, to read it now.
+/// `Read: muster msg read --group review`, or for a message posted to reach its recipients at
+/// once, to read it now.
 fn read_now_or_later(notice: &crate::msg_answer::Notice) -> String {
     let read = command(READ, &format!("--group {}", notice.group));
     let how = if notice.urgent > 0 { "Read it now, before you go on" } else { "Read" };
@@ -208,7 +208,7 @@ mod tests {
         let urgent = Notice { urgent: 2, ..notice };
         assert_eq!(
             wake_text(&urgent),
-            "[muster] review: 3 new (#40-42), 2 urgent, 1 to you, from director, critic. \
+            "[muster] review: 3 new (#40-42), 1 to you, from director, critic. \
              Read it now, before you go on: muster msg read --group review"
         );
     }
@@ -241,8 +241,8 @@ mod tests {
         let urgent = Notice { urgent: 1, ..notice };
         assert_eq!(
             wake_text_carrying(&urgent, "director", "Stop."),
-            "[muster] review: 1 new (#7), 1 urgent, 1 to you, from director. Take it in now, \
-             before you go on. director wrote: \"Stop.\""
+            "[muster] review: 1 new (#7), 1 to you, from director. Take it in now, before you \
+             go on. director wrote: \"Stop.\""
         );
     }
 

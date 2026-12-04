@@ -292,7 +292,9 @@ impl Agent {
         let asked = Asked::Post(msg_request::Post {
             body: body.to_string(),
             to: vec![to.to_string()],
+            // An ordinary post here is one that waits for its agent to be idle.
             urgent,
+            when_idle: !urgent,
             ..Default::default()
         });
         let caller = msg_request::Caller {
@@ -355,7 +357,7 @@ fn a_codex_urgent_post_still_reaches_its_running_turn() {
     assert_eq!(posted.reached[0].activity(), msg_answer::Activity::Working);
 
     let rung = agent.until_rung(1);
-    assert!(rung[0].contains("1 urgent"), "{rung:?}");
+    assert!(rung[0].contains("Read it now"), "{rung:?}");
     assert!(agent.codex_queued().is_empty());
     let record = snapshot(&mut agent.control).panes.into_iter().find(|pane| pane.pane == "p1");
     assert_eq!(record.unwrap().agent_state(), proto::AgentState::Working);
@@ -926,7 +928,7 @@ fn an_urgent_post_rings_an_agent_at_work_and_an_ordinary_one_waits_for_idle() {
     assert_eq!(
         rung,
         [format!(
-            "[muster] {0}: 2 new (#4-5), 1 urgent, 2 to you, from integrator. Read it now, before you go on: muster msg read --group {0}",
+            "[muster] {0}: 2 new (#4-5), 2 to you, from integrator. Read it now, before you go on: muster msg read --group {0}",
             agent.pair("p1")
         )]
     );
@@ -952,7 +954,7 @@ fn an_urgent_post_waits_out_a_draft_typed_while_the_agent_works() {
 
     agent.type_in("", true);
     let rung = agent.until_rung(1);
-    assert!(rung[0].contains("1 urgent"), "{rung:?}");
+    assert!(rung[0].contains("Read it now"), "{rung:?}");
     assert!(agent.heard().contains(&"half typed".to_string()), "{:?}", agent.heard());
 }
 
@@ -972,7 +974,7 @@ fn an_urgent_post_waits_out_a_dialog() {
 
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     let rung = agent.until_rung(1);
-    assert!(rung[0].contains("1 urgent"), "{rung:?}");
+    assert!(rung[0].contains("Read it now"), "{rung:?}");
 }
 
 /// An agent at work may open a dialog after its prompt was read and before the ring's Return,
@@ -1058,7 +1060,7 @@ fn an_urgent_ring_a_long_dialog_covered_is_sent_once_the_dialog_closes() {
 
     agent.daemon.unblock_agent_unasked();
     let rung = agent.until_rung(1);
-    assert!(rung[0].contains("1 urgent"), "{rung:?}");
+    assert!(rung[0].contains("Read it now"), "{rung:?}");
 }
 
 /// An urgent ring at work whose Returns the agent swallows for longer than the doorbell's first
@@ -1093,7 +1095,7 @@ fn an_urgent_ring_whose_returns_were_swallowed_is_sent_later_in_the_same_turn() 
     let unsent = |agent: &mut Agent| agent.unread().iter().any(|why| why.contains("not been sent"));
     assert!(unsent(&mut agent), "{:?}", agent.unread());
     let rung = agent.until_rung(1);
-    assert!(rung[0].contains("1 urgent"), "{rung:?}");
+    assert!(rung[0].contains("Read it now"), "{rung:?}");
     agent.daemon.until_agent("p1", proto::AgentState::Working);
     // Looked at again after the press that sent it, and forgotten: not said to sit unsent.
     until_some("the sent ring to be forgotten", || (!unsent(&mut agent)).then_some(()));
@@ -2968,7 +2970,8 @@ fn a_persons_answer_is_shown_in_the_wake_and_left_for_the_read() {
         rung.iter().map(|line| line.trim_end()).collect::<Vec<_>>(),
         [format!(
             "[muster] {group}: 1 new (#{seq}), 1 to you, from @human. @human answered #{question}: \
-             \"Answer: Run it now\". Read: muster msg read --group {group}",
+             \"Answer: Run it now\". Read it now, before you go on: muster msg read --group \
+             {group}",
             group = asked.group,
             seq = answered.seq,
             question = asked.seq,
@@ -2985,5 +2988,5 @@ fn a_persons_answer_with_a_note_is_not_shown_without_it() {
     agent.answered_by_the_person("Answer: Run it now\n\nonly after the backup finishes");
     let rung = agent.until_rung(1);
     assert!(!rung[0].contains("Run it now"), "{rung:?}");
-    assert!(rung[0].contains("Read: muster msg read"), "{rung:?}");
+    assert!(rung[0].contains("Read it now, before you go on: muster msg read"), "{rung:?}");
 }

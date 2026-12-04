@@ -18,10 +18,24 @@ pub struct Policy {
     pub allow: BTreeMap<String, Vec<String>>,
     /// Who may add or remove members and change the policy.
     pub membership: Vec<String>,
-    /// Who may post urgently, which reaches an agent mid-turn.
+    /// Who may post against the group's [`Delivery`], either way.
     #[serde(default = "everyone")]
     pub urgent: Vec<String>,
+    /// When a post reaches its recipients unless it says otherwise.
+    #[serde(default)]
+    pub delivery: Delivery,
     pub paused: bool,
+}
+
+/// When a post reaches an agent: at once, typed into its prompt or handed over by its hooks
+/// mid-turn, or once it is idle. A group sets its own; a post may ask for the other (MIP-4,
+/// section 8).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Delivery {
+    #[default]
+    Now,
+    WhenIdle,
 }
 
 fn everyone() -> Vec<String> {
@@ -36,6 +50,7 @@ impl Default for Policy {
             allow: everyone(),
             membership: vec!["*".to_string()],
             urgent: vec!["*".to_string()],
+            delivery: Delivery::Now,
             paused: false,
         }
     }
@@ -66,7 +81,7 @@ impl Policy {
         names(&self.membership, role(name))
     }
 
-    /// Whether `author` may post urgently.
+    /// Whether `author` may post against the group's delivery.
     pub(crate) fn urges(&self, author: &str) -> bool {
         names(&self.urgent, role(author))
     }
@@ -148,6 +163,7 @@ mod tests {
             ]),
             membership: set(&["director", "@human"]),
             urgent: set(&["director", "@human"]),
+            delivery: Delivery::WhenIdle,
             paused: false,
         }
     }

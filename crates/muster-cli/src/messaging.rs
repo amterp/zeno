@@ -48,9 +48,10 @@ An unaddressed post wakes every member of its group but you; `--to NAME` wakes o
 though every member can still read it. With no --group, a post goes to the one group you share \
 with the people you address, or to a new group of exactly you and them.
 
-An agent in a pane is woken once it is idle. `--urgent` reaches it while it works, typed into \
-its prompt for the turn it is running: keep it for what should change what the agent is doing \
-now, since it interrupts. `--no-reply` says you want no answer, as \"stand by\" does: it wakes \
+A post reaches an agent in a pane at once, while it works too: its hooks hand it over at its \
+next tool call, or it is typed into its prompt for the turn it is running. `--when-idle` waits \
+until the agent is idle instead, for what can wait for it to finish; a group's policy may make \
+that its default, and `--now` then reaches an agent at work. `--no-reply` says you want no answer, as \"stand by\" does: it wakes \
 as usual, and a helper of yours that reads it and stops is not reported as idle without posting.
 
 Who you are: `--as NAME` if given, else the session you run in, by the inbox its harness \
@@ -69,7 +70,8 @@ A Claude Code session started with --dangerously-skip-permissions holds a wake f
 unless it was also started with --settings '{\"crossSessionInbound\":\"accept\"}'.
 
 A group convened with a policy decides whom an unaddressed post wakes, whom you may address, \
-who may post urgently, and who may add or remove members, you included; a refusal says what it \
+when a post reaches its recipients and who may post against that, and who may add or remove \
+members, you included; a refusal says what it \
 allows. `muster msg groups` \
 shows each group's policy.
 
@@ -129,9 +131,13 @@ pub enum Verb {
         /// Post this file's contents
         #[arg(long, value_name = "PATH", conflicts_with = "text")]
         file: Option<String>,
-        /// Reach agents in panes while they work, not once they are idle
+        /// Reach agents in panes at once, while they work too, in a group that delivers once
+        /// they are idle
+        #[arg(long, conflicts_with = "when_idle")]
+        now: bool,
+        /// Reach agents in panes once they are idle, in a group that delivers at once
         #[arg(long)]
-        urgent: bool,
+        when_idle: bool,
         /// Ask for no reply, as "stand by" or "nothing further" does: it wakes whom it is for as
         /// usual, but a helper that reads it and stops is not reported as idle without posting
         #[arg(long)]
@@ -247,11 +253,11 @@ pub enum GroupVerb {
     New {
         #[arg(value_name = "GROUP")]
         group: String,
-        /// A policy file (TOML: ring, allow, membership, urgent, paused); the default lets anyone do anything
+        /// A policy file (TOML: ring, allow, membership, urgent, delivery, paused); the default lets anyone do anything
         #[arg(long, value_name = "PATH")]
         policy: Option<String>,
     },
-    /// Replace a group's ring, allow, membership and urgent with a file's; `pause` and `resume` change
+    /// Replace a group's ring, allow, membership, urgent and delivery with a file's; `pause` and `resume` change
     /// whether it is paused
     Set {
         #[arg(value_name = "GROUP")]
@@ -385,7 +391,8 @@ pub fn parse(
             group,
             to,
             file,
-            urgent,
+            now,
+            when_idle,
             no_reply,
             options,
             recommend,
@@ -399,7 +406,8 @@ pub fn parse(
                 group: group.clone(),
                 to: to.clone(),
                 body,
-                urgent: *urgent,
+                urgent: *now,
+                when_idle: *when_idle,
                 no_reply: *no_reply,
                 answers: options.clone(),
                 recommended: recommended_option(options, *recommend)?,
@@ -689,7 +697,18 @@ struct PolicyFile {
     /// Left out, the daemon's default: anyone.
     urgent: Option<Vec<String>>,
     #[serde(default)]
+    delivery: Delivery,
+    #[serde(default)]
     paused: bool,
+}
+
+/// When a post reaches its recipients unless it says otherwise.
+#[derive(Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Delivery {
+    #[default]
+    Now,
+    WhenIdle,
 }
 
 fn everyone() -> Vec<String> {
@@ -718,8 +737,8 @@ fn read_policy(path: &str, group: &str) -> Result<(msg_request::Policy, bool), T
     let file: PolicyFile = toml::from_str(&text).map_err(|error| {
         Trouble::Refused(format!(
             "{path} is not a policy: {error}\nA policy has `ring` and `allow` (tables of author \
-             to names), `membership` and `urgent` (names) and `paused`; `muster docs msg` has an \
-             example."
+             to names), `membership` and `urgent` (names), `delivery` (\"now\" or \"when-idle\") and \
+             `paused`; `muster docs msg` has an example."
         ))
     })?;
     let for_group = |name: String| name.replace(GROUP_IN_A_NAME, group);
@@ -734,6 +753,7 @@ fn read_policy(path: &str, group: &str) -> Result<(msg_request::Policy, bool), T
         allow: names(file.allow),
         membership: each(file.membership),
         urgent: file.urgent.map(|names| msg_request::Names { names: each(names) }),
+        when_idle: Some(file.delivery == Delivery::WhenIdle),
         paused: file.paused,
     };
     Ok((policy, file.paused))
@@ -910,8 +930,7 @@ fn render(
         Answer::Joined(joined) => joined_text(joined, json, &shown),
         Answer::Left(left) => left_text(left, json),
         Answer::Posted(posted) => {
-            let urgent = matches!(&request.request, Some(Asked::Post(post)) if post.urgent);
-            return posted_text(posted, urgent, json, &shown);
+            return posted_text(posted, json, &shown);
         }
         Answer::Entries(entries) => {
             let is_read = matches!(request.request, Some(Asked::Read(_)));
@@ -924,7 +943,7 @@ fn render(
         Answer::Changed(changed) => changed_text(request, changed, json),
         Answer::Resumed(resumed) => {
             // Resuming is heard or not by the members, not by whoever resumed it.
-            let text = match posted_text(resumed, false, json, &shown) {
+            let text = match posted_text(resumed, json, &shown) {
                 Ok(text) | Err(Trouble::Unheard(text)) => text,
                 Err(other) => return Err(other),
             };
@@ -1032,6 +1051,7 @@ fn groups_text(groups: &msg_answer::Groups, json: bool) -> String {
             "allow": map(&policy.allow),
             "membership": policy.membership,
             "urgent": policy.urgent.map_or_else(|| vec!["*".to_string()], |names| names.names),
+            "delivery": if policy.when_idle == Some(true) { "when-idle" } else { "now" },
             "paused": policy.paused,
         })
     };
@@ -1142,12 +1162,7 @@ fn reached(reached: &msg_answer::Reached) -> posting::Reached {
 /// What a post did for each participant it was for. Nobody live heard it - nobody woken, to be
 /// rung, already woken, held for a resume or a link, or the human - is [`Trouble::Unheard`],
 /// printed the same way.
-fn posted_text(
-    posted: &msg_answer::Posted,
-    urgent: bool,
-    json: bool,
-    shown: &Shown,
-) -> Result<String, Trouble> {
+fn posted_text(posted: &msg_answer::Posted, json: bool, shown: &Shown) -> Result<String, Trouble> {
     use msg_answer::Reach;
     let named = |wanted: Reach| -> Vec<&msg_answer::Reached> {
         posted.reached.iter().filter(|reached| reached.reach() == wanted).collect()
@@ -1170,7 +1185,6 @@ fn posted_text(
         let mut value = serde_json::json!({
             "group": posted.group,
             "seq": posted.seq,
-            "urgent": urgent,
             "woke": listed(&woke),
             "deferred": listed(&deferred),
             "already_woken": listed(&already),
@@ -1197,8 +1211,7 @@ fn posted_text(
                 id.into_iter().chain(activity(reached.activity())).chain(also).collect();
             if said.is_empty() { name } else { format!("{name} ({})", said.join(", ")) }
         };
-        let urgently = if urgent { ", urgent" } else { "" };
-        let mut lines = vec![format!("posted #{} to {}{urgently}", posted.seq, posted.group)];
+        let mut lines = vec![format!("posted #{} to {}", posted.seq, posted.group)];
         let mut woken: Vec<String> = woke.iter().map(|reached| with(reached, None)).collect();
         woken.extend(already.iter().map(|reached| with(reached, Some("already woken"))));
         if !woken.is_empty() {
@@ -1500,11 +1513,21 @@ mod tests {
     /// more message text, so a question went out with no answers to tap.
     #[test]
     fn a_post_reads_flags_after_its_text() {
-        let (body, answers, urgent, _) =
-            posted(&["Ready?", "--option", "Yes", "--option", "No", "--urgent"]).unwrap();
+        let (body, answers, now, _) =
+            posted(&["Ready?", "--option", "Yes", "--option", "No", "--now"]).unwrap();
         assert_eq!(body, "Ready?");
         assert_eq!(answers, ["Yes", "No"]);
-        assert!(urgent);
+        assert!(now);
+    }
+
+    /// A post asks for one delivery against its group's, or for none; `--urgent` is gone, since
+    /// a post reaches its recipients at once unless its group says otherwise.
+    #[test]
+    fn a_post_asks_for_now_or_when_idle_and_never_both() {
+        assert!(posted(&["hi", "--now"]).unwrap().2);
+        assert!(!posted(&["hi"]).unwrap().2);
+        assert_eq!(posted(&["hi", "--now", "--when-idle"]).unwrap_err(), "ArgumentConflict");
+        assert_eq!(posted(&["hi", "--urgent"]).unwrap_err(), "UnknownArgument");
     }
 
     /// `--help` after the message asks for help, and a post that was never meant is not sent.
@@ -1701,7 +1724,7 @@ mod tests {
     }
 
     #[test]
-    fn an_urgent_post_says_so_and_a_ring_at_a_dialog_says_what_it_waits_for() {
+    fn a_ring_at_a_dialog_says_what_it_waits_for() {
         let posted = msg_answer::Posted {
             group: "review".to_string(),
             seq: 9,
@@ -1716,13 +1739,11 @@ mod tests {
             already: false,
         };
         assert_eq!(
-            posted_text(&posted, true, false, &Shown::default()).unwrap(),
-            "posted #9 to review, urgent\nrung once it is not blocked: critic (blocked)"
+            posted_text(&posted, false, &Shown::default()).unwrap(),
+            "posted #9 to review\nrung once it is not blocked: critic (blocked)"
         );
         let json: serde_json::Value =
-            serde_json::from_str(&posted_text(&posted, true, true, &Shown::default()).unwrap())
-                .unwrap();
-        assert_eq!(json["urgent"], true);
+            serde_json::from_str(&posted_text(&posted, true, &Shown::default()).unwrap()).unwrap();
         assert_eq!(json["until"]["critic"], "unblocked");
     }
 
@@ -1744,12 +1765,11 @@ mod tests {
             already: false,
         };
         assert_eq!(
-            posted_text(&posted, false, false, &Shown::default()).unwrap(),
+            posted_text(&posted, false, &Shown::default()).unwrap(),
             "posted #4 to review\nrung once it reads its input: worker (stuck)"
         );
         let json: serde_json::Value =
-            serde_json::from_str(&posted_text(&posted, false, true, &Shown::default()).unwrap())
-                .unwrap();
+            serde_json::from_str(&posted_text(&posted, true, &Shown::default()).unwrap()).unwrap();
         assert_eq!(json["doing"]["worker"], "stuck");
         assert_eq!(json["until"]["worker"], "reading");
     }
@@ -1773,12 +1793,11 @@ mod tests {
             already: false,
         };
         assert_eq!(
-            posted_text(&posted, false, false, &Shown::default()).unwrap(),
+            posted_text(&posted, false, &Shown::default()).unwrap(),
             format!("posted #5 to review\nrung once its prompt is empty: lead (idle, {box_over})")
         );
         let json: serde_json::Value =
-            serde_json::from_str(&posted_text(&posted, false, true, &Shown::default()).unwrap())
-                .unwrap();
+            serde_json::from_str(&posted_text(&posted, true, &Shown::default()).unwrap()).unwrap();
         assert_eq!(json["held"]["lead"], box_over);
     }
 
@@ -1970,8 +1989,10 @@ mod tests {
         assert_eq!(json["groups"][0]["entries"][0]["author"], "p29te12q4t", "{json}");
     }
 
+    /// Most posts reach their recipients at once, so a mark on each would say nothing: a read
+    /// shows none, and a reader knows from its wake whether to read now.
     #[test]
-    fn an_urgent_message_says_so_where_it_is_read() {
+    fn a_message_read_carries_no_mark_of_how_it_was_delivered() {
         let message = msg_answer::Message {
             author: "director".to_string(),
             to: vec!["builder".to_string()],
@@ -1993,7 +2014,7 @@ mod tests {
         };
         assert_eq!(
             entries_text(&entries, true, false, &Shown::default()),
-            "--- review #4 | director -> builder, urgent ---\nstop\n--- end review #4 | director ---"
+            "--- review #4 | director -> builder ---\nstop\n--- end review #4 | director ---"
         );
     }
 
@@ -2211,8 +2232,8 @@ mod tests {
             reached: vec![unreachable("critic@devenv"), unreachable("@human@lap")],
             already: false,
         };
-        let text = posted_text(&posted, false, false, &Shown::default())
-            .expect("heard once the link returns");
+        let text =
+            posted_text(&posted, false, &Shown::default()).expect("heard once the link returns");
         assert_eq!(
             text,
             "posted #7 to review\nnot woken: critic@devenv (its machine cannot be reached; it \

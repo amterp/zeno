@@ -1403,7 +1403,10 @@ message NewPost {
   // At most 1 MiB. In a post picking a question's answer, a note after the answer, and may be
   // empty; in one answering in words, the answer itself, and may not.
   string body = 4;
-  // To reach its addressees while they work, where the group's policy lets its author.
+  // To reach its addressees at once, while they work too, in a group whose policy delivers once
+  // they are idle, where it lets its author. Since 0.8 a post asking for neither this nor
+  // `when_idle` is delivered as its group's policy says, which is at once unless the group says
+  // otherwise.
   bool urgent = 5;
   // Answers to offer, which make it a question: at most six, each one line of at most 120 bytes.
   repeated string answers = 6;
@@ -1434,6 +1437,10 @@ message NewPost {
   // not reported to its maker as gone idle without posting. A daemon serves it when its Welcome
   // lists the option "msg.post.no_reply"; one before 0.5 ignores the field.
   bool no_reply = 10;
+  // Since 0.8. To reach its addressees once they are idle, in a group whose policy delivers at
+  // once, where it lets its author. A daemon serves it when its Welcome lists the option
+  // "msg.post.when_idle"; one before 0.8 ignores the field, and delivers once idle anyway.
+  bool when_idle = 11;
 }
 
 // A post's group, number and initial routing outcomes.
@@ -1547,8 +1554,11 @@ message Policy {
   map<string, Names> allow = 2;
   // Who may add or remove members and change the policy.
   repeated string membership = 3;
-  // Who may post urgently, which reaches an agent while it works.
+  // Who may post against the group's delivery, either way.
   repeated string urgent = 4;
+  // Since 0.8. A post asking for neither `urgent` nor `when_idle` reaches its addressees once
+  // they are idle, rather than at once.
+  bool when_idle = 5;
 }
 
 message Names {
@@ -1576,7 +1586,9 @@ message Post {
   repeated string to = 2;
   // At most 1 MiB.
   string body = 3;
-  // Its author asked for it to reach its addressees while they work.
+  // It reached its addressees at once, while they worked too, in a group that otherwise
+  // delivers once they are idle. In a group that delivers at once every post does, and none is
+  // marked.
   bool urgent = 4;
   // Answers its author offers, which make it a question: at most six.
   repeated string answers = 5;
@@ -1748,6 +1760,7 @@ message WaitingPost {
   // It names the human among its addressees. Otherwise it was addressed to nobody and the group's
   // policy rings the human with it.
   bool addressed = 4;
+  // As a Post's `urgent`.
   bool urgent = 5;
 }
 

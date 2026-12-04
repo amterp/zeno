@@ -8,8 +8,8 @@ use crate::names::{
 };
 use crate::operations::{Operations, Repeat};
 use crate::{
-    Action, Answering, Change, Entry, GroupRecord, HUMAN, LARGEST_BODY, LONGEST_ANSWER, Log,
-    MOST_ANSWERS, MUSTER, OperationId, Policy, Refusal, Saved, Store, What, default_name,
+    Action, Answering, Change, Delivery, Entry, GroupRecord, HUMAN, LARGEST_BODY, LONGEST_ANSWER,
+    Log, MOST_ANSWERS, MUSTER, OperationId, Policy, Refusal, Saved, Store, What, default_name,
     pair_group,
 };
 
@@ -324,9 +324,8 @@ pub struct Draft<'a> {
     /// (MIP-4, section 11).
     pub found: &'a [Found],
     pub body: &'a str,
-    /// To reach its addressees mid-turn, even those woken already, rather than once they are
-    /// idle.
-    pub urgent: bool,
+    /// When it reaches its recipients, against the group's own delivery; none for the group's.
+    pub delivery: Option<Delivery>,
     /// Its author asks for no reply ([`What::Message`]'s `no_reply`).
     pub no_reply: bool,
     /// Answers its author offers, which make it a question (MIP-9, section 6).
@@ -355,7 +354,7 @@ pub struct Operation {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Content<'a> {
     pub body: &'a str,
-    pub urgent: bool,
+    pub delivery: Option<Delivery>,
     pub no_reply: bool,
     pub answers: &'a [String],
     pub recommended: Option<&'a str>,
@@ -1155,7 +1154,7 @@ impl<S: Store> Messaging<S> {
         let cursor = self.cursor(&author, &group);
         let content = Content {
             body: draft.body,
-            urgent: draft.urgent,
+            delivery: draft.delivery,
             no_reply: draft.no_reply,
             answers: draft.answers,
             recommended: draft.recommended,
@@ -1182,14 +1181,16 @@ impl<S: Store> Messaging<S> {
         presence: &dyn Presence,
         now_ms: u64,
     ) -> Result<Posted, Refusal> {
-        let urgent = content.urgent;
         let policy = &self.groups[group].policy;
-        if urgent && !policy.urges(author) {
+        let delivery = content.delivery.unwrap_or(policy.delivery);
+        if delivery != policy.delivery && !policy.urges(author) {
             return Err(Refusal::NotUrgent {
                 group: group.to_string(),
                 urgent: policy.urgent.clone(),
             });
         }
+        // Stored as what reached its recipients at once, whichever way that was decided.
+        let urgent = delivery == Delivery::Now;
         if let Some(addressee) = addressees.iter().find(|name| !policy.allows(author, name)) {
             return Err(Refusal::NotAllowed {
                 addressee: addressee.clone(),
@@ -1300,11 +1301,13 @@ impl<S: Store> Messaging<S> {
             return Err(Refusal::NoSuchGroup { group: group.to_string() });
         }
         self.here(group)?;
+        // Muster may post against any group's delivery.
+        let urgent = post.delivery.unwrap_or(self.groups[group].policy.delivery) == Delivery::Now;
         let message = What::Message {
             author: MUSTER.to_string(),
             to: to.clone(),
             body: post.body.clone(),
-            urgent: post.urgent,
+            urgent,
             no_reply: false,
             answers: post.answers.clone(),
             recommended: None,
@@ -1319,7 +1322,7 @@ impl<S: Store> Messaging<S> {
         if let Some(operation) = &post.operation {
             self.operations.posted(operation, group, seq, now_ms);
         }
-        Ok(self.posted(MUSTER, group, seq, to, post.urgent, None, presence, now_ms))
+        Ok(self.posted(MUSTER, group, seq, to, urgent, None, presence, now_ms))
     }
 
     /// Posts what Muster has to say to `to` about `about`, as [`MUSTER`]: a helper's maker told
@@ -3554,8 +3557,10 @@ impl<S: Store> Messaging<S> {
     }
 
     /// [`Self::reach`], for messages posted under `policy` rather than the group's policy now.
-    /// An `urgent` post wakes even a participant woken already and not since read: once per
-    /// batch is the rule for what can wait until a turn ends, and an urgent post cannot.
+    /// An `urgent` post, one to reach its recipients at once, wakes even a participant woken
+    /// already and not since read when every wake it had in the batch waits for it to be idle:
+    /// it cannot wait for the turn to end. One woken already by such a post is not woken again,
+    /// so a group that delivers at once still wakes once per batch.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn reach_under(
         &mut self,
@@ -3577,6 +3582,8 @@ impl<S: Store> Messaging<S> {
             return Reach::Waiting;
         };
         let woken_before = participant.woken.contains(group);
+        // The notice counts this post too.
+        let reached_at_once = notice.urgent > u64::from(urgent);
         let waiting = self
             .waiters
             .get(name)
@@ -3621,7 +3628,7 @@ impl<S: Store> Messaging<S> {
         let idle_in_pane = matches!(via, Ok(Via::Pane(_)))
             && matches!(presence.activity(participant), Some(Activity::Idle | Activity::Waiting));
         if participant.woken.contains(group)
-            && !urgent
+            && (!urgent || reached_at_once)
             && via.is_ok()
             && (to_come || presence.alive(participant))
         {
@@ -4291,8 +4298,9 @@ pub(crate) fn check_answers(answers: &[String]) -> Result<(), Refusal> {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MusterPost {
     pub body: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub urgent: bool,
+    /// When it reaches its recipients, against the group's own delivery; none for the group's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<Delivery>,
     /// Answers it offers, which make it a question.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answers: Vec<String>,

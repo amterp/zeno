@@ -1616,9 +1616,9 @@
         {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
         {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
-        {"session": "a", "do": "post", "body": "one", "urgent": true},
+        {"session": "a", "do": "post", "body": "one", "delivery": "now"},
         {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
-        {"session": "a", "do": "post", "body": "two", "urgent": true, "at_ms": 400000}
+        {"session": "a", "do": "post", "body": "two", "delivery": "now", "at_ms": 400000}
       ] },
       "expect": { "said": [
         "p1 working",
@@ -1626,8 +1626,8 @@
         "b read nothing",
         "a joined g",
         "a posted #4 to g; woke b",
-        "b read g: #3 a joined | #4 a (urgent): one",
-        "a posted #5 to g; woke b [g #5-5 x1 to-you:0 urgent:1 from a] rung p1"
+        "b read g: #3 a joined | #4 a: one",
+        "a posted #5 to g; woke b [g #5-5 x1 to-you:0 from a] rung p1"
       ] }
     },
     {
@@ -1638,7 +1638,7 @@
         {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
         {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
-        {"session": "a", "do": "post", "body": "one"},
+        {"session": "a", "do": "post", "body": "one", "delivery": "when-idle"},
         {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"do": "agent", "pane": "p1", "state": "idle"},
         {"do": "idle", "name": "b"}
@@ -1651,7 +1651,7 @@
         "a posted #4 to g; woke b",
         "b read nothing",
         "p1 idle",
-        "rewoke b [g #4-4 x1 to-you:0 from a] rung p1"
+        "rewoke b [g #4-4 x1 to-you:0 when-idle:1 from a] rung p1"
       ] }
     },
     {
@@ -1661,7 +1661,7 @@
         {"do": "agent", "pane": "p1", "state": "working"},
         {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
-        {"session": "a", "do": "post", "body": "one"},
+        {"session": "a", "do": "post", "body": "one", "delivery": "when-idle"},
         {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"session": "s1", "do": "read", "pane": "p1", "hook": "all"},
         {"session": "s1", "do": "read", "pane": "p1", "hook": "all"},
@@ -1671,9 +1671,9 @@
         "p1 working",
         "b joined g (created)",
         "a joined g",
-        "a posted #4 to g; woke b [g #4-4 x1 to-you:0 from a] rung p1",
+        "a posted #4 to g; woke b [g #4-4 x1 to-you:0 when-idle:1 from a] rung p1",
         "b read nothing",
-        "b read g: #3 a joined | #4 a: one",
+        "b read g: #3 a joined | #4 a (when idle): one",
         "b read nothing",
         "nobody read nothing"
       ] }
@@ -1705,7 +1705,7 @@
         {"do": "agent", "pane": "p1", "state": "working"},
         {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
-        {"session": "a", "do": "post", "to": ["@human"], "body": "for the person", "urgent": true},
+        {"session": "a", "do": "post", "to": ["@human"], "body": "for the person", "delivery": "now"},
         {"session": "s9", "do": "read", "pane": "p9", "hook": "at-work"},
         {"do": "who"},
         {"do": "read"}
@@ -1714,10 +1714,10 @@
         "p1 working",
         "nobody read nothing",
         "a joined g (created)",
-        "a posted #4 to @human+a; waiting @human [@human+a #4-4 x1 to-you:1 urgent:1 from a] for the windows",
+        "a posted #4 to @human+a; waiting @human [@human+a #4-4 x1 to-you:1 from a] for the windows",
         "nobody read nothing",
         "@human human, a alive",
-        "@human read @human+a: #4 a->@human (urgent): for the person"
+        "@human read @human+a: #4 a->@human: for the person"
       ] }
     },
     {
@@ -1729,7 +1729,7 @@
         {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"session": "c", "do": "join", "name": "c", "group": "g"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
-        {"session": "a", "do": "post", "body": "the lexer drops a token", "urgent": true},
+        {"session": "a", "do": "post", "body": "the lexer drops a token", "delivery": "now"},
         {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"}
       ] },
       "expect": { "said": [
@@ -1738,20 +1738,21 @@
         "b read nothing",
         "c joined g",
         "a joined g",
-        "a posted #5 to g; woke b, c [g #5-5 x1 to-you:0 urgent:1 from a]",
-        "b read g: #3 c joined | #4 a joined | #5 a (urgent): the lexer drops a token"
+        "a posted #5 to g; woke b, c [g #5-5 x1 to-you:0 from a]",
+        "b read g: #3 c joined | #4 a joined | #5 a: the lexer drops a token"
       ] }
     },
     {
-      "name": "an urgent post wakes an agent woken already, and an ordinary post after it does not",
-      "why": "Once per batch is the rule for what can wait until a turn ends; an urgent post cannot, so it wakes its addressee again, with how many of the unread messages were urgent. The doorbell then rings it while it works (MIP-4, sections 5 and 6). Ordinary posts keep the rule.",
+      "name": "a post to reach an agent at once wakes it again while its wake waits for idle, and once per batch after",
+      "why": "Once per batch is the rule for what can wait until a turn ends; a post to reach its recipients at once cannot, so it wakes an addressee whose wake waits for it to be idle again, with how many of the unread messages wait. The doorbell then rings it while it works (MIP-4, sections 5 and 6). A batch that has reached it at once keeps the rule, so a group that delivers at once does not wake an agent per post.",
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "working"},
         {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
-        {"session": "a", "do": "post", "body": "one"},
-        {"session": "a", "do": "post", "body": "stop: the schema changed", "urgent": true},
-        {"session": "a", "do": "post", "body": "three"},
+        {"session": "a", "do": "post", "body": "one", "delivery": "when-idle"},
+        {"session": "a", "do": "post", "body": "stop: the schema changed"},
+        {"session": "a", "do": "post", "body": "three", "delivery": "when-idle"},
+        {"session": "a", "do": "post", "body": "four"},
         {"do": "agent", "pane": "p1", "state": "idle"},
         {"do": "idle", "name": "b"},
         {"session": "s1", "do": "read", "pane": "p1"}
@@ -1760,36 +1761,71 @@
         "p1 working",
         "b joined g (created)",
         "a joined g",
-        "a posted #4 to g; woke b [g #4-4 x1 to-you:0 from a] rung p1",
-        "a posted #5 to g; woke b [g #4-5 x2 to-you:0 urgent:1 from a] rung p1",
+        "a posted #4 to g; woke b [g #4-4 x1 to-you:0 when-idle:1 from a] rung p1",
+        "a posted #5 to g; woke b [g #4-5 x2 to-you:0 when-idle:1 from a] rung p1",
         "a posted #6 to g; already woken b",
+        "a posted #7 to g; already woken b",
         "p1 idle",
-        "rewoke b [g #4-6 x3 to-you:0 urgent:1 from a again] rung p1",
-        "b read g: #3 a joined | #4 a: one | #5 a (urgent): stop: the schema changed | #6 a: three"
+        "rewoke b [g #4-7 x4 to-you:0 when-idle:2 from a again] rung p1",
+        "b read g: #3 a joined | #4 a (when idle): one | #5 a: stop: the schema changed | #6 a (when idle): three | #7 a: four"
+      ] }
+    },
+    {
+      "name": "a post reaches its recipients as its group delivers, unless its author asks for the other way and may",
+      "why": "A post reaches an agent at once by default, at work too, since one left until it is idle can arrive after the work it was about. A group made for broadcast or chatter delivers once its members are idle instead, and either way an author the policy names may ask for the other; one it does not name is refused, rather than delivered differently from what it asked (MIP-4, section 8).",
+      "given": { "steps": [
+        {"do": "agent", "pane": "p1", "state": "working"},
+        {"do": "group new", "group": "chatter", "policy": {"ring": {"*": ["*"]}, "allow": {"*": ["*"]}, "membership": ["*"], "urgent": ["a"], "delivery": "when-idle", "paused": false}},
+        {"session": "s1", "do": "join", "name": "b", "group": "chatter", "pane": "p1"},
+        {"session": "a", "do": "join", "name": "a", "group": "chatter"},
+        {"session": "a", "do": "post", "body": "when you are done"},
+        {"session": "a", "do": "post", "body": "now, please", "delivery": "now"},
+        {"session": "s1", "do": "read", "pane": "p1"},
+        {"session": "s1", "do": "post", "body": "on it", "delivery": "now"},
+        {"do": "group new", "group": "urgent", "policy": {"ring": {"*": ["*"]}, "allow": {"*": ["*"]}, "membership": ["*"], "urgent": ["a"], "paused": false}},
+        {"session": "s1", "do": "join", "name": "b", "group": "urgent", "pane": "p1"},
+        {"session": "a", "do": "join", "name": "a", "group": "urgent"},
+        {"session": "s1", "do": "post", "group": "urgent", "body": "later", "delivery": "when-idle"},
+        {"session": "s1", "do": "post", "group": "urgent", "body": "now"}
+      ] },
+      "expect": { "said": [
+        "p1 working",
+        "@human made chatter (#3)",
+        "b joined chatter",
+        "a joined chatter",
+        "a posted #6 to chatter; woke b [chatter #6-6 x1 to-you:0 when-idle:1 from a] rung p1",
+        "a posted #7 to chatter; woke b [chatter #6-7 x2 to-you:0 when-idle:1 from a] rung p1",
+        "b read chatter: #5 a joined | #6 a (when idle): when you are done | #7 a: now, please",
+        "refused not_urgent chatter (only a)",
+        "@human made urgent (#3)",
+        "b joined urgent",
+        "a joined urgent",
+        "refused not_urgent urgent (only a)",
+        "b posted #6 to urgent; woke a [urgent #6-6 x1 to-you:0 from b]"
       ] }
     },
     {
       "name": "a group's policy says who may post urgently",
       "why": "An urgent post interrupts an agent mid-turn, so a directed council can keep that to its director and the human. A post the policy does not let be urgent is refused rather than sent as an ordinary one, which would arrive later than its author was told (MIP-4, section 8).",
       "given": { "steps": [
-        {"do": "group new", "group": "council", "policy": {"ring": {"*": ["*", "@human"]}, "allow": {"*": ["*"]}, "membership": ["*"], "urgent": ["director", "@human"], "paused": false}},
+        {"do": "group new", "group": "council", "policy": {"ring": {"*": ["*", "@human"]}, "allow": {"*": ["*"]}, "membership": ["*"], "urgent": ["director", "@human"], "delivery": "when-idle", "paused": false}},
         {"session": "sd", "do": "join", "name": "director", "group": "council"},
         {"session": "sb", "do": "join", "name": "builder", "group": "council"},
-        {"session": "sb", "do": "post", "body": "look now", "urgent": true},
+        {"session": "sb", "do": "post", "body": "look now", "delivery": "now"},
         {"session": "sb", "do": "post", "body": "look when you can"},
         {"session": "sd", "do": "read"},
-        {"session": "sd", "do": "post", "body": "stop", "urgent": true},
-        {"do": "post", "group": "council", "body": "me too", "urgent": true}
+        {"session": "sd", "do": "post", "body": "stop", "delivery": "now"},
+        {"do": "post", "group": "council", "body": "me too", "delivery": "now"}
       ] },
       "expect": { "said": [
         "@human made council (#3)",
         "director joined council",
         "builder joined council",
         "refused not_urgent council (only director,@human)",
-        "builder posted #6 to council; woke director [council #6-6 x1 to-you:0 from builder]; waiting @human [council #6-6 x1 to-you:0 from builder] for the windows",
-        "director read council: #5 builder joined | #6 builder: look when you can",
-        "director posted #7 to council; woke builder [council #7-7 x1 to-you:0 urgent:1 from director]; waiting @human [council #6-7 x2 to-you:0 urgent:1 from builder,director] for the windows",
-        "@human posted #8 to council; woke builder [council #7-8 x2 to-you:0 urgent:2 from director,@human], director [council #8-8 x1 to-you:0 urgent:1 from @human]"
+        "builder posted #6 to council; woke director [council #6-6 x1 to-you:0 when-idle:1 from builder]; waiting @human [council #6-6 x1 to-you:0 when-idle:1 from builder] for the windows",
+        "director read council: #5 builder joined | #6 builder (when idle): look when you can",
+        "director posted #7 to council; woke builder [council #7-7 x1 to-you:0 from director]; waiting @human [council #6-7 x2 to-you:0 when-idle:1 from builder,director] for the windows",
+        "@human posted #8 to council; woke director [council #8-8 x1 to-you:0 from @human]; already woken builder"
       ] }
     },
     {
@@ -1801,7 +1837,7 @@
         {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"session": "a", "do": "post", "body": "one"},
-        {"session": "a", "do": "post", "body": "now", "urgent": true}
+        {"session": "a", "do": "post", "body": "now", "delivery": "now"}
       ] },
       "expect": { "said": [
         "p1 working",

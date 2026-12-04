@@ -2,11 +2,14 @@
 # wakes every member but the human, who is woken only when addressed, and a member's wakes only
 # the director. A member may address only the director or the human; the director and the human
 # may address anyone. Only those two may add or remove members, the member itself included, or
-# change this policy.
+# change this policy. A post reaches a member once it is idle, so a council's talk does not break
+# into its work; the director and the human may post with --now to reach one at work.
 #
 # `{group}` is the group's name, filled in by `muster msg group new` and `group set`: the
 # director of `review` is `director-review`, so two councils at once each have their own.
 ring = { "director-{group}" = ["*"], "*" = ["director-{group}"] }
 allow = { "director-{group}" = ["*"], "@human" = ["*"], "*" = ["director-{group}", "@human"] }
 membership = ["director-{group}", "@human"]
+delivery = "when-idle"
+urgent = ["director-{group}", "@human"]
 paused = false

@@ -387,6 +387,9 @@ fn antigravity_wakes_an_empty_composer_and_holds_drafts_dialogs_and_working_turn
             operation: frame.into(),
             to: vec!["p1".into()],
             body: body.clone(),
+            // What reaches it once idle is held by each frame; one to reach it at once is typed
+            // into a working turn.
+            when_idle: true,
             ..Default::default()
         }));
         assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);

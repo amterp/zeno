@@ -1,7 +1,10 @@
 # A council of peers: every post wakes every other member but the human, who is woken only
 # when addressed, and anyone may address anyone. Only the human adds or removes members or
-# changes this policy, so nobody leaves on their own.
+# changes this policy, so nobody leaves on their own. A post reaches a member once it is idle,
+# and only the human may post with --now to reach one at work.
 ring = { "*" = ["*"] }
 allow = { "*" = ["*"] }
 membership = ["@human"]
+delivery = "when-idle"
+urgent = ["@human"]
 paused = false

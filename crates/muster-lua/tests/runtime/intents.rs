@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use muster_lua::host::{Expect, Group, Guards, Intent, Kind, Member, TypedAs};
+use muster_lua::host::{Delivery, Expect, Group, Guards, Intent, Kind, Member, TypedAs};
 use muster_lua::runtime::Health;
 use muster_lua::testing::RecordingHost;
 use serde_json::json;
@@ -23,7 +23,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
            pane:cancel('wake') \
            pane:close_orphan() \
            pane:tell_maker{ body = 'stuck' } \
-           muster.post{ to = pane, body = 'hello', urgent = true } \
+           muster.post{ to = pane, body = 'hello', delivery = 'when-idle' } \
            muster.post{ group = 'g1', to = { 'otter', 'heron' }, body = 'all', alone = true, options = { 'yes', 'no' } } \
            muster.tell_person{ body = 'look', about = pane, key = 'k', block = 77, options = { 'ok' } } \
            muster.wake_again{ member = 'otter', group = 'g1', expect_first = 12 } \
@@ -65,7 +65,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 to: vec![pane()],
                 group: None,
                 body: "hello".into(),
-                urgent: true,
+                delivery: Some(Delivery::WhenIdle),
                 alone: false,
                 options: vec![],
                 guards: any(),
@@ -75,7 +75,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 to: vec!["otter".into(), "heron".into()],
                 group: Some("g1".into()),
                 body: "all".into(),
-                urgent: false,
+                delivery: None,
                 alone: true,
                 options: vec!["yes".into(), "no".into()],
                 guards: any(),

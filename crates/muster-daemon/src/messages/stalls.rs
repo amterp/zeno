@@ -668,8 +668,8 @@ fn said(member: &Member, called: &BTreeMap<String, String>, why: Why, now_ms: u6
                 )
             } else {
                 format!(
-                    "it has read as working for {worked} without a break, so it is rung only \
-                     once it stops; an urgent post reaches it at work"
+                    "it has read as working for {worked} without a break, and what waits for it \
+                     to be idle is rung only once it stops; a post with --now reaches it at work"
                 )
             }
         }
@@ -805,7 +805,7 @@ pub(crate) fn unread_why(member: &Member, called: &BTreeMap<String, String>) -> 
             format!("it is at work, and {}", unsent(member, called))
         }
         Some(Activity::Working) if rings && member.waking => {
-            "it is at work, so it is rung once it is idle; an urgent post reaches it at work"
+            "it is at work, and the post waits for it to be idle; one with --now reaches it at work"
                 .to_string()
         }
         Some(Activity::Working) if rings => "it was rung, and is at work".to_string(),
@@ -1938,7 +1938,7 @@ mod tests {
         let at_work = Member { activity: Some(Activity::Working), ..worker() };
         assert!(
             why(Member { waking: true, ..at_work.clone() })
-                .starts_with("it is at work, so it is rung once it is idle")
+                .starts_with("it is at work, and the post waits for it to be idle")
         );
         let rung = Holding { woken: true, ..worker().holding };
         assert_eq!(
@@ -1999,7 +1999,7 @@ mod tests {
         assert_eq!(kinds(&acts), ["stalled", "tell"]);
         let Act::Tell { body, .. } = &acts[1] else { unreachable!() };
         assert!(body.contains("it has read as working for 30 minutes without a break"), "{body}");
-        assert!(body.contains("an urgent post reaches it at work"), "{body}");
+        assert!(body.contains("a post with --now reaches it at work"), "{body}");
         assert!(
             stalls.judge(&working, &BTreeMap::new(), worked + AFTER).is_empty(),
             "said twice at work"

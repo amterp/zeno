@@ -9,8 +9,8 @@ use proto::peer_call::{self, Call as Called};
 use proto::peer_reply::{self, Reply as Replied};
 
 use super::{
-    activity_of, answering_from, answering_of, entry_of, member_of, operation_from, operation_of,
-    policy_from, policy_of, reach_of,
+    activity_of, answering_from, answering_of, delivery_asked, delivery_flags, entry_of, member_of,
+    operation_from, operation_of, policy_from, policy_of, reach_of,
 };
 
 pub(super) fn call_to(call: &Call) -> Called {
@@ -25,7 +25,7 @@ pub(super) fn call_to(call: &Call) -> Called {
             group,
             to,
             body,
-            urgent,
+            delivery,
             no_reply,
             answers,
             recommended,
@@ -33,20 +33,24 @@ pub(super) fn call_to(call: &Call) -> Called {
             cursor,
             head,
             operation,
-        } => Called::Post(peer_call::Post {
-            author,
-            group,
-            to,
-            body,
-            cursor,
-            head,
-            urgent,
-            no_reply,
-            answers,
-            recommended,
-            answering: answering.as_ref().map(answering_of),
-            operation: operation.as_deref().map(operation_of),
-        }),
+        } => {
+            let (urgent, when_idle) = delivery_flags(delivery);
+            Called::Post(peer_call::Post {
+                author,
+                group,
+                to,
+                body,
+                cursor,
+                head,
+                urgent,
+                when_idle,
+                no_reply,
+                answers,
+                recommended,
+                answering: answering.as_ref().map(answering_of),
+                operation: operation.as_deref().map(operation_of),
+            })
+        }
         Call::Since { group, after } => Called::Since(peer_call::Since { group, after }),
         Call::Who { group } => Called::Who(peer_call::Who { group }),
         Call::Whom { name } => Called::Whom(peer_call::Whom { name }),
@@ -55,7 +59,8 @@ pub(super) fn call_to(call: &Call) -> Called {
             to,
             body: post.body,
             head,
-            urgent: post.urgent,
+            urgent: delivery_flags(post.delivery).0,
+            when_idle: delivery_flags(post.delivery).1,
             answers: post.answers,
             via_plugin: post.via_plugin,
             operation: post.operation.as_ref().map(operation_of),
@@ -79,7 +84,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
             group: post.group,
             to: post.to,
             body: post.body,
-            urgent: post.urgent,
+            delivery: delivery_asked(post.urgent, post.when_idle),
             no_reply: post.no_reply,
             answers: post.answers,
             recommended: post.recommended,
@@ -96,7 +101,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
             to: muster.to,
             post: MusterPost {
                 body: muster.body,
-                urgent: muster.urgent,
+                delivery: delivery_asked(muster.urgent, muster.when_idle),
                 answers: muster.answers,
                 via_plugin: muster.via_plugin,
                 operation: muster.operation.map(operation_from),
@@ -645,7 +650,7 @@ mod tests {
             group: "g".into(),
             to: vec!["@human".into()],
             body: "Answer: Yes".into(),
-            urgent: false,
+            delivery: None,
             no_reply: true,
             answers: vec!["Again?".into()],
             recommended: Some("Again?".into()),
@@ -671,7 +676,7 @@ mod tests {
             to: vec!["b".into()],
             post: MusterPost {
                 body: "x".into(),
-                urgent: true,
+                delivery: Some(muster_msg::Delivery::Now),
                 answers: vec!["Yes".into()],
                 via_plugin: Some("nudger".into()),
                 operation: Some(muster_msg::Operation {

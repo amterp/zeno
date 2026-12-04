@@ -677,6 +677,14 @@ pub struct OpKey {
     pub op: String,
 }
 
+/// When a plugin's post reaches an agent: at once, or once it is idle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Delivery {
+    Now,
+    WhenIdle,
+}
+
 /// A request to change something (section 6.2).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "intent", rename_all = "snake_case")]
@@ -719,7 +727,10 @@ pub enum Intent {
         to: Vec<String>,
         group: Option<String>,
         body: String,
-        urgent: bool,
+        /// When it reaches its recipients, against the group's own delivery; none for the
+        /// group's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        delivery: Option<Delivery>,
         alone: bool,
         options: Vec<String>,
         #[serde(flatten)]

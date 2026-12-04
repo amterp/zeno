@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, Weak};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_msg::{
-    Away, HUMAN, MusterPost, Operation, Posted, Presence, Refusal, Tell, split_machine,
+    Away, Delivery, HUMAN, MusterPost, Operation, Posted, Presence, Refusal, Tell, split_machine,
 };
 
 use super::notices::post_at_home_then;
@@ -59,7 +59,7 @@ pub(crate) struct Post<'a> {
     pub(crate) to: &'a [String],
     pub(crate) group: Option<&'a str>,
     pub(crate) body: &'a str,
-    pub(crate) urgent: bool,
+    pub(crate) delivery: Option<Delivery>,
     pub(crate) alone: bool,
     pub(crate) options: &'a [String],
     pub(crate) guards: &'a compaction::Guards,
@@ -78,7 +78,7 @@ pub(crate) fn post(
 ) -> Said {
     let said = MusterPost {
         body: post.body.to_string(),
-        urgent: post.urgent,
+        delivery: post.delivery,
         answers: post.options.to_vec(),
         via_plugin: Some(post.plugin.to_string()),
         operation: Some(under(post.plugin, post.submission, post.body, post.options)),

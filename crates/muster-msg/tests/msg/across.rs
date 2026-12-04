@@ -6,9 +6,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 use muster_msg::{
-    Action, Answering, Call, Caller, Caught, Draft, Entry, Found, HUMAN, Inbox, Joined, Liveness,
-    MUSTER, Member, Memory, Messaging, MusterPost, Operation, Participant, Peer, Policy, Posted,
-    Presence, Reach, Refusal, Reply, Route, Settled, Tell, Unread, Via, Wake, What,
+    Action, Answering, Call, Caller, Caught, Delivery, Draft, Entry, Found, HUMAN, Inbox, Joined,
+    Liveness, MUSTER, Member, Memory, Messaging, MusterPost, Operation, Participant, Peer, Policy,
+    Posted, Presence, Reach, Refusal, Reply, Route, Settled, Tell, Unread, Via, Wake, What,
 };
 
 #[derive(Default)]
@@ -364,7 +364,8 @@ impl Wire {
         urgent: bool,
     ) -> Result<Posted, Refusal> {
         let to: Vec<String> = to.iter().map(|name| (*name).to_string()).collect();
-        self.post_draft(side, caller, Draft { group, to: &to, body, urgent, ..Draft::default() })
+        let delivery = Some(if urgent { Delivery::Now } else { Delivery::WhenIdle });
+        self.post_draft(side, caller, Draft { group, to: &to, body, delivery, ..Draft::default() })
     }
 
     /// Posts `draft` from `side`, with what the other side says of the names it does not know.
@@ -1366,6 +1367,7 @@ fn directed(membership: &[&str]) -> Policy {
         ]),
         membership: set(membership),
         urgent: set(&["*"]),
+        delivery: Delivery::Now,
         paused: false,
     }
 }
@@ -1724,7 +1726,7 @@ fn a_call_acting_as_this_machines_own_or_naming_no_name_is_refused() {
         group: "review".to_string(),
         to: to.iter().map(ToString::to_string).collect(),
         body: "done".to_string(),
-        urgent: false,
+        delivery: None,
         no_reply: false,
         answers: Vec::new(),
         recommended: None,
@@ -2383,6 +2385,7 @@ fn a_policy_names_a_member_on_another_machine() {
         ]),
         membership: set(&["director@devenv", "builder"]),
         urgent: set(&["*"]),
+        delivery: Delivery::Now,
         paused: false,
     };
     let mut wire = Wire::new();

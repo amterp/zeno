@@ -127,7 +127,9 @@ pub enum Refusal {
         /// Whom the author may address there.
         allowed: Vec<String>,
     },
-    /// The group's policy does not let the author post urgently there (MIP-4, section 8).
+    /// The group's policy does not let the author post against its delivery, asking for a post
+    /// to reach its recipients at once where it delivers once they are idle, or the other way
+    /// (MIP-4, section 8).
     NotUrgent {
         group: String,
         /// Who may.

@@ -1227,14 +1227,17 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
         })
     };
     match intent {
-        Intent::Post { to, group, body, urgent, alone, options, guards, .. } => {
+        Intent::Post { to, group, body, delivery, alone, options, guards, .. } => {
             let post = PluginPost {
                 plugin: plugin.as_str(),
                 submission: *id,
                 to,
                 group: group.as_deref(),
                 body,
-                urgent: *urgent,
+                delivery: delivery.map(|delivery| match delivery {
+                    muster_lua::host::Delivery::Now => muster_msg::Delivery::Now,
+                    muster_lua::host::Delivery::WhenIdle => muster_msg::Delivery::WhenIdle,
+                }),
                 alone: *alone,
                 options,
                 guards: &compaction_guards(guards),

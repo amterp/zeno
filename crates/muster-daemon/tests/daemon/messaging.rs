@@ -151,7 +151,7 @@ fn a_post_wakes_the_other_session_through_its_inbox_with_one_line() {
     assert_eq!(lines[0]["type"], "user");
     assert_eq!(
         lines[0]["message"]["content"],
-        "[muster] g: 1 new (#4), from a. Read: muster msg read --group g"
+        "[muster] g: 1 new (#4), from a. Read it now, before you go on: muster msg read --group g"
     );
 
     let again = expect(&mut control, post(&a.caller(), "and the lexer"), proto::Outcome::Done);
@@ -176,7 +176,7 @@ fn a_harness_is_woken_with_the_line_its_adapter_declares() {
     assert_eq!(
         lines,
         [serde_json::json!({
-            "to_the_fake_agent": "[muster] g: 1 new (#4), from a. Read: muster msg read --group g"
+            "to_the_fake_agent": "[muster] g: 1 new (#4), from a. Read it now, before you go on: muster msg read --group g"
         })]
     );
 }
@@ -1106,6 +1106,7 @@ fn default_policy() -> msg_request::Policy {
         membership: vec!["*".to_string()],
         paused: false,
         urgent: None,
+        when_idle: None,
     }
 }
 

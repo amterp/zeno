@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 
 use conformance::{Conformance, fields};
 use muster_msg::{
-    Action, Activity, Answering, Caller, Change, Changed, Draft, Inbox, Liveness, Memory,
+    Action, Activity, Answering, Caller, Change, Changed, Delivery, Draft, Inbox, Liveness, Memory,
     Messaging, Notice, Page, Participant, Policy, Posted, Presence, Reach, Refusal, Ringable, Via,
     What,
 };
@@ -136,7 +136,12 @@ fn notice(notice: &Notice) -> String {
         notice.last,
         notice.count,
         notice.to_you,
-        if notice.urgent > 0 { format!(" urgent:{}", notice.urgent) } else { String::new() },
+        // A post reaches its recipients at once unless its group or its author says otherwise,
+        // so what is marked is what waits for them to be idle.
+        match notice.count - notice.urgent {
+            0 => String::new(),
+            when_idle => format!(" when-idle:{when_idle}"),
+        },
         notice.from.join(","),
         if notice.again { " again" } else { "" }
     )
@@ -255,7 +260,7 @@ fn entry(entry: &muster_msg::Entry) -> String {
         } => {
             let author = via.as_ref().map_or(author.clone(), |via| format!("{author} via {via}"));
             let to = if to.is_empty() { String::new() } else { format!("->{}", to.join(",")) };
-            let urgent = if *urgent { " (urgent)" } else { "" };
+            let urgent = if *urgent { "" } else { " (when idle)" };
             let answering = answering.as_ref().map_or(String::new(), |answering| {
                 if answering.in_words() {
                     format!(" (answering #{} in words)", answering.question)
@@ -710,7 +715,12 @@ fn step(service: &mut Messaging<Memory>, sessions: &Sessions, step: &Value, now:
         "post" => {
             let to = strings(step.get("to"));
             let body = text("body").unwrap_or_default();
-            let urgent = step.get("urgent").and_then(Value::as_bool).unwrap_or(false);
+            let delivery = match step.get("delivery").and_then(Value::as_str) {
+                None => None,
+                Some("now") => Some(Delivery::Now),
+                Some("when-idle") => Some(Delivery::WhenIdle),
+                Some(other) => panic!("a post's delivery is now or when-idle, not {other}"),
+            };
             let answers = strings(step.get("answers"));
             let answering = step.get("answering").map(|answering| Answering {
                 question: answering["question"].as_u64().unwrap(),
@@ -720,7 +730,7 @@ fn step(service: &mut Messaging<Memory>, sessions: &Sessions, step: &Value, now:
                 group: text("group"),
                 to: &to,
                 body,
-                urgent,
+                delivery,
                 answers: &answers,
                 recommended: text("recommended"),
                 answering: answering.as_ref(),

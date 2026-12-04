@@ -73,6 +73,12 @@ fn main() {
         ".muster.daemon.Pane",
         "#[expect(clippy::struct_excessive_bools, reason = \"independent facts, one each\")]",
     );
+    // `urgent` and `when_idle` are one choice in two fields, since a daemon before 1.20 reads
+    // only the first.
+    config.message_attribute(
+        ".muster.daemon.MsgRequest.Post",
+        "#[expect(clippy::struct_excessive_bools, reason = \"independent flags, one each\")]",
+    );
     // Allowed rather than expected: the attribute also reaches the message nested in it.
     config.message_attribute(
         ".muster.daemon.MemberHolding",

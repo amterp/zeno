@@ -1017,7 +1017,8 @@ fn a_post_to_a_linked_machines_pane_says_what_its_wake_waits_for() {
         (
             "p1@far",
             msg_answer::Reach::Deferred,
-            msg_answer::Until::Idle,
+            // Posted to reach it at once, it waits only for the dialog to close.
+            msg_answer::Until::Unblocked,
             msg_answer::Activity::Blocked
         ),
     );
@@ -1378,6 +1379,7 @@ fn an_agents_changes_to_a_group_kept_on_the_dialed_machine_are_carried_and_done_
             membership: membership.iter().map(ToString::to_string).collect(),
             paused: false,
             urgent: None,
+            when_idle: None,
         };
         Asked::GroupSet(msg_request::GroupSet { group: group.to_string(), policy: Some(policy) })
     };
@@ -2024,11 +2026,14 @@ fn a_plugin_reads_what_a_member_on_the_linked_machine_holds_in_a_group_kept_here
     assert_eq!(join(&mut near_control, &named("integrator"), "integrator", "crew"), "crew");
     let asked = Asked::Join(msg_request::Join { name: None, group: Some("crew".to_string()) });
     expect(&mut far_control, msg(&in_pane("p1"), asked), proto::Outcome::Done);
-    expect(
-        &mut near_control,
-        post(&named("integrator"), Some("crew"), &[], "a brief"),
-        proto::Outcome::Done,
-    );
+    // Held for the agent to be idle, so its wake stays pending through the cut and back.
+    let brief = Asked::Post(msg_request::Post {
+        group: Some("crew".to_string()),
+        body: "a brief".to_string(),
+        when_idle: true,
+        ..Default::default()
+    });
+    expect(&mut near_control, msg(&named("integrator"), brief), proto::Outcome::Done);
     let held = near_holding(&near, "the far member's holding", |now| {
         now.len() == 1 && now[0].ends_with("@far:pending:false")
     });

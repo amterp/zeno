@@ -541,7 +541,7 @@ fn a_message_posted_to_an_idle_codex_pane_is_rung_read_and_answered() {
 #[test]
 #[ignore = "reaches the network with the real Codex; run through ./dev --codex"]
 fn an_urgent_post_reaches_codex_within_its_running_turn() {
-    if !asked_for("an urgent post reaches Codex at work") {
+    if !asked_for("a post reaches Codex at work") {
         return;
     }
     let muster = built_muster();
@@ -580,7 +580,7 @@ fn an_urgent_post_reaches_codex_within_its_running_turn() {
     let posted = as_integrator(
         &muster,
         &daemon,
-        &["msg", "post", "--as", "integrator", "--urgent", "--to", "worker", &body],
+        &["msg", "post", "--as", "integrator", "--to", "worker", &body],
     );
     let said = String::from_utf8_lossy(&posted.stdout).to_string();
     assert!(posted.status.success(), "the post: {said}");

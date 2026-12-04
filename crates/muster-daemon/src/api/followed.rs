@@ -65,6 +65,7 @@ fn policy(peer: &Peer, policy: &api::Policy) -> api::Policy {
         allow: table(&policy.allow),
         membership: names(&policy.membership),
         urgent: names(&policy.urgent),
+        when_idle: policy.when_idle,
     }
 }
 

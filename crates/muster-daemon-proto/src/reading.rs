@@ -58,7 +58,6 @@ pub fn entries_text(entries: &msg_answer::Entries, say_when_empty: bool, shown: 
                             message.to.iter().map(|name| shown.name(name)).collect();
                         format!(" -> {}", to.join(", "))
                     };
-                    let urgent = if message.urgent { ", urgent" } else { "" };
                     let answering = message.answering.as_ref().map_or(String::new(), |answering| {
                         format!(", answering #{}", answering.question)
                     });
@@ -69,7 +68,7 @@ pub fn entries_text(entries: &msg_answer::Entries, say_when_empty: bool, shown: 
                         Some(via) => format!("{author} via {via}"),
                         None => author,
                     };
-                    let head = format!("--- {name} #{seq} | {author}{to}{urgent}{answering} ---");
+                    let head = format!("--- {name} #{seq} | {author}{to}{answering} ---");
                     format!(
                         "{head}\n{}{}\n--- end {name} #{seq} | {author} ---",
                         message.body.trim_end_matches('\n'),

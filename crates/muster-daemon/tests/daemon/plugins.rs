@@ -461,7 +461,7 @@ muster.on("msg.posted", function(ev)
   elseif verb == "close" then
     pane:close_orphan{ op = op }
   elseif verb == "post" then
-    muster.post{ to = pane, op = op, urgent = true, body = "from a plugin, to its agent" }
+    muster.post{ to = pane, op = op, delivery = 'now', body = "from a plugin, to its agent" }
   elseif verb == "nudge" then
     for _, each in ipairs({ pane, muster.pane(words[4] or "") }) do
       muster.post{ to = each, op = op, unless_pending = true, body = "nudged" }

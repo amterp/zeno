@@ -300,7 +300,7 @@ fn an_urgent_post_reaches_claude_code_mid_turn() {
     if skipped() {
         return;
     }
-    let arguments = arguments_or_fail("that an urgent post reaches Claude Code mid-turn");
+    let arguments = arguments_or_fail("that a post reaches Claude Code mid-turn");
     let environment = environment();
     let environment: Vec<(&str, &str)> =
         environment.iter().map(|(name, value)| (*name, value.as_str())).collect();
@@ -323,7 +323,7 @@ fn an_urgent_post_reaches_claude_code_mid_turn() {
 
     let muster = muster_harness::built_daemon().with_file_name("muster");
     let posted = Command::new(&muster)
-        .args(["msg", "post", "--as", "integrator", "--urgent", "--to", "worker"])
+        .args(["msg", "post", "--as", "integrator", "--to", "worker"])
         .arg("Read this as soon as you see it; there is nothing to do about it.")
         .env_clear()
         .env("HOME", daemon.root())

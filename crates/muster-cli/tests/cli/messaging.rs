@@ -240,7 +240,7 @@ fn a_wait_prints_the_wake_and_a_timeout_exits_5() {
     unheard(&muster(&daemon, &["msg", "--as", "a", "post", "go"]));
     assert_eq!(
         ok(&muster(&daemon, &["msg", "--as", "b", "wait"])),
-        "[muster] g: 1 new (#4), from a. Read: muster msg read --group g"
+        "[muster] g: 1 new (#4), from a. Read it now, before you go on: muster msg read --group g"
     );
 }
 
@@ -268,7 +268,10 @@ fn a_wait_in_progress_when_the_daemon_hands_over_is_answered_by_the_new_one() {
     assert!(matches!(posted.status.code(), Some(0 | 6)), "{}", complained(&posted));
 
     let waited = waiting.join().unwrap();
-    assert_eq!(ok(&waited), "[muster] g: 1 new (#4), from a. Read: muster msg read --group g");
+    assert_eq!(
+        ok(&waited),
+        "[muster] g: 1 new (#4), from a. Read it now, before you go on: muster msg read --group g"
+    );
 }
 
 /// A socket somebody named is a daemon somebody chose, so nothing is started there.
@@ -463,7 +466,7 @@ fn a_post_to_agents_in_panes_says_when_each_is_rung() {
     let mut pair = ["lead", p1, p2, p3, p4];
     pair.sort_unstable();
     let pair = pair.join("+");
-    let to_all = ["msg", "--as", "lead", "post", "--to", "p1,p2,p3,p4"];
+    let to_all = ["msg", "--as", "lead", "post", "--when-idle", "--to", "p1,p2,p3,p4"];
     assert_eq!(
         ok(&muster(&daemon, &[&to_all[..], &["a", "brief"]].concat())),
         format!(
@@ -492,7 +495,7 @@ fn a_post_to_agents_in_panes_says_when_each_is_rung() {
     for (name, why) in [
         (
             &shown[1],
-            "it is at work, so it is rung once it is idle; an urgent post reaches it at work",
+            "it is at work, and the post waits for it to be idle; one with --now reaches it at work",
         ),
         (&shown[2], "a wake for it is held because its prompt holds something typed and not sent"),
         (&shown[3], "no agent is in its pane any more"),
@@ -506,7 +509,8 @@ fn a_post_to_agents_in_panes_says_when_each_is_rung() {
         assert_eq!(under, format!("  has not read #7 in {pair}, from lead: {why}"), "{said}");
     }
 
-    let json = ["msg", "--json", "--as", "other", "post", "--to", "p2,p3,p4", "another"];
+    let json =
+        ["msg", "--json", "--as", "other", "post", "--when-idle", "--to", "p2,p3,p4", "another"];
     let posted: Value = serde_json::from_str(&ok(&muster(&daemon, &json))).unwrap();
     assert_eq!(posted["deferred"], serde_json::json!(["p2", "p3", "p4"]), "{posted}");
     assert_eq!(
