@@ -6,6 +6,7 @@
 //! evaluator. So a live pane, a manifest not yet saved and a screen saved months ago are all read
 //! by the code a pane's detection runs, and a saved screen needs no daemon at all.
 
+use std::fmt::Write as _;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -154,33 +155,32 @@ pub(crate) fn explain_live(
             })
             .collect(),
     };
-    let (judge, identified) = match judging.manifest {
-        Some(path) => tried(path, &saved, judging)?,
-        None => {
-            let manifest = (!capture.manifest.is_empty())
-                .then(|| Manifest::parse(&capture.manifest))
-                .transpose()
-                .map_err(|error| {
-                    Trouble::Refused(format!(
-                        "the daemon judged {pane} by a manifest this CLI cannot read ({error}): \
-                         the daemon is likely newer than this CLI. Run the CLI of the Muster \
-                         that runs that daemon."
-                    ))
-                })?;
-            let found = capture.found_agent.as_ref().map(|agent| Identified {
-                agent: Agent::new(agent),
-                process: capture.found_pid.map(|pid| (pid, capture.found_name.clone())),
-                by_hint: capture.found_by_hint,
-            });
-            (
-                manifest.map(|manifest| Judge {
-                    manifest,
-                    source: capture.manifest_source.clone(),
-                    tried: false,
-                }),
-                found,
-            )
-        }
+    let (judge, identified) = if let Some(path) = judging.manifest {
+        tried(path, &saved, judging)?
+    } else {
+        let manifest = (!capture.manifest.is_empty())
+            .then(|| Manifest::parse(&capture.manifest))
+            .transpose()
+            .map_err(|error| {
+                Trouble::Refused(format!(
+                    "the daemon judged {pane} by a manifest this CLI cannot read ({error}): \
+                     the daemon is likely newer than this CLI. Run the CLI of the Muster \
+                     that runs that daemon."
+                ))
+            })?;
+        let found = capture.found_agent.as_ref().map(|agent| Identified {
+            agent: Agent::new(agent),
+            process: capture.found_pid.map(|pid| (pid, capture.found_name.clone())),
+            by_hint: capture.found_by_hint,
+        });
+        (
+            manifest.map(|manifest| Judge {
+                manifest,
+                source: capture.manifest_source.clone(),
+                tried: false,
+            }),
+            found,
+        )
     };
     Ok(render(
         &Report {
@@ -210,21 +210,20 @@ pub(crate) fn explain_saved(
             path.display()
         ))
     })?;
-    let (judge, identified) = match judging.manifest {
-        Some(manifest) => tried(manifest, &capture, judging)?,
-        None => {
-            let manifests = in_use(judging);
-            let identified = capture.identify(&manifests);
-            let judge = identified.as_ref().and_then(|found| {
-                let text = manifests.text(&found.agent)?;
-                Some(Judge {
-                    manifest: Manifest::parse(text).ok()?,
-                    source: manifests.source(&found.agent)?.to_string(),
-                    tried: false,
-                })
-            });
-            (judge, identified)
-        }
+    let (judge, identified) = if let Some(manifest) = judging.manifest {
+        tried(manifest, &capture, judging)?
+    } else {
+        let manifests = in_use(judging);
+        let identified = capture.identify(&manifests);
+        let judge = identified.as_ref().and_then(|found| {
+            let text = manifests.text(&found.agent)?;
+            Some(Judge {
+                manifest: Manifest::parse(text).ok()?,
+                source: manifests.source(&found.agent)?.to_string(),
+                tried: false,
+            })
+        });
+        (judge, identified)
     };
     let label = path.display().to_string();
     Ok(render(&Report { label, capture: &capture, judge, identified, published: None }, json))
@@ -395,10 +394,11 @@ fn as_text(report: &Report<'_>, explanation: Option<&Explanation>) -> String {
                 .as_ref()
                 .is_none_or(|found| found.agent.id() != judge.manifest.id())
         {
-            source.push_str(&format!(
+            let _ = write!(
+                source,
                 "; its names do not identify this foreground as {}, so its rules are read anyway",
                 judge.manifest.id()
-            ));
+            );
         }
         field("manifest", source);
     }
@@ -448,6 +448,13 @@ fn as_text(report: &Report<'_>, explanation: Option<&Explanation>) -> String {
             }
         },
     );
+    rules_and_regions(&mut lines, explanation);
+    lines.join("\n")
+}
+
+/// Each rule with whether it matched, then the text of each region the rules read.
+fn rules_and_regions(lines: &mut Vec<String>, explanation: &Explanation) {
+    let detection = &explanation.detection;
     lines.push(String::new());
     lines.push("  rules".to_string());
     let width = explanation.rules.iter().map(|rule| rule.id.chars().count()).max().unwrap_or(0);
@@ -472,7 +479,6 @@ fn as_text(report: &Report<'_>, explanation: Option<&Explanation>) -> String {
             lines.push(format!("      │{line}"));
         }
     }
-    lines.join("\n")
 }
 
 fn while_working(at_work: bool) -> &'static str {

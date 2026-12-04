@@ -295,6 +295,7 @@ impl Manifests {
 
     /// These manifests with `manifest` in use as if it were an override at `path`: a manifest a
     /// person is writing, tried before it is saved where the daemon reads it.
+    #[must_use]
     pub fn with_override(&self, manifest: Manifest, text: &str, path: PathBuf) -> Manifests {
         let mut entries = self.entries.clone();
         place(&mut entries, manifest, Source::Override(path), text);

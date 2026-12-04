@@ -90,31 +90,7 @@ fn cli_conformance() {
                         _ => None,
                     },
                 ),
-                // Where a send's text is read from when it is not on the command line. Pinned
-                // beside the request rather than folded into it, because it is a decision this
-                // CLI makes before anything is sent - and the one a relative path turns on.
-                (
-                    "reads_from",
-                    match &invocation.asking {
-                        Asking::SendFrom { from: TextSource::File(path), .. }
-                        | Asking::CanvasFrom { from: TextSource::File(path), .. } => {
-                            Some(json!({ "file": path }))
-                        }
-                        Asking::SendFrom { from: TextSource::Stdin, .. }
-                        | Asking::CanvasFrom { from: TextSource::Stdin, .. } => {
-                            Some(json!("stdin"))
-                        }
-                        Asking::Detect { manifest, screen, .. }
-                            if manifest.is_some() || screen.is_some() =>
-                        {
-                            Some(fields([
-                                ("manifest", manifest.as_ref().map(|path| json!(path))),
-                                ("screen", screen.as_ref().map(|path| json!(path))),
-                            ]))
-                        }
-                        _ => None,
-                    },
-                ),
+                ("reads_from", reads_from(&invocation.asking)),
                 ("answers_here", answers_here(&invocation.asking)),
                 // How long a wait holds out, which is the caller's patience rather than anything
                 // the window is told - so it is not in the request.
@@ -526,6 +502,25 @@ fn described_pane_or_window(payload: &request::Payload) -> Value {
 /// A string field, or nothing if the command line did not say.
 fn said(value: &str) -> Option<Value> {
     (!value.is_empty()).then(|| json!(value))
+}
+
+/// Where a send's text is read from when it is not on the command line, and the files a detect
+/// reads. Pinned beside the request rather than folded into it, because it is a decision this CLI
+/// makes before anything is sent - and the one a relative path turns on.
+fn reads_from(asking: &Asking) -> Option<Value> {
+    match asking {
+        Asking::SendFrom { from: TextSource::File(path), .. }
+        | Asking::CanvasFrom { from: TextSource::File(path), .. } => Some(json!({ "file": path })),
+        Asking::SendFrom { from: TextSource::Stdin, .. }
+        | Asking::CanvasFrom { from: TextSource::Stdin, .. } => Some(json!("stdin")),
+        Asking::Detect { manifest, screen, .. } if manifest.is_some() || screen.is_some() => {
+            Some(fields([
+                ("manifest", manifest.as_ref().map(|path| json!(path))),
+                ("screen", screen.as_ref().map(|path| json!(path))),
+            ]))
+        }
+        _ => None,
+    }
 }
 
 /// What a command line means when it is not a request. Named rather than left blank, because

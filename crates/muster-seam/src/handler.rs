@@ -565,7 +565,7 @@ fn log_disarm(payload: &request::Payload) {
 fn read_pane(window: WindowId, read: &proto::ReadPane) -> Response {
     let (daemon, pane) = match terminal_pane(window, &read.daemon_id, &read.pane_id, "read") {
         Ok(found) => found,
-        Err(refused) => return refused,
+        Err(refused) => return Response::failure(refused),
     };
     let scope = if read.turn { Scope::Turn } else { Scope::Newest(read.rows) };
     match session::read_pane(&daemon, &pane, scope) {
@@ -584,34 +584,34 @@ fn read_pane(window: WindowId, read: &proto::ReadPane) -> Response {
     }
 }
 
-/// The terminal pane a read-only request names, and the daemon holding it, or the answer saying
-/// why there is none to `verb`.
+/// The terminal pane a read-only request names, and the daemon holding it, or why there is none
+/// to `verb`.
 fn terminal_pane(
     window: WindowId,
     daemon_id: &str,
     pane_id: &str,
     verb: &str,
-) -> Result<(DaemonId, PaneId), Response> {
+) -> Result<(DaemonId, PaneId), String> {
     let pane = if pane_id.is_empty() {
         session::focused_pane(window).ok_or_else(|| {
-            Response::failure(format!(
+            format!(
                 "no pane has this window's keyboard, so there was nothing to {verb}. A request \
                  that names no pane means the focused one, and this window has none - the \
                  attach failed earlier, or the pane it succeeded on exited."
-            ))
+            )
         })?
     } else {
         PaneId::new(pane_id)
     };
     let Some(daemon) = pane_holder(&pane, daemon_id) else {
-        return Err(Response::failure(format!(
+        return Err(format!(
             "no daemon this window is following holds a pane called {pane}, so there was \
              nothing to {verb}. Either it closed while this was in flight, or the name came from \
              an older window - `muster window` lists the panes this one has."
-        )));
+        ));
     };
     if let Err(why) = session::require_terminal(&daemon, &pane) {
-        return Err(Response::failure(format!("{why}. Use `muster canvas read`")));
+        return Err(format!("{why}. Use `muster canvas read`"));
     }
     Ok((daemon, pane))
 }
@@ -621,7 +621,7 @@ fn capture_pane(window: WindowId, capture: &proto::CapturePane) -> Response {
     let (daemon, pane) =
         match terminal_pane(window, &capture.daemon_id, &capture.pane_id, "capture") {
             Ok(found) => found,
-            Err(refused) => return refused,
+            Err(refused) => return Response::failure(refused),
         };
     match session::capture_pane(&daemon, &pane) {
         Ok(capture) => Response {
