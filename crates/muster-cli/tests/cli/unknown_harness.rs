@@ -294,7 +294,7 @@ fn a_post_runs_its_wake_command_once_its_session_is_known() {
     assert_eq!(rung, Vec::<String>::new(), "the wake was typed into the pane as well");
 }
 
-/// The fake runs `muster msg read --from-hook` as a harness runs a hook: a child of the agent, in
+/// The fake runs `muster msg read` as a harness runs a hook: a child of the agent, in
 /// its process group, in its pane's environment. Nothing on this path reads a manifest, so it
 /// holds for any id; what this shows is that it holds for one Muster does not know.
 #[test]
@@ -309,7 +309,7 @@ fn its_hooks_fetch_what_it_was_sent() {
     // is typed into words and the built binary's own path may have one.
     let muster = sprocket.daemon.root().join("muster");
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_muster"), &muster).unwrap();
-    let read = format!("hook-run {} msg read --if-unread --from-hook", muster.display());
+    let read = format!("hook-run {} msg read --if-unread", muster.display());
     sprocket.daemon.type_into("p1", &read);
     let status = until_some("the fake's hook to run", || sprocket.reported().get(before).cloned());
     let home = sprocket.daemon.root().join("home");

@@ -16,7 +16,7 @@ use muster_harness::requests::{
     beside, close_request, create, expect, in_new_tab, make, session, snapshot, until_text,
 };
 use muster_harness::{Daemon, Input, until_some};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn muster(daemon: &Daemon, arguments: &[&str]) -> Output {
     muster_with(daemon.socket_path(), arguments, None)
@@ -245,7 +245,13 @@ fn claude_codes_subagent_hook_leaves_messages_for_the_main_agent() {
         assert!(subagent.stdout.is_empty());
         assert!(subagent.stderr.is_empty());
 
-        let main = run(command, r#"{"hook_event_name":"PostToolUse","tool_name":"Bash"}"#);
+        // A tool's output that quotes the field is escaped in the JSON, so it is the session's own.
+        let quoting = json!({
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Bash",
+            "tool_response": { "stdout": "{\"agent_id\":\"a2390a287e6a1b7f5\"}" },
+        });
+        let main = run(command, &quoting.to_string());
         assert_eq!(main.status.code(), Some(2), "{shell}: {}", complained(&main));
         assert!(main.stdout.is_empty());
         assert!(complained(&main).contains("\nfor the main agent\n"), "{}", complained(&main));
@@ -254,66 +260,6 @@ fn claude_codes_subagent_hook_leaves_messages_for_the_main_agent() {
         assert!(empty.stdout.is_empty());
         assert!(empty.stderr.is_empty());
     }
-}
-
-fn read_from_hook(socket: &Path, payload: &[u8]) -> (i32, String, String) {
-    let argv =
-        ["msg", "--as", "receiver", "read", "--if-unread", "--from-hook"].map(str::to_string);
-    let environment = std::collections::BTreeMap::from([(
-        "MUSTER_DAEMON_SOCKET".to_string(),
-        socket.display().to_string(),
-    )]);
-    let (mut out, mut errors) = (Vec::new(), Vec::new());
-    let mut input = payload;
-    let status = muster_cli::run(&argv, &environment, None, &mut input, &mut out, &mut errors);
-    (status, String::from_utf8(out).unwrap(), String::from_utf8(errors).unwrap())
-}
-
-#[test]
-fn hook_reads_allow_main_events_and_ignore_nested_agent_ids() {
-    for payload in [
-        "",
-        "{}",
-        r#"{"agent_id":null}"#,
-        r#"{"agent_id":""}"#,
-        r#"{"tool_response":{"agent_id":"belongs to the tool result"}}"#,
-    ] {
-        let daemon = Daemon::start_built();
-        ok(&muster(&daemon, &["msg", "--as", "receiver", "join", "--group", "review"]));
-        ok(&muster(&daemon, &["msg", "--as", "sender", "join", "--group", "review"]));
-        unheard(&muster(&daemon, &["msg", "--as", "sender", "post", "main message"]));
-        let (status, out, errors) = read_from_hook(daemon.socket_path(), payload.as_bytes());
-        assert_eq!(status, 0, "{payload}: {errors}");
-        assert!(errors.is_empty(), "{errors}");
-        assert!(out.contains("\nmain message\n"), "{out}");
-        assert_eq!(ok(&muster(&daemon, &["msg", "--as", "receiver", "read", "--if-unread"])), "");
-    }
-}
-
-#[test]
-fn bad_hook_input_leaves_messages_unread() {
-    for payload in ["{".to_string(), "[]".to_string(), " ".repeat((1 << 20) + 1)] {
-        let daemon = Daemon::start_built();
-        ok(&muster(&daemon, &["msg", "--as", "receiver", "join", "--group", "review"]));
-        ok(&muster(&daemon, &["msg", "--as", "sender", "join", "--group", "review"]));
-        unheard(&muster(&daemon, &["msg", "--as", "sender", "post", "still unread"]));
-        let (status, out, errors) = read_from_hook(daemon.socket_path(), payload.as_bytes());
-        assert_eq!(status, 1, "{errors}");
-        assert!(out.is_empty(), "{out}");
-        assert!(errors.contains("hook input"), "{errors}");
-        let read = ok(&muster(&daemon, &["msg", "--as", "receiver", "read", "--if-unread"]));
-        assert!(read.contains("\nstill unread\n"), "{read}");
-    }
-}
-
-#[test]
-fn a_subagent_hook_read_does_not_need_a_daemon() {
-    let daemon = Daemon::start_built();
-    let absent = daemon.root().join("absent.sock");
-    assert_eq!(
-        read_from_hook(&absent, br#"{"agent_id":"subagent"}"#),
-        (0, String::new(), String::new())
-    );
 }
 
 #[test]

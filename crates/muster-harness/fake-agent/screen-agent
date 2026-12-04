@@ -41,7 +41,7 @@
 #
 # `hook <args>` runs `"$MUSTER_DAEMON" report <args>` through a shell it starts, as a harness
 # runs a hook: a child of the agent, in its process group. `hook-run <command...>` runs any command
-# the same way, with nothing on its stdin, as a hook runs `muster msg read --from-hook`; what it
+# the same way, with nothing on its stdin, as a hook runs `muster msg read`; what it
 # printed is in $HOME/fake-agent-hook-out and $HOME/fake-agent-hook-said. `nested <args>` starts a copy of this
 # script in a process group of its own, which runs the same report the same way, as an agent's
 # Bash tool starts a `claude -p` whose hooks report. `served <args>` starts a copy as

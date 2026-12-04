@@ -13,7 +13,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use clap::{Args, Subcommand};
-use muster_adapters::{hooks, inbox};
+use muster_adapters::inbox;
 use muster_daemon_proto::connection;
 use muster_daemon_proto::messaging::{
     self as spelling, ACK, CLOSE, GROUP, GROUPS, JOIN, LEAVE, LOG, OPEN, PAUSE, POST, READ, RESUME,
@@ -162,9 +162,6 @@ pub enum Verb {
         /// Print nothing when nothing is unread, for a hook to run after every tool call
         #[arg(long)]
         if_unread: bool,
-        /// Read hook JSON from stdin and skip internal subagent events
-        #[arg(long)]
-        from_hook: bool,
     },
 
     /// Mark the human's messages in a group read through message N, and no further: what came
@@ -296,7 +293,6 @@ pub struct Messaging {
     /// The policy file a group is made with or set to, read when the request is sent.
     pub policy_from: Option<String>,
     pub if_unread: bool,
-    pub from_hook: bool,
     /// A log to keep printing as it grows, rather than answer once.
     pub follow: bool,
     /// The offered answer a post picks, looked up in its question when the request is sent.
@@ -371,7 +367,6 @@ pub fn parse(
     let mut body_from = None;
     let mut policy_from = None;
     let if_unread = matches!(verb, Verb::Read { if_unread: true, .. });
-    let from_hook = matches!(verb, Verb::Read { from_hook: true, .. });
     let mut follow = false;
     let mut answer = None;
     let asked = match verb {
@@ -457,7 +452,7 @@ pub fn parse(
         }
     };
     let request = proto::MsgRequest { caller: Some(caller), request: Some(asked) };
-    Ok(Messaging { request, body_from, policy_from, if_unread, from_hook, follow, answer })
+    Ok(Messaging { request, body_from, policy_from, if_unread, follow, answer })
 }
 
 fn acking(group: &str, through: u64) -> Asked {
@@ -471,9 +466,6 @@ pub fn run(
     input: &mut impl Read,
     json: bool,
 ) -> Result<String, Trouble> {
-    if messaging.from_hook && !hooks::is_main_agent(input).map_err(Trouble::Refused)? {
-        return Ok(String::new());
-    }
     if let Some(from) = &messaging.body_from {
         let body = read_body(from, input)?;
         if let Some(Asked::Post(post)) = messaging.request.request.as_mut() {
