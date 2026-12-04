@@ -730,8 +730,13 @@ fn step(service: &mut Messaging<Memory>, sessions: &Sessions, step: &Value, now:
                 .post_draft(&who, &draft, sessions, now)
                 .map(|posted| delivered(service, sessions, &posted))
         }
-        "read" if step.get("at_work").and_then(Value::as_bool) == Some(true) => {
-            service.read_at_work(&who, sessions).map(|read| read_text(&read))
+        "read" if step.get("hook").is_some() => {
+            let at_work_only = match step["hook"].as_str() {
+                Some("at-work") => true,
+                Some("all") => false,
+                other => panic!("a hook read is at-work or all, not {other:?}"),
+            };
+            service.read_for_hook(&who, sessions, at_work_only).map(|read| read_text(&read))
         }
         "read" => service.read(&who, text("group"), sessions).map(|read| read_text(&read)),
         "wait" => service.wait(&who, text("group"), sessions).map(|waited| waited_text(&waited)),

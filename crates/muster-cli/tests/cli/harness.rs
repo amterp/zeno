@@ -1082,7 +1082,7 @@ fn codexs_marketplace_offers_the_plugin_it_ships() {
     let plugin = &marketplace["plugins"][0];
     assert_eq!(plugin["name"], "muster-codex");
     let source = directory.join(plugin["source"].as_str().unwrap());
-    for file in [".codex-plugin/plugin.json", "hooks/hooks.json", "messaging-hooks.json"] {
+    for file in [".codex-plugin/plugin.json", "hooks/hooks.json"] {
         assert!(source.join(file).is_file(), "{} is missing", source.join(file).display());
     }
     assert!(directory.join("helpers/codex_plugin.py").is_file());
@@ -1129,7 +1129,7 @@ fn codexs_copy_differs_when_a_shipped_file_is_missing_or_changed() {
     std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
     assert_eq!(home.codex_differs(None), Some(10), "other hooks");
     home.copied_plugin();
-    std::fs::remove_file(home.copy().join("messaging-hooks.json")).unwrap();
+    std::fs::remove_file(home.copy().join(".codex-plugin/plugin.json")).unwrap();
     assert_eq!(home.codex_differs(None), Some(10), "a file missing");
 
     std::thread::sleep(std::time::Duration::from_millis(30));

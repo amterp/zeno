@@ -832,7 +832,10 @@ fn at_work_with_a_post_left_to_its_hooks() -> Agent {
     });
     expect(&mut agent.control, from_the_pane(join), proto::Outcome::Done);
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    let at_work = Asked::Read(msg_request::Read { at_work: true, ..Default::default() });
+    let at_work = Asked::Read(msg_request::Read {
+        hook: msg_request::read::Hook::AtWork as i32,
+        ..Default::default()
+    });
     expect(&mut agent.control, from_the_pane(at_work), proto::Outcome::Done);
     let posted = agent.post("worker", "a brief");
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Woken);
@@ -851,6 +854,54 @@ fn an_agent_is_rung_as_new_once_idle_for_what_its_hooks_did_not_hand_over() {
     let rung = agent.until_rung(1);
     assert!(!rung[0].contains("still unread"), "{rung:?}");
     assert!(rung[0].contains("1 new"), "{rung:?}");
+}
+
+/// Claude Code's own PostToolUse hook, run as Claude Code runs it, through the real `report`: at
+/// a tool call it hands the model what was posted to reach it at work on stderr with exit 2, and
+/// says nothing when there is nothing, and the pane is not rung over its work meanwhile.
+#[test]
+fn claude_codes_tool_call_hook_hands_the_model_an_urgent_post_and_its_pane_is_not_rung() {
+    let hooks: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../extras/harnesses/claude/plugin/hooks/hooks.json"
+    ))
+    .unwrap();
+    let command = hooks["hooks"]["PostToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
+    let mut agent = Agent::in_a_pane();
+    let join = Asked::Join(msg_request::Join {
+        name: Some("worker".to_string()),
+        group: Some("integrator+worker".to_string()),
+    });
+    expect(&mut agent.control, from_the_pane(join), proto::Outcome::Done);
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    let socket = agent.daemon.socket_path().to_path_buf();
+    let tool_call = || {
+        let mut hook = std::process::Command::new("/bin/sh")
+            .args(["-c", command])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("MUSTER_DAEMON", env!("CARGO_BIN_EXE_muster-daemon"))
+            .env("MUSTER_DAEMON_SOCKET", &socket)
+            .env("MUSTER_PANE", "p1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = r#"{"session_id":"s1","tool_name":"Bash","tool_input":{}}"#;
+        std::io::Write::write_all(&mut hook.stdin.take().unwrap(), input.as_bytes()).unwrap();
+        let ran = hook.wait_with_output().unwrap();
+        (ran.status.code(), String::from_utf8(ran.stderr).unwrap())
+    };
+
+    assert_eq!(tool_call(), (Some(0), String::new()), "nothing was posted");
+    let posted = agent.post_urgently("worker", "stop: the schema changed");
+    assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Woken);
+    let (status, told) = tool_call();
+    assert_eq!(status, Some(2), "{told}");
+    assert!(told.contains("\nstop: the schema changed\n"), "{told}");
+    assert_eq!(tool_call(), (Some(0), String::new()), "handed over twice");
+    std::thread::sleep(QUIET);
+    assert!(agent.rung().is_empty(), "rung at work: {:?}", agent.rung());
 }
 
 /// An urgent post rings an agent at work, at its prompt, where Claude Code queues what is typed

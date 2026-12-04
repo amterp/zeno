@@ -467,11 +467,14 @@ impl Messages {
                 })
             }
             Asked::Read(read) => {
-                let reading = if read.at_work {
-                    self.service.read_at_work(caller, panes)
-                } else {
-                    exact_group(&self.service, read.group.as_deref(), read.exact_group)
-                        .and_then(|()| self.service.read(caller, read.group.as_deref(), panes))
+                use proto::msg_request::read::Hook;
+                let reading = match read.hook() {
+                    Hook::AtWork => self.service.read_for_hook(caller, panes, true),
+                    Hook::All => self.service.read_for_hook(caller, panes, false),
+                    Hook::None => {
+                        exact_group(&self.service, read.group.as_deref(), read.exact_group)
+                            .and_then(|()| self.service.read(caller, read.group.as_deref(), panes))
+                    }
                 };
                 reading.map(|read| {
                     if read.name == muster_msg::HUMAN {

@@ -432,7 +432,7 @@ impl Control {
         self.as_human(Request::Read(Read {
             group: Some(group.to_string()),
             exact_group: true,
-            at_work: false,
+            ..Read::default()
         }))
     }
 

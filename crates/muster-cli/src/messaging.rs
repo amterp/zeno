@@ -1571,13 +1571,16 @@ mod tests {
         let wait = asked(Asked::Wait(msg_request::Wait::default()));
         let join = asked(Asked::Join(msg_request::Join::default()));
         let pause = asked(Asked::Pause(msg_request::Pause { group: "g".to_string() }));
-        let at_work = asked(Asked::Read(msg_request::Read { at_work: true, ..Default::default() }));
+        let at_work = asked(Asked::Read(msg_request::Read {
+            hook: msg_request::read::Hook::AtWork as i32,
+            ..Default::default()
+        }));
         assert_eq!(proto::version::msg_needs(&wait), None);
         assert_eq!(proto::version::msg_needs(&join), None);
         assert_eq!(proto::version::msg_needs(&pause).map(|(_, minor)| minor), Some(1));
         assert_eq!(
             proto::version::msg_needs(&at_work).map(|(_, minor)| minor),
-            Some(proto::version::READS_AT_WORK)
+            Some(proto::version::HOOK_READS)
         );
     }
 

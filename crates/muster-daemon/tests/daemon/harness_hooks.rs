@@ -114,8 +114,14 @@ const CLAUDE_CODE: Harness = Harness {
              [submitted-prompt-id=/prompt_id]",
         ),
         ("PreToolUse", "[report][--agent][claude][--from][accepted-prompt-id=/prompt_id]"),
-        ("PostToolUse", "[report][--unless][/agent_id][--agent][claude][--state][working]"),
-        ("PostToolUseFailure", "[report][--unless][/agent_id][--agent][claude][--state][working]"),
+        (
+            "PostToolUse",
+            "[report][--unless][/agent_id][--agent][claude][--state][working][--read-messages][at-work]",
+        ),
+        (
+            "PostToolUseFailure",
+            "[report][--unless][/agent_id][--agent][claude][--state][working][--read-messages][at-work]",
+        ),
         ("PermissionRequest", "[report][--agent][claude][--state][blocked]"),
         ("Notification", "[report][--agent][claude][--state][blocked]"),
         ("PreCompact", "[report][--unless][/agent_id][--agent][claude][--compacting]"),
@@ -144,8 +150,14 @@ const CODEX: Harness = Harness {
         ("SessionStart", "[report][--clear]"),
         ("SubagentStart", "[report][--subagent-started]"),
         ("SubagentStop", "[report][--subagent-stopped]"),
-        ("UserPromptSubmit", "[report][--agent][codex][--state][working][--waiting][]"),
-        ("PostToolUse", "[report][--agent][codex][--state][working]"),
+        (
+            "UserPromptSubmit",
+            "[report][--agent][codex][--state][working][--waiting][][--read-messages][all]",
+        ),
+        (
+            "PostToolUse",
+            "[report][--unless][/agent_id][--agent][codex][--state][working][--read-messages][at-work]",
+        ),
         ("PermissionRequest", "[report][--agent][codex][--state][blocked]"),
         ("PostCompact", "[report][--unless][/agent_id][--agent][codex][--context-compacted]"),
         ("Stop", "[report][--agent][codex][--state][idle]"),
@@ -259,6 +271,7 @@ fn a_hook_leaves_out_a_sub_agents_event_and_never_the_sessions_own() {
         (&CLAUDE_CODE, "PostToolUse"),
         (&CLAUDE_CODE, "PostToolUseFailure"),
         (&CLAUDE_CODE, "PreCompact"),
+        (&CODEX, "PostToolUse"),
         (&CODEX, "PostCompact"),
     ];
     for (at, (harness, event)) in hooks.into_iter().enumerate() {
@@ -747,28 +760,25 @@ fn claude_codes_session_start_exposes_the_report_error() {
     }
 }
 
-const CODEX_MESSAGING: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../extras/harnesses/codex/plugin/messaging-hooks.json"
-));
-
 /// Codex hands the model a hook's `additionalContext`, where a `PostToolUse` hook's exit 2 would
-/// replace the tool's result (docs/observations/codex-0.154.0.md, section 7): what its messaging
-/// hooks fetch reaches it that way, and nothing at all when nothing is unread.
+/// replace the tool's result (docs/observations/codex-0.154.0.md, section 7): what its hooks read
+/// at a tool call and as a turn starts reaches it that way, and nothing at all when nothing is
+/// unread.
 #[test]
-fn codexs_messaging_hooks_hand_what_arrived_to_the_model_as_context() {
+fn codexs_hooks_hand_what_they_read_to_the_model_as_context() {
     let scratch = Scratch::new("codex-messaging");
-    let hooks: serde_json::Value = serde_json::from_str(CODEX_MESSAGING).unwrap();
+    let hooks: serde_json::Value = serde_json::from_str(CODEX.hooks).unwrap();
     let unread = scratch.0.join("unread");
-    let muster = scratch.0.join("muster");
-    std::fs::write(&muster, format!("#!/bin/sh\ncat '{}' 2>/dev/null\n", unread.display()))
+    let daemon = scratch.0.join("daemon");
+    std::fs::write(&daemon, format!("#!/bin/sh\ncat '{}' 2>/dev/null\n", unread.display()))
         .unwrap();
-    std::fs::set_permissions(&muster, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o755)).unwrap();
     let run = |command: &str| {
         let ran = Command::new("/bin/sh")
             .args(["-c", command])
             .env_clear()
-            .env("PATH", format!("{}:/usr/bin:/bin", scratch.0.display()))
+            .env("PATH", "/usr/bin:/bin")
+            .env("MUSTER_DAEMON", &daemon)
             .stdin(Stdio::null())
             .output()
             .unwrap();

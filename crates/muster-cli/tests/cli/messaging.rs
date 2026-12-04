@@ -18,7 +18,7 @@ use muster_harness::requests::{
 use muster_harness::{
     Daemon, FAKE_INBOX, Input, Layout, fake_agent_manifest, until_some, variant_manifest,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
 fn muster(daemon: &Daemon, arguments: &[&str]) -> Output {
     muster_with(daemon.socket_path(), arguments, None)
@@ -198,70 +198,6 @@ fn read_if_unread_says_nothing_when_only_joins_and_leaves_are_new() {
         ok(&muster(&daemon, &["msg", "--as", "a", "read", "--if-unread"])),
         "--- g #3 | b joined ---\n--- g #4 | c joined ---\n--- g #5 | c ---\nhello\n--- end g #5 | c ---"
     );
-}
-
-#[test]
-fn claude_codes_subagent_hook_leaves_messages_for_the_main_agent() {
-    let hooks: Value = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../extras/harnesses/claude/plugin/messaging-hooks.json"
-    )))
-    .unwrap();
-    let command = hooks["hooks"]["PostToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
-    for shell in ["/bin/sh", "/bin/zsh"].into_iter().filter(|shell| Path::new(shell).exists()) {
-        let daemon = Daemon::start_built();
-        let inbox = daemon.root().join("receiver.inbox");
-        let _listener = std::os::unix::net::UnixListener::bind(&inbox).unwrap();
-        let path = format!(
-            "{}:/usr/bin:/bin",
-            Path::new(env!("CARGO_BIN_EXE_muster")).parent().unwrap().display()
-        );
-        let run = |script: &str, payload: &str| {
-            let mut hook = Command::new(shell)
-                .args(["-c", script])
-                .env_clear()
-                .env("HOME", daemon.root())
-                .env("PATH", &path)
-                .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
-                .env("CLAUDE_CODE_MESSAGING_SOCKET", &inbox)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
-            hook.stdin.take().unwrap().write_all(payload.as_bytes()).unwrap();
-            hook.wait_with_output().unwrap()
-        };
-        ok(&run("muster msg join --name receiver --group review", "{}"));
-        ok(&muster(&daemon, &["msg", "--as", "sender", "join", "--group", "review"]));
-        ok(&muster(&daemon, &["msg", "--as", "sender", "post", "for the main agent"]));
-
-        let subagent = run(
-            command,
-            r#"{
-            "hook_event_name": "PostToolUse", "tool_name": "Bash",
-            "agent_id": "a2390a287e6a1b7f5", "agent_type": "general-purpose"
-        }"#,
-        );
-        assert_eq!(subagent.status.code(), Some(0), "{shell}: {}", complained(&subagent));
-        assert!(subagent.stdout.is_empty());
-        assert!(subagent.stderr.is_empty());
-
-        // A tool's output that quotes the field is escaped in the JSON, so it is the session's own.
-        let quoting = json!({
-            "hook_event_name": "PostToolUse",
-            "tool_name": "Bash",
-            "tool_response": { "stdout": "{\"agent_id\":\"a2390a287e6a1b7f5\"}" },
-        });
-        let main = run(command, &quoting.to_string());
-        assert_eq!(main.status.code(), Some(2), "{shell}: {}", complained(&main));
-        assert!(main.stdout.is_empty());
-        assert!(complained(&main).contains("\nfor the main agent\n"), "{}", complained(&main));
-        let empty = run(command, "{}");
-        assert_eq!(empty.status.code(), Some(0));
-        assert!(empty.stdout.is_empty());
-        assert!(empty.stderr.is_empty());
-    }
 }
 
 #[test]
@@ -856,7 +792,7 @@ fn a_nested_agent_posts_as_its_pane_but_does_not_read_or_wait_for_it() {
     assert!(ok(&in_pane("p2", &["msg", "read"])).contains("from-the-nested-agent"));
     ok(&in_pane("p2", &["msg", "post", "--to", &p1, "for-the-pane"]));
 
-    for (count, line) in [(2, "msg read --if-unread"), (3, "msg wait --due --timeout 1")] {
+    for (count, line) in [(2, "msg read --if-unread"), (3, "msg wait --timeout 1")] {
         let (status, said) = nested(line, count);
         assert_eq!(status, "nested 1", "`{line}` from the nested agent was taken: {said}");
         assert!(said.contains("outside the process group the pane's own agent runs in"), "{said}");

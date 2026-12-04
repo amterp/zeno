@@ -489,8 +489,15 @@ fn hooks_reading_the_requested_senders_message_end_the_wait() {
         proto::Outcome::Done,
     );
     worker.daemon.set_agent_state("p1", proto::AgentState::Working);
-    let at_work =
-        || message("p1", Request::Read(msg_request::Read { at_work: true, ..Default::default() }));
+    let at_work = || {
+        message(
+            "p1",
+            Request::Read(msg_request::Read {
+                hook: msg_request::read::Hook::AtWork as i32,
+                ..Default::default()
+            }),
+        )
+    };
     expect(&mut worker.control, at_work(), proto::Outcome::Done);
     assert_eq!(worker.declares_from("p2").outcome(), proto::Outcome::Done);
     let urgent = message(

@@ -1614,10 +1614,10 @@
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "working"},
         {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
-        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"session": "a", "do": "post", "body": "one", "urgent": true},
-        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"session": "a", "do": "post", "body": "two", "urgent": true, "at_ms": 400000}
       ] },
       "expect": { "said": [
@@ -1636,10 +1636,10 @@
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "working"},
         {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
-        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"session": "a", "do": "post", "body": "one"},
-        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"do": "agent", "pane": "p1", "state": "idle"},
         {"do": "idle", "name": "b"}
       ] },
@@ -1655,12 +1655,36 @@
       ] }
     },
     {
+      "name": "a hook at a turn's start reads everything that rings the agent, still for nobody it does not find",
+      "why": "A turn the doorbell rang starts with what it was rung for, which a harness whose agent cannot reach the daemon itself, as a sandboxed Codex cannot, has its prompt hook read and hand over. That read takes what a tool call's read leaves for idle, and joins no session to anything (MIP-4, section 6).",
+      "given": { "steps": [
+        {"do": "agent", "pane": "p1", "state": "working"},
+        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
+        {"session": "a", "do": "join", "name": "a", "group": "g"},
+        {"session": "a", "do": "post", "body": "one"},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "all"},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "all"},
+        {"session": "s9", "do": "read", "pane": "p9", "hook": "all"}
+      ] },
+      "expect": { "said": [
+        "p1 working",
+        "b joined g (created)",
+        "a joined g",
+        "a posted #4 to g; woke b [g #4-4 x1 to-you:0 from a] rung p1",
+        "b read nothing",
+        "b read g: #3 a joined | #4 a: one",
+        "b read nothing",
+        "nobody read nothing"
+      ] }
+    },
+    {
       "name": "an idle agent whose hooks read lately is rung for a post",
       "why": "Hooks read only at a tool call, which an idle agent makes none of, so its hooks having read a minute ago says nothing about now: the doorbell is what reaches an agent between turns (MIP-4, sections 6 and 7).",
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "working"},
         {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
-        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"do": "agent", "pane": "p1", "state": "idle"},
         {"session": "a", "do": "post", "body": "one"}
@@ -1679,10 +1703,10 @@
       "why": "Every session's hooks read at each of its tool calls, and most sessions take part in no group, so such a read must cost a lookup and nothing more. A pane with no agent found in it is a person's shell, and its read is never taken as the human's, whose place it would move (MIP-4, sections 3 and 6).",
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "working"},
-        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"session": "a", "do": "post", "to": ["@human"], "body": "for the person", "urgent": true},
-        {"session": "s9", "do": "read", "pane": "p9", "at_work": true},
+        {"session": "s9", "do": "read", "pane": "p9", "hook": "at-work"},
         {"do": "who"},
         {"do": "read"}
       ] },
@@ -1702,11 +1726,11 @@
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "working"},
         {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
-        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"session": "c", "do": "join", "name": "c", "group": "g"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"session": "a", "do": "post", "body": "the lexer drops a token", "urgent": true},
-        {"session": "s1", "do": "read", "pane": "p1", "at_work": true}
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"}
       ] },
       "expect": { "said": [
         "p1 working",
@@ -1774,7 +1798,7 @@
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "working"},
         {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
-        {"session": "s1", "do": "read", "pane": "p1", "at_work": true},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"session": "a", "do": "post", "body": "one"},
         {"session": "a", "do": "post", "body": "now", "urgent": true}

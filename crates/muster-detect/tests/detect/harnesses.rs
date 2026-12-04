@@ -39,7 +39,7 @@ const ROWS: [Row; 18] = [
     ("Cost", |supplied| supplied.cost),
     ("Sub-agents counted", |supplied| supplied.subagents),
     ("Rung at an empty prompt", |supplied| supplied.prompt),
-    ("Rung while it works, for an urgent post", |supplied| supplied.prompt_at_work),
+    ("Rung while it works, for a post delivered at once", |supplied| supplied.prompt_at_work),
     ("Messages fetched by its hooks", |supplied| supplied.fetches_messages),
     ("A short message carried in its wake", |supplied| supplied.carries_messages),
     ("Woken by its own command, typing nothing", |supplied| supplied.woken_by_command),
@@ -91,7 +91,7 @@ fn supplied(manifests: &Manifests, wiring: &str, agent: &Agent) -> Supplied {
         context: reports(wiring, "context-used") && reports(wiring, "model"),
         cost: reports(wiring, "cost-usd"),
         subagents: wiring.contains("--subagent-started"),
-        fetches_messages: wiring.contains("msg read --if-unread"),
+        fetches_messages: wiring.contains("--read-messages"),
         carries_messages: manifests.reads_prompt(agent)
             && reports(wiring, "submitted-prompt")
             && reports(wiring, "accepted-prompt-id"),

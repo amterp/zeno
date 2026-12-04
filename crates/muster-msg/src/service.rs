@@ -1710,19 +1710,20 @@ impl<S: Store> Messaging<S> {
         self.told_nothing.entry(name.to_string()).or_default().insert(group.to_string());
     }
 
-    /// What a harness hook reads for the agent in the caller's pane at a tool call: each group
-    /// holding an unread message that rings it and was posted to reach it at work, whole. The
-    /// rest waits for the doorbell, once the agent is idle. Notes that the pane's hooks read,
-    /// so nothing is typed into it while it works ([`Self::hooked`]), whether or not its agent
-    /// takes part yet.
+    /// What a harness hook reads for the agent in the caller's pane: each group holding an unread
+    /// message that rings it, whole, or with `at_work_only` at a tool call only those holding one
+    /// posted to reach it at work, leaving the rest for the doorbell once the agent is idle. Notes
+    /// that the pane's hooks read, so nothing is typed into it while it works
+    /// ([`Self::hooked`]), whether or not its agent takes part yet.
     ///
     /// Makes nobody a participant, and reads for nobody but an agent found by its pane or its
     /// inbox: a session in no group, which is most of them, pays a lookup and reads nothing, and
     /// a pane with no agent found in it is never read for as the human. Such a read names nobody.
-    pub fn read_at_work(
+    pub fn read_for_hook(
         &mut self,
         caller: &Caller,
         presence: &dyn Presence,
+        at_work_only: bool,
     ) -> Result<Read, Refusal> {
         if let Some(pane) = caller.pane.as_ref().filter(|pane| !pane.is_empty()) {
             self.fetching_ms.insert(pane.clone(), caller.at_ms);
@@ -1741,7 +1742,9 @@ impl<S: Store> Messaging<S> {
         let groups: Vec<String> = self
             .chosen_groups(&name, None)?
             .into_iter()
-            .filter(|group| self.notice(&name, group).is_some_and(|notice| notice.urgent > 0))
+            .filter(|group| {
+                self.notice(&name, group).is_some_and(|notice| !at_work_only || notice.urgent > 0)
+            })
             .collect();
         if groups.is_empty() {
             return Ok(Read { name, groups: Vec::new() });

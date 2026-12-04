@@ -1,7 +1,7 @@
 //! MIP-4's proof that a council holds together: three Claude Code sessions and the human in a
 //! directed council, run past forty messages with no agent leaving and none stranded. Each
-//! session has the council skill in its project and `extras/harnesses/claude/plugin/messaging-hooks.json`
-//! as its hooks, and bypasses permission prompts, as workers do. The test is the human: it
+//! session has the council skill in its project and `extras/harnesses/claude/plugin`'s hooks as
+//! its own, and bypasses permission prompts, as workers do. The test is the human: it
 //! tells each session its part, convenes the group from the directed preset, adds two of the
 //! panes, and posts the third its brief as director; after that nothing prompts any session, so
 //! every turn from there on was started by a wake. Once the agents have posted [`WRAP_UP_AT`]
@@ -116,7 +116,7 @@ fn a_directed_council_of_three_sessions_runs_past_forty_messages_with_nobody_lea
     let mut input = Input::connect(daemon.socket_path());
 
     let snippet: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(format!("{EXTRAS}/harnesses/claude/plugin/messaging-hooks.json"))
+        &std::fs::read_to_string(format!("{EXTRAS}/harnesses/claude/plugin/hooks/hooks.json"))
             .unwrap(),
     )
     .unwrap();

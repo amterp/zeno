@@ -25,11 +25,6 @@ const HOOKS: &str = include_str!(concat!(
     "/../../extras/harnesses/codex/plugin/hooks/hooks.json"
 ));
 
-const MESSAGING_HOOKS: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../extras/harnesses/codex/plugin/messaging-hooks.json"
-));
-
 /// libghostty's number for the Escape key, as a window sends it.
 const KEY_ESCAPE: u32 = 120;
 
@@ -615,20 +610,20 @@ fn an_urgent_post_reaches_codex_within_its_running_turn() {
     assert!(events.iter().all(|event| event["turn_id"] == first), "{events:?}");
 }
 
-/// With `extras/harnesses/codex/plugin/messaging-hooks.json`, the ring's turn starts with the
-/// message already in the model's context, handed over by a hook running outside Codex's sandbox: a Codex whose
-/// sandbox may not reach the daemon still reads what it was sent.
+/// The ring's turn starts with the message already in the model's context, handed over by the
+/// plugin's prompt hook, which runs outside Codex's sandbox: a Codex whose sandbox may not reach
+/// the daemon still reads what it was sent.
 #[test]
 #[ignore = "reaches the network with the real Codex; run through ./dev --codex"]
-fn a_sandboxed_codex_with_messaging_hooks_is_handed_its_message() {
-    if !asked_for("Codex's messaging hooks hand it its messages") {
+fn a_sandboxed_codex_is_handed_its_message_by_its_hooks() {
+    if !asked_for("Codex's hooks hand it its messages") {
         return;
     }
     let muster = built_muster();
     let daemon = codex_daemon();
     let mut control = daemon.connect();
     let sandboxed = ["-a", "never", "-s", "workspace-write"];
-    let (folder, command) = project_with(&daemon, "worker", &[HOOKS, MESSAGING_HOOKS], &sandboxed);
+    let (folder, command) = project_with(&daemon, "worker", &[HOOKS], &sandboxed);
     make_pane(&mut control, "worker", &folder, with_muster_on_path(&muster, &command), true);
     let mut input = Input::connect(daemon.socket_path());
     until_ready(&mut control, "worker");
@@ -673,8 +668,7 @@ fn message_worker() -> (Daemon, Control, Input, String) {
         "-c",
         "sandbox_workspace_write.network_access=true",
     ];
-    let (folder, command) =
-        project_with(&daemon, "worker", &[HOOKS, MESSAGING_HOOKS, turns], &extra);
+    let (folder, command) = project_with(&daemon, "worker", &[HOOKS, turns], &extra);
     assert!(Command::new("git").args(["init", "-q", &folder]).status().unwrap().success());
     let command = with_muster_on_path(&muster, &command);
     make_pane(&mut control, "worker", &folder, command.clone(), true);

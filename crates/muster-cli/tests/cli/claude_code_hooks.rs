@@ -1,6 +1,7 @@
 //! What `extras/harnesses/claude/plugin/hooks/hooks.json` tells the daemon, run as Claude Code runs it: each
 //! command through a shell, the hook's input on stdin, `$MUSTER_DAEMON` naming a program that
-//! writes down what it was asked.
+//! writes down what it was asked. A report with `--unless` is written down only when the real
+//! `muster-daemon report`, handed the same input, does not leave it out.
 //!
 //! The inputs are the ones Claude Code 2.1.318 handed its hooks in
 //! `corpus/claude-code-2.1.318/background-hooks.jsonl`, so a change to what a sub-agent's hook
@@ -60,7 +61,14 @@ impl Scratch {
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
         let program = directory.join("daemon");
-        let records = "#!/bin/sh\necho \"$*\" >> \"$0.asked\"\ncat >> \"$0.stdin\"\n";
+        // With no daemon at the socket, a report that would be sent fails, and one `--unless`
+        // leaves out succeeds having dialed nothing.
+        let records = format!(
+            "#!/bin/sh\ninput=$(cat)\ncase \" $* \" in *' --unless '*) printf '%s' \"$input\" | \
+             MUSTER_DAEMON_SOCKET=\"$0.nowhere\" MUSTER_PANE=p1 '{}' \"$@\" >/dev/null 2>&1 && \
+             exit 0 ;; esac\necho \"$*\" >> \"$0.asked\"\nprintf '%s' \"$input\" >> \"$0.stdin\"\n",
+            muster_harness::built_daemon().display()
+        );
         std::fs::write(&program, records).unwrap();
         std::fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
         Self(directory)
@@ -144,7 +152,9 @@ fn a_subagents_tool_call_says_nothing_about_its_parent() {
                 let expected: &[&str] = if is_a_subagents(payload) {
                     &[]
                 } else {
-                    &["report --agent claude --state working"]
+                    &[
+                        "report --unless /agent_id --agent claude --state working --read-messages at-work",
+                    ]
                 };
                 assert_eq!(scratch.asked(), expected, "{shell}, {event}, {payload}");
             }
@@ -195,7 +205,11 @@ fn a_subagents_compaction_says_nothing_about_its_parent() {
         run(shell, &pre, Some(&scratch.program()), &subagents("PreCompact"));
         assert_eq!(scratch.asked(), Vec::<String>::new(), "{shell}, PreCompact");
         run(shell, &pre, Some(&scratch.program()), &session("PreCompact"));
-        assert_eq!(scratch.asked(), ["report --agent claude --compacting"], "{shell}");
+        assert_eq!(
+            scratch.asked(),
+            ["report --unless /agent_id --agent claude --compacting"],
+            "{shell}"
+        );
         scratch.read();
 
         let post = command("PostCompact");
@@ -264,9 +278,15 @@ fn post_compact_runs_from_settings_with_the_plugins_path_in_place() {
 fn a_value_ending_in_the_fields_name_still_reports() {
     let scratch = Scratch::new("value");
     let reports = [
-        ("PreCompact", "report --agent claude --compacting"),
-        ("PostToolUse", "report --agent claude --state working"),
-        ("PostToolUseFailure", "report --agent claude --state working"),
+        ("PreCompact", "report --unless /agent_id --agent claude --compacting"),
+        (
+            "PostToolUse",
+            "report --unless /agent_id --agent claude --state working --read-messages at-work",
+        ),
+        (
+            "PostToolUseFailure",
+            "report --unless /agent_id --agent claude --state working --read-messages at-work",
+        ),
     ];
     for (event, reported) in reports {
         let payloads = [
@@ -295,7 +315,11 @@ fn a_parents_tool_output_mentioning_agent_id_still_reports() {
     });
     for shell in shells() {
         run(shell, &command("PostToolUse"), Some(&scratch.program()), &payload);
-        assert_eq!(scratch.asked(), ["report --agent claude --state working"], "{shell}");
+        assert_eq!(
+            scratch.asked(),
+            ["report --unless /agent_id --agent claude --state working --read-messages at-work"],
+            "{shell}"
+        );
     }
 }
 

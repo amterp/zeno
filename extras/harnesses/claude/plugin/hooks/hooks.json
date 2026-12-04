@@ -90,7 +90,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --unless /agent_id --agent claude --state working >/dev/null 2>&1 || true"
+            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; out=$(\"$MUSTER_DAEMON\" report --unless /agent_id --agent claude --state working --read-messages at-work 2>/dev/null); [ -n \"$out\" ] && { printf '%s\\n' \"$out\" >&2; exit 2; }; exit 0"
           }
         ]
       }
@@ -100,7 +100,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --unless /agent_id --agent claude --state working >/dev/null 2>&1 || true"
+            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; out=$(\"$MUSTER_DAEMON\" report --unless /agent_id --agent claude --state working --read-messages at-work 2>/dev/null); [ -n \"$out\" ] && { printf '%s\\n' \"$out\" >&2; exit 2; }; exit 0"
           }
         ]
       }

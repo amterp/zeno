@@ -1422,13 +1422,21 @@ message MsgRequest {
     optional string group = 1;
     // Since 1.20. A conversation reads only its exact group, while the human is in it.
     bool exact_group = 2;
-    // Since 1.20. A harness hook's read at a tool call (MIP-4, section 6): it reads, whole, each
-    // group holding an unread message that rings the caller and was posted to reach it at work,
-    // and leaves the rest for the doorbell once the agent is idle. It notes that the caller's
-    // pane's hooks read, so its agent is not rung while it works and they keep reading, and it
-    // makes nobody a participant: a caller no participant is found for reads nothing, and the
-    // answer names nobody. `group` is not read.
-    bool at_work = 3;
+    // Since 1.20. A harness hook's read (MIP-4, section 6). It makes nobody a participant: a
+    // caller no participant is found for, by its pane or its inbox, reads nothing, and the answer
+    // names nobody. It notes that the caller's pane's hooks read, so its agent is not rung while
+    // it works and they keep reading. `group` and `exact_group` are not read.
+    enum Hook {
+      // Not a hook's read.
+      HOOK_NONE = 0;
+      // At a tool call: reads, whole, each group holding an unread message that rings the caller
+      // and was posted to reach it at work, and leaves the rest for the doorbell once the agent
+      // is idle.
+      HOOK_AT_WORK = 1;
+      // At a turn's start: reads every group holding something unread, as a plain read does.
+      HOOK_ALL = 2;
+    }
+    Hook hook = 3;
   }
 
   // A group's entries after `since`, moving nothing.

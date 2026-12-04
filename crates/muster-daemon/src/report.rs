@@ -5,7 +5,7 @@
 //! daemon in the environment the daemon gave the pane (`MUSTER_PANE`, `MUSTER_DAEMON_SOCKET`),
 //! so it needs no window and works on a machine where the daemon is the only piece of Muster
 //! installed. It is quick and quiet: one request, a short timeout, and nothing printed unless
-//! the daemon did not take the report.
+//! the daemon did not take the report, or `--read-messages` read a message to print.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -16,7 +16,9 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use muster_daemon_proto::{self as proto, ConnectionKind, connection, pane_request};
+use muster_daemon_proto::msg_request::read::Hook;
+use muster_daemon_proto::reading::{self, Shown};
+use muster_daemon_proto::{self as proto, ConnectionKind, connection, msg_request, pane_request};
 
 use crate::session::HANDING_OVER;
 
@@ -79,7 +81,7 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [
     [--compacting] [--context-cleared | --context-compacted | --session-started \
     [--context-change-id ID]] [--submitted-prompt TEXT --submitted-prompt-id ID] \
     [--accepted-prompt-id ID]] \
-    [--from FLAG=POINTER]... [--from-sum FLAG=POINTER,POINTER,...]... [--unless POINTER]...\n\n\
+    [--from FLAG=POINTER]... [--from-sum FLAG=POINTER,POINTER,...]... [--unless POINTER]... [--read-messages at-work|all]\n\n\
     Tells the daemon that owns this pane what the agent in it says about itself. The pane is \
     $MUSTER_PANE unless --pane names another, by its id, callsign or name, and the daemon is the one at \
     $MUSTER_DAEMON_SOCKET. --effort is the reasoning effort the model runs at, as the harness \
@@ -134,7 +136,13 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [
     whose every --from found nothing, and that says nothing else, is not sent. --unless POINTER \
     sends nothing at all when the JSON on stdin holds a value other than null at POINTER: \
     --unless /agent_id leaves out a hook's event that names a sub-agent at the top level, and \
-    never one whose tool input merely holds that text. The daemon has \
+    never one whose tool input merely holds that text. --read-messages then reads the agent's \
+    messages on the same connection and prints them on stdout as `muster msg read` does, or \
+    prints nothing when there are none; it needs --agent, and makes no session take part in a \
+    group. at-work reads only what was posted to reach the agent at work, for a hook at a tool \
+    call, and all reads everything that rings it, for a hook at a turn's start. While a pane's \
+    hooks read at its tool calls, the daemon types nothing into it as its agent works. The \
+    daemon has \
     2 seconds to answer, or 10 with --waiting. Exit 1 says nothing was reported and reporting \
     again is safe; exit 4 says the daemon took the report and did not answer, so it may have \
     landed: read `muster window` before reporting again.";
@@ -152,17 +160,18 @@ pub(crate) fn run(arguments: impl Iterator<Item = String>) -> ExitCode {
     if skipped {
         return ExitCode::SUCCESS;
     }
-    let report = match parse(arguments.into_iter(), |name| std::env::var(name).ok()) {
-        Ok(Parsed::Report(report)) => *report,
-        Ok(Parsed::Help) => {
-            println!("{USAGE}");
-            return ExitCode::SUCCESS;
-        }
-        Err(problem) => {
-            eprintln!("muster-daemon report: {problem}\n{USAGE}");
-            return ExitCode::from(2);
-        }
-    };
+    let (report, read_messages) =
+        match parse(arguments.into_iter(), |name| std::env::var(name).ok()) {
+            Ok(Parsed::Report { report, read_messages }) => (*report, read_messages),
+            Ok(Parsed::Help) => {
+                println!("{USAGE}");
+                return ExitCode::SUCCESS;
+            }
+            Err(problem) => {
+                eprintln!("muster-daemon report: {problem}\n{USAGE}");
+                return ExitCode::from(2);
+            }
+        };
     // A hook whose input held none of what it reads from it - a session start that carried no id
     // - has nothing to tell, and the daemon is not dialed for it. An explicitly present empty
     // token is never silently ignored as a no-op.
@@ -177,8 +186,18 @@ pub(crate) fn run(arguments: impl Iterator<Item = String>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let patience = if report.waiting.is_some() { WAITING_PATIENCE } else { PATIENCE };
-    match send_within(socket, report, patience) {
-        Ok(()) => ExitCode::SUCCESS,
+    match send_within(socket, report, read_messages, patience) {
+        Ok(Ok(messages)) => {
+            if !messages.is_empty() {
+                println!("{messages}");
+            }
+            ExitCode::SUCCESS
+        }
+        // The report landed, which is what the exit status says.
+        Ok(Err(problem)) => {
+            eprintln!("muster-daemon report: the report landed, and {problem}");
+            ExitCode::SUCCESS
+        }
         Err(Unreported::NotReported(problem)) => {
             eprintln!("muster-daemon report: {problem}");
             ExitCode::FAILURE
@@ -338,7 +357,7 @@ fn read_stdin(limit: u64) -> Result<String, String> {
 }
 
 enum Parsed {
-    Report(Box<pane_request::Report>),
+    Report { report: Box<pane_request::Report>, read_messages: Option<Hook> },
     Help,
 }
 
@@ -352,6 +371,7 @@ fn parse(
     let mut facts = HashMap::new();
     let mut transcript_path = None;
     let mut session_directory = None;
+    let mut read_messages = None;
     while let Some(argument) = arguments.next() {
         let mut value = |flag: &str| arguments.next().ok_or(format!("{flag} needs a value"));
         match argument.as_str() {
@@ -423,11 +443,15 @@ fn parse(
                 report.accepted_prompt_id = Some(value("--accepted-prompt-id")?);
             }
             "--state" => report.set_state(parse_state(&value("--state")?)?),
+            "--read-messages" => read_messages = Some(parse_hook(&value("--read-messages")?)?),
             "--help" | "-h" => return Ok(Parsed::Help),
             other => return Err(format!("{other} is not an option")),
         }
     }
     validate(&report)?;
+    if read_messages.is_some() && report.agent.is_empty() {
+        return Err("--read-messages needs --agent, which says whose messages to read".to_string());
+    }
     if let (Some(session_id), Some(path), Some(directory)) =
         (report.session_id.as_ref().filter(|id| !id.is_empty()), transcript_path, session_directory)
     {
@@ -439,7 +463,15 @@ fn parse(
     // the protocol check and daemon refuse it rather than silently falling back to MUSTER_PANE.
     report.token = token.or_else(|| environment("MUSTER_PANE_TOKEN"));
     report.pane = resolve_pane(pane, environment("MUSTER_PANE"), report.token.is_some())?;
-    Ok(Parsed::Report(Box::new(report)))
+    Ok(Parsed::Report { report: Box::new(report), read_messages })
+}
+
+fn parse_hook(given: &str) -> Result<Hook, String> {
+    match given {
+        "at-work" => Ok(Hook::AtWork),
+        "all" => Ok(Hook::All),
+        _ => Err(format!("--read-messages {given} is not at-work or all")),
+    }
 }
 
 fn parse_token(given: &str) -> Result<String, String> {
@@ -574,7 +606,12 @@ fn validate(report: &pane_request::Report) -> Result<(), String> {
     Ok(())
 }
 
-/// Sends the report, giving up once `patience` has passed since it started.
+/// What a report that landed brought back: the messages its `--read-messages` read, as the text
+/// to hand a model, empty for none or for no read asked; or why they were not read.
+type Messages = Result<String, String>;
+
+/// Sends the report, and reads messages after it when `read_messages` asks to, giving up once
+/// `patience` has passed since it started.
 ///
 /// On a thread of its own, so that one deadline covers dialing as well as every read and
 /// write: std cannot time out a Unix socket's connect, and timeouts per step would add up. A
@@ -582,8 +619,9 @@ fn validate(report: &pane_request::Report) -> Result<(), String> {
 fn send_within(
     socket: PathBuf,
     report: pane_request::Report,
+    read_messages: Option<Hook>,
     patience: Duration,
-) -> Result<(), Unreported> {
+) -> Result<Messages, Unreported> {
     let (done, finished) = mpsc::channel();
     let race = Arc::new(Race::default());
     let racing = Arc::clone(&race);
@@ -594,7 +632,7 @@ fn send_within(
             // A handoff refuses what would change the pane until the new daemon serves the same
             // socket, which is moments later; a hook's report of a state must not be lost to it.
             let sent = loop {
-                match send(&socket, report.clone(), &racing) {
+                match send(&socket, report.clone(), read_messages, &racing) {
                     Err(Unreported::NotReported(problem)) if problem.ends_with(HANDING_OVER) => {
                         racing.refused();
                         std::thread::sleep(Duration::from_millis(50));
@@ -608,17 +646,22 @@ fn send_within(
             Unreported::NotReported(format!("could not start a thread to report from: {error}"))
         })?;
     finished.recv_timeout(patience).unwrap_or_else(|_| {
-        Err(if race.give_up() {
-            Unreported::NotReported(format!(
+        if race.give_up() {
+            Err(Unreported::NotReported(format!(
                 "the daemon at {} did not take the report within {patience:?}, so nothing was \
                  reported; reporting again is safe",
                 dialed.display()
-            ))
+            )))
+        } else if race.landed() {
+            Ok(Err(format!(
+                "the daemon did not answer the read of messages within {patience:?}, so any it \
+                 read are not shown here: `muster msg log` lists them"
+            )))
         } else {
-            Unreported::AnswerLost(format!(
+            Err(Unreported::AnswerLost(format!(
                 "the daemon took the report and did not answer within {patience:?}"
-            ))
-        })
+            )))
+        }
     })
 }
 
@@ -632,6 +675,7 @@ impl Race {
     const UNCLAIMED: u8 = 0;
     const WRITING: u8 = 1;
     const GIVEN_UP: u8 = 2;
+    const LANDED: u8 = 3;
 
     /// Claims the report for writing; false once the deadline has given it up.
     fn write(&self) -> bool {
@@ -648,17 +692,28 @@ impl Race {
         self.claim(Self::UNCLAIMED, Self::GIVEN_UP)
     }
 
+    /// The daemon took the report, so what is left is reading messages after it.
+    fn land(&self) {
+        self.claim(Self::WRITING, Self::LANDED);
+    }
+
+    fn landed(&self) -> bool {
+        self.0.load(Ordering::Acquire) == Self::LANDED
+    }
+
     fn claim(&self, from: u8, to: u8) -> bool {
         self.0.compare_exchange(from, to, Ordering::AcqRel, Ordering::Acquire).is_ok()
     }
 }
 
-/// Sends the report and reads its answer, writing it only if `race` lets it.
+/// Sends the report and reads its answer, writing it only if `race` lets it, then reads messages
+/// on the same connection when `read_messages` asks to.
 fn send(
     socket: &std::path::Path,
     mut report: pane_request::Report,
+    read_messages: Option<Hook>,
     race: &Race,
-) -> Result<(), Unreported> {
+) -> Result<Messages, Unreported> {
     let unsent = Unreported::NotReported;
     let mut stream = UnixStream::connect(socket).map_err(|error| {
         unsent(format!("no daemon at {}, so nothing was reported: {error}", socket.display()))
@@ -691,6 +746,16 @@ fn send(
         return Err(unsent(why));
     }
     let pane = report.pane.clone();
+    // Read after the report, which the request takes.
+    let caller = read_messages.map(|_| msg_request::Caller {
+        pane: Some(report.pane.clone()).filter(|pane| !pane.is_empty()),
+        token: report.token.clone(),
+        harness: Some(report.agent.clone()),
+        offered: offered_here(),
+        directory: std::env::current_dir().ok().map(|here| here.display().to_string()),
+        as_name: None,
+        inbox: None,
+    });
     let request = proto::Request {
         id: 1,
         service: Some(proto::request::Service::Pane(proto::PaneRequest {
@@ -720,13 +785,70 @@ fn send(
         }
     };
     match answer.outcome() {
-        proto::Outcome::Done | proto::Outcome::AlreadySo => Ok(()),
-        proto::Outcome::NotThere => Err(unsent(format!(
-            "the daemon has no pane {pane}; name one by the id, callsign or name `muster window` \
-             lists it under"
-        ))),
-        _ => Err(unsent(format!("the daemon refused the report: {}", answer.reason))),
+        proto::Outcome::Done | proto::Outcome::AlreadySo => {}
+        proto::Outcome::NotThere => {
+            return Err(unsent(format!(
+                "the daemon has no pane {pane}; name one by the id, callsign or name `muster \
+                 window` lists it under"
+            )));
+        }
+        _ => return Err(unsent(format!("the daemon refused the report: {}", answer.reason))),
     }
+    race.land();
+    let (Some(hook), Some(caller)) = (read_messages, caller) else {
+        return Ok(Ok(String::new()));
+    };
+    // An older daemon cannot read for a hook without making the session a participant.
+    if welcome.protocol.unwrap_or_default().minor < proto::version::HOOK_READS {
+        return Ok(Ok(String::new()));
+    }
+    Ok(read(&mut stream, caller, hook))
+}
+
+/// Reads the messages a hook hands its model, as `muster msg read` prints them, or nothing when
+/// the read found no message: joins and leaves alone are not worth interrupting a model with.
+fn read(stream: &mut UnixStream, caller: msg_request::Caller, hook: Hook) -> Messages {
+    let request = proto::Request {
+        id: 2,
+        service: Some(proto::request::Service::Msg(proto::MsgRequest {
+            caller: Some(caller),
+            request: Some(msg_request::Request::Read(msg_request::Read {
+                hook: hook.into(),
+                ..msg_request::Read::default()
+            })),
+        })),
+    };
+    connection::send(stream, &request)
+        .map_err(|error| format!("the read of messages was not sent: {error}"))?;
+    let answer = match connection::receive::<proto::ControlMessage>(stream) {
+        Ok(Some(proto::ControlMessage {
+            message: Some(proto::control_message::Message::Answer(answer)),
+        })) => answer,
+        Ok(_) => return Err("the daemon hung up without answering the read of messages".into()),
+        Err(error) => {
+            return Err(format!("the daemon did not answer the read of messages: {error}"));
+        }
+    };
+    let Some(proto::answer::Detail::Msg(msg)) = &answer.detail else {
+        return Err(format!("the daemon read no messages: {}", answer.reason));
+    };
+    if answer.outcome() == proto::Outcome::Refused {
+        return Err(format!("the daemon refused the read of messages: {}", answer.reason));
+    }
+    match &msg.answer {
+        Some(proto::msg_answer::Answer::Entries(entries)) if reading::holds_a_message(entries) => {
+            Ok(reading::entries_text(entries, false, &Shown::of(msg)))
+        }
+        _ => Ok(String::new()),
+    }
+}
+
+/// The inboxes this process's environment offers, as `muster msg` offers them.
+fn offered_here() -> Vec<msg_request::Inbox> {
+    let environment: Vec<(String, String)> = std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .collect();
+    proto::messaging::offered_inboxes(environment.iter().map(|(name, value)| (name, value)))
 }
 
 #[cfg(test)]
@@ -738,7 +860,7 @@ mod tests {
         use pane_request::report::{ClearContextTokens, ContextTokensUpdate};
 
         let read = |flags: &[&str]| {
-            let Parsed::Report(report) =
+            let Parsed::Report { report, .. } =
                 parse(flags.iter().map(ToString::to_string), |_| Some("p1".into())).unwrap()
             else {
                 panic!("expected a report");
@@ -759,7 +881,7 @@ mod tests {
     fn a_sender_condition_needs_a_wait_and_excludes_a_process_condition() {
         let parse =
             |args: &[&str]| parse(args.iter().map(|s| (*s).to_string()), |_| Some("p1".into()));
-        let Ok(Parsed::Report(report)) =
+        let Ok(Parsed::Report { report, .. }) =
             parse(&["--waiting", "review", "--until-message-from", "otter"])
         else {
             panic!("valid sender wait refused")
@@ -794,7 +916,8 @@ mod tests {
         ];
         let report = |input| {
             let flags = filled(&arguments, input).unwrap();
-            let Parsed::Report(report) = parse(flags.into_iter(), |_| Some("p1".into())).unwrap()
+            let Parsed::Report { report, .. } =
+                parse(flags.into_iter(), |_| Some("p1".into())).unwrap()
             else {
                 panic!("expected a report");
             };
@@ -948,7 +1071,7 @@ mod tests {
     fn parsed(arguments: &[&str], pane: Option<&str>) -> Result<pane_request::Report, String> {
         let arguments = arguments.iter().map(|argument| (*argument).to_string());
         match parse(arguments, |name| (name == "MUSTER_PANE").then(|| pane.map(str::to_string))?)? {
-            Parsed::Report(report) => Ok(*report),
+            Parsed::Report { report, .. } => Ok(*report),
             Parsed::Help => Err("help".to_string()),
         }
     }
@@ -1173,7 +1296,8 @@ mod tests {
         });
 
         let started = std::time::Instant::now();
-        let sent = send_within(socket.clone(), parsed(&[], Some("p1")).unwrap(), step + step / 5);
+        let sent =
+            send_within(socket.clone(), parsed(&[], Some("p1")).unwrap(), None, step + step / 5);
         let took = started.elapsed();
         let _ = std::fs::remove_file(&socket);
         // The report was written before the deadline passed, so it may have landed.
@@ -1185,12 +1309,32 @@ mod tests {
     }
 
     #[test]
+    fn a_report_reads_messages_at_work_or_all_for_the_agent_it_names() {
+        let read = |flags: &[&str]| match parse(flags.iter().map(ToString::to_string), |_| {
+            Some("p1".into())
+        })? {
+            Parsed::Report { read_messages, .. } => Ok(read_messages),
+            Parsed::Help => Err("help".to_string()),
+        };
+        assert_eq!(read(&["--agent", "claude", "--state", "working"]), Ok(None));
+        assert_eq!(
+            read(&["--agent", "claude", "--read-messages", "at-work"]),
+            Ok(Some(Hook::AtWork))
+        );
+        assert_eq!(read(&["--agent", "codex", "--read-messages", "all"]), Ok(Some(Hook::All)));
+        assert!(
+            read(&["--agent", "codex", "--read-messages", "some"]).unwrap_err().contains("not")
+        );
+        assert!(read(&["--read-messages", "all"]).unwrap_err().contains("needs --agent"));
+    }
+
+    #[test]
     fn report_reads_token_from_env_or_flag_allows_omitted_pane_and_refuses_empty_flag() {
         let from_env = parse(["--context-used", "50"].into_iter().map(String::from), |name| {
             (name == "MUSTER_PANE_TOKEN").then(|| "mdt_tok".to_string())
         })
         .unwrap();
-        let Parsed::Report(report) = from_env else { panic!("expected report") };
+        let Parsed::Report { report, .. } = from_env else { panic!("expected report") };
         assert_eq!(report.token.as_deref(), Some("mdt_tok"));
         assert_eq!(report.pane, "");
 
@@ -1201,7 +1345,7 @@ mod tests {
             |_| None,
         )
         .unwrap();
-        let Parsed::Report(report) = from_flag else { panic!("expected report") };
+        let Parsed::Report { report, .. } = from_flag else { panic!("expected report") };
         assert_eq!(report.token.as_deref(), Some("mdt_flag"));
         assert_eq!(report.pane, "p2");
 
