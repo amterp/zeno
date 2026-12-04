@@ -387,3 +387,27 @@ fn an_alias_moving_to_another_agent_is_a_change_for_both() {
     );
     assert_eq!(after.changed_since(&before), [Agent::new("claude"), Agent::new("sprocket")]);
 }
+
+/// The same for a script path: one inside another is matched by whichever is tried first, which
+/// the layers decide, so the built-in pi manifest saved as an override takes Pi's scripts back
+/// from an override that claimed a shorter path inside pi's.
+#[test]
+fn a_script_path_matched_first_by_another_agent_is_a_change_for_both() {
+    let sprocket = "id = \"sprocket\"\nscript_paths = [\"pi-coding-agent/dist/cli\"]\n\
+                    [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"busy\"]\n";
+    let pi = BUNDLED.iter().find(|harness| harness.id == "pi").unwrap().manifest;
+    let script = "/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js";
+    let only = Overrides::new("script-before", &[("sprocket.toml", sprocket)]);
+    let (before, _) = Manifests::load(&[], Some(&only.0));
+    let both = Overrides::new("script-after", &[("sprocket.toml", sprocket), ("pi.toml", pi)]);
+    let (after, warnings) = Manifests::load(&[], Some(&both.0));
+    assert_eq!(warnings, []);
+    assert_ne!(
+        before.agent_for_script_path(script),
+        after.agent_for_script_path(script),
+        "the script moved; otherwise this test shows nothing"
+    );
+    let changed = after.changed_since(&before);
+    assert!(changed.contains(&Agent::new("pi")), "{changed:?}");
+    assert!(changed.contains(&Agent::new("sprocket")), "{changed:?}");
+}

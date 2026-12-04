@@ -210,10 +210,14 @@ impl Manifests {
     /// written differently. A pane running any other agent is detected exactly as it was, so
     /// only these need their detection started over when the manifests are reloaded.
     ///
-    /// Also every agent that gained or lost a name or a script path to another. Which manifest a
-    /// shared alias reaches depends on the layer each came from, so an override saved with the
-    /// very text it replaces can move an alias from one agent to another without any agent's
-    /// text changing, and a pane identified by that alias is then running a different agent.
+    /// Also every agent that gained or lost a name to another, and every agent whose script paths
+    /// are tried in a different place. Which manifest a shared alias reaches, and which of two
+    /// overlapping script paths matches first, depend on the layer each manifest came from, so an
+    /// override saved with the very text it replaces can move either from one agent to another
+    /// without any agent's text changing, and a pane identified by it is then running a different
+    /// agent. A script path's place counts rather than its owner alone, since one path can match
+    /// inside another's; a change of order may reset a pane whose identity did not change, which
+    /// costs it a fresh read of its state and nothing more.
     pub fn changed_since(&self, before: &Manifests) -> Vec<Agent> {
         let mut changed: Vec<Agent> = self
             .entries
@@ -235,26 +239,33 @@ impl Manifests {
                 changed.extend(now.into_iter().chain(then).map(|agent| Agent::new(agent)));
             }
         }
+        let (order_now, order_before) = (self.script_order(), before.script_order());
+        for place in 0..order_now.len().max(order_before.len()) {
+            let (now, then) = (order_now.get(place), order_before.get(place));
+            if now != then {
+                let owners = now.into_iter().chain(then).map(|(_, agent)| Agent::new(agent));
+                changed.extend(owners);
+            }
+        }
         changed.sort_by(|a, b| a.id().cmp(b.id()));
         changed.dedup();
         changed
     }
 
-    /// Which agent each name and script path reaches, by the agent's id: what decides which agent
-    /// a pane is identified as.
-    fn name_owners(&self) -> HashMap<(Named, String), &str> {
-        let mut owners: HashMap<(Named, String), &str> = self
-            .names
+    /// Which agent each name reaches, by the agent's id.
+    fn name_owners(&self) -> HashMap<&str, &str> {
+        self.names
             .iter()
-            .map(|(name, &index)| ((Named::Name, name.clone()), self.entries[index].agent.id()))
-            .collect();
-        for (path, index) in &self.script_paths {
-            // The first entry for a path is the one `agent_for_script_path` finds.
-            owners
-                .entry((Named::ScriptPath, path.join("/")))
-                .or_insert(self.entries[*index].agent.id());
-        }
-        owners
+            .map(|(name, &index)| (name.as_str(), self.entries[index].agent.id()))
+            .collect()
+    }
+
+    /// The script paths in the order `agent_for_script_path` tries them, each with its agent's id.
+    fn script_order(&self) -> Vec<(&[String], &str)> {
+        self.script_paths
+            .iter()
+            .map(|(path, index)| (path.as_slice(), self.entries[*index].agent.id()))
+            .collect()
     }
 
     /// Where the manifest in use for an agent came from.
@@ -416,13 +427,6 @@ impl Manifests {
     fn entry(&self, agent: &Agent) -> Option<&Entry> {
         self.entries.iter().find(|entry| &entry.agent == agent)
     }
-}
-
-/// What [`Manifests::name_owners`] keys by: a name an agent answers to, or a script path.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Named {
-    Name,
-    ScriptPath,
 }
 
 /// Replaces the manifest with the same id, or adds a new agent.

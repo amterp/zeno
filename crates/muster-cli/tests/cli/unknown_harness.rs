@@ -287,8 +287,12 @@ fn its_hooks_fetch_what_it_was_sent() {
     sprocket.muster(&["msg", "--as", "lead", "post", "--group", "crew", "read me from a hook"]);
 
     let before = sprocket.reported().len();
-    let muster = env!("CARGO_BIN_EXE_muster");
-    sprocket.daemon.type_into("p1", &format!("hook-run {muster} msg read --if-unread --from-hook"));
+    // Linked under the daemon's root, whose path has no space, since the fake splits the line it
+    // is typed into words and the built binary's own path may have one.
+    let muster = sprocket.daemon.root().join("muster");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_muster"), &muster).unwrap();
+    let read = format!("hook-run {} msg read --if-unread --from-hook", muster.display());
+    sprocket.daemon.type_into("p1", &read);
     let status = until_some("the fake's hook to run", || sprocket.reported().get(before).cloned());
     let home = sprocket.daemon.root().join("home");
     let said = std::fs::read_to_string(home.join("fake-agent-hook-said")).unwrap_or_default();
