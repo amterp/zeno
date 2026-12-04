@@ -244,9 +244,9 @@ is one an earlier Muster left counts as differing even when its files match, so 
 replaces it before that Muster's files are gone. When Codex cannot list its marketplaces, as after
 updating in place a Muster that registered its own `<extras>`, a refresh with a copy to update
 fails with Codex's reason, and `muster harness install codex` registers this directory over the
-broken one. Adding the plugin again turns it on, so a refresh leaves a plugin you turned off as it is, copy included, and says so; turn
-it on before refreshing, or install again. It never changes `daemon_auto_start`. Codex's helpers
-need Python 3.
+broken one. Adding the plugin again turns it on, so a refresh leaves a plugin you turned off as it
+is, copy included, and says so; turn it on before refreshing, or install again. It never changes
+`daemon_auto_start`. Codex's helpers need Python 3.
 
 After a refresh, restart Codex and review the changed hooks in `/hooks` before trusting them.
 Sessions already running keep their loaded adapter until they restart. Reading the login environment

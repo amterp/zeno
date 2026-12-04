@@ -37,8 +37,8 @@ left, including the `extras/` a Muster registered before Codex's adapter was thi
 added from another source, such as another checkout, is left for you to remove. When Codex cannot
 list its marketplaces, as after updating in place a Muster that registered its own `extras/`,
 refresh fails with Codex's reason; `muster harness install codex` registers this directory over
-the broken one. Adding the plugin again turns it on, so a refresh leaves a plugin you turned off as it is, copy included; turn it
-on before refreshing, or install again.
+the broken one. Adding the plugin again turns it on, so a refresh leaves a plugin you turned off
+as it is, copy included; turn it on before refreshing, or install again.
 
 This directory is the `muster` marketplace: `.agents/plugins/marketplace.json` offers Codex one
 plugin, `plugin/`, which is what Codex copies. `adapter.toml` says how Muster installs it, and the
