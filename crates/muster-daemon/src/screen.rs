@@ -157,6 +157,12 @@ pub(crate) struct Screen {
     content_seq: u64,
     /// How many times a program has set the title, counting a repeat of the same title.
     title_writes: u64,
+    /// [`Screen::title_writes`] when a new agent took the pane, so the title it found there is
+    /// the last agent's: agent detection reads none until a program writes another.
+    title_inherited_at: Option<u64>,
+    /// The last OSC 9 payload, which the pane's reader parses and sets with the output it came
+    /// in, so the screen and the payload a capture reads together are of one moment.
+    progress: String,
     /// The settings last applied, by generation, with the two a newer one is compared with.
     generation: u64,
     scheme: Option<ColorScheme>,
@@ -203,6 +209,8 @@ impl Screen {
             offset: 0,
             content_seq: 0,
             title_writes: 0,
+            title_inherited_at: None,
+            progress: String::new(),
             generation: settled.generation,
             scheme: settled.appearance.scheme,
             scrollback: settled.scrollback,
@@ -257,6 +265,29 @@ impl Screen {
 
     pub(crate) fn title_writes(&self) -> u64 {
         self.title_writes
+    }
+
+    /// The title stands as the last agent's until a program writes another.
+    pub(crate) fn inherit_title(&mut self) {
+        self.title_inherited_at = Some(self.title_writes);
+    }
+
+    /// The title agent detection reads: none while it is the last agent's.
+    pub(crate) fn detected_title(&self) -> String {
+        if self.title_inherited_at == Some(self.title_writes) {
+            return String::new();
+        }
+        self.terminal.title()
+    }
+
+    pub(crate) fn set_progress(&mut self, payload: &str) {
+        self.progress.clear();
+        self.progress.push_str(payload);
+    }
+
+    /// The last OSC 9 payload the pane's program wrote, or empty.
+    pub(crate) fn progress(&self) -> &str {
+        &self.progress
     }
 
     /// How far a wheel turn scrolls the program, as the settings last applied say.
@@ -754,6 +785,19 @@ mod tests {
         assert!(screen.content_seq() > written, "a resize rewraps the screen");
         screen.feed(b"\x1b]2;same\x07\x1b]0;same\x07");
         assert_eq!(screen.title_writes(), 2, "a repeated title is still a write");
+    }
+
+    #[test]
+    fn the_last_agents_title_is_not_read_until_another_is_written() {
+        let grid = Grid { cols: 20, rows: 3, width_px: 0, height_px: 0 };
+        let mut screen =
+            Screen::new(grid, &settled(0, &proto::Settings::default())).expect("a terminal");
+        screen.feed(b"\x1b]2;old agent\x07");
+        assert_eq!(screen.detected_title(), "old agent");
+        screen.inherit_title();
+        assert_eq!(screen.detected_title(), "", "the last agent's");
+        screen.feed(b"\x1b]2;old agent\x07");
+        assert_eq!(screen.detected_title(), "old agent", "written again, by whoever runs now");
     }
 
     /// What a daemon taking a pane over does with the replay, which is also what an attaching

@@ -592,3 +592,37 @@ fn reading_one_harness_directory_says_what_loading_says() {
     let read = read_harness_directory(&mine.0.join("misnamed")).unwrap_err();
     assert_eq!(warnings[0].problem, read);
 }
+
+#[test]
+fn a_draft_claims_a_shared_name_as_it_would_once_saved() {
+    let claiming = |id: &str| {
+        format!(
+            "id = \"{id}\"\naliases = [\"runner\"]\n\
+             [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"thinking\"]\n"
+        )
+    };
+    let (alpha, zeta) = (claiming("alpha"), claiming("zeta"));
+    let installed =
+        Overrides::new("draft-installed", &[("alpha.toml", &alpha), ("zeta.toml", &zeta)]);
+    let (saved, _) =
+        Manifests::load(&Sources { overrides: Some(&installed.0), ..Sources::default() });
+    assert_eq!(saved.agent_named("runner"), Some(Agent::new("alpha")));
+
+    let elsewhere = Overrides::new("draft-elsewhere", &[("alpha.toml", &alpha)]);
+    let others = Overrides::new("draft-others", &[("zeta.toml", &zeta)]);
+    let draft = Draft {
+        manifest: Manifest::parse(&alpha).unwrap(),
+        text: &alpha,
+        path: &elsewhere.0.join("alpha.toml"),
+    };
+    let (drafted, _) = Manifests::load_with_draft(
+        &Sources { overrides: Some(&others.0), ..Sources::default() },
+        draft,
+    );
+    assert_eq!(drafted.agent_named("runner"), Some(Agent::new("alpha")));
+    assert_eq!(
+        drafted.source(&Agent::new("alpha")).map(ToString::to_string),
+        Some(Source::Override(elsewhere.0.join("alpha.toml")).to_string()),
+        "the draft is shown where it was read from"
+    );
+}

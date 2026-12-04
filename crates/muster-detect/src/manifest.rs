@@ -132,6 +132,23 @@ pub struct Input<'a> {
     pub progress: &'a str,
 }
 
+impl<'a> Input<'a> {
+    /// This input's screen, with no title or progress.
+    #[must_use]
+    pub fn screen_alone(self) -> Input<'a> {
+        Input { screen: self.screen, ..Input::default() }
+    }
+}
+
+/// What of an input a verdict was reached on ([`Manifest::read`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pass {
+    /// The screen without its title or progress.
+    ScreenAlone,
+    /// The screen with its title and progress.
+    WithOsc,
+}
+
 /// A manifest's verdict on one input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detection {
@@ -336,6 +353,17 @@ impl Manifest {
             detection.waiting = self.waits_on(&mut screen).map(str::to_string);
         }
         detection
+    }
+
+    /// What detection publishes for `input`, and what of it was read. The screen is read alone
+    /// first, as herdr did, and a screen to wait out (`skip_state_update`) found there is the
+    /// verdict; any other screen is read again with its title and progress.
+    pub fn read(&self, input: Input<'_>) -> (Detection, Pass) {
+        let alone = self.evaluate(input.screen_alone());
+        if alone.skip_state_update {
+            return (alone, Pass::ScreenAlone);
+        }
+        (self.evaluate(input), Pass::WithOsc)
     }
 
     /// What the screen the rule `rule` decides shows over the agent's prompt, in words, when the

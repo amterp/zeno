@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use crate::identify::probe;
 use crate::manifest::Detection;
 use crate::process::Processes;
-use crate::{Agent, Input, Manifests, State, screen_text, title};
+use crate::{Agent, Input, Manifests, Pass, State, screen_text, title};
 
 pub(crate) mod reporting;
 
@@ -83,9 +83,10 @@ pub trait Pane {
     /// The last OSC 9 payload (`crate::Progress::get`).
     fn progress(&self) -> String;
 
-    /// Forgets the OSC 9 payload (`crate::Progress::clear`), so a new agent starts without
-    /// the last one's.
-    fn clear_progress(&mut self);
+    /// A new agent took the pane: forgets the OSC 9 payload (`crate::Progress::clear`), so it
+    /// starts without the last one's, and the title stands unread until a program writes
+    /// another.
+    fn agent_changed(&mut self);
 }
 
 /// The outcome of a tick: something to publish, perhaps, and when to tick next.
@@ -559,11 +560,18 @@ impl Detector {
         self.last_detection_text.clone_from(&content);
         self.image_paste =
             Some(agent.as_ref().is_some_and(|agent| manifests.image_paste(agent, &content)));
-        // herdr asked this of the screen alone, before reading the title and progress.
-        let screen_only = Input { screen: &content, ..Input::default() };
-        let screen_read = manifests.detect(agent.as_ref(), screen_only);
-        if !process_exited && screen_read.skip_state_update {
-            return self.covered_prompt(agent, &screen_read, manifests).or(emitted);
+        let read = (!process_exited).then(|| {
+            let title = self.current_title(pane);
+            let progress = pane.progress();
+            manifests.read(
+                agent.as_ref(),
+                Input { screen: &content, title: &title, progress: &progress },
+            )
+        });
+        if let Some((detection, Pass::ScreenAlone)) = &read
+            && detection.skip_state_update
+        {
+            return self.covered_prompt(agent, detection, manifests).or(emitted);
         }
         sync_content_change_acquisition(
             self.presence.current.is_some(),
@@ -574,19 +582,12 @@ impl Detector {
             &mut self.last_content_change_at,
         );
 
-        let detection = if process_exited {
-            exited_detection()
-        } else {
-            let title = self.current_title(pane);
-            let progress = pane.progress();
-            let detection = manifests.detect(
-                agent.as_ref(),
-                Input { screen: &content, title: &title, progress: &progress },
-            );
-            if detection.skip_state_update {
+        let detection = match read {
+            None => exited_detection(),
+            Some((detection, _)) if detection.skip_state_update => {
                 return self.covered_prompt(agent, &detection, manifests).or(emitted);
             }
-            detection
+            Some((detection, _)) => detection,
         };
 
         let detection = self.startup_detection(detection, process_exited, manifests);
@@ -727,7 +728,7 @@ impl Detector {
             self.pending_idle.clear();
             self.last_screen_scan_content_seq = None;
             // A new agent must not inherit the last one's title or progress.
-            pane.clear_progress();
+            pane.agent_changed();
             self.title_writes_at_change = Some(pane.title_writes());
             if agent.is_some() {
                 // Unknown until its screen counts, not idle as herdr had it: a dialog an agent
@@ -782,6 +783,11 @@ impl Detector {
                     && !published.unreadable
                     && matches!(published.state, State::Idle | State::Working)
             })
+    }
+
+    /// The title stands unread, as the last agent's, until a program writes another.
+    pub fn title_inherited(&self) -> bool {
+        self.title_writes_at_change.is_some()
     }
 
     fn current_title(&mut self, pane: &impl Pane) -> String {

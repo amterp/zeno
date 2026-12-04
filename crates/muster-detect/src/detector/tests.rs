@@ -426,7 +426,7 @@ impl Pane for FakePane {
     fn progress(&self) -> String {
         self.progress.clone()
     }
-    fn clear_progress(&mut self) {
+    fn agent_changed(&mut self) {
         self.progress.clear();
     }
 }

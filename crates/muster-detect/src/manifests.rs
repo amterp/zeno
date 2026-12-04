@@ -21,7 +21,7 @@ use std::sync::Arc;
 use muster_adapters::catalog::{self, BUNDLED};
 use muster_adapters::directory::{self, AdapterFile};
 
-use crate::manifest::{ENGINE_VERSION, Explanation, Manifest, Server};
+use crate::manifest::{ENGINE_VERSION, Explanation, Manifest, Pass, Server};
 use crate::{Agent, Detection, Input, Prompt, State};
 
 /// Where a manifest in use came from.
@@ -257,6 +257,17 @@ impl Manifests {
     /// from a lower layer. A missing directory is nothing from that layer, and one directory or
     /// file that cannot be used is a warning that leaves the rest loading.
     pub fn load(sources: &Sources<'_>) -> (Manifests, Vec<Warning>) {
+        Manifests::loading(sources, None)
+    }
+
+    /// [`Manifests::load`], with `draft`, a manifest a person is writing, read as though it
+    /// were saved in the overrides directory under its own file name, in place of any file there
+    /// by that name: so it is ordered among the other overrides as it would be once saved.
+    pub fn load_with_draft(sources: &Sources<'_>, draft: Draft<'_>) -> (Manifests, Vec<Warning>) {
+        Manifests::loading(sources, Some(draft))
+    }
+
+    fn loading(sources: &Sources<'_>, mut draft: Option<Draft<'_>>) -> (Manifests, Vec<Warning>) {
         let mut entries = Manifests::built_in().entries;
         let mut adapters = HashMap::new();
         let mut warnings = Vec::new();
@@ -277,29 +288,35 @@ impl Manifests {
             load_directories(root, Source::Directory, &mut entries, &mut adapters, &mut warnings);
         }
 
-        if let Some(dir) = sources.overrides {
-            for path in override_files(dir, &mut warnings) {
-                match read_override(&path) {
-                    Ok((manifest, text)) => {
-                        place(&mut entries, manifest, Source::Override(path), &text);
-                    }
-                    Err(problem) => {
-                        warnings.push(Warning::ignored(Source::Override(path), problem));
-                    }
+        let overrides = sources.overrides;
+        let mut files = overrides.map(|dir| override_files(dir, &mut warnings)).unwrap_or_default();
+        let draft_at = overrides
+            .zip(draft.as_ref().and_then(|draft| draft.path.file_name()))
+            .map(|(dir, name)| dir.join(name));
+        if let Some(at) = draft_at.as_ref().filter(|at| !files.contains(at)) {
+            files.push(at.clone());
+            files.sort();
+        }
+        for path in files {
+            if Some(&path) == draft_at.as_ref()
+                && let Some(Draft { manifest, text, path }) = draft.take()
+            {
+                place(&mut entries, manifest, Source::Override(path.to_path_buf()), text);
+                continue;
+            }
+            match read_override(&path) {
+                Ok((manifest, text)) => {
+                    place(&mut entries, manifest, Source::Override(path), &text);
+                }
+                Err(problem) => {
+                    warnings.push(Warning::ignored(Source::Override(path), problem));
                 }
             }
         }
-
+        if let Some(Draft { manifest, text, path }) = draft {
+            place(&mut entries, manifest, Source::Override(path.to_path_buf()), text);
+        }
         (Manifests::indexed(entries, adapters), warnings)
-    }
-
-    /// These manifests with `manifest` in use as if it were an override at `path`: a manifest a
-    /// person is writing, tried before it is saved where the daemon reads it.
-    #[must_use]
-    pub fn with_override(&self, manifest: Manifest, text: &str, path: PathBuf) -> Manifests {
-        let mut entries = self.entries.clone();
-        place(&mut entries, manifest, Source::Override(path), text);
-        Manifests::indexed(entries, self.adapters.clone())
     }
 
     fn indexed(entries: Vec<Entry>, adapters: HashMap<String, DirectoryAdapter>) -> Manifests {
@@ -485,6 +502,15 @@ impl Manifests {
         }
     }
 
+    /// What detection publishes for the agent from `input`, and what of it was read
+    /// ([`Manifest::read`]).
+    pub fn read(&self, agent: Option<&Agent>, input: Input<'_>) -> (Detection, Pass) {
+        match agent.and_then(|agent| self.entry(agent)) {
+            Some(entry) => entry.manifest.read(input),
+            None => (self.detect(agent, input), Pass::WithOsc),
+        }
+    }
+
     /// What the agent's manifest makes of `input`, rule by rule ([`Manifest::explain`]); none
     /// when the agent has no manifest.
     pub fn explain(&self, agent: &Agent, input: Input<'_>, typed: &str) -> Option<Explanation> {
@@ -625,6 +651,15 @@ pub(crate) fn shipped_in_checkout() -> Manifests {
     let (manifests, warnings) = Manifests::shipped(&root);
     assert!(warnings.is_empty(), "{warnings:?}");
     manifests
+}
+
+/// A manifest a person is writing ([`Manifests::load_with_draft`]): parsed, its text, and the
+/// file it was read from.
+#[derive(Debug, Clone)]
+pub struct Draft<'a> {
+    pub manifest: Manifest,
+    pub text: &'a str,
+    pub path: &'a Path,
 }
 
 /// Replaces the manifest with the same id, or adds a new agent.

@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 
 use muster_daemon_proto as daemon_proto;
 use muster_detect::{
-    Agent, CAPTURE_FORMAT, Capture, Explanation, Foreground, Identified, Manifest, Manifests,
-    Prompt, RecordedProcess,
+    Agent, CAPTURE_FORMAT, Capture, Draft, Explanation, Foreground, Identified, Manifest,
+    Manifests, Pass, Prompt, RecordedProcess, Sources,
 };
 use prost::Message;
 use serde_json::{Value, json};
@@ -26,6 +26,20 @@ pub(crate) struct Judging<'a> {
     pub(crate) manifest: Option<&'a Path>,
     /// Where a person's overrides live, for a saved screen judged with what is in use.
     pub(crate) overrides: Option<PathBuf>,
+    /// The harness directories Muster ships, and a person's, likewise.
+    pub(crate) shipped: Option<PathBuf>,
+    pub(crate) harnesses: Option<PathBuf>,
+}
+
+impl Judging<'_> {
+    fn sources(&self) -> Sources<'_> {
+        Sources {
+            shipped: self.shipped.as_deref(),
+            harnesses: self.harnesses.as_deref(),
+            overrides: self.overrides.as_deref(),
+            ..Sources::default()
+        }
+    }
 }
 
 /// The daemon's capture, out of the response that relayed it.
@@ -229,9 +243,10 @@ pub(crate) fn explain_saved(
     Ok(render(&Report { label, capture: &capture, judge, identified, published: None }, json))
 }
 
-/// The built-in manifests and this machine's overrides, as a daemon here would load them.
+/// The manifests compiled in, the harness directories and this machine's overrides, as a daemon
+/// here would load them.
 fn in_use(judging: &Judging<'_>) -> Manifests {
-    Manifests::load(&[], judging.overrides.as_deref()).0
+    Manifests::load(&judging.sources()).0
 }
 
 /// A manifest file somebody is writing, read as the override it would become, and who it says
@@ -244,7 +259,8 @@ fn tried(
     let (manifest, text) = muster_detect::read_override(path).map_err(|error| {
         Trouble::Refused(format!("{} is not a manifest Muster can use: {error}", path.display()))
     })?;
-    let manifests = in_use(judging).with_override(manifest.clone(), &text, path.to_path_buf());
+    let draft = Draft { manifest: manifest.clone(), text: &text, path };
+    let manifests = Manifests::load_with_draft(&judging.sources(), draft).0;
     let identified = capture.identify(&manifests);
     let source = format!("{} (not yet in use)", path.display());
     Ok((Some(Judge { manifest, source, tried: true }), identified))
@@ -346,6 +362,7 @@ fn as_json(report: &Report<'_>, explanation: Option<&Explanation>) -> Value {
     answer["rule"] = json!(detection.rule);
     answer["visible"] = json!(detection.visible);
     answer["skipStateUpdate"] = json!(detection.skip_state_update);
+    answer["titleRead"] = json!(explanation.pass == Pass::WithOsc);
     answer["waiting"] = json!(detection.waiting);
     answer["prompt"] = match prompt_of(explanation) {
         None => Value::Null,
@@ -355,14 +372,15 @@ fn as_json(report: &Report<'_>, explanation: Option<&Explanation>) -> Value {
     answer["rules"] = explanation
         .rules
         .iter()
-        .map(|rule| {
+        .enumerate()
+        .map(|(at, rule)| {
             json!({
                 "id": rule.id,
                 "state": rule.state.as_str(),
                 "priority": rule.priority,
                 "region": rule.region,
                 "matched": rule.matched,
-                "decided": detection.rule.as_deref() == Some(rule.id.as_str()),
+                "decided": explanation.decided == Some(at),
                 "waiting": rule.waiting,
             })
         })
@@ -437,6 +455,9 @@ fn as_text(report: &Report<'_>, explanation: Option<&Explanation>) -> String {
     if detection.skip_state_update {
         screen.push_str(" (a screen to wait out)");
     }
+    if explanation.pass == Pass::ScreenAlone {
+        screen.push_str(", read without the title or progress");
+    }
     field("screen", screen);
     if let Some(waiting) = &detection.waiting {
         field("waiting", waiting.clone());
@@ -457,14 +478,12 @@ fn as_text(report: &Report<'_>, explanation: Option<&Explanation>) -> String {
 
 /// Each rule with whether it matched, then the text of each region the rules read.
 fn rules_and_regions(lines: &mut Vec<String>, explanation: &Explanation) {
-    let detection = &explanation.detection;
     lines.push(String::new());
     lines.push("  rules".to_string());
     let width = explanation.rules.iter().map(|rule| rule.id.chars().count()).max().unwrap_or(0);
-    for rule in &explanation.rules {
+    for (at, rule) in explanation.rules.iter().enumerate() {
         let mark = if rule.matched { "✓" } else { "✗" };
-        let decided =
-            if detection.rule.as_deref() == Some(rule.id.as_str()) { "  ← decided" } else { "" };
+        let decided = if explanation.decided == Some(at) { "  ← decided" } else { "" };
         let kind = if rule.waiting.is_some() { "waiting" } else { rule.state.as_str() };
         lines.push(format!(
             "    {mark} {:<width$}  {kind:<8} priority {:<4} {}{decided}",

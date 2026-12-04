@@ -62,16 +62,24 @@ impl Installable {
 /// Muster ships beside it, and a person's harness directories. Not a daemon's: installing an
 /// adapter is about this machine, and needs no daemon.
 fn loaded(environment: &BTreeMap<String, String>) -> Manifests {
-    let shipped = extras(environment, std::env::current_exe().ok())
-        .ok()
-        .map(|extras| extras.join("harnesses"));
-    let harnesses = muster_home(environment).map(|home| Path::new(&home).join("harnesses"));
+    let (shipped, harnesses) = harness_directories(environment);
     let (manifests, _) = Manifests::load(&Sources {
         shipped: shipped.as_deref(),
         harnesses: harnesses.as_deref(),
         ..Sources::default()
     });
     manifests
+}
+
+/// The harness directories Muster ships beside this CLI, and a person's.
+pub(crate) fn harness_directories(
+    environment: &BTreeMap<String, String>,
+) -> (Option<PathBuf>, Option<PathBuf>) {
+    let shipped = extras(environment, std::env::current_exe().ok())
+        .ok()
+        .map(|extras| extras.join("harnesses"));
+    let harnesses = muster_home(environment).map(|home| Path::new(&home).join("harnesses"));
+    (shipped, harnesses)
 }
 
 /// Every adapter this machine can install, by the word that installs it.

@@ -156,9 +156,6 @@ pub(crate) struct PaneIo {
     program_resume: Mutex<program_resume::Live>,
     pending_resume: Mutex<Option<program_resume::Pending>>,
     osc_framing: Mutex<Vec<u8>>,
-    /// The last OSC 9 payload, as the reader's detection last had it: a copy, for a capture to
-    /// read without waiting on the reader.
-    progress: Mutex<String>,
     /// What the pane's agent last said about its own state, for the reader to hand detection.
     self_report: Mutex<Option<(String, muster_detect::State)>>,
     /// A Return or Esc somebody typed, for the reader to tell detection: it may have answered a
@@ -798,8 +795,12 @@ impl PaneIo {
 
     /// Output for the pane, from its program or on its behalf: to its bridge and its terminal,
     /// then the modes it left read out for the writer.
-    fn output(&self, bytes: &[u8], shell: Option<i32>) -> Vec<Happened> {
+    /// `progress` is an OSC 9 payload that arrived in `bytes`.
+    fn output(&self, bytes: &[u8], shell: Option<i32>, progress: Option<&str>) -> Vec<Happened> {
         let mut screen = self.screen();
+        if let Some(progress) = progress {
+            screen.set_progress(progress);
+        }
         let before = screen.program_status.generation();
         let happened = self.output_locked(&mut screen, bytes);
         let status = &mut screen.program_status;
@@ -931,17 +932,6 @@ impl PaneIo {
     pub(crate) fn replay(&self) -> (Vec<u8>, Grid) {
         let screen = self.screen();
         (screen.terminal().replay(), self.grid())
-    }
-
-    pub(crate) fn set_progress(&self, payload: &str) {
-        let mut progress = poison::lock(&self.progress, "daemon.pane.progress");
-        progress.clear();
-        progress.push_str(payload);
-    }
-
-    /// The last OSC 9 payload the pane's program wrote, or empty.
-    pub(crate) fn progress(&self) -> String {
-        poison::lock(&self.progress, "daemon.pane.progress").clone()
     }
 
     fn carry(&self, detection: proto::handoff::Detection) {
@@ -1293,7 +1283,7 @@ impl Pane {
         mut record: proto::Pane,
         serial: u64,
         master: OwnedFd,
-        screen: Screen,
+        mut screen: Screen,
         grid: Grid,
         process: Option<Process>,
         watching: Watching<'_>,
@@ -1308,6 +1298,10 @@ impl Pane {
         };
         detection.restore_osc_framing(watching.osc_framing);
         let resume_token = watching.program_resume.token.clone();
+        screen.set_progress(detection.progress());
+        if detection.title_inherited() {
+            screen.inherit_title();
+        }
         // Every way this can fail leaves a started process nobody will wait for, so each one
         // ends and reaps it before saying so. An adopted one is still its own daemon's.
         let failed = |error: io::Error| {
@@ -1348,7 +1342,6 @@ impl Pane {
             program_resume: Mutex::new(watching.program_resume),
             pending_resume: Mutex::new(watching.pending_resume),
             osc_framing: Mutex::default(),
-            progress: Mutex::new(detection.progress().to_string()),
             self_report: Mutex::new(None),
             answered: AtomicBool::new(false),
             agent_group: AtomicU32::new(0),
@@ -1736,8 +1729,8 @@ impl Reader {
                 let chunk = &buffer[..read.cast_unsigned()];
                 self.io.drew(Instant::now());
                 self.io.wait_for_room(stream::GRACE);
-                self.observe_reports(chunk);
-                let happened = self.io.output(chunk, self.process);
+                let progress = self.observe_reports(chunk);
+                let happened = self.io.output(chunk, self.process, progress.as_deref());
                 self.io.dispatch(happened, &mut self.heard, &self.reports);
                 if !self.heard.reports_directory && due.is_none() {
                     due = Some(Instant::now() + CWD_CADENCE);
@@ -1760,19 +1753,25 @@ impl Reader {
         }
     }
 
-    fn observe_reports(&mut self, chunk: &[u8]) {
+    /// Hands `chunk` to detection and acts on the resume reports in it. Returns the OSC 9
+    /// payload when one arrived.
+    fn observe_reports(&mut self, chunk: &[u8]) -> Option<String> {
         let mut resume_reports = Vec::new();
-        self.detection.observe(chunk, &self.io, |body| {
-            if self.resume_token.is_some() {
-                resume_reports.push(body.to_vec());
-            }
-        });
+        let progress = self
+            .detection
+            .observe(chunk, |body| {
+                if self.resume_token.is_some() {
+                    resume_reports.push(body.to_vec());
+                }
+            })
+            .map(str::to_string);
         if !resume_reports.is_empty() {
             self.io.check_resume_launch();
         }
         for body in &resume_reports {
             self.program_resume(body);
         }
+        progress
     }
 
     fn check_resume_owner(&self) {
@@ -2129,7 +2128,6 @@ impl PaneIo {
             program_resume: Mutex::default(),
             pending_resume: Mutex::default(),
             osc_framing: Mutex::default(),
-            progress: Mutex::default(),
             self_report: Mutex::new(None),
             answered: AtomicBool::new(false),
             agent_group: AtomicU32::new(0),
@@ -2346,7 +2344,7 @@ mod tests {
         let (bridge, frames) = Bridge::for_test();
         let id = bridge.id();
         io.attach(bridge, None, false).expect("attached");
-        io.output(&vec![b'x'; usize::try_from(stream::WINDOW).unwrap()], None);
+        io.output(&vec![b'x'; usize::try_from(stream::WINDOW).unwrap()], None, None);
         assert!(io.screen().bridge_is_full());
         (io, id, frames)
     }

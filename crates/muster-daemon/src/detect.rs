@@ -645,12 +645,15 @@ impl Detection {
         self.due = now;
     }
 
-    /// Every chunk of the pane's output, in order. A payload that arrives is copied to `io`,
-    /// where a capture reads it without the reader.
-    pub(crate) fn observe(&mut self, bytes: &[u8], io: &PaneIo, resume: impl FnMut(&[u8])) {
-        if self.progress.observe_with_resume(bytes, resume) {
-            io.set_progress(self.progress.get());
-        }
+    /// Every chunk of the pane's output, in order, before the terminal is given it. Returns the
+    /// OSC 9 payload when one arrived, for the pane's screen to hold beside the output.
+    pub(crate) fn observe(&mut self, bytes: &[u8], resume: impl FnMut(&[u8])) -> Option<&str> {
+        self.progress.observe_with_resume(bytes, resume).then(|| self.progress.get())
+    }
+
+    /// The title stands unread, as the last agent's, until a program writes another.
+    pub(crate) fn title_inherited(&self) -> bool {
+        self.detector.title_inherited()
     }
 
     /// The last OSC 9 payload, or empty.
@@ -807,9 +810,11 @@ impl Pane for Observed<'_> {
         self.progress.get().to_string()
     }
 
-    fn clear_progress(&mut self) {
+    fn agent_changed(&mut self) {
         self.progress.clear();
-        self.io.set_progress("");
+        let mut screen = self.io.screen();
+        screen.set_progress("");
+        screen.inherit_title();
     }
 }
 

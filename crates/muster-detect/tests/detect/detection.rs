@@ -100,21 +100,32 @@ fn an_explanation_agrees_with_the_verdict_on_every_recorded_screen() {
             let explanation =
                 manifests.explain(&agent, input, typed).expect("a built-in agent's manifest");
             assert_eq!(
-                explanation.detection,
-                manifests.detect(Some(&agent), input),
+                (explanation.detection.clone(), explanation.pass),
+                manifests.read(Some(&agent), input),
                 "{}",
                 case.name
             );
             assert_eq!(explanation.prompt, manifests.prompt(&agent, input, typed), "{}", case.name);
             let deciding = explanation.rules.iter().filter(|rule| rule.waiting.is_none());
             let top = deciding.filter(|rule| rule.matched).map(|rule| rule.priority).max();
-            match &explanation.detection.rule {
-                Some(id) => {
-                    let decided = explanation.rules.iter().find(|rule| &rule.id == id).unwrap();
-                    assert!(decided.matched, "{}: {id} decided without matching", case.name);
-                    assert_eq!(Some(decided.priority), top, "{}: {id} is outranked", case.name);
-                }
-                None => assert_eq!(top, None, "{}: a rule matched and none decided", case.name),
+            let decided = explanation.decided.map(|at| &explanation.rules[at]);
+            assert_eq!(
+                decided.map(|rule| &rule.id),
+                explanation.detection.rule.as_ref(),
+                "{}: the rule marked is the one named",
+                case.name
+            );
+            if let Some(decided) = decided {
+                assert!(decided.matched, "{}: {} decided without matching", case.name, decided.id);
+                assert_eq!(
+                    Some(decided.priority),
+                    top,
+                    "{}: {} is outranked",
+                    case.name,
+                    decided.id
+                );
+            } else {
+                assert_eq!(top, None, "{}: a rule matched and none decided", case.name);
             }
             for rule in &explanation.rules {
                 assert!(

@@ -32,13 +32,22 @@ pub(crate) struct Capturing {
 
 impl Capturing {
     pub(crate) fn capture(&self) -> Reply {
-        let (grid, title, columns, rows) = {
+        // One moment of the pane: detection's own text of the screen, the title it reads and the
+        // OSC 9 payload that came with the output, all under the pane's lock.
+        let (screen, grid, title, progress, columns, rows) = {
             let screen = self.io.screen();
             let terminal = screen.terminal();
             let (columns, rows) = (terminal.columns(), terminal.rows());
-            (terminal.viewport(columns, rows), terminal.title(), columns, rows)
+            (
+                muster_detect::screen_text(&terminal.text(0, rows.saturating_sub(1))),
+                terminal.viewport(columns, rows),
+                screen.detected_title(),
+                screen.progress().to_string(),
+                columns,
+                rows,
+            )
         };
-        let (screen, typed) = crate::messages::views(&grid);
+        let (_, typed) = crate::messages::views(&grid);
         let shell = self.io.shell().and_then(|pid| u32::try_from(pid).ok()).unwrap_or(0);
         let group = self.io.foreground_group().and_then(|group| u32::try_from(group).ok());
         let processes = group
@@ -92,7 +101,7 @@ impl Capturing {
             screen,
             typed,
             title,
-            progress: self.io.progress(),
+            progress,
             shell,
             foreground_group: group,
             processes,

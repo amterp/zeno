@@ -190,6 +190,8 @@ impl Processes for Foreground {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Draft;
+    use std::path::Path;
 
     const MANIFEST: &str = r#"
 id = "tally"
@@ -212,11 +214,12 @@ prompt = '^> '
 "#;
 
     fn manifests() -> Manifests {
-        Manifests::built_in().with_override(
-            Manifest::parse(MANIFEST).unwrap(),
-            MANIFEST,
-            "tally.toml".into(),
-        )
+        let draft = Draft {
+            manifest: Manifest::parse(MANIFEST).unwrap(),
+            text: MANIFEST,
+            path: Path::new("tally.toml"),
+        };
+        Manifests::load_with_draft(&crate::Sources::default(), draft).0
     }
 
     fn foreground(processes: Vec<RecordedProcess>) -> Foreground {

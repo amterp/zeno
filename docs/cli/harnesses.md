@@ -336,6 +336,10 @@ reads, which rule decided, what the prompt holds, and the text of every region a
 a live pane it also says what the pane publishes and where that state came from: the agent's hook
 report, the screen, its process, or OSC 7501.
 
+Detection reads the screen without its title or progress first, and a rule with
+`skip_state_update` that matches there decides alone. The answer says when that happened
+(`titleRead` is false in `--json`), and each rule's match is then of the screen alone.
+
     muster pane detect --pane otter
     muster pane detect --pane otter --json
 
