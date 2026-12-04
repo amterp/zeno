@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use crate::linked::{cut, link, msg, named};
+use crate::linked::{cut, in_pane, link, msg, named};
 use crate::plugins::saved_when;
 use crate::support::*;
 use proto::msg_request::{self, Request as Asked};
@@ -176,7 +176,7 @@ fn a_lost_compaction_retried_after_a_relink_is_answered_from_the_far_daemons_mem
 /// the plugin's timers still fire and an intent for a pane here is still carried out.
 #[test]
 fn a_stopped_machine_holds_up_only_the_intents_carried_to_it() {
-    let Linked { near, far, mut near_control, .. } = linked();
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
     make(&mut near_control, create("n1", in_new_tab("t2")));
     near.run_agent("n1");
     let signal = |signal: &str| {
@@ -202,4 +202,58 @@ fn a_stopped_machine_holds_up_only_the_intents_carried_to_it() {
     assert!(heard.contains(&"here:line:done:".to_string()), "{heard:?}");
     assert!(!heard.iter().any(|line| line.starts_with("far:line:done")), "{heard:?}");
     assert!(after > before, "the timer fired meanwhile: {before} then {after}");
+}
+
+/// A compaction a plugin asks of an agent on the linked machine is queued there, and the plugin
+/// hears its line and then its prompt as the far agent takes each; a guard that no longer holds
+/// there refuses it as it would here.
+#[test]
+fn a_plugin_compacts_an_agent_on_the_linked_machine_and_hears_each_step() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
+    tell(&mut near_control, "compact f1 full");
+    until_some("the far daemon to queue the compaction", || {
+        (far_pending(&far) == proto::PendingCompaction::Queued).then_some(())
+    });
+
+    far.set_agent_state("f1", proto::AgentState::Idle);
+    assert_eq!(heard(&near, 1), ["full:line:done:"]);
+    far.type_into("f1", "rest");
+    assert_eq!(heard(&near, 2), ["full:line:done:", "full:then:done:"]);
+    assert_eq!(compactions_typed(&far), 1);
+
+    tell(&mut near_control, "guarded f1 stale");
+    assert_eq!(heard(&near, 3)[2], "stale:line:refused:context_changed");
+}
+
+/// A plugin's wake of a member on the linked machine, about what it holds unread in a group kept
+/// here, is judged by the far daemon under its own names: refused `first_changed` when the plugin
+/// expects another first message, and otherwise handed to its `Service::wake_again`, which
+/// refuses `cannot` because the post already woke the member and that wake has not ended.
+#[test]
+fn a_plugin_wakes_a_member_on_the_linked_machine_again() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
+    let mut far_control = far.connect();
+    let join =
+        Asked::Join(msg_request::Join { name: None, group: Some("g".to_string()), pull: false });
+    expect(&mut far_control, msg(&in_pane("f1"), join), proto::Outcome::Done);
+    let post = Asked::Post(msg_request::Post {
+        body: "a brief".to_string(),
+        to: vec![],
+        ..msg_request::Post::default()
+    });
+    expect(&mut near_control, msg(&named("a"), post), proto::Outcome::Done);
+    saved_when(&near, "carrier", "the far member's holding", |saved| {
+        saved["global"]["holdings"].as_u64().is_some_and(|count| count >= 1)
+    });
+
+    tell(&mut near_control, "wake-stale");
+    let heard = written(&near, "done", "the stale wake refused", |done| {
+        done.iter().any(|line| line.starts_with("wake-stale:"))
+    });
+    assert!(heard.contains(&"wake-stale:line:refused:first_changed".to_string()), "{heard:?}");
+    tell(&mut near_control, "wake");
+    let heard = written(&near, "done", "the wake judged", |done| {
+        done.iter().any(|line| line.starts_with("wake:"))
+    });
+    assert!(heard.contains(&"wake:line:refused:cannot".to_string()), "{heard:?}");
 }
