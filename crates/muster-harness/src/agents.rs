@@ -3,8 +3,8 @@
 //! The daemon decides which agent a pane runs and what state it is in from the pane's
 //! foreground process and its screen (MIP-3, section 8), and nothing can set either through the
 //! protocol. So a test that needs a pane to be `working` or `blocked` runs the probe's fake
-//! agent in it, under the name `claude`, with an override manifest that maps the markers the
-//! fake paints onto states - and tells the fake which state to paint.
+//! agent in it, under the name `claude` or one a test chooses, with an override manifest that
+//! maps the markers the fake paints onto states - and tells the fake which state to paint.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -20,23 +20,31 @@ use crate::until::until;
 /// or `quit`, one per line.
 const FAKE_AGENT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fake-agent/screen-agent");
 
-/// Detection rules for `claude` that read the fake agent's markers. An override replaces the
-/// built-in rules for its agent, which is safe because this daemon's home is the test's own.
-const MANIFEST: &str = include_str!("../fake-agent/claude.toml");
+/// Detection rules that read the fake agent's markers, with `@AGENT@` where its id goes. An
+/// override replaces the built-in rules for its agent, which is safe because this daemon's home
+/// is the test's own.
+const MANIFEST: &str = include_str!("../fake-agent/manifest.toml");
 
-/// What the fake agent is called in a daemon's home. Detection keys on the foreground
-/// process's name, and the manifest is for `claude`.
-const AGENT_NAME: &str = "claude";
+/// The id the fake agent runs under unless a test chooses another: detection keys on the
+/// foreground process's name, which is the name the fake is linked under.
+pub(crate) const DEFAULT_AGENT: &str = "claude";
 
-/// Puts the manifest, and the fake agent under the name it is detected by, into a daemon's
-/// home before it starts.
-pub(crate) fn install(home: &Path) {
+/// The fake agent's detection manifest under the id `agent`, for a test that lays out a daemon's
+/// home itself.
+pub fn fake_agent_manifest(agent: &str) -> String {
+    MANIFEST.replace("@AGENT@", agent)
+}
+
+/// Puts the manifest for `agent`, and the fake agent under that name, into a daemon's home
+/// before it starts.
+pub(crate) fn install(home: &Path, agent: &str) {
     let muster = home.join(".muster");
     let detection = muster.join("agent-detection");
     std::fs::create_dir_all(&detection).expect("the harness can make its detection directory");
-    std::fs::write(detection.join("claude.toml"), MANIFEST).expect("the manifest is written");
+    std::fs::write(detection.join(format!("{agent}.toml")), fake_agent_manifest(agent))
+        .expect("the manifest is written");
     std::fs::create_dir_all(muster.join("bin")).expect("the harness can make its bin directory");
-    std::os::unix::fs::symlink(FAKE_AGENT, muster.join("bin").join(AGENT_NAME))
+    std::os::unix::fs::symlink(FAKE_AGENT, muster.join("bin").join(agent))
         .expect("the fake agent is linked into the daemon's home");
 }
 
@@ -89,7 +97,7 @@ impl Daemon {
     }
 
     fn run_agent_with(&self, pane: &str, arguments: &str, state: proto::AgentState) {
-        let agent = self.root().join("home/.muster/bin").join(AGENT_NAME);
+        let agent = self.agent_path();
         assert!(agent.exists(), "run_agent needs a daemon from Daemon::start_detecting");
         let mut control = self.connect();
         until_text(&mut control, pane, "$");
@@ -106,9 +114,10 @@ impl Daemon {
         type_line(self, pane, line);
     }
 
-    /// Where the fake agent is installed, as `claude`, for a pane's shell to run it by path.
+    /// Where the fake agent is installed, under the id it runs as, for a pane's shell to run it
+    /// by path.
     pub fn agent_path(&self) -> std::path::PathBuf {
-        self.root().join("home/.muster/bin").join(AGENT_NAME)
+        self.root().join("home/.muster/bin").join(self.fake_agent())
     }
 
     /// Tells the fake agent in `pane` to be `working`, `blocked` or `idle`, and waits until
@@ -168,7 +177,7 @@ impl Daemon {
                     .find(|p| p.pane == pane)
                     .map(|record| (record.agent.clone(), record.agent_state()));
                 let reached = record.as_ref().is_some_and(|(agent, now)| {
-                    agent.as_deref() == Some(AGENT_NAME) && *now == state
+                    agent.as_deref() == Some(self.fake_agent()) && *now == state
                 });
                 *last.borrow_mut() = record;
                 reached

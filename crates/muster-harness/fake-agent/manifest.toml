@@ -1,21 +1,22 @@
 # Detection manifest for the fake agent, installed as an override.
 #
-# muster-daemon reads overrides from $MUSTER_HOME/agent-detection/<agent>.toml. This one
-# borrows claude's id, as the herdr probe's had to, and replaces the rules with markers a
-# script can paint on demand - so the recorded detection scenario in corpus/herdr-0.8.0
-# runs unchanged against the daemon.
+# muster-daemon reads overrides from $MUSTER_HOME/agent-detection/<agent>.toml. The harness writes
+# this template there with @AGENT@ replaced by the id the fake runs under: `claude` by default, as
+# the herdr probe's had to borrow, so the recorded detection scenario in corpus/herdr-0.8.0 runs
+# unchanged against the daemon; or an id no built-in manifest has, to show a harness Muster never
+# heard of works from user files alone.
 #
 # Safe because a test's daemon is a throwaway under a scratch home; it never sees a real
 # claude session.
 
-id = "claude"
+id = "@AGENT@"
 version = "2026.10.21.1"
 min_engine_version = 20
 
 # What renames a session, as Claude Code's own manifest says it: the fake writes down every line
 # it reads, so a test sees the rename typed.
 # The fake agent's server, as Codex's manifest names its shared app-server: a copy of the fake run
-# as `claude serve`, whose reports are refused whatever pane they name.
+# as `@AGENT@ serve`, whose reports are refused whatever pane they name.
 [server]
 subcommand = "serve"
 remedy = "run the fake agent without its server"
@@ -29,8 +30,8 @@ clear = "/clear"
 # Woken by its own finished jobs, as Claude Code's own manifest says it is.
 wakes_when_jobs_end = true
 # What starts the session again after a restart, as Claude Code's manifest spells it, but running
-# this fake from where the harness installed it rather than a `claude` on the PATH.
-resume = ["/bin/sh", "-c", "exec \"$HOME/.muster/bin/claude\" \"$@\"", "claude", "{args}", "--resume", "{session}"]
+# this fake from where the harness installed it rather than a `@AGENT@` on the PATH.
+resume = ["/bin/sh", "-c", "exec \"$HOME/.muster/bin/@AGENT@\" \"$@\"", "@AGENT@", "{args}", "--resume", "{session}"]
 resume_drops = ["-p", "--print", "--resume"]
 resume_values = ["--model", "--effort", "--resume", "--settings"]
 resume_keeps = ["--model", "--effort"]

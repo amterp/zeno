@@ -56,7 +56,8 @@ Muster's principles, adapted to that evidence:
   `muster_harness::requests` for the same reason. A window's test points the seam at its daemon with
   `muster_config()`. The daemon's fake agent drives the same detector as a real agent:
   `Daemon::start_detecting()` gives the daemon a home holding a fake agent (`crates/muster-harness/fake-agent/`)
-  under the name `claude` and an override manifest that reads its markers, `run_agent` starts it in a pane, and
+  under the name `claude` and an override manifest that reads its markers - `start_detecting_as` puts both under
+  an id no built-in manifest has, as a person's own harness would be - `run_agent` starts it in a pane, and
   `set_agent_state` tells it what to paint - so no test sets a state the detector did not reach. Beside the control
   connection it drives the other two the way a bridge and the app will: a `Stream` that attaches and gives or
   withholds credit, and an `Input`.

@@ -18,7 +18,12 @@ use proto::stream_message::Message as Streamed;
 
 const FAKE_AGENT: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../muster-harness/fake-agent/screen-agent");
-const PROBE_MANIFEST: &str = include_str!("../../../muster-harness/fake-agent/claude.toml");
+/// The fake agent's manifest under `claude`, the id these tests run it as.
+fn probe_manifest() -> &'static str {
+    static MANIFEST: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| muster_harness::fake_agent_manifest("claude"));
+    &MANIFEST
+}
 
 /// How long herdr v0.8.0 took to settle each state in the probe's run
 /// (`corpus/herdr-0.8.0/detection/FACTS.json`), with no viewer and with one.
@@ -208,7 +213,7 @@ impl Drop for Viewer {
 
 #[test]
 fn the_herdr_probe_detection_scenario_settles_with_and_without_a_viewer() {
-    let home = Home::new("probe", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("probe", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -262,7 +267,7 @@ fn states_from_the_first_frame(
     opens: proto::AgentState,
 ) -> Vec<(Option<String>, proto::AgentState)> {
     let home =
-        Home::new(&format!("opens-{argument}"), &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+        Home::new(&format!("opens-{argument}"), &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -371,7 +376,7 @@ fn a_manifest_load_that_hangs_holds_up_no_other_request() {
 
 #[test]
 fn manifests_sent_at_connect_leave_an_unchanged_agents_state_alone() {
-    let home = Home::new("connect", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("connect", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -417,7 +422,7 @@ fn manifests_sent_at_connect_leave_an_unchanged_agents_state_alone() {
 
 #[test]
 fn what_an_agent_reported_about_itself_stays_while_it_runs_and_goes_with_it() {
-    let home = Home::new("facts", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("facts", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -448,7 +453,7 @@ fn what_an_agent_reported_about_itself_stays_while_it_runs_and_goes_with_it() {
 /// newly recognized agent gets, as idle.
 #[test]
 fn a_working_agent_stays_working_across_a_handoff() {
-    let home = Home::new("handoff", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("handoff", &[("claude.toml", probe_manifest())], &["claude"]);
     let mut daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -506,7 +511,7 @@ fn unseen(control: &mut Control, pane_name: &str, outcome: proto::Outcome) {
 /// as it clears any other; there is none to give an agent at work or a pane with no agent.
 #[test]
 fn a_pane_marked_unread_reads_as_finished_until_somebody_sees_it() {
-    let home = Home::new("marked-unread", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("marked-unread", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -532,7 +537,7 @@ fn a_pane_marked_unread_reads_as_finished_until_somebody_sees_it() {
 /// every client connecting later hears it.
 #[test]
 fn a_finish_nobody_has_seen_is_kept_until_somebody_sees_it() {
-    let home = Home::new("unseen", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("unseen", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -587,7 +592,7 @@ fn waiting_on(control: &mut Control) -> Option<String> {
 /// ends. Read off the screen here, so it holds for a harness with no hooks.
 #[test]
 fn an_agent_waiting_on_its_own_work_has_not_finished() {
-    let home = Home::new("waiting", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("waiting", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -614,7 +619,7 @@ fn an_agent_waiting_on_its_own_work_has_not_finished() {
 /// finish; and the wait ends once the screen stops saying it.
 #[test]
 fn an_agent_whose_screen_says_it_waits_on_its_own_work_has_not_finished() {
-    let home = Home::new("screen-waiting", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("screen-waiting", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -640,7 +645,7 @@ fn an_agent_whose_screen_says_it_waits_on_its_own_work_has_not_finished() {
 /// finished after all.
 #[test]
 fn a_wait_its_screen_shows_too_long_runs_out_and_the_turn_finishes() {
-    let home = Home::new("screen-wait-out", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("screen-wait-out", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon_with(&[("MUSTER_DAEMON_SCREEN_WAIT_MS", "3000")]);
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -664,7 +669,7 @@ fn a_wait_its_screen_shows_too_long_runs_out_and_the_turn_finishes() {
 #[test]
 fn a_wait_outlasts_a_working_report_after_the_turn_that_declared_it() {
     use proto::AgentState::{Idle, Working};
-    let home = Home::new("waiting-hooks", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("waiting-hooks", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -692,7 +697,7 @@ fn a_wait_outlasts_a_working_report_after_the_turn_that_declared_it() {
 #[test]
 fn a_wait_ends_with_the_next_turn_that_does_not_declare_it() {
     use proto::AgentState::{Idle, Working};
-    let home = Home::new("waiting-turns", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("waiting-turns", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -737,7 +742,7 @@ fn a_wait_ends_with_the_next_turn_that_does_not_declare_it() {
 #[test]
 fn a_wait_ended_by_a_turn_the_screen_never_saw_is_a_finish() {
     use proto::AgentState::{Idle, Working};
-    let home = Home::new("waiting-quiet-turn", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("waiting-quiet-turn", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -763,7 +768,7 @@ fn a_wait_ended_by_a_turn_the_screen_never_saw_is_a_finish() {
 #[test]
 fn a_wait_ends_with_the_next_turn_after_a_handoff() {
     use proto::AgentState::{Idle, Working};
-    let home = Home::new("waiting-handoff", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("waiting-handoff", &[("claude.toml", probe_manifest())], &["claude"]);
     let mut daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -794,7 +799,7 @@ fn a_wait_ends_with_the_next_turn_after_a_handoff() {
 /// whole.
 #[test]
 fn a_finish_nobody_has_seen_is_still_unseen_after_a_handoff() {
-    let home = Home::new("unseen-handoff", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("unseen-handoff", &[("claude.toml", probe_manifest())], &["claude"]);
     let mut daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -829,7 +834,7 @@ fn state_reported(control: &mut Control) -> bool {
 #[test]
 fn an_agents_own_report_survives_a_handoff() {
     use proto::AgentState::{Blocked, Idle};
-    let home = Home::new("reported-handoff", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("reported-handoff", &[("claude.toml", probe_manifest())], &["claude"]);
     let mut daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -850,7 +855,7 @@ fn an_agents_own_report_survives_a_handoff() {
 /// says nothing - and the rules take over again.
 #[test]
 fn an_agents_own_report_wins_until_its_screen_stops_moving() {
-    let home = Home::new("reported", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("reported", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -898,7 +903,7 @@ pub(super) fn claude_code_hook(event: &str) -> (Option<String>, String) {
 #[test]
 fn claude_codes_hooks_report_working_blocked_and_idle() {
     use proto::AgentState::{Blocked, Idle, Working};
-    let home = Home::new("hooks", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("hooks", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -943,7 +948,7 @@ fn adapter(control: &mut Control) -> proto::Adapter {
 #[test]
 fn an_agent_that_ends_a_turn_without_reporting_has_a_silent_adapter() {
     use proto::AgentState::{Idle, Working};
-    let home = Home::new("adapter-silent", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("adapter-silent", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -969,7 +974,7 @@ fn an_agent_that_ends_a_turn_without_reporting_has_a_silent_adapter() {
 #[test]
 fn a_statusline_report_alone_leaves_the_adapter_silent() {
     use proto::AgentState::{Idle, Working};
-    let home = Home::new("adapter-statusline", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("adapter-statusline", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -1002,7 +1007,7 @@ fn a_statusline_report_alone_leaves_the_adapter_silent() {
 #[test]
 fn an_adapter_counts_once_its_agent_is_named_and_is_handed_over() {
     use proto::AgentState::{Idle, Working};
-    let home = Home::new("adapter-handoff", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("adapter-handoff", &[("claude.toml", probe_manifest())], &["claude"]);
     let mut daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -1031,7 +1036,7 @@ fn an_adapter_counts_once_its_agent_is_named_and_is_handed_over() {
 /// A report naming an agent the pane does not run is no word from the pane's adapter.
 #[test]
 fn a_report_from_another_agent_is_not_the_panes_adapter() {
-    let home = Home::new("adapter-other", &[("claude.toml", PROBE_MANIFEST)], &["claude"]);
+    let home = Home::new("adapter-other", &[("claude.toml", probe_manifest())], &["claude"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());

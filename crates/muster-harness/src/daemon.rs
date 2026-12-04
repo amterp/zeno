@@ -133,6 +133,8 @@ pub struct Daemon {
     /// never learns which daemon ended up serving.
     paused: Option<i32>,
     started_in: Duration,
+    /// The id the fake agent runs under in this daemon's home ([`Daemon::start_detecting_as`]).
+    fake_agent: String,
 }
 
 impl Daemon {
@@ -171,7 +173,23 @@ impl Daemon {
 
     /// [`Daemon::start_detecting`], with more in the daemon's environment.
     pub fn start_detecting_with(environment: &[(&str, &str)]) -> Daemon {
-        Daemon::launch(built_daemon(), environment, &[], None, &crate::agents::install)
+        Daemon::start_detecting_as(crate::agents::DEFAULT_AGENT, environment)
+    }
+
+    /// [`Daemon::start_detecting_with`], with the fake agent and its manifest under `agent`
+    /// rather than `claude`: a harness known to this daemon only by the files in its home.
+    pub fn start_detecting_as(agent: &str, environment: &[(&str, &str)]) -> Daemon {
+        let mut daemon = Daemon::launch(built_daemon(), environment, &[], None, &|home| {
+            crate::agents::install(home, agent);
+        });
+        daemon.fake_agent = agent.to_string();
+        daemon
+    }
+
+    /// The id the fake agent runs under in this daemon's home: `claude` unless
+    /// [`Daemon::start_detecting_as`] chose another.
+    pub fn fake_agent(&self) -> &str {
+        &self.fake_agent
     }
 
     /// The built daemon, with `overrides` in its home's override directory before it starts:
@@ -220,6 +238,7 @@ impl Daemon {
             successor: None,
             paused: None,
             started_in: Duration::ZERO,
+            fake_agent: crate::agents::DEFAULT_AGENT.to_string(),
         };
         daemon.spawn_and_wait(held);
         daemon
