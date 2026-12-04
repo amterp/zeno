@@ -120,7 +120,9 @@
                       "facts": {},
                       "adapter": "*",
                       "name": "made",
-                      "displayState": "PANE_STATE_UNKNOWN"
+                      "displayState": "PANE_STATE_UNKNOWN",
+                      "stateSource": "?",
+                      "displayStateSource": "?"
                     }
                   }
                 }
@@ -160,7 +162,9 @@
                       "facts": {},
                       "adapter": "*",
                       "name": "made",
-                      "displayState": "PANE_STATE_UNKNOWN"
+                      "displayState": "PANE_STATE_UNKNOWN",
+                      "stateSource": "?",
+                      "displayStateSource": "?"
                     }
                   }
                 }
@@ -258,7 +262,9 @@
                         "sinceMs": "*",
                         "facts": {},
                         "adapter": "*",
-                        "displayState": "PANE_STATE_UNKNOWN"
+                        "displayState": "PANE_STATE_UNKNOWN",
+                        "stateSource": "?",
+                        "displayStateSource": "?"
                       },
                       {
                         "pane": "$pane",
@@ -274,7 +280,9 @@
                         "maker": "p1",
                         "hidden": true,
                         "quiet": true,
-                        "displayState": "PANE_STATE_UNKNOWN"
+                        "displayState": "PANE_STATE_UNKNOWN",
+                        "stateSource": "?",
+                        "displayStateSource": "?"
                       }
                     ]
                   }
@@ -634,7 +642,9 @@
                         "facts": {},
                         "adapter": "*",
                         "name": "once",
-                        "displayState": "PANE_STATE_UNKNOWN"
+                        "displayState": "PANE_STATE_UNKNOWN",
+                        "stateSource": "?",
+                        "displayStateSource": "?"
                       }
                     ]
                   }
@@ -673,7 +683,9 @@
                       "facts": {},
                       "adapter": "*",
                       "name": "once",
-                      "displayState": "PANE_STATE_UNKNOWN"
+                      "displayState": "PANE_STATE_UNKNOWN",
+                      "stateSource": "?",
+                      "displayStateSource": "?"
                     }
                   }
                 }
@@ -791,7 +803,9 @@
                       "facts": {},
                       "adapter": "*",
                       "name": "once",
-                      "displayState": "PANE_STATE_UNKNOWN"
+                      "displayState": "PANE_STATE_UNKNOWN",
+                      "stateSource": "?",
+                      "displayStateSource": "?"
                     }
                   }
                 }
@@ -1043,7 +1057,9 @@
                         "facts": {},
                         "adapter": "*",
                         "name": "once",
-                        "displayState": "PANE_STATE_UNKNOWN"
+                        "displayState": "PANE_STATE_UNKNOWN",
+                        "stateSource": "?",
+                        "displayStateSource": "?"
                       }
                     ]
                   }
