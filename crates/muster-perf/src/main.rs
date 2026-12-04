@@ -578,6 +578,7 @@ fn agent_pane(id: &PaneId, tab: &TabId) -> Pane {
         last_input_ms: None,
         state_source: "",
         program_status: muster_core::mirror::ProgramStatuses::default(),
+        decorations: Vec::new(),
     }
 }
 

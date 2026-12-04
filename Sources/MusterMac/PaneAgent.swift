@@ -72,6 +72,26 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
   public var state: String
   public var programStatus: [ProgramStatus] = []
   public var displayProgramStatusID: String?
+  var decorations: [Muster_PaneDecoration] = []
+
+  var pluginBadges: [Muster_PaneDecoration] {
+    guard state != "unreachable" else { return [] }
+    let badges = decorations.filter { $0.kind == .badge }
+    var shown = Array(badges.prefix(2))
+    if badges.count > shown.count {
+      let remaining = badges.count - shown.count
+      shown.append(.with { $0.text = "+\(remaining)" })
+    }
+    return shown
+  }
+
+  var pluginSubtitle: Muster_PaneDecoration? {
+    state == "unreachable" ? nil : decorations.first { $0.kind == .subtitle }
+  }
+
+  var pluginStatus: Muster_PaneDecoration? {
+    state == "unreachable" ? nil : decorations.first { $0.kind == .status }
+  }
 
   var displayProgramStatus: ProgramStatus? {
     guard state != "unreachable", let id = displayProgramStatusID else { return nil }
@@ -132,6 +152,7 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
     rang = changed.rang
     adapter = changed.adapter
     markableUnread = changed.markableUnread
+    decorations = changed.decorations
     let programs = changed.programStatus
     displayProgramStatusID = programs.hasDisplayID ? programs.displayID : nil
     programStatus = programs.records.map {

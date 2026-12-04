@@ -1,0 +1,29 @@
+id = "scheduled-wake-delivery"
+question = "What does a scheduled wake follow, and when will it try to deliver a prompt?"
+tags = ["lua", "plugins", "wake", "timers"]
+paths = ["plugins/wake/init.lua", "docs/lua-plugins.md"]
+
+[[revisions]]
+id = "ldfzwgog"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A wake ID includes a stable pane ID and a sequence kept in PluginStore. The scheduled wake follows
+the pane across harness sessions unless `--same-session` was given. A due wake uses the normal
+readiness gate and waits through temporary contention, trying wakes on each pane in due-time order.
+A durable timer remains while delivery is in flight so a restart can submit the line again if it
+lost the outcome. A reopened pane can receive an overdue wake. A pane badge and the corresponding
+record show the next due time and pending count, and contain no prompt text.
+'''
+why = '''
+The wake belongs to the pane the caller chose even if the agent restarts or is renamed. An ID that
+includes that pane cannot cancel an unrelated wake on a different daemon. The readiness gate has
+room for one line, so its temporary refusal cannot mean that a wake failed permanently. Repeating
+a line after a crash is possible if the previous daemon typed it before recording the outcome.
+A timer that vanished in that interval would be harder for the caller to detect. Keeping prompt
+text out of pane records also keeps it out of subscribers and the sidebar.
+'''
+review = "Overnight design decision for morning review"

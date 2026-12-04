@@ -33,6 +33,18 @@ pub(crate) fn pane_state(agent: &PaneAgent) -> proto::PaneStateChanged {
         pane_id: agent.pane.pane.to_string(),
         state: agent.state.as_str().to_string(),
         state_source: proto::PaneStateSource::from_detector(agent.state_source).into(),
+        decorations: agent
+            .decorations
+            .iter()
+            .map(|decoration| proto::PaneDecoration {
+                plugin: decoration.plugin.clone(),
+                key: decoration.key.clone(),
+                kind: decoration.kind,
+                text: decoration.text.clone(),
+                tone: decoration.tone,
+                progress_percent: decoration.progress_percent,
+            })
+            .collect(),
         program_status: show_program.then(|| {
             Box::new(proto::PaneProgramStatus {
                 display_id: program_status.display_id.clone(),

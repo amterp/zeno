@@ -1,0 +1,27 @@
+id = "plugin-command-targeting"
+question = "How does a top-level plugin command select the daemon that runs it?"
+tags = ["lua", "plugins", "cli", "ssh"]
+paths = ["crates/muster-lua/src/command.rs", "crates/muster-daemon/src/plugins/commands.rs", "docs/lua-plugins.md"]
+
+[[revisions]]
+id = "sn1eblbt"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A plugin command declaring `--pane` with type `pane` targets the daemon that owns that pane.
+The daemon receiving the command resolves the pane and sends the original arguments and canonical
+pane ID to its owner. The owner interprets typed values, including clock times in its own time zone.
+A command with no target runs on the receiving daemon. Core CLI names are reserved, and the later
+plugin layer wins when two plugins use the same remaining name.
+'''
+why = '''
+Only the daemon owning a pane can act on it while a window is closed or another machine is
+unreachable. The owner resolves clock times the same way for a local call, linked call, or API
+client. A plugin can interpret additional pane values as data without changing where its handler
+runs. Explicit commands return the wake's resolved date and UTC offset, since the pane's machine
+can use a different time zone than the caller.
+'''
+review = "Overnight design decision for morning review"

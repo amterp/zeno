@@ -4,6 +4,9 @@
 //! The daemons asked are every one the window this runs in is attached to, so a laptop and a
 //! devenv answer together. With no window, this machine's daemon answers alone.
 
+mod commands;
+pub(crate) use commands::{command, command_catalog, root_help};
+
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
@@ -324,6 +327,9 @@ fn detailed(report: &daemon_proto::PluginReport) -> Vec<String> {
             bytes(report.store_bytes),
         ));
     }
+    for command in &report.shadowed_commands {
+        lines.push(format!("  shadowed command: {command}"));
+    }
     for handler in &report.disabled {
         lines.push(format!(
             "  stopped: {} at {}, after {} failures. Last error: {}",
@@ -372,6 +378,7 @@ fn report_json(report: &daemon_proto::PluginReport, machine: &str, socket: &str)
         "timers": report.timers,
         "actions": report.actions,
         "commands": report.commands,
+        "shadowed_commands": report.shadowed_commands,
         "memory_bytes": report.memory_bytes,
         "store_bytes": report.store_bytes,
         "disabled": report.disabled.iter().map(|handler| json!({

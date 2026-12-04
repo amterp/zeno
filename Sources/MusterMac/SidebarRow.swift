@@ -1,5 +1,23 @@
 import AppKit
 
+extension Muster_PaneDecoration {
+  @MainActor
+  func legibleColor(_ text: NSColor, on background: RGB?) -> NSColor {
+    guard let background else { return text }
+    let color: NSColor
+    switch tone {
+    case .info: color = .systemBlue
+    case .ok: color = .systemGreen
+    case .warn: color = .systemOrange
+    case .error: color = .systemRed
+    case .neutral, .unspecified, .UNRECOGNIZED: return text
+    }
+    return RGB(color).pushed(
+      toward: RGB(text), until: ChromePalette.minimumContrast, on: [background]
+    ).color
+  }
+}
+
 /// One row of the agent list (Fencil `agent-list-rows`).
 ///
 /// A pane's entry is up to four lines, so that it reads at 200 points. The first is an icon whose
@@ -34,6 +52,7 @@ final class SidebarRowView: NSView {
   /// Which machine the row is on, for the rows that are not panes. A pane says it with a tag.
   private let swatch = CALayer()
   private let name = NSTextField(labelWithString: "")
+  private let chipBadges = NSTextField(labelWithString: "")
   private var callsignChip: CallsignChip?
   private var firstLineView: NSView {
     if let callsignChip, callsignChip.superview != nil { return callsignChip }
@@ -268,7 +287,9 @@ final class SidebarRowView: NSView {
     callsignChip?.removeFromSuperview()
     name.isHidden = false
     for layer in [progressTrack, progressBar] { layer.removeFromSuperlayer() }
-    for field in [subtitle, taskField, stateField, directoryField] { field.removeFromSuperview() }
+    for field in [subtitle, taskField, stateField, directoryField, chipBadges] {
+      field.removeFromSuperview()
+    }
     for key in [firstKey, secondKey] { key?.removeFromSuperview() }
     (firstKey, secondKey) = (nil, nil)
     machineTag?.removeFromSuperview()
@@ -373,11 +394,18 @@ final class SidebarRowView: NSView {
         ).color
         : dim
       name.textColor = color
-      name.attributedStringValue = Self.firstLine(for: row, color: color)
+      name.attributedStringValue = Self.firstLine(for: row, color: color, background: background)
       if !row.callsign.isEmpty, let hue = chrome.personalHue(row.paneColor) {
         let colors = chrome.callsignChip(hue: hue, on: background, text: palette.text)
         let chip = callsignChip ?? CallsignChip()
-        chip.show(Self.firstLine(for: row, color: colors.text.color), fill: colors.background)
+        chip.show(
+          Self.firstLine(for: row, color: colors.text.color, includesBadges: false),
+          fill: colors.background)
+        if let agent = row.agent, !agent.pluginBadges.isEmpty {
+          chipBadges.attributedStringValue = Self.badges(
+            agent, color: color, background: background)
+          addSubview(chipBadges)
+        }
         callsignChip = chip
         addSubview(chip)
         name.isHidden = true
@@ -392,8 +420,20 @@ final class SidebarRowView: NSView {
         machineTag = tag
       }
       if SidebarModel.hasTaskLine(row) {
-        taskField.stringValue = row.taskLine
-        taskField.textColor = color
+        let task = NSMutableAttributedString(
+          string: row.taskLine,
+          attributes: [
+            .font: taskField.font ?? .systemFont(ofSize: 11),
+            .foregroundColor: color,
+            .paragraphStyle: Self.truncating(.byTruncatingTail),
+          ])
+        if let subtitle = row.agent?.pluginSubtitle {
+          let length = (subtitle.text as NSString).length
+          task.addAttribute(
+            .foregroundColor, value: subtitle.legibleColor(color, on: background),
+            range: NSRange(location: task.length - length, length: length))
+        }
+        taskField.attributedStringValue = task
         addSubview(taskField)
       }
       drawStateLine(of: row, palette: palette, background: background, dim: dim)
@@ -537,25 +577,43 @@ final class SidebarRowView: NSView {
   /// row whatever follows it. Neutral in color, since the one color a row has to give is its
   /// state's (Fencil `agent-identity-colors`).
   static func firstLine(
-    for row: SidebarModel.Row, color: NSColor, withBeside: Bool = false
+    for row: SidebarModel.Row, color: NSColor, withBeside: Bool = false,
+    background: RGB? = nil, includesBadges: Bool = true
   ) -> NSAttributedString {
     let plain: [NSAttributedString.Key: Any] = [
       .font: NSFont.systemFont(ofSize: 12, weight: .regular), .foregroundColor: color,
       .paragraphStyle: truncating(.byTruncatingTail),
     ]
-    guard !row.callsign.isEmpty else {
-      return NSAttributedString(string: row.label, attributes: plain)
-    }
     let line = NSMutableAttributedString(
-      string: row.callsign,
-      attributes: [
-        .font: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold),
-        .foregroundColor: color, .paragraphStyle: truncating(.byTruncatingTail),
-      ])
-    if withBeside, !row.besideCallsign.isEmpty {
+      string: row.callsign.isEmpty ? row.label : row.callsign,
+      attributes: row.callsign.isEmpty
+        ? plain
+        : [
+          .font: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold),
+          .foregroundColor: color, .paragraphStyle: truncating(.byTruncatingTail),
+        ])
+    if includesBadges, let agent = row.agent {
+      line.append(badges(agent, color: color, background: background))
+    }
+    if withBeside, !row.callsign.isEmpty, !row.besideCallsign.isEmpty {
       line.append(NSAttributedString(string: "  \(row.besideCallsign)", attributes: plain))
     }
     return line
+  }
+
+  static func badges(_ agent: PaneAgent, color: NSColor, background: RGB?) -> NSAttributedString {
+    let text = NSMutableAttributedString()
+    for badge in agent.pluginBadges {
+      text.append(
+        NSAttributedString(
+          string: "  \(badge.text)",
+          attributes: [
+            .font: NSFont.systemFont(ofSize: 10, weight: .medium),
+            .foregroundColor: badge.legibleColor(color, on: background),
+            .paragraphStyle: truncating(.byTruncatingTail),
+          ]))
+    }
+    return text
   }
 
   /// A paragraph style that ends a line that does not fit with an ellipsis.
@@ -854,13 +912,20 @@ final class SidebarRowView: NSView {
     let firstRoom = max(0, firstRight - textLeft)
     let nameWidth = min(ceil(nameSize.width), firstRoom)
     firstLineView.frame = centered(nameSize, in: first, x: textLeft, width: nameWidth)
+    var afterName = textLeft + nameWidth
+    if chipBadges.superview != nil {
+      let size = chipBadges.fittingSize
+      let width = min(ceil(size.width), max(0, firstRight - afterName))
+      chipBadges.frame = centered(size, in: first, x: afterName, width: width)
+      afterName += width
+    }
     if let tag = machineTag {
       let size = tag.fittingSize
-      let spare = firstRoom - nameWidth - SidebarRowView.edgeGap
+      let spare = firstRight - afterName - SidebarRowView.edgeGap
       let width = spare >= SidebarRowView.tagFloor ? min(size.width, spare) : 0
       tag.isHidden = width == 0
       tag.frame = centered(
-        size, in: first, x: textLeft + nameWidth + SidebarRowView.edgeGap, width: width)
+        size, in: first, x: afterName + SidebarRowView.edgeGap, width: width)
     }
 
     // Every mark at the far edge of a line, the context bar at the very edge so a column of bars
@@ -937,7 +1002,14 @@ final class SidebarRowView: NSView {
     let nameSize = firstLineView.fittingSize
     let nameWidth = min(ceil(nameSize.width), max(0, lineRight - line.minX))
     firstLineView.frame = centered(nameSize, x: line.minX, width: nameWidth)
-    var cursor = line.minX + nameWidth + SidebarRowView.edgeGap
+    var cursor = line.minX + nameWidth
+    if chipBadges.superview != nil {
+      let size = chipBadges.fittingSize
+      let width = min(ceil(size.width), max(0, lineRight - cursor))
+      chipBadges.frame = centered(size, x: cursor, width: width)
+      cursor += width
+    }
+    cursor += SidebarRowView.edgeGap
     // The state when it has one to say, and the directory in whatever is left after it.
     if stateField.superview != nil {
       let size = stateField.fittingSize

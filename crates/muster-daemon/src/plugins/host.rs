@@ -74,6 +74,11 @@ impl Host for DaemonHost {
     }
 
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused> {
+        if let Publication::Decoration { pane, key, decoration } = publication {
+            let shared = self.shared.upgrade().ok_or_else(|| Refused::because("unavailable"))?;
+            let cause = poison::lock(&self.cause, "daemon.plugin.decoration_cause").clone();
+            return shared.lock().set_plugin_decoration(plugin, &pane, key, decoration, cause);
+        }
         self.publish_record_or_event(plugin, publication, false)
     }
 
@@ -84,6 +89,13 @@ impl Host for DaemonHost {
     fn remove_plugin_records(&self, plugin: &PluginId) {
         if let Some(shared) = self.shared.upgrade() {
             shared.api.remove_plugin_records(plugin);
+            shared.lock().remove_plugin_decorations(plugin.as_str());
+        }
+    }
+
+    fn set_plugin_order(&self, plugins: &[PluginId]) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.lock().set_plugin_order(plugins.iter().map(ToString::to_string).collect());
         }
     }
 

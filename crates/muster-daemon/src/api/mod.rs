@@ -20,7 +20,7 @@ mod topics;
 
 pub(crate) use hub::{Api, Cause};
 pub(crate) use messages::Published;
-pub(crate) use plugins::carry_plugin_action;
+pub(crate) use plugins::{carry_plugin_action, carry_plugin_command};
 pub(crate) use topics::attention_event;
 
 use std::collections::BTreeSet;
@@ -42,7 +42,7 @@ use crate::control::{Budget, Farewell, Outbox};
 use crate::session::Shared;
 
 /// Every request this daemon serves, by the name a client tests for in Welcome's features.
-const REQUESTS: [&str; 21] = [
+const REQUESTS: [&str; 22] = [
     "api.read_pane",
     "api.subscribe",
     "msg.ack",
@@ -64,6 +64,7 @@ const REQUESTS: [&str; 21] = [
     "pane.type_when_ready",
     "pane.write_canvas",
     "plugin.run_action",
+    "plugin.run_command",
 ];
 
 /// Every topic a subscription may name.
@@ -305,6 +306,9 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
         Some(Namespace::Plugin(api::PluginRequest {
             request: Some(api::plugin_request::Request::RunAction(asked)),
         })) => plugins::run_action(shared, caller, correlation, asked),
+        Some(Namespace::Plugin(api::PluginRequest {
+            request: Some(api::plugin_request::Request::RunCommand(asked)),
+        })) => plugins::run_command(shared, caller, correlation, asked),
         Some(Namespace::Pane(api::PaneRequest { request: Some(asked) })) => {
             pane_request(shared, caller, correlation, asked);
         }

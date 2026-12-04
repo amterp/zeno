@@ -215,6 +215,10 @@ message SessionRequest {
     ListPluginActions list_plugin_actions = 38;
     // Since 1.20. Runs a Lua action on its daemon's plugin worker.
     RunPluginAction run_plugin_action = 39;
+    // Since 1.20. Lists the active plugin commands for help and completion.
+    ListPluginCommands list_plugin_commands = 40;
+    // Since 1.20. Parses and runs a command on its owning daemon's plugin worker.
+    RunPluginCommand run_plugin_command = 41;
   }
 
   // Answered with Plugins.
@@ -1891,8 +1895,10 @@ message Answer {
     Forwards forwards = 32;
     ForwardLease forward_lease = 33;
     PanePorts pane_ports = 34;
+    PluginCommands plugin_commands = 35;
     PluginActions plugin_actions = 36;
     PluginActionOutcome plugin_action_outcome = 37;
+    PluginActionOutcome plugin_command_outcome = 38;
   }
 }
 
@@ -1967,9 +1973,32 @@ message PluginReport {
   // For a PACKAGE plugin, the package and its commit: `widgets@0123456789ab`; empty when the
   // plugin's push did not say. Since 1.20.
   string package = 14;
+  repeated string shadowed_commands = 15;
 }
 
 message ListPluginActions {}
+
+message ListPluginCommands {}
+
+message RunPluginCommand {
+  repeated string argv = 1;
+  string cwd = 2;
+  optional string pane = 3;
+  bool json = 4;
+}
+
+message PluginCommands {
+  repeated PluginCommandSpec commands = 1;
+}
+
+message PluginCommandSpec {
+  string name = 1;
+  string plugin = 2;
+  string summary = 3;
+  repeated PluginParam flags = 4;
+  repeated PluginParam args = 5;
+  repeated PluginCommandSpec subcommands = 6;
+}
 
 message RunPluginAction {
   string action = 1;
@@ -2773,6 +2802,31 @@ message Pane {
     // Since 1.20. The target of a conversation pane.
     ConversationTarget conversation = 43;
   }
+  // Since 1.20. Native decorations set by Lua plugins.
+  repeated PaneDecoration decorations = 44;
+}
+
+message PaneDecoration {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_BADGE = 1;
+    KIND_SUBTITLE = 2;
+    KIND_STATUS = 3;
+  }
+  enum Tone {
+    TONE_UNSPECIFIED = 0;
+    TONE_NEUTRAL = 1;
+    TONE_INFO = 2;
+    TONE_OK = 3;
+    TONE_WARN = 4;
+    TONE_ERROR = 5;
+  }
+  string plugin = 1;
+  string key = 2;
+  Kind kind = 3;
+  string text = 4;
+  Tone tone = 5;
+  optional uint32 progress_percent = 6;
 }
 
 message Terminal {}

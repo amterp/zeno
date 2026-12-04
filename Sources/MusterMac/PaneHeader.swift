@@ -78,6 +78,8 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   private var callsignChip: CallsignChip?
   private let directory = NSTextField(labelWithString: "")
   private let stateWord = NSTextField(labelWithString: "")
+  private let pluginStatus = NSTextField(labelWithString: "")
+  private let pluginProgress = NSProgressIndicator()
   private let grip = NSImageView()
   private var keys: [KeycapView] = []
   private var contextBar: ContextBar?
@@ -111,6 +113,12 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   var shownName: String { name.stringValue }
   var shownChip: RGB? { callsignChip?.superview == nil ? nil : callsignChip?.fill }
   var shownStateWord: String? { stateWord.superview == nil ? nil : stateWord.stringValue }
+  var shownPluginStatus: String? {
+    pluginStatus.superview == nil || pluginStatus.isHidden ? nil : pluginStatus.stringValue
+  }
+  var shownPluginProgress: Double? {
+    pluginProgress.superview == nil ? nil : pluginProgress.doubleValue
+  }
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -118,11 +126,17 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     wantsLayer = true
     tintLayer.actions = ["position": NSNull(), "bounds": NSNull()]
     edgeBar.actions = ["position": NSNull(), "bounds": NSNull()]
-    for label in [name, directory, stateWord] {
+    for label in [name, directory, stateWord, pluginStatus] {
       label.lineBreakMode = .byTruncatingTail
     }
     directory.lineBreakMode = .byTruncatingMiddle
     name.font = .systemFont(ofSize: 12, weight: .regular)
+    pluginStatus.font = .systemFont(ofSize: 11, weight: .regular)
+    pluginProgress.style = .bar
+    pluginProgress.controlSize = .small
+    pluginProgress.isIndeterminate = false
+    pluginProgress.minValue = 0
+    pluginProgress.maxValue = 100
     directory.font = .systemFont(ofSize: 11, weight: .regular)
     grip.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "Move pane")?
       .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
@@ -171,7 +185,9 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     keys = []
     contextBar?.removeFromSuperview()
     contextBar = nil
-    for view in [directory, stateWord, canvasIcon] as [NSView] { view.removeFromSuperview() }
+    for view in [directory, stateWord, canvasIcon, pluginStatus, pluginProgress] as [NSView] {
+      view.removeFromSuperview()
+    }
     guard shown != nil || canvasTitle != nil else {
       name.stringValue = ""
       toolTip = nil
@@ -251,11 +267,33 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       for: row, on: fill,
       chrome: chrome)
     {
-      name.textColor = palette.text.color
-      name.stringValue = row.besideCallsign
+      if let agent = row.agent, !agent.pluginBadges.isEmpty {
+        let text = NSMutableAttributedString(
+          attributedString: SidebarRowView.badges(
+            agent, color: palette.text.color, background: fill))
+        text.append(
+          NSAttributedString(
+            string: "  \(row.besideCallsign)",
+            attributes: [
+              .font: NSFont.systemFont(ofSize: 12), .foregroundColor: palette.text.color,
+            ]))
+        name.attributedStringValue = text
+      } else {
+        name.textColor = palette.text.color
+        name.stringValue = row.besideCallsign
+      }
     } else {
       name.attributedStringValue = SidebarRowView.firstLine(
-        for: row, color: palette.text.color, withBeside: true)
+        for: row, color: palette.text.color, withBeside: true, background: fill)
+    }
+    if let status = row.agent?.pluginStatus {
+      pluginStatus.stringValue = status.text
+      pluginStatus.textColor = status.legibleColor(palette.dimText.color, on: fill)
+      addSubview(pluginStatus)
+      if status.hasProgressPercent {
+        pluginProgress.doubleValue = Double(status.progressPercent)
+        addSubview(pluginProgress)
+      }
     }
     if !row.stateLine.isEmpty {
       let loud = row.tier == .asks || row.tier == .look
@@ -298,7 +336,8 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     let colors = chrome.callsignChip(hue: hue, on: surface, text: chrome.header.text)
     let chip = callsignChip ?? CallsignChip()
     chip.show(
-      SidebarRowView.firstLine(for: row, color: colors.text.color), fill: colors.background)
+      SidebarRowView.firstLine(for: row, color: colors.text.color, includesBadges: false),
+      fill: colors.background)
     callsignChip = chip
     addSubview(chip)
     return true
@@ -368,6 +407,23 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       let width = min(ceil(directory.fittingSize.width), max(0, (right - left) * 0.35))
       place(directory, x: right - width, width: width)
       right -= width + 8
+    }
+    if pluginStatus.superview != nil {
+      let available = max(0, (right - left) * 0.35)
+      let showProgress = pluginProgress.superview != nil && available >= 90
+      pluginProgress.isHidden = !showProgress
+      if showProgress {
+        pluginProgress.frame = CGRect(
+          x: right - 38, y: (bounds.height - 8) / 2, width: 38, height: 8)
+        right -= 44
+      }
+      let wanted = ceil(pluginStatus.fittingSize.width)
+      let width = min(wanted, available - (showProgress ? 44 : 0))
+      pluginStatus.isHidden = width == 0 || width < min(wanted, 24)
+      if !pluginStatus.isHidden {
+        place(pluginStatus, x: right - width, width: width)
+        right -= width + 8
+      }
     }
     if let chip = callsignChip, chip.superview != nil {
       let size = chip.fittingSize

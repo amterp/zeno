@@ -591,7 +591,11 @@ public enum SidebarModel {
     /// (Fencil `agent-list-rows`). The other of the two is in the hover text. A pane with no
     /// callsign already draws its name on line one, so its task line is the title.
     public var taskLine: String {
-      givenName.isEmpty || callsign.isEmpty ? title : givenName
+      let task = givenName.isEmpty || callsign.isEmpty ? title : givenName
+      if let subtitle = agent?.pluginSubtitle?.text {
+        return task.isEmpty ? subtitle : "\(task) · \(subtitle)"
+      }
+      return task
     }
 
     /// On a pane's entry, its helpers and theirs in one flat list.
@@ -1158,6 +1162,9 @@ public enum SidebarModel {
     if agent.state != "unreachable", !agent.programStatus.isEmpty {
       lines.append("Program status")
       lines.append(contentsOf: agent.programStatus.map(\.detail))
+    }
+    if agent.state != "unreachable" {
+      lines.append(contentsOf: agent.decorations.map(\.text))
     }
     if let unread = agent.unreadInput {
       let since = Date(timeIntervalSince1970: TimeInterval(unread.sinceMS) / 1000)

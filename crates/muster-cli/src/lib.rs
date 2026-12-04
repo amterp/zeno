@@ -159,6 +159,9 @@ fn run_command<W: Write>(
     let invocation = match args::parse(argv, environment, here) {
         Ok(invocation) => invocation,
         Err(args::Failure::Usage(error)) => {
+            if matches!(argv, [word] if matches!(word.as_str(), "--help" | "-h" | "help")) {
+                return plugins::root_help(&error, environment, out);
+            }
             let _ = error.print();
             return error.exit_code();
         }
@@ -174,6 +177,17 @@ fn run_command<W: Write>(
 
     let request = match invocation.asking {
         args::Asking::Print(text) => {
+            if let Some(shell) = args::completion_shell(argv) {
+                let (specs, stale) = plugins::command_catalog(environment);
+                if !specs.is_empty() {
+                    let _ = write!(out, "{}", args::completions(shell, &specs));
+                    if stale {
+                        let _ =
+                            writeln!(out, "\n# Cached plugin command completions may be stale.");
+                    }
+                    return 0;
+                }
+            }
             let _ = writeln!(out, "{}", text.trim_end());
             return 0;
         }
@@ -188,6 +202,9 @@ fn run_command<W: Write>(
         }
         args::Asking::Action(task) => {
             return plugins::action(&task, environment, json, out, errors);
+        }
+        args::Asking::PluginCommand(words) => {
+            return plugins::command(&words, environment, here, json, out, errors);
         }
         args::Asking::Forward(task) => {
             let rendered = forward::run(task, environment, json);

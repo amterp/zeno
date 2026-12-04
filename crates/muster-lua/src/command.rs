@@ -4,7 +4,10 @@
 //! Arguments are read here, in the runtime, and not in the CLI: there is one parser, and a CLI
 //! older than a plugin still runs the plugin's command.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
+
+use serde::{Deserialize, Serialize};
 
 use crate::duration;
 use crate::host::{Clock, Json, JsonMap, PluginId};
@@ -27,8 +30,35 @@ pub enum PaneUse {
     Required,
 }
 
+pub const CORE_CLI_COMMANDS: &[&str] = &[
+    "action",
+    "canvas",
+    "completions",
+    "cp",
+    "daemons",
+    "docs",
+    "events",
+    "focus",
+    "font",
+    "forward",
+    "harness",
+    "help",
+    "msg",
+    "open",
+    "package",
+    "pane",
+    "plugin",
+    "reload",
+    "sidebar",
+    "tab",
+    "theme",
+    "upgrade",
+    "window",
+    "zoom",
+];
+
 /// A CLI subcommand a plugin declared.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CommandSpec {
     pub name: String,
     pub plugin: PluginId,
@@ -39,7 +69,7 @@ pub struct CommandSpec {
     pub subcommands: Vec<CommandSpec>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Param {
     pub name: String,
     pub kind: ParamType,
@@ -50,7 +80,7 @@ pub struct Param {
     pub help: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ParamType {
     String,
     Int,
@@ -68,7 +98,7 @@ pub enum ParamType {
 const PARAM_TYPES: &str = "string, int, number, bool, duration, time, pane or enum";
 
 impl ParamType {
-    fn parse(word: &str) -> Option<ParamType> {
+    pub fn parse(word: &str) -> Option<ParamType> {
         Some(match word {
             "string" => ParamType::String,
             "int" => ParamType::Int,
@@ -96,7 +126,7 @@ impl ParamType {
     }
 }
 
-fn is_word(name: &str) -> bool {
+pub fn valid_name(name: &str) -> bool {
     let mut characters = name.chars();
     characters.next().is_some_and(|first| first.is_ascii_lowercase())
         && characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
@@ -123,7 +153,7 @@ fn text(fields: &JsonMap, key: &str, what: &str) -> Result<String, String> {
 impl Param {
     fn parse(name: &str, spec: &Json, what: &str) -> Result<Param, String> {
         let what = format!("{what}: `{name}`");
-        if !is_word(name) {
+        if !valid_name(name) {
             return Err(format!(
                 "{what} is not a name: lowercase letters, digits, `_` and `-`, starting with a letter"
             ));
@@ -231,14 +261,23 @@ fn next_time(given: &str, clock: &dyn Clock) -> Option<u64> {
     if hours > 23 || minutes > 59 {
         return None;
     }
-    let now = i64::try_from(clock.now_ms()).ok()?;
-    let offset = i64::from(clock.utc_offset_s(clock.now_ms())) * 1000;
-    let local_midnight = (now + offset).div_euclid(DAY_MS) * DAY_MS;
-    let mut at = local_midnight + (hours * 60 + minutes) * 60 * 1000 - offset;
-    if at <= now {
-        at += DAY_MS;
-    }
-    u64::try_from(at).ok()
+    let now_ms = i64::try_from(clock.now_ms()).ok()?;
+    let offset_ms =
+        |instant_ms: i64| i64::from(clock.utc_offset_s(instant_ms.max(0).cast_unsigned())) * 1000;
+    let midnight_ms = (now_ms + offset_ms(now_ms)).div_euclid(DAY_MS) * DAY_MS;
+    let today_ms = midnight_ms + (hours * 60 + minutes) * 60 * 1000;
+    (0..=2)
+        .flat_map(|day| {
+            let local_ms = today_ms + day * DAY_MS;
+            // Try the offsets on both sides of a clock change. The round trip excludes a
+            // skipped minute and retains both copies of a repeated minute.
+            (-2..=2).filter_map(move |step| {
+                let instant_ms = local_ms - offset_ms(local_ms + step * DAY_MS / 2);
+                (instant_ms > now_ms && instant_ms + offset_ms(instant_ms) == local_ms)
+                    .then_some(instant_ms.cast_unsigned())
+            })
+        })
+        .min()
 }
 
 fn named_params(spec: &JsonMap, key: &str, what: &str) -> Result<Vec<Param>, String> {
@@ -254,7 +293,7 @@ fn named_params(spec: &JsonMap, key: &str, what: &str) -> Result<Vec<Param>, Str
 impl ActionSpec {
     pub(crate) fn parse(plugin: &PluginId, name: &str, spec: &Json) -> Result<ActionSpec, String> {
         let what = format!("muster.action(\"{name}\")");
-        if !is_word(name) {
+        if !valid_name(name) {
             return Err(format!("{what}: `{name}` is not a name an action can have"));
         }
         let Json::Object(spec) = spec else {
@@ -311,7 +350,7 @@ impl ActionSpec {
 impl CommandSpec {
     pub(crate) fn parse(plugin: &PluginId, name: &str, spec: &Json) -> Result<CommandSpec, String> {
         let what = format!("muster.command(\"{name}\")");
-        if !is_word(name) {
+        if !valid_name(name) {
             return Err(format!("{what}: `{name}` is not a name a command can have"));
         }
         let Json::Object(fields) = spec else {
@@ -356,6 +395,106 @@ impl CommandSpec {
         })
     }
 
+    /// The target from a command's typed `--pane` flag, before converting other values.
+    pub fn pane_target(
+        &self,
+        words: &[String],
+        current_pane: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        let raw = self.read_words(words)?;
+        if raw.help {
+            return Ok(None);
+        }
+        let Some(flag) = raw.command.pane_flag() else { return Ok(None) };
+        Ok(raw.flags.get(flag.name.as_str()).copied().map(str::to_owned).or_else(|| {
+            let default = flag.default.as_ref()?.as_str()?;
+            if default == "current" {
+                current_pane.map(str::to_owned)
+            } else {
+                Some(default.to_owned())
+            }
+        }))
+    }
+
+    fn pane_flag(&self) -> Option<&Param> {
+        self.flags.iter().find(|flag| flag.name == "pane" && flag.kind == ParamType::Pane)
+    }
+
+    pub(crate) fn accepts_pane(&self, words: &[String]) -> bool {
+        self.read_words(words).is_ok_and(|raw| !raw.help && raw.command.pane_flag().is_some())
+    }
+
+    pub fn json_requested(&self, words: &[String]) -> bool {
+        self.read_words(words).is_ok_and(|raw| raw.json)
+    }
+
+    pub fn command_help(&self, words: &[String]) -> Result<Option<String>, String> {
+        let raw = self.read_words(words)?;
+        Ok(raw.help.then(|| raw.command.help(&self.usage(&raw.path))))
+    }
+
+    fn usage(&self, path: &[&str]) -> String {
+        let mut called = vec!["muster", &self.name];
+        called.extend_from_slice(path);
+        called.join(" ")
+    }
+
+    fn read_words<'a>(&'a self, words: &'a [String]) -> Result<Words<'a>, String> {
+        let mut command = self;
+        let mut path = Vec::new();
+        let mut words = words.iter().peekable();
+        while let Some(subcommand) =
+            words.peek().and_then(|word| command.subcommands.iter().find(|sub| sub.name == **word))
+        {
+            command = subcommand;
+            path.push(subcommand.name.as_str());
+            words.next();
+        }
+        let mut raw = Words {
+            command,
+            path,
+            flags: BTreeMap::new(),
+            positional: Vec::new(),
+            json: false,
+            help: false,
+        };
+        let mut only_positional = false;
+        while let Some(word) = words.next() {
+            let Some(flag) = word.strip_prefix("--").filter(|_| !only_positional) else {
+                raw.positional.push(word);
+                continue;
+            };
+            if flag.is_empty() {
+                only_positional = true;
+                continue;
+            }
+            let (name, attached) =
+                flag.split_once('=').map_or((flag, None), |(name, value)| (name, Some(value)));
+            match name {
+                "help" if attached.is_none() => {
+                    raw.help = true;
+                    break;
+                }
+                "json" if attached.is_none() => {
+                    raw.json = true;
+                    continue;
+                }
+                _ => {}
+            }
+            let Some(param) = command.flags.iter().find(|param| param.name == name) else {
+                let usage = self.usage(&raw.path);
+                return Err(format!("`{usage}` has no flag `--{name}`. Try `{usage} --help`"));
+            };
+            let value = match (attached, param.kind) {
+                (Some(value), _) => value,
+                (None, ParamType::Bool) => "true",
+                (None, _) => words.next().ok_or_else(|| format!("`--{name}` needs a value"))?,
+            };
+            raw.flags.insert(name, value);
+        }
+        Ok(raw)
+    }
+
     /// Reads what followed the command's name on the command line.
     pub(crate) fn read(
         &self,
@@ -363,65 +502,18 @@ impl CommandSpec {
         current_pane: Option<&str>,
         clock: &dyn Clock,
     ) -> Result<Parsed, String> {
-        let mut command = self;
-        let mut path: Vec<String> = Vec::new();
-        let mut words = words.iter().peekable();
-        while let Some(subcommand) =
-            words.peek().and_then(|word| command.subcommands.iter().find(|sub| sub.name == **word))
-        {
-            command = subcommand;
-            path.push(subcommand.name.clone());
-            words.next();
+        let raw = self.read_words(words)?;
+        let Words { command, path, positional, json, flags: given, help } = raw;
+        let usage = || self.usage(&path);
+        if help {
+            return Ok(Parsed::Help(command.help(&usage())));
         }
-        let usage = || {
-            let mut called = vec!["muster".to_string(), self.name.clone()];
-            called.extend(path.iter().cloned());
-            called.join(" ")
-        };
-
         let mut flags = JsonMap::new();
-        let mut positional: Vec<&String> = Vec::new();
-        let mut json = false;
-        let mut only_positional = false;
-        while let Some(word) = words.next() {
-            let Some(flag) = word.strip_prefix("--").filter(|_| !only_positional) else {
-                positional.push(word);
-                continue;
-            };
-            if flag.is_empty() {
-                only_positional = true;
-                continue;
+        for param in &command.flags {
+            if let Some(value) = given.get(param.name.as_str()) {
+                flags.insert(param.name.clone(), param.read(value, clock)?);
             }
-            let (name, attached) = match flag.split_once('=') {
-                Some((name, value)) => (name, Some(value.to_string())),
-                None => (flag, None),
-            };
-            match name {
-                "help" => return Ok(Parsed::Help(command.help(&usage()))),
-                "json" if attached.is_none() => {
-                    json = true;
-                    continue;
-                }
-                _ => {}
-            }
-            let Some(param) = command.flags.iter().find(|param| param.name == name) else {
-                return Err(format!(
-                    "`{}` has no flag `--{name}`. Try `{} --help`",
-                    usage(),
-                    usage()
-                ));
-            };
-            let value = match (attached, param.kind) {
-                (Some(value), _) => param.read(&value, clock)?,
-                (None, ParamType::Bool) => Json::Bool(true),
-                (None, _) => match words.next() {
-                    Some(value) => param.read(value, clock)?,
-                    None => return Err(format!("`--{name}` needs a value")),
-                },
-            };
-            flags.insert(name.to_string(), value);
         }
-
         command.fill_flags(&mut flags, current_pane, &usage())?;
 
         if positional.len() > command.args.len() {
@@ -536,6 +628,15 @@ impl CommandSpec {
     }
 }
 
+struct Words<'a> {
+    command: &'a CommandSpec,
+    path: Vec<&'a str>,
+    flags: BTreeMap<&'a str, &'a str>,
+    positional: Vec<&'a String>,
+    json: bool,
+    help: bool,
+}
+
 /// What a command line came to.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Parsed {
@@ -646,6 +747,47 @@ mod tests {
             panic!("the command ran")
         };
         assert!(help.starts_with("muster wake cancel <id>\n"), "{help}");
+    }
+
+    #[test]
+    fn a_clock_time_skips_a_gap_and_can_select_the_second_copy_of_a_repeated_minute() {
+        use std::time::Duration;
+
+        struct ZoneChange {
+            now_ms: u64,
+            change_at_ms: u64,
+            before_s: i32,
+            after_s: i32,
+        }
+
+        impl Clock for ZoneChange {
+            fn now_ms(&self) -> u64 {
+                self.now_ms
+            }
+
+            fn monotonic(&self) -> Duration {
+                Duration::ZERO
+            }
+
+            fn utc_offset_s(&self, at_ms: u64) -> i32 {
+                if at_ms < self.change_at_ms { self.before_s } else { self.after_s }
+            }
+        }
+
+        let midnight_ms = FakeClock::START_MS;
+        let minute_ms = 60_000;
+        let change_at_ms = midnight_ms + 120 * minute_ms;
+        let spring = ZoneChange { now_ms: midnight_ms, change_at_ms, before_s: 0, after_s: 3600 };
+        let tomorrow_ms = midnight_ms + DAY_MS.cast_unsigned();
+        assert_eq!(next_time("02:30", &spring), Some(tomorrow_ms + 90 * minute_ms));
+
+        let fall = ZoneChange {
+            now_ms: midnight_ms + 105 * minute_ms,
+            change_at_ms,
+            before_s: 3600,
+            after_s: 0,
+        };
+        assert_eq!(next_time("02:30", &fall), Some(midnight_ms + 150 * minute_ms));
     }
 
     #[test]

@@ -43,7 +43,8 @@
                         "pane.send",
                         "pane.type_when_ready",
                         "pane.write_canvas",
-                        "plugin.run_action"
+                        "plugin.run_action",
+                        "plugin.run_command"
                       ],
                       "topics": ["TOPIC_PANES", "TOPIC_MACHINES", "TOPIC_MESSAGES", "TOPIC_ATTENTION", "TOPIC_PLACES", "TOPIC_PLUGINS"],
                       "options": ["msg.post.answer_in_words", "msg.post.recommended", "msg.post.no_reply", "pane.reopen.machine", "pane.compact.submission", "pane.clear.submission"],

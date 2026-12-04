@@ -1177,6 +1177,14 @@ impl Rows<'_> {
         if say_machine {
             line.push_str(&styled(&format!("  ({})", pane.daemon_id), QUIET));
         }
+        if let Some(agent) = agent.filter(|agent| agent.state != "unreachable") {
+            for decoration in &agent.decorations {
+                let progress = decoration
+                    .progress_percent
+                    .map_or_else(String::new, |percent| format!(" {percent}%"));
+                line.push_str(&styled(&format!("\n      {}{progress}", decoration.text), QUIET));
+            }
+        }
         line
     }
 }
@@ -1683,6 +1691,28 @@ fn conversation_json(target: &muster_proto::ConversationTarget) -> Value {
     json!({ "daemon": target.daemon_id, "group": target.group })
 }
 
+fn decoration_json(decoration: &muster_proto::PaneDecoration) -> Value {
+    use muster_proto::pane_decoration::{Kind, Tone};
+
+    let kind = match decoration.kind() {
+        Kind::Badge => "badge",
+        Kind::Subtitle => "subtitle",
+        Kind::Status => "status",
+        Kind::Unspecified => "unspecified",
+    };
+    let tone = match decoration.tone() {
+        Tone::Info => "info",
+        Tone::Ok => "ok",
+        Tone::Warn => "warn",
+        Tone::Error => "error",
+        Tone::Neutral | Tone::Unspecified => "neutral",
+    };
+    json!({
+        "plugin": decoration.plugin, "key": decoration.key, "kind": kind,
+        "text": decoration.text, "tone": tone, "progress_percent": decoration.progress_percent,
+    })
+}
+
 /// A pane's row with what its agent is doing added, the same fields wherever the pane is listed:
 /// a script that reads `unread_input` off a pane in this window reads it off a hidden one too.
 ///
@@ -1695,6 +1725,12 @@ fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) ->
         agent.map(|agent| agent.state_source().as_str()).filter(|source| !source.is_empty());
     let statuses = agent.and_then(|agent| agent.program_status.as_deref());
     let display = agent.and_then(displayed_program);
+    if let Some(agent) =
+        agent.filter(|agent| agent.state != "unreachable" && !agent.decorations.is_empty())
+    {
+        row["decorations"] =
+            json!(agent.decorations.iter().map(decoration_json).collect::<Vec<_>>());
+    }
     let said = json!({
         "state": agent.map_or("unknown", |agent| agent.state.as_str()),
         "state_source": source,

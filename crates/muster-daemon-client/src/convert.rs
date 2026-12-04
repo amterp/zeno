@@ -265,6 +265,18 @@ pub fn pane(record: proto::Pane) -> Pane {
         last_input_ms: record.last_input_ms,
         state_source,
         program_status,
+        decorations: record
+            .decorations
+            .into_iter()
+            .map(|decoration| muster_core::mirror::backend::PaneDecoration {
+                plugin: decoration.plugin,
+                key: decoration.key,
+                kind: decoration.kind,
+                text: decoration.text,
+                tone: decoration.tone,
+                progress_percent: decoration.progress_percent,
+            })
+            .collect(),
     }
 }
 

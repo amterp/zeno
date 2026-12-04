@@ -1529,6 +1529,18 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> muster_proto::PaneS
         pane_id: pane.pane.clone(),
         state: state.to_string(),
         state_source: muster_proto::PaneStateSource::from_detector(source).into(),
+        decorations: pane
+            .decorations
+            .iter()
+            .map(|decoration| muster_proto::PaneDecoration {
+                plugin: decoration.plugin.clone(),
+                key: decoration.key.clone(),
+                kind: decoration.kind,
+                text: decoration.text.clone(),
+                tone: decoration.tone,
+                progress_percent: decoration.progress_percent,
+            })
+            .collect(),
         program_status: (!program.records.is_empty()).then(|| {
             Box::new(muster_proto::PaneProgramStatus {
                 display_id: program.display_id,

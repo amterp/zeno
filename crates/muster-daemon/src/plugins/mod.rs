@@ -8,6 +8,7 @@
 //! the session is let go ([`crate::session::Handled::Plugin`]).
 
 pub(crate) mod actions;
+pub(crate) mod commands;
 mod host;
 mod intents;
 mod observe;
@@ -87,8 +88,10 @@ pub(crate) const ASK_TIMED_OUT: &str =
 pub(crate) enum Asked {
     List,
     ListActions,
+    ListCommands,
     PublicationsReady,
     RunAction(actions::Invocation),
+    RunCommand(commands::Invocation),
     Status(String),
     Disable {
         name: String,
@@ -108,6 +111,8 @@ impl Asked {
             S::ListPlugins(_) => Asked::List,
             S::ListPluginActions(_) => Asked::ListActions,
             S::RunPluginAction(asked) => Asked::RunAction(asked.into()),
+            S::ListPluginCommands(_) => Asked::ListCommands,
+            S::RunPluginCommand(asked) => Asked::RunCommand(asked.into()),
             S::PluginStatus(asked) => Asked::Status(asked.name),
             S::DisablePlugin(asked) => {
                 Asked::Disable { name: asked.name, all_user: asked.all_user }
@@ -365,6 +370,27 @@ impl Plugins {
             return Reply::refused("this daemon's plugins have stopped");
         }
         answer.recv_timeout(ASKING).unwrap_or_else(|_| Reply::refused(ASK_TIMED_OUT))
+    }
+
+    pub(crate) fn command_target(
+        &self,
+        argv: &[String],
+        caller_pane: Option<&str>,
+    ) -> Result<Option<String>, Reply> {
+        if argv.is_empty() || !self.started() {
+            return Ok(None);
+        }
+        let (reply, answer) = mpsc::channel();
+        self.sender
+            .send(ToWorker::CommandTarget {
+                argv: argv.to_vec(),
+                caller_pane: caller_pane.map(str::to_owned),
+                reply,
+            })
+            .map_err(|_| Reply::refused("this daemon's plugins have stopped"))?;
+        answer
+            .recv_timeout(ASKING)
+            .map_err(|_| Reply::refused("this daemon could not look up the plugin command"))
     }
 
     /// Stops carrying plugins' intents out, for a handoff, and waits for the one being carried

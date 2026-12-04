@@ -345,13 +345,15 @@ fn a_daemon_whose_data_holds_no_plugins_says_so_and_runs_none() {
 
 /// The daemon's own data ships the built-in plugins, so a daemon started on it runs them.
 #[test]
-fn the_default_data_runs_the_compaction_plugin() {
+fn the_default_data_runs_compaction_and_wake() {
     let daemon = daemon();
     let mut control = daemon.connect();
     let plugins = listed(&mut control);
     let names: Vec<&str> = plugins.plugins.iter().map(|plugin| plugin.name.as_str()).collect();
-    assert_eq!(names, ["compaction"], "{plugins:?}");
-    assert_eq!(plugins.plugins[0].health(), proto::PluginHealth::Running, "{plugins:?}");
+    assert_eq!(names, ["compaction", "wake"], "{plugins:?}");
+    for plugin in &plugins.plugins {
+        assert_eq!(plugin.health(), proto::PluginHealth::Running, "{plugin:?}");
+    }
 }
 
 #[test]
@@ -1064,4 +1066,70 @@ fn closing_a_pane_hides_its_durable_record_and_reopening_publishes_it() {
     };
     assert!(catalog.actions.is_empty());
     assert!(api.subscribe(&[api::Topic::Plugins]).snapshot().plugin_records.is_empty());
+}
+
+#[test]
+fn a_linked_plugin_command_decorates_only_its_target_and_unload_removes_it() {
+    let init = r#"
+muster.command("mark", {
+  flags = { pane = { type = "pane", required = true } },
+  run = function(ctx)
+    assert(ctx.pane.id == ctx.flags.pane)
+    assert(ctx.pane:decorate("state", { badge = "Scheduled", tone = "info" }))
+    return ctx.pane.id
+  end
+})
+"#;
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", init)];
+    let near =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let far =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut near_log = following(&near);
+    let mut near_api = near.api();
+    let mut far_control = far.connect();
+    make(&mut far_control, create("owned", in_new_tab("far")));
+    near_api.subscribe(&[api::Topic::Panes]);
+    let _link = crate::linked::link(&near, &far, &mut near_log, 1);
+    near_api.event_matching("remote pane to appear", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "owned"))
+    });
+
+    let remote = snapshot(&mut far_control).panes.remove(0);
+    let callsign = remote.callsign.as_deref().expect("the remote pane has a callsign");
+    let request = api::request::Request::Plugin(api::PluginRequest {
+        request: Some(api::plugin_request::Request::RunCommand(api::RunPluginCommand {
+            argv: vec!["mark".into(), format!("--pane={callsign}")],
+            ..Default::default()
+        })),
+    });
+    let answer = near_api.ask(request);
+    let Some(api::answer::Detail::PluginCommandOutcome(outcome)) = answer.answer.detail else {
+        panic!("expected a command outcome, got {:?}", answer.answer);
+    };
+    assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "owned"), "{outcome:?}");
+
+    let qualified = session(S::RunPluginCommand(proto::RunPluginCommand {
+        argv: vec!["mark".into(), "--pane".into(), format!("{callsign}@far")],
+        ..Default::default()
+    }));
+    let answer = expect(&mut near.connect(), qualified, proto::Outcome::Done);
+    let Some(proto::answer::Detail::PluginCommandOutcome(outcome)) = answer.answer.detail else {
+        panic!("expected a command outcome, got {:?}", answer.answer);
+    };
+    assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "owned"), "{outcome:?}");
+    let decorated = near_api.subscribe(&[api::Topic::Panes]);
+    let pane = decorated.snapshot().panes.iter().find(|pane| pane.pane == "owned").unwrap();
+    assert_eq!(pane.decorations[0].text, "Scheduled");
+    assert_eq!(snapshot(&mut far_control).panes[0].decorations[0].text, "Scheduled");
+
+    plugins(
+        &mut far_control,
+        S::DisablePlugin(DisablePlugin { name: "fixture".into(), all_user: false }),
+    );
+    near_api.event_matching("badge removed after unload", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneChanged(change))
+            if change.pane.as_ref().is_some_and(|pane| pane.pane == "owned" && pane.decorations.is_empty()))
+    });
 }

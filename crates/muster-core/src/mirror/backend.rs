@@ -153,6 +153,18 @@ pub struct Pane {
     pub last_input_ms: Option<u64>,
     pub state_source: &'static str,
     pub program_status: ProgramStatuses,
+    pub decorations: Vec<PaneDecoration>,
+}
+
+/// A Lua plugin's decoration. Kind and tone are the pane decoration enums in the wire schemas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaneDecoration {
+    pub plugin: String,
+    pub key: String,
+    pub kind: i32,
+    pub text: String,
+    pub tone: i32,
+    pub progress_percent: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

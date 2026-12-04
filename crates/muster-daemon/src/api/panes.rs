@@ -58,6 +58,18 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         name_from_session: record.label_from_session,
         last_state: api::PaneState::Unspecified.into(),
         body: Some(body(record)),
+        decorations: record
+            .decorations
+            .iter()
+            .map(|decoration| api::PaneDecoration {
+                plugin: decoration.plugin.clone(),
+                key: decoration.key.clone(),
+                kind: decoration.kind,
+                text: decoration.text.clone(),
+                tone: decoration.tone,
+                progress_percent: decoration.progress_percent,
+            })
+            .collect(),
         session_transcript: record.session_transcript.as_ref().map(|said| api::SessionTranscript {
             session_id: said.session_id.clone(),
             path: said.path.clone(),

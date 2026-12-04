@@ -103,6 +103,7 @@ pub enum Asking {
     Package(PackageTask),
     ListThemes,
     Action(ActionTask),
+    PluginCommand(Vec<String>),
     Forward(crate::forward::Command),
     OpenForward(Box<Request>),
     Copy {
@@ -480,6 +481,8 @@ enum What {
         /// The shell to write for
         shell: Shell,
     },
+    #[command(external_subcommand)]
+    PluginCommand(Vec<String>),
 }
 
 #[derive(Clone, Debug, Subcommand)]
@@ -1902,7 +1905,8 @@ pub fn parse(
         What::Package { doing } => Asking::Package(package_task(doing)),
         What::Theme { doing: WithTheme::List } => Asking::ListThemes,
         What::Action { doing } => Asking::Action(doing.clone()),
-        What::Completions { shell } => Asking::Print(completions(*shell)),
+        What::PluginCommand(words) => Asking::PluginCommand(words.clone()),
+        What::Completions { shell } => Asking::Print(completions(*shell, &[])),
     };
 
     let asking = match (&cli.window, &cli.what) {
@@ -2104,6 +2108,7 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         | Asking::Package(_)
         | Asking::ListThemes
         | Asking::Action(_)
+        | Asking::PluginCommand(_)
         | Asking::Forward(_)
         | Asking::Copy { .. }
         | Asking::CloseWindow(_)
@@ -2867,8 +2872,73 @@ fn documentation(topic: Option<&str>, schema: bool) -> Result<String, Failure> {
 /// Worth having rather than a nicety: the whole vocabulary here is pane names nobody can type from
 /// memory, and a shell that completes `muster focus p1w<tab>` is the difference between reading
 /// `muster window` first and not having to.
-fn completions(shell: Shell) -> String {
+pub(crate) fn completions(shell: Shell, specs: &[muster_lua::command::CommandSpec]) -> String {
     let mut written = Vec::new();
-    clap_complete::generate(shell, &mut Cli::command(), "muster", &mut written);
+    let mut command = Cli::command();
+    for spec in specs {
+        if let Some(child) = completion_command(spec) {
+            command = command.subcommand(child);
+        }
+    }
+    clap_complete::generate(shell, &mut command, "muster", &mut written);
     String::from_utf8_lossy(&written).into_owned()
+}
+
+fn completion_command(spec: &muster_lua::command::CommandSpec) -> Option<clap::Command> {
+    use muster_lua::command::{ParamType, valid_name};
+
+    if !valid_name(&spec.name) {
+        return None;
+    }
+    let mut command = clap::Command::new(spec.name.clone());
+    // The shell generators interpolate some strings as code. Keep plugin prose and values
+    // in the daemon's help, and feed completions only validated CLI names.
+    for flag in &spec.flags {
+        if !valid_name(&flag.name)
+            || ["json", "socket", "window", "no-window", "help"].contains(&flag.name.as_str())
+        {
+            continue;
+        }
+        let mut argument = clap::Arg::new(flag.name.clone()).long(flag.name.clone());
+        if flag.kind == ParamType::Bool {
+            argument = argument.action(clap::ArgAction::SetTrue);
+        }
+        command = command.arg(argument);
+    }
+    for (index, arg) in spec.args.iter().enumerate() {
+        let mut argument = clap::Arg::new(format!("_plugin-positional-{index}"));
+        if valid_name(&arg.name) {
+            argument = argument.value_name(arg.name.clone());
+        }
+        command = command.arg(argument);
+    }
+    for child in &spec.subcommands {
+        if child.name != "help"
+            && let Some(child) = completion_command(child)
+        {
+            command = command.subcommand(child);
+        }
+    }
+    Some(command)
+}
+
+pub(crate) fn completion_shell(argv: &[String]) -> Option<Shell> {
+    let words = std::iter::once("muster".to_string()).chain(argv.iter().cloned());
+    match Cli::try_parse_from(words).ok()?.what {
+        What::Completions { shell } => Some(shell),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn every_core_command_is_reserved_on_the_daemon() {
+    let command = Cli::command();
+    let actual: std::collections::BTreeSet<_> = command
+        .get_subcommands()
+        .flat_map(|sub| std::iter::once(sub.get_name()).chain(sub.get_all_aliases()))
+        .chain(std::iter::once("help"))
+        .collect();
+    let reserved = muster_lua::command::CORE_CLI_COMMANDS.iter().copied().collect();
+    assert_eq!(actual, reserved);
 }

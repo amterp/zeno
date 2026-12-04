@@ -73,6 +73,7 @@ pub trait Host: Send {
         self.publish(plugin, record)
     }
     fn remove_plugin_records(&self, _plugin: &PluginId) {}
+    fn set_plugin_order(&self, _plugins: &[PluginId]) {}
     fn pane_records(&self, _pane: &str, _state: RecordPane) {}
     fn reconcile_records(&self, _world: &World) {}
 }
@@ -1003,6 +1004,11 @@ pub mod caps {
             }
             Publication::Record { value: Some(value), .. } if bytes(value) > RECORD_VALUE_BYTES => {
                 Err(Refused::because("record_too_large"))
+            }
+            Publication::Decoration { decoration: Some(decoration), .. }
+                if decoration.text.chars().any(char::is_control) =>
+            {
+                Err(Refused::because("decoration_contains_control_characters"))
             }
             Publication::Decoration { decoration: Some(decoration), .. }
                 if decoration.text.chars().count() > decoration.kind.longest() =>

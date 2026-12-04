@@ -74,6 +74,7 @@ fn an_api_client_is_welcomed_by_its_own_version_whatever_the_internal_one_says()
         "pane.type_when_ready",
         "pane.write_canvas",
         "plugin.run_action",
+        "plugin.run_command",
     ];
     assert_eq!(features.requests, requests);
     for option in ["pane.compact.submission", "pane.clear.submission"] {

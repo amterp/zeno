@@ -123,17 +123,17 @@ pub(super) fn describe(spec: ActionSpec) -> proto::PluginActionSpec {
         PaneUse::Optional => proto::PluginPaneUse::Optional,
         PaneUse::Required => proto::PluginPaneUse::Required,
     };
-    let args = spec
-        .args
-        .into_iter()
-        .map(|param: Param| proto::PluginParam {
-            name: param.name,
-            r#type: param.kind.as_str().to_string(),
-            values: param.values,
-            required: param.required,
-            default_json: param.default.map(|json| json.to_string()),
-            help: param.help,
-        })
-        .collect();
+    let args = spec.args.into_iter().map(describe_param).collect();
     proto::PluginActionSpec { id: spec.id, title: spec.title, pane: pane.into(), args }
+}
+
+pub(super) fn describe_param(param: Param) -> proto::PluginParam {
+    proto::PluginParam {
+        name: param.name,
+        r#type: param.kind.as_str().to_string(),
+        values: param.values,
+        required: param.required,
+        default_json: param.default.map(|json| json.to_string()),
+        help: param.help,
+    }
 }

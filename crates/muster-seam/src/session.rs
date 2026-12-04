@@ -2159,6 +2159,7 @@ impl Session {
             since_ms,
             state_source: pane.state_source,
             program_status: pane.program_status.clone(),
+            decorations: pane.decorations.clone(),
             reported: pane.reported,
             unreadable: pane.unreadable,
             prompt_covered_by: if state == AgentState::Unreachable {
@@ -5534,6 +5535,7 @@ pub(crate) struct PaneAgent {
     pub state: AgentState,
     pub state_source: &'static str,
     pub program_status: muster_core::mirror::ProgramStatuses,
+    pub decorations: Vec<muster_core::mirror::backend::PaneDecoration>,
     /// What it read before its daemon stopped answering, while `state` is `Unreachable`.
     pub last_state: Option<AgentState>,
     /// When the agent last changed state, in milliseconds since the epoch: as its daemon saw

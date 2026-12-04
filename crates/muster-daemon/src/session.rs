@@ -267,6 +267,7 @@ impl Shared {
                     delegations: crate::delegation::Delegations::default(),
                     plugins: crate::plugins::PaneObserver::new(plugins.feed()),
                     plugin_actions: proto::PluginActions::default(),
+                    plugin_order: Vec::new(),
                     intents: plugins.intents(),
                 }),
                 stopping,
@@ -605,6 +606,7 @@ pub(crate) struct Session {
     /// What the Lua plugins were last told of each pane.
     plugins: crate::plugins::PaneObserver,
     plugin_actions: proto::PluginActions,
+    plugin_order: Vec<String>,
     /// The plugins' intents in flight, which learn here how the typing they asked for ended.
     intents: Arc<crate::plugins::Intents>,
 }
@@ -798,6 +800,7 @@ fn changes_anything(service: &Service) -> bool {
                     | S::ReadHarnesses(_)
                     | S::ListPlugins(_)
                     | S::ListPluginActions(_)
+                    | S::ListPluginCommands(_)
                     | S::PluginStatus(_)
             )
         }) | Service::Pane(proto::PaneRequest { request: Some(P::Read(_)) })
@@ -1757,6 +1760,8 @@ impl Session {
                 request @ (S::ListPlugins(_)
                 | S::ListPluginActions(_)
                 | S::RunPluginAction(_)
+                | S::ListPluginCommands(_)
+                | S::RunPluginCommand(_)
                 | S::PluginStatus(_)
                 | S::DisablePlugin(_)
                 | S::EnablePlugin(_)
@@ -1907,6 +1912,96 @@ impl Session {
         while let Some(tab) = self.tabs.first() {
             let name = tab.name.clone();
             self.close_tab(&name);
+        }
+    }
+
+    pub(crate) fn set_plugin_order(&mut self, plugins: Vec<String>) {
+        self.plugin_order = plugins;
+    }
+
+    pub(crate) fn set_plugin_decoration(
+        &mut self,
+        plugin: &muster_lua::host::PluginId,
+        pane: &str,
+        key: String,
+        value: Option<muster_lua::host::Decoration>,
+        cause: Option<Cause>,
+    ) -> Result<(), muster_lua::host::Refused> {
+        use muster_lua::host::{DecorationKind, Refused, Tone, caps};
+        use proto::pane_decoration::{Kind, Tone as WireTone};
+
+        let index = self.pane_index(pane).ok_or_else(|| Refused::because("no_pane"))?;
+        let record = &mut self.panes[index].record;
+        let before = record
+            .decorations
+            .iter()
+            .position(|held| held.plugin == plugin.as_str() && held.key == key);
+        if let Some(value) = value {
+            let new = proto::PaneDecoration {
+                plugin: plugin.to_string(),
+                key,
+                kind: match value.kind {
+                    DecorationKind::Badge => Kind::Badge,
+                    DecorationKind::Subtitle => Kind::Subtitle,
+                    DecorationKind::Status => Kind::Status,
+                }
+                .into(),
+                text: value.text,
+                tone: match value.tone {
+                    Tone::Neutral => WireTone::Neutral,
+                    Tone::Info => WireTone::Info,
+                    Tone::Ok => WireTone::Ok,
+                    Tone::Warn => WireTone::Warn,
+                    Tone::Error => WireTone::Error,
+                }
+                .into(),
+                progress_percent: value.progress_percent.map(u32::from),
+            };
+            if let Some(at) = before {
+                if record.decorations[at] == new {
+                    return Ok(());
+                }
+                record.decorations[at] = new;
+            } else {
+                if record.decorations.len() >= caps::DECORATIONS_PER_PANE
+                    || record.decorations.iter().filter(|held| held.plugin == new.plugin).count()
+                        >= caps::DECORATIONS_PER_PLUGIN_PER_PANE
+                {
+                    return Err(Refused::because("too_many_decorations"));
+                }
+                record.decorations.push(new);
+                record.decorations.sort_by_key(|decoration| {
+                    self.plugin_order
+                        .iter()
+                        .position(|id| id == &decoration.plugin)
+                        .unwrap_or(usize::MAX)
+                });
+            }
+        } else if let Some(at) = before {
+            record.decorations.remove(at);
+        } else {
+            return Ok(());
+        }
+
+        let record = record.clone();
+        let previous_cause = std::mem::replace(&mut self.cause, cause);
+        self.emit_volatile(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        self.cause = previous_cause;
+        Ok(())
+    }
+
+    pub(crate) fn remove_plugin_decorations(&mut self, plugin: &str) {
+        let changed: Vec<_> = self
+            .panes
+            .iter_mut()
+            .filter_map(|pane| {
+                let old = pane.record.decorations.len();
+                pane.record.decorations.retain(|held| held.plugin != plugin);
+                (pane.record.decorations.len() != old).then(|| pane.record.clone())
+            })
+            .collect();
+        for record in changed {
+            self.emit_volatile(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
     }
 
@@ -7609,6 +7704,35 @@ impl Session {
         match pane_address::resolve(name, &candidates) {
             Address::Pane(id) => Ok(id),
             Address::AsTyped => Ok(name.to_string()),
+            Address::Ambiguous(why) | Address::Renamed(why) => Err(Reply::refused(why)),
+        }
+    }
+
+    pub(crate) fn resolve_plugin_pane(
+        &self,
+        name: &str,
+        linked: &[muster_lua::host::Pane],
+    ) -> Result<String, Reply> {
+        use muster_core::pane_address::{self, Address, Candidate};
+
+        let local = self.panes.iter().map(|pane| Candidate {
+            pane: &pane.record.pane,
+            name: pane.record.name(),
+            callsign: pane.record.callsign.as_deref(),
+            machine: "local",
+            former: &pane.record.former_labels,
+        });
+        let remote = linked.iter().map(|pane| Candidate {
+            pane: &pane.id,
+            name: (!pane.name.is_empty()).then_some(pane.name.as_str()),
+            callsign: (!pane.callsign.is_empty()).then_some(pane.callsign.as_str()),
+            machine: &pane.machine,
+            former: &[],
+        });
+        let candidates: Vec<_> = local.chain(remote).collect();
+        match pane_address::resolve(name, &candidates) {
+            Address::Pane(id) => Ok(id),
+            Address::AsTyped => Ok(name.to_owned()),
             Address::Ambiguous(why) | Address::Renamed(why) => Err(Reply::refused(why)),
         }
     }

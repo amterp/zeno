@@ -60,6 +60,22 @@ an unknown outcome, the invocation may already have run.
 record changes and custom events. A plugin can keep a record through a restart or handoff by
 setting it with `persist = true`. Custom events go to current subscribers.
 
+## Scheduled wakes
+
+`muster wake --in 20m --prompt 'Check the build'` schedules a prompt for the pane you are in.
+Use `--pane otter` to name a pane. Use `--at 17:15` for the next time the pane's daemon reads that
+local time. The command prints the resolved date and UTC offset. `--same-session` keeps the wake
+with the current harness session. By default the wake follows the pane through a harness restart.
+
+`muster wake list` lists pending wakes on the daemon this command reaches. Add `--pane otter` to
+select a pane and its owning daemon. `muster wake cancel <id>` removes a pending wake. Pass the
+same `--pane` when cancelling a wake from a different machine. Once the prompt begins delivery,
+cancellation can race with the agent receiving it.
+
+Muster saves a wake before confirming the schedule. The sidebar and `muster window` show when
+the next wake is due or waiting. A due wake waits for an idle, empty agent prompt. If the daemon
+restarts with a wake in flight, it may deliver the line again when it cannot recover the outcome.
+
 ## Checking and testing a plugin
 
 `muster plugin check` and `muster plugin test` run a plugin's code on this machine, in the

@@ -4201,6 +4201,30 @@ message PaneStateChanged {
   optional uint64 last_input_ms = 23;
   PaneStateSource state_source = 24;
   PaneProgramStatus program_status = 25;
+  repeated PaneDecoration decorations = 26;
+}
+
+message PaneDecoration {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_BADGE = 1;
+    KIND_SUBTITLE = 2;
+    KIND_STATUS = 3;
+  }
+  enum Tone {
+    TONE_UNSPECIFIED = 0;
+    TONE_NEUTRAL = 1;
+    TONE_INFO = 2;
+    TONE_OK = 3;
+    TONE_WARN = 4;
+    TONE_ERROR = 5;
+  }
+  string plugin = 1;
+  string key = 2;
+  Kind kind = 3;
+  string text = 4;
+  Tone tone = 5;
+  optional uint32 progress_percent = 6;
 }
 
 enum PaneStateSource {

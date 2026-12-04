@@ -45,6 +45,11 @@ pub(crate) enum ToWorker {
         asked: Asked,
         reply: Sender<Reply>,
     },
+    CommandTarget {
+        argv: Vec<String>,
+        caller_pane: Option<String>,
+        reply: Sender<Option<String>>,
+    },
     Quiesce {
         reply: Sender<Vec<(PluginId, Vec<u8>)>>,
     },
@@ -61,6 +66,7 @@ impl std::fmt::Debug for ToWorker {
         formatter.write_str(match self {
             ToWorker::Wake => "Wake",
             ToWorker::Ask { .. } => "Ask",
+            ToWorker::CommandTarget { .. } => "CommandTarget",
             ToWorker::Quiesce { .. } => "Quiesce",
             ToWorker::Resume => "Resume",
             ToWorker::Stop { .. } => "Stop",
@@ -550,6 +556,14 @@ impl Worker {
                 self.publish_actions();
                 let _ = reply.send(answer);
             }
+            ToWorker::CommandTarget { argv, caller_pane, reply } => {
+                let (name, words) = argv.split_first().expect("command_target has a name");
+                let target =
+                    self.runtime.commands().into_iter().find(|spec| spec.name == *name).and_then(
+                        |spec| spec.pane_target(words, caller_pane.as_deref()).ok().flatten(),
+                    );
+                let _ = reply.send(target);
+            }
             ToWorker::Quiesce { reply } => {
                 self.drain();
                 self.runtime.quiesce();
@@ -610,6 +624,21 @@ impl Worker {
                     ..Reply::done()
                 }
             }
+
+            Asked::ListCommands => Reply {
+                detail: Some(Box::new(proto::answer::Detail::PluginCommands(
+                    proto::PluginCommands {
+                        commands: self
+                            .runtime
+                            .commands()
+                            .into_iter()
+                            .map(super::commands::describe)
+                            .collect(),
+                    },
+                ))),
+                ..Reply::done()
+            },
+            Asked::RunCommand(asked) => self.run_command(asked),
 
             Asked::Status(name) => {
                 // Everything queued before the question is handled before it is answered, so a
@@ -676,6 +705,19 @@ impl Worker {
         }
     }
 
+    fn run_command(&mut self, asked: super::commands::Invocation) -> Reply {
+        let call = asked.call();
+        *poison::lock(&self.cause, "daemon.plugin.command_cause") = asked.cause;
+        let outcome = self.runtime.run_command(&asked.argv, &call);
+        *poison::lock(&self.cause, "daemon.plugin.command_cause") = None;
+        Reply {
+            detail: Some(Box::new(proto::answer::Detail::PluginCommandOutcome(
+                super::actions::outcome(outcome),
+            ))),
+            ..Reply::done()
+        }
+    }
+
     fn actions(&self) -> proto::PluginActions {
         proto::PluginActions {
             actions: self.runtime.actions().into_iter().map(super::actions::describe).collect(),
@@ -714,7 +756,11 @@ impl Worker {
                 // The runtime lists the copies a later layer replaced before the one that runs.
                 let replaced =
                     statuses[index + 1..].iter().any(|later| later.plugin == status.plugin);
-                report(status, replaced)
+                let mut report = report(status, replaced);
+                if !replaced && matches!(status.health, Health::Ok | Health::Degraded) {
+                    report.shadowed_commands = self.runtime.shadowed_commands(&status.plugin);
+                }
+                report
             })
             .collect();
         reports.extend(self.unreadable.iter().map(|unreadable| proto::PluginReport {
@@ -740,6 +786,12 @@ pub(super) fn not_running(asked: &Asked, builtin: &Path) -> Reply {
         Asked::ListActions => Reply {
             detail: Some(Box::new(proto::answer::Detail::PluginActions(
                 proto::PluginActions::default(),
+            ))),
+            ..Reply::done()
+        },
+        Asked::ListCommands => Reply {
+            detail: Some(Box::new(proto::answer::Detail::PluginCommands(
+                proto::PluginCommands::default(),
             ))),
             ..Reply::done()
         },
@@ -791,6 +843,7 @@ fn report(status: &PluginStatus, replaced: bool) -> proto::PluginReport {
         timers: count(status.timers.len()),
         actions: count(status.actions.len()),
         commands: count(status.commands.len()),
+        shadowed_commands: Vec::new(),
         memory_bytes: status.memory_bytes as u64,
         shadows: status.shadows.map_or(proto::PluginSourceKind::Unspecified, source_kind).into(),
         store_bytes: status.store_bytes as u64,

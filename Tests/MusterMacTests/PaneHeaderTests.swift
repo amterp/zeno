@@ -17,7 +17,7 @@ func testHeaderRow(
   _ id: String, state: String = "working", since: Double? = nil, tabPress: Int = 0,
   press: Int = 0, callsign: String = "otter", givenName: String = "",
   directory: String = "/Users/me/src/muster", context: Float? = nil, subtitle: String = "",
-  now: Date = epoch, color: String = ""
+  now: Date = epoch, color: String = "", decorations: [Muster_PaneDecoration] = []
 ) -> SidebarModel.Row {
   let pane = Roster.Pane(
     key: PaneKey(daemon: "local", pane: id), place: press, tabPress: tabPress, press: press,
@@ -28,6 +28,7 @@ func testHeaderRow(
   var agent = PaneAgent(state: state)
   agent.sinceMS = since.map { Int64((now.timeIntervalSince1970 - $0) * 1000) } ?? 0
   agent.contextUsed = context
+  agent.decorations = decorations
   return SidebarModel.paneRow(
     pane, in: "w1:t1", agent: agent, now: now, presses: (tabPress, press), onScreen: true)
 }
@@ -46,6 +47,50 @@ func testHeaderRow(
   header.show(testHeaderRow("p1", state: "blocked"))
   #expect(header.shownChip == nil)
   #expect(header.shownName == "Build log")
+}
+
+@Test("plugin badges are visible beside the callsign")
+@MainActor func paneDecorationsFollowTheAgent() {
+  let badge = Muster_PaneDecoration.with {
+    $0.kind = .badge
+    $0.text = "Wake 17:15:00"
+  }
+  let row = testHeaderRow("p1", decorations: [badge])
+  let header = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: 480, height: 24))
+  header.show(row)
+  #expect(header.shownName.contains("Wake 17:15:00"))
+  #expect(SidebarRowView.firstLine(for: row, color: .labelColor).string == "otter  Wake 17:15:00")
+  header.show(testHeaderRow("p1"))
+  #expect(!header.shownName.contains("Wake"))
+}
+
+@Test("plugin subtitles and statuses clear with their pane decorations")
+@MainActor func pluginSubtitleAndStatus() {
+  let subtitle = Muster_PaneDecoration.with {
+    $0.kind = .subtitle
+    $0.text = "waiting for the build"
+  }
+  let status = Muster_PaneDecoration.with {
+    $0.kind = .status
+    $0.text = "3"
+    $0.progressPercent = 40
+  }
+  let row = testHeaderRow("p1", givenName: "release", decorations: [subtitle, status])
+  let sidebar = SidebarRowView()
+  sidebar.frame = NSRect(x: 0, y: 0, width: 260, height: 100)
+  sidebar.show(row)
+  #expect(sidebar.shownTaskLine == "release · waiting for the build")
+  let view = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: 480, height: 24))
+  view.show(row)
+  view.layout()
+  #expect(view.shownPluginStatus == "3")
+  #expect(view.shownPluginProgress == 40)
+  let plain = testHeaderRow("p1", givenName: "release")
+  sidebar.show(plain)
+  view.show(plain)
+  #expect(sidebar.shownTaskLine == "release")
+  #expect(view.shownPluginStatus == nil)
+  #expect(view.shownPluginProgress == nil)
 }
 
 @MainActor

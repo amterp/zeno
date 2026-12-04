@@ -167,11 +167,21 @@ pub struct Call {
     pub interactive: bool,
     pub caller: Caller,
     pub cwd: Option<String>,
+    pub command_pane: Option<String>,
+    pub json: bool,
 }
 
 impl Call {
     pub fn from(caller: Caller) -> Call {
-        Call { args: JsonMap::new(), pane: None, interactive: false, caller, cwd: None }
+        Call {
+            args: JsonMap::new(),
+            pane: None,
+            interactive: false,
+            caller,
+            cwd: None,
+            command_pane: None,
+            json: false,
+        }
     }
 }
 
@@ -197,7 +207,9 @@ impl Outcome {
             }
             Some(table @ Value::Table(_)) => {
                 let Json::Object(mut answer) = lua_to_json(table)? else {
-                    return Err("a list, where { text, json, exit } was expected".to_string());
+                    return Err(
+                        "a list, where { text, stderr, json, exit } was expected".to_string()
+                    );
                 };
                 let exit = match answer.remove("exit") {
                     Some(exit) => exit
@@ -211,11 +223,18 @@ impl Outcome {
                     Some(_) => return Err("a `text` that is not a string".to_string()),
                     None => String::new(),
                 };
+                let stderr = match answer.remove("stderr") {
+                    Some(Json::String(text)) => text,
+                    Some(_) => return Err("a `stderr` that is not a string".to_string()),
+                    None => String::new(),
+                };
                 let json = answer.remove("json");
                 if let Some(unknown) = answer.keys().next() {
-                    return Err(format!("`{unknown}`, where only text, json and exit are read"));
+                    return Err(format!(
+                        "`{unknown}`, where only text, stderr, json and exit are read"
+                    ));
                 }
-                Ok(Outcome { stdout, stderr: String::new(), exit, json })
+                Ok(Outcome { stdout, stderr, exit, json })
             }
             Some(other) => Err(format!("a {}", other.type_name())),
         }
@@ -392,6 +411,8 @@ impl Runtime {
         // A later layer's plugin takes the place of the one it replaced, so it is put where
         // its own layer runs.
         chosen.sort_by_key(|(source, _)| source.layer);
+        let order: Vec<_> = chosen.iter().map(|(source, _)| source.id().clone()).collect();
+        self.env.host().set_plugin_order(&order);
         for (source, shadows) in chosen {
             let slot = self.load_one(source.clone(), shadows);
             self.slots.push(slot);
@@ -1420,11 +1441,33 @@ impl Runtime {
         let mut commands: Vec<CommandSpec> = Vec::new();
         for loaded in self.running() {
             for command in &loaded.shared.state().commands {
+                if crate::command::CORE_CLI_COMMANDS.contains(&command.spec.name.as_str()) {
+                    continue;
+                }
                 commands.retain(|earlier| earlier.name != command.spec.name);
                 commands.push(command.spec.clone());
             }
         }
         commands
+    }
+
+    pub fn shadowed_commands(&self, plugin: &PluginId) -> Vec<String> {
+        let Some(loaded) = self.running().find(|loaded| loaded.shared.id() == plugin) else {
+            return Vec::new();
+        };
+        let winners = self.commands();
+        loaded
+            .shared
+            .state()
+            .commands
+            .iter()
+            .filter(|command| {
+                !winners
+                    .iter()
+                    .any(|winner| winner.name == command.spec.name && &winner.plugin == plugin)
+            })
+            .map(|command| command.spec.name.clone())
+            .collect()
     }
 
     fn running(&self) -> impl Iterator<Item = &Loaded> {
@@ -1531,6 +1574,9 @@ impl Runtime {
         let Some((name, words)) = argv.split_first() else {
             return Outcome::failed(2, "No command was named.");
         };
+        if crate::command::CORE_CLI_COMMANDS.contains(&name.as_str()) {
+            return Outcome::failed(2, format!("`muster {name}` is a core command."));
+        }
         // The last plugin in layering order to register a name has it.
         let found = self.slots.iter().enumerate().rev().find_map(|(index, slot)| {
             let loaded = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())?;
@@ -1557,14 +1603,23 @@ impl Runtime {
                 format!("`muster {name}` kept failing and is off until its plugin is reloaded."),
             );
         }
-        let (path, flags, positional, json) =
-            match spec.read(words, call.pane.as_deref(), self.env.clock.as_ref()) {
-                Ok(Parsed::Run { path, flags, args: positional, json }) => {
-                    (path, flags, positional, json)
-                }
-                Ok(Parsed::Help(help)) => return Outcome { stdout: help, ..Outcome::default() },
-                Err(error) => return Outcome::failed(2, error),
-            };
+        let (path, mut flags, positional, json) = match spec.read(
+            words,
+            call.command_pane.as_deref().or(call.pane.as_deref()),
+            self.env.clock.as_ref(),
+        ) {
+            Ok(Parsed::Run { path, flags, args: positional, json }) => {
+                (path, flags, positional, json)
+            }
+            Ok(Parsed::Help(help)) => return Outcome { stdout: help, ..Outcome::default() },
+            Err(error) => return Outcome::failed(2, error),
+        };
+        if let Some(pane) = &call.command_pane {
+            if !spec.accepts_pane(words) {
+                return Outcome::failed(2, "the command does not take a target pane");
+            }
+            flags.insert("pane".to_string(), Json::String(pane.clone()));
+        }
         let Some(func) = runs.get(&path) else {
             let called = if path.is_empty() { name.clone() } else { format!("{name} {path}") };
             return Outcome::failed(
@@ -1573,10 +1628,11 @@ impl Runtime {
             );
         };
         let started = self.env.clock.monotonic();
-        let outcome = match self.context(index, call, &positional, Some(&(flags, json))) {
-            Ok(context) => self.outcome_of(index, &Handler::Command(at), func, context),
-            Err(error) => Outcome::failed(1, error),
-        };
+        let outcome =
+            match self.context(index, call, &positional, Some(&(flags, json || call.json))) {
+                Ok(context) => self.outcome_of(index, &Handler::Command(at), func, context),
+                Err(error) => Outcome::failed(1, error),
+            };
         self.drain_emitted();
         self.log_invocation("plugin.command", index, "command", name, call, &outcome, started);
         outcome
@@ -1597,7 +1653,7 @@ impl Runtime {
         let build = || -> mlua::Result<Table> {
             let context = lua.create_table()?;
             context.set("args", map_to_lua(lua, args)?)?;
-            context.set("pane", call.pane.as_deref())?;
+            context.set("pane", call.command_pane.as_deref().or(call.pane.as_deref()))?;
             context.set("interactive", call.interactive)?;
             context.set("caller", call.caller.as_str())?;
             if let Some((flags, json)) = command {

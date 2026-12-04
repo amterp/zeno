@@ -340,3 +340,98 @@ pub(crate) fn carry_plugin_action(
     };
     Some(super::carrying::carry(0, "", request, "plugin.run_action", &reaching))
 }
+
+pub(super) fn run_command(
+    shared: &crate::session::Shared,
+    caller: &super::Caller,
+    correlation: String,
+    asked: api::RunPluginCommand,
+) {
+    use crate::plugins::{ASK_TIMED_OUT, Asked, commands};
+
+    if let Some(why) = shared.lock().unavailable() {
+        let answer = super::refused(correlation, api::Refusal::Unavailable, why);
+        return shared.api.answer(caller.connection, answer);
+    }
+    let own_only = caller.reach == super::hub::Reach::OwnOnly;
+    let (caller_pane, target) = if own_only { (None, asked.pane) } else { (asked.pane, None) };
+    let mut invocation = commands::Invocation {
+        argv: asked.argv,
+        cwd: asked.cwd,
+        caller_pane,
+        target,
+        json: asked.json,
+        caller: muster_lua::runtime::Caller::Api,
+        cause: Some(Cause { connection: caller.connection, correlation: correlation.clone() }),
+    };
+    let reply = commands::resolve(shared, &mut invocation, own_only);
+    if reply.is_ok()
+        && !own_only
+        && let Some(answer) =
+            forward_command(shared, &invocation, caller.connection, &caller.client, &correlation)
+    {
+        return shared.api.answer(caller.connection, answer);
+    }
+    let reply = reply.and_then(|()| commands::check_local_target(shared, &invocation));
+    let answer = match reply {
+        Ok(()) => {
+            let reply = shared.plugins.ask(Asked::RunCommand(invocation));
+            match reply.detail.map(|detail| *detail) {
+                Some(muster_daemon_proto::answer::Detail::PluginCommandOutcome(outcome)) => {
+                    api::Answer {
+                        correlation,
+                        outcome: api::Outcome::Done.into(),
+                        detail: Some(api::answer::Detail::PluginCommandOutcome(
+                            api::PluginActionOutcome {
+                                stdout: outcome.stdout,
+                                stderr: outcome.stderr,
+                                exit: outcome.exit,
+                                json: outcome.json,
+                            },
+                        )),
+                        ..api::Answer::default()
+                    }
+                }
+                _ if reply.reason == ASK_TIMED_OUT => api::Answer {
+                    correlation,
+                    outcome: api::Outcome::Unknown.into(),
+                    reason: reply.reason,
+                    ..api::Answer::default()
+                },
+                _ => super::refused(correlation, api::Refusal::Unspecified, reply.reason),
+            }
+        }
+        Err(reply) => super::refused(correlation, api::Refusal::Invalid, reply.reason),
+    };
+    shared.api.answer(caller.connection, answer);
+}
+
+pub(crate) fn carry_plugin_command(
+    shared: &crate::session::Shared,
+    asked: &crate::plugins::commands::Invocation,
+) -> Option<api::Answer> {
+    forward_command(shared, asked, 0, "", "")
+}
+
+fn forward_command(
+    shared: &crate::session::Shared,
+    asked: &crate::plugins::commands::Invocation,
+    connection: u64,
+    client: &str,
+    correlation: &str,
+) -> Option<api::Answer> {
+    let pane = asked.target.as_ref()?;
+    let reaching = shared.api.linked.holding(pane)?;
+    let request = api::Request {
+        correlation: correlation.to_owned(),
+        request: Some(api::request::Request::Plugin(api::PluginRequest {
+            request: Some(api::plugin_request::Request::RunCommand(api::RunPluginCommand {
+                argv: asked.argv.clone(),
+                cwd: asked.cwd.clone(),
+                pane: Some(pane.clone()),
+                json: asked.json,
+            })),
+        })),
+    };
+    Some(super::carrying::carry(connection, client, request, "plugin.run_command", &reaching))
+}

@@ -284,3 +284,145 @@ fn list_asks_every_daemon_the_window_is_attached_to() {
         .collect();
     assert_eq!(listed, [("this machine", "laptop_side"), ("devenv", "devenv_side")]);
 }
+
+fn daemon_cli(
+    daemon: &muster_harness::Daemon,
+    pane: Option<&str>,
+    arguments: &[&str],
+) -> std::process::Output {
+    let mut cli = Command::new(env!("CARGO_BIN_EXE_muster"));
+    cli.args(arguments)
+        .env_clear()
+        .env("HOME", daemon.root().join("home"))
+        .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+        .stdin(Stdio::null());
+    if let Some(pane) = pane {
+        cli.env("MUSTER_PANE", pane);
+    }
+    cli.output().expect("muster runs")
+}
+
+#[test]
+fn a_declared_verb_runs_and_its_help_survives_an_offline_daemon() {
+    use muster_daemon_proto::{self as proto, session_request};
+    use muster_harness::requests::{expect, session};
+
+    let files = [
+        ("plugin.toml", MANIFEST),
+        (
+            "init.lua",
+            r#"
+muster.command("sample", {
+  summary = "A test command's summary",
+  flags = {
+    word = { type = "string", required = true },
+    mode = { type = "enum", values = { "choice with 'quotes' and parentheses()" } },
+  },
+  run = function(ctx) return {
+    text = ctx.flags.word, json = { word = ctx.flags.word, json = ctx.json }
+  } end,
+  subcommands = {
+    read = { args = { { name = "item", type = "string" } }, run = function() return "read" end },
+  },
+})
+muster.command("window", { run = function() return "SHADOWED" end })
+"#,
+        ),
+    ];
+    let mut daemon = muster_harness::Daemon::start_with_plugins(
+        muster_harness::built_daemon(),
+        &[("scratch", &files)],
+    );
+    let said = daemon_cli(&daemon, None, &["sample", "--word", "a single argument"]);
+    assert!(said.status.success(), "{said:?}");
+    assert_eq!(said.stdout, b"a single argument\n");
+    let said = daemon_cli(&daemon, None, &["sample", "--word", "second value", "--json"]);
+    assert!(said.status.success(), "{said:?}");
+    let doc: serde_json::Value = serde_json::from_slice(&said.stdout).unwrap();
+    assert_eq!(doc, serde_json::json!({ "word": "second value", "json": true }));
+
+    let literal_help = daemon_cli(&daemon, None, &["sample", "--word", "--help", "--json"]);
+    assert!(literal_help.status.success(), "{literal_help:?}");
+    let doc: serde_json::Value = serde_json::from_slice(&literal_help.stdout).unwrap();
+    assert_eq!(doc, serde_json::json!({ "word": "--help", "json": true }));
+
+    let listing = daemon_cli(&daemon, None, &["plugin", "status", "scratch"]);
+    let listing = String::from_utf8_lossy(&listing.stdout);
+    assert!(listing.contains("shadowed command: window"), "{listing}");
+    let completion = daemon_cli(&daemon, None, &["completions", "zsh"]);
+    assert!(completion.status.success(), "{completion:?}");
+    let completion = String::from_utf8_lossy(&completion.stdout);
+    assert!(completion.contains("sample"), "{completion}");
+    assert!(completion.contains("--mode"), "{completion}");
+    assert!(completion.contains("_plugin-positional-0:_default"), "{completion}");
+    assert!(!completion.contains("A test command's summary"));
+    assert!(!completion.contains("choice with 'quotes' and parentheses()"));
+    let core = daemon_cli(&daemon, None, &["window", "--no-window"]);
+    assert!(core.status.success(), "{core:?}");
+    assert!(!String::from_utf8_lossy(&core.stdout).contains("SHADOWED"));
+
+    expect(
+        &mut daemon.connect(),
+        session(session_request::Request::Stop(session_request::Stop {})),
+        proto::Outcome::Done,
+    );
+    daemon.wait_for_exit();
+    let help = daemon_cli(&daemon, None, &["sample", "--help"]);
+    assert!(help.status.success(), "{help:?}");
+    assert!(String::from_utf8_lossy(&help.stdout).contains("--word"));
+    assert!(String::from_utf8_lossy(&help.stderr).contains("may be stale"));
+    let root = daemon_cli(&daemon, None, &["--help"]);
+    assert!(String::from_utf8_lossy(&root.stdout).contains("Plugin commands (cached)"));
+}
+
+#[test]
+fn a_shipped_wake_survives_daemon_restart_and_waits_for_the_agents_prompt() {
+    use muster_daemon_proto::{self as proto, session_request};
+    use muster_harness::requests::{create, expect, in_new_tab, make, session, snapshot};
+    use muster_harness::until_some;
+
+    let mut daemon = muster_harness::Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("agent", in_new_tab("tab")));
+    daemon.run_agent("agent");
+    daemon.set_agent_state("agent", proto::AgentState::Working);
+    let line = "continue the scheduled work";
+    let scheduled =
+        daemon_cli(&daemon, Some("agent"), &["wake", "--in", "8s", "--prompt", line, "--json"]);
+    assert!(scheduled.status.success(), "{scheduled:?}");
+    let scheduled: serde_json::Value = serde_json::from_slice(&scheduled.stdout).unwrap();
+    let id = scheduled["id"].as_str().unwrap();
+
+    expect(
+        &mut control,
+        session(session_request::Request::Stop(session_request::Stop {})),
+        proto::Outcome::Done,
+    );
+    daemon.wait_for_exit();
+    daemon.restart();
+    let mut control = daemon.connect();
+    let list = daemon_cli(&daemon, Some("agent"), &["wake", "list"]);
+    assert!(String::from_utf8_lossy(&list.stdout).contains(id), "{list:?}");
+
+    daemon.run_agent_at_a_dialog("agent");
+    until_some("the restored wake to be waiting at the agent's dialog", || {
+        let pane = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "agent")?;
+        pane.decorations.iter().any(|decoration| decoration.text == "Wake waiting").then_some(())
+    });
+    let heard = daemon.root().join("home/fake-agent-heard");
+    assert!(
+        !std::fs::read_to_string(&heard)
+            .unwrap_or_default()
+            .lines()
+            .any(|line_got| line_got == line)
+    );
+    daemon.set_agent_state("agent", proto::AgentState::Idle);
+    until_some("the wake to reach the ready prompt and remove its badge", || {
+        let input = std::fs::read_to_string(&heard).ok()?;
+        let seen = input.lines().filter(|line_got| *line_got == line).count();
+        let pane = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "agent")?;
+        (seen == 1 && pane.decorations.is_empty()).then_some(())
+    });
+    let list = daemon_cli(&daemon, None, &["wake", "list"]);
+    assert!(String::from_utf8_lossy(&list.stdout).contains("No pending wakes"), "{list:?}");
+}

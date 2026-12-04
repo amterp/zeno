@@ -416,6 +416,8 @@ message PluginRequest {
   oneof request {
     // "plugin.run_action": answered with a PluginActionOutcome when the Lua call returns.
     RunPluginAction run_action = 1;
+    // "plugin.run_command": answered with plugin_command_outcome. Since 0.8.
+    RunPluginCommand run_command = 2;
   }
 }
 
@@ -431,6 +433,13 @@ message PluginActionOutcome {
   string stderr = 2;
   int32 exit = 3;
   optional string json = 4;
+}
+
+message RunPluginCommand {
+  repeated string argv = 1;
+  string cwd = 2;
+  optional string pane = 3;
+  bool json = 4;
 }
 
 // Requests about panes.
@@ -840,6 +849,7 @@ message Answer {
     // "pane.compact" and "pane.clear" with a submission.
     IntentOutcome intent_outcome = 19;
     PluginActionOutcome plugin_action_outcome = 20;
+    PluginActionOutcome plugin_command_outcome = 21;
   }
 }
 
@@ -1128,6 +1138,31 @@ message Pane {
     // Since 0.8. The conversation's target.
     ConversationTarget conversation = 31;
   }
+  // Since 0.8. Native decorations set by Lua plugins.
+  repeated PaneDecoration decorations = 32;
+}
+
+message PaneDecoration {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_BADGE = 1;
+    KIND_SUBTITLE = 2;
+    KIND_STATUS = 3;
+  }
+  enum Tone {
+    TONE_UNSPECIFIED = 0;
+    TONE_NEUTRAL = 1;
+    TONE_INFO = 2;
+    TONE_OK = 3;
+    TONE_WARN = 4;
+    TONE_ERROR = 5;
+  }
+  string plugin = 1;
+  string key = 2;
+  Kind kind = 3;
+  string text = 4;
+  Tone tone = 5;
+  optional uint32 progress_percent = 6;
 }
 
 message Terminal {}

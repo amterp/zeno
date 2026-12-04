@@ -1421,15 +1421,18 @@ primitives give it this contract, and the wake card builds to it:
 
 | Moment | What happens |
 |---|---|
-| The command runs | It calls `muster.schedule{ key = "wake:<n>", after, pane, data = { prompt, session } }`. The schedule is durable when the handler returns (section 8.3), and the command prints its id only then. |
-| The timer is due | The handler schedules the same key again 31 minutes out with `data.typing = true`, as a backstop, and then calls `pane:type_when_ready(prompt, { op = key, give_up_after = "30m" })`. The backstop is a new generation of the key, so it is kept when the handler returns (section 8.3), and it is saved before the fired entry is gone. |
-| `intent.done` with `done` | It unschedules the key. The wake is over. |
-| `intent.done` with `gave_up` or `refused` | It unschedules the key and tells the person which wake did not run and why, with `tell_person`. One exception: `refused` with `no_pane` for a pane that closed after the timer fired and can still be reopened. The backstop is kept, and as a timer for a closed pane it waits for the reopen. |
-| `intent.done` with `lost` | It calls `muster.retry(ev)`. The daemon that types remembers the submission for 10 minutes (section 6.2), so a wake that was typed is not typed again. |
-| The backstop fires | The daemon restarted, or no completion came. It types again as a new submission. |
-| The pane closes | The timer waits with the closed pane's entries and is not delivered while the pane is closed (section 8.3). A pane reopened within the hour gets its wake then; `pane.forgotten` drops it. |
-| The session changes before it is due | The wake still runs: it is about the pane. `--same-session` stores the session and passes it as `expect_session`. |
-| The daemon restarts or hands over | The timer is in the store and fires at load if it came due. |
+| The command runs | It stores a timer with a stable pane ID and sequence as its key. The command prints the ID and resolved time after saving. |
+| The timer is due | The handler saves a durable backstop and asks `pane:type_when_ready` with the timer's operation key. Readiness has a 30-minute budget once the wake has its turn. |
+| Another line is waiting, or a restored pane has yet to report its agent | The wake retries while its readiness budget lasts. On the same pane, the earliest due wake tries first. |
+| Delivery ends | `done` and `cancelled` remove the wake. A terminal refusal or timeout also tells the person why. |
+| A delivery outcome is lost | The plugin retries the same submission where possible. If the saved backstop fires after a restart, it can submit the wake again. |
+| The pane closes | The timer waits for reopen. `pane.forgotten` drops it. |
+| The harness session changes | The wake follows the pane. `--same-session` guards it against the session ID captured when it was scheduled. |
+| A person cancels the wake | The timer is removed. If a line may be in flight, the plugin asks the readiness gate to cancel its operation. A line already dispatched may still reach the agent. |
+
+A pending record shows the earliest wake's time, whether delivery is waiting, and the number
+of wakes for the pane. The badge is rebuilt from the timers after load. Neither includes text
+the agent will receive.
 
 The guarantee is at least once. A daemon that crashes after the agent took the line and before the
 plugin unscheduled the key types the prompt again when the backstop fires: the memory of
@@ -1665,7 +1668,7 @@ muster.command("wake", {
 
 Types are `string`, `int`, `number`, `bool`, `duration`, `time`, `pane`, and `enum` with `values`.
 `ctx` is an action's `ctx` plus `flags`, `cwd` and `json` (whether `--json` was given). `run`
-returns what an action returns.
+returns what an action returns, including a `stderr` string if needed.
 
 **How the CLI finds it.** `What` in `crates/muster-cli/src/args.rs` gains a variant marked
 `#[command(external_subcommand)]`, which clap matches only when no core verb matched. Core verbs
@@ -1676,13 +1679,16 @@ from the ruling's list, or any other verb `What` holds, is that case.
 The CLI sends the raw arguments, its working directory and `$MUSTER_PANE` to the daemon named by
 the pane's `$MUSTER_DAEMON`, or this machine's daemon outside a pane, as `RunPluginCommand`
 (section 17.1). The daemon parses them against the spec and runs the handler. Parsing in the
-daemon means one parser, and a CLI older than a plugin still runs it. The answer is text for
-stdout, text for stderr and an exit status, at most 1 MiB.
+daemon means one parser, and a CLI older than a particular plugin can still run it. The daemon resolves a declared
+`--pane` of type `pane` to its owner and sends the original arguments and canonical pane ID
+there over the API. The owner interprets time values with its own clock. Calls without a target
+run on the daemon the CLI reached. The answer carries stdout, stderr, an exit status and optional
+JSON, at most 1 MiB in all.
 
 **Help with no daemon.** The CLI caches every daemon's command specs at
-`~/.muster/state/plugin-commands.json` each time it talks to one. `muster wake --help`,
-`muster --help` and `muster completions` read the cache when no daemon answers and say the list
-may be stale. Running a command needs the daemon.
+`~/.muster/state/plugin-commands/` when fetching that daemon's command catalog.
+`muster wake --help`, `muster --help` and `muster completions` use the cache when no daemon answers.
+Help labels cached results. Running a command needs the daemon.
 
 Two plugins that register one name: the later in layering order wins, and the other is reported.
 
@@ -1844,7 +1850,7 @@ the generated part, between markers the generator leaves alone.
 
 Field numbers are the builder's to assign. Names, types and the version each needs are fixed here.
 
-### 17.1 Daemon protocol, 1.21
+### 17.1 Daemon protocol, 1.20
 
 ```proto
 // SessionRequest
@@ -1997,8 +2003,8 @@ or later: an older one would drop them unread (section 9 says what that pair los
 
 ### 17.2 MIP-10 API
 
-Records, events, and `plugin.run_action` ship on API 0.8. The schema in
-`proto/muster_api.proto` gives their allocated fields. Plugin commands and banners below are
+Records, events, `plugin.run_action`, `plugin.run_command`, and pane decorations ship on API
+0.8. The schema in `proto/muster_api.proto` gives their allocated fields. Banners below are
 planned.
 
 ```proto
@@ -2247,8 +2253,8 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
 6. **Records, events and actions on the API** (`a_3B7OTP69P`), with `muster action`.
    **Built** on daemon 1.20 and API 0.8. The control snapshot and its ordered events carry the
    runnable action list for the omni bar. All entry points use the daemon's Lua worker.
-7. **Plugin CLI commands.**
-8. **Decorations**: daemon, API, seam, then the shell.
+7. **Plugin CLI commands.** Built on daemon 1.20 and API 0.8.
+8. **Decorations**. Built on daemon 1.20 and API 0.8. The shell draws badges, subtitles and statuses.
 9. **`ui.banner`**, then `ui.pick` and `ui.input` once the omni bar exists.
 10. **Generated reference docs.**
 11. **The wake plugin** (`a_3B65QbqKN`), then helpers and stalls (`a_3B7OSzarP`), one at a time.

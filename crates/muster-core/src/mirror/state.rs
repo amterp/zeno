@@ -559,6 +559,7 @@ fn described(before: &Pane, now: &Pane) -> bool {
     before.facts != now.facts
         || before.state_source != now.state_source
         || before.program_status != now.program_status
+        || before.decorations != now.decorations
         || before.reported != now.reported
         || before.unreadable != now.unreadable
         || before.prompt_covered_by != now.prompt_covered_by
