@@ -101,6 +101,11 @@ fn a_conversation_follows_its_remote_group_after_the_window_changes_its_daemon_n
     let pane = subscribed.snapshot().panes.iter().find(|pane| pane.pane == opened.pane_id).unwrap();
     let published = pane.conversation().unwrap();
     assert_eq!((published.daemon_id.as_str(), published.group.as_str()), (far_id.as_str(), "g"));
+    let mut edit = draft_edit("keep these words", 16, &[]);
+    edit.daemon_id = "reader".into();
+    edit.group = "g@far".into();
+    assert_ok(&answer(request::Payload::SaveDraft(edit)));
+    assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
 
     turn.relaunch();
     muster::ffi::muster_set_event_callback(Some(note));
@@ -112,6 +117,7 @@ fn a_conversation_follows_its_remote_group_after_the_window_changes_its_daemon_n
     until_loaded("window-1");
     let shown = conversation("window-1");
     assert_eq!((shown.daemon_id.as_str(), shown.group.as_str()), ("renamed", "g@far"));
+    until_draft("window-1", "keep these words");
 }
 
 #[test]
@@ -136,6 +142,10 @@ fn showing_a_conversation_reads_the_group_and_follows_it() {
     let next = post(&mut open.control, "b", "@human", "and the build is green");
     until_rows(|rows| rows.iter().any(|row| is_message(row, next)));
     until_read(&open.daemon, "a message arriving while the conversation is read to be read");
+    let kept =
+        snapshot(&mut open.control).human.into_iter().find(|notice| notice.group == "g").unwrap();
+    assert_eq!(kept.count, 0);
+    assert_eq!(kept.target.unwrap().group, "g");
 }
 
 /// A conversation still fetching its log shows the human nothing, so it reads nothing until
@@ -679,6 +689,8 @@ fn a_group_deleted_while_shown_is_said_to_be_gone() {
     let asked = follows.load(Ordering::SeqCst);
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(follows.load(Ordering::SeqCst), asked, "a gone group was asked after again");
+    assert_ok(&answer(leave()));
+    until_shown("window-1", "");
     drop(relay);
 }
 

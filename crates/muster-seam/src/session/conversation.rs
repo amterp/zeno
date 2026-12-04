@@ -75,12 +75,13 @@ struct Sending {
 
 #[derive(Debug, Default)]
 pub(super) struct Boxes {
-    panes: BTreeMap<PaneKey, MessageBox>,
+    panes: BTreeMap<PaneId, MessageBox>,
     file: Option<(PathBuf, String)>,
 }
 
 #[derive(Debug)]
 struct MessageBox {
+    pane: PaneKey,
     group: GroupKey,
     draft: Option<Draft>,
     sending: Option<Sending>,
@@ -124,14 +125,14 @@ impl Boxes {
         let Some((path, written)) = &mut self.file else { return false };
         let drafts: Vec<_> = self
             .panes
-            .iter()
-            .filter_map(|(pane, box_)| {
+            .values()
+            .filter_map(|box_| {
                 let draft = box_
                     .draft
                     .as_ref()
                     .filter(|draft| !draft.text.is_empty() || draft.picked.is_some())?;
                 Some(SavedDraft {
-                    pane: pane.clone(),
+                    pane: box_.pane.clone(),
                     daemon: box_.group.daemon.clone(),
                     group: box_.group.group.clone(),
                     text: draft.text.clone(),
@@ -176,7 +177,7 @@ fn write_drafts(path: &Path, text: &str) -> io::Result<()> {
     File::open(parent)?.sync_all()
 }
 
-fn restored_draft(kept: SavedDraft) -> (PaneKey, MessageBox) {
+fn restored_draft(kept: SavedDraft) -> (PaneId, MessageBox) {
     let key = GroupKey { daemon: kept.daemon, group: kept.group };
     let draft = Draft {
         text: kept.text,
@@ -185,7 +186,8 @@ fn restored_draft(kept: SavedDraft) -> (PaneKey, MessageBox) {
         addressed: conversation::Addressed::Chosen,
         picked: kept.picked,
     };
-    (kept.pane, MessageBox { group: key, draft: Some(draft), sending: None })
+    let id = kept.pane.pane.clone();
+    (id, MessageBox { pane: kept.pane, group: key, draft: Some(draft), sending: None })
 }
 
 /// What the app holds about a group some window shows.
@@ -265,7 +267,7 @@ impl Session {
         };
         for &id in windows {
             let Some(shown) = self.windows[id].conversations.get(group) else { continue };
-            let Some(box_) = self.boxes.panes.get_mut(&shown.pane) else { continue };
+            let Some(box_) = self.boxes.panes.get_mut(&shown.pane.pane) else { continue };
             if box_.draft.as_ref().is_none_or(Draft::untouched) {
                 box_.draft = Some(draft::opening(&shared.group));
             }
@@ -326,9 +328,7 @@ pub(crate) fn show(window: WindowId, daemon: &str, group: &str, placement: &str)
         let Some(target) = mirror.human_notice(&group).and_then(|notice| notice.target.clone())
         else {
             return Response::failure(format!(
-                "{daemon} cannot identify the daemon that keeps {group}'s conversation. \
-                 Wait for the link to catch up, or update the linked daemon if its protocol is \
-                 older than 1.20."
+                "{daemon} cannot identify the daemon that keeps {group}'s conversation. +                 Wait for the link to catch up, or update the linked daemon if its protocol is +                 older than 1.20."
             ));
         };
         target
@@ -467,9 +467,17 @@ fn open_box(session: &mut Session, group: &GroupKey, pane: &PaneKey) {
     session
         .boxes
         .panes
-        .entry(pane.clone())
-        .and_modify(|box_| box_.group.clone_from(group))
-        .or_insert_with(|| MessageBox { group: group.clone(), draft: None, sending: None });
+        .entry(pane.pane.clone())
+        .and_modify(|box_| {
+            box_.pane.clone_from(pane);
+            box_.group.clone_from(group);
+        })
+        .or_insert_with(|| MessageBox {
+            pane: pane.clone(),
+            group: group.clone(),
+            draft: None,
+            sending: None,
+        });
 }
 
 /// Derive conversations from the panes the window draws, including restored panes.
@@ -850,12 +858,13 @@ fn settle(session: &mut Session, group: &GroupKey) -> bool {
 fn note_posted(
     windows: &mut super::Windows,
     group: &GroupKey,
-    pane: &PaneKey,
+    pane: &PaneId,
     seq: u64,
     said: &str,
 ) {
     for window in windows.values_mut() {
-        if let Some(shown) = window.conversations.get_mut(group).filter(|shown| &shown.pane == pane)
+        if let Some(shown) =
+            window.conversations.get_mut(group).filter(|shown| &shown.pane.pane == pane)
         {
             shown.posted = Some((seq, said.to_string()));
         }
@@ -1101,7 +1110,7 @@ pub(crate) fn save_draft(window: WindowId, daemon: &str, group: &str, edit: Edit
         let Some(shown) = windows[window].conversations.get(&key) else {
             return Response::failure("that conversation pane is no longer in this view");
         };
-        let box_ = boxes.panes.get_mut(&shown.pane).expect("a visible conversation has a box");
+        let box_ = boxes.panes.get_mut(&shown.pane.pane).expect("a visible conversation has a box");
         let unheard = Group::default();
         let group = conversations.get(&key).map_or(&unheard, |shared| &shared.group);
         let before = box_.draft.clone().unwrap_or_else(|| draft::opening(group));
@@ -1187,7 +1196,7 @@ pub(crate) fn pick(
         let Some(shown) = windows[window].conversations.get(&key) else {
             return Response::failure("that conversation pane is no longer in this view");
         };
-        let box_ = boxes.panes.get_mut(&shown.pane).expect("a visible conversation has a box");
+        let box_ = boxes.panes.get_mut(&shown.pane.pane).expect("a visible conversation has a box");
         let unheard = Group::default();
         let group = conversations.get(&key).map_or(&unheard, |shared| &shared.group);
         let before = box_.draft.clone().unwrap_or_else(|| draft::opening(group));
@@ -1217,7 +1226,7 @@ pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
         let Some(shown) = session.windows[window].conversations.get(&key) else {
             return Response::failure("that conversation pane is no longer in this view");
         };
-        let pane = shown.pane.clone();
+        let pane = shown.pane.pane.clone();
         let held = session.boxes.panes.get_mut(&pane).expect("a visible conversation has a box");
         let Some(draft) = held.draft.as_ref().filter(|draft| draft.sends()) else {
             return Response::failure(
@@ -1383,7 +1392,7 @@ fn announce_parts(windows: &[WindowId], parts: Parts, only: Option<&GroupKey>) {
                 let shown = window.conversations.get_mut(&key).expect("a visible conversation");
                 let told = parts
                     .message_box
-                    .then(|| message_box(boxes.panes.get(&shown.pane), &key, &shared.group));
+                    .then(|| message_box(boxes.panes.get(&shown.pane.pane), &key, &shared.group));
                 if parts.thread {
                     let thread =
                         conversation(shown, shared, partners.get(&key).map(String::as_str));
