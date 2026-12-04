@@ -166,8 +166,10 @@ fn list_status_disable_enable_and_forget_ask_the_daemon() {
     let manifest = "name = \"fixture\"\nversion = \"1.2.0\"\napi = 1\n";
     let init = "muster.on('pane.opened', function() end)";
     let files: &[(&str, &str)] = &[("plugin.toml", manifest), ("init.lua", init)];
-    let daemon =
-        muster_harness::Daemon::start_with_plugins(muster_harness::built_daemon(), &[("fixture", files)]);
+    let daemon = muster_harness::Daemon::start_with_plugins(
+        muster_harness::built_daemon(),
+        &[("fixture", files)],
+    );
     let home = daemon.root().join("home");
     let muster = |arguments: &[&str]| {
         let output = Command::new(env!("CARGO_BIN_EXE_muster"))
