@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+libc.workspace = true
 mlua.workspace = true
 # The run log, which every plugin record goes to.
 muster-core.workspace = true

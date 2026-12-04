@@ -1,0 +1,983 @@
+//! What the runtime asks of whatever it runs inside, a daemon or a test, and the values that
+//! cross that line (`docs/lua-plugins.md`, sections 4.2, 6 and 11.2).
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize, Serializer};
+
+use crate::store::{StoreError, Stored};
+
+pub type Json = serde_json::Value;
+pub type JsonMap = serde_json::Map<String, Json>;
+
+/// A plugin's name, which is its id everywhere: `[a-z][a-z0-9_]{0,31}`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PluginId(String);
+
+impl PluginId {
+    /// The id of the plugin made from the `init.lua` beside `config.toml`.
+    pub const USER: &'static str = "user";
+
+    pub fn new(name: &str) -> Result<PluginId, String> {
+        let mut characters = name.chars();
+        let starts_right = characters.next().is_some_and(|first| first.is_ascii_lowercase());
+        let rest_is_right = characters
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        if starts_right && rest_is_right && name.len() <= 32 {
+            Ok(PluginId(name.to_string()))
+        } else {
+            Err(format!(
+                "`{name}` is not a plugin name: a name starts with a lowercase letter and holds \
+                 at most 32 lowercase letters, digits and underscores"
+            ))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for PluginId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+/// Everything the runtime asks of whatever it runs inside: a daemon, or a test.
+///
+/// Every method returns at once. None may call back into the runtime, and none may wait on a
+/// lock another thread holds for long: a handler's wall-time budget cannot interrupt native code.
+pub trait Host: Send {
+    /// The panes, groups and machines as they stand. Called at most once per handler, when the
+    /// handler first reads.
+    fn world(&self) -> World;
+    /// What each group member holds unread. Asked for only when a handler reads it.
+    fn holding(&self) -> Vec<Holding>;
+    /// Whether a participant is busy, as far as is known now.
+    fn busy(&self, participant: &str) -> Busy;
+    /// Queues an intent and returns at once. Its outcome arrives as an `intent.done` observation.
+    /// Fails only when the plugin's queue of intents is full.
+    fn submit(&self, plugin: &PluginId, op: OpKey, intent: Intent) -> Result<(), Refused>;
+    /// Sends again the submission an `intent.done` with `lost` named by its id.
+    fn retry(&self, plugin: &PluginId, id: u64) -> Result<(), Refused>;
+    /// Queues a record, an event or a decoration and returns at once. Returns the cap it broke,
+    /// if it broke one.
+    fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused>;
+}
+
+pub trait Clock: Send + Sync {
+    /// Wall time, in milliseconds since the Unix epoch.
+    fn now_ms(&self) -> u64;
+    /// Time since an arbitrary start that never goes backwards.
+    fn monotonic(&self) -> Duration;
+    /// How far local time is ahead of UTC at a wall time, in seconds.
+    fn utc_offset_s(&self, _at_ms: u64) -> i32 {
+        0
+    }
+}
+
+/// The machine's own clocks.
+#[derive(Debug)]
+pub struct SystemClock {
+    started: std::time::Instant,
+}
+
+impl SystemClock {
+    pub fn new() -> SystemClock {
+        SystemClock { started: std::time::Instant::now() }
+    }
+}
+
+impl Default for SystemClock {
+    fn default() -> SystemClock {
+        SystemClock::new()
+    }
+}
+
+impl Clock for SystemClock {
+    fn now_ms(&self) -> u64 {
+        let since_epoch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        u64::try_from(since_epoch.as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn monotonic(&self) -> Duration {
+        self.started.elapsed()
+    }
+
+    fn utc_offset_s(&self, at_ms: u64) -> i32 {
+        let seconds = libc::time_t::try_from(at_ms / 1000).unwrap_or(0);
+        // SAFETY: `tm` is plain data that `localtime_r` fills in, and both pointers are to
+        // values that live for the call. A null return leaves `tm` zeroed, which reads as UTC.
+        let offset = unsafe {
+            let mut tm: libc::tm = std::mem::zeroed();
+            libc::localtime_r(&raw const seconds, &raw mut tm);
+            tm.tm_gmtoff
+        };
+        i32::try_from(offset).unwrap_or(0)
+    }
+}
+
+/// A clock a test moves by hand. Both readings move together, and nothing else moves them.
+#[derive(Debug)]
+pub struct FakeClock {
+    readings: Mutex<(u64, Duration, i32)>,
+}
+
+impl FakeClock {
+    /// 2026-01-01T00:00:00Z, so a test's times are the same on every run.
+    pub const START_MS: u64 = 1_767_225_600_000;
+
+    pub fn new() -> FakeClock {
+        FakeClock::starting_at(FakeClock::START_MS)
+    }
+
+    pub fn starting_at(now_ms: u64) -> FakeClock {
+        FakeClock { readings: Mutex::new((now_ms, Duration::ZERO, 0)) }
+    }
+
+    pub fn advance(&self, by: Duration) {
+        let mut readings = self.lock();
+        readings.0 += u64::try_from(by.as_millis()).unwrap_or(u64::MAX);
+        readings.1 += by;
+    }
+
+    pub fn set_utc_offset_s(&self, offset_s: i32) {
+        self.lock().2 = offset_s;
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, (u64, Duration, i32)> {
+        muster_core::diagnostics::poison::lock(&self.readings, "the fake clock")
+    }
+}
+
+impl Default for FakeClock {
+    fn default() -> FakeClock {
+        FakeClock::new()
+    }
+}
+
+impl Clock for FakeClock {
+    fn now_ms(&self) -> u64 {
+        self.lock().0
+    }
+
+    fn monotonic(&self) -> Duration {
+        self.lock().1
+    }
+
+    fn utc_offset_s(&self, _at_ms: u64) -> i32 {
+        self.lock().2
+    }
+}
+
+/// Where each plugin's durable state is kept.
+pub trait PluginStore: Send {
+    fn load(&self, plugin: &PluginId) -> Result<Option<Stored>, StoreError>;
+    fn save(&self, plugin: &PluginId, stored: &Stored) -> Result<(), StoreError>;
+    fn remove(&self, plugin: &PluginId) -> Result<(), StoreError>;
+    /// Every plugin's state as the bytes `save` would write, for a handoff.
+    fn export(&self) -> Result<Vec<(PluginId, Vec<u8>)>, StoreError>;
+    fn import(&self, states: Vec<(PluginId, Vec<u8>)>) -> Result<(), StoreError>;
+}
+
+/// The panes, groups and machines as one handler sees them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct World {
+    pub panes: Vec<Pane>,
+    /// Panes that are closed and can still be reopened, by id.
+    pub closed: Vec<String>,
+    pub groups: Vec<Group>,
+    pub machine: Machine,
+    pub person: Person,
+}
+
+impl World {
+    /// A pane by its id or its callsign.
+    pub fn pane(&self, reference: &str) -> Option<&Pane> {
+        self.panes.iter().find(|pane| pane.id == reference || pane.callsign == reference)
+    }
+
+    pub fn knows_pane(&self, id: &str) -> bool {
+        self.panes.iter().any(|pane| pane.id == id) || self.closed.iter().any(|closed| closed == id)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Machine {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Person {
+    pub in_reach: bool,
+    pub name: String,
+}
+
+/// A pane as a plugin reads it (section 11.2). Every field is the daemon's, copied.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pane {
+    pub id: String,
+    pub callsign: String,
+    pub name: String,
+    pub title: String,
+    pub directory: String,
+    pub machine: String,
+    /// False for a pane mirrored from a linked daemon.
+    pub owned: bool,
+    pub harness: Option<String>,
+    pub session: Option<String>,
+    pub state: PaneState,
+    pub state_source: StateSource,
+    pub since_ms: u64,
+    pub activity: Activity,
+    pub work_since_ms: Option<u64>,
+    pub block_since_ms: Option<u64>,
+    pub wait: Option<Wait>,
+    pub orphan: Option<Orphan>,
+    /// The context generation: raised whenever the agent's context starts over.
+    pub context: u64,
+    pub rev: u64,
+    pub rest_since_ms: Option<u64>,
+    /// What the agent has said about itself. A key is absent until the agent has said it.
+    pub facts: JsonMap,
+    pub can: Can,
+    pub pending: Pending,
+    pub turn: Turn,
+    pub unread: Option<Unread>,
+    pub maker: Option<String>,
+    pub helpers: Vec<String>,
+    pub quiet: bool,
+    pub hidden: bool,
+    pub last_post_ms: Option<u64>,
+    pub asked_since_post: bool,
+}
+
+impl Default for Pane {
+    fn default() -> Pane {
+        Pane {
+            id: String::new(),
+            callsign: String::new(),
+            name: String::new(),
+            title: String::new(),
+            directory: String::new(),
+            machine: String::new(),
+            owned: true,
+            harness: None,
+            session: None,
+            state: PaneState::Unknown,
+            state_source: StateSource::Process,
+            since_ms: 0,
+            activity: Activity::Unknown,
+            work_since_ms: None,
+            block_since_ms: None,
+            wait: None,
+            orphan: None,
+            context: 0,
+            rev: 0,
+            rest_since_ms: None,
+            facts: JsonMap::new(),
+            can: Can::default(),
+            pending: Pending::None,
+            turn: Turn::default(),
+            unread: None,
+            maker: None,
+            helpers: Vec::new(),
+            quiet: false,
+            hidden: false,
+            last_post_ms: None,
+            asked_since_post: false,
+        }
+    }
+}
+
+/// Declares an enum that crosses to Lua as a lowercase word.
+macro_rules! words {
+    ($(#[$meta:meta])* $name:ident { $($variant:ident => $word:literal),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum $name {
+            $(#[serde(rename = $word)] $variant),+
+        }
+
+        impl $name {
+            pub const ALL: &'static [$name] = &[$($name::$variant),+];
+
+            pub fn as_str(self) -> &'static str {
+                match self { $($name::$variant => $word),+ }
+            }
+
+            pub fn parse(word: &str) -> Option<$name> {
+                match word { $($word => Some($name::$variant),)+ _ => None }
+            }
+        }
+    };
+}
+
+words!(
+    /// The state a pane shows.
+    PaneState {
+        Working => "working", Blocked => "blocked", Idle => "idle", Waiting => "waiting",
+        Stuck => "stuck", Done => "done", Unknown => "unknown", Unreachable => "unreachable",
+    }
+);
+
+words!(
+    /// Where a pane's shown state came from (section 6.1).
+    StateSource {
+        Hook => "hook", Screen => "screen", Process => "process", Osc7501 => "osc7501",
+        Link => "link",
+    }
+);
+
+words!(
+    /// A pane's state without `done`: what the agent is doing, whoever has looked.
+    Activity {
+        Working => "working", Blocked => "blocked", Idle => "idle", Waiting => "waiting",
+        Stuck => "stuck", Unknown => "unknown",
+    }
+);
+
+words!(
+    /// What the typist has queued for a pane.
+    Pending { None => "none", Compaction => "compaction", FollowUp => "follow_up" }
+);
+
+words!(
+    /// Whether a notice posted now would wait for the participant's turn to end.
+    Busy { Busy => "busy", Free => "free", Unknown => "unknown" }
+);
+
+words!(
+    /// Where a member's wake stands.
+    WakeState {
+        None => "none", Pending => "pending", Rung => "rung", Unsent => "unsent", Held => "held",
+    }
+);
+
+words!(
+    /// What the daemon could read of a member's prompt.
+    PromptRead { Empty => "empty", Covered => "covered", Unreadable => "unreadable" }
+);
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Wait {
+    pub reason: String,
+    pub since_ms: u64,
+    pub ran_out: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Orphan {
+    pub maker: String,
+    pub since_ms: u64,
+}
+
+/// What the pane's harness manifest allows.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Can {
+    pub compact: bool,
+    pub clear: bool,
+    pub read_prompt: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Turn {
+    pub serial: u64,
+    pub typed_by: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Unread {
+    pub program: String,
+    pub bytes: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+    /// The machine that keeps the group.
+    pub home: String,
+    pub owned: bool,
+    pub members: Vec<Member>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Member {
+    pub name: String,
+    pub pane: Option<String>,
+    pub kind: String,
+}
+
+/// What one member of one group holds unread.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Holding {
+    pub member: String,
+    pub pane: Option<String>,
+    pub group: String,
+    /// The sequence number of the first message it has not read.
+    pub first: u64,
+    pub first_at_ms: u64,
+    pub authors: Vec<String>,
+    pub woken: bool,
+    pub wake: WakeState,
+    pub held_reason: Option<String>,
+    pub can_ring: bool,
+    pub prompt: PromptRead,
+    pub maker_will_hear: bool,
+    pub closed: Option<Closed>,
+    /// The machine that knows is not reachable, so this is the last it said.
+    pub stale: bool,
+}
+
+impl Default for Holding {
+    fn default() -> Holding {
+        Holding {
+            member: String::new(),
+            pane: None,
+            group: String::new(),
+            first: 0,
+            first_at_ms: 0,
+            authors: Vec::new(),
+            woken: false,
+            wake: WakeState::None,
+            held_reason: None,
+            can_ring: true,
+            prompt: PromptRead::Empty,
+            maker_will_hear: false,
+            closed: None,
+            stale: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Closed {
+    pub by: String,
+    pub at_ms: u64,
+}
+
+/// Declares the observation kinds, each with its name and its bit in [`Wanted`].
+macro_rules! kinds {
+    ($($variant:ident => $name:literal),+ $(,)?) => {
+        /// What an observation is about (section 6.1).
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Kind {
+            $($variant,)+
+            /// `plugin.<id>.<name>`: another plugin called `muster.emit`.
+            Plugin,
+        }
+
+        impl Kind {
+            /// Every kind a daemon sends, without `Plugin`.
+            pub const NAMED: &'static [Kind] = &[$(Kind::$variant),+];
+
+            /// The kind's name. `Plugin` has none of its own: its observation carries it.
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Kind::$variant => $name,)+
+                    Kind::Plugin => "plugin",
+                }
+            }
+
+            pub fn parse(name: &str) -> Option<Kind> {
+                match name {
+                    $($name => Some(Kind::$variant),)+
+                    _ if name.starts_with("plugin.") => Some(Kind::Plugin),
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+kinds!(
+    PaneOpened => "pane.opened",
+    PaneClosed => "pane.closed",
+    PaneForgotten => "pane.forgotten",
+    PaneState => "pane.state",
+    PaneFacts => "pane.facts",
+    PaneAgent => "pane.agent",
+    PaneSession => "pane.session",
+    PaneTurn => "pane.turn",
+    PaneUnread => "pane.unread",
+    PaneWait => "pane.wait",
+    PaneMoved => "pane.moved",
+    PaneRest => "pane.rest",
+    PaneOrphaned => "pane.orphaned",
+    MsgPosted => "msg.posted",
+    MsgRead => "msg.read",
+    MsgHolding => "msg.holding",
+    BusyChanged => "busy.changed",
+    PersonReach => "person.reach",
+    LinkChanged => "link.changed",
+    IntentDone => "intent.done",
+    Timer => "timer",
+    Resync => "resync",
+    BannerAnswered => "banner.answered",
+    ConfigChanged => "config.changed",
+    DaemonStarted => "daemon.started",
+);
+
+/// Which observation kinds any loaded listener wants, so that a daemon builds no others.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wanted(u64);
+
+impl Wanted {
+    pub const NONE: Wanted = Wanted(0);
+
+    pub fn bits(self) -> u64 {
+        self.0
+    }
+
+    pub fn from_bits(bits: u64) -> Wanted {
+        Wanted(bits)
+    }
+
+    pub fn wants(self, kind: Kind) -> bool {
+        self.0 & (1 << kind as u64) != 0
+    }
+
+    pub fn add(&mut self, kind: Kind) {
+        self.0 |= 1 << kind as u64;
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+}
+
+/// What an observation is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Subject {
+    Pane(String),
+    Group(String),
+    Machine(String),
+    None,
+}
+
+/// One accepted change, as an owned value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Observation {
+    pub kind: Kind,
+    /// The full name of a `Kind::Plugin` observation, `plugin.<id>.<name>`. Unused otherwise.
+    pub name: Option<String>,
+    pub subject: Subject,
+    /// False for a pane or group mirrored from a linked daemon.
+    pub owned: bool,
+    /// The one plugin this is for: an intent's outcome, a durable timer, a banner's answer.
+    pub to: Option<PluginId>,
+    /// For a pane: its session when the change was accepted.
+    pub session: Option<String>,
+    /// For a pane: its context generation then.
+    pub context: u64,
+    /// For a pane: its record's revision then.
+    pub rev: u64,
+    pub at_ms: u64,
+    /// The event's own fields.
+    pub body: JsonMap,
+}
+
+impl Observation {
+    pub fn new(kind: Kind, subject: Subject, at_ms: u64) -> Observation {
+        Observation {
+            kind,
+            name: None,
+            subject,
+            owned: true,
+            to: None,
+            session: None,
+            context: 0,
+            rev: 0,
+            at_ms,
+            body: JsonMap::new(),
+        }
+    }
+
+    /// An observation about a pane, carrying the pane's session, context and revision.
+    pub fn about(kind: Kind, pane: &Pane, at_ms: u64) -> Observation {
+        Observation {
+            owned: pane.owned,
+            session: pane.session.clone(),
+            context: pane.context,
+            rev: pane.rev,
+            ..Observation::new(kind, Subject::Pane(pane.id.clone()), at_ms)
+        }
+    }
+
+    #[must_use]
+    pub fn with(mut self, field: &str, value: impl Into<Json>) -> Observation {
+        self.body.insert(field.to_string(), value.into());
+        self
+    }
+
+    #[must_use]
+    pub fn only_for(mut self, plugin: &PluginId) -> Observation {
+        self.to = Some(plugin.clone());
+        self
+    }
+
+    /// The name a listener registered for matches against.
+    pub fn kind_name(&self) -> &str {
+        match (&self.kind, &self.name) {
+            (Kind::Plugin, Some(name)) => name,
+            (kind, _) => kind.name(),
+        }
+    }
+}
+
+/// The name of an operation within one plugin: the subject pane, if any, and the plugin's word.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct OpKey {
+    pub pane: Option<String>,
+    pub op: String,
+}
+
+/// A request to change something (section 6.2).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "intent", rename_all = "snake_case")]
+pub enum Intent {
+    Compact {
+        pane: String,
+        focus: Option<String>,
+        #[serde(rename = "then_prompt")]
+        then: Option<String>,
+        #[serde(flatten)]
+        guards: Guards,
+    },
+    Clear {
+        pane: String,
+        #[serde(rename = "then_prompt")]
+        then: Option<String>,
+        #[serde(flatten)]
+        guards: Guards,
+    },
+    TypeWhenReady {
+        pane: String,
+        text: String,
+        #[serde(rename = "as")]
+        typed_as: TypedAs,
+        #[serde(flatten)]
+        guards: Guards,
+        #[serde(rename = "give_up_after_ms", serialize_with = "as_ms")]
+        give_up_after: Duration,
+    },
+    /// Takes back this plugin's own queued Compact, Clear or TypeWhenReady, if not yet typed.
+    Cancel {
+        pane: String,
+        #[serde(rename = "cancels")]
+        op: String,
+    },
+    Post {
+        to: Vec<String>,
+        group: Option<String>,
+        body: String,
+        urgent: bool,
+        alone: bool,
+        options: Vec<String>,
+        #[serde(flatten)]
+        guards: Guards,
+    },
+    TellMaker {
+        #[serde(rename = "pane")]
+        helper: String,
+        body: String,
+    },
+    TellPerson {
+        body: String,
+        about: Option<String>,
+        options: Vec<String>,
+        key: Option<String>,
+        /// The `block_since_ms` this notice is about.
+        block: Option<u64>,
+    },
+    WakeAgain {
+        member: String,
+        group: String,
+        expect_first: u64,
+    },
+    CloseOrphan {
+        pane: String,
+    },
+}
+
+impl Intent {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Intent::Compact { .. } => "compact",
+            Intent::Clear { .. } => "clear",
+            Intent::TypeWhenReady { .. } => "type_when_ready",
+            Intent::Cancel { .. } => "cancel",
+            Intent::Post { .. } => "post",
+            Intent::TellMaker { .. } => "tell_maker",
+            Intent::TellPerson { .. } => "tell_person",
+            Intent::WakeAgain { .. } => "wake_again",
+            Intent::CloseOrphan { .. } => "close_orphan",
+        }
+    }
+
+    /// The pane the intent acts on, when it acts on one.
+    pub fn pane(&self) -> Option<&str> {
+        match self {
+            Intent::Compact { pane, .. }
+            | Intent::Clear { pane, .. }
+            | Intent::TypeWhenReady { pane, .. }
+            | Intent::Cancel { pane, .. }
+            | Intent::CloseOrphan { pane }
+            | Intent::TellMaker { helper: pane, .. } => Some(pane),
+            Intent::TellPerson { about, .. } => about.as_deref(),
+            Intent::Post { .. } | Intent::WakeAgain { .. } => None,
+        }
+    }
+
+    /// The intent as the flat table a plugin's call was given, with `intent` naming it.
+    pub fn described(&self) -> JsonMap {
+        match serde_json::to_value(self) {
+            Ok(Json::Object(mut fields)) => {
+                fields.retain(|_, value| !value.is_null());
+                fields
+            }
+            _ => JsonMap::new(),
+        }
+    }
+}
+
+fn as_ms<S: Serializer>(duration: &Duration, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_u64(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// What an intent assumed when the handler asked, checked again by the daemon that owns the
+/// subject, under its lock.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Guards {
+    #[serde(skip_serializing_if = "Expect::is_any")]
+    pub expect_session: Expect,
+    /// Refuse unless the pane's context generation is still this one.
+    pub expect_context: Option<u64>,
+    /// Refuse if the pane already has a compaction, a clear or a follow-up queued.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unless_pending: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Expect {
+    #[default]
+    Any,
+    NoSession,
+    Is(String),
+}
+
+impl Expect {
+    pub fn is_any(&self) -> bool {
+        *self == Expect::Any
+    }
+}
+
+impl Serialize for Expect {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Expect::Any => serializer.serialize_none(),
+            Expect::NoSession => serializer.serialize_bool(false),
+            Expect::Is(session) => serializer.serialize_str(session),
+        }
+    }
+}
+
+/// Who a typed turn is attributed to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TypedAs {
+    Ring,
+    Chore,
+}
+
+/// Why a request was not taken, as the word a plugin's call returns after `nil`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub reason: &'static str,
+}
+
+impl Refused {
+    pub fn because(reason: &'static str) -> Refused {
+        Refused { reason }
+    }
+}
+
+/// Something a plugin makes visible outside itself that is not a request to act.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Publication {
+    /// `muster.emit`: fire and forget.
+    Event { name: String, payload: Json },
+    /// `set_record` and `delete_record`. No value deletes the record.
+    Record {
+        namespace: String,
+        key: String,
+        pane: Option<String>,
+        value: Option<Json>,
+        persist: bool,
+    },
+    /// `pane:decorate` and `pane:undecorate`. No decoration removes it.
+    Decoration { pane: String, key: String, decoration: Option<Decoration> },
+}
+
+/// One thing a plugin draws on a pane's row or header (section 12.3).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Decoration {
+    pub kind: DecorationKind,
+    pub text: String,
+    pub tone: Tone,
+    pub progress_percent: Option<u8>,
+}
+
+words!(
+    DecorationKind { Badge => "badge", Subtitle => "subtitle", Status => "status" }
+);
+
+words!(
+    /// How a decoration should read. The shell maps it to its own colors.
+    Tone { Neutral => "neutral", Info => "info", Ok => "ok", Warn => "warn", Error => "error" }
+);
+
+impl DecorationKind {
+    /// The longest text the shell draws for this kind, in characters.
+    pub fn longest(self) -> usize {
+        match self {
+            DecorationKind::Badge => 24,
+            DecorationKind::Subtitle => 120,
+            DecorationKind::Status => 48,
+        }
+    }
+}
+
+/// The limits on what a plugin publishes (sections 12.3 and 14.3). The sizes are checked here,
+/// so a test's host and a daemon's refuse the same things. The counts need what the host holds,
+/// and each host checks them against these numbers.
+pub mod caps {
+    use super::{Json, Publication, Refused};
+
+    pub const RECORD_VALUE_BYTES: usize = 16 * 1024;
+    pub const RECORDS_PER_PLUGIN: usize = 256;
+    pub const RECORD_BYTES_PER_PLUGIN: usize = 256 * 1024;
+    pub const RECORD_BYTES_PER_DAEMON: usize = 2 * 1024 * 1024;
+    pub const EVENT_PAYLOAD_BYTES: usize = 16 * 1024;
+    pub const DECORATIONS_PER_PLUGIN_PER_PANE: usize = 4;
+    pub const DECORATIONS_PER_PANE: usize = 12;
+    pub const INTENTS_WAITING_PER_PLUGIN: usize = 256;
+
+    pub fn bytes(value: &Json) -> usize {
+        serde_json::to_vec(value).map_or(usize::MAX, |encoded| encoded.len())
+    }
+
+    /// Refuses a publication that is too large in itself, whatever else the host holds.
+    pub fn check(publication: &Publication) -> Result<(), Refused> {
+        match publication {
+            Publication::Event { payload, .. } if bytes(payload) > EVENT_PAYLOAD_BYTES => {
+                Err(Refused::because("event_too_large"))
+            }
+            Publication::Record { value: Some(value), .. }
+                if bytes(value) > RECORD_VALUE_BYTES =>
+            {
+                Err(Refused::because("record_too_large"))
+            }
+            Publication::Decoration { decoration: Some(decoration), .. }
+                if decoration.text.chars().count() > decoration.kind.longest() =>
+            {
+                Err(Refused::because("decoration_too_long"))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Every plugin's settings, as the host resolved them (section 13).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Settings {
+    pub plugins: BTreeMap<String, PluginSettings>,
+}
+
+/// One plugin's settings: the values at the root, and the values that differ for a pane.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PluginSettings {
+    pub root: JsonMap,
+    /// By pane id. A pane's table holds only the keys that resolve differently for it.
+    pub panes: BTreeMap<String, JsonMap>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plugin_name_is_lowercase_and_short() {
+        assert!(PluginId::new("compaction").is_ok());
+        assert!(PluginId::new("a_2").is_ok());
+        for wrong in ["", "Compaction", "2fast", "has-dash", "has.dot", &"a".repeat(33)] {
+            assert!(PluginId::new(wrong).is_err(), "{wrong:?} was taken as a name");
+        }
+    }
+
+    #[test]
+    fn a_fake_clock_moves_both_readings_together() {
+        let clock = FakeClock::new();
+        clock.advance(Duration::from_millis(1500));
+        assert_eq!(clock.now_ms(), FakeClock::START_MS + 1500);
+        assert_eq!(clock.monotonic(), Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn an_intent_describes_itself_as_the_call_that_made_it() {
+        let intent = Intent::Compact {
+            pane: "p1".into(),
+            focus: None,
+            then: Some("carry on".into()),
+            guards: Guards {
+                expect_session: Expect::Is("s1".into()),
+                expect_context: Some(4),
+                unless_pending: true,
+            },
+        };
+        let described = Json::Object(intent.described());
+        assert_eq!(
+            described,
+            serde_json::json!({
+                "intent": "compact", "pane": "p1", "then_prompt": "carry on",
+                "expect_session": "s1", "expect_context": 4, "unless_pending": true,
+            })
+        );
+        let unguarded = Intent::Clear { pane: "p1".into(), then: None, guards: Guards::default() };
+        assert_eq!(
+            Json::Object(unguarded.described()),
+            serde_json::json!({ "intent": "clear", "pane": "p1" })
+        );
+    }
+
+    #[test]
+    fn every_kind_parses_back_from_its_name() {
+        for kind in Kind::NAMED {
+            assert_eq!(Kind::parse(kind.name()), Some(*kind));
+        }
+        assert_eq!(Kind::parse("plugin.wake.fired"), Some(Kind::Plugin));
+        assert_eq!(Kind::parse("pane.exploded"), None);
+    }
+}

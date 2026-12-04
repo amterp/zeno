@@ -1,5 +1,10 @@
 //! The Lua plugin runtime (`docs/lua-plugins.md`).
 
+pub mod breaker;
+pub mod duration;
+pub mod host;
+pub mod store;
+
 /// The plugin API version this build provides, which a plugin's `api` must not exceed.
 pub const PLUGIN_API: u32 = 1;
 

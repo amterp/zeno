@@ -873,6 +873,7 @@ dependencies = [
 name = "muster-lua"
 version = "0.30.0"
 dependencies = [
+ "libc",
  "mlua",
  "muster-core",
  "serde",
