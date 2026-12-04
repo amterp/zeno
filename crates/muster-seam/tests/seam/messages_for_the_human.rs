@@ -869,7 +869,7 @@ fn view() -> muster::proto::ViewChanged {
     else {
         return muster::proto::ViewChanged::default();
     };
-    window.view.unwrap_or_default()
+    *window.view.unwrap_or_default()
 }
 
 /// The pane with the keyboard.

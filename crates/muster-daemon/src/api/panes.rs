@@ -18,8 +18,11 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         harness: record.agent.clone().unwrap_or_default(),
         state: state(record.shown_state()).into(),
         since_ms: record.state_since_ms,
+        idle_since_ms: record.idle_since_ms,
+        last_input_ms: record.last_input_ms,
         facts: Some(api::Facts {
             context_used: facts.context_used,
+            context_tokens: facts.context_tokens,
             subagents: facts.subagents,
             model: facts.model.unwrap_or_default(),
             effort: facts.effort.unwrap_or_default(),
@@ -117,11 +120,14 @@ mod tests {
             agent: Some("claude".to_string()),
             title: "✳ building".to_string(),
             state_since_ms: Some(1_700_000_000_000),
+            idle_since_ms: None,
+            last_input_ms: Some(1_700_000_000_500),
             maker: Some("p0".to_string()),
             quiet: true,
             facts: Some(proto::AgentFacts {
                 waiting: Some("a build".to_string()),
                 context_used: Some(42.0),
+                context_tokens: Some(120_000),
                 ..proto::AgentFacts::default()
             }),
             ..proto::Pane::default()
@@ -136,8 +142,13 @@ mod tests {
         assert_eq!((pane.callsign.as_str(), pane.name.as_str()), ("otter", "build"));
         assert_eq!(pane.state(), api::PaneState::Waiting, "waiting over the idle it said");
         assert_eq!(pane.since_ms, Some(1_700_000_000_000), "dated from the idle under it");
+        assert_eq!(pane.idle_since_ms, None, "waiting is not shown idle");
+        assert_eq!(pane.last_input_ms, Some(1_700_000_000_500));
         assert_eq!((pane.hidden, pane.quiet, pane.maker.as_str()), (true, true, "p0"));
-        assert_eq!(pane.facts.and_then(|facts| facts.context_used), Some(42.0));
+        assert_eq!(
+            pane.facts.as_ref().map(|facts| (facts.context_used, facts.context_tokens)),
+            Some((Some(42.0), Some(120_000)))
+        );
         assert_eq!(pane.source, Some(source()));
 
         let undated = proto::Pane { state_since_ms: None, label: None, ..record() };

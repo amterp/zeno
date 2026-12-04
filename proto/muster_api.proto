@@ -911,6 +911,14 @@ message Pane {
   // Since 0.8. While `state` is UNREACHABLE, the state it was in when its machine was last
   // heard from; unspecified otherwise.
   PaneState last_state = 21;
+  // Since 0.8. When the pane's agent last entered shown state IDLE (after the waiting and done
+  // overlays), in milliseconds since the Unix epoch by that daemon's clock. Absent while `state`
+  // is not IDLE, or when the daemon did not see it become idle.
+  optional uint64 idle_since_ms = 22;
+  // Since 0.8. When the pane last accepted interactive or programmatic input (keyboard, paste,
+  // pane send, or doorbell wake), in milliseconds since the Unix epoch by that daemon's clock.
+  // Absent until the pane accepts input.
+  optional uint64 last_input_ms = 23;
 }
 
 message SessionTranscript {
@@ -984,6 +992,8 @@ message Facts {
   // low, medium, high, xhigh or max, Codex's minimal, low, medium, high or xhigh. Empty for a
   // model that takes none. Shown beside `model`: "Opus 4.5 · high".
   string effort = 7;
+  // Since 0.8. Current context size in raw tokens, where the harness's adapter reports one.
+  optional uint64 context_tokens = 8;
 }
 
 message UnreadInput {

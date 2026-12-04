@@ -528,7 +528,7 @@ fn a_restored_window_says_which_panes_it_is_drawing() {
     );
 
     let window = read_window();
-    let drawn = window.view.as_ref().map(drawn_panes).unwrap_or_default();
+    let drawn = window.view.as_deref().map(drawn_panes).unwrap_or_default();
     let hidden: Vec<String> = window
         .roster
         .iter()

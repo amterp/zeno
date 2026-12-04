@@ -192,6 +192,8 @@ pub(crate) enum Reported {
     ShiftCapture(Option<bool>),
     /// The pane's program has stopped reading its input, or is no longer called stopped.
     UnreadInput(Option<proto::UnreadInput>),
+    /// The pane's PTY accepted interactive or programmatic input, in milliseconds since Unix epoch.
+    Input(u64),
     /// Answered once every report queued before it has been applied ([`Reports::settle`]).
     Settled(Settle),
 }

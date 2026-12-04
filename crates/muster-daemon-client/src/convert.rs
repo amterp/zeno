@@ -199,6 +199,7 @@ pub fn pane(record: proto::Pane) -> Pane {
         command: record.command,
         facts: AgentFacts {
             context_used: facts.context_used,
+            context_tokens: facts.context_tokens,
             subagents: facts.subagents,
             model: facts.model,
             effort: facts.effort,
@@ -227,6 +228,8 @@ pub fn pane(record: proto::Pane) -> Pane {
         maker: record.maker.filter(|maker| !maker.is_empty()).map(PaneId::new),
         maker_closed: record.maker_closed,
         state_since_ms: record.state_since_ms,
+        idle_since_ms: record.idle_since_ms,
+        last_input_ms: record.last_input_ms,
     }
 }
 

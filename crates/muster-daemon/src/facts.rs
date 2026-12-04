@@ -36,6 +36,9 @@ pub(crate) fn apply(
         }
         facts.context_used = Some(context_used);
     }
+    if let Some(context_tokens) = report.context_tokens {
+        facts.context_tokens = Some(context_tokens);
+    }
     // Empty, as for any other fact, removes it.
     if let Some(model) = report.model {
         text("model", &model, MODEL_BYTES)?;
@@ -214,10 +217,16 @@ mod tests {
     fn a_report_replaces_what_it_names_and_keeps_the_rest() {
         let first = applied(
             None,
-            Report { context_used: Some(12.5), model: Some("Opus".into()), ..report() },
+            Report {
+                context_used: Some(12.5),
+                context_tokens: Some(42_000),
+                model: Some("Opus".into()),
+                ..report()
+            },
         );
         let second = applied(Some(&first), Report { cost_usd: Some(0.42), ..report() });
         assert_eq!(second.context_used, Some(12.5));
+        assert_eq!(second.context_tokens, Some(42_000));
         assert_eq!(second.model.as_deref(), Some("Opus"));
         assert_eq!(second.cost_usd, Some(0.42));
         let cleared = apply(Some(&second), Report { clear: true, ..report() });

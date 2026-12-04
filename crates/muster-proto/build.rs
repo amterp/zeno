@@ -28,6 +28,9 @@ fn main() {
     // palette - and is read exactly once, at launch. Boxing puts the cost where it belongs.
     // The Swift side needs no equivalent: swift-protobuf's messages are already references.
     config.boxed("Response.payload.appearance");
+    // A window's view holds its whole split tree and tab metadata, and is only read on a
+    // ReadWindow request; keeping it inline enlarges every Response returned by value.
+    config.boxed("Window.view");
     // The same argument on the other side of the seam, and it bites harder there. Every event
     // is built by value, most of them are one pane's state change, and an agent transition is
     // supposed to cost that transition (`architecture.md`, fast is a feature). Appearance is
@@ -42,6 +45,9 @@ fn main() {
     config.boxed("PaneStateChanged.thresholds");
     // And a program's progress, which few panes report.
     config.boxed("PaneStateChanged.progress");
+    // And an agent's facts, which grow with each reported field and would otherwise enlarge every
+    // event on the seam.
+    config.boxed("PaneStateChanged.facts");
     // A thread is mostly messages, but its dividers, merged changes and folds are rows too, and
     // a message row carries its body and its answers: boxed, the small rows stay small.
     config.boxed("ConversationRow.kind.message");

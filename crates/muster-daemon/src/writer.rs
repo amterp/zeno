@@ -165,6 +165,22 @@ impl Input {
         )
     }
 
+    /// Whether accepting bytes from this input updates `Pane.last_input_ms`: interactive or
+    /// programmatic input (keyboard, bound text/IME, paste, `pane send`, doorbell wake),
+    /// excluding terminal query replies, focus events, resets, pointer motion/clicks, and
+    /// internal daemon chores.
+    fn counts_as_accepted_input(&self) -> bool {
+        matches!(
+            self,
+            Input::Bound(_)
+                | Input::Key(_)
+                | Input::Paste { .. }
+                | Input::Send { .. }
+                | Input::Press(_)
+                | Input::Ring { .. }
+        )
+    }
+
     /// What is written for this input, in order, and whether each waits out `SEND_KEY_GAP` first.
     ///
     /// A send with no keys is one write, its text and its Return together, which is how a
@@ -596,6 +612,7 @@ impl Writer {
     fn write_one(&mut self, seq: u64, input: Input, master: &OwnedFd, wake: &OwnedFd) -> bool {
         let typed = input.is_typed();
         let counts_unread = typed && !input.is_pointer();
+        let counts_accepted = input.counts_as_accepted_input();
         let someones = input.is_someones_text();
         let by = input.typed_by();
         let keyed = input.is_keyed();
@@ -637,6 +654,12 @@ impl Writer {
             }
             let took = took.cast_unsigned();
             written.written(&bytes[..took], counts_unread);
+            if counts_accepted
+                && took > 0
+                && let Some(at_ms) = io.record_accepted_input(crate::state_since::now_ms())
+            {
+                self.reports.send(self.serial, Reported::Input(at_ms));
+            }
             Ok(took)
         };
         if let Err(error) = write_all(master, wake, &bytes, write, wrote_input, flushed) {

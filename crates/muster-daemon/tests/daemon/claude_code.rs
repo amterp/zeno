@@ -14,7 +14,9 @@ const STATUSLINE: &str =
 
 /// What Claude Code hands its statusline command, trailing newline and all.
 const STATUS: &str = "{\"model\":{\"display_name\":\"Opus\"},\"context_window\":\
-                      {\"used_percentage\":42},\"cost\":{\"total_cost_usd\":1.5}}\n";
+                      {\"used_percentage\":42,\"current_usage\":{\"input_tokens\":1000,\
+                      \"cache_creation_input_tokens\":2500,\"cache_read_input_tokens\":40000,\
+                      \"output_tokens\":500}},\"cost\":{\"total_cost_usd\":1.5}}\n";
 
 pub(super) struct Scratch(pub(super) PathBuf);
 
@@ -121,8 +123,8 @@ fn the_statusline_reports_the_session_with_no_jq_installed() {
     });
     let facts = named.facts.unwrap();
     assert_eq!(
-        (facts.model.as_deref(), facts.effort.as_deref(), facts.cost_usd),
-        (Some("Opus"), Some("high"), Some(1.5))
+        (facts.context_tokens, facts.model.as_deref(), facts.effort.as_deref(), facts.cost_usd),
+        (Some(43_500), Some("Opus"), Some("high"), Some(1.5))
     );
     assert_eq!(named.label.as_deref(), Some("🤖 A"), "the pane took the session's name");
 
@@ -179,7 +181,11 @@ fn the_statusline_forgets_a_sessions_context_once_it_names_another() {
         let facts = facts(&mut control);
         (facts.model.as_deref() == Some("Sonnet")).then_some(facts)
     });
-    assert_eq!((after.context_used, after.cost_usd), (None, None), "{after:?}");
+    assert_eq!(
+        (after.context_used, after.context_tokens, after.cost_usd),
+        (None, None, None),
+        "{after:?}"
+    );
 
     // A run that started before the clear and lands after it puts the old context back, until
     // the next run, which names the new session again.

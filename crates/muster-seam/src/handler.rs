@@ -2512,7 +2512,7 @@ fn read_window(window: WindowId, layout: bool) -> Response {
     let colors = session::startup::machine_colors();
     Response {
         payload: Some(response::Payload::Window(proto::Window {
-            view: Some(convert::view(&now.view)),
+            view: Some(Box::new(convert::view(&now.view))),
             roster: Some(convert::roster(&now.roster, &now.numbering, &colors)),
             panes: now.agents.iter().map(convert::pane_state).collect(),
             daemons: now

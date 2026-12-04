@@ -24,6 +24,26 @@ pub(crate) fn dated(before: proto::PaneState, record: &mut proto::Pane, now_ms: 
     record.state_since_ms = Some(now_ms);
 }
 
+/// Dates when `record` entered shown state `Idle` (after `waiting` and `done` overlays), given
+/// its shown state `before_shown`.
+///
+/// Present only while `record.shown_state()` is `Idle`. Like [`dated`], an agent met already idle
+/// after a cold restart (with `state_since_ms` unset) stays undated until it next enters `Idle`.
+pub(crate) fn date_idle(before_shown: proto::PaneState, record: &mut proto::Pane, now_ms: u64) {
+    if record.shown_state() != proto::PaneState::Idle {
+        record.idle_since_ms = None;
+        return;
+    }
+    if before_shown == proto::PaneState::Idle {
+        return;
+    }
+    if record.state_since_ms.is_none() && before_shown == proto::PaneState::Unknown {
+        record.idle_since_ms = None;
+        return;
+    }
+    record.idle_since_ms = Some(now_ms);
+}
+
 /// Milliseconds since the Unix epoch, by this daemon's clock.
 pub(crate) fn now_ms() -> u64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
@@ -77,5 +97,85 @@ mod tests {
         assert_eq!(after(&pane(Working, Some(10)), stuck(pane(Working, None))), Some(20));
         assert_eq!(after(&stuck(pane(Working, Some(10))), stuck(pane(Idle, None))), Some(10));
         assert_eq!(after(&stuck(pane(Idle, Some(10))), pane(Idle, None)), Some(20), "reading");
+    }
+
+    #[test]
+    fn idle_since_tracks_shown_idle_after_waiting_and_done_overlays() {
+        let mut p = pane(Working, Some(10));
+        date_idle(proto::PaneState::Unknown, &mut p, 10);
+        assert_eq!(p.idle_since_ms, None);
+
+        // Working -> Done (finished_unseen): not shown idle yet.
+        let before = p.shown_state();
+        p.set_agent_state(Idle);
+        p.finished_unseen = true;
+        dated(proto::PaneState::Working, &mut p, 20);
+        date_idle(before, &mut p, 20);
+        assert_eq!(p.shown_state(), proto::PaneState::Done);
+        assert_eq!(p.state_since_ms, Some(20));
+        assert_eq!(p.idle_since_ms, None);
+
+        // Done -> Idle (person sees it): idle_since_ms starts now while state_since_ms stays 20.
+        let before = p.shown_state();
+        p.finished_unseen = false;
+        date_idle(before, &mut p, 30);
+        assert_eq!(p.shown_state(), proto::PaneState::Idle);
+        assert_eq!(p.state_since_ms, Some(20));
+        assert_eq!(p.idle_since_ms, Some(30));
+
+        // Non-state updates while shown idle keep idle_since_ms.
+        let before = p.shown_state();
+        p.title = "still idle".into();
+        date_idle(before, &mut p, 35);
+        assert_eq!(p.idle_since_ms, Some(30));
+
+        // Idle -> Waiting clears idle_since_ms; Waiting -> Idle sets a fresh timestamp.
+        let before = p.shown_state();
+        p.facts = Some(proto::AgentFacts {
+            waiting: Some("build".into()),
+            ..proto::AgentFacts::default()
+        });
+        date_idle(before, &mut p, 40);
+        assert_eq!(p.shown_state(), proto::PaneState::Waiting);
+        assert_eq!(p.idle_since_ms, None);
+
+        let before = p.shown_state();
+        p.facts = None;
+        date_idle(before, &mut p, 50);
+        assert_eq!(p.shown_state(), proto::PaneState::Idle);
+        assert_eq!(p.state_since_ms, Some(20));
+        assert_eq!(p.idle_since_ms, Some(50));
+
+        // Idle -> Stuck clears idle_since_ms; Stuck -> Idle sets a fresh timestamp.
+        let before = p.shown_state();
+        p.unread_input = Some(proto::UnreadInput::default());
+        date_idle(before, &mut p, 60);
+        assert_eq!(p.shown_state(), proto::PaneState::Stuck);
+        assert_eq!(p.idle_since_ms, None);
+
+        let before = p.shown_state();
+        p.unread_input = None;
+        date_idle(before, &mut p, 70);
+        assert_eq!(p.shown_state(), proto::PaneState::Idle);
+        assert_eq!(p.idle_since_ms, Some(70));
+    }
+
+    #[test]
+    fn cold_restarted_agent_met_already_idle_stays_undated_until_it_next_becomes_idle() {
+        let mut p = pane(Idle, None);
+        date_idle(proto::PaneState::Unknown, &mut p, 20);
+        assert_eq!(p.idle_since_ms, None);
+
+        let before = p.shown_state();
+        p.set_agent_state(Working);
+        dated(proto::PaneState::Idle, &mut p, 30);
+        date_idle(before, &mut p, 30);
+        assert_eq!(p.idle_since_ms, None);
+
+        let before = p.shown_state();
+        p.set_agent_state(Idle);
+        dated(proto::PaneState::Working, &mut p, 40);
+        date_idle(before, &mut p, 40);
+        assert_eq!(p.idle_since_ms, Some(40));
     }
 }

@@ -548,6 +548,7 @@ fn agent_pane(id: &PaneId, tab: &TabId) -> Pane {
         command: Some("claude".to_string()),
         facts: AgentFacts {
             context_used: Some(12.0),
+            context_tokens: None,
             subagents: 0,
             model: Some("opus".to_string()),
             effort: Some("high".to_string()),
@@ -569,6 +570,8 @@ fn agent_pane(id: &PaneId, tab: &TabId) -> Pane {
         maker: None,
         maker_closed: false,
         state_since_ms: None,
+        idle_since_ms: None,
+        last_input_ms: None,
     }
 }
 

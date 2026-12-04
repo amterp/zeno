@@ -827,7 +827,9 @@ fn asked() -> Vec<AttentionChanged> {
 /// Which pane the window's keyboard is on, read off the view.
 fn keyboard() -> Option<String> {
     match answer(request::Payload::ReadWindow(ReadWindow::default())).payload {
-        Some(response::Payload::Window(window)) => crate::view::keyboard_pane(&window.view?),
+        Some(response::Payload::Window(window)) => {
+            crate::view::keyboard_pane(window.view.as_deref()?)
+        }
         other => panic!("asking what the window is showing answered {other:?}"),
     }
 }

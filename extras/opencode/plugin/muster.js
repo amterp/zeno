@@ -112,7 +112,7 @@ function usage(message, seen, window) {
     return [];
   }
   const model = `${message.providerID}/${message.modelID}`;
-  const said = ["--model", model];
+  const said = ["--context-tokens", String(Math.round(total)), "--model", model];
   const limit = window(message.providerID, message.modelID);
   if (limit > 0) {
     const used = Math.min(100, (total * 100) / limit);

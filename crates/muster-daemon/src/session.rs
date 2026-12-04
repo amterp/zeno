@@ -1677,7 +1677,7 @@ impl Session {
             seq: self.seq,
             instance: self.instance,
             tabs: self.tabs.iter().map(Tab::record).collect(),
-            panes: self.panes.iter().map(|pane| pane.record.clone()).collect(),
+            panes: self.panes.iter().map(live_record).collect(),
             settings: Some(self.settings.clone()),
             restoring: self.restoring,
             restored_from_file: self.restored_from_file,
@@ -1892,18 +1892,28 @@ impl Session {
     /// Numbers an event and queues it for every subscriber. One that cannot take it has fallen
     /// too far behind to catch up from here, so it is dropped and resubscribes.
     pub(crate) fn emit(&mut self, payload: Payload) {
+        self.emit_inner(payload, true);
+    }
+
+    fn emit_volatile(&mut self, payload: Payload) {
+        self.emit_inner(payload, false);
+    }
+
+    fn emit_inner(&mut self, payload: Payload, persist: bool) {
         self.tell_api(&payload);
-        if !matches!(
-            payload,
-            Payload::PaneEffect(_)
-                | Payload::PasteHeld(_)
-                | Payload::HumanNotice(_)
-                | Payload::Stopping(_)
-                | Payload::Asking(_)
-                | Payload::Presence(_)
-                | Payload::Shown(_)
-                | Payload::MessagingChanged(_)
-        ) {
+        if persist
+            && !matches!(
+                payload,
+                Payload::PaneEffect(_)
+                    | Payload::PasteHeld(_)
+                    | Payload::HumanNotice(_)
+                    | Payload::Stopping(_)
+                    | Payload::Asking(_)
+                    | Payload::Presence(_)
+                    | Payload::Shown(_)
+                    | Payload::MessagingChanged(_)
+            )
+        {
             self.persister.changed();
         }
         let pane = match &payload {
@@ -1977,7 +1987,23 @@ impl Session {
 
     /// Every pane as the API describes it, for a subscription's snapshot.
     pub(crate) fn api_panes(&self) -> Vec<muster_api::Pane> {
-        self.api_panes.values().cloned().collect()
+        self.api_panes
+            .values()
+            .cloned()
+            .map(|mut pane| {
+                if let Some(live) = self
+                    .panes
+                    .iter()
+                    .find(|held| held.record.pane == pane.pane)
+                    .and_then(|held| held.body.terminal())
+                    .and_then(|terminal| terminal.io.last_input_ms())
+                    && pane.last_input_ms.is_none_or(|recorded| live > recorded)
+                {
+                    pane.last_input_ms = Some(live);
+                }
+                pane
+            })
+            .collect()
     }
 
     fn hidden(&self, pane: &str) -> bool {
@@ -3129,9 +3155,10 @@ impl Session {
         let says_waiting = report.waiting.as_deref().is_some_and(|waiting| !waiting.is_empty());
         let speaks_of_waiting = report.waiting.is_some();
         let record = &mut self.panes[index].record;
+        let before_shown = record.shown_state();
         let mut current = record.facts.clone();
         if new_session && let Some(facts) = current.as_mut() {
-            (facts.context_used, facts.cost_usd) = (None, None);
+            (facts.context_used, facts.context_tokens, facts.cost_usd) = (None, None, None);
         }
         let facts = match facts::apply(current.as_ref(), report) {
             Ok(facts) => facts,
@@ -3141,9 +3168,10 @@ impl Session {
         let heard = from_adapter && adapter_heard(record, &agent);
         if facts_changed {
             take_facts(record, facts, &agent);
+            state_since::date_idle(before_shown, record, state_since::now_ms());
         }
         if facts_changed || heard {
-            let record = record.clone();
+            let record = live_record(&self.panes[index]);
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
         let renamed = self.session_named(index, cleared, &agent, session_name.as_deref());
@@ -3178,6 +3206,7 @@ impl Session {
             if state == muster_detect::State::Idle {
                 terminal.heard_from.clear();
             }
+            let before_shown = pane.record.shown_state();
             if state == muster_detect::State::Idle
                 && settle_wait(&mut pane.record, &mut terminal.turns, "reported turn end")
             {
@@ -3186,7 +3215,8 @@ impl Session {
                 if pane.record.agent_state() == proto::AgentState::Idle {
                     pane.record.finished_unseen = true;
                 }
-                let record = pane.record.clone();
+                state_since::date_idle(before_shown, &mut pane.record, state_since::now_ms());
+                let record = live_record(pane);
                 self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
             }
         }
@@ -3523,11 +3553,13 @@ impl Session {
         if over == Over::RanOut {
             terminal.ran_out = pane.record.facts.as_ref().and_then(|facts| facts.waiting.clone());
         }
+        let before_shown = pane.record.shown_state();
         forget_wait(&mut pane.record, over.as_str());
         if over == Over::RanOut && pane.record.agent_state() == proto::AgentState::Idle {
             pane.record.finished_unseen = true;
         }
-        let record = pane.record.clone();
+        state_since::date_idle(before_shown, &mut pane.record, state_since::now_ms());
+        let record = live_record(pane);
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         true
     }
@@ -3855,10 +3887,13 @@ impl Session {
             return Reply::not_there(format!("no pane {} on this daemon", missing.join(", ")));
         }
         let mut cleared = Vec::new();
+        let now_ms = state_since::now_ms();
         for pane in &mut self.panes {
             if pane.record.finished_unseen && panes.contains(&pane.record.pane) {
+                let before_shown = pane.record.shown_state();
                 pane.record.finished_unseen = false;
-                cleared.push(pane.record.clone());
+                state_since::date_idle(before_shown, &mut pane.record, now_ms);
+                cleared.push(live_record(pane));
             }
         }
         let mut reply = if cleared.is_empty() { Reply::already() } else { Reply::done() };
@@ -3892,8 +3927,10 @@ impl Session {
         if record.finished_unseen {
             return Reply::already();
         }
+        let before_shown = record.shown_state();
         record.finished_unseen = true;
-        let record = record.clone();
+        state_since::date_idle(before_shown, record, state_since::now_ms());
+        let record = live_record(&self.panes[index]);
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         Reply::done()
     }
@@ -3988,25 +4025,53 @@ impl Session {
         }
     }
 
+    fn apply_input_report(&mut self, index: usize, at_ms: u64) {
+        let pane = &mut self.panes[index];
+        let Some(terminal) = pane.body.terminal_mut() else { return };
+        let live = terminal.io.last_input_ms().map_or(at_ms, |live| live.max(at_ms));
+        if pane.record.last_input_ms.is_none_or(|recorded| live > recorded) {
+            pane.record.last_input_ms = Some(live);
+            let record = pane.record.clone();
+            self.emit_volatile(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+    }
+
+    fn emit_field_change(
+        &mut self,
+        index: usize,
+        shown: proto::PaneState,
+        before_shown: proto::PaneState,
+    ) {
+        let pane = &mut self.panes[index];
+        let Some(terminal) = pane.body.terminal_mut() else { return };
+        let now_ms = state_since::now_ms();
+        state_since::dated(shown, &mut pane.record, now_ms);
+        state_since::date_idle(before_shown, &mut pane.record, now_ms);
+        sync_last_input(&mut pane.record, &terminal.io);
+        let record = pane.record.clone();
+        self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+    }
+
     fn apply_report(&mut self, report: Report) {
         let Some(index) = self.panes.iter().position(|pane| pane.serial == report.serial) else {
             return;
         };
+        if let Reported::Input(at_ms) = report.what {
+            self.apply_input_report(index, at_ms);
+            return;
+        }
         let name = self.panes[index].record.pane.clone();
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
         let record = &mut pane.record;
         let shown = record.state();
-        let set = set_reported_field(record, report.what);
-        let what = match set {
-            Ok(changed) => {
-                if changed {
-                    state_since::dated(shown, record, state_since::now_ms());
-                    let record = record.clone();
-                    self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
-                }
+        let before_shown = record.shown_state();
+        let what = match set_reported_field(record, report.what) {
+            Ok(true) => {
+                self.emit_field_change(index, shown, before_shown);
                 return;
             }
+            Ok(false) => return,
             Err(what) => what,
         };
         match what {
@@ -4016,6 +4081,7 @@ impl Session {
             | Reported::ShiftCapture(_)
             | Reported::UnreadInput(_)
             | Reported::ImagePaste(_)
+            | Reported::Input(_)
             | Reported::Settled(_) => {}
             Reported::Shown(effect) => {
                 self.emit(Payload::PaneEffect(proto::PaneEffect {
@@ -4080,7 +4146,8 @@ impl Session {
                 record.state_reported = reported;
                 record.screen_unreadable = unreadable;
                 record.prompt_covered_by = prompt_covered_by;
-                date_state(shown, record, &mut terminal.blocked_since_ms, again);
+                date_state(shown, before_shown, record, &mut terminal.blocked_since_ms, again);
+                sync_last_input(record, &terminal.io);
                 if record.screen_unreadable && !before.screen_unreadable {
                     unreadable_warning(&name, record.agent.as_deref());
                 }
@@ -5702,7 +5769,7 @@ impl Session {
                 .filter_map(|pane| {
                     let terminal = pane.body.terminal()?;
                     Some(HandedPane {
-                        record: pane.record.clone(),
+                        record: live_record(pane),
                         process: terminal.process(),
                         io: Arc::clone(&terminal.io),
                         turns: terminal.turns,
@@ -5741,7 +5808,7 @@ impl Session {
             }) else {
                 return Err(format!("pane {} ended during the handoff", handed.record.pane));
             };
-            handed.record = pane.record.clone();
+            handed.record = live_record(pane);
             handed.nudged = terminal.compaction.nudged();
         }
         for handed in &mut handing.canvases {
@@ -6906,17 +6973,38 @@ fn own_state(report: &mut pane_request::Report) -> Result<Option<muster_detect::
     }
 }
 
+/// Clones `pane.record` with `last_input_ms` refreshed from its terminal's atomic so snapshots,
+/// handoffs, and state-change events always carry the latest accepted input timestamp.
+fn live_record(pane: &Pane) -> proto::Pane {
+    let mut record = pane.record.clone();
+    if let Some(terminal) = pane.body.terminal() {
+        sync_last_input(&mut record, &terminal.io);
+    }
+    record
+}
+
+fn sync_last_input(record: &mut proto::Pane, io: &PaneIo) {
+    if let Some(live) = io.last_input_ms()
+        && record.last_input_ms.is_none_or(|recorded| live > recorded)
+    {
+        record.last_input_ms = Some(live);
+    }
+}
+
 /// Dates the state `record` is in now, which was `shown` ([`state_since::dated`]). The dialog a
 /// Return or Esc left unchanged (`again`) has waited since it first drew, before the key, so it
 /// keeps the date `blocked_since_ms` holds from then rather than starting a new blocked spell
 /// that tells a maker and a window of it again.
 fn date_state(
     shown: proto::PaneState,
+    before_shown: proto::PaneState,
     record: &mut proto::Pane,
     blocked_since_ms: &mut Option<u64>,
     again: bool,
 ) {
-    state_since::dated(shown, record, state_since::now_ms());
+    let now_ms = state_since::now_ms();
+    state_since::dated(shown, record, now_ms);
+    state_since::date_idle(before_shown, record, now_ms);
     if record.agent_state() != proto::AgentState::Blocked {
         return;
     }

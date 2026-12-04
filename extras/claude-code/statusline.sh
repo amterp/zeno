@@ -31,6 +31,7 @@ if [ -n "$MUSTER_DAEMON" ]; then
     # context, and the pane forgets the last session's.
     { printf '%s' "$input" | "$MUSTER_DAEMON" report --agent claude --session-name '' --effort '' \
         --from context-used=/context_window/used_percentage \
+        --from-sum context-tokens=/context_window/current_usage/input_tokens,/context_window/current_usage/cache_creation_input_tokens,/context_window/current_usage/cache_read_input_tokens \
         --from context-session=/session_id \
         --from model=/model/display_name \
         --from effort=/effort/level \

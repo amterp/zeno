@@ -284,6 +284,14 @@ directory change, or session change can leave it absent until a fresh report. Th
 the reported path. A client that opens it on the pane's machine must verify the pane, session,
 directory, and containment of the opened file in the harness's transcript directory.
 
+Since 0.8, `Facts.context_tokens` carries raw context token count where the harness's adapter
+reports one (`pane.facts.context_tokens` in `features.fields`). `Pane.idle_since_ms` dates when the
+pane entered shown state `IDLE` after the `waiting` and `done` overlays (`pane.idle_since_ms`), and
+is absent while the pane is not `IDLE` or when the daemon did not see it become idle.
+`Pane.last_input_ms` dates when the pane last accepted interactive or programmatic input
+(`pane.last_input_ms`), and is absent until input is accepted. Both timestamps are milliseconds
+since the Unix epoch on the pane's daemon clock and survive live handoff.
+
 Since 0.4, `name_from_session` says the pane took `name` from its agent's session, rather than
 being given it by `pane new --name` or a rename. A harness may write such a name itself, as Claude
 Code titles a session from how it began, so a client may prefer not to show it. It survives a

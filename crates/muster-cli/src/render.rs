@@ -1502,6 +1502,7 @@ fn facts_json(facts: &muster_proto::AgentFacts) -> Value {
     let said = |text: &str| if text.is_empty() { Value::Null } else { json!(text) };
     json!({
         "context_used": facts.context_used,
+        "context_tokens": facts.context_tokens,
         "subagents": facts.subagents,
         "model": said(&facts.model),
         "effort": said(&facts.effort),
@@ -1607,11 +1608,13 @@ fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) ->
         "state": agent.map_or("unknown", |agent| agent.state.as_str()),
         "last_state": agent.map(|agent| agent.last_state.as_str()).filter(|last| !last.is_empty()),
         "since": agent.map_or(Value::Null, |agent| since_json(agent.since_ms)),
+        "idle_since_ms": agent.and_then(|agent| agent.idle_since_ms),
+        "last_input_ms": agent.and_then(|agent| agent.last_input_ms),
         "reported": agent.is_some_and(|agent| agent.reported),
         "unreadable": agent.is_some_and(|agent| agent.unreadable),
         "prompt_covered_by": agent.and_then(|agent| agent.prompt_covered_by.as_deref()),
         "wake_held": agent.and_then(|agent| agent.wake_held.as_deref()),
-        "facts": agent.and_then(|agent| agent.facts.as_ref()).map_or(Value::Null, facts_json),
+        "facts": agent.and_then(|agent| agent.facts.as_deref()).map_or(Value::Null, facts_json),
         "progress": agent.and_then(|agent| agent.progress.as_ref()).map_or(Value::Null, |progress| {
             json!({ "state": progress.state, "percent": progress.percent })
         }),
@@ -1654,6 +1657,8 @@ fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) ->
                 "subtitle",
                 "prompt_covered_by",
                 "wake_held",
+                "idle_since_ms",
+                "last_input_ms",
             ] {
                 row_fields.remove(stale);
             }
@@ -2698,7 +2703,7 @@ mod tests {
                 PaneStateChanged {
                     pane_id: "p1".to_string(),
                     state: "working".to_string(),
-                    facts: Some(AgentFacts { subagents: 1, ..AgentFacts::default() }),
+                    facts: Some(Box::new(AgentFacts { subagents: 1, ..AgentFacts::default() })),
                     compaction: "queued".to_string(),
                     ..PaneStateChanged::default()
                 },
@@ -2751,7 +2756,13 @@ mod tests {
                 pane_id: "p9".to_string(),
                 state: "stuck".to_string(),
                 since_ms: 1_700_000_000_000,
-                facts: Some(AgentFacts { context_used: Some(0.4), ..AgentFacts::default() }),
+                idle_since_ms: None,
+                last_input_ms: Some(1_700_000_000_500),
+                facts: Some(Box::new(AgentFacts {
+                    context_used: Some(0.4),
+                    context_tokens: Some(80_000),
+                    ..AgentFacts::default()
+                })),
                 unread_input: Some(Box::new(UnreadInput {
                     bytes: 12,
                     program: "codex".to_string(),
@@ -2765,8 +2776,11 @@ mod tests {
         let hidden = &json["hidden"][0]["panes"][0];
         assert_eq!(hidden["state"], "stuck", "{json}");
         assert_eq!(hidden["since"], 1_700_000_000.0, "{json}");
+        assert!(hidden["idle_since_ms"].is_null(), "{json}");
+        assert_eq!(hidden["last_input_ms"], 1_700_000_000_500_u64, "{json}");
         assert_eq!(hidden["unread_input"]["program"], "codex", "{json}");
         assert!(hidden["facts"]["context_used"].as_f64().is_some_and(|used| used > 0.39), "{json}");
+        assert_eq!(hidden["facts"]["context_tokens"], 80_000_u64, "{json}");
     }
 
     /// Every pane in `--json` says whose helper it is, wherever it is held, and null for a pane
@@ -3057,7 +3071,12 @@ mod tests {
                     pane_id: "p1".to_string(),
                     state: "unreachable".to_string(),
                     last_state: "blocked".to_string(),
-                    facts: Some(AgentFacts { context_used: Some(41.0), ..AgentFacts::default() }),
+                    idle_since_ms: Some(1_700_000_000_000),
+                    last_input_ms: Some(1_700_000_000_100),
+                    facts: Some(Box::new(AgentFacts {
+                        context_used: Some(41.0),
+                        ..AgentFacts::default()
+                    })),
                     rang: true,
                     reported: true,
                     ..PaneStateChanged::default()
@@ -3065,6 +3084,8 @@ mod tests {
                 PaneStateChanged {
                     pane_id: "p2".to_string(),
                     state: "idle".to_string(),
+                    idle_since_ms: Some(1_700_000_000_200),
+                    last_input_ms: Some(1_700_000_000_300),
                     ..PaneStateChanged::default()
                 },
             ],
@@ -3074,7 +3095,16 @@ mod tests {
         assert_eq!(json["panes"][0]["state"], "unreachable", "{json}");
         assert_eq!(json["panes"][0]["last_state"], "blocked", "{json}");
         assert!(json["panes"][1]["last_state"].is_null(), "{json}");
-        for stale in ["facts", "progress", "unread_input", "rang", "reported", "subtitle"] {
+        for stale in [
+            "facts",
+            "progress",
+            "unread_input",
+            "rang",
+            "reported",
+            "subtitle",
+            "idle_since_ms",
+            "last_input_ms",
+        ] {
             assert!(json["panes"][0].get(stale).is_none(), "{stale} read as current: {json}");
             assert!(json["panes"][1].get(stale).is_some(), "a live pane lost {stale}: {json}");
         }

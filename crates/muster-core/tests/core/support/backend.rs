@@ -234,6 +234,8 @@ pub(crate) fn read_pane(given: &Value) -> Pane {
         maker: optional(given, "maker").map(PaneId::new),
         maker_closed: false,
         state_since_ms: None,
+        idle_since_ms: None,
+        last_input_ms: None,
     }
 }
 
@@ -241,6 +243,7 @@ fn read_facts(given: &Value) -> AgentFacts {
     AgentFacts {
         #[expect(clippy::cast_possible_truncation, reason = "a percentage, which an f32 holds")]
         context_used: given.get("contextUsed").and_then(Value::as_f64).map(|used| used as f32),
+        context_tokens: given.get("contextTokens").and_then(Value::as_u64),
         subagents: given
             .get("subagents")
             .and_then(Value::as_u64)

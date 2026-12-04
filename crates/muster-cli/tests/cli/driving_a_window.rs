@@ -580,6 +580,7 @@ fn what_an_agent_says_and_a_bell_are_in_the_window(
     let report = muster_daemon_proto::pane_request::Report {
         pane: pane.to_string(),
         context_used: Some(64.0),
+        context_tokens: Some(420_000),
         ..Default::default()
     };
     muster_harness::requests::expect(
@@ -597,6 +598,11 @@ fn what_an_agent_says_and_a_bell_are_in_the_window(
         (described["rang"] == json!(true) && !described["facts"].is_null()).then_some(described)
     });
     assert_eq!(described["facts"]["context_used"], json!(64.0), "{described}");
+    assert_eq!(described["facts"]["context_tokens"], json!(420_000), "{described}");
+    assert!(
+        described["last_input_ms"].as_u64().is_some(),
+        "pane send updated last_input_ms: {described}"
+    );
     assert_eq!(described["facts"]["waiting"], Value::Null, "nothing said is null: {described}");
     assert_eq!(described["unreadable"], json!(false), "{described}");
     assert_eq!(described["adapter"], Value::Null, "no agent, so no adapter: {described}");

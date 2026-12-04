@@ -2129,6 +2129,10 @@ impl Session {
             thresholds: pane.thresholds.clone().map(Box::new),
             clearable: pane.clearable,
             markable_unread: pane.agent.is_some() && state == AgentState::Idle,
+            idle_since_ms: (state == AgentState::Idle).then_some(pane.idle_since_ms).flatten(),
+            last_input_ms: (state != AgentState::Unreachable)
+                .then_some(pane.last_input_ms)
+                .flatten(),
         }
     }
 
@@ -5288,6 +5292,11 @@ pub(crate) struct PaneAgent {
     /// Whether it can be marked unread: an agent this window paints idle, which has finished
     /// and been seen, as its daemon holds it.
     pub markable_unread: bool,
+    /// When the agent entered shown state idle (after waiting and done overlays), in ms since
+    /// Unix epoch by its daemon's clock. None when not shown idle or unknown.
+    pub idle_since_ms: Option<u64>,
+    /// When the pane last accepted input, in ms since Unix epoch by its daemon's clock.
+    pub last_input_ms: Option<u64>,
 }
 
 /// The session a pane's agent runs, as it reported it, and how its daemon resumes it.

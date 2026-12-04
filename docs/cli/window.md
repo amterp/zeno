@@ -217,17 +217,24 @@ One entry per pane every followed daemon holds, on screen or not.
   `unreachable`.
 - `last_state` - what the pane read before its machine stopped answering, while `state` is
   `unreachable`; `null` otherwise. Such a pane leaves out `subtitle`, `facts`, `progress`,
-  `unread_input`, `rang` and `reported`, which would read as the present, and the fields it keeps
-  are from then.
+  `unread_input`, `rang`, `reported`, `idle_since_ms` and `last_input_ms`, which would read as the
+  present, and the fields it keeps are from then.
+- `idle_since_ms` - when the pane's agent last entered shown state `idle` (after `waiting` and
+  `done` overlays), in milliseconds since the Unix epoch by its daemon's clock; `null` while the
+  pane is not shown `idle` or when the daemon did not see it become idle.
+- `last_input_ms` - when the pane last accepted interactive or programmatic input (keyboard, paste,
+  `pane send`, or doorbell wake), in milliseconds since the Unix epoch by its daemon's clock; `null`
+  until input is accepted.
 - `reported` - whether the state is the agent's own report rather than what Muster read off its
   screen.
 - `unreadable` - whether Muster's rules have stopped reading this agent's screen. Its state is
   then only what the agent reports, and `unknown` while it has reported nothing: said rather than
   guessed.
 - `facts` - what the agent says about itself, `null` while it has said nothing: `context_used`
-  (0 to 100), `subagents`, `model`, `effort` (the reasoning effort its model runs at, as its
-  harness names it: `high`), `cost_usd`, `waiting` (what it ended its turn to wait on) and
-  `other`, its own keys. `context_used`, `model`, `effort`, `cost_usd` and `waiting` are `null`
+  (0 to 100), `context_tokens` (raw context size in tokens, where the harness's adapter reports
+  one), `subagents`, `model`, `effort` (the reasoning effort its model runs at, as its harness
+  names it: `high`), `cost_usd`, `waiting` (what it ended its turn to wait on) and `other`, its own
+  keys. `context_used`, `context_tokens`, `model`, `effort`, `cost_usd` and `waiting` are `null`
   until the agent says them, since an agent that never reported its context has not used none of it;
   `subagents` is `0` and `other` is `{}` until then.
 - `progress` - what a program in the pane says of its progress, `{"state", "percent"}`, or `null`.

@@ -4027,6 +4027,15 @@ message PaneStateChanged {
 
   // Whether it can be marked unread (MarkUnread): an agent this window paints idle.
   bool markable_unread = 21;
+
+  // When the pane's agent last entered shown state idle (after waiting and done overlays), in
+  // milliseconds since the Unix epoch by its daemon's clock. Absent when not shown idle or
+  // unknown.
+  optional uint64 idle_since_ms = 22;
+
+  // When the pane last accepted interactive or programmatic input, in milliseconds since the
+  // Unix epoch by its daemon's clock. Absent until input is accepted.
+  optional uint64 last_input_ms = 23;
 }
 
 // The command that resumes a pane's agent session, run in the pane's directory.
@@ -4076,6 +4085,8 @@ message AgentFacts {
   // The reasoning effort its model runs at, as its harness names it: "high". Empty when it has
   // not said, or its model takes none.
   string effort = 7;
+  // Current context size in raw tokens, where the harness's adapter reports one.
+  optional uint64 context_tokens = 8;
 }
 
 // How much of the backend's truth the core currently has.

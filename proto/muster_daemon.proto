@@ -698,6 +698,9 @@ message PaneRequest {
     optional string context_change_id = 19;
     // Since 1.19. A live transcript reported by the pane's foreground harness for session_id.
     SessionTranscript session_transcript = 20;
+    // Since 1.20. Current context size in raw tokens (`AgentFacts.context_tokens`), where the
+    // harness's adapter reports one.
+    optional uint64 context_tokens = 21;
   }
 }
 
@@ -2131,6 +2134,16 @@ message Pane {
   optional string color = 34;
   // Since 1.19. A live observation kept through handoff.
   SessionTranscript session_transcript = 35;
+  // Since 1.20. When the pane's agent last entered shown state idle (after waiting and done
+  // overlays), in milliseconds since the Unix epoch by this daemon's clock. Absent while the
+  // pane is not shown idle or when the daemon did not see it become idle. Kept across a handoff,
+  // and never written to the state file.
+  optional uint64 idle_since_ms = 36;
+  // Since 1.20. When the pane's PTY last accepted interactive or programmatic input (keyboard,
+  // paste, pane send, or doorbell wake), in milliseconds since the Unix epoch by this daemon's
+  // clock. Absent until input is accepted. Kept across a handoff, and never written to the state
+  // file.
+  optional uint64 last_input_ms = 37;
 }
 
 // What a pane's record says of the document it holds. Since 1.17.
@@ -2262,6 +2275,8 @@ message AgentFacts {
   // Since 1.11. The resolved sender whose delivered message ends the wait. Other messages and
   // turns leave it active. A local sender is a pane id, a remote sender a qualified participant.
   optional string waiting_until_message_from = 9;
+  // Since 1.20. Current context size in raw tokens, where the harness's adapter reports one.
+  optional uint64 context_tokens = 10;
 }
 
 enum AgentState {

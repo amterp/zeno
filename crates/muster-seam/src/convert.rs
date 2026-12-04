@@ -35,7 +35,7 @@ pub(crate) fn pane_state(agent: &PaneAgent) -> proto::PaneStateChanged {
         unreadable: agent.unreadable,
         prompt_covered_by: agent.prompt_covered_by.clone(),
         wake_held: agent.wake_held.clone(),
-        facts: (agent.facts != AgentFacts::default()).then(|| facts(&agent.facts)),
+        facts: (agent.facts != AgentFacts::default()).then(|| Box::new(facts(&agent.facts))),
         progress: agent.progress.map(|progress| {
             Box::new(proto::PaneProgress {
                 state: progress.state.as_str().to_string(),
@@ -65,6 +65,8 @@ pub(crate) fn pane_state(agent: &PaneAgent) -> proto::PaneStateChanged {
         thresholds: agent.thresholds.as_deref().map(|applied| Box::new(thresholds(applied))),
         clearable: agent.clearable,
         markable_unread: agent.markable_unread,
+        idle_since_ms: agent.idle_since_ms,
+        last_input_ms: agent.last_input_ms,
     }
 }
 
@@ -89,6 +91,7 @@ pub(crate) fn thresholds(applied: &muster_core::compaction::Applied) -> proto::P
 fn facts(facts: &AgentFacts) -> proto::AgentFacts {
     proto::AgentFacts {
         context_used: facts.context_used,
+        context_tokens: facts.context_tokens,
         subagents: facts.subagents,
         model: facts.model.clone().unwrap_or_default(),
         effort: facts.effort.clone().unwrap_or_default(),

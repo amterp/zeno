@@ -348,6 +348,7 @@ fn codexs_hooks_report_its_context_from_its_transcripts_last_token_count() {
         );
         let said = std::fs::read_to_string(&arguments).unwrap();
         assert!(said.starts_with("[report][--context-used][2.96"), "{event} in {shell}: {said}");
+        assert!(said.contains("[--context-tokens][19313]"), "{event} in {shell}: {said}");
         // The effort changes only between turns, so it is read once a turn ends rather than
         // after every tool call.
         let model = if event == "Stop" {
@@ -409,6 +410,7 @@ fn codexs_post_compact_hook_reports_the_context_the_compaction_left() {
         );
         let said = std::fs::read_to_string(&arguments).unwrap();
         assert!(said.starts_with("[report][--context-used][3.95"), "{shell}: {said}");
+        assert!(said.ends_with("[--context-tokens][30291]"), "{shell}: {said}");
     }
 }
 
@@ -656,12 +658,12 @@ fn opencodes_plugin_reports_what_each_recorded_event_means() {
             "[report][--clear]",
             "[report][--agent][opencode][--session-id][ses_efa44b0b5ffejqYaVzzLoccB84]",
             "[report][--agent][opencode][--state][working]",
-            "[report][--context-used][9.77][--model][opencode/big-pickle][--cost-usd][0.0000]",
+            "[report][--context-used][9.77][--context-tokens][19545][--model][opencode/big-pickle][--cost-usd][0.0000]",
             "[report][--agent][opencode][--state][idle]",
             "[report][--agent][opencode][--state][working]",
             "[report][--agent][opencode][--state][blocked]",
             "[report][--agent][opencode][--state][working]",
-            "[report][--context-used][9.80][--model][opencode/big-pickle][--cost-usd][0.0000]",
+            "[report][--context-used][9.80][--context-tokens][19593][--model][opencode/big-pickle][--cost-usd][0.0000]",
             "[report][--agent][opencode][--state][idle]",
             "[report][--agent][opencode][--state][working]",
             "[report][--agent][opencode][--state][idle]",
@@ -681,7 +683,8 @@ fn opencodes_plugin_leaves_a_sub_agents_session_out() {
             "[report][--agent][opencode][--session-id][ses_efa286cb7ffexqbZM4JCqf5tgd]",
             "[report][--agent][opencode][--state][working]",
             "[report][--cost-usd][0.0000]",
-            "[report][--context-used][9.28][--model][opencode/big-pickle][--cost-usd][0.0000]",
+            "[report][--context-used][9.28][--context-tokens][18550][--model][opencode/big-pickle][--cost-usd][0.0000]",
+            "[report][--context-used][9.28][--context-tokens][18552][--model][opencode/big-pickle][--cost-usd][0.0000]",
             "[report][--agent][opencode][--state][idle]",
         ]
     );
@@ -719,7 +722,7 @@ fn opencodes_plugin_counts_a_sub_agents_permission_prompt_and_spend() {
             "[report][--agent][opencode][--state][blocked]",
             "[report][--agent][opencode][--state][working]",
             "[report][--cost-usd][0.2500]",
-            "[report][--context-used][10.00][--model][opencode/big-pickle][--cost-usd][0.7500]",
+            "[report][--context-used][10.00][--context-tokens][20000][--model][opencode/big-pickle][--cost-usd][0.7500]",
             "[report][--agent][opencode][--state][idle]",
         ]
     );
@@ -742,10 +745,10 @@ fn opencodes_plugin_follows_a_switch_to_another_session() {
         [
             "[report][--clear]",
             "[report][--agent][opencode][--session-id][ses_a]",
-            "[report][--context-used][10.00][--model][opencode/big-pickle][--cost-usd][0.5000]",
+            "[report][--context-used][10.00][--context-tokens][20000][--model][opencode/big-pickle][--cost-usd][0.5000]",
             "[report][--agent][opencode][--session-id][ses_b]",
             "[report][--agent][opencode][--state][working]",
-            "[report][--context-used][10.00][--model][opencode/big-pickle][--cost-usd][0.2500]",
+            "[report][--context-used][10.00][--context-tokens][20000][--model][opencode/big-pickle][--cost-usd][0.2500]",
         ]
     );
 }

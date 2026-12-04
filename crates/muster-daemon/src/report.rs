@@ -24,8 +24,9 @@ use crate::session::HANDING_OVER;
 const STDIN_BYTES: u64 = 1 << 20;
 
 /// The flags `--from` may fill: each one that takes one value.
-const FROM_FLAGS: [&str; 14] = [
+const FROM_FLAGS: [&str; 15] = [
     "context-used",
+    "context-tokens",
     "context-session",
     "model",
     "effort",
@@ -40,6 +41,9 @@ const FROM_FLAGS: [&str; 14] = [
     "agent",
     "state",
 ];
+
+/// The integer flags `--from-sum` may fill by summing non-negative integer JSON pointers.
+const FROM_SUM_FLAGS: [&str; 1] = ["context-tokens"];
 
 /// How long a report waits for its daemon, from dialing to the answer. A hook that runs on every
 /// sub-agent and a statusline that runs on every message must not hold their harness up.
@@ -60,12 +64,14 @@ enum Unreported {
 }
 
 const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--context-used PERCENT] \
+    [--context-tokens COUNT] \
     [--context-session ID] [--model NAME] [--effort LEVEL] [--cost-usd DOLLARS] [--subagent-started | --subagent-stopped] \
     [--fact KEY=VALUE]... [--waiting TEXT [--until-exits PID | --until-message-from SENDER]] [--clear] \
     [--agent NAME [--state working|blocked|idle] [--session-name NAME] \
     [--session-id ID [--session-transcript PATH --session-directory DIRECTORY]] \
     [--session-source SOURCE] [--compacting] \
-    [--context-compacted | --compacted-in TRANSCRIPT]] [--from FLAG=POINTER]...\n\n\
+    [--context-compacted | --compacted-in TRANSCRIPT]] [--from FLAG=POINTER]... \
+    [--from-sum FLAG=POINTER,POINTER,...]...\n\n\
     Tells the daemon that owns this pane what the agent in it says about itself. The pane is \
     $MUSTER_PANE unless --pane names another, by its id, callsign or name, and the daemon is the one at \
     $MUSTER_DAEMON_SOCKET. --effort is the reasoning effort the model runs at, as the harness \
@@ -104,7 +110,9 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--context-used P
     if it stays silent. All three need --agent. \
     --from fills a flag from the JSON object on stdin, which a harness hands its hooks and \
     statusline: --from context-used=/context_window/used_percentage reads that JSON pointer, a \
-    number or text, as --context-used's value. A value missing or null leaves the flag out, and \
+    number or text, as --context-used's value. --from-sum FLAG=POINTER,POINTER,... sums non-negative \
+    integer pointers (for --context-tokens), treating missing or null terms as zero and omitting the \
+    flag when every pointer is missing or null. A value missing or null leaves the flag out, and \
     a flag given later replaces one given before, so --session-name '' before a --from \
     session-name says no name when the JSON has none, and --from session-id=/session_id reads \
     the id a hook is handed. Stdin is read only for --from, and never from a terminal. A report \
@@ -184,7 +192,7 @@ fn filled_from(
     arguments: Vec<String>,
     stdin: impl FnOnce() -> Result<String, String>,
 ) -> Result<Filled, String> {
-    if !arguments.iter().any(|argument| argument == "--from") {
+    if !arguments.iter().any(|argument| argument == "--from" || argument == "--from-sum") {
         return Ok(Filled { arguments, came_up_empty: false });
     }
     let json: serde_json::Value = serde_json::from_str(&stdin()?).map_err(|error| {
@@ -194,6 +202,49 @@ fn filled_from(
     let mut found = false;
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
+        if argument == "--from-sum" {
+            let given = arguments.next().ok_or("--from-sum needs a value")?;
+            let (flag, pointers) = given
+                .split_once('=')
+                .ok_or(format!("--from-sum {given} is not FLAG=POINTER,..."))?;
+            if !FROM_SUM_FLAGS.contains(&flag) {
+                return Err(format!(
+                    "--from-sum {given} names {flag}, and --from-sum fills only {}",
+                    FROM_SUM_FLAGS.join(", ")
+                ));
+            }
+            let mut sum: u64 = 0;
+            let mut any = false;
+            for pointer in pointers.split(',') {
+                if pointer.is_empty() {
+                    return Err(format!("--from-sum {given} has an empty JSON pointer"));
+                }
+                match json.pointer(pointer) {
+                    None | Some(serde_json::Value::Null) => {}
+                    Some(serde_json::Value::Number(number)) => {
+                        let count = number.as_u64().ok_or_else(|| {
+                            format!(
+                                "--from-sum {given} found {number} at {pointer}, which is not a \
+                                 non-negative integer"
+                            )
+                        })?;
+                        sum = sum.saturating_add(count);
+                        any = true;
+                    }
+                    Some(other) => {
+                        return Err(format!(
+                            "--from-sum {given} found {other} at {pointer}, which is not a \
+                             non-negative integer"
+                        ));
+                    }
+                }
+            }
+            if any {
+                filled.extend([format!("--{flag}"), sum.to_string()]);
+                found = true;
+            }
+            continue;
+        }
         if argument != "--from" {
             filled.push(argument);
             continue;
@@ -287,6 +338,14 @@ fn parse(
                         .map_err(|_| format!("--context-used {given} is not a number"))?,
                 );
             }
+            "--context-tokens" => {
+                let given = value("--context-tokens")?;
+                report.context_tokens = Some(
+                    given
+                        .parse()
+                        .map_err(|_| format!("--context-tokens {given} is not a token count"))?,
+                );
+            }
             "--context-session" => report.context_session = Some(value("--context-session")?),
             "--model" => report.model = Some(value("--model")?),
             "--effort" => report.effort = Some(value("--effort")?),
@@ -337,15 +396,7 @@ fn parse(
                 report.set_context_change(proto::ContextChangeKind::Compacted);
             }
             "--agent" => report.agent = value("--agent")?,
-            "--state" => {
-                let given = value("--state")?;
-                report.set_state(match given.as_str() {
-                    "working" => proto::AgentState::Working,
-                    "blocked" => proto::AgentState::Blocked,
-                    "idle" => proto::AgentState::Idle,
-                    _ => return Err(format!("--state {given} is not working, blocked or idle")),
-                });
-            }
+            "--state" => report.set_state(parse_state(&value("--state")?)?),
             "--help" | "-h" => return Ok(Parsed::Help),
             other => return Err(format!("{other} is not an option")),
         }
@@ -362,6 +413,15 @@ fn parse(
         "MUSTER_PANE is not set, so this is not running in a Muster pane; name one with --pane",
     )?;
     Ok(Parsed::Report(Box::new(report), compaction_in))
+}
+
+fn parse_state(given: &str) -> Result<proto::AgentState, String> {
+    match given {
+        "working" => Ok(proto::AgentState::Working),
+        "blocked" => Ok(proto::AgentState::Blocked),
+        "idle" => Ok(proto::AgentState::Idle),
+        _ => Err(format!("--state {given} is not working, blocked or idle")),
+    }
 }
 
 fn set_subagent_change(report: &mut pane_request::Report, flag: &str) -> Result<(), String> {
@@ -691,6 +751,30 @@ mod tests {
             Some("🤖 A"),
             "a later flag replaces an earlier"
         );
+    }
+
+    #[test]
+    fn from_sum_adds_present_integer_pointers_and_skips_when_all_absent() {
+        let arguments = [
+            "--from-sum",
+            "context-tokens=/context_window/current_usage/input_tokens,/context_window/current_usage/cache_creation_input_tokens,/context_window/current_usage/cache_read_input_tokens",
+        ];
+        let full = r#"{"context_window":{"current_usage":{"input_tokens":3,"cache_creation_input_tokens":4,"cache_read_input_tokens":43791}}}"#;
+        assert_eq!(filled(&arguments, full).unwrap(), ["--context-tokens", "43798"]);
+
+        let partial = r#"{"context_window":{"current_usage":{"input_tokens":100,"cache_read_input_tokens":null}}}"#;
+        assert_eq!(filled(&arguments, partial).unwrap(), ["--context-tokens", "100"]);
+
+        let empty = filled_from(arguments.map(String::from).to_vec(), || {
+            Ok(r#"{"context_window":{"current_usage":null}}"#.to_string())
+        })
+        .unwrap();
+        assert!(empty.arguments.is_empty());
+        assert!(empty.came_up_empty);
+
+        let negative = r#"{"context_window":{"current_usage":{"input_tokens":-1}}}"#;
+        assert!(filled(&arguments, negative).unwrap_err().contains("non-negative integer"));
+        assert!(filled(&["--from-sum", "model=/a"], "{}").unwrap_err().contains("fills only"));
     }
 
     #[test]

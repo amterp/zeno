@@ -343,6 +343,7 @@ fn a_wait_on_context_ends_when_the_agent_says_it(here: &Here) {
     let report = proto::pane_request::Report {
         pane: "p2".to_string(),
         context_used: Some(85.0),
+        context_tokens: Some(425_000),
         ..Default::default()
     };
     expect(
@@ -352,6 +353,9 @@ fn a_wait_on_context_ends_when_the_agent_says_it(here: &Here) {
     );
     // `done`: the wait before this one left a finish nobody has looked at.
     assert_eq!(ok(&wait.wait_with_output().unwrap()), "p2  done  85% context");
+    let listed: Value = serde_json::from_str(&ok(&here.muster(&["--json", "window"]))).unwrap();
+    let p2 = listed["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == json!("p2"));
+    assert_eq!(p2.map(|p2| &p2["facts"]["context_tokens"]), Some(&json!(425_000)), "{listed}");
 }
 
 /// With no window, `pane unread` asks the daemon, which paints the idle agent `done` until it is
@@ -361,12 +365,20 @@ fn a_pane_is_marked_unread_by_the_daemon(here: &Here) {
     let listed: Value = serde_json::from_str(&ok(&here.muster(&["--json", "window"]))).unwrap();
     let p2 = listed["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == json!("p2"));
     assert_eq!(p2.map(|p2| &p2["state"]), Some(&json!("done")), "{listed}");
+    assert_eq!(p2.map(|p2| &p2["idle_since_ms"]), Some(&Value::Null), "{listed}");
     let refused = refused_with(&here.muster(&["pane", "unread", "--pane", "p1"]), 1);
     assert!(refused.contains("runs no agent"), "{refused}");
 
     let seen = proto::pane_request::Seen { panes: vec!["p2".to_string()] };
     let seen = pane(proto::pane_request::Request::Seen(seen));
     expect(&mut here.daemon.connect(), seen, proto::Outcome::Done);
+    let after: Value = serde_json::from_str(&ok(&here.muster(&["--json", "window"]))).unwrap();
+    let p2 = after["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == json!("p2"));
+    assert_eq!(p2.map(|p2| &p2["state"]), Some(&json!("idle")), "{after}");
+    assert!(
+        p2.and_then(|p2| p2["idle_since_ms"].as_u64()).is_some(),
+        "seen restored shown idle with idle_since_ms: {after}"
+    );
 }
 
 /// With no window, `pane compact` asks the daemon, and a shell, which has no context, is refused.

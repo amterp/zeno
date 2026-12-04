@@ -115,6 +115,9 @@ pub(crate) fn features() -> api::Features {
             "machines.linked".into(),
             "groups.linked".into(),
             "machines.ssh_links".into(),
+            "pane.facts.context_tokens".into(),
+            "pane.idle_since_ms".into(),
+            "pane.last_input_ms".into(),
         ],
     }
 }

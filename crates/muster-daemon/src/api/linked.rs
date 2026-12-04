@@ -467,6 +467,7 @@ impl Linked {
             }
             pane.last_state = pane.state;
             pane.set_state(api::PaneState::Unreachable);
+            pane.idle_since_ms = None;
             held.take(hub, pane, None);
         }
         held.set_state(hub, api::SourceState::Unreachable, now_ms);

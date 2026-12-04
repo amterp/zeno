@@ -143,6 +143,13 @@ pub struct Pane {
     /// since the Unix epoch by that daemon's clock. None when the daemon did not see it begin,
     /// as after a restart, or is too old to say.
     pub state_since_ms: Option<u64>,
+    /// When its daemon saw the agent enter shown state `Idle` (after `waiting` and `done`
+    /// overlays), in milliseconds since the Unix epoch by that daemon's clock. None when not
+    /// shown idle or unknown.
+    pub idle_since_ms: Option<u64>,
+    /// When the pane last accepted interactive or programmatic input, in milliseconds since the
+    /// Unix epoch by that daemon's clock. None until input is accepted.
+    pub last_input_ms: Option<u64>,
 }
 
 /// The command that resumes a pane's agent session, as its daemon will run it.
@@ -268,6 +275,8 @@ impl ProgressState {
 pub struct AgentFacts {
     /// How much of its context window is in use, from 0 to 100.
     pub context_used: Option<f32>,
+    /// Current context size in raw tokens, where the harness's adapter reports one.
+    pub context_tokens: Option<u64>,
     /// How many sub-agents it has running.
     pub subagents: u32,
     pub model: Option<String>,

@@ -167,6 +167,11 @@ pub(crate) struct PaneIo {
     /// What the screen showed as the pane's agent last went to work.
     turn: Mutex<Option<TurnMark>>,
     directories_said: AtomicU64,
+    /// When the pane's PTY last accepted interactive or programmatic input, in ms since Unix
+    /// epoch; zero until input has been accepted.
+    last_input_ms: AtomicU64,
+    /// The `last_input_ms` last published to the session via `Reported::Input`, zero if none.
+    last_input_reported_ms: AtomicU64,
 }
 
 /// What a pane's screen showed as its agent went to work, which a read of the turn starts after.
@@ -241,6 +246,9 @@ impl TypedBy {
         self != TypedBy::Someone
     }
 }
+
+/// Minimum interval between standalone `Reported::Input` updates for rapid typing bursts.
+pub(crate) const INPUT_REPORT_COOLDOWN_MS: u64 = 1_000;
 
 /// How soon after something is typed the agent going to work is taken for that line's turn
 /// rather than one of its own: an agent takes a line it is typed in well under this.
@@ -396,6 +404,57 @@ impl PaneIo {
 
     fn take_self_report(&self) -> Option<(String, muster_detect::State)> {
         poison::lock(&self.self_report, "daemon.pane.self_report").take()
+    }
+
+    /// Notes that the pane's PTY accepted interactive or programmatic input at `at_ms`. Returns
+    /// `Some(at_ms)` when the session should be notified immediately (leading edge after at least
+    /// [`INPUT_REPORT_COOLDOWN_MS`] quiet, or the first input ever).
+    pub(crate) fn record_accepted_input(&self, at_ms: u64) -> Option<u64> {
+        let at_ms = at_ms.max(1);
+        self.last_input_ms.fetch_max(at_ms, Ordering::Release);
+        loop {
+            let reported = self.last_input_reported_ms.load(Ordering::Acquire);
+            if reported != 0 && at_ms.saturating_sub(reported) < INPUT_REPORT_COOLDOWN_MS {
+                return None;
+            }
+            if self
+                .last_input_reported_ms
+                .compare_exchange(reported, at_ms, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                return Some(at_ms);
+            }
+        }
+    }
+
+    /// When the pane's PTY last accepted interactive or programmatic input, if ever.
+    pub(crate) fn last_input_ms(&self) -> Option<u64> {
+        Some(self.last_input_ms.load(Ordering::Acquire)).filter(|&ms| ms != 0)
+    }
+
+    /// Returns a trailing `last_input_ms` to publish once [`INPUT_REPORT_COOLDOWN_MS`] has elapsed
+    /// since the last reported timestamp and newer input arrived during the cooldown.
+    fn take_trailing_input(&self, now_ms: u64) -> Option<u64> {
+        let live = self.last_input_ms.load(Ordering::Acquire);
+        if live == 0 {
+            return None;
+        }
+        loop {
+            let reported = self.last_input_reported_ms.load(Ordering::Acquire);
+            if live <= reported {
+                return None;
+            }
+            if reported != 0 && now_ms.saturating_sub(reported) < INPUT_REPORT_COOLDOWN_MS {
+                return None;
+            }
+            if self
+                .last_input_reported_ms
+                .compare_exchange(reported, live, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                return Some(live);
+            }
+        }
     }
 
     /// Notes typed input written at `at`; `by` is who typed it, none for the pointer's, which is
@@ -1198,6 +1257,8 @@ impl Pane {
             begun: Begun::new(process),
             turn: Mutex::new(None),
             directories_said: AtomicU64::new(0),
+            last_input_ms: AtomicU64::new(record.last_input_ms.unwrap_or(0)),
+            last_input_reported_ms: AtomicU64::new(record.last_input_ms.unwrap_or(0)),
         });
         let pane = record.pane.clone();
 
@@ -1546,6 +1607,9 @@ impl Reader {
             }
             // Ridden on detection's ticks, which come at least twice a second.
             self.look_at_input(now);
+            if let Some(at_ms) = self.io.take_trailing_input(crate::state_since::now_ms()) {
+                self.reports.send(self.io.serial, Reported::Input(at_ms));
+            }
             if watched[0].revents == 0 {
                 continue;
             }
@@ -1857,6 +1921,8 @@ impl PaneIo {
             begun: Begun::new(None),
             turn: Mutex::new(None),
             directories_said: AtomicU64::new(0),
+            last_input_ms: AtomicU64::new(0),
+            last_input_reported_ms: AtomicU64::new(0),
         })
     }
 

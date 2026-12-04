@@ -392,7 +392,9 @@ fn on_screen() -> Vec<String> {
 /// where the keyboard is, and this test is about the second.
 fn keyboard() -> Option<String> {
     match answer(request::Payload::ReadWindow(muster::proto::ReadWindow::default())).payload {
-        Some(response::Payload::Window(window)) => crate::view::keyboard_pane(&window.view?),
+        Some(response::Payload::Window(window)) => {
+            crate::view::keyboard_pane(window.view.as_deref()?)
+        }
         other => panic!("asking what the window is showing answered {other:?}"),
     }
 }

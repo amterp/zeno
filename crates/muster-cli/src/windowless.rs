@@ -1405,14 +1405,17 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> muster_proto::PaneS
         unreadable: pane.screen_unreadable,
         prompt_covered_by: pane.prompt_covered_by.clone(),
         wake_held: pane.wake_held.clone(),
-        facts: said.then(|| muster_proto::AgentFacts {
-            context_used: facts.context_used,
-            subagents: facts.subagents,
-            model: facts.model.unwrap_or_default(),
-            effort: facts.effort.unwrap_or_default(),
-            cost_usd: facts.cost_usd,
-            waiting: facts.waiting.unwrap_or_default(),
-            other: facts.other.into_iter().collect(),
+        facts: said.then(|| {
+            Box::new(muster_proto::AgentFacts {
+                context_used: facts.context_used,
+                context_tokens: facts.context_tokens,
+                subagents: facts.subagents,
+                model: facts.model.unwrap_or_default(),
+                effort: facts.effort.unwrap_or_default(),
+                cost_usd: facts.cost_usd,
+                waiting: facts.waiting.unwrap_or_default(),
+                other: facts.other.into_iter().collect(),
+            })
         }),
         progress: None,
         rang: false,
@@ -1441,6 +1444,8 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> muster_proto::PaneS
         thresholds: pane_thresholds(pane).map(Box::new),
         clearable: pane.agent_clears,
         markable_unread: pane.agent.is_some() && state_of(pane) == AgentState::Idle,
+        idle_since_ms: pane.idle_since_ms,
+        last_input_ms: pane.last_input_ms,
     }
 }
 
