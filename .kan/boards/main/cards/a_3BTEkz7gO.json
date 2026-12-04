@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "lua-plugin-api",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796404664406,
+  "creator": "Alexander Terp",
+  "description": "From the 2026-12-04 design review of the Lua runtime (P2s and a P3), not yet built:\n\n- **API version rule.** `api = 1` describes the standalone runtime, the daemon with intents refused, and the daemon with live intents. Pick a compatibility rule for the first author release (a breakable API version plus a list of implemented capabilities fits pre-1.0) and check it in offline and daemon loads.\n- **Same-named plugins.** A plugin replaces another of its name whole, but stores load by name alone, so the winner inherits the old one's timers, records and pending answers. Also: same-named plugins on two machines, where a carried `cancel` takes back the receiving daemon's own plugin's queued work of that op. Decide whether override takes over state or is isolated by source, and scope carried work's tickets by origin. Validate a package candidate before activating it.\n- **JSON round-trip.** JSON null and empty arrays do not survive Lua tables. State the supported subset or give constructors.\n- **One banner verb.** `ui.banner` and `muster.tell_person` name one operation; keep one. Decide whether a pane action's prompt works over SSH or is shown as unavailable there.\n- **P3:** `block` in Lua vs `block_since_ms` on the wire; say which guards run at admission and which before typing.\n\nai-proposed: the same-named-plugin state question and the SSH prompt behavior need the owner's answer. Recommend: isolate state by source, and route a prompt back to the origin window.",
+  "id": "a_3BTEkz7gO",
+  "position": "b2T",
+  "provenance": "ai-proposed",
+  "title": "Lua plugin API before the first author release: version rule, same-named plugins, JSON round-trip, one banner verb",
+  "type": "chore",
+  "updated_at_millis": 1796404664406,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796404664406}
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "plugin-intent",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796404664661,
+  "creator": "Alexander Terp",
+  "description": "Three review rounds of the Lua intents work each found new retry cases, fixed with unit tests only. Add daemon tests of lost-then-retry for each carried path (guarded post, tell_person, wake_again that actually rings, TellMaker from a far helper's plugin to its maker). And fix the spin: when A carries a notice to B whose group home C is offline, A's retries on `lost` reach B and end `lost` at once, so a handler retrying on `lost` spins at link speed; B should answer that its downstream machine is unreachable so A declines the retry.\n\nagent-approved: fixes a defect and covers work the owner asked for (Lua plugins step 3).",
+  "id": "a_3BTElPjrQ",
+  "position": "b2U",
+  "provenance": "agent-approved",
+  "title": "Plugin intent retries get two- and three-machine daemon tests per path, and a relayed retry does not spin",
+  "type": "bug",
+  "updated_at_millis": 1796404664661,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796404664661}
+  ]
+}
