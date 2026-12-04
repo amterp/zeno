@@ -9,19 +9,20 @@
     "a_3B65FEz8P",
     "a_3B65Fe4vO"
   ],
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796352606238,
   "creator": "Alexander Terp",
   "description": "Ruled by the owner on 2026-12-03 (Fencil: package-fetching-and-pinning). One shared package fetcher/pinner covers harness adapters, Lua plugins, and themes rather than duplicating git-clone and SSH-sync plumbing per kind.\n\n## Build\n\n- [packages] table in config.toml records named git repos (or local paths), their pinned commit SHA, and optional auto_update = false (off by default).\n- A package repo carries a muster-package.toml manifest and any combination of harnesses/, plugins/, and themes/ subdirectories.\n- CLI: muster package add \u003cgit URL | path\u003e, muster package update [name] (moves pin and prints what changed), muster package remove \u003cname\u003e, muster package list.\n- Nothing fetches on its own at launch or config reload unless auto_update = true was explicitly opted into for that source. A synced config.toml naming a missing package reports it in muster package list and fetches when asked.\n- Updates are validated (manifest/plugin/theme checks + symlink containment inside the package dir) before replacing loaded state; invalid updates keep the previous checkout.\n- SSH machines receive package files over the daemon link from the laptop (into an isolated synced dir, never clobbering remote dotfiles) and are never asked to git-clone directly.\n- muster harness list, muster plugin list, and theme lookup all read from the same layered sources (built-in \u003c installed packages \u003c local ~/.muster/) and report provenance and shadowing.\n\nUpdate docs/configuration.md from 'Muster fetches nothing' to 'Muster fetches nothing a person did not explicitly name'.",
   "id": "a_3B7OUC94F",
   "parent": "a_3B65D4TzV",
-  "position": "ZJz",
+  "position": "YsF",
   "provenance": "approved",
   "title": "Shared package manager (muster package add/update/list/remove) for harnesses, Lua plugins, and themes",
   "type": "feature",
-  "updated_at_millis": 1796358275911,
+  "updated_at_millis": 1796418201668,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796352606238},
-    {"field":"column","value":"backlog-hi","at":1796358201952}
+    {"field":"column","value":"backlog-hi","at":1796358201952},
+    {"field":"column","value":"done","at":1796418201668}
   ]
 }

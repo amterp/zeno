@@ -8,19 +8,20 @@
   "blocked_by": [
     "a_3B7OS774L"
   ],
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796352605750,
   "creator": "Alexander Terp",
   "description": "Approved as part of the v1 Lua runtime (Fencil: lua-ui-and-cli-surfaces). Allows user and built-in Lua plugins to expose custom state, event streams, and actions over the MIP-10 daemon API for external tools (such as a phone client or dashboard) to consume and drive.\n\n## Build\n\n- **Custom records:** pane:set_record(ns, key, value, opts) and muster.set_record(ns, key, value, opts), namespaced under the plugin id, included in api.subscribe snapshots so late-joining clients see current state immediately, streamed on update, with optional persist = true backed by PluginStore.\n- **Custom events:** muster.emit(ns, name, payload), fire-and-forget structured events streamed over api.subscribe and muster events --json.\n- **Custom actions:** muster.action(name, spec, fn) callable through the daemon API as well as the omni bar, keybindings, and CLI.\n- Strict namespacing (cannot collide with Muster's typed protobuf fields) plus size and rate limits so a buggy plugin cannot flood subscribers.\n\n## Done when\n\nAn integration test registers a Lua plugin that sets a persisted record, emits an event, and exposes an action; an API subscriber receives the record in its initial snapshot, sees live updates and events, invokes the custom action, and still sees the persisted record after a daemon handoff.",
   "id": "a_3B7OTP69P",
   "parent": "a_3B65IZ4md",
-  "position": "ZJl",
+  "position": "YsE",
   "provenance": "approved",
   "title": "Lua plugins can publish custom records, events, and callable actions through the daemon API",
   "type": "feature",
-  "updated_at_millis": 1796358275395,
+  "updated_at_millis": 1796418201864,
   "history": [
     {"field":"column","value":"uncommitted","at":1796352605750},
-    {"field":"column","value":"backlog-hi","at":1796358177940}
+    {"field":"column","value":"backlog-hi","at":1796358177940},
+    {"field":"column","value":"done","at":1796418201864}
   ]
 }

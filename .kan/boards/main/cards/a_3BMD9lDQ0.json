@@ -24,6 +24,12 @@
       "body": "Fixed 2026-12-04 (test-only): the without_a_window row lookup (matched the socket path by substring), the four arranging tests and relay::a_withheld_answer (an unrelated pane record update landing inside the expected sequence). Each reproduced deterministically before the fix and passed 20 runs at load 12-16 after. Not reproduced in 50 runs at load 16-39: api_corpus::subscribing and foreign_master::a_master_without_the_forward_is_ended_and_replaced, so this card stays open for them. Evidence: round-6/baseline-5e*.jsonl.",
       "author": "Alexander Terp",
       "created_at_millis": 1796414051164
+    },
+    {
+      "id": "c_3BYr37Flm",
+      "body": "2026-12-04 batch gate: api_linked::two_clients_of_the_near_daemon_keep_their_operation_ids_apart_on_the_far_one failed under load ('d2s2t25xeh to read Current did not arrive within 20s; passed over []' - the stream was silent, not out of order); passed 3 of 3 alone in 1.4 s.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796418052699
     }
   ],
   "created_at_millis": 1796387919936,
@@ -34,7 +40,7 @@
   "provenance": "agent-approved",
   "title": "Flaky under load: api_corpus::subscribing misses a paneAppeared, fake_ssh foreign_master ends too late",
   "type": "bug",
-  "updated_at_millis": 1796414051164,
+  "updated_at_millis": 1796418052699,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796387919936}
   ]
