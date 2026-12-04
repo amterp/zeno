@@ -18,7 +18,11 @@ impl Presence for Everyone {
 
 fn session(name: &str) -> Caller {
     Caller {
-        inbox: Some(Inbox { socket: format!("/tmp/cc-socks/{name}.sock"), inode: 1 }),
+        inbox: Some(Inbox {
+            socket: format!("/tmp/cc-socks/{name}.sock"),
+            inode: 1,
+            harness: String::new(),
+        }),
         ..Caller::default()
     }
 }
@@ -349,4 +353,15 @@ fn a_name_made_again_in_other_case_keeps_its_number_through_a_failed_first_entry
     let mut restored = Messaging::restore(Memory::default(), saved, store.logs());
     restored.join(&session("a"), Some("a"), Some("review"), &Everyone, 3).unwrap();
     assert_eq!(restored.log("review", 0).unwrap().first().map(|entry| entry.seq), Some(3));
+}
+
+/// An inbox is its address: one kept before callers said their harness is the same inbox as the
+/// one a caller names now, harness and all.
+#[test]
+fn an_inbox_kept_without_its_harness_is_the_same_address() {
+    let kept: Inbox = serde_json::from_str(r#"{"socket":"/tmp/s.sock","inode":7}"#).unwrap();
+    assert_eq!(kept.harness, "");
+    let named = Inbox { harness: "sprocket".to_string(), ..kept.clone() };
+    assert_eq!(kept, named);
+    assert_ne!(kept, Inbox { inode: 8, ..named });
 }

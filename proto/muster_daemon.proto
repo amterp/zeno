@@ -1261,6 +1261,9 @@ message MsgRequest {
     // The socket file's inode. The path is a process id, which the system reuses; the inode
     // tells a new session at the same path from the one that has gone.
     uint64 inode = 2;
+    // The harness the session runs, by id, whose adapter says what a wake on this socket is.
+    // Empty from a caller that did not say, which the daemon then works out when it wakes it.
+    string harness = 3;
   }
 
   // Registers the caller, under `name` or the name it already has, and joins `group`, creating

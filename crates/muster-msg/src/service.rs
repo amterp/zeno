@@ -19,14 +19,24 @@ pub struct HumanWhoState {
     linked: BTreeSet<String>,
 }
 
-/// A Claude Code session's inbox socket. The socket's path is the session's process id, which
-/// the system hands out again once that process is gone, so the file's inode goes with it: a
-/// new session bound to a reused path is a different socket file, and is not taken for the old
-/// participant.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A session's inbox socket. A socket's path is often its session's process id, which the
+/// system hands out again once that process is gone, so the file's inode goes with it: a new
+/// session bound to a reused path is a different socket file, and is not taken for the old
+/// participant. The path and inode are the address, and all of its identity; the harness says
+/// only what a wake on it is.
+#[derive(Debug, Clone, Eq, Serialize, Deserialize)]
 pub struct Inbox {
     pub socket: String,
     pub inode: u64,
+    /// The harness the session runs, by id; empty when the caller did not say.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub harness: String,
+}
+
+impl PartialEq for Inbox {
+    fn eq(&self, other: &Inbox) -> bool {
+        self.socket == other.socket && self.inode == other.inode
+    }
 }
 
 /// Who is asking, as far as its environment says (MIP-4, section 3).

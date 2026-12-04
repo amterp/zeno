@@ -191,8 +191,8 @@ The first name a session reports is the one it started with, not a rename: a pan
 keeps it and gives it to the session, and a pane without one takes the session's. Neither
 direction sets off the other.
 
-Claude Code can also be reached through its own inbox socket, when it has one
-(`muster docs msg`). A harness Muster cannot ring, and that has no hooks fetching, is not woken by
+A harness whose adapter declares an inbox, as Claude Code's does, can also be reached through
+its session's own socket (`muster docs msg`, and "A harness of your own" below). A harness Muster cannot ring, and that has no hooks fetching, is not woken by
 a post: the post says its prompt cannot be read, and exits 6 when nobody else heard it.
 
 ## Installing an adapter
@@ -297,12 +297,29 @@ the harness's can do. `on_failure`, also under `[install]`, is one line printed 
 when a command fails: what usually causes it and how to clear it. A harness with an adapter reads `silent` in `muster window` when it ends a turn
 without reporting, as Claude Code does without its hooks, and one without reads `none`.
 
+A harness whose sessions listen on a socket of their own, so that one outside any pane can still be
+told about a message, declares that inbox:
+
+    [inbox]
+    transport = "unix-line"
+    environment = "SPROCKET_INBOX"
+    wake = '{"type":"message","text":{text:json}}'
+
+`environment` is the variable a session gives the commands it runs, holding its socket's path: a
+`muster msg` command run with it set is that session, and is woken there. `wake` is the one line
+that wakes it, with `{text:json}` where the wake's text goes as a JSON string. `unix-line` is the one
+transport there is: Muster connects to the socket within a second, writes the line and a line
+break within a second, and closes the connection; it takes a session to be there while its socket
+accepts a connection, and a socket to be the same one while its path and its inode are. Claude
+Code's inbox is declared this way.
+
 The daemon reads the directory when it starts and looks at it every couple of seconds, as it does
 `~/.muster/agent-detection/`. It ignores a directory, saying why in `muster harness list`, when:
 
 - its `manifest.toml` is missing, does not parse, needs a newer detection engine, or has an id
   and aliases none of which is the directory's name;
-- its `adapter.toml` is for a contract other than 1;
+- its `adapter.toml` is for a contract other than 1, or has an `[inbox]` missing a key, naming
+  another transport, or with a `wake` that has no `{text:json}` or spans lines;
 - a path written `{dir}/<path>` does not exist, or leads outside the directory once links are
   followed.
 

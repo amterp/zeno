@@ -15,7 +15,7 @@ use muster_daemon_proto::{self as proto, messaging, session_request};
 use muster_harness::requests::{
     beside, close_request, create, expect, in_new_tab, make, session, snapshot, until_text,
 };
-use muster_harness::{Daemon, Input, until_some};
+use muster_harness::{Daemon, FAKE_INBOX, Input, Layout, until_some};
 use serde_json::{Value, json};
 
 fn muster(daemon: &Daemon, arguments: &[&str]) -> Output {
@@ -1212,4 +1212,45 @@ fn ack_marks_the_humans_messages_read_through_one_message() {
 
     let read = ok(&muster(&daemon, &["msg", "--as", "@human", "read"]));
     assert_eq!(read, "--- review #5 | a -> @human ---\nthe eleventh\n--- end review #5 | a ---");
+}
+
+/// A session outside any pane, of a harness whose adapter declares its inbox, is the caller its
+/// inbox names and is woken with the line its adapter declares: nothing about the harness is
+/// Muster's own.
+#[test]
+fn a_session_is_known_and_woken_by_the_inbox_its_harness_declares() {
+    let daemon =
+        Daemon::start_detecting_laid_out("sprocket", Layout::Directory { adapter: true }, &[]);
+    let inbox = daemon.root().join("sprocket.inbox");
+    let listener = std::os::unix::net::UnixListener::bind(&inbox).unwrap();
+    let as_the_session = |arguments: &[&str], inbox: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_muster"))
+            .args(arguments)
+            .env_clear()
+            .env("HOME", daemon.root().join("home"))
+            .env("PATH", "/usr/bin:/bin")
+            .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+            .env(FAKE_INBOX, inbox)
+            .output()
+            .unwrap()
+    };
+    ok(&as_the_session(&["msg", "join", "--name", "receiver", "--group", "review"], &inbox));
+    // Set but empty is no inbox, so the same command is somebody else: the human here.
+    let unset = as_the_session(&["msg", "who", "--group", "review"], Path::new(""));
+    ok(&unset);
+    ok(&muster(&daemon, &["msg", "--as", "sender", "join", "--group", "review"]));
+    ok(&muster(&daemon, &["msg", "--as", "sender", "post", "for the session"]));
+
+    // A connection with nothing on it is the daemon asking whether the session is there.
+    let line = std::iter::repeat_with(|| {
+        let (connection, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(connection), &mut line).unwrap();
+        line
+    })
+    .find(|line| !line.is_empty())
+    .unwrap();
+    let wake: Value = serde_json::from_str(&line).unwrap();
+    let said = wake["to_the_fake_agent"].as_str().unwrap_or_default();
+    assert!(said.contains("review") && said.contains("sender"), "{line}");
 }

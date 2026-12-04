@@ -1,0 +1,15 @@
+id = "adapter-inbox"
+question = "How does a harness declare its sessions' inbox, and how does Muster find and wake it?"
+tags = ["harnesses", "messaging", "adapters"]
+paths = ["crates/muster-adapters/src/inbox.rs", "crates/muster-adapters/src/directory.rs", "crates/muster-cli/src/messaging.rs", "crates/muster-daemon/src/messages/mod.rs", "proto/muster_daemon.proto"]
+
+[[revisions]]
+id = "t152lth5"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A harness's `adapter.toml` (contract 1) may have an `[inbox]` table with three required string keys: `transport`, whose only value is `unix-line`; `environment`, the variable a session gives the commands it runs, holding its socket's path; and `wake`, the one line that wakes a session, with `{text:json}` where the wake's text goes as a JSON string (the placeholder names its escaping, so a raw form can come later). A missing key, another transport, or a wake without the placeholder or spanning lines keeps the file from loading. The `unix-line` transport is Muster's: connect within a second, write the line and a line break within a second, close; a session is there while its socket accepts a connection; a socket is its path and inode. `muster msg` finds the caller's inbox from the adapters in use, read from the harness directories alone and never the override files, taking the first by harness id whose variable is set and non-empty, and sends the socket, its inode and the harness id (`MsgRequest.Inbox.harness`, field 3). The address's identity is its path and inode; the harness only says how to encode. The daemon encodes each inbox wake through that harness's adapter in its own loaded manifests. An inbox with no harness recorded takes the agent detected in its participant's pane, else the only harness in use that declares an inbox, and is not woken, saying why in the log, when neither says. Compiled adapters carry the same description until their harness becomes a directory."
+why = "The owner's ruling harness-inbox-and-hook-formats@r2 put inbox discovery and wire encoding in adapter.toml over a generic bounded Unix transport, with Rust keeping identity, liveness, routing and delivery. The rest was decided while building it. Naming the transport makes a second one a new value, not a guess. Sending the harness id rather than the encoded form keeps the daemon's adapters the one account of what a wake is, and reloads take effect at once. Discovery skips override files because a msg command runs on every tool call of a hooked session and must not wait on a file that cannot hold an adapter. The fallback for an inbox with no harness was asked for during integration, so that an agent joined under an older daemon and waiting for a wake is still woken; the sole-declared-inbox step covers such an agent outside any pane."
+review = "Overnight design decision for morning review"

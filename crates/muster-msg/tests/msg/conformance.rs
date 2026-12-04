@@ -118,6 +118,7 @@ fn caller(step: &Value) -> Caller {
         inbox: text("session").map(|session| Inbox {
             socket: socket(&session),
             inode: step.get("inode").and_then(Value::as_u64).unwrap_or(1),
+            harness: String::new(),
         }),
         pane: text("pane"),
         directory: text("directory"),

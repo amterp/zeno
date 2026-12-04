@@ -53,8 +53,8 @@ its prompt for the turn it is running: keep it for what should change what the a
 now, since it interrupts. `--no-reply` says you want no answer, as \"stand by\" does: it wakes \
 as usual, and a helper of yours that reads it and stops is not reported as idle without posting.
 
-Who you are: `--as NAME` if given, else the Claude Code session you run in (from \
-$CLAUDE_CODE_MESSAGING_SOCKET), else the agent in the pane you run in (from $MUSTER_PANE), else \
+Who you are: `--as NAME` if given, else the session you run in, by the inbox its \
+harness's adapter declares (Claude Code's is $CLAUDE_CODE_MESSAGING_SOCKET), else the agent in the pane you run in (from $MUSTER_PANE), else \
 you are the human. A session that never joined under a \
 name is named after its working directory. If $MUSTER_PANE names a closed pane or one this daemon \
 does not know, a request that does not say who it is from (--as, or join --name) is refused rather \
@@ -326,7 +326,7 @@ fn pick(text: &str) -> Result<Pick, String> {
 }
 
 /// Turns a command line into a request, reading nothing: the caller's identity is what its
-/// environment names, and its inbox's inode is looked up when the request is sent.
+/// environment names, and its inbox is found when the request is sent.
 /// A post's body as given, or where to read it from: a file or stdin, read once sent.
 fn post_body(
     file: Option<&str>,
@@ -348,6 +348,16 @@ fn post_body(
     }
 }
 
+/// The inbox of the session this runs in: the one whose variable an adapter in use declares is
+/// set, as that adapter's harness's. The inode tells this session's socket from a later one bound
+/// to the same path, so a socket that cannot be looked at is no inbox anyone can wake.
+fn inbox_in(environment: &BTreeMap<String, String>) -> Option<msg_request::Inbox> {
+    let manifests = crate::harness::adapters_loaded(environment);
+    let (harness, socket) = manifests.inbox_in(environment)?;
+    let inode = inbox::inode(socket).ok()?;
+    Some(msg_request::Inbox { socket: socket.to_owned(), inode, harness: harness.to_owned() })
+}
+
 pub fn parse(
     verb: &Verb,
     identity: &Identity,
@@ -356,8 +366,7 @@ pub fn parse(
 ) -> Result<Messaging, Failure> {
     let caller = msg_request::Caller {
         as_name: identity.as_name.clone(),
-        inbox: inbox::discover(environment)
-            .map(|socket| msg_request::Inbox { socket: socket.to_owned(), inode: 0 }),
+        inbox: None,
         pane: environment.get(environment::PANE_NAME).filter(|pane| !pane.is_empty()).cloned(),
         directory: here.map(|here| here.display().to_string()),
         // Distinguish unset from present-but-empty: an empty MUSTER_PANE_TOKEN is sent so older
@@ -493,18 +502,8 @@ pub fn run(
             _ => {}
         }
     }
-    if let Some(inbox) = messaging.request.caller.as_mut().and_then(|caller| caller.inbox.as_mut())
-    {
-        // The inode tells this session's socket from a later one bound to the same path. A
-        // socket that cannot be looked at is no inbox anyone can wake.
-        match inbox::inode(&inbox.socket) {
-            Ok(inode) => inbox.inode = inode,
-            Err(_) => {
-                if let Some(caller) = messaging.request.caller.as_mut() {
-                    caller.inbox = None;
-                }
-            }
-        }
+    if let Some(caller) = messaging.request.caller.as_mut() {
+        caller.inbox = inbox_in(environment);
     }
     let socket = daemon::socket_or_refusal(environment)?;
     if let Some(pick) = messaging.answer

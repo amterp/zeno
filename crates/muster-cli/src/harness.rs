@@ -53,13 +53,23 @@ impl Installable {
 /// machine an app runs on, a person's harness directories and override files. Not a daemon's:
 /// installing an adapter or checking a manifest is about this machine, and needs no daemon.
 pub(crate) fn loaded(environment: &BTreeMap<String, String>) -> Manifests {
+    load_layers(environment, true)
+}
+
+/// [`loaded`] without a person's override files, which hold manifests and never an adapter: what
+/// says which adapters are in use, for a command that must not wait on a file it does not need.
+pub(crate) fn adapters_loaded(environment: &BTreeMap<String, String>) -> Manifests {
+    load_layers(environment, false)
+}
+
+fn load_layers(environment: &BTreeMap<String, String>, with_overrides: bool) -> Manifests {
     let shipped = extras(environment, std::env::current_exe().ok())
         .ok()
         .map(|extras| extras.join("harnesses"));
     let home = muster_home(environment).map(PathBuf::from);
     let synced = home.as_deref().map(muster_daemon_proto::install::synced_harnesses);
     let harnesses = home.as_deref().map(|home| home.join("harnesses"));
-    let overrides = home.map(|home| home.join("agent-detection"));
+    let overrides = home.filter(|_| with_overrides).map(|home| home.join("agent-detection"));
     let (manifests, _) = Manifests::load(&Sources {
         shipped: shipped.as_deref(),
         synced: synced.as_deref(),

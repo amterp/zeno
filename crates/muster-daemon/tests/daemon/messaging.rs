@@ -10,6 +10,7 @@ use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 
 use crate::support::*;
+use muster_harness::Layout;
 use proto::msg_answer::{self, Answer};
 use proto::msg_request::{self, Request as Asked};
 use proto::request::Service;
@@ -29,9 +30,18 @@ impl Inbox {
     }
 
     fn caller(&self) -> msg_request::Caller {
+        self.caller_running("claude")
+    }
+
+    /// The caller, as a session of the harness with id `harness`: none said when empty.
+    fn caller_running(&self, harness: &str) -> msg_request::Caller {
         let inode = std::fs::metadata(&self.path).expect("the socket exists").ino();
         msg_request::Caller {
-            inbox: Some(msg_request::Inbox { socket: self.path.display().to_string(), inode }),
+            inbox: Some(msg_request::Inbox {
+                socket: self.path.display().to_string(),
+                inode,
+                harness: harness.to_string(),
+            }),
             ..msg_request::Caller::default()
         }
     }
@@ -139,6 +149,67 @@ fn a_post_wakes_the_other_session_through_its_inbox_with_one_line() {
 
     let again = expect(&mut control, post(&a.caller(), "and the lexer"), proto::Outcome::Done);
     assert_eq!(reached(&again), [("b".to_string(), msg_answer::Reach::AlreadyWoken)]);
+}
+
+/// A harness outside Muster's own declares its inbox in its `adapter.toml`, and is woken with
+/// the line it declares.
+#[test]
+fn a_harness_is_woken_with_the_line_its_adapter_declares() {
+    let daemon =
+        Daemon::start_detecting_laid_out("sprocket", Layout::Directory { adapter: true }, &[]);
+    let mut control = daemon.connect();
+    let (a, b) = (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "b"));
+    join(&mut control, &a.caller_running("sprocket"), "a", "g");
+    join(&mut control, &b.caller_running("sprocket"), "b", "g");
+
+    let posted = expect(&mut control, post(&a.caller(), "the parser is in"), proto::Outcome::Done);
+
+    assert_eq!(reached(&posted), [("b".to_string(), msg_answer::Reach::Woken)]);
+    let lines = b.next_wake();
+    assert_eq!(
+        lines,
+        [serde_json::json!({
+            "to_the_fake_agent": "[muster] g: 1 new (#4), from a. Read: muster msg read --group g"
+        })]
+    );
+}
+
+/// An inbox given without its harness, as one kept from before callers said, is woken through
+/// the only harness in use that declares an inbox.
+#[test]
+fn an_inbox_given_without_its_harness_is_woken_through_the_sole_declared_one() {
+    // The fake agent's directory under `claude` takes the place of the inbox compiled in for it.
+    let daemon =
+        Daemon::start_detecting_laid_out("claude", Layout::Directory { adapter: true }, &[]);
+    let mut control = daemon.connect();
+    let (a, b) = (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "b"));
+    join(&mut control, &a.caller(), "a", "g");
+    join(&mut control, &b.caller_running(""), "b", "g");
+
+    let posted = expect(&mut control, post(&a.caller(), "the parser is in"), proto::Outcome::Done);
+
+    assert_eq!(reached(&posted), [("b".to_string(), msg_answer::Reach::Woken)]);
+    assert!(b.next_wake()[0]["to_the_fake_agent"].is_string());
+}
+
+/// A harness whose adapter declares no inbox has none Muster can write to: the wake fails, and
+/// the participant is taken for gone rather than sent a line nobody declared.
+#[test]
+fn a_harness_with_no_declared_inbox_is_not_woken_through_one() {
+    let daemon =
+        Daemon::start_detecting_laid_out("sprocket", Layout::Directory { adapter: false }, &[]);
+    let mut control = daemon.connect();
+    let (a, b) = (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "b"));
+    join(&mut control, &a.caller(), "a", "g");
+    join(&mut control, &b.caller_running("sprocket"), "b", "g");
+
+    let posted = expect(&mut control, post(&a.caller(), "the parser is in"), proto::Outcome::Done);
+
+    assert_ne!(reached(&posted), [("b".to_string(), msg_answer::Reach::Woken)]);
+    b.listener.set_nonblocking(true).unwrap();
+    assert!(b.listener.accept().is_err(), "the daemon wrote to an inbox nobody declared");
+    let log = std::fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
+    assert!(log.contains("\"event\":\"msg.wake.unencoded\""), "{log}");
 }
 
 #[test]

@@ -34,8 +34,9 @@ pane and share groups, even with the app closed.
 Every verb works out who is asking, in this order:
 
 - `--as NAME`, on any verb.
-- The Claude Code session it runs in, from `$CLAUDE_CODE_MESSAGING_SOCKET`, which Claude Code
-  sets in every command a session runs.
+- The session it runs in, from the variable its harness's adapter declares its inbox in, which
+  the harness sets in every command a session runs: `$CLAUDE_CODE_MESSAGING_SOCKET` for Claude
+  Code (`muster docs harnesses`).
 - The pane it runs in, from `$MUSTER_PANE_TOKEN` (a delegated attachment token minted by the pane's
   foreground agent for an out-of-process-group worker; overrides `$MUSTER_PANE` and is refused,
   never ignored, when invalid or expired) or from `$MUSTER_PANE`, once the daemon has found an
@@ -46,8 +47,8 @@ Every verb works out who is asking, in this order:
 
 If `$MUSTER_PANE` names a closed pane or one this daemon does not know, a request that would have
 been taken as yours is refused: a script that outlives its pane does not post as the person. A
-request that says who it is from still goes through: `--as NAME`, `join --name NAME`, or a Claude
-Code session with an inbox of its own.
+request that says who it is from still goes through: `--as NAME`, `join --name NAME`, or a session
+with an inbox of its own.
 
 `--as @human` acts as the human for that command. The agent keeps its pane and inbox, so later
 commands without `--as` still act as the agent.

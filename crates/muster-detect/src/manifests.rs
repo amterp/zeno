@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 use muster_adapters::catalog::{self, BUNDLED};
 use muster_adapters::directory::{self, AdapterFile};
+use muster_adapters::inbox::InboxSpec;
 
 use crate::manifest::{ENGINE_VERSION, Explanation, Manifest, Pass, Server};
 use crate::{Agent, Detection, Input, Prompt, State};
@@ -182,12 +183,20 @@ pub enum Adapter<'a> {
     Compiled(&'static catalog::Adapter),
 }
 
-impl Adapter<'_> {
+impl<'a> Adapter<'a> {
     /// What a person calls it: "OpenCode".
     pub fn name(&self) -> &str {
         match self {
             Adapter::Directory(found) => &found.adapter.name,
             Adapter::Compiled(adapter) => adapter.name,
+        }
+    }
+
+    /// The session's inbox, for a harness that has one.
+    pub fn inbox(&self) -> Option<&'a InboxSpec> {
+        match self {
+            Adapter::Directory(found) => found.adapter.inbox.as_ref(),
+            Adapter::Compiled(_) => None,
         }
     }
 
@@ -560,6 +569,25 @@ impl Manifests {
         }
         let (manifest, _, bases) = over(derived, Some(base.clone()), None, &chain)?;
         Ok((manifest, bases))
+    }
+
+    /// The harness whose inbox the process with `environment` was given, by id, with the socket:
+    /// the first by id when more than one is set, as when one harness runs inside another.
+    pub fn inbox_in<'e>(
+        &self,
+        environment: &'e std::collections::BTreeMap<String, String>,
+    ) -> Option<(&str, &'e str)> {
+        self.adapters().into_iter().find_map(|(id, adapter)| {
+            adapter.inbox()?.discover(environment).map(|socket| (id, socket))
+        })
+    }
+
+    /// The only harness in use that declares an inbox, by id: none when no harness or several do.
+    pub fn sole_inbox(&self) -> Option<&str> {
+        let mut declaring =
+            self.adapters().into_iter().filter(|(_, adapter)| adapter.inbox().is_some());
+        let (id, _) = declaring.next()?;
+        declaring.next().is_none().then_some(id)
     }
 
     /// Every agent whose harness has an adapter, with it, by id.

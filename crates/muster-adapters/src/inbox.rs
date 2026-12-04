@@ -1,9 +1,11 @@
-//! Claude Code's inbox socket, as a wake adapter (MIP-4, section 6): one line carrying the
-//! notice, on a connection opened only once the line is ready, since Claude Code closes one that
-//! sends nothing for 30 seconds. No auth line: from a process that is not the session's child
-//! the token changes nothing (`docs/observations/claude-code-2.1.283.md`), so the daemon never
-//! holds it.
+//! The bounded Unix inbox: how Muster wakes a session it reaches by a socket rather than a pane
+//! (MIP-4, section 6). A harness declares which environment variable carries a session's socket
+//! and what one wake is, in its `adapter.toml`; everything else here is the transport's, the same
+//! for every harness. A wake is one line, on a connection opened only once the line is ready,
+//! within a second, and written within a second; a session is there while its socket accepts a
+//! connection; and a socket is its path and inode, since a path a process id names is reused.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -13,17 +15,66 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
-const SOCKET: &str = "CLAUDE_CODE_MESSAGING_SOCKET";
+/// The one transport there is, as `adapter.toml` names it.
+pub const TRANSPORT: &str = "unix-line";
 
-pub const WAKE_FAILURE_CHECK: &str = "whether its Claude Code session has exited; a session \
-                                    that is still running and refuses its inbox is a bug";
+/// Where a wake's text goes in the line a harness declares, written as a JSON string.
+pub const TEXT_AS_JSON: &str = "{text:json}";
 
 /// How long a write to an inbox may take. A session's inbox is served by its own event loop on
 /// this machine, so a line that takes longer is one that is not being read.
 const PATIENCE: Duration = Duration::from_secs(1);
 
-pub fn discover(environment: &BTreeMap<String, String>) -> Option<&str> {
-    environment.get(SOCKET).filter(|socket| !socket.is_empty()).map(String::as_str)
+/// A harness's inbox, as its adapter declares it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboxSpec {
+    /// The environment variable a session gives its children, holding its socket's path.
+    pub environment: Cow<'static, str>,
+    /// One wake, with [`TEXT_AS_JSON`] where its text goes.
+    pub wake: Cow<'static, str>,
+}
+
+impl InboxSpec {
+    /// An inbox declared with `environment` and `wake`, or what is wrong with them, worded to
+    /// follow "has an inbox whose".
+    pub fn new(
+        environment: impl Into<Cow<'static, str>>,
+        wake: impl Into<Cow<'static, str>>,
+    ) -> Result<InboxSpec, String> {
+        let (environment, wake) = (environment.into(), wake.into());
+        if environment.is_empty() || environment.contains(['=', '\0']) {
+            return Err(format!("environment {environment:?} is not a variable's name"));
+        }
+        if !wake.contains(TEXT_AS_JSON) {
+            return Err(format!("wake has no {TEXT_AS_JSON}, so no wake would say anything"));
+        }
+        if wake.contains(['\n', '\r']) {
+            return Err("wake holds a line break, and a wake is one line".to_string());
+        }
+        Ok(InboxSpec { environment, wake })
+    }
+
+    /// The socket a session running this harness gave the process with `environment`.
+    pub fn discover<'a>(&self, environment: &'a BTreeMap<String, String>) -> Option<&'a str> {
+        environment
+            .get(self.environment.as_ref())
+            .filter(|socket| !socket.is_empty())
+            .map(String::as_str)
+    }
+
+    /// The line that wakes a session with `text`, without its line break.
+    pub fn encode(&self, text: &str) -> String {
+        let quoted = serde_json::Value::from(text).to_string();
+        self.wake.replace(TEXT_AS_JSON, &quoted)
+    }
+}
+
+/// What to check when a session running `harness` would not take a wake.
+pub fn failure_check(harness: &str) -> String {
+    format!(
+        "whether its {harness} session has exited; a session that is still running and refuses \
+         its inbox is a bug, in the harness or in its adapter's inbox"
+    )
 }
 
 pub fn inode(socket: &str) -> std::io::Result<u64> {
@@ -35,19 +86,15 @@ fn is_same_socket(socket: &str, expected_inode: u64) -> bool {
     inode(socket).is_ok_and(|inode| inode == expected_inode)
 }
 
-/// Hands the session one message, returning why it could not.
-pub fn deliver(socket: &str, expected_inode: u64, text: &str) -> Result<(), String> {
+/// Hands the session one line, returning why it could not.
+pub fn deliver(socket: &str, expected_inode: u64, line: &str) -> Result<(), String> {
     if !is_same_socket(socket, expected_inode) {
         return Err(format!("{socket} is gone, or belongs to another session now"));
     }
     let mut connection = connect_within(Path::new(socket), PATIENCE)
         .map_err(|error| format!("{socket}: {error}"))?;
     connection.set_write_timeout(Some(PATIENCE)).map_err(|error| error.to_string())?;
-    let message = serde_json::json!({
-        "type": "user",
-        "message": { "role": "user", "content": text },
-    });
-    let mut line = message.to_string();
+    let mut line = line.to_string();
     line.push('\n');
     connection.write_all(line.as_bytes()).map_err(|error| format!("{socket}: {error}"))
 }
@@ -170,6 +217,25 @@ mod tests {
     use super::*;
     use std::io::Read;
 
+    #[test]
+    fn an_inbox_is_found_only_in_its_own_variable_and_only_when_set() {
+        let wake = InboxSpec::new("SPROCKET_INBOX", "{text:json}").unwrap();
+        let mut environment = BTreeMap::from([("OTHER".to_string(), "/x".to_string())]);
+        assert_eq!(wake.discover(&environment), None);
+        environment.insert("SPROCKET_INBOX".to_string(), String::new());
+        assert_eq!(wake.discover(&environment), None);
+        environment.insert("SPROCKET_INBOX".to_string(), "/tmp/s.sock".to_string());
+        assert_eq!(wake.discover(&environment), Some("/tmp/s.sock"));
+    }
+
+    #[test]
+    fn a_wake_that_cannot_say_anything_or_spans_lines_is_refused() {
+        assert!(InboxSpec::new("", "{text:json}").unwrap_err().contains("not a variable"));
+        assert!(InboxSpec::new("A=B", "{text:json}").unwrap_err().contains("not a variable"));
+        assert!(InboxSpec::new("A", "{text}").unwrap_err().contains("no {text:json}"));
+        assert!(InboxSpec::new("A", "{text:json}\n").unwrap_err().contains("line break"));
+    }
+
     fn socket_path(name: &str) -> std::path::PathBuf {
         let path =
             std::path::PathBuf::from(format!("/tmp/muster-inbox-{}-{name}", std::process::id()));
@@ -201,15 +267,13 @@ mod tests {
             format!("{socket} is gone, or belongs to another session now")
         );
 
-        deliver(socket, socket_inode, "first\nsecond").unwrap();
+        let wake = InboxSpec::new("SPROCKET_INBOX", r#"{"say":{text:json},"to":"me"}"#).unwrap();
+        deliver(socket, socket_inode, &wake.encode("first\nsecond \"quoted\" \\")).unwrap();
         let (mut arrived, _) = listener.accept().unwrap();
         arrived.set_nonblocking(true).unwrap();
         let mut line = String::new();
         arrived.read_to_string(&mut line).unwrap();
-        assert_eq!(
-            line,
-            concat!(r#"{"message":{"content":"first\nsecond","role":"user"},"type":"user"}"#, "\n")
-        );
+        assert_eq!(line, concat!(r#"{"say":"first\nsecond \"quoted\" \\","to":"me"}"#, "\n"));
         drop(listener);
         std::fs::remove_file(&path).unwrap();
     }

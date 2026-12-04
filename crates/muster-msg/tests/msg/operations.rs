@@ -16,7 +16,11 @@ impl Presence for Everyone {
 
 fn session(name: &str) -> Caller {
     Caller {
-        inbox: Some(Inbox { socket: format!("/tmp/cc-socks/{name}.sock"), inode: 1 }),
+        inbox: Some(Inbox {
+            socket: format!("/tmp/cc-socks/{name}.sock"),
+            inode: 1,
+            harness: String::new(),
+        }),
         ..Caller::default()
     }
 }

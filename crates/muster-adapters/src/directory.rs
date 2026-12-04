@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::inbox::{self, InboxSpec};
 use crate::install::{Plan, Step, shell_word};
 
 /// How long a helper may run before Muster stops it and everything it started.
@@ -46,6 +47,8 @@ pub struct AdapterFile {
     /// The executables the directory ships for what a list of commands cannot say, each a path
     /// inside the directory.
     pub helpers: Helpers,
+    /// The session's inbox, for a harness that has one.
+    pub inbox: Option<InboxSpec>,
 }
 
 /// A harness directory's helpers, each the path of an executable relative to the directory.
@@ -186,9 +189,14 @@ fn parse(text: &str) -> Result<Read, String> {
                 .to_string(),
         );
     }
+    let inbox = match table.remove("inbox") {
+        None => None,
+        Some(toml::Value::Table(declared)) => Some(inbox_in(declared, &mut unknown_keys)?),
+        Some(_) => return Err("has an inbox that is not a table".to_string()),
+    };
     unknown_keys.extend(table.keys().cloned());
     unknown_keys.sort();
-    Ok(Read { adapter: AdapterFile { name, run, then, on_failure, helpers }, unknown_keys })
+    Ok(Read { adapter: AdapterFile { name, run, then, on_failure, helpers, inbox }, unknown_keys })
 }
 
 /// A helper's path inside the directory, from a value written `{dir}/<path>`: a helper is always
@@ -205,6 +213,30 @@ fn helper_path(helper: Helper, value: toml::Value) -> Result<String, String> {
              {PLACEHOLDER}/<path>"
         )),
     }
+}
+
+/// `[inbox]`: which transport, the variable a session's socket is in, and what a wake is.
+fn inbox_in(
+    mut declared: toml::Table,
+    unknown_keys: &mut Vec<String>,
+) -> Result<InboxSpec, String> {
+    let mut text = |key: &str| match declared.remove(key) {
+        Some(toml::Value::String(value)) => Ok(value),
+        Some(_) => Err(format!("has an inbox.{key} that is not a string")),
+        None => Err(format!("has an inbox with no {key}")),
+    };
+    let transport = text("transport")?;
+    if transport != inbox::TRANSPORT {
+        return Err(format!(
+            "has an inbox whose transport is {transport:?}, and this Muster knows only {:?}",
+            inbox::TRANSPORT
+        ));
+    }
+    let (environment, wake) = (text("environment")?, text("wake")?);
+    let spec = InboxSpec::new(environment, wake)
+        .map_err(|problem| format!("has an inbox whose {problem}"))?;
+    unknown_keys.extend(declared.keys().map(|key| format!("inbox.{key}")));
+    Ok(spec)
 }
 
 fn commands(value: toml::Value) -> Result<Vec<Vec<String>>, String> {
@@ -583,6 +615,53 @@ mod tests {
         let read = read(&scratch.0).unwrap().unwrap();
         assert_eq!(read.unknown_keys, ["install.helper", "refresh", "stale"]);
         assert_eq!(read.adapter.name, "Sprocket");
+    }
+
+    const INBOX: &str = "\n[inbox]\ntransport = \"unix-line\"\nenvironment = \"SPROCKET_INBOX\"\n\
+                         wake = '{\"say\":{text:json}}'\n";
+
+    fn parsed_with(inbox: &str) -> Result<Read, String> {
+        parse(&format!("contract = 1\nname = \"Sprocket\"\n{inbox}"))
+    }
+
+    #[test]
+    fn an_inbox_is_read_with_its_variable_and_its_wake() {
+        let read = parsed_with(INBOX).unwrap();
+        let inbox = read.adapter.inbox.unwrap();
+        assert_eq!(inbox.environment, "SPROCKET_INBOX");
+        assert_eq!(inbox.encode("hi"), r#"{"say":"hi"}"#);
+        assert!(read.unknown_keys.is_empty());
+        let newer = parsed_with(&format!("{INBOX}auth = \"x\"\n")).unwrap();
+        assert_eq!(newer.unknown_keys, ["inbox.auth"]);
+    }
+
+    #[test]
+    fn an_inbox_that_cannot_be_used_keeps_the_file_from_loading() {
+        let without = |key: &str| {
+            let kept: Vec<_> = INBOX.lines().filter(|line| !line.starts_with(key)).collect();
+            parsed_with(&kept.join("\n")).unwrap_err()
+        };
+        assert!(without("transport").contains("inbox with no transport"));
+        assert!(without("environment").contains("inbox with no environment"));
+        assert!(without("wake").contains("inbox with no wake"));
+        let other = INBOX.replace("unix-line", "dbus");
+        assert!(parsed_with(&other).unwrap_err().contains("knows only \"unix-line\""));
+        let silent = INBOX.replace("{text:json}", "\\\"hi\\\"");
+        assert!(parsed_with(&silent).unwrap_err().contains("wake has no {text:json}"));
+        assert!(parsed_with("[inbox]\n").unwrap_err().contains("no transport"));
+        assert!(parsed_with("inbox = 1\n").unwrap_err().contains("not a table"));
+    }
+
+    #[test]
+    fn claude_codes_shipped_inbox_wakes_it_with_a_turn_from_the_person() {
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses/claude");
+        let inbox = read(&shipped).unwrap().unwrap().adapter.inbox.unwrap();
+        assert_eq!(inbox.environment, "CLAUDE_CODE_MESSAGING_SOCKET");
+        let line: serde_json::Value = serde_json::from_str(&inbox.encode("a \"quoted\"\nline")).unwrap();
+        assert_eq!(
+            line,
+            serde_json::json!({"type": "user", "message": {"role": "user", "content": "a \"quoted\"\nline"}})
+        );
     }
 
     #[test]

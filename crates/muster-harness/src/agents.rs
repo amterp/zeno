@@ -65,7 +65,13 @@ pub fn variant_manifest(agent: &str, base: &str) -> String {
 /// The fake agent's `adapter.toml`: installing runs the directory's own script.
 const ADAPTER: &str = "contract = 1\nname = \"Fake Agent\"\n\n[install]\n\
                        run = [[\"{dir}/install.sh\"]]\n\
-                       then = [\"The fake agent reports through its own hook command.\"]\n";
+                       then = [\"The fake agent reports through its own hook command.\"]\n\n\
+                       [inbox]\ntransport = \"unix-line\"\n\
+                       environment = \"FAKE_AGENT_INBOX\"\n\
+                       wake = '{\"to_the_fake_agent\":{text:json}}'\n";
+
+/// The variable the fake agent's adapter declares its inbox in.
+pub const FAKE_INBOX: &str = "FAKE_AGENT_INBOX";
 
 /// What installing the fake agent's adapter runs.
 const INSTALL: &str = "#!/bin/sh\necho installed > \"$HOME/fake-agent-installed\"\n";

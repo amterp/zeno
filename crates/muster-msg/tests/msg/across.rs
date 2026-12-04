@@ -58,7 +58,11 @@ impl Presence for Sessions {
 
 fn session(name: &str) -> Caller {
     Caller {
-        inbox: Some(Inbox { socket: format!("/tmp/cc-socks/{name}.sock"), inode: 1 }),
+        inbox: Some(Inbox {
+            socket: format!("/tmp/cc-socks/{name}.sock"),
+            inode: 1,
+            harness: String::new(),
+        }),
         ..Caller::default()
     }
 }
@@ -482,7 +486,7 @@ fn human_who_comparison_matches_the_snapshot_across_changes() {
     wire.pane(Side::Laptop, "p2");
     let before_join = wire.laptop.human_who_state();
     let original = Caller {
-        inbox: Some(Inbox { socket: "/tmp/partner.sock".into(), inode: 1 }),
+        inbox: Some(Inbox { socket: "/tmp/partner.sock".into(), inode: 1, harness: String::new() }),
         ..in_pane("p1")
     };
     wire.join(Side::Laptop, &original, Some("partner"), "g");

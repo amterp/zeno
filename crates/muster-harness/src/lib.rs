@@ -13,7 +13,7 @@ mod stream;
 mod terminal;
 mod until;
 
-pub use agents::{Layout, fake_agent_manifest, variant_manifest};
+pub use agents::{FAKE_INBOX, Layout, fake_agent_manifest, variant_manifest};
 pub use api_client::{
     Api, ApiAsked, Tried, ack, history, new_pane, on_pane, post, read_pane, subscribe_to,
     test_client,

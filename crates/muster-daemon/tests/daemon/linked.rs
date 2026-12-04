@@ -309,7 +309,11 @@ impl Inbox {
     fn caller(&self) -> msg_request::Caller {
         let inode = std::fs::metadata(&self.path).expect("the socket exists").ino();
         msg_request::Caller {
-            inbox: Some(msg_request::Inbox { socket: self.path.display().to_string(), inode }),
+            inbox: Some(msg_request::Inbox {
+                socket: self.path.display().to_string(),
+                inode,
+                harness: "claude".to_string(),
+            }),
             ..msg_request::Caller::default()
         }
     }

@@ -775,7 +775,8 @@ pub(crate) fn inbox_of_its_own(
     inbox: &proto::msg_request::Inbox,
     pane: &str,
 ) -> bool {
-    let inbox = Inbox { socket: inbox.socket.clone(), inode: inbox.inode };
+    let inbox =
+        Inbox { socket: inbox.socket.clone(), inode: inbox.inode, harness: inbox.harness.clone() };
     let messages = shared.messages();
     messages.service.holding_inbox(&inbox).is_some_and(|held| held.pane.as_deref() != Some(pane))
 }
@@ -2111,8 +2112,18 @@ fn changed(what: &str, changed: Changed, telling: &mut Vec<Tell>) -> (String, An
 /// Delivers each wake, returning those that could not be.
 fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> Vec<&'a Wake> {
     let mut failed = Vec::new();
+    let mut manifests = None;
     for wake in wakes {
         let Via::Inbox(inbox) = &wake.via else { continue };
+        let manifests = manifests.get_or_insert_with(|| {
+            shared.detecting.manifests_within(crate::control::MANIFESTS_PATIENCE)
+        });
+        let Some((line, harness)) =
+            declared_wake(shared, manifests.as_deref(), &wake.name, inbox, &wake.notice)
+        else {
+            failed.push(wake);
+            continue;
+        };
         let notice = notice_of(&wake.notice);
         let wait = waits::MessageWait::for_notice(
             shared,
@@ -2121,7 +2132,7 @@ fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> Vec<&'a Wake> {
             wake.notice.first,
             wake.notice.last,
         );
-        match inbox::deliver(&inbox.socket, inbox.inode, &messaging::wake_text(&notice)) {
+        match inbox::deliver(&inbox.socket, inbox.inode, &line) {
             Ok(()) => {
                 wait.finish(shared);
                 log::info(
@@ -2143,7 +2154,7 @@ fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> Vec<&'a Wake> {
                         "error" => error,
                         "impact" => "the participant is marked gone and is not woken again \
                                      until it joins or runs a msg command from a live session",
-                        "check" => inbox::WAKE_FAILURE_CHECK,
+                        "check" => inbox::failure_check(&harness),
                     },
                 );
                 failed.push(wake);
@@ -2151,6 +2162,104 @@ fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> Vec<&'a Wake> {
         }
     }
     failed
+}
+
+/// The line that wakes the participant `name` on `inbox`, as its harness's adapter declares it,
+/// with that harness's name; none, said in the log, when no adapter in use says.
+fn declared_wake(
+    shared: &Shared,
+    manifests: Option<&muster_detect::Manifests>,
+    name: &str,
+    inbox: &Inbox,
+    notice: &muster_msg::Notice,
+) -> Option<(String, String)> {
+    let Some(manifests) = manifests else {
+        log::warn(
+            "msg.wake.unencoded",
+            fields! {
+                "name" => name,
+                "error" => "the harness definitions have not loaded, so no adapter can say what \
+                            a wake on its inbox is",
+                "impact" => "the participant is marked gone and is not woken again until it \
+                             joins or runs a msg command",
+                "check" => "the daemon's log for why its harness definitions are slow to load",
+            },
+        );
+        return None;
+    };
+    let (harness, from) = inbox_harness(shared, manifests, name, inbox);
+    let adapter = harness.as_deref().and_then(|harness| manifests.adapter_for(harness));
+    let Some((adapter, declared)) = adapter.and_then(|adapter| Some((adapter, adapter.inbox()?)))
+    else {
+        log::warn(
+            "msg.wake.unencoded",
+            fields! {
+                "name" => name,
+                "harness" => harness.as_deref().unwrap_or(""),
+                "error" => match &harness {
+                    Some(_) => "its harness's adapter declares no inbox",
+                    None => "nothing says which harness it runs: its inbox was given without \
+                             one, and neither its pane nor a sole declared inbox says",
+                },
+                "impact" => "the participant is marked gone and is not woken again until it \
+                             joins or runs a msg command",
+                "check" => "the [inbox] table of that harness's adapter.toml, and that the \
+                            participant joined with a Muster that sends its harness",
+            },
+        );
+        return None;
+    };
+    if from != "its inbox" {
+        log::info(
+            "msg.wake.harness",
+            fields! {
+                "name" => name,
+                "harness" => harness.as_deref().unwrap_or(""),
+                "from" => from,
+            },
+        );
+    }
+    let line = declared.encode(&messaging::wake_text(&notice_of(notice)));
+    Some((line, adapter.name().to_string()))
+}
+
+/// The harness whose adapter encodes a wake on `inbox`, and what said so; see [`harness_from`].
+fn inbox_harness(
+    shared: &Shared,
+    manifests: &muster_detect::Manifests,
+    name: &str,
+    inbox: &Inbox,
+) -> (Option<String>, &'static str) {
+    if !inbox.harness.is_empty() {
+        return harness_from(&inbox.harness, None, None);
+    }
+    let pane = shared.messages().service.participant(name).and_then(|held| held.pane.clone());
+    let agent = pane.and_then(|pane| {
+        let session = shared.lock();
+        let agents = session.each_pane(|held| {
+            (held.record.pane == pane).then(|| held.record.agent.clone()).flatten()
+        });
+        agents.into_iter().flatten().next()
+    });
+    harness_from(&inbox.harness, agent, manifests.sole_inbox())
+}
+
+/// The harness an inbox was given with, else the agent detected in its participant's pane, else
+/// the only harness in use that declares an inbox, with which one said. An inbox kept from
+/// before callers said their harness has none, and its participant, often waiting for this very
+/// wake, would otherwise never be woken to join again.
+fn harness_from(
+    recorded: &str,
+    in_its_pane: Option<String>,
+    sole_inbox: Option<&str>,
+) -> (Option<String>, &'static str) {
+    if !recorded.is_empty() {
+        (Some(recorded.to_string()), "its inbox")
+    } else if in_its_pane.is_some() {
+        (in_its_pane, "the agent in its pane")
+    } else {
+        (sole_inbox.map(str::to_string), "the only harness declaring an inbox")
+    }
 }
 
 fn wait_reader(shared: &Shared, caller: &Caller, panes: &Panes) -> String {
@@ -2705,7 +2814,11 @@ fn action_words(action: Action, group: &str) -> String {
 fn caller_of(caller: proto::msg_request::Caller) -> Caller {
     Caller {
         as_name: caller.as_name,
-        inbox: caller.inbox.map(|inbox| Inbox { socket: inbox.socket, inode: inbox.inode }),
+        inbox: caller.inbox.map(|inbox| Inbox {
+            socket: inbox.socket,
+            inode: inbox.inode,
+            harness: inbox.harness,
+        }),
         pane: caller.pane,
         directory: caller.directory,
         at_ms: now_ms(),
@@ -2900,7 +3013,11 @@ mod tests {
 
     fn session(name: &str) -> Caller {
         Caller {
-            inbox: Some(Inbox { socket: format!("/nonexistent/{name}.sock"), inode: 1 }),
+            inbox: Some(Inbox {
+                socket: format!("/nonexistent/{name}.sock"),
+                inode: 1,
+                harness: String::new(),
+            }),
             ..Caller::default()
         }
     }
@@ -3099,9 +3216,26 @@ mod tests {
     /// its own, without the pane. Codex's `codex exec` has no inbox, and acts as the pane as it
     /// came.
     #[test]
+    fn an_inbox_s_harness_is_its_own_else_its_pane_s_agent_else_the_sole_declared_one() {
+        let pane = || Some("sprocket".to_string());
+        assert_eq!(harness_from("cog", pane(), Some("gear")), (Some("cog".into()), "its inbox"));
+        assert_eq!(
+            harness_from("", pane(), Some("gear")),
+            (Some("sprocket".into()), "the agent in its pane")
+        );
+        let sole = "the only harness declaring an inbox";
+        assert_eq!(harness_from("", None, Some("gear")), (Some("gear".into()), sole));
+        assert_eq!(harness_from("", None, None), (None, sole));
+    }
+
+    #[test]
     fn a_nested_agent_gives_its_pane_none_of_its_addresses() {
         use proto::msg_request::{self as asked, Caller as Called, Join, Post};
-        let inbox = asked::Inbox { socket: "/tmp/nested.sock".to_string(), inode: 7 };
+        let inbox = asked::Inbox {
+            socket: "/tmp/nested.sock".to_string(),
+            inode: 7,
+            harness: String::new(),
+        };
         let nested = |as_name: Option<&str>, inbox: Option<asked::Inbox>, request, its_own| {
             let caller = Called {
                 as_name: as_name.map(str::to_string),
