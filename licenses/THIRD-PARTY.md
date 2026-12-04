@@ -12,7 +12,7 @@ The Rust set is every crate reachable along a normal dependency edge from `muste
 only run at build time or under `cargo test` are not here, because they are not
 redistributed.
 
-**78 Rust crates** and **1 Swift package(s)**.
+**80 Rust crates** and **1 Swift package(s)**.
 
 ## What is in the binaries
 
@@ -63,6 +63,8 @@ redistributed.
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 | https://github.com/dtolnay/proc-macro2 |
 | prost | 0.14.4 | Apache-2.0 | https://github.com/tokio-rs/prost |
 | prost-derive | 0.14.4 | Apache-2.0 | https://github.com/tokio-rs/prost |
+| prost-reflect | 0.16.5 | MIT OR Apache-2.0 | https://github.com/andrewhickman/prost-reflect |
+| prost-types | 0.14.4 | Apache-2.0 | https://github.com/tokio-rs/prost |
 | pulldown-cmark | 0.13.5 | MIT | https://github.com/raphlinus/pulldown-cmark |
 | pulldown-cmark-escape | 0.11.0 | MIT | https://github.com/raphlinus/pulldown-cmark |
 | quote | 1.0.47 | MIT OR Apache-2.0 | https://github.com/dtolnay/quote |
@@ -108,9 +110,9 @@ the original lives:
 
 ## License texts
 
-### base64 0.22.1 and 23 others - LICENSE, LICENSE-APACHE
+### base64 0.22.1 and 25 others - LICENSE, LICENSE-APACHE
 
-base64 0.22.1, bitflags 2.13.1, bstr 1.14.0, cfg-if 1.0.4, either 1.17.0, errno 0.3.14, filetime 0.2.29, heck 0.5.0, itertools 0.13.0, lock_api 0.4.14, num-traits 0.2.19, parking_lot 0.12.5, parking_lot_core 0.9.12, prost 0.14.4, prost-derive 0.14.4, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11, rustix 1.1.4, scopeguard 1.2.0, smallvec 1.16.6, tar 0.4.46, unicase 2.9.0, unicode-width 0.2.2
+base64 0.22.1, bitflags 2.13.1, bstr 1.14.0, cfg-if 1.0.4, either 1.17.0, errno 0.3.14, filetime 0.2.29, heck 0.5.0, itertools 0.13.0, lock_api 0.4.14, num-traits 0.2.19, parking_lot 0.12.5, parking_lot_core 0.9.12, prost 0.14.4, prost-derive 0.14.4, prost-reflect 0.16.5, prost-types 0.14.4, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11, rustix 1.1.4, scopeguard 1.2.0, smallvec 1.16.6, tar 0.4.46, unicase 2.9.0, unicode-width 0.2.2
 
 ```
 Apache License
@@ -550,9 +552,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### anyhow 1.0.104 and 13 others - LICENSE-MIT
+### anyhow 1.0.104 and 14 others - LICENSE-MIT
 
-anyhow 1.0.104, itoa 1.0.18, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.3, rustix 1.1.4, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.151, syn 2.0.119, syn 3.0.3, unicode-ident 1.0.24, zmij 1.0.23
+anyhow 1.0.104, itoa 1.0.18, proc-macro2 1.0.107, prost-reflect 0.16.5, quote 1.0.47, rustc-hash 2.1.3, rustix 1.1.4, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.151, syn 2.0.119, syn 3.0.3, unicode-ident 1.0.24, zmij 1.0.23
 
 ```
 Permission is hereby granted, free of charge, to any

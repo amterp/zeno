@@ -9,6 +9,9 @@ fn main() {
     println!("cargo:rerun-if-changed={}", proto.display());
     println!("cargo:rerun-if-changed=build.rs");
     let descriptors = protox::compile([&proto], [root]).expect("the schema compiles");
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR is set by Cargo"));
+    std::fs::write(out_dir.join("muster_api.fds.bin"), prost::Message::encode_to_vec(&descriptors))
+        .expect("the compiled descriptor set is written");
     let mut config = prost_build::Config::new();
     config.skip_protoc_run();
     // A pane outweighs every other event, and events wait in a queue per subscription.

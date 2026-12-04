@@ -6,4 +6,7 @@
 pub mod connection;
 pub mod version;
 
+/// Compiled protobuf `FileDescriptorSet` for `proto/muster_api.proto`.
+pub const DESCRIPTOR_SET: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/muster_api.fds.bin"));
+
 include!(concat!(env!("OUT_DIR"), "/muster.api.rs"));

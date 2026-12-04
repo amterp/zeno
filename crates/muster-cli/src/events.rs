@@ -9,10 +9,15 @@ use std::io::Write;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use muster_api as api;
 use muster_api::connection::{self, HandshakeError};
+use prost_reflect::{
+    DescriptorPool, DynamicMessage, EnumDescriptor, Kind, MapKey, ReflectMessage as _,
+    Value as ReflectValue,
+};
 use serde_json::{Value, json};
 
 use crate::{Trouble, daemon};
@@ -454,14 +459,12 @@ pub(crate) fn event_json(event: &api::Event) -> Option<Value> {
 }
 
 pub(crate) fn ended_json(ended: &api::Ended) -> Value {
-    json!({
-        "type": "ended",
-        "reason": ended_reason(ended.reason()),
-        "epoch": ended.epoch,
-        "reached": ended.reached,
-        "detail": ended.detail,
-        "resubscribe": should_resubscribe(ended.reason()),
-    })
+    let Value::Object(mut map) = message_json("muster.api.Ended", ended) else {
+        unreachable!("Ended projects to a JSON object");
+    };
+    map.insert("type".to_string(), json!("ended"));
+    map.insert("resubscribe".to_string(), json!(should_resubscribe(ended.reason())));
+    Value::Object(map)
 }
 
 fn event_text(event: &api::Event) -> Option<String> {
@@ -510,19 +513,138 @@ fn pane_label(pane: &api::Pane) -> &str {
     if pane.callsign.is_empty() { &pane.pane } else { &pane.callsign }
 }
 
-fn source_json(source: &api::Source) -> Value {
-    json!({
-        "daemon": source.daemon,
-        "instance": source.instance,
+fn descriptor_pool() -> &'static DescriptorPool {
+    // Built lazily so plain `muster` invocations pay nothing when `muster events --json` is unused.
+    static POOL: OnceLock<DescriptorPool> = OnceLock::new();
+    POOL.get_or_init(|| {
+        DescriptorPool::decode(api::DESCRIPTOR_SET)
+            .expect("muster_api::DESCRIPTOR_SET decodes into a DescriptorPool")
     })
 }
 
+fn message_json<M: prost::Message>(full_name: &str, message: &M) -> Value {
+    let descriptor = descriptor_pool()
+        .get_message_by_name(full_name)
+        .unwrap_or_else(|| panic!("muster_api schema declares no {full_name}"));
+    let bytes = message.encode_to_vec();
+    let dynamic = DynamicMessage::decode(descriptor, bytes.as_slice()).unwrap_or_else(|error| {
+        panic!("{full_name} failed to decode into DynamicMessage: {error}")
+    });
+    dynamic_message_json(&dynamic)
+}
+
+fn dynamic_message_json(message: &DynamicMessage) -> Value {
+    let descriptor = message.descriptor();
+    let mut map = serde_json::Map::new();
+    for field in descriptor.fields() {
+        if field.containing_oneof().is_some_and(|oneof| !oneof.is_synthetic())
+            && !message.has_field(&field)
+        {
+            continue;
+        }
+        let value = if field.supports_presence() && !message.has_field(&field) {
+            Value::Null
+        } else {
+            reflect_value_json(&field.kind(), message.get_field(&field).as_ref())
+        };
+        map.insert(field.name().to_string(), value);
+    }
+    Value::Object(map)
+}
+
+fn reflect_value_json(kind: &Kind, value: &ReflectValue) -> Value {
+    match value {
+        ReflectValue::Bool(flag) => Value::Bool(*flag),
+        ReflectValue::I32(number) => json!(*number),
+        ReflectValue::I64(number) => json!(*number),
+        ReflectValue::U32(number) => json!(*number),
+        ReflectValue::U64(number) => json!(*number),
+        ReflectValue::F32(number) => serde_json::to_value(number).unwrap_or(Value::Null),
+        ReflectValue::F64(number) => serde_json::to_value(number).unwrap_or(Value::Null),
+        ReflectValue::String(text) => Value::String(text.clone()),
+        ReflectValue::Bytes(bytes) => Value::String(encode_base64(bytes)),
+        ReflectValue::EnumNumber(number) => match kind {
+            Kind::Enum(enum_desc) => enum_value_json(enum_desc, *number),
+            _ => json!(*number),
+        },
+        ReflectValue::Message(nested) => dynamic_message_json(nested),
+        ReflectValue::List(items) => {
+            Value::Array(items.iter().map(|item| reflect_value_json(kind, item)).collect())
+        }
+        ReflectValue::Map(entries) => {
+            let value_kind = match kind {
+                Kind::Message(entry) => entry.map_entry_value_field().kind(),
+                other => other.clone(),
+            };
+            let ordered: BTreeMap<String, Value> = entries
+                .iter()
+                .map(|(key, entry)| {
+                    (map_key_to_string(key), reflect_value_json(&value_kind, entry))
+                })
+                .collect();
+            Value::Object(ordered.into_iter().collect())
+        }
+    }
+}
+
+fn map_key_to_string(key: &MapKey) -> String {
+    match key {
+        MapKey::Bool(flag) => flag.to_string(),
+        MapKey::I32(number) => number.to_string(),
+        MapKey::I64(number) => number.to_string(),
+        MapKey::U32(number) => number.to_string(),
+        MapKey::U64(number) => number.to_string(),
+        MapKey::String(text) => text.clone(),
+    }
+}
+
+fn enum_prefix(enum_name: &str) -> String {
+    let mut prefix = String::with_capacity(enum_name.len() + 4);
+    for (index, ch) in enum_name.chars().enumerate() {
+        if ch.is_ascii_uppercase() && index > 0 {
+            prefix.push('_');
+        }
+        prefix.push(ch.to_ascii_uppercase());
+    }
+    prefix.push('_');
+    prefix
+}
+
+fn enum_value_json(enum_desc: &EnumDescriptor, number: i32) -> Value {
+    let Some(value) = enum_desc.get_value(number) else {
+        return json!(number);
+    };
+    let prefix = enum_prefix(enum_desc.name());
+    let stripped = value.name().strip_prefix(&prefix).unwrap_or(value.name());
+    Value::String(stripped.to_ascii_lowercase())
+}
+
+fn encode_base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = chunk.get(1).copied().map_or(0, u32::from);
+        let b2 = chunk.get(2).copied().map_or(0, u32::from);
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(ALPHABET[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(ALPHABET[((triple >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            ALPHABET[((triple >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 { ALPHABET[(triple & 0x3f) as usize] as char } else { '=' });
+    }
+    out
+}
+
+fn source_json(source: &api::Source) -> Value {
+    message_json("muster.api.Source", source)
+}
+
 fn source_status_json(status: &api::SourceStatus) -> Value {
-    json!({
-        "source": status.source.as_ref().map(source_json),
-        "state": source_state(status.state()),
-        "unreachable_since_ms": status.unreachable_since_ms,
-    })
+    message_json("muster.api.SourceStatus", status)
 }
 
 fn source_state(state: api::SourceState) -> &'static str {
@@ -536,97 +658,7 @@ fn source_state(state: api::SourceState) -> &'static str {
 }
 
 fn pane_json(pane: &api::Pane) -> Value {
-    let last_state = match pane.last_state() {
-        api::PaneState::Unspecified => Value::Null,
-        other => json!(pane_state(other)),
-    };
-    json!({
-        "pane": pane.pane,
-        "source": pane.source.as_ref().map(source_json),
-        "callsign": pane.callsign,
-        "name": pane.name,
-        "title": pane.title,
-        "directory": pane.directory,
-        "harness": pane.harness,
-        "state": pane_state(pane.state()),
-        "last_state": last_state,
-        "since_ms": pane.since_ms,
-        "idle_since_ms": pane.idle_since_ms,
-        "last_input_ms": pane.last_input_ms,
-        "facts": pane.facts.as_ref().map(facts_json),
-        "unread_input": pane.unread_input.as_ref().map(unread_input_json),
-        "session": pane.session,
-        "maker": pane.maker,
-        "hidden": pane.hidden,
-        "quiet": pane.quiet,
-        "adapter": adapter(pane.adapter()),
-        "context_change": pane.context_change.as_ref().map(context_change_json),
-        "name_from_session": pane.name_from_session,
-        "canvas": pane.canvas.as_ref().map(canvas_json),
-        "conversation": pane.conversation.as_ref().map(|target| json!({
-            "daemon": target.daemon_id, "group": target.group,
-        })),
-        "session_transcript": pane.session_transcript.as_ref().map(transcript_json),
-    })
-}
-
-fn facts_json(facts: &api::Facts) -> Value {
-    let other: BTreeMap<&String, &String> = facts.other.iter().collect();
-    json!({
-        "context_used": facts.context_used,
-        "context_tokens": facts.context_tokens,
-        "subagents": facts.subagents,
-        "model": facts.model,
-        "effort": facts.effort,
-        "cost_usd": facts.cost_usd,
-        "waiting": facts.waiting,
-        "other": other,
-    })
-}
-
-fn unread_input_json(unread: &api::UnreadInput) -> Value {
-    json!({
-        "bytes": unread.bytes,
-        "since_ms": unread.since_ms,
-        "program": unread.program,
-        "pid": unread.pid,
-    })
-}
-
-fn context_change_json(change: &api::ContextChange) -> Value {
-    let kind = match change.kind() {
-        api::ContextChangeKind::Unspecified => "unspecified",
-        api::ContextChangeKind::Cleared => "cleared",
-        api::ContextChangeKind::Compacted => "compacted",
-    };
-    json!({
-        "kind": kind,
-        "at_ms": change.at_ms,
-    })
-}
-
-fn canvas_json(canvas: &api::Canvas) -> Value {
-    let kind = match canvas.kind() {
-        api::CanvasKind::Unspecified => "unspecified",
-        api::CanvasKind::Markdown => "markdown",
-        api::CanvasKind::Html => "html",
-        api::CanvasKind::Image => "image",
-    };
-    json!({
-        "revision": canvas.revision,
-        "kind": kind,
-        "title": canvas.title,
-        "bytes": canvas.bytes,
-        "opened_by": canvas.opened_by,
-    })
-}
-
-fn transcript_json(transcript: &api::SessionTranscript) -> Value {
-    json!({
-        "session_id": transcript.session_id,
-        "path": transcript.path,
-        "directory": transcript.directory,
-    })
+    message_json("muster.api.Pane", pane)
 }
 
 fn pane_state(state: api::PaneState) -> &'static str {
@@ -644,25 +676,29 @@ fn pane_state(state: api::PaneState) -> &'static str {
     }
 }
 
-fn adapter(adapter: api::Adapter) -> &'static str {
-    match adapter {
-        api::Adapter::Unspecified => "unspecified",
-        api::Adapter::Unsaid => "unsaid",
-        api::Adapter::Reporting => "reporting",
-        api::Adapter::Silent => "silent",
-        api::Adapter::None => "none",
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::{BTreeSet, HashMap};
+
+    use prost_reflect::MessageDescriptor;
 
     use super::*;
 
     fn sample_pane() -> api::Pane {
         let mut other = HashMap::new();
         other.insert("branch".to_string(), "main".to_string());
+        let mut status = api::ProgramStatus {
+            id: "build/test".to_string(),
+            progress_percent: Some(50),
+            app: "ci".to_string(),
+            title: "Tests".to_string(),
+            message: "Failed".to_string(),
+            since_ms: 1_700_000_006_000,
+            ..api::ProgramStatus::default()
+        };
+        status.set_state(api::PaneState::Error);
+        status.set_kind(api::program_status::Kind::Permission);
+        status.set_source(api::StateSource::Osc7501);
         let mut pane = api::Pane {
             pane: "p1".to_string(),
             source: Some(api::Source { daemon: "d1".to_string(), instance: 7 }),
@@ -687,9 +723,19 @@ mod tests {
             session: "s1".to_string(),
             hidden: false,
             quiet: true,
+            display_program_status_id: Some("build/test".to_string()),
+            program_status: vec![status],
+            context: 3,
+            conversation: Some(api::Conversation {
+                daemon_id: "d1".to_string(),
+                group: "review".to_string(),
+            }),
             ..api::Pane::default()
         };
         pane.set_state(api::PaneState::Idle);
+        pane.set_state_source(api::StateSource::Hook);
+        pane.set_display_state(api::PaneState::Error);
+        pane.set_display_state_source(api::StateSource::Osc7501);
         pane.set_adapter(api::Adapter::Reporting);
         pane
     }
@@ -715,13 +761,149 @@ mod tests {
         assert_eq!(value["epoch"], 3);
         assert_eq!(value["through"], 12);
         assert_eq!(value["sources"][0]["state"], "current");
-        assert_eq!(value["panes"][0]["pane"], "p1");
-        assert_eq!(value["panes"][0]["state"], "idle");
-        assert!(value["panes"][0]["last_state"].is_null());
-        assert_eq!(value["panes"][0]["idle_since_ms"], 1_700_000_005_000_u64);
-        assert_eq!(value["panes"][0]["last_input_ms"], 1_700_000_004_000_u64);
-        assert_eq!(value["panes"][0]["facts"]["context_tokens"], 420_000_u64);
-        assert_eq!(value["panes"][0]["facts"]["other"]["branch"], "main");
+        let pane = &value["panes"][0];
+        assert_eq!(pane["pane"], "p1");
+        assert_eq!(pane["state"], "idle");
+        assert_eq!(pane["last_state"], "unspecified");
+        assert_eq!(pane["state_source"], "hook");
+        assert_eq!(pane["display_state"], "error");
+        assert_eq!(pane["display_state_source"], "osc7501");
+        assert_eq!(pane["display_program_status_id"], "build/test");
+        assert_eq!(pane["context"], 3);
+        assert_eq!(pane["program_status"][0]["id"], "build/test");
+        assert_eq!(pane["program_status"][0]["state"], "error");
+        assert_eq!(pane["program_status"][0]["kind"], "permission");
+        assert_eq!(pane["program_status"][0]["progress_percent"], 50);
+        assert_eq!(pane["program_status"][0]["app"], "ci");
+        assert_eq!(pane["program_status"][0]["title"], "Tests");
+        assert_eq!(pane["program_status"][0]["message"], "Failed");
+        assert_eq!(pane["program_status"][0]["since_ms"], 1_700_000_006_000_u64);
+        assert_eq!(pane["program_status"][0]["source"], "osc7501");
+        assert_eq!(pane["conversation"]["daemon_id"], "d1");
+        assert_eq!(pane["conversation"]["group"], "review");
+        assert_eq!(pane["idle_since_ms"], 1_700_000_005_000_u64);
+        assert_eq!(pane["last_input_ms"], 1_700_000_004_000_u64);
+        assert_eq!(pane["facts"]["context_tokens"], 420_000_u64);
+        assert_eq!(pane["facts"]["other"]["branch"], "main");
+    }
+
+    fn populate_message(descriptor: &MessageDescriptor) -> DynamicMessage {
+        let mut msg = DynamicMessage::new(descriptor.clone());
+        for field in descriptor.fields() {
+            if field.is_map() {
+                let Kind::Message(entry) = field.kind() else { unreachable!() };
+                let value = sample_reflect_value(&entry.map_entry_value_field().kind());
+                let mut map = HashMap::new();
+                map.insert(MapKey::String("k".to_string()), value);
+                msg.set_field(&field, ReflectValue::Map(map));
+            } else if field.is_list() {
+                msg.set_field(
+                    &field,
+                    ReflectValue::List(vec![sample_reflect_value(&field.kind())]),
+                );
+            } else {
+                msg.set_field(&field, sample_reflect_value(&field.kind()));
+            }
+        }
+        msg
+    }
+
+    fn sample_reflect_value(kind: &Kind) -> ReflectValue {
+        match kind {
+            Kind::Bool => ReflectValue::Bool(true),
+            Kind::Int32 | Kind::Sint32 | Kind::Sfixed32 => ReflectValue::I32(1),
+            Kind::Int64 | Kind::Sint64 | Kind::Sfixed64 => ReflectValue::I64(2),
+            Kind::Uint32 | Kind::Fixed32 => ReflectValue::U32(3),
+            Kind::Uint64 | Kind::Fixed64 => ReflectValue::U64(4),
+            Kind::Float => ReflectValue::F32(1.5),
+            Kind::Double => ReflectValue::F64(2.5),
+            Kind::String => ReflectValue::String("sample".to_string()),
+            Kind::Bytes => ReflectValue::Bytes(prost::bytes::Bytes::from_static(b"hi")),
+            Kind::Enum(enum_desc) => {
+                let value = enum_desc.values().nth(1).unwrap_or_else(|| enum_desc.default_value());
+                ReflectValue::EnumNumber(value.number())
+            }
+            Kind::Message(nested) => ReflectValue::Message(populate_message(nested)),
+        }
+    }
+
+    fn assert_all_descriptor_fields_present(
+        descriptor: &MessageDescriptor,
+        value: &Value,
+        seen_enums: &mut BTreeSet<String>,
+    ) {
+        let object = value
+            .as_object()
+            .unwrap_or_else(|| panic!("{} did not serialize to an object", descriptor.full_name()));
+        for field in descriptor.fields() {
+            let name = field.name();
+            let projected = object.get(name).unwrap_or_else(|| {
+                panic!("missing field {}.{name} in JSON projection", descriptor.full_name())
+            });
+            match field.kind() {
+                Kind::Message(nested) if field.is_map() => {
+                    assert!(
+                        projected.is_object(),
+                        "{}.{name} must be an object",
+                        descriptor.full_name()
+                    );
+                    let value_kind = nested.map_entry_value_field().kind();
+                    if let Kind::Enum(enum_desc) = value_kind {
+                        check_enum_prefixes(&enum_desc, seen_enums);
+                    }
+                }
+                Kind::Message(nested) if field.is_list() => {
+                    let first =
+                        projected.as_array().and_then(|items| items.first()).unwrap_or_else(|| {
+                            panic!("{}.{name} must be a non-empty list", descriptor.full_name())
+                        });
+                    assert_all_descriptor_fields_present(&nested, first, seen_enums);
+                }
+                Kind::Message(nested) => {
+                    assert_all_descriptor_fields_present(&nested, projected, seen_enums);
+                }
+                Kind::Enum(enum_desc) => {
+                    check_enum_prefixes(&enum_desc, seen_enums);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn check_enum_prefixes(enum_desc: &EnumDescriptor, seen: &mut BTreeSet<String>) {
+        if !seen.insert(enum_desc.full_name().to_string()) {
+            return;
+        }
+        let prefix = enum_prefix(enum_desc.name());
+        for value in enum_desc.values() {
+            assert!(
+                value.name().starts_with(&prefix),
+                "enum value {}.{} does not start with expected prefix {prefix:?}",
+                enum_desc.full_name(),
+                value.name()
+            );
+            let json = enum_value_json(enum_desc, value.number());
+            let text = json.as_str().expect("known enum value projects to string");
+            assert!(!text.is_empty(), "empty stripped enum name for {}", value.name());
+        }
+    }
+
+    #[test]
+    fn schema_projection_covers_every_pane_source_and_ended_field_and_enum() {
+        let pool = descriptor_pool();
+        let mut seen_enums = BTreeSet::new();
+        for name in
+            ["muster.api.Pane", "muster.api.SourceStatus", "muster.api.Source", "muster.api.Ended"]
+        {
+            let descriptor = pool.get_message_by_name(name).expect("descriptor exists");
+            let populated = populate_message(&descriptor);
+            let projected = dynamic_message_json(&populated);
+            assert_all_descriptor_fields_present(&descriptor, &projected, &mut seen_enums);
+        }
+        assert!(seen_enums.contains("muster.api.PaneState"));
+        assert!(seen_enums.contains("muster.api.StateSource"));
+        assert!(seen_enums.contains("muster.api.ProgramStatus.Kind"));
+        assert!(seen_enums.contains("muster.api.Ended.Reason"));
     }
 
     #[test]

@@ -9,6 +9,7 @@ muster-frame.workspace = true
 prost.workspace = true
 
 [build-dependencies]
+prost.workspace = true
 prost-build = "0.14"
 protox = "0.9"
 

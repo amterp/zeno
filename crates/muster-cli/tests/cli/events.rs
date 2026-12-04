@@ -91,6 +91,12 @@ fn events_json_streams_snapshot_pane_lifecycle_facts_and_replaced_end() {
     let panes = snapshot["panes"].as_array().expect("panes array");
     let p1 = panes.iter().find(|p| p["pane"] == "p1").expect("p1 in snapshot");
     assert_eq!(p1["state"], "idle", "{p1}");
+    assert_eq!(p1["state_source"], "screen", "{p1}");
+    assert_eq!(p1["display_state"], "idle", "{p1}");
+    assert_eq!(p1["display_state_source"], "screen", "{p1}");
+    assert!(p1["display_program_status_id"].is_null(), "{p1}");
+    assert_eq!(p1["program_status"], serde_json::json!([]), "{p1}");
+    assert!(p1["context"].as_u64().is_some(), "{p1}");
     assert!(p1["idle_since_ms"].as_u64().is_some(), "{p1}");
 
     // Pane creation arrives as pane_appeared with a monotonic sequence number.
@@ -136,6 +142,7 @@ fn events_json_streams_snapshot_pane_lifecycle_facts_and_replaced_end() {
     });
     let n3 = typed["number"].as_u64().expect("number");
     assert!(n3 > n2);
+    assert_osc7501_and_conversation(&mut control, &mut input, &lines);
 
     // Closing p2 arrives as pane_closed.
     expect(&mut control, close_request("p2"), proto::Outcome::Done);
@@ -154,6 +161,55 @@ fn events_json_streams_snapshot_pane_lifecycle_facts_and_replaced_end() {
 
     let status = child.wait().expect("child exits");
     assert_eq!(status.code(), Some(3), "replaced ends with exit 3 (safe to reconnect)");
+}
+
+fn assert_osc7501_and_conversation(
+    control: &mut muster_harness::Control,
+    input: &mut Input,
+    lines: &Receiver<String>,
+) {
+    // An OSC 7501 report updates display_state and program_status while leaving detector state alone.
+    input.send(
+        "p2",
+        input_event::Input::Send(input_event::Send {
+            text: "printf '\\033]7501;state=error:id=build/test:app=ci:msg=RmFpbGVk\\007'".into(),
+            enter: true,
+            ..Default::default()
+        }),
+    );
+    let osc = next_matching(lines, "pane_changed with OSC 7501 program_status", |v| {
+        v["type"] == "pane_changed"
+            && v["pane"]["pane"] == "p2"
+            && v["pane"]["display_state"] == "error"
+    });
+    assert_eq!(osc["pane"]["state"], "unknown", "{osc}");
+    assert_eq!(osc["pane"]["display_state_source"], "osc7501", "{osc}");
+    assert_eq!(osc["pane"]["display_program_status_id"], "build/test", "{osc}");
+    assert_eq!(osc["pane"]["program_status"][0]["id"], "build/test", "{osc}");
+    assert_eq!(osc["pane"]["program_status"][0]["state"], "error", "{osc}");
+    assert_eq!(osc["pane"]["program_status"][0]["app"], "ci", "{osc}");
+    assert_eq!(osc["pane"]["program_status"][0]["message"], "Failed", "{osc}");
+    assert_eq!(osc["pane"]["program_status"][0]["source"], "osc7501", "{osc}");
+
+    // A conversation pane projects `conversation.daemon_id` directly from the API schema.
+    expect(
+        control,
+        pane(pane_request::Request::CreateConversation(pane_request::CreateConversation {
+            pane: "c1".into(),
+            placement: Some(in_new_tab("t3")),
+            conversation: Some(proto::Conversation {
+                daemon_id: "local".into(),
+                group: "review".into(),
+            }),
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+    let convo = next_matching(lines, "pane_appeared for conversation pane c1", |v| {
+        v["type"] == "pane_appeared" && v["pane"]["pane"] == "c1"
+    });
+    assert_eq!(convo["pane"]["conversation"]["daemon_id"], "local", "{convo}");
+    assert_eq!(convo["pane"]["conversation"]["group"], "review", "{convo}");
 }
 
 #[test]

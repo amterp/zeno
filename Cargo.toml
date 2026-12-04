@@ -60,6 +60,8 @@ mimalloc = "0.1"
 # thread and runs it on another.
 mlua = { version = "0.12", features = ["lua54", "vendored", "send"] }
 prost = "0.14"
+# Schema-driven projection of the daemon API's messages (`muster events --json` and the API corpus).
+prost-reflect = { version = "0.16", default-features = false }
 # Messages are Markdown, and the core parses them so that what a message looks like is decided
 # where the suite can see it rather than in each platform's shell (MIP-9, section 7). Without
 # its defaults, which add an HTML renderer and a command-line binary's argument parser.
