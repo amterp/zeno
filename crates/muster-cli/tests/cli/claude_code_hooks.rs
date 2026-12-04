@@ -156,16 +156,20 @@ fn a_subagents_compaction_says_nothing_about_its_parent() {
     // PostCompact hook names the compaction by.
     let transcript = scratch.0.join("session.jsonl");
     let boundary = "b7f1c2d4-0000-4000-8000-000000000001";
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-    std::fs::write(
-        &transcript,
-        format!(
-            "{{\"type\":\"system\",\"subtype\":\"compact_boundary\",\"uuid\":\"{boundary}\",\
-             \"timestamp\":\"{}\"}}\n",
-            muster_core::diagnostics::clock::format_iso8601(i64::try_from(now * 1000).unwrap())
-        ),
-    )
-    .unwrap();
+    // Written as the compaction happens, since the hook counts only a boundary from about then.
+    let compacted = || {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+        let now = muster_core::diagnostics::clock::format_iso8601(
+            i64::try_from(now.as_millis()).unwrap(),
+        );
+        let record = json!({
+            "type": "system",
+            "subtype": "compact_boundary",
+            "uuid": boundary,
+            "timestamp": now,
+        });
+        std::fs::write(&transcript, format!("{record}\n")).unwrap();
+    };
     let session = |event: &str| {
         json!({
             "hook_event_name": event,
@@ -191,11 +195,61 @@ fn a_subagents_compaction_says_nothing_about_its_parent() {
         let post = command("PostCompact");
         run(shell, &post, Some(&scratch.program()), &subagents("PostCompact"));
         assert_eq!(scratch.asked(), Vec::<String>::new(), "{shell}, PostCompact");
+        compacted();
         run(shell, &post, Some(&scratch.program()), &session("PostCompact"));
         let reported =
             format!("report --agent claude --context-compacted --context-change-id {boundary}");
         assert_eq!(scratch.asked(), [reported], "{shell}");
     }
+}
+
+/// Merged into settings, as the README offers, a hook has no `CLAUDE_PLUGIN_ROOT`: with the
+/// plugin's directory put in its place, `PostCompact` reports as the plugin does, and left as it
+/// is, it says why it cannot on stderr and lets the turn go on.
+#[test]
+fn post_compact_runs_from_settings_with_the_plugins_path_in_place() {
+    let scratch = Scratch::new("settings");
+    let transcript = scratch.0.join("session.jsonl");
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+    let at = i64::try_from(at.as_millis()).unwrap();
+    std::fs::write(
+        &transcript,
+        format!(
+            "{{\"type\":\"system\",\"subtype\":\"compact_boundary\",\"uuid\":\"b1\",\
+             \"timestamp\":\"{}\"}}\n",
+            muster_core::diagnostics::clock::format_iso8601(at)
+        ),
+    )
+    .unwrap();
+    let payload = json!({ "hook_event_name": "PostCompact", "transcript_path": transcript });
+    let in_settings = |command: &str| {
+        let mut hook = Command::new("/bin/sh")
+            .args(["-c", command])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("MUSTER_DAEMON", scratch.program())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        hook.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
+        let output = hook.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "a hook never fails the turn");
+        String::from_utf8(output.stderr).unwrap()
+    };
+
+    let said = in_settings(&command("PostCompact"));
+    assert!(said.contains("CLAUDE_PLUGIN_ROOT is unset"), "{said}");
+    assert_eq!(scratch.asked(), Vec::<String>::new());
+
+    let plugin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/claude-code");
+    let placed = command("PostCompact").replace("${CLAUDE_PLUGIN_ROOT}", plugin);
+    assert_eq!(in_settings(&placed), "");
+    assert_eq!(
+        scratch.asked(),
+        ["report --agent claude --context-compacted --context-change-id b1"]
+    );
 }
 
 /// A string value of the session's own that ends in `"agent_id`, such as a directory named so or

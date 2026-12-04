@@ -22,7 +22,8 @@ claude plugin install muster@muster
 
 Or merge the `hooks` in `hooks/hooks.json` into `~/.claude/settings.json`, or a project's
 `.claude/settings.json`, beside any hooks already there; the plugin's file is in the settings
-format.
+format. Claude Code sets `${CLAUDE_PLUGIN_ROOT}` only for a plugin's hooks, so in settings replace
+it, in the `PostCompact` hook, with this directory's path: `/path/to/muster/extras/claude-code`.
 
 Each hook reports the state its event means, and that state outranks what Muster reads off
 Claude Code's screen, so a Claude Code update that changes its screen does not change what Muster

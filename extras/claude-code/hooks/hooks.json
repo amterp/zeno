@@ -133,7 +133,7 @@
           {
             "type": "command",
             "async": true,
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; sh \"${CLAUDE_PLUGIN_ROOT}/hooks/compacted.sh\" >/dev/null 2>&1 || true"
+            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; script=\"${CLAUDE_PLUGIN_ROOT}/hooks/compacted.sh\"; [ -f \"$script\" ] || { echo \"Muster: no $script, so this compaction is not reported. In settings rather than a plugin, CLAUDE_PLUGIN_ROOT is unset: put the path of Muster's extras/claude-code in its place in this command.\" >&2; exit 0; }; sh \"$script\" >/dev/null 2>&1 || true"
           }
         ]
       }

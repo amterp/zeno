@@ -344,7 +344,10 @@ fn compaction_reported(transcript: Option<fn(u64) -> String>) -> Option<ContextC
         (),
     );
     let scratch = Scratch::new(&format!("context-changes-script-{}", now_ms()));
-    let path = scratch.0.join("transcript.jsonl");
+    // A directory whose name the hook's JSON has to escape, and a shell has to quote.
+    let directory = scratch.0.join("a session\\here");
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("transcript.jsonl");
     if let Some(text) = transcript {
         std::fs::write(&path, text(now_ms())).unwrap();
     }
@@ -385,6 +388,30 @@ fn the_words_of_a_boundary_in_a_message_are_not_one() {
         format!("{quoted}\n")
     };
     assert_eq!(compaction_reported(Some(quoted)), None);
+}
+
+/// A tool's result is a record of its own session's, and may hold an object shaped like a
+/// boundary: only the record's own fields say what it is.
+#[test]
+fn a_boundary_inside_another_record_is_not_one() {
+    let nested = |now: u64| {
+        let at = format_iso8601(now.cast_signed());
+        let record = serde_json::json!({
+            "type": "user",
+            "toolUseResult": { "subtype": "compact_boundary", "uuid": "nested", "timestamp": at },
+            "uuid": "the-users-record",
+            "timestamp": at,
+        });
+        format!("{record}\n")
+    };
+    assert_eq!(compaction_reported(Some(nested)), None);
+}
+
+/// A record still being written is not one yet.
+#[test]
+fn a_boundary_cut_off_is_not_one() {
+    let cut = |now: u64| boundary_at(now).trim_end().trim_end_matches('}').to_string();
+    assert_eq!(compaction_reported(Some(cut)), None);
 }
 
 #[test]
