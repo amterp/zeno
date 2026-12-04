@@ -8,18 +8,19 @@
   "blocked_by": [
     "a_2vh0PpKvY"
   ],
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796349487589,
   "creator": "Alexander Terp",
   "description": "Approved by the owner on 2026-12-03 (Fencil: osc-7501-and-7577-adoption).\n\nOSC 7577 is Rex 1.0.1's Program Resume Protocol: a program reports its pid, timestamp, and resume argv signed with a per-pane secret (OSC7577_TOKEN) via MAC so untrusted stdout cannot forge a resume command.\n\n## Settled rules\n\n- **Precedence:** If a pane runs a recognized harness whose manifest.toml declares [session] resume, the harness adapter wins. OSC 7577 serves as the resume source for programs without a Muster harness adapter.\n- **User-editable trust rules:** Expose resume trust rules in config.toml (command pattern, directory, per-flag keep/drop/refuse) so users control what may be resumed and with which flags.\n- **Bundled adapters:** Do NOT emit OSC 7577 from Muster's bundled adapters (they already report session IDs via report).\n\nBlocked by should-muster-read (a_2vh0PpKvY), which builds the shared OSC scanner.",
   "id": "a_3B65M7zQk",
-  "position": "ZJzzl",
+  "position": "Ysf",
   "provenance": "approved",
   "title": "Accept OSC 7577 resume reports with user-editable trust rules",
   "type": "feature",
-  "updated_at_millis": 1796358277127,
+  "updated_at_millis": 1796371118530,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796349487589},
-    {"field":"column","value":"backlog-hi","at":1796358242137}
+    {"field":"column","value":"backlog-hi","at":1796358242137},
+    {"field":"column","value":"done","at":1796371118530}
   ]
 }
