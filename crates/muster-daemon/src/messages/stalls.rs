@@ -28,6 +28,7 @@ use muster_msg::{Activity, Holding, MusterPost, PaneClosed, Peer, Presence, Ring
 
 use super::busy::ASK_BUSY_AGAIN;
 use super::doorbell::Held;
+use super::holding::Waking;
 use super::long_blocks::{self, Blocked, LongBlocks};
 use super::makers::{self, Makers};
 use super::presence::Panes;
@@ -984,26 +985,28 @@ fn hears(
     if busy && !service.hooked(name, now_ms, panes) { Hears::Later } else { Hears::Now }
 }
 
+/// Every member a message waits on, leaving out one that waits only on whoever closed its pane.
+pub(super) fn holding_members(messages: &Messages, panes: &Panes) -> Vec<Holding> {
+    let mut held = messages.service.holding();
+    held.retain(|holding| !closed_by_who_waits(messages, panes, holding));
+    held
+}
+
 /// Every member a message waits on, as this daemon sees it now.
 pub(crate) fn members(messages: &Messages, panes: &Panes) -> Vec<Member> {
-    messages
-        .service
-        .holding()
+    holding_members(messages, panes)
         .into_iter()
-        .filter(|holding| !closed_by_who_waits(messages, panes, holding))
         .map(|holding| {
             let seen = panes.get(&holding.pane);
+            let Waking { pending, rung, unsent, held } = Waking::of(messages, &holding);
             Member {
                 activity: seen.and_then(|seen| seen.activity),
                 doorbell: panes.doorbell(&holding.pane),
                 stopped: seen.and_then(|seen| seen.stopped.clone()),
-                waking: messages.wakes_for(&holding.name, &holding.group),
-                rung: messages.rung.iter().any(|rung| rung.is_for(&holding.name, &holding.group)),
-                unsent: messages
-                    .left
-                    .get(&holding.pane)
-                    .is_some_and(|left| left.is_ring_for(&holding.name, &holding.group)),
-                held: messages.held.get(&holding.pane).cloned(),
+                waking: pending,
+                rung,
+                unsent,
+                held,
                 size: seen.map(|seen| {
                     let grid = seen.io.grid();
                     (grid.cols, grid.rows)

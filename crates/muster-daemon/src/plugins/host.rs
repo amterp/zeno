@@ -35,7 +35,8 @@ impl Host for DaemonHost {
     }
 
     fn holding(&self) -> Vec<Holding> {
-        Vec::new()
+        let Some(shared) = self.shared.upgrade() else { return Vec::new() };
+        shared.messages().plugin_holdings()
     }
 
     fn busy(&self, _participant: &str) -> Busy {

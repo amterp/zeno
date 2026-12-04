@@ -1274,6 +1274,8 @@ fn run(shared: &Weak<Shared>) {
         sleep = sleep.min(stalls::look(&shared, &mut stalls, &makers));
         // On every wake rather than a clock of its own: every change in an agent wakes it.
         sleep = sleep.min(makers::look(&shared, &mut makers));
+        // After the makers look, which says whose maker would hear of a stall.
+        super::holding::look(&shared, &makers);
         // Before the next look, so a wait it ends wakes its agent on the same pass.
         sleep = sleep.min(waits::look(&shared, &mut waits));
         sleep = sleep.min(crate::attention::look(&shared));

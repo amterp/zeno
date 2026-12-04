@@ -669,6 +669,69 @@ fn two_panes_nudged_in_one_handler_under_one_op_are_each_posted_and_end_for_thei
     }
 }
 
+const HOLDINGS_MANIFEST: &str = "name = \"holdings\"\nversion = \"1.0.0\"\napi = 1\n";
+
+/// Writes down every `msg.holding` as `member:wake`, and what `muster.holding("g")` answered then.
+const HOLDINGS_INIT: &str = r#"
+muster.on("msg.holding", function(ev)
+  local heard = muster.store:get("heard") or {}
+  heard[#heard + 1] = ev.member .. ":" .. (ev.holding and ev.holding.wake or "nothing")
+  muster.store:set("heard", heard)
+  local now = {}
+  for _, each in ipairs(muster.holding("g")) do
+    now[#now + 1] = each.member .. ":" .. each.wake .. ":" .. each.pane
+  end
+  muster.store:set("now", now)
+end)
+"#;
+
+#[test]
+fn a_plugin_hears_what_a_member_holds_unread_until_it_reads() {
+    let files: &[(&str, &str)] = &[("plugin.toml", HOLDINGS_MANIFEST), ("init.lua", HOLDINGS_INIT)];
+    let daemon = Daemon::start_detecting_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("holdings", files)],
+    );
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    let in_pane = proto::msg_request::Caller { pane: Some("p1".into()), ..Default::default() };
+    let in_p1 = |request| {
+        proto::request::Service::Msg(proto::MsgRequest {
+            caller: Some(in_pane.clone()),
+            request: Some(request),
+        })
+    };
+    let join = proto::msg_request::Join { name: None, group: Some("g".into()), pull: false };
+    expect(&mut control, in_p1(proto::msg_request::Request::Join(join)), proto::Outcome::Done);
+    let join =
+        proto::msg_request::Join { name: Some("a".into()), group: Some("g".into()), pull: false };
+    expect(
+        &mut control,
+        said_by("a", proto::msg_request::Request::Join(join)),
+        proto::Outcome::Done,
+    );
+    tell_asker(&mut control, "for the agent at work");
+
+    let list = |saved: &Value, key: &str| -> Vec<String> {
+        serde_json::from_value(saved["global"][key].clone()).unwrap_or_default()
+    };
+    let saved = saved_when(&daemon, "holdings", "a wake held for the agent at work", |saved| {
+        list(saved, "heard").last().is_some_and(|last| last.ends_with(":pending"))
+    });
+    let now = list(&saved, "now");
+    assert_eq!(now.len(), 1, "{now:?}");
+    assert!(now[0].ends_with(":pending:p1"), "{now:?}");
+
+    let read = proto::msg_request::Read { group: Some("g".into()), exact_group: false };
+    expect(&mut control, in_p1(proto::msg_request::Request::Read(read)), proto::Outcome::Done);
+    let saved = saved_when(&daemon, "holdings", "the read to end the holding", |saved| {
+        list(saved, "heard").last().is_some_and(|last| last.ends_with(":nothing"))
+    });
+    assert!(list(&saved, "now").is_empty(), "{saved}");
+}
+
 #[test]
 fn a_plugin_tells_a_helpers_maker_and_the_person_once_per_dialog() {
     let (daemon, mut control) = with_an_asker();

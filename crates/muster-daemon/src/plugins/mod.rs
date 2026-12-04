@@ -131,6 +131,12 @@ impl Feed {
         Wanted::from_bits(self.wanted.load(Ordering::Relaxed)).wants(kind)
     }
 
+    /// Whether any plugin runs: each running plugin wants at least the pane kinds the runtime
+    /// acts on itself.
+    pub(crate) fn any_wanted(&self) -> bool {
+        self.wanted.load(Ordering::Relaxed) != 0
+    }
+
     pub(crate) fn set_wanted(&self, wanted: Wanted) {
         self.wanted.store(wanted.bits(), Ordering::Relaxed);
     }
@@ -217,6 +223,11 @@ impl Plugins {
 
     pub(crate) fn feed(&self) -> Arc<Feed> {
         Arc::clone(&self.feed)
+    }
+
+    /// Whether a plugin runs on this daemon, or the plugins are still loading.
+    pub(crate) fn any_running(&self) -> bool {
+        self.started() && self.feed.any_wanted()
     }
 
     pub(crate) fn intents(&self) -> Arc<Intents> {

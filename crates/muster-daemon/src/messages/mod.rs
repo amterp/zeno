@@ -11,6 +11,7 @@ mod command;
 mod compact_nudges;
 mod compacts;
 mod doorbell;
+mod holding;
 mod long_blocks;
 mod makers;
 mod notices;
@@ -183,6 +184,8 @@ pub(crate) struct Messages {
     published: Published,
     /// What the Lua plugins were last told of the messages, once the daemon has plugins.
     plugins: Option<crate::plugins::MessageObserver>,
+    /// What each member here holds unread, worked out while a plugin runs.
+    holdings: holding::Holdings,
 }
 
 /// The participants who took names for themselves, by name, as the session reads them.
@@ -239,6 +242,7 @@ impl Messages {
             joined,
             published: Published::new(&api),
             plugins: None,
+            holdings: holding::Holdings::default(),
             api,
             cause: None,
         }
@@ -357,6 +361,11 @@ impl Messages {
         if let Some(plugins) = &mut self.plugins {
             plugins.seed(&self.service);
         }
+    }
+
+    /// What each member holds unread, as a plugin reads it.
+    pub(crate) fn plugin_holdings(&self) -> Vec<muster_lua::host::Holding> {
+        self.holdings.entries()
     }
 
     /// Every group this daemon keeps or copies, as a plugin reads it; `here` is this daemon's id.
@@ -1035,7 +1044,10 @@ fn respond(
                 messages.cause = None;
                 // A ring still in a prompt is taken back once what it was for is read, before the
                 // next Return anybody presses sends it.
-                if read && !(messages.left.is_empty() && messages.rung.is_empty()) {
+                // And a plugin hears what a member holds once the doorbell looks again.
+                if read && !(messages.left.is_empty() && messages.rung.is_empty())
+                    || shared.plugins.any_running()
+                {
                     shared.doorbell.nudge();
                 }
                 (reply, messages.take_told(), std::mem::take(&mut messages.telling))

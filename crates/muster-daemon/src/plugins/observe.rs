@@ -326,6 +326,11 @@ impl MessageObserver {
         false
     }
 
+    /// Queues an observation some plugin wants.
+    pub(crate) fn push(&self, observation: Observation) {
+        self.feed.push(observation);
+    }
+
     /// Takes the service as it stands as what the plugins know.
     pub(crate) fn seed<S: Store>(&mut self, service: &Messaging<S>) {
         if !self.listening() {
