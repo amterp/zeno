@@ -282,6 +282,8 @@ Fetch the body with `pane.read_canvas` when you need it.
 Since 0.8, `Pane.conversation` names the daemon keeping the group's message log by its fixed
 identity, as `Home.daemon` does. The group uses its name on that daemon. The pane's `source`
 identifies the daemon that owns its placement. A conversation has no terminal text or agent state.
+Opening a conversation for a linked group's replica requires protocol 1.20 or newer at its home
+so the app can learn the group's identity.
 
 Since 0.4, `context_change` is the last time the agent's context was cleared or compacted: its kind
 and `at_ms`, when the daemon heard of it. It arrives in a PaneChanged like any other change, and in

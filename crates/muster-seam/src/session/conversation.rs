@@ -326,7 +326,9 @@ pub(crate) fn show(window: WindowId, daemon: &str, group: &str, placement: &str)
         let Some(target) = mirror.human_notice(&group).and_then(|notice| notice.target.clone())
         else {
             return Response::failure(format!(
-                "{daemon} cannot identify the daemon that keeps {group}'s conversation"
+                "{daemon} cannot identify the daemon that keeps {group}'s conversation. \
+                 Wait for the link to catch up, or update the linked daemon if its protocol is \
+                 older than 1.20."
             ));
         };
         target
@@ -374,19 +376,23 @@ fn unknown_group(group: &str, daemon: &DaemonId, known: &[String]) -> Response {
 pub(crate) fn leave(window: WindowId, daemon: &str, pane: &str) -> Response {
     let target = {
         let session = poison::lock(&SESSION, "session");
-        let held = &session.windows[window];
-        if pane.is_empty() {
-            session
-                .keyboard_key(window)
-                .filter(|key| held.conversations.values().any(|shown| &shown.pane == key))
+        let mirrors = session.mirrors();
+        let view = session.view_with(window, &mirrors);
+        let target = if pane.is_empty() {
+            view.keyboard.as_ref()
         } else {
-            held.conversations
-                .values()
-                .find(|shown| {
-                    shown.pane.daemon.as_str() == daemon && shown.pane.pane.as_str() == pane
-                })
-                .map(|shown| shown.pane.clone())
-        }
+            view.showing()
+                .iter()
+                .find(|key| key.daemon.as_str() == daemon && key.pane.as_str() == pane)
+        };
+        target
+            .filter(|key| {
+                mirrors
+                    .get(&key.daemon)
+                    .and_then(|mirror| mirror.pane(&key.pane))
+                    .is_some_and(|record| record.conversation.is_some())
+            })
+            .cloned()
     };
     let Some(target) = target else {
         return Response::noted("no conversation pane to close");
