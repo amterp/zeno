@@ -15,6 +15,15 @@ fn two_panes() -> (Daemon, Control) {
     (daemon, control)
 }
 
+/// A pane can publish a record update independently of the layout request.
+fn layout_events(asked: Asked) -> Vec<proto::Event> {
+    asked
+        .events
+        .into_iter()
+        .filter(|event| !matches!(event.event, Some(proto::event::Event::PaneChanged(_))))
+        .collect()
+}
+
 fn zoom(name: &str, zoomed: bool) -> proto::request::Service {
     pane(pane_request::Request::Zoom(pane_request::Zoom { pane: name.to_string(), zoomed }))
 }
@@ -81,9 +90,10 @@ fn a_zoomed_pane_leaving_its_tab_unzooms_it() {
 
 #[test]
 fn swapping_exchanges_two_panes_in_one_tab() {
-    let (_daemon, mut control) = two_panes();
+    let (daemon, mut control) = two_panes();
+    expect(&mut daemon.connect(), pane_color("b", Some("#12ab34")), proto::Outcome::Done);
     let asked = expect(&mut control, swap("a", "b"), proto::Outcome::Done);
-    assert_eq!(names(&asked.events), ["tab_changed:t1"]);
+    assert_eq!(names(&layout_events(asked)), ["tab_changed:t1"]);
     assert_eq!(tab_shape(&mut control, "t1"), "[b|a 0.50]");
     expect(&mut control, swap("a", "a"), proto::Outcome::AlreadySo);
     make(&mut control, create("c", in_new_tab("t2")));
@@ -180,9 +190,10 @@ fn a_pane_moves_into_a_hidden_tab_and_out_again() {
         snapshot(control).tabs.into_iter().find(|held| held.tab == tab).map(|held| held.hidden)
     };
     let asked = expect(&mut control, moved("b", in_new_hidden_tab("t2")), proto::Outcome::Done);
-    assert_eq!(names(&asked.events), ["tab_changed:t1", "tab_opened:t2"]);
-    let Some(proto::event::Event::TabOpened(opened)) = &asked.events[1].event else {
-        panic!("a move announced {:?}", names(&asked.events));
+    let events = layout_events(asked);
+    assert_eq!(names(&events), ["tab_changed:t1", "tab_opened:t2"]);
+    let Some(proto::event::Event::TabOpened(opened)) = &events[1].event else {
+        panic!("a move announced {:?}", names(&events));
     };
     assert!(opened.tab.as_ref().unwrap().hidden, "the tab is announced hidden");
     assert_eq!(hidden(&mut control, "t2"), Some(true));
@@ -193,7 +204,7 @@ fn a_pane_moves_into_a_hidden_tab_and_out_again() {
     assert_eq!(tab_shape(&mut control, "t2"), "[b/c 0.50]");
 
     let asked = expect(&mut control, moved("b", in_new_tab("t3")), proto::Outcome::Done);
-    assert_eq!(names(&asked.events), ["tab_changed:t2", "tab_opened:t3"]);
+    assert_eq!(names(&layout_events(asked)), ["tab_changed:t2", "tab_opened:t3"]);
     assert_eq!(hidden(&mut control, "t3"), Some(false));
     expect(&mut control, moved("c", in_new_tab("t4")), proto::Outcome::Done);
     assert_eq!(hidden(&mut control, "t2"), None, "its last pane leaving closes a hidden tab");
@@ -341,7 +352,7 @@ fn a_hidden_tab_is_shown_and_hidden_again_whole() {
     };
 
     let asked = expect(&mut control, set(false, Some("A's helpers"), 1), proto::Outcome::Done);
-    assert_eq!(names(&asked.events), ["tab_changed:t2"]);
+    assert_eq!(names(&layout_events(asked)), ["tab_changed:t2"]);
     assert_eq!(held(&mut control), (false, Some("A's helpers".to_string())));
     assert_eq!(tab_shape(&mut control, "t2"), "[h1|h2 0.50]", "arranged as it was");
     expect(&mut control, set(false, None, 0), proto::Outcome::AlreadySo);
@@ -438,12 +449,18 @@ fn quiet(name: &str, quiet: bool) -> proto::request::Service {
 
 #[test]
 fn making_a_pane_quiet_announces_its_record() {
-    let (_daemon, mut control) = two_panes();
+    let (daemon, mut control) = two_panes();
+    expect(&mut daemon.connect(), pane_color("b", Some("#12ab34")), proto::Outcome::Done);
     let asked = expect(&mut control, quiet("a", true), proto::Outcome::Done);
-    let Some(proto::event::Event::PaneChanged(changed)) = &asked.events[0].event else {
-        panic!("quieting announced {:?}", names(&asked.events));
-    };
-    assert!(changed.pane.as_ref().unwrap().quiet);
+    assert!(
+        asked.events.iter().any(|event| matches!(
+            &event.event,
+            Some(proto::event::Event::PaneChanged(changed))
+                if changed.pane.as_ref().is_some_and(|pane| pane.pane == "a" && pane.quiet)
+        )),
+        "quieting a did not announce it as quiet: {:?}",
+        asked.events
+    );
     expect(&mut control, quiet("a", true), proto::Outcome::AlreadySo);
     expect(&mut control, quiet("b", false), proto::Outcome::AlreadySo);
     expect(&mut control, quiet("a", false), proto::Outcome::Done);
