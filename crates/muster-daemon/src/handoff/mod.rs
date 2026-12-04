@@ -195,24 +195,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
             let subscribers = shared.lock().replaced(pid, accepted.daemon_version.clone());
             shared.api.end_all(muster_api::ended::Reason::Replaced);
             faults.pause("after-serving", &shared.socket.path);
-            let mut detaches = Vec::new();
-            for pane in &handing.panes {
-                detaches.extend(pane.io.close(proto::DetachReason::Replaced));
-                let dropped = pane.io.dropped_at_handoff();
-                if !dropped.is_empty() {
-                    log::warn(
-                        "daemon.handoff.perform_dropped",
-                        fields! {
-                            "pane" => pane.record.pane,
-                            "dropped" => format!("{dropped:?}"),
-                            "impact" => "a reset or clear_screen asked of the pane while it was \
-                                         handed over was not done; its surface and terminal \
-                                         agree, and still show what was there",
-                            "check" => "nothing is wrong; asking again now does it",
-                        },
-                    );
-                }
-            }
+            let detaches = close_handed_panes(&handing.panes);
             // This daemon exits once it has answered, and a bridge whose detach was still
             // queued would read a hang-up rather than REPLACED, and end rather than attach again.
             // The detach goes ahead of queued output, so it is written within this bound unless
@@ -233,13 +216,11 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
                     "ms" => started.elapsed().as_millis(),
                 },
             );
-            if let Some(log) = &handing.log {
-                let lines = log.seal_withheld();
-                let protocol = accepted.protocol.unwrap_or_default();
-                if !lines.is_empty() && !send_trailing_logs(&mut link, &lines, protocol) {
-                    log.append_without_rotating(&lines);
-                }
-            }
+            finish_trailing_logs(
+                &mut link,
+                handing.log.as_deref(),
+                accepted.protocol.unwrap_or_default(),
+            );
             Reply::done()
         }
         Err(why) => {
@@ -266,6 +247,36 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
             resume_after_failure(shared);
             reply
         }
+    }
+}
+
+fn close_handed_panes(panes: &[HandedPane]) -> Vec<crate::stream::Written> {
+    let mut detaches = Vec::new();
+    for pane in panes {
+        detaches.extend(pane.io.close(proto::DetachReason::Replaced));
+        let dropped = pane.io.dropped_at_handoff();
+        if !dropped.is_empty() {
+            log::warn(
+                "daemon.handoff.perform_dropped",
+                fields! {
+                    "pane" => pane.record.pane,
+                    "dropped" => format!("{dropped:?}"),
+                    "impact" => "a reset or clear_screen asked of the pane while it was \
+                                 handed over was not done; its surface and terminal \
+                                 agree, and still show what was there",
+                    "check" => "nothing is wrong; asking again now does it",
+                },
+            );
+        }
+    }
+    detaches
+}
+
+fn finish_trailing_logs(link: &mut UnixStream, log: Option<&DaemonLog>, protocol: proto::Version) {
+    let Some(log) = log else { return };
+    let lines = log.seal_withheld();
+    if !lines.is_empty() && !send_trailing_logs(link, &lines, protocol) {
+        log.append_without_rotating(&lines);
     }
 }
 
@@ -686,25 +697,7 @@ pub(crate) fn take_over(
     }
     // This daemon holds every pane from the commit on, so a daemon handing over that has gone
     // since is no reason to stop: exiting now would hang up every pane with nobody to take them.
-    let confirmation = protocol.minor >= CANVASES && theirs.minor >= CANVASES;
-    if let Err(why) = confirm_serving(&mut link, offer.pid, confirmation) {
-        log::warn(
-            "daemon.handoff.unconfirmed",
-            fields! {
-                "from_pid" => offer.pid,
-                "error" => why,
-                "impact" => "none for the panes: this daemon serves every one of them; the \
-                             request that asked for the handoff was not answered",
-                "check" => "how the daemon handing over ended, on its stderr, since it went away \
-                            between committing and exiting on its own",
-            },
-        );
-    } else if protocol.minor >= TRAILING_LOGS
-        && theirs.minor >= TRAILING_LOGS
-        && let Some(log) = shared.lock().log()
-    {
-        receive_trailing_logs(link, log);
-    }
+    confirm_and_receive_logs(link, &shared, offer.pid, protocol, theirs);
     // Before Serving the predecessor can resume. A successor must not accept a write that
     // would change a shared document while the predecessor could still keep its old record.
     persister.arm();
@@ -725,6 +718,34 @@ pub(crate) fn take_over(
         },
     );
     Ok(TakenOver { shared, stop, persister })
+}
+
+fn confirm_and_receive_logs(
+    mut link: UnixStream,
+    shared: &Shared,
+    predecessor: u32,
+    protocol: proto::Version,
+    theirs: proto::Version,
+) {
+    let confirmation = protocol.minor >= CANVASES && theirs.minor >= CANVASES;
+    if let Err(why) = confirm_serving(&mut link, predecessor, confirmation) {
+        log::warn(
+            "daemon.handoff.unconfirmed",
+            fields! {
+                "from_pid" => predecessor,
+                "error" => why,
+                "impact" => "none for the panes: this daemon serves every one of them; the \
+                             request that asked for the handoff was not answered",
+                "check" => "how the daemon handing over ended, on its stderr, since it went away \
+                            between committing and exiting on its own",
+            },
+        );
+    } else if protocol.minor >= TRAILING_LOGS
+        && theirs.minor >= TRAILING_LOGS
+        && let Some(log) = shared.lock().log()
+    {
+        receive_trailing_logs(link, log);
+    }
 }
 
 fn confirm_serving(

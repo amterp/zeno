@@ -1087,8 +1087,12 @@ fn opencodes_plugin_retries_after_transient_mint_failure_and_stops_when_unsuppor
     assert_eq!(retried.shell_env, ["ses_a=mdt_fixture_1"]);
 
     // Unsupported older daemon: never mints, never passes empty string.
-    let unsupported =
-        run_opencode_plugin("mint-unsupported", &events, true, &[("FAKE_MINT_MODE", "unsupported")]);
+    let unsupported = run_opencode_plugin(
+        "mint-unsupported",
+        &events,
+        true,
+        &[("FAKE_MINT_MODE", "unsupported")],
+    );
     assert!(unsupported.delegations.is_empty());
     assert_eq!(unsupported.report_tokens, ["<unset>", "<unset>", "<unset>"]);
     assert_eq!(unsupported.shell_env, ["ses_a=<unset>"]);
