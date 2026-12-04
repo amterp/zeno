@@ -207,6 +207,7 @@ fn a_compaction_waiting_for_a_restarted_agent_is_dropped_and_logged() {
         pane: "p1".to_string(),
         focus: None,
         then: Some("carry on".to_string()),
+        guards: None,
     };
     expect(&mut control, pane(pane_request::Request::Compact(compact)), proto::Outcome::Done);
 

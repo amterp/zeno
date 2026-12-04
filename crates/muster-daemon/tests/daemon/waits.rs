@@ -294,6 +294,7 @@ fn a_wait_its_jobs_end_has_no_limit_until_it_is_carried() {
         pane: "p1".to_string(),
         focus: Some("keep the notes".to_string()),
         then: None,
+        guards: None,
     };
     let asked = p1.control.ask(pane(proto::pane_request::Request::Compact(compact)));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
@@ -319,6 +320,7 @@ fn a_carried_wait_is_still_limited_after_a_handoff() {
         pane: "p1".to_string(),
         focus: Some("keep the work notes".to_string()),
         then: None,
+        guards: None,
     };
     let asked = p1.control.ask(pane(proto::pane_request::Request::Compact(compact)));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);

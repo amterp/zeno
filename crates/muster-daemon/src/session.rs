@@ -45,7 +45,7 @@ use proto::{Outcome, pane_request, session_request, tab_request};
 use crate::api::{Api, Cause};
 use crate::attention::{self, Attention};
 use crate::canvas::{self, Canvas, Document, Failure as CanvasFailure, Store};
-use crate::compaction::{Compaction, Pending};
+use crate::compaction::{self, Asked, Compaction, ExpectSession, Guards, Pending, Ticket};
 use crate::control::Outbox;
 use crate::daemon_log::DaemonLog;
 use crate::data::Data;
@@ -2153,6 +2153,9 @@ impl Session {
             _ => None,
         };
         self.plugins.observe(&payload, self.seq + 1, closed_by.as_deref());
+        if let Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload {
+            self.hand_on_ended(&record.pane.clone());
+        }
         self.seq += 1;
         let message = proto::ControlMessage {
             message: Some(proto::control_message::Message::Event(proto::Event {
@@ -2167,6 +2170,17 @@ impl Session {
         }
         if let Some(pane) = pane {
             self.reconsider_asking(&pane);
+        }
+    }
+
+    /// Hands on what ended of the work queued for `pane` without a request: an agent leaving
+    /// ends it, and that is told as the pane's record changing.
+    fn hand_on_ended(&mut self, pane: &str) {
+        let Some(index) = self.pane_index(pane) else { return };
+        let Some(terminal) = self.panes[index].body.terminal_mut() else { return };
+        let ended = terminal.compaction.take_ended();
+        if !ended.is_empty() {
+            self.compactions_ended(pane, ended);
         }
     }
 
@@ -3965,6 +3979,8 @@ impl Session {
         new_context(&mut pane.record, reported_used);
         let record = live_record(pane);
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        // A line queued for the context that ended is not typed into the next.
+        self.compaction_changed(index);
     }
 
     /// Keeps the session id a report says and the change it says the context went through, and
@@ -4995,7 +5011,12 @@ impl Session {
     /// Drops a pane that is in no tree any more, and hangs it up.
     fn forget(&mut self, pane: &str, reason: proto::CloseReason, exit_status: Option<i32>) {
         let Some(index) = self.pane_index(pane) else { return };
-        let removed = self.panes.remove(index);
+        let mut removed = self.panes.remove(index);
+        if let Some(terminal) = removed.body.terminal_mut() {
+            terminal.compaction.pane_closed();
+            let ended = terminal.compaction.take_ended();
+            self.compactions_ended(pane, ended);
+        }
         self.delegations.remove_pane(pane);
         // A daemon that stops or hands over closes its panes without ending anything: they come
         // back, with their waits, from what it wrote or hands on.
@@ -6007,106 +6028,176 @@ impl Session {
 
     /// Asks for the agent in a pane to be compacted, at its next idle, empty prompt.
     fn compact(&mut self, compact: &pane_request::Compact) -> Reply {
-        let index = match self.terminal_index(&compact.pane) {
-            Ok(index) => index,
-            Err(refused) => return refused,
-        };
-        let pane = &self.panes[index];
-        let Some(agent) = pane.record.agent.clone() else {
-            return Reply::refused(format!(
-                "pane {} runs no agent Muster recognizes, so there is no context to compact",
-                compact.pane
-            ));
-        };
-        let (focus, then) = match compact_lines(compact) {
-            Ok(lines) => lines,
-            Err(refused) => return refused,
-        };
-        let Some(manifests) = self.detecting.manifests() else {
-            return Reply::refused(
-                "this daemon has not loaded its agents' manifests yet, so it cannot say how to \
-                 compact one; ask again in a moment",
-            );
-        };
-        let line = match manifests.session_compact(&muster_detect::Agent::new(&agent), focus) {
-            None => {
-                return Reply::refused(format!(
-                    "{agent} gives Muster no way to compact it from its prompt, so pane {} is \
-                     left as it is; `muster docs harnesses` says which harnesses can be",
-                    compact.pane
-                ));
-            }
-            Some(Err(why)) => return Reply::refused(why),
-            Some(Ok(line)) => line,
-        };
-        log::info(
-            "daemon.compact.asked",
-            fields! {
-                "pane" => compact.pane,
-                "agent" => agent,
-                "focused" => focus.is_some(),
-                "then" => then.is_some(),
-            },
-        );
-        self.panes[index]
-            .body
-            .terminal_mut()
-            .expect("request checked terminal")
-            .compaction
-            .ask(line, then.map(str::to_string));
-        self.compaction_changed(index);
-        Reply::done()
+        let asked = Asking::Compact(compact);
+        self.ask_compaction(&asked, None).map_or_else(|refused| refused.reply, |()| Reply::done())
     }
 
     /// Asks for the agent in a pane to have its context cleared, at its next idle, empty prompt.
     /// It takes the compaction's place in the queue, since both are a line typed there and a
     /// later ask is the one its asker means.
     fn clear(&mut self, clear: &pane_request::Clear) -> Reply {
-        let index = match self.terminal_index(&clear.pane) {
-            Ok(index) => index,
-            Err(refused) => return refused,
-        };
-        let Some(agent) = self.panes[index].record.agent.clone() else {
-            return Reply::refused(format!(
-                "pane {} runs no agent Muster recognizes, so there is no context to clear",
-                clear.pane
-            ));
-        };
-        let then = match then_line(clear.then.as_deref()) {
-            Ok(then) => then,
-            Err(refused) => return refused,
-        };
-        let Some(manifests) = self.detecting.manifests() else {
-            return Reply::refused(
-                "this daemon has not loaded its agents' manifests yet, so it cannot say how to \
-                 clear one; ask again in a moment",
+        let asked = Asking::Clear(clear);
+        self.ask_compaction(&asked, None).map_or_else(|refused| refused.reply, |()| Reply::done())
+    }
+
+    /// Queues a compaction or a clear, or with `cancel` takes back the work queued under its
+    /// operation, for a person or, with `plugin`, for that plugin's submission. Every guard the
+    /// request carries is checked here, under the session lock, against the pane as it is now.
+    pub(crate) fn ask_compaction(
+        &mut self,
+        asked: &Asking<'_>,
+        plugin: Option<(&str, u64)>,
+    ) -> Result<(), Refused> {
+        let guarded = asked.guarded();
+        let pane = asked.pane();
+        let index = self.terminal_index(pane).map_err(|reply| Refused::of("no_pane", reply))?;
+        if guarded.cancel {
+            let Some(operation) = guarded.operation.as_deref() else {
+                return Err(Refused::invalid("a cancel names the operation it takes back"));
+            };
+            let terminal = self.panes[index].body.terminal_mut().expect("request checked terminal");
+            let cancelled = terminal.compaction.cancel(plugin.map(|(plugin, _)| plugin), operation);
+            log::info(
+                "daemon.compact.cancelled",
+                fields! { "pane" => pane, "operation" => operation, "found" => cancelled },
             );
-        };
-        let Some(line) = manifests.session_clear(&muster_detect::Agent::new(&agent)) else {
-            return Reply::refused(format!(
-                "{agent} gives Muster no way to clear it from its prompt, so pane {} is left as \
-                 it is; `muster docs harnesses` says which harnesses can be",
-                clear.pane
+            self.compaction_changed(index);
+            return Ok(());
+        }
+        let what = asked.what();
+        let Some(agent) = self.panes[index].record.agent.clone() else {
+            return Err(Refused::said(
+                "no_agent",
+                format!(
+                    "pane {pane} runs no agent Muster recognizes, so there is no context to {what}"
+                ),
             ));
         };
-        let line = line.to_string();
+        let (line, then) = self.compaction_line(asked, &agent)?;
+        let record = &self.panes[index].record;
+        if let Some(expected) = &guarded.session
+            && !expected.holds(record.session_id.as_deref())
+        {
+            return Err(Refused::said(
+                "session_changed",
+                format!(
+                    "session_changed: pane {pane}'s agent is in {}, not {}",
+                    session_named(record.session_id.as_deref()),
+                    match expected {
+                        ExpectSession::NoSession => "no session".to_string(),
+                        ExpectSession::Is(session) => format!("session {session}"),
+                    }
+                ),
+            ));
+        }
+        if let Some(expected) = guarded.context
+            && record.context != expected
+        {
+            return Err(Refused::said(
+                "context_changed",
+                format!(
+                    "context_changed: pane {pane}'s context is generation {}, not {expected}",
+                    record.context
+                ),
+            ));
+        }
+        let ticket = (plugin.is_some() || guarded.operation.is_some()).then(|| Ticket {
+            plugin: plugin.map(|(plugin, _)| plugin.to_string()),
+            operation: guarded.operation.clone(),
+            submission: plugin.map(|(_, submission)| submission),
+        });
+        let queued = Asked {
+            line,
+            then,
+            clears: matches!(asked, Asking::Clear(_)),
+            ticket,
+            guards: Guards {
+                session: guarded.session.clone(),
+                context: guarded.context,
+                unless_pending: guarded.unless_pending,
+            },
+        };
+        let terminal = self.panes[index].body.terminal_mut().expect("request checked terminal");
+        if terminal.compaction.ask(queued).is_err() {
+            return Err(Refused::said(
+                "pending",
+                format!(
+                    "pending: pane {pane} already has a compaction, a clear or the prompt after \
+                     one queued{}",
+                    if guarded.unless_pending { "" } else { ", which a person asked for" }
+                ),
+            ));
+        }
         log::info(
-            "daemon.clear.asked",
-            fields! { "pane" => clear.pane, "agent" => agent, "then" => then.is_some() },
+            if matches!(asked, Asking::Clear(_)) {
+                "daemon.clear.asked"
+            } else {
+                "daemon.compact.asked"
+            },
+            fields! {
+                "pane" => pane,
+                "agent" => agent,
+                "then" => asked.then().is_some(),
+                "plugin" => plugin.map_or("", |(plugin, _)| plugin),
+                "operation" => guarded.operation.as_deref().unwrap_or_default(),
+            },
         );
-        self.panes[index]
-            .body
-            .terminal_mut()
-            .expect("request checked terminal")
-            .compaction
-            .ask_clear(line, then.map(str::to_string));
         self.compaction_changed(index);
-        Reply::done()
+        Ok(())
+    }
+
+    /// The line the agent's manifest types to compact or clear it, and the prompt to follow.
+    fn compaction_line(
+        &self,
+        asked: &Asking<'_>,
+        agent: &str,
+    ) -> Result<(String, Option<String>), Refused> {
+        let pane = asked.pane();
+        let (focus, then) = match asked {
+            Asking::Compact(compact) => compact_lines(compact),
+            Asking::Clear(clear) => then_line(clear.then.as_deref()).map(|then| (None, then)),
+        }
+        .map_err(|reply| Refused::of("invalid", reply))?;
+        let Some(manifests) = self.detecting.manifests() else {
+            return Err(Refused::said(
+                "cannot",
+                format!(
+                    "this daemon has not loaded its agents' manifests yet, so it cannot say how \
+                     to {} one; ask again in a moment",
+                    asked.what()
+                ),
+            ));
+        };
+        let agent_named = muster_detect::Agent::new(agent);
+        let line = match asked {
+            Asking::Compact(_) => manifests.session_compact(&agent_named, focus),
+            Asking::Clear(_) => {
+                manifests.session_clear(&agent_named).map(|line| Ok(line.to_string()))
+            }
+        };
+        match line {
+            None => Err(Refused::said(
+                "cannot",
+                format!(
+                    "{agent} gives Muster no way to {} it from its prompt, so pane {pane} is left \
+                     as it is; `muster docs harnesses` says which harnesses can be",
+                    asked.what()
+                ),
+            )),
+            Some(Err(why)) => Err(Refused::said("invalid", why)),
+            Some(Ok(line)) => Ok((line, then.map(str::to_string))),
+        }
     }
 
     /// Puts what pane `index` has queued to type at its agent's prompt on its record, and tells
     /// the subscribers when that changed.
     fn compaction_changed(&mut self, index: usize) {
+        let pane = &mut self.panes[index];
+        let Some(terminal) = pane.body.terminal_mut() else { return };
+        terminal.compaction.recheck(pane.record.session_id.as_deref(), pane.record.context);
+        let ended = terminal.compaction.take_ended();
+        let name = pane.record.pane.clone();
+        self.compactions_ended(&name, ended);
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
         let pending = match terminal.compaction.pending() {
@@ -6190,23 +6281,40 @@ impl Session {
                 .any(|terminal| terminal.compaction.pending() != Pending::Nothing)
     }
 
-    /// A line of the compaction in `pane` was typed into its agent and taken.
-    pub(crate) fn compaction_taken(&mut self, pane: &str, line: &str) {
+    /// The line numbered `serial` of the compaction in `pane` was typed into its agent and taken.
+    pub(crate) fn compaction_taken(&mut self, pane: &str, serial: u64) {
         if let Some(index) = self.pane_index(pane)
             && let Some(terminal) = self.panes[index].body.terminal_mut()
         {
-            terminal.compaction.taken(line);
+            terminal.compaction.taken(serial);
             self.compaction_changed(index);
         }
     }
 
-    /// Typing a line of the compaction in `pane` was given up; says the prompt that went with it,
-    /// if a compaction given up had one.
-    pub(crate) fn compaction_given_up(&mut self, pane: &str, line: &str) -> Option<String> {
+    /// Typing the line numbered `serial` of the compaction in `pane` was given up; says the
+    /// prompt that went with it, if a compaction given up had one.
+    pub(crate) fn compaction_given_up(&mut self, pane: &str, serial: u64) -> Option<String> {
         let index = self.pane_index(pane)?;
-        let dropped = self.panes[index].body.terminal_mut()?.compaction.given_up(line);
+        let dropped = self.panes[index].body.terminal_mut()?.compaction.given_up(serial);
         self.compaction_changed(index);
         dropped
+    }
+
+    /// Hands on how the compactions and clears asked of `pane` under a name ended.
+    #[expect(clippy::unused_self, reason = "the plugins it hands them to are the session's")]
+    fn compactions_ended(&self, pane: &str, ended: Vec<compaction::Ended>) {
+        for ended in ended {
+            log::info(
+                "daemon.compact.ended",
+                fields! {
+                    "pane" => pane,
+                    "plugin" => ended.ticket.plugin.unwrap_or_default(),
+                    "operation" => ended.ticket.operation.unwrap_or_default(),
+                    "step" => if ended.then { "then" } else { "line" },
+                    "outcome" => format!("{:?}", ended.outcome),
+                },
+            );
+        }
     }
 
     /// Whether a pane's name is typed into its agent's session (`SetNameSessions`).
@@ -7644,6 +7752,98 @@ fn unreadable_warning(pane: &str, agent: Option<&str>) {
 /// line; refused otherwise, `what` naming it and `longer` saying where a longer one belongs.
 /// A compaction's focus and the prompt to carry on with, each typed as one line, or why one
 /// cannot be.
+/// A compaction or a clear, as a request asked for it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Asking<'a> {
+    Compact(&'a pane_request::Compact),
+    Clear(&'a pane_request::Clear),
+}
+
+impl Asking<'_> {
+    fn pane(&self) -> &str {
+        match self {
+            Asking::Compact(compact) => &compact.pane,
+            Asking::Clear(clear) => &clear.pane,
+        }
+    }
+
+    fn then(&self) -> Option<&str> {
+        match self {
+            Asking::Compact(compact) => compact.then.as_deref(),
+            Asking::Clear(clear) => clear.then.as_deref(),
+        }
+    }
+
+    fn what(&self) -> &'static str {
+        match self {
+            Asking::Compact(_) => "compact",
+            Asking::Clear(_) => "clear",
+        }
+    }
+
+    fn guarded(&self) -> Guarded {
+        let guards = match self {
+            Asking::Compact(compact) => compact.guards.as_ref(),
+            Asking::Clear(clear) => clear.guards.as_ref(),
+        };
+        guards.map_or_else(Guarded::default, Guarded::from)
+    }
+}
+
+/// A request's guards, as the session checks them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Guarded {
+    pub(crate) session: Option<ExpectSession>,
+    pub(crate) context: Option<u64>,
+    pub(crate) unless_pending: bool,
+    pub(crate) operation: Option<String>,
+    pub(crate) cancel: bool,
+}
+
+impl From<&pane_request::Guards> for Guarded {
+    fn from(guards: &pane_request::Guards) -> Guarded {
+        let session = if guards.expect_no_session {
+            Some(ExpectSession::NoSession)
+        } else {
+            guards.expect_session.clone().map(ExpectSession::Is)
+        };
+        Guarded {
+            session,
+            context: guards.expect_context,
+            unless_pending: guards.unless_pending,
+            operation: guards.operation.clone().filter(|operation| !operation.is_empty()),
+            cancel: guards.cancel,
+        }
+    }
+}
+
+/// A request refused: the word a plugin's `intent.done` carries as its reason, and the answer a
+/// person's request gets.
+#[derive(Debug)]
+pub(crate) struct Refused {
+    #[expect(dead_code, reason = "read once plugins' intents are carried out")]
+    pub(crate) word: &'static str,
+    pub(crate) reply: Reply,
+}
+
+impl Refused {
+    fn of(word: &'static str, reply: Reply) -> Refused {
+        Refused { word, reply }
+    }
+
+    fn said(word: &'static str, why: impl Into<String>) -> Refused {
+        Refused { word, reply: Reply::refused(why) }
+    }
+
+    fn invalid(why: &str) -> Refused {
+        Refused::said("invalid", why)
+    }
+}
+
+fn session_named(session: Option<&str>) -> String {
+    session.map_or_else(|| "no session".to_string(), |session| format!("session {session}"))
+}
+
 pub(crate) fn compact_lines(
     compact: &pane_request::Compact,
 ) -> Result<(Option<&str>, Option<&str>), Reply> {
@@ -7837,7 +8037,7 @@ fn forget_compaction(compaction: &mut Compaction, pane: &str, agent: &str, resta
             },
         );
     }
-    compaction.cleared();
+    compaction.agent_left();
 }
 
 /// Whether `agent`, which detection has just found in the pane, is the one a restart resumed in

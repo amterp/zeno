@@ -30,7 +30,11 @@ fn compact(pane: &str, focus: &str) -> api::request::Request {
 }
 
 fn clear(pane: &str, then: &str) -> api::request::Request {
-    on_pane(Pane::Clear(api::ClearAgent { pane: pane.to_string(), then: then.to_string() }))
+    on_pane(Pane::Clear(api::ClearAgent {
+        pane: pane.to_string(),
+        then: then.to_string(),
+        guards: None,
+    }))
 }
 
 fn restart(pane: &str) -> api::request::Request {

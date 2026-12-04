@@ -650,7 +650,7 @@ fn compact_pane(socket: &Path, pane: &str, focus: &str, then: &str) -> Result<Re
     let (focus, then) = (said(focus), said(then));
     let following = then.is_some();
     let service = pane_service(daemon_proto::pane_request::Request::Compact(
-        daemon_proto::pane_request::Compact { pane: pane.to_string(), focus, then },
+        daemon_proto::pane_request::Compact { pane: pane.to_string(), focus, then, guards: None },
     ));
     let answer = if following {
         let since = daemon_proto::version::COMPACT_THEN;
@@ -665,7 +665,7 @@ fn compact_pane(socket: &Path, pane: &str, focus: &str, then: &str) -> Result<Re
 fn clear_pane(socket: &Path, pane: &str, then: &str) -> Result<Response, Trouble> {
     let then = Some(then.trim().to_string()).filter(|then| !then.is_empty());
     let service = pane_service(daemon_proto::pane_request::Request::Clear(
-        daemon_proto::pane_request::Clear { pane: pane.to_string(), then },
+        daemon_proto::pane_request::Clear { pane: pane.to_string(), then, guards: None },
     ));
     let answer =
         asked_of_one_since(socket, service, daemon_proto::version::CLEARS, "clear an agent")?;

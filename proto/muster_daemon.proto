@@ -579,6 +579,8 @@ message PaneRequest {
     // run, so an agent compacted mid-task carries on. One line. Absent or blank: none, and the
     // agent waits at its prompt as before. A compaction given up drops its prompt with it.
     optional string then = 3;
+    // Since 1.20. What must still hold for it to be queued, and the name it is queued under.
+    Guards guards = 4;
   }
 
   // Clears the pane's agent's context, beginning a new session, by typing the line its manifest
@@ -591,6 +593,30 @@ message PaneRequest {
     // A prompt typed at the agent's next idle, empty prompt once the clear has run, as a
     // Compact's `then` is. One line. Absent or blank: none.
     optional string then = 2;
+    // Since 1.20. As a Compact's.
+    Guards guards = 3;
+  }
+
+  // What a compaction or a clear asks of the pane before it is queued, checked under the
+  // daemon's lock against the pane as it is then, so that a request decided on facts a moment old
+  // does not act on a pane that has moved on. A guard that fails is REFUSED, the reason starting
+  // with its word: `session_changed`, `context_changed` or `pending`. The session and context
+  // guards are checked again before the line is typed, and a line whose pane moved meanwhile is
+  // dropped.
+  message Guards {
+    // The session the pane's agent must still be in.
+    optional string expect_session = 1;
+    // The pane's agent must be in no session.
+    bool expect_no_session = 2;
+    // The pane's context generation (`Pane.context`) must still be this one.
+    optional uint64 expect_context = 3;
+    // Refused while the pane already has a compaction, a clear, or the prompt after one queued.
+    bool unless_pending = 4;
+    // The name the work is queued under, which `cancel` takes back by.
+    optional string operation = 5;
+    // Takes back the work queued under `operation` instead of queuing any, if it is not typed
+    // yet; DONE whether or not there was any. Work somebody else queued is never taken back.
+    bool cancel = 6;
   }
 
   // Restarts the pane's agent where it runs, in the session it reported: empties what waits for

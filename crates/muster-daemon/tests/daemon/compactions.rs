@@ -37,6 +37,7 @@ impl Pane {
             pane: "p1".to_string(),
             focus: focus.map(str::to_string),
             then: then.map(str::to_string),
+            guards: None,
         };
         self.control.ask(pane(proto::pane_request::Request::Compact(compact)))
     }
@@ -261,8 +262,12 @@ fn a_compaction_is_refused_where_nothing_could_type_it() {
     let mut p1 = Pane::with_an_agent();
     assert_eq!(p1.compact(Some("keep\nthe notes")), proto::Outcome::Refused, "two lines");
     assert_eq!(p1.compact(Some(&"x".repeat(513))), proto::Outcome::Refused, "a brief");
-    let elsewhere =
-        proto::pane_request::Compact { pane: "p9".to_string(), focus: None, then: None };
+    let elsewhere = proto::pane_request::Compact {
+        pane: "p9".to_string(),
+        focus: None,
+        then: None,
+        guards: None,
+    };
     let asked = p1.control.ask(pane(proto::pane_request::Request::Compact(elsewhere)));
     assert_eq!(asked.outcome(), proto::Outcome::NotThere);
     std::thread::sleep(WOULD_HAVE_TYPED);
@@ -716,8 +721,11 @@ fn a_prompt_to_carry_on_with_is_refused_as_a_focus_is() {
 impl Pane {
     /// Asks for `p1`'s agent to have its context cleared, and then to be given `then`.
     fn clear_then(&mut self, then: Option<&str>) -> proto::Outcome {
-        let clear =
-            proto::pane_request::Clear { pane: "p1".to_string(), then: then.map(str::to_string) };
+        let clear = proto::pane_request::Clear {
+            pane: "p1".to_string(),
+            then: then.map(str::to_string),
+            guards: None,
+        };
         self.control.ask(pane(proto::pane_request::Request::Clear(clear))).outcome()
     }
 
@@ -767,7 +775,7 @@ fn a_clear_is_refused_where_nothing_could_type_it() {
 
     let mut p1 = Pane::with_an_agent();
     assert_eq!(p1.clear_then(Some("two\nlines")), proto::Outcome::Refused, "two lines");
-    let elsewhere = proto::pane_request::Clear { pane: "p9".to_string(), then: None };
+    let elsewhere = proto::pane_request::Clear { pane: "p9".to_string(), then: None, guards: None };
     let asked = p1.control.ask(pane(proto::pane_request::Request::Clear(elsewhere)));
     assert_eq!(asked.outcome(), proto::Outcome::NotThere);
     std::thread::sleep(WOULD_HAVE_TYPED);
@@ -793,4 +801,42 @@ fn a_clears_prompt_is_typed_after_its_harness_reports_the_new_session() {
         proto::Outcome::Done,
     );
     p1.until_heard_line("read brief.md");
+}
+
+/// A request decided on facts a moment old says what it assumed, and the daemon refuses it when
+/// the pane has moved on, naming the guard that failed.
+#[test]
+fn a_guarded_compaction_is_refused_once_its_pane_has_moved_on() {
+    let mut p1 = Pane::with_an_agent();
+    let context = until_some("the agent's context to be numbered", || {
+        Some(p1.record().context).filter(|context| *context > 0)
+    });
+    let mut guarded = |guards: proto::pane_request::Guards| {
+        let compact = proto::pane_request::Compact {
+            pane: "p1".to_string(),
+            guards: Some(guards),
+            ..Default::default()
+        };
+        p1.control.ask(pane(proto::pane_request::Request::Compact(compact)))
+    };
+    let session = guarded(proto::pane_request::Guards {
+        expect_session: Some("another".to_string()),
+        ..Default::default()
+    });
+    assert_eq!(session.outcome(), proto::Outcome::Refused);
+    assert!(session.answer.reason.starts_with("session_changed"), "{}", session.answer.reason);
+    let moved = guarded(proto::pane_request::Guards {
+        expect_context: Some(context + 1),
+        ..Default::default()
+    });
+    assert!(moved.answer.reason.starts_with("context_changed"), "{}", moved.answer.reason);
+    let unnamed = guarded(proto::pane_request::Guards { cancel: true, ..Default::default() });
+    assert_eq!(unnamed.outcome(), proto::Outcome::Refused, "a cancel names what it takes back");
+    let still = guarded(proto::pane_request::Guards {
+        expect_context: Some(context),
+        expect_no_session: true,
+        ..Default::default()
+    });
+    assert_eq!(still.outcome(), proto::Outcome::Done, "{}", still.answer.reason);
+    p1.until_heard_line("/compact");
 }

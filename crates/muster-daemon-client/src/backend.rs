@@ -491,13 +491,14 @@ impl BackendChannel for DaemonBackend {
                     let since = muster_daemon_proto::version::COMPACT_THEN;
                     self.speaks_since(since, "follow a compaction with a prompt")?;
                 }
-                let compact = pane_request::Compact { pane: pane.to_string(), focus, then };
+                let compact =
+                    pane_request::Compact { pane: pane.to_string(), focus, then, guards: None };
                 self.pane_request(pane_request::Request::Compact(compact))?;
                 done
             }
             BackendIntent::ClearPane { pane, then } => {
                 self.speaks_since(muster_daemon_proto::version::CLEARS, "clear an agent")?;
-                let clear = pane_request::Clear { pane: pane.to_string(), then };
+                let clear = pane_request::Clear { pane: pane.to_string(), then, guards: None };
                 self.pane_request(pane_request::Request::Clear(clear))?;
                 done
             }

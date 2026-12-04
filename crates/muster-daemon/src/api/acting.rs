@@ -45,6 +45,7 @@ pub(super) fn compact(
         pane: asked.pane.clone(),
         focus: said(&asked.focus),
         then: said(&asked.then),
+        guards: asked.guards.as_ref().map(guards),
     };
     let answer = if let Err(refusal) = crate::session::compact_lines(&compact) {
         refused(correlation, api::Refusal::Invalid, refusal.reason)
@@ -57,6 +58,18 @@ pub(super) fn compact(
     answer_after(shared, caller, answer);
 }
 
+/// A compaction's or a clear's guards as the daemon's own request carries them.
+fn guards(asked: &api::Guards) -> pane_request::Guards {
+    pane_request::Guards {
+        expect_session: asked.expect_session.clone(),
+        expect_no_session: asked.expect_no_session,
+        expect_context: asked.expect_context,
+        unless_pending: asked.unless_pending,
+        operation: asked.operation.clone(),
+        cancel: asked.cancel,
+    }
+}
+
 pub(super) fn clear(
     shared: &Shared,
     caller: &Caller,
@@ -66,6 +79,7 @@ pub(super) fn clear(
     let clear = pane_request::Clear {
         pane: asked.pane.clone(),
         then: (!asked.then.is_empty()).then(|| asked.then.clone()),
+        guards: asked.guards.as_ref().map(guards),
     };
     let answer = if let Err(refusal) = crate::session::then_line(clear.then.as_deref()) {
         refused(correlation, api::Refusal::Invalid, refusal.reason)

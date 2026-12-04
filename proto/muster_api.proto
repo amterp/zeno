@@ -580,6 +580,30 @@ message CompactAgent {
   string focus = 2;
   // A prompt typed once the compaction has run. Empty is none.
   string then = 3;
+  // Since 0.8, on a daemon whose features list "pane.guards": what must still hold for it to be
+  // queued, and the name it is queued under.
+  Guards guards = 4;
+}
+
+// What a compaction or a clear asks of the pane before it is queued, checked by the daemon that
+// owns the pane against the pane as it is then. A guard that fails is REFUSED, its reason starting
+// with the guard's word: `session_changed`, `context_changed` or `pending`. The session and
+// context are checked again before the line is typed, and a line whose pane moved meanwhile is
+// dropped.
+message Guards {
+  // The session the pane's agent must still be in (`Pane.session`).
+  optional string expect_session = 1;
+  // The pane's agent must be in no session.
+  bool expect_no_session = 2;
+  // The pane's context generation (`Pane.context`) must still be this one.
+  optional uint64 expect_context = 3;
+  // Refused while the pane already has a compaction, a clear, or the prompt after one queued.
+  bool unless_pending = 4;
+  // The name the work is queued under, which `cancel` takes back by. A client names its own.
+  optional string operation = 5;
+  // Takes back the work queued under `operation` instead of queuing any, if it is not typed yet:
+  // DONE whether or not there was any. Work queued by somebody else is never taken back.
+  bool cancel = 6;
 }
 
 // Clearing the context of the agent in a pane, which begins a new session in its harness, typed
@@ -593,6 +617,8 @@ message ClearAgent {
   string pane = 1;
   // A prompt typed once the clear has run. Empty is none.
   string then = 2;
+  // Since 0.8, as CompactAgent's.
+  Guards guards = 3;
 }
 
 // Ending the agent in a pane and starting its session again, with the flags it ran with, as

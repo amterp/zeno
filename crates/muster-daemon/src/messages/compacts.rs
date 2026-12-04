@@ -55,7 +55,7 @@ impl Line for Compaction {
 
     fn taken(shared: &Shared, pane: &str, step: &Step) {
         log::info("daemon.compact.taken", fields! { "pane" => pane, "line" => Self::which(step) });
-        shared.lock().compaction_taken(pane, &step.line);
+        shared.lock().compaction_taken(pane, step.serial);
     }
 
     fn given_up(shared: &Shared, pane: &str, step: &Step, why: &str) {
@@ -71,10 +71,10 @@ impl Line for Compaction {
                                 typed after it; `muster pane send` can type it",
                 },
             );
-            shared.lock().compaction_given_up(pane, &step.line);
+            shared.lock().compaction_given_up(pane, step.serial);
             return;
         }
-        let dropped = shared.lock().compaction_given_up(pane, &step.line).is_some();
+        let dropped = shared.lock().compaction_given_up(pane, step.serial).is_some();
         log::warn(
             "daemon.compact.given_up",
             fields! {
