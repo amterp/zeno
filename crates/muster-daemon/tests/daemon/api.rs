@@ -57,8 +57,11 @@ fn an_api_client_is_welcomed_by_its_own_version_whatever_the_internal_one_says()
         "msg.ack",
         "msg.history",
         "msg.post",
+        "msg.tell_person",
+        "msg.wake_again",
         "pane.clear",
         "pane.close",
+        "pane.close_orphan",
         "pane.compact",
         "pane.guards",
         "pane.new",
@@ -67,9 +70,13 @@ fn an_api_client_is_welcomed_by_its_own_version_whatever_the_internal_one_says()
         "pane.reopen",
         "pane.restart",
         "pane.send",
+        "pane.type_when_ready",
         "pane.write_canvas",
     ];
     assert_eq!(features.requests, requests);
+    for option in ["pane.compact.submission", "pane.clear.submission"] {
+        assert!(features.options.iter().any(|served| served == option), "{option}");
+    }
     let topics: Vec<i32> = every_topic().iter().map(|topic| (*topic).into()).collect();
     assert_eq!(features.topics, topics);
 }

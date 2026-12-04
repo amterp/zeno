@@ -9,7 +9,7 @@
 //! holds neither of the last two while it carries an intent out, since that takes the session's.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -61,6 +61,50 @@ pub(crate) struct Subjected {
     pub(crate) context: u64,
 }
 
+/// Who asked for an intent another daemon or a program sent this one, which chose its
+/// submission's id: ids from two origins never meet.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum Origin {
+    /// Another machine's daemon, by the name this daemon's link calls it.
+    Machine(String),
+    /// A program, by the name its Hello gave.
+    Program(String),
+}
+
+/// One step of a submission that has ended, as `intent.done` says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StepEnded {
+    pub(crate) step: String,
+    pub(crate) outcome: String,
+    pub(crate) reason: String,
+}
+
+impl StepEnded {
+    fn of(done: &Observation) -> StepEnded {
+        let word = |name: &str| {
+            done.body.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string()
+        };
+        StepEnded { step: word("step"), outcome: word("outcome"), reason: word("reason") }
+    }
+}
+
+/// What a submission has come to so far.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Progress {
+    pub(crate) steps: Vec<StepEnded>,
+    /// A step is still to end.
+    pub(crate) pending: bool,
+}
+
+/// What [`Intents::take_carried`] did with a submission.
+#[derive(Debug)]
+pub(crate) enum Taken {
+    /// It was known already: what it has come to.
+    Known(Progress),
+    /// It is queued, and the thread answers with what it came to at once.
+    Queued(Receiver<Progress>),
+}
+
 /// An intent waiting for the thread.
 #[derive(Debug)]
 struct Submitted {
@@ -68,6 +112,8 @@ struct Submitted {
     plugin: PluginId,
     key: OpKey,
     intent: Intent,
+    /// Where to send what a carried submission came to at once.
+    answer: Option<Sender<Progress>>,
 }
 
 /// A submission not yet ended.
@@ -82,6 +128,8 @@ struct Open {
     follows: bool,
     /// Its `line` step's `intent.done`, once sent, which a retry sends again with the last.
     line_done: Option<Observation>,
+    /// Who asked, and under which submission, for one this daemon's plugins did not submit.
+    carried: Option<(Origin, u64)>,
     at: Instant,
 }
 
@@ -93,6 +141,7 @@ struct Remembered {
     done: Vec<Observation>,
     /// It ended `lost`: whether it was carried out is not known here.
     lost: bool,
+    carried: Option<(Origin, u64)>,
     at: Instant,
 }
 
@@ -146,6 +195,8 @@ struct Table {
     open: BTreeMap<u64, Open>,
     in_flight: HashMap<(PluginId, OpKey), u64>,
     remembered: HashMap<u64, Remembered>,
+    /// Each carried submission's id here, by who asked and their id for it.
+    carried: HashMap<(Origin, u64), u64>,
     rates: Rates,
 }
 
@@ -153,10 +204,33 @@ impl Table {
     fn forget_old(&mut self, now: Instant) {
         self.remembered
             .retain(|_, remembered| now.saturating_duration_since(remembered.at) < REMEMBERED);
+        let (open, remembered) = (&self.open, &self.remembered);
+        self.carried.retain(|_, id| open.contains_key(id) || remembered.contains_key(id));
     }
 
+    /// How many of its own submissions a plugin here has open.
     fn waiting(&self, plugin: &PluginId) -> usize {
-        self.open.values().filter(|open| open.plugin == *plugin).count()
+        self.open.values().filter(|open| open.plugin == *plugin && open.carried.is_none()).count()
+    }
+
+    fn progress(&self, id: u64) -> Option<Progress> {
+        if let Some(open) = self.open.get(&id) {
+            let steps = open.line_done.iter().map(StepEnded::of).collect();
+            return Some(Progress { steps, pending: true });
+        }
+        let remembered = self.remembered.get(&id)?;
+        Some(Progress {
+            steps: remembered.done.iter().map(StepEnded::of).collect(),
+            pending: false,
+        })
+    }
+
+    /// Ends `open`'s hold on its operation, which only a plugin's own submission has.
+    fn release(&mut self, id: u64, open: &Open) {
+        let key = (open.plugin.clone(), open.key.clone());
+        if self.in_flight.get(&key) == Some(&id) {
+            self.in_flight.remove(&key);
+        }
     }
 }
 
@@ -248,6 +322,7 @@ impl Intents {
                 subjected,
                 follows: intent.follows(),
                 line_done: None,
+                carried: None,
                 at: now,
             },
         );
@@ -269,11 +344,60 @@ impl Intents {
         }
         drop(table);
         let mut queue = poison::lock(&self.queue, "daemon.plugins.intents.queue");
-        queue.waiting.push_back(Submitted { id, plugin: plugin.clone(), key, intent });
+        queue.waiting.push_back(Submitted {
+            id,
+            plugin: plugin.clone(),
+            key,
+            intent,
+            answer: None,
+        });
         drop(queue);
         // All, since a freeze waits on the same condition as the thread.
         self.ready.notify_all();
         Ok(id)
+    }
+
+    /// Queues an intent another daemon or a program asked for under `submission`, or answers
+    /// with what it has come to when that submission is known already. The plugin's own daemon
+    /// applied its rates and its cap, and a program is held to none.
+    pub(crate) fn take_carried(
+        &self,
+        origin: Origin,
+        submission: u64,
+        plugin: &PluginId,
+        key: OpKey,
+        intent: Intent,
+    ) -> Taken {
+        let now = Instant::now();
+        let mut table = poison::lock(&self.table, "daemon.plugins.intents");
+        table.forget_old(now);
+        let carried = (origin, submission);
+        if let Some(progress) = table.carried.get(&carried).and_then(|id| table.progress(*id)) {
+            return Taken::Known(progress);
+        }
+        table.next_id += 1;
+        let id = table.next_id;
+        table.open.insert(
+            id,
+            Open {
+                plugin: plugin.clone(),
+                key: key.clone(),
+                intent: intent.name(),
+                pane: intent.pane().map(str::to_string),
+                subjected: Subjected::default(),
+                follows: intent.follows(),
+                line_done: None,
+                carried: Some(carried.clone()),
+                at: now,
+            },
+        );
+        table.carried.insert(carried, id);
+        drop(table);
+        let (answer, answered) = mpsc::channel();
+        let submitted = Submitted { id, plugin: plugin.clone(), key, intent, answer: Some(answer) };
+        poison::lock(&self.queue, "daemon.plugins.intents.queue").waiting.push_back(submitted);
+        self.ready.notify_all();
+        Taken::Queued(answered)
     }
 
     /// Sends again the outcome of a submission that has ended, or does nothing for one still in
@@ -281,10 +405,11 @@ impl Intents {
     pub(crate) fn retry(&self, plugin: &PluginId, id: u64) -> Result<(), Declined> {
         let mut table = poison::lock(&self.table, "daemon.plugins.intents");
         table.forget_old(Instant::now());
-        if table.open.get(&id).is_some_and(|open| open.plugin == *plugin) {
+        if table.open.get(&id).is_some_and(|open| open.plugin == *plugin && open.carried.is_none())
+        {
             return Ok(());
         }
-        match table.remembered.get(&id) {
+        match table.remembered.get(&id).filter(|remembered| remembered.carried.is_none()) {
             // Sending `lost` back would have a handler that retries on `lost` loop on it, and
             // nothing here can learn more until the machine asked remembers submissions.
             Some(remembered) if remembered.plugin == *plugin && remembered.lost => {
@@ -308,7 +433,7 @@ impl Intents {
         if !last {
             let done = completion(id, open, step, outcome, reason);
             open.line_done = Some(done.clone());
-            let _ = self.worker.send(ToWorker::Completed(done));
+            tell(&self.worker, open, done);
             return;
         }
         Self::finish(&mut table, &self.worker, id, step, outcome, reason);
@@ -326,7 +451,7 @@ impl Intents {
         if open.follows && open.line_done.is_none() {
             let done = completion(id, open, Step::Line, outcome, reason);
             open.line_done = Some(done.clone());
-            let _ = worker.send(ToWorker::Completed(done));
+            tell(worker, open, done);
         }
         let step = if open.follows { Step::Then } else { Step::Line };
         Self::finish(table, worker, id, step, outcome, reason);
@@ -341,7 +466,7 @@ impl Intents {
         reason: Option<&str>,
     ) {
         let Some(open) = table.open.remove(&id) else { return };
-        table.in_flight.remove(&(open.plugin.clone(), open.key.clone()));
+        table.release(id, &open);
         let done = completion(id, &open, step, outcome, reason);
         log::info(
             "plugin.intent.done",
@@ -356,11 +481,13 @@ impl Intents {
             },
         );
         let now = Instant::now();
-        table.forget_old(now);
-        let steps = open.line_done.into_iter().chain([done.clone()]).collect();
+        tell(worker, &open, done.clone());
+        let steps = open.line_done.into_iter().chain([done]).collect();
         let lost = outcome == "lost";
-        table.remembered.insert(id, Remembered { plugin: open.plugin, done: steps, lost, at: now });
-        let _ = worker.send(ToWorker::Completed(done));
+        let remembered =
+            Remembered { plugin: open.plugin, done: steps, lost, carried: open.carried, at: now };
+        table.remembered.insert(id, remembered);
+        table.forget_old(now);
     }
 
     /// Drops every intent not yet started, telling nobody: the plugins hear `daemon.started` on
@@ -374,7 +501,10 @@ impl Intents {
         let mut table = poison::lock(&self.table, "daemon.plugins.intents");
         for submitted in dropped {
             if let Some(open) = table.open.remove(&submitted.id) {
-                table.in_flight.remove(&(open.plugin, open.key));
+                table.release(submitted.id, &open);
+                if let Some(carried) = &open.carried {
+                    table.carried.remove(carried);
+                }
             }
             log::info(
                 "plugin.intent.dropped",
@@ -451,10 +581,17 @@ impl Intents {
                 }
             };
             let Some(shared) = shared.upgrade() else { return };
-            if let Carried::Ended { outcome, reason } = carry(&shared, self, &submitted) {
-                let mut table = poison::lock(&self.table, "daemon.plugins.intents");
+            let carried = carry(&shared, self, &submitted);
+            let mut table = poison::lock(&self.table, "daemon.plugins.intents");
+            if let Carried::Ended { outcome, reason } = carried {
                 Self::close(&mut table, &self.worker, submitted.id, outcome, reason);
             }
+            if let Some(answer) = &submitted.answer
+                && let Some(progress) = table.progress(submitted.id)
+            {
+                let _ = answer.send(progress);
+            }
+            drop(table);
             poison::lock(&self.queue, "daemon.plugins.intents.queue").carrying = false;
             self.ready.notify_all();
         }
@@ -478,8 +615,11 @@ impl Carried {
 }
 
 fn carry(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) -> Carried {
-    let Submitted { id, plugin, key, intent } = submitted;
+    let Submitted { id, plugin, key, intent, answer } = submitted;
+    // One carried here for another machine is about this daemon's panes alone, and is never
+    // carried on: a pane held elsewhere ends it `no_pane`, as a pane gone would.
     if let Some(pane) = intent.pane()
+        && answer.is_none()
         && shared.lock().intent_subject(pane).is_none()
         && shared.api.linked.holding(pane).is_some()
     {
@@ -664,6 +804,14 @@ fn types(intent: &Intent) -> bool {
     matches!(intent, Intent::Compact { .. } | Intent::Clear { .. } | Intent::TypeWhenReady { .. })
 }
 
+/// Sends a plugin here the `intent.done` of one of its own submissions. One carried for
+/// another daemon or a program is not this daemon's plugins' to hear.
+fn tell(worker: &Sender<ToWorker>, open: &Open, done: Observation) {
+    if open.carried.is_none() {
+        let _ = worker.send(ToWorker::Completed(done));
+    }
+}
+
 fn completion(
     id: u64,
     open: &Open,
@@ -799,6 +947,7 @@ mod tests {
                     subjected: Subjected::default(),
                     follows: false,
                     line_done: None,
+                    carried: None,
                     at: Instant::now(),
                 },
             );
@@ -860,6 +1009,54 @@ mod tests {
         assert!(sent(&done).is_empty(), "nobody is told");
         intents.submit(&plugin(), key("threshold"), compact(None), Subjected::default()).unwrap();
         assert_eq!(submitted(&intents), vec![2]);
+    }
+
+    #[test]
+    fn a_carried_submission_is_answered_from_memory_and_never_told_to_a_plugin_here() {
+        let (intents, done) = intents();
+        let far = || Origin::Machine("devenv".to_string());
+        let taken = intents.take_carried(far(), 77, &plugin(), key("nudge"), compact(Some("go")));
+        assert!(matches!(taken, Taken::Queued(_)));
+        assert_eq!(submitted(&intents), vec![1]);
+
+        let again = intents.take_carried(far(), 77, &plugin(), key("nudge"), compact(Some("go")));
+        let Taken::Known(progress) = again else { panic!("{again:?}") };
+        assert_eq!(progress, Progress { steps: Vec::new(), pending: true });
+        assert_eq!(submitted(&intents), vec![1], "a repeat is not queued again");
+
+        intents.ended(1, Step::Line, "done", None);
+        let Taken::Known(progress) =
+            intents.take_carried(far(), 77, &plugin(), key("nudge"), compact(Some("go")))
+        else {
+            panic!()
+        };
+        assert_eq!((progress.steps.len(), progress.steps[0].step.as_str()), (1, "line"));
+        intents.ended(1, Step::Then, "gave_up", None);
+        let Taken::Known(progress) =
+            intents.take_carried(far(), 77, &plugin(), key("nudge"), compact(Some("go")))
+        else {
+            panic!()
+        };
+        assert!(!progress.pending);
+        assert_eq!(progress.steps[1].outcome, "gave_up");
+        assert!(sent(&done).is_empty(), "the plugin here of the same name hears nothing");
+
+        let program = Origin::Program("lookout".to_string());
+        let other = intents.take_carried(program, 77, &plugin(), key("nudge"), compact(None));
+        assert!(matches!(other, Taken::Queued(_)), "another origin's 77 is its own");
+        assert_eq!(intents.retry(&plugin(), 1), Err(Declined::because("unknown_submission")));
+    }
+
+    #[test]
+    fn a_carried_submission_leaves_the_same_op_of_a_plugin_here_in_flight() {
+        let (intents, _) = intents();
+        intents.submit(&plugin(), key("nudge"), compact(None), Subjected::default()).unwrap();
+        let far = Origin::Machine("devenv".to_string());
+        let _ = intents.take_carried(far, 5, &plugin(), key("nudge"), compact(None));
+        intents.ended(2, Step::Line, "done", None);
+        let repeat =
+            intents.submit(&plugin(), key("nudge"), compact(None), Subjected::default()).unwrap();
+        assert_eq!(repeat, 1, "still in flight here");
     }
 
     #[test]

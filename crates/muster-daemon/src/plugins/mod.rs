@@ -26,7 +26,9 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_lua::host::{Kind, Observation, PluginId, Wanted};
 
-pub(crate) use intents::{Intents, Step as IntentStep, Subjected};
+#[cfg(test)]
+pub(crate) use intents::StepEnded;
+pub(crate) use intents::{Intents, Origin, Progress, Step as IntentStep, Subjected, Taken};
 pub(crate) use observe::{MessageObserver, PaneObserver};
 pub(crate) use world::{group as plugin_group, pane as plugin_pane};
 

@@ -72,6 +72,14 @@ impl ApiAsked {
         }
     }
 
+    /// What a submitted intent came to, which a done or refused answer to one carries.
+    pub fn intent_outcome(&self) -> &api::IntentOutcome {
+        match &self.answer.detail {
+            Some(api::answer::Detail::IntentOutcome(outcome)) => outcome,
+            _ => panic!("the answer says no intent's outcome: {:?}", self.answer),
+        }
+    }
+
     /// What a done `pane.restart` says it did.
     pub fn restarted(&self) -> &api::RestartedAgent {
         match &self.answer.detail {

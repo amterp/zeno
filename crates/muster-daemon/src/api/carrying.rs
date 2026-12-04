@@ -69,8 +69,12 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             Pane::Reopen(asked) => Some(("pane.reopen", About::Closed(&asked.pane))),
             Pane::Send(asked) => Some(("pane.send", About::Pane(&asked.pane))),
             Pane::Close(asked) => Some(("pane.close", About::Pane(&asked.pane))),
-            Pane::Compact(asked) => Some(("pane.compact", About::Pane(&asked.pane))),
-            Pane::Clear(asked) => Some(("pane.clear", About::Pane(&asked.pane))),
+            Pane::Compact(asked) if asked.submission.is_none() => {
+                Some(("pane.compact", About::Pane(&asked.pane)))
+            }
+            Pane::Clear(asked) if asked.submission.is_none() => {
+                Some(("pane.clear", About::Pane(&asked.pane)))
+            }
             Pane::Restart(asked) => Some(("pane.restart", About::Pane(&asked.pane))),
             Pane::WriteCanvas(asked) => Some(("pane.write_canvas", About::Pane(&asked.pane))),
             Pane::ReadCanvas(asked) => Some(("pane.read_canvas", About::Pane(&asked.pane))),
@@ -78,7 +82,14 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
                 placement: Some(api::new_canvas::Placement::Beside(beside)),
                 ..
             }) => Some(("pane.new_canvas", About::Pane(&beside.pane))),
-            Pane::New(_) | Pane::NewCanvas(_) => None,
+            // Acted on by the daemon asked, which holds the submission (the header's
+            // "Submissions").
+            Pane::New(_)
+            | Pane::NewCanvas(_)
+            | Pane::Compact(_)
+            | Pane::Clear(_)
+            | Pane::TypeWhenReady(_)
+            | Pane::CloseOrphan(_) => None,
         },
         _ => None,
     }

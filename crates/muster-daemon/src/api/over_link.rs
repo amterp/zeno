@@ -265,9 +265,10 @@ fn serve(shared: &Arc<Shared>, link: &Arc<Link>, channel: u64, hello: &[u8]) {
             let _ = writing.shutdown(std::net::Shutdown::Both);
         })?;
         let (serving, hello, held) = (Arc::clone(shared), hello.to_vec(), Arc::clone(&slot));
+        let machine = link.peer.name.clone();
         std::thread::Builder::new().name("link-api".to_string()).spawn(move || {
             let _held = held;
-            super::serve_as(ours, &hello, &serving, Reach::OwnOnly);
+            super::serve_as(ours, &hello, &serving, Reach::OwnOnly, Some(machine));
         })?;
         let (link, held) = (Arc::clone(link), Arc::clone(&slot));
         std::thread::Builder::new().name("link-api-out".to_string()).spawn(move || {
