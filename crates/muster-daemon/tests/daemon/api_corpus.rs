@@ -41,21 +41,7 @@ fn a_client_of_the_shipped_api_can_make_a_terminal_and_subscribe() {
     let (major, minor) = shipped_version(&directory);
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
-    let canvas = proto::pane_request::CreateCanvas {
-        pane: "canvas".into(),
-        placement: Some(in_new_tab("notes")),
-        document: Some(proto::CanvasDocument {
-            kind: proto::CanvasKind::Markdown.into(),
-            body: b"notes".to_vec(),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    expect(
-        &mut control,
-        pane(proto::pane_request::Request::CreateCanvas(canvas)),
-        proto::Outcome::Done,
-    );
+    make_canvas(&mut control, "canvas", "notes", "");
     let mut stream = UnixStream::connect(daemon.socket_path()).unwrap();
     stream.set_read_timeout(Some(PATIENCE)).unwrap();
     let mut ask = |request, answer, value: Value| {
@@ -144,6 +130,21 @@ fn a_client_of_the_shipped_api_can_make_a_terminal_and_subscribe() {
         assert_eq!(canvas["canvas"]["revision"], "1");
         assert_eq!(canvas["canvas"]["kind"], "CANVAS_KIND_MARKDOWN");
     }
+}
+
+fn make_canvas(control: &mut Control, id: &str, tab: &str, title: &str) {
+    let canvas = proto::pane_request::CreateCanvas {
+        pane: id.to_string(),
+        placement: Some(in_new_tab(tab)),
+        document: Some(proto::CanvasDocument {
+            kind: proto::CanvasKind::Markdown.into(),
+            title: title.to_string(),
+            body: b"notes".to_vec(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    expect(control, pane(proto::pane_request::Request::CreateCanvas(canvas)), DONE);
 }
 
 #[test]
@@ -757,30 +758,11 @@ impl<'a> Conversation<'a> {
                 DONE,
             );
         } else if let Some(title) = text("canvas") {
-            let create = proto::pane_request::CreateCanvas {
-                pane: pane.to_string(),
-                placement: Some(in_new_tab(&format!("t-{pane}"))),
-                document: Some(proto::CanvasDocument {
-                    kind: proto::CanvasKind::Markdown.into(),
-                    title: title.to_string(),
-                    body: b"notes".to_vec(),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            };
-            expect(
-                &mut control,
-                crate::support::pane(proto::pane_request::Request::CreateCanvas(create)),
-                DONE,
-            );
+            make_canvas(&mut control, pane, &format!("t-{pane}"), title);
         } else if let Some(group) = text("conversation") {
             let api = self.daemon.api();
-            let source = api
-                .welcome()
-                .machine
-                .as_ref()
-                .and_then(|machine| machine.source.as_ref())
-                .unwrap();
+            let source =
+                api.welcome().machine.as_ref().and_then(|machine| machine.source.as_ref()).unwrap();
             let create = proto::pane_request::CreateConversation {
                 pane: pane.to_string(),
                 placement: Some(in_new_tab(&format!("t-{pane}"))),

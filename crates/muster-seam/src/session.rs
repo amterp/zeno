@@ -6235,7 +6235,7 @@ fn publish(cause: &str) {
         // and a view sent there would be lost while `sent` recorded it as delivered.
         let (built, conversation_placements) = {
             let mirrors = session.mirrors();
-            let built: Vec<(WindowId, View, Roster, Numbering)> = session
+            session
                 .windows
                 .ids()
                 .into_iter()
@@ -6244,23 +6244,14 @@ fn publish(cause: &str) {
                     let view = session.view_with(window, &mirrors);
                     let roster = session.roster_with(window, &view, &mirrors);
                     let numbering = session.numbering(window, &roster);
-                    (window, view, roster, numbering)
+                    let placed = conversation::placed_in(
+                        &roster,
+                        &mirrors,
+                        &session.windows[window].conversations,
+                    );
+                    ((window, view, roster, numbering), (window, placed))
                 })
-                .collect();
-            let placements = built
-                .iter()
-                .map(|(window, _, roster, _)| {
-                    (
-                        *window,
-                        conversation::placed_in(
-                            roster,
-                            &mirrors,
-                            &session.windows[*window].conversations,
-                        ),
-                    )
-                })
-                .collect();
-            (built, placements)
+                .unzip::<_, _, Vec<_>, Vec<_>>()
         };
         // Seen means on screen in the window in front, and only one window is in front. Fed
         // once, from that window: fed by each in turn, whichever published last would decide
