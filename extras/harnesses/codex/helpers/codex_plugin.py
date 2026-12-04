@@ -180,15 +180,20 @@ def is_stale(root):
         return False
     if not root.exists():
         return True
-    home = os.environ.get("MUSTER_HOME")
-    if home:
-        versions = Path(home) / "daemon"
-        for under in (versions, resolved(versions)):
-            if under in root.parents:
-                return True
+    if in_muster_versions(root):
+        return True
     if str(root).endswith(("Contents/Resources/extras", "Contents/Resources/extras/harnesses/codex")):
         return True
     return resolved(root / "harnesses/codex") == resolved(HERE)
+
+
+def in_muster_versions(root):
+    """Whether `root` lies where Muster keeps a version, under `$MUSTER_HOME/daemon/`."""
+    home = os.environ.get("MUSTER_HOME")
+    if not home:
+        return False
+    versions = Path(home) / "daemon"
+    return any(under in root.parents for under in (versions, resolved(versions)))
 
 
 def plugin_commands(replace):
@@ -209,16 +214,19 @@ def muster_marketplace(steps):
     if status == 0:
         return registered(out)
     said = err.decode(errors="replace").strip()
-    root = unlistable_root(said)
-    if root is not None and root.is_dir() and is_stale(root):
-        return root
+    # Only a root Muster can account for: a directory an earlier Muster left, or a version of
+    # Muster since removed. Any other missing path, such as Codex's own copy of a Git
+    # marketplace, is not this helper's to replace.
+    for root in unlistable_roots(said):
+        if (root.is_dir() and is_stale(root)) or (not root.exists() and in_muster_versions(root)):
+            return root
     raise StepFailed(LISTING, f"exit status: {status}: {said}")
 
 
-def unlistable_root(said):
-    """The root Codex's listing error names for the `muster` marketplace, as Codex 0.173 words
-    it ("- `muster` at <root>: <reason>"), None when it names none. The reason may hold `: `
-    too, so the root is the shortest prefix that is a directory."""
+def unlistable_roots(said):
+    """Each path Codex's listing error may name as the `muster` marketplace's root, as Codex 0.173
+    words it ("- `muster` at <root>: <reason>"). The reason may hold `: ` too, so every prefix
+    ending before one is a candidate, shortest first."""
     lead = f"- `{MARKETPLACE}` at "
     for line in said.splitlines():
         if not line.startswith(lead):
@@ -226,10 +234,8 @@ def unlistable_root(said):
         rest = line[len(lead):]
         at = rest.find(": ")
         while at >= 0:
-            if Path(rest[:at]).is_dir():
-                return Path(rest[:at])
+            yield Path(rest[:at])
             at = rest.find(": ", at + 1)
-    return None
 
 
 def out_of_date(steps, copy):

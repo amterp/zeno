@@ -1023,32 +1023,18 @@ fn a_refresh_leaves_a_git_marketplace_codex_cannot_list() {
 
 /// Updating Muster in place leaves Codex's `muster` marketplace at the `extras` Muster registered
 /// before Codex's adapter was a harness directory, which no longer holds a marketplace, so Codex
-/// cannot even list its marketplaces, naming that root in its error. The copy counts as differing
-/// until a refresh replaces the registration.
+/// cannot even list its marketplaces, naming that root in its error; so does removing the earlier
+/// version a registration under `~/.muster/daemon/` pointed at. The copy counts as differing until
+/// a refresh replaces the registration.
 #[test]
 fn a_registration_an_in_place_update_broke_is_replaced_by_a_refresh() {
     let home = Home::new("refresh-broken-registration");
-    home.copied_plugin();
-    home.refresh_codex(&Home::listing(&home.codex_directory()));
-    let codex = home.0.join("bin/codex");
-    // As Codex 0.173 says it, until the marketplace is added again.
-    let script = std::fs::read_to_string(&codex).unwrap().replacen(
-        "else printf",
-        &format!(
-            "else echo 'Error: failed to load marketplace(s):' >&2; \
-             echo '- `muster` at {}: marketplace root does not contain a supported manifest' >&2; \
-             exit 1; printf",
-            home.extras().display()
-        ),
-        1,
-    );
-    std::fs::write(&codex, script).unwrap();
+    home.broken_registration(&home.extras());
     assert_eq!(
         home.codex_differs(None),
         Some(10),
         "an unchanged copy behind a broken registration"
     );
-
     let ran = home.refresh();
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
     assert_eq!(
@@ -1065,6 +1051,46 @@ fn a_registration_an_in_place_update_broke_is_replaced_by_a_refresh() {
         ],
         "the first listing is this test's own differs check"
     );
+
+    let removed = Home::new("refresh-removed-version");
+    removed.broken_registration(&removed.0.join("home/.muster/daemon/0.30.0/extras"));
+    assert_eq!(removed.codex_differs(None), Some(10), "a removed earlier version");
+    let ran = removed.refresh();
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    assert!(removed.asked("codex").contains(&"plugin marketplace remove muster".to_string()));
+}
+
+/// A root Codex cannot list that Muster cannot account for, missing and outside where Muster keeps
+/// its versions, is not replaced: the refresh fails with Codex's reason.
+#[test]
+fn a_missing_registration_muster_did_not_make_is_left() {
+    let home = Home::new("refresh-missing-elsewhere");
+    home.broken_registration(&home.0.join("somewhere/extras"));
+    std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
+    let ran = home.refresh();
+    assert_eq!(ran.status.code(), Some(1), "{}", text(&ran.stdout));
+    assert!(!home.asked("codex").contains(&"plugin marketplace remove muster".to_string()));
+}
+
+impl Home {
+    /// Muster's plugin installed from a `muster` marketplace at `old`, which Codex 0.173 cannot
+    /// list and says so, until a marketplace is added again.
+    fn broken_registration(&self, old: &Path) {
+        self.copied_plugin();
+        self.refresh_codex(&Home::listing(&self.codex_directory()));
+        let codex = self.0.join("bin/codex");
+        let script = std::fs::read_to_string(&codex).unwrap().replacen(
+            "else printf",
+            &format!(
+                "else echo 'Error: failed to load marketplace(s):' >&2; \
+                 echo '- `muster` at {}: marketplace root does not contain a supported manifest' \
+                 >&2; exit 1; printf",
+                old.display()
+            ),
+            1,
+        );
+        std::fs::write(&codex, script).unwrap();
+    }
 }
 
 /// The files Codex reads to install the plugin, which no `adapter.toml` path names, ship with it:
@@ -1103,7 +1129,8 @@ impl Home {
             .env_clear()
             .env("HOME", self.0.join("home"))
             .env("PATH", self.0.join("bin"))
-            .env("MUSTER_HARNESS_DIR", Path::new(EXTRAS).join("harnesses/codex"));
+            .env("MUSTER_HARNESS_DIR", Path::new(EXTRAS).join("harnesses/codex"))
+            .env("MUSTER_HOME", self.0.join("home/.muster"));
         if let Some(codex_home) = codex_home {
             command.env("CODEX_HOME", codex_home);
         }
