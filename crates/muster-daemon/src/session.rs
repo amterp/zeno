@@ -3364,6 +3364,46 @@ impl Session {
         )))
     }
 
+    /// Takes a report as from the pane's own agent when it names that agent or a harness the
+    /// agent's manifest extends, whose hooks a variant runs, renaming it for the pane's agent; and
+    /// refuses one naming any other agent, all of it, before any field is taken. A report naming
+    /// no agent, and any report into a pane with no agent detected, are left as they are, for each
+    /// field's own rule ([`Session::report`]). None when the report is to be taken.
+    pub(crate) fn attribute_report(&self, service: &mut Service) -> Option<Reply> {
+        let Service::Pane(proto::PaneRequest {
+            request: Some(pane_request::Request::Report(report)),
+        }) = service
+        else {
+            return None;
+        };
+        if report.agent.is_empty() {
+            return None;
+        }
+        let pane = &self.panes[self.pane_index(&report.pane)?];
+        let own = pane.record.agent.as_deref().filter(|own| !own.is_empty())?;
+        if own == report.agent {
+            return None;
+        }
+        let speaks = self.detecting.manifests().is_some_and(|manifests| {
+            manifests.speaks_for(&muster_detect::Agent::new(own), &report.agent)
+        });
+        if speaks {
+            report.agent = own.to_string();
+            return None;
+        }
+        log::info(
+            "daemon.report.other_agent",
+            fields! { "pane" => report.pane, "runs" => own, "named" => report.agent },
+        );
+        Some(Reply::refused(format!(
+            "pane {} runs {own}, and this report is from {}, which is neither that agent nor a \
+             harness its manifest extends; none of it is taken. A harness's hooks still running \
+             after it left send this, and are right to be ignored; a variant harness's hooks \
+             report as it once its manifest says `extends = '{}'`",
+            report.pane, report.agent, report.agent
+        )))
+    }
+
     /// The agent `pane` runs, when `sender` is another agent than it: one running outside the
     /// process group the pane's agent was found in, which the pane's environment passed on to.
     /// None for the pane's own agent, and for a pane that is not here, has no agent identified,
@@ -3388,7 +3428,11 @@ impl Session {
         delegated: Option<&crate::delegation::Authenticated>,
     ) -> bool {
         if let Some(auth) = delegated {
-            return report.pane == auth.pane && report.agent == auth.agent;
+            let speaks = report.agent == auth.agent
+                || self.detecting.manifests().is_some_and(|manifests| {
+                    manifests.speaks_for(&muster_detect::Agent::new(&report.agent), &auth.agent)
+                });
+            return report.pane == auth.pane && speaks;
         }
         let Some(crate::attribution::Sender::Agent(sender)) = sender else { return false };
         let Some(index) = self.pane_index(&report.pane) else { return false };

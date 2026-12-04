@@ -325,7 +325,7 @@ fn a_session_started_clears_only_a_session_the_agent_still_held() {
 fn a_change_from_another_agent_or_none_is_not_the_panes() {
     let (_daemon, mut control) = agent_in_p1();
     let other = pane_request::Report { agent: "codex".to_string(), ..report(Cleared) };
-    expect(&mut control, pane(pane_request::Request::Report(other)), proto::Outcome::AlreadySo);
+    expect(&mut control, pane(pane_request::Request::Report(other)), proto::Outcome::Refused);
     let nameless = pane_request::Report { agent: String::new(), ..report(Cleared) };
     expect(&mut control, pane(pane_request::Request::Report(nameless)), proto::Outcome::Refused);
     assert_eq!(record(&snapshot(&mut control), "p1").context_change, None);

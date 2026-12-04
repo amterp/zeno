@@ -607,7 +607,8 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
 /// leave a line to type into an agent's prompt, which the doorbell's thread does - but only if
 /// it changed something: a statusline repeats its report every few seconds. A presence report
 /// wakes it too, which lets the report go when it runs out. A report whose `sender` is another
-/// agent than the pane's own is refused before any of it is taken.
+/// agent than the pane's own is refused before any of it is taken, and so is one naming another
+/// agent than the pane's own or a harness its manifest extends.
 pub(crate) fn handle(
     session: &mut Session,
     mut service: Service,
@@ -622,6 +623,9 @@ pub(crate) fn handle(
         return Handled::Reply(Reply::refused(
             "delegated attachment token was revoked or expired before this report applied",
         ));
+    }
+    if let Some(refused) = session.attribute_report(&mut service) {
+        return Handled::Reply(refused);
     }
     if delegated.is_none()
         && let Some(refused) = sender.and_then(|sender| session.foreign_report(&service, sender))
