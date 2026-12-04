@@ -272,9 +272,9 @@ Since 0.8, a pane includes `state_source` alongside its agent state (`pane.progr
 `features.fields`). To draw a pane, use `display_state` and `display_state_source`. When OSC 7501
 supplies the display, look up `display_program_status_id` in `program_status`. An empty id selects
 the root record. Records carry the pane's program-reported state, message, title, app, progress and
-provenance. An OSC error sets `display_state` to `DISPLAY_STATE_ERROR` and its program record's
-state to `STATE_ERROR`. Use `state` to follow agent detection and `since_ms` to time that state.
-A program record carries its own `since_ms`.
+provenance. An OSC error record has state `STATE_ERROR`. If the pane displays that record,
+`display_state` is `DISPLAY_STATE_ERROR`. Use `state` to follow agent detection and `since_ms`
+to time that state. A program record carries its own `since_ms`.
 
 Since 0.6, a canvas's `Pane.canvas` holds the revision, kind, title, byte count, and optional
 opener id. A successful write publishes its revision through PaneChanged before its answer.
