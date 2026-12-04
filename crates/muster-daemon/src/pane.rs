@@ -1040,6 +1040,11 @@ pub(crate) struct TerminalPane {
     /// that agent leaves the pane. A wake reaches the session by it, through the command the
     /// agent's manifest names (`messages::command`).
     pub(crate) session_id: Option<String>,
+    /// Whether the agent's harness has said which prompts it accepted since the agent came to the
+    /// pane, which is what lets a wake carry a message's text: only that word marks the message
+    /// read. Forgotten when the agent leaves, and not handed over: a daemon that took the pane
+    /// over carries no message until the harness says so again, at its next prompt.
+    pub(crate) confirms_prompts: bool,
     /// The session the context and cost in its record belong to, as its statusline named it, so
     /// a report about another session forgets them first. Not handed over or saved: a daemon
     /// that took the pane over learns it from the next report.
@@ -1331,6 +1336,7 @@ impl Pane {
                 session_name: SessionName::default(),
                 compaction: Compaction::default(),
                 session_id: None,
+                confirms_prompts: false,
                 context_session: None,
                 ran_out: None,
                 heard_from: HashSet::new(),

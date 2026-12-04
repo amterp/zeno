@@ -26,6 +26,9 @@ pub(crate) struct Seen {
     pub(crate) agent: String,
     /// Whether its agent's manifest can read its prompt, without which it is never rung.
     pub(crate) rings: bool,
+    /// Whether its agent's harness says which prompts it accepted, without which a wake never
+    /// carries a message's text.
+    pub(crate) confirms_prompts: bool,
     /// The pane's name, still to be given to its agent's session, and the line its manifest
     /// says to type for it.
     pub(crate) rename: Option<Rename>,
@@ -176,6 +179,7 @@ impl Panes {
                         rings: manifests
                             .as_ref()
                             .is_some_and(|manifests| manifests.reads_prompt(&found)),
+                        confirms_prompts: terminal.confirms_prompts,
                         rename,
                         compact: terminal.compaction.wanted(),
                         session,

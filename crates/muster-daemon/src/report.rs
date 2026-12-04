@@ -40,6 +40,7 @@ const FROM_FLAGS: [&str; 15] = [
     "compacted-in",
     "agent",
     "state",
+    "accepted-prompt",
 ];
 
 /// The integer flags `--from-sum` may fill by summing non-negative integer JSON pointers.
@@ -70,8 +71,8 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--context-used P
     [--agent NAME [--state working|blocked|idle] [--session-name NAME] \
     [--session-id ID [--session-transcript PATH --session-directory DIRECTORY]] \
     [--session-source SOURCE] [--compacting] \
-    [--context-compacted | --compacted-in TRANSCRIPT]] [--from FLAG=POINTER]... \
-    [--from-sum FLAG=POINTER,POINTER,...]...\n\n\
+    [--context-compacted | --compacted-in TRANSCRIPT] [--accepted-prompt TEXT]] \
+    [--from FLAG=POINTER]... [--from-sum FLAG=POINTER,POINTER,...]...\n\n\
     Tells the daemon that owns this pane what the agent in it says about itself. The pane is \
     $MUSTER_PANE unless --pane names another, by its id, callsign or name, and the daemon is the one at \
     $MUSTER_DAEMON_SOCKET. --effort is the reasoning effort the model runs at, as the harness \
@@ -107,7 +108,10 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--context-used P
     agent's context was compacted. --compacted-in says so about a Claude Code transcript, which \
     has to record the compaction first: a sub-agent's fires the same hooks as its parent's and \
     records it elsewhere, so the report waits a few seconds for the transcript and sends nothing \
-    if it stays silent. All three need --agent. \
+    if it stays silent. All three need --agent. --accepted-prompt is a prompt the agent's harness \
+    accepted, as its prompt hook is handed it: a wake typed carrying a message's text counts that \
+    message read only when its harness says so, and only a pane whose harness has said so once is \
+    sent such wakes. It needs --agent. \
     --from fills a flag from the JSON object on stdin, which a harness hands its hooks and \
     statusline: --from context-used=/context_window/used_percentage reads that JSON pointer, a \
     number or text, as --context-used's value. --from-sum FLAG=POINTER,POINTER,... sums non-negative \
@@ -389,6 +393,7 @@ fn parse(
                 report.set_context_change(proto::ContextChangeKind::Compacted);
             }
             "--agent" => report.agent = value("--agent")?,
+            "--accepted-prompt" => report.accepted_prompt = Some(value("--accepted-prompt")?),
             "--state" => report.set_state(parse_state(&value("--state")?)?),
             "--help" | "-h" => return Ok(Parsed::Help),
             other => return Err(format!("{other} is not an option")),
@@ -475,6 +480,9 @@ fn validate(report: &pane_request::Report) -> Result<(), String> {
     }
     if report.session_id.is_some() && report.agent.is_empty() {
         return Err("--session-id needs --agent, naming the agent that is reporting".to_string());
+    }
+    if report.accepted_prompt.is_some() && report.agent.is_empty() {
+        return Err("--accepted-prompt needs --agent, naming the agent that is reporting".into());
     }
     if report.compacting && report.agent.is_empty() {
         return Err("--compacting needs --agent, naming the agent that is reporting".to_string());
@@ -825,6 +833,24 @@ mod tests {
         assert_eq!(source("startup"), proto::ContextChangeKind::SessionStarted);
         assert_eq!(source("resume"), proto::ContextChangeKind::None);
         assert_eq!(source("compact"), proto::ContextChangeKind::None);
+    }
+
+    /// A prompt hook hands the daemon the prompt it accepted, whatever it holds.
+    #[test]
+    fn a_prompt_hook_reports_the_prompt_its_harness_accepted() {
+        let arguments = ["--agent", "claude", "--from", "accepted-prompt=/prompt"];
+        let given = filled(&arguments, r#"{"prompt":"[muster] g: 1 new (#7)\nmore"}"#).unwrap();
+        let report = parsed(&given.iter().map(String::as_str).collect::<Vec<_>>(), Some("p1"));
+        assert_eq!(
+            report.unwrap().accepted_prompt.as_deref(),
+            Some("[muster] g: 1 new (#7)\nmore")
+        );
+        assert!(parsed(&["--accepted-prompt", "hi"], Some("p1")).is_err(), "needs its agent");
+        let nothing =
+            filled_from(arguments.iter().map(|argument| (*argument).to_string()).collect(), || {
+                Ok("{}".to_string())
+            });
+        assert!(nothing.unwrap().came_up_empty, "a hook handed no prompt reports nothing");
     }
 
     #[test]

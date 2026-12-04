@@ -61,7 +61,7 @@ use super::renames::{self, Typing};
 use super::stalls::{self, Stalls};
 use super::waits::{self, Waits};
 use super::{Messages, notice_of};
-use crate::session::Shared;
+use crate::session::{AcceptedPrompt, Shared};
 use crate::writer::Input;
 
 /// How long a pane must have gone without input before it is rung: long enough that a person
@@ -143,6 +143,8 @@ fn at_work_spacing(pressed: u8) -> Duration {
 #[derive(Debug)]
 pub(crate) struct Rung {
     wake: Wake,
+    /// The line typed, which its prompt is compared with.
+    text: String,
     wait: Option<waits::MessageWait>,
     /// When its text was typed, after which anything else typed into the pane sits beside it.
     typed: Instant,
@@ -229,7 +231,7 @@ impl Left {
     fn ring(rung: &Rung) -> Left {
         let wake = &rung.wake;
         Left {
-            text: messaging::wake_text(&notice_of(&wake.notice)),
+            text: rung.text.clone(),
             typed: rung.typed,
             of: LeftOf::Ring { name: wake.name.clone(), group: wake.notice.group.clone() },
             presses: rung.presses,
@@ -421,7 +423,8 @@ pub(crate) fn ring_all(shared: &Shared, ringing: Vec<(Wake, Seen)>) -> Vec<Came>
     for (wake, seen) in ringing {
         match prompt::look(&seen.io, &seen.agent, &shared.detecting, is_urgent(&wake)) {
             AtPrompt::Empty { at_work } => {
-                let text = prompt::as_typed(&messaging::wake_text(&notice_of(&wake.notice)));
+                let (line, carried) = ring_line(shared, &wake, &seen);
+                let text = prompt::as_typed(&line);
                 let wait = waits::MessageWait::for_notice(
                     shared,
                     &wake.name,
@@ -437,9 +440,24 @@ pub(crate) fn ring_all(shared: &Shared, ringing: Vec<(Wake, Seen)>) -> Vec<Came>
                     messages.left.remove(pane_of(&wake));
                     messages.held.remove(pane_of(&wake));
                     messages.type_instead.remove(&(wake.name.clone(), wake.notice.group.clone()));
+                    match carried {
+                        Some(seq) => {
+                            let carried = Carried {
+                                name: wake.name.clone(),
+                                group: wake.notice.group.clone(),
+                                seq,
+                                line: line.clone(),
+                            };
+                            messages.carried.insert(pane_of(&wake).to_string(), carried);
+                        }
+                        None => {
+                            messages.carried.remove(pane_of(&wake));
+                        }
+                    }
                     drop(messages);
                     rung.push(Rung {
                         wake,
+                        text: line,
                         wait: Some(wait),
                         typed: at,
                         at,
@@ -983,6 +1001,79 @@ fn took_back(shared: &Shared, seen: &Seen, left: &Left) -> bool {
     }
 }
 
+/// A wake typed carrying a message's text, which marks the message read once its pane's harness
+/// says it accepted a prompt holding [`Carried::line`]: never before, since a line typed and sent
+/// can still be refused by a hook or dropped by a restart.
+#[derive(Debug, Clone)]
+pub(crate) struct Carried {
+    name: String,
+    group: String,
+    seq: u64,
+    line: String,
+}
+
+/// The line a ring types for `wake`, and the message it carries, by number. Where the harness of
+/// `seen`'s agent says which prompts it accepted, a short message goes in the line itself
+/// ([`messaging::inlined`]), and a person's answer to a question is shown with the read command
+/// left in, since the answer is read with its question; anywhere else, and for anything else,
+/// the line names the command that reads it.
+fn ring_line(shared: &Shared, wake: &Wake, seen: &Seen) -> (String, Option<u64>) {
+    let notice = notice_of(&wake.notice);
+    let plain = || (messaging::wake_text(&notice), None);
+    if !seen.confirms_prompts {
+        return plain();
+    }
+    let messages = shared.messages();
+    let Some(sole) = messages.service.sole_message(&wake.name, &wake.notice) else {
+        return plain();
+    };
+    match sole.answering {
+        None => match messaging::inlined(sole.body) {
+            Some(body) => {
+                (messaging::wake_text_carrying(&notice, sole.author, body), Some(wake.notice.first))
+            }
+            None => plain(),
+        },
+        Some(question) if muster_msg::is_human(sole.author) => {
+            let answer = sole.body.lines().next().filter(|line| line.starts_with("Answer: "));
+            match answer.and_then(messaging::inlined) {
+                Some(answer) => (
+                    messaging::wake_text_previewing_answer(&notice, sole.author, question, answer),
+                    None,
+                ),
+                None => plain(),
+            }
+        }
+        Some(_) => plain(),
+    }
+}
+
+/// Marks read each message carried by a wake that its pane's harness has since said it
+/// accepted: a prompt holding the line typed. A prompt holding anything else marks nothing.
+/// Called with no lock held; takes the session's and then the messages' lock, never both.
+fn read_accepted(shared: &Shared) {
+    let accepted = shared.lock().take_accepted_prompts();
+    if accepted.is_empty() {
+        return;
+    }
+    let mut messages = shared.messages();
+    for AcceptedPrompt { pane, prompt } in accepted {
+        let holds_it =
+            messages.carried.get(&pane).is_some_and(|carried| prompt.contains(carried.line.trim()));
+        if !holds_it {
+            continue;
+        }
+        let Carried { name, group, seq, .. } = messages.carried.remove(&pane).expect("found above");
+        match messages.service.read_carried(&name, &group, seq) {
+            Ok(read) => log::info(
+                "msg.ring.carried_accepted",
+                fields! { "pane" => pane, "name" => name, "group" => group, "seq" => seq, "read" => read },
+            ),
+            Err(error) => super::kept_nothing(&error),
+        }
+    }
+}
+
 fn left_sent(pane: &str, left: &Left, at_work: bool) {
     match &left.of {
         LeftOf::Ring { name, group } => log::info(
@@ -1142,6 +1233,8 @@ fn look(
     compacting: &mut Compacting,
     moving: &mut Moving,
 ) -> Duration {
+    // Before anything that may return early: a prompt accepted once all is quiet still reads.
+    read_accepted(shared);
     let (quiet, handing_over) = standing(shared);
     if quiet && typing.is_empty() && compacting.is_empty() && !shared.lock().wants_typing() {
         before.clear();
@@ -1312,6 +1405,7 @@ fn take_in_hand(messages: &mut Messages, commanding: &Reaching, ringing: &Reachi
 /// no wake waits there.
 fn forget_gone(messages: &mut Messages, panes: &Panes) {
     messages.left.retain(|pane, _| panes.exists(pane));
+    messages.carried.retain(|pane, _| panes.exists(pane));
     let Messages { held, pending, .. } = messages;
     held.retain(|pane, _| pending.iter().any(|wake| pane_of(wake) == pane));
 }
@@ -1516,7 +1610,7 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
             ending.push((rung, "something was typed into its pane after it was rung".into()));
             continue;
         }
-        let text = messaging::wake_text(&notice_of(&rung.wake.notice));
+        let text = rung.text.clone();
         let looked = prompt::look(&seen.io, &seen.agent, &shared.detecting, is_urgent(&rung.wake));
         if unneeded {
             take_back(rung, &seen, &text, looked, &mut pressed, &mut ending);

@@ -711,6 +711,12 @@ message PaneRequest {
     // (such as Claude Code right after `/compact` within the same session). Ignored when
     // `context_tokens` is also set on the same report.
     bool clear_context_tokens = 22;
+    // Since 1.20. A prompt the agent's harness accepted, as its prompt hook was handed it. A wake
+    // the daemon typed carrying a message's text counts that message read when the prompt holds
+    // that wake (MIP-4, section 5), and a pane whose harness has reported one is a pane where a
+    // wake may carry a message at all. The daemon keeps it no longer than that match. Needs its
+    // agent.
+    optional string accepted_prompt = 23;
   }
 }
 

@@ -141,6 +141,9 @@ pub(crate) struct Messages {
     /// by pane: sent while the prompt holds exactly that, unless a ring's messages have been read
     /// since, when it is taken back.
     left: HashMap<String, doorbell::Left>,
+    /// The last wake typed in each pane that carried a message's text, by pane, until its
+    /// agent's harness says it accepted that wake, which marks the message read.
+    carried: HashMap<String, doorbell::Carried>,
     /// Why the doorbell's last look held a wake in each pane where one still waits, which a
     /// stall notice says.
     held: HashMap<String, doorbell::Held>,
@@ -204,6 +207,7 @@ impl Messages {
             stalled: HashSet::new(),
             hook_grace: HashMap::new(),
             left: HashMap::new(),
+            carried: HashMap::new(),
             held: HashMap::new(),
             ringable: HashMap::new(),
             service,
