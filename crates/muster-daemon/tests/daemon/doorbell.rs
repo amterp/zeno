@@ -2761,6 +2761,30 @@ fn a_carried_message_is_read_once_the_harness_reports_its_wake() {
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new());
 }
 
+/// A carried wake its harness never reports stays unread, however empty its prompt reads after
+/// the Return, and so does one when the harness reports some other prompt: only a report of a
+/// prompt holding the line typed reads it.
+#[test]
+fn a_carried_message_stays_unread_until_a_reported_prompt_holds_its_wake() {
+    let mut agent = Agent::with_prompt_hooks();
+    agent.type_in("wakes-unreported", true);
+    assert_eq!(crate::attribution::until_reported(&agent.daemon, 2).len(), 2);
+    agent.post("p1", "Take the lexer.");
+    let rung = agent.until_rung(1);
+    assert!(rung[0].ends_with("integrator wrote: \"Take the lexer.\""), "{rung:?}");
+    std::thread::sleep(ANSWER + Duration::from_secs(1));
+    assert_eq!(agent.unread().len(), 1, "read with no word from the harness");
+
+    agent.type_in("something else the person typed", true);
+    assert_eq!(crate::attribution::until_reported(&agent.daemon, 3).len(), 3);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(agent.unread().len(), 1, "read on a prompt that did not hold the wake");
+
+    agent.type_in("wakes-reported", true);
+    agent.type_in(&rung[0], true);
+    until_some("the carried message to be read", || agent.unread().is_empty().then_some(()));
+}
+
 /// Only the agent's own hook may say which prompts it took: a report from anywhere else neither
 /// makes the pane one a wake carries a message to, nor marks a message read.
 #[test]
