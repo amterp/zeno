@@ -100,7 +100,7 @@ modifiers and a key, in any order and any case, spelled the way you would say th
 `opt`, `ctrl`, `shift`, and `left`, `return`, `f5`, `[`. The actions are `new_window`, `reopen_window`, `close_window`, `new_tab`,
 `next_tab`, `previous_tab`, `split_*` for each direction, `close_pane`, `reopen_pane`, `next_pane`,
 `previous_pane`, `focus_*` and `resize_*` for each direction, `numbered_chord_1` to
-`numbered_chord_9`, `focus_asking`, `focus_back`, `focus_forward`, `rename_pane`, `compact_pane`, `clear_pane`, `restart_agent`, `hide_pane`, `quiet_pane`, `rename_tab`, `close_tab`, `hide_tab`, `move_pane_to_new_tab`, `find`,
+`numbered_chord_9`, `focus_asking`, `focus_back`, `focus_forward`, `omni_bar`, `rename_pane`, `compact_pane`, `clear_pane`, `restart_agent`, `hide_pane`, `quiet_pane`, `rename_tab`, `close_tab`, `hide_tab`, `move_pane_to_new_tab`, `find`,
 `find_next`, `find_previous`, `send_message`, `leave_conversation`, `zoom`, `equalize_panes`, `scroll_to_top`, `scroll_to_bottom`, `scroll_page_up`,
 `scroll_page_down`, `jump_to_previous_prompt`, `jump_to_next_prompt`, `select_all`,
 `clear_screen`, `reset_terminal`, `increase_font_size`, `decrease_font_size`, `reset_font_size`, `toggle_sidebar`,
@@ -112,7 +112,7 @@ System Settings can move it again.
 or bottom (`cmd+home`, `cmd+end`) and by a page (`cmd+pageup`, `cmd+pagedown`), jumping to the
 prompt above or below (`cmd+shift+up`, `cmd+shift+down`, which needs Ghostty's shell integration
 to know where prompts are) and `select_all` (`cmd+a`) happen in the pane's surface, which holds
-its history. `clear_screen` (`cmd+k`) and `reset_terminal` (unbound, as in Ghostty) are carried
+its history. `clear_screen` (`cmd+shift+k`) and `reset_terminal` (unbound, as in Ghostty) are carried
 out by the pane's daemon, which holds its terminal: clear_screen drops the history and has a
 shell at its prompt draw it again, and on the alternate screen it does what Ghostty does - hands
 the key to the program. `equalize_panes` (`cmd+ctrl+=`) is Ghostty's `equalize_splits`: every pane
@@ -120,6 +120,13 @@ in the tab comes out the same size, which is what `muster pane resize --equalize
 `text:`, `csi:` and `esc:` are `[text]` here. The rest of
 Ghostty's actions are about its own windows, tabs and clipboard, and are not offered; a
 `[keymap]` line naming one is refused, and names Muster's equivalent where there is one.
+
+**`omni_bar` is `cmd+k`, which is why `clear_screen` is `cmd+shift+k`.** The omni bar opens over
+the window and searches every pane in every window, hidden ones included, by callsign, name,
+agent, directory and what it is doing; a pane whose callsign holds what you typed always comes
+first. Every action in the menu comes after the panes, and starting with `>` lists actions alone.
+Return goes to the pane or does the action, as its row or its menu item would. Ghostty puts
+`clear_screen` on `cmd+k`, so it moved one finger over rather than losing its chord.
 
 **Both renames have a chord.** `rename_pane` is `cmd+shift+n` and `rename_tab` is
 `cmd+shift+r`, R for rename. Neither is Ghostty's, and Ghostty's macOS chords leave both alone.
@@ -284,7 +291,7 @@ with nothing on screen connecting the two.
 the file gives a default's chord to `[text]` or to another action, and does not name the
 default's action itself, the default gives the chord up: the action keeps its menu item without
 a shortcut, and the run log says so as `config.keymap.default_given_up`. So a file that sent
-bytes on `cmd+k` before `clear_screen` shipped there goes on sending them, where refusing it
+bytes on `cmd+k` before the omni bar shipped there goes on sending them, where refusing it
 would throw away everything else in the file for a collision nobody in it made. A `[keymap]`
 line gives the action a chord back.
 
