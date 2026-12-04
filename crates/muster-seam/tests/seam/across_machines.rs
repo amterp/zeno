@@ -85,14 +85,14 @@ fn two_machines(devenv: Devenv) -> TwoMachines {
 
 /// [`two_machines`], with `prepare` given the laptop's daemon and the devenv's before the window
 /// opens onto them.
-fn two_machines_after(devenv: Devenv, prepare: impl FnOnce(&Daemon, &Daemon)) -> TwoMachines {
-    let laptop = Daemon::start_built();
+fn two_machines_after(devenv: Devenv, prepare: impl FnOnce(&mut Daemon, &Daemon)) -> TwoMachines {
+    let mut laptop = Daemon::start_built();
     let second = Daemon::start_built();
     a_tab_holding_one_named_pane(&laptop, LAPTOP_TAB, LAPTOP_PANE, ON_LAPTOP);
     if devenv == Devenv::HoldingAPane {
         a_tab_holding_one_named_pane(&second, DEVENV_TAB, DEVENV_PANE, ON_DEVENV);
     }
-    prepare(&laptop, &second);
+    prepare(&mut laptop, &second);
 
     let config = laptop.muster_config_naming("laptop", &[("devenv", &second)]);
     watch();
@@ -2558,8 +2558,19 @@ fn a_float_only_part_keeps_its_place_while_the_other_machine_changes_the_tab() {
 
 #[test]
 fn catch_up_keeps_an_acknowledged_local_float_after_a_partial_spanning_write() {
+    check_catch_up_after_a_partial_spanning_write(false);
+}
+
+#[test]
+fn catch_up_keeps_an_acknowledged_local_float_after_its_daemon_restarts() {
+    check_catch_up_after_a_partial_spanning_write(true);
+}
+
+fn check_catch_up_after_a_partial_spanning_write(restart: bool) {
     use daemon_proto::{pane_request as pane, tab_request as tab};
-    use muster_harness::requests::{in_tree, pane as request_pane, tab as request_tab, tree};
+    use muster_harness::requests::{
+        in_tree, pane as request_pane, session as request_session, tab as request_tab, tree,
+    };
 
     let _turn = muster::testing::fresh_session();
     let machines = two_machines_after(Devenv::HoldingNothing, |laptop, devenv| {
@@ -2589,6 +2600,17 @@ fn catch_up_keeps_an_acknowledged_local_float_after_a_partial_spanning_write() {
             request_tab(tab::Request::SetTree(stale)),
             daemon_proto::Outcome::Refused,
         );
+        if restart {
+            expect(
+                &mut owner,
+                request_session(daemon_proto::session_request::Request::Stop(
+                    daemon_proto::session_request::Stop {},
+                )),
+                daemon_proto::Outcome::Done,
+            );
+            laptop.wait_for_exit();
+            laptop.restart();
+        }
     });
     let holds_float = |daemon: &Daemon| {
         snapshot(daemon).tabs.into_iter().any(|tab| {

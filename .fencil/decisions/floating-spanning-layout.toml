@@ -48,3 +48,27 @@ change. An unreachable float keeps its bounds and stack position until its owner
 '''
 change = "Keep acknowledged local edits when two machines accept different layouts."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "zvvq88p9"
+base = "7nq5en1g"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A spanning part keeps the split tree and floating list together. The newest copy decides where
+panes go. Owners supply missing panes and any targeted floating edit newer than the one the
+copy records for that pane. Pane IDs identify the owners before the window uses machine
+names. A local request advances a local revision, which a complete write checks before it
+replaces the layout. The complete copy carries revisions for the panes it describes. Both the
+tab's local revision and the per-pane edits survive restarts and live handoff.'''
+why = '''
+A daemon can accept the first half of a spanning edit while another daemon accepts a local
+floating change. A complete write checks the local revision and rejects the stale second half.
+The saved per-pane revision lets catch-up preserve the acknowledged edit even when the owner
+restarts before it sees the other part's newer spanning generation. Keeping the local counter
+also lets the next edit advance beyond the revisions the other parts may already have.
+An unreachable float keeps its bounds and stack position until its owner returns.'''
+change = "Document why daemon restarts must preserve the floating revisions."
