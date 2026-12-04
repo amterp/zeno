@@ -331,9 +331,11 @@ conversation, played in order:
 - `{"as": "a", "read": n, "heard": [...]}` reads `n` messages. With `"passing": {...}` it passes over any message that
   matches that and not the next one expected, for the changes a pane makes on its own while its program starts.
 - `{"as": "a", "hang_up": true}` closes the connection.
-- What happens in Muster around the client is said in Muster's terms, for each driver to bring about its own way:
-  `{"daemon": "hand_off"}`, `{"daemon": "restart"}` (an orderly stop, then a start), `{"pane": "p1", "made": true}`,
-  `{"pane": "p1", "closed": true}`, `{"pane": "p1", "shows": "text"}`, which waits until the pane's screen holds the
+- Steps around clients include `{"daemon": "hand_off"}`, `{"daemon": "restart"}` (an orderly stop
+  and start), and `{"pane": "p1", "made": true}` for a new terminal.
+  `{"pane": "paper", "canvas": "Notes"}` makes a Markdown canvas with that title.
+  `{"pane": "discussion", "conversation": "review"}` makes a pane for a group on the test daemon.
+  `{"pane": "p1", "closed": true}` closes a pane, and `{"pane": "p1", "shows": "text"}` waits until its screen holds the
   text, `{"pane": "p1", "agent": "started"}` and the states `working`, `blocked` and `idle`, `{"pane": "p1",
   "seen": true}` to mark a finished pane seen, `{"pane": "p1", "report": {"agent": "claude", "state": "working"}}`
   for a hook state report, `{"pane": "c1", "conversation": {"daemon_id": "local", "group": "review"}}` to open a

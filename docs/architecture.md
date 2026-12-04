@@ -1395,8 +1395,8 @@ The backend seam needs no such file, because muster-daemon takes its settings as
 
 A daemon's tab tree holds terminal, canvas, and conversation panes. A terminal has a PTY, program,
 and output stream. A conversation pane stores the identity of the daemon keeping the group's log
-and the group's name on that daemon. The daemon
-that owns the pane saves its target and placement together for restart, handoff, and reopen.
+and the group's name on that daemon. The daemon that owns the pane saves its target and placement
+together for restart, handoff, and reopen.
 The group log stays with the messaging service, and the shell renders its conversation inside the
 pane. See the [conversation target decision](../.fencil/decisions/conversation-pane-target.toml).
 
