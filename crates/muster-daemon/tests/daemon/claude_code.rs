@@ -200,3 +200,46 @@ fn the_statusline_forgets_a_sessions_context_once_it_names_another() {
     let record = snapshot(&mut control).panes.into_iter().find(|record| record.pane == "p1");
     assert_eq!(record.unwrap().session_id, None, "the pane's session is not the statusline's");
 }
+
+/// After `/compact`, Claude Code keeps the same `session_id` while sending `current_usage: null`
+/// until the next API turn. The statusline clears `context_tokens` so consumers do not keep
+/// reading the pre-compaction token count.
+#[test]
+fn the_statusline_clears_context_tokens_when_current_usage_becomes_null_in_same_session() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let run = |status: &str| {
+        let mut statusline = Command::new("/bin/sh")
+            .args([STATUSLINE, "cat"])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("MUSTER_DAEMON", env!("CARGO_BIN_EXE_muster-daemon"))
+            .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+            .env("MUSTER_PANE", "p1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("sh runs the statusline");
+        statusline.stdin.take().unwrap().write_all(status.as_bytes()).unwrap();
+        assert!(statusline.wait().unwrap().success());
+    };
+    let facts = |control: &mut Control| {
+        let record = snapshot(control).panes.into_iter().find(|record| record.pane == "p1");
+        record.unwrap().facts.unwrap_or_default()
+    };
+
+    run(&STATUS.replace("{\"model\"", "{\"session_id\":\"same\",\"model\""));
+    until_some("the pre-compact token count to land", || {
+        (facts(&mut control).context_tokens == Some(43_500)).then_some(())
+    });
+
+    let post_compact = "{\"session_id\":\"same\",\"model\":{\"display_name\":\"Opus\"},\
+                        \"context_window\":{\"used_percentage\":8,\"current_usage\":null}}\n";
+    run(post_compact);
+    let after = until_some("the post-compact statusline to land", || {
+        let current = facts(&mut control);
+        (current.context_used == Some(8.0)).then_some(current)
+    });
+    assert_eq!(after.context_tokens, None, "stale token count survived null current_usage");
+}

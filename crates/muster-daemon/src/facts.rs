@@ -36,6 +36,9 @@ pub(crate) fn apply(
         }
         facts.context_used = Some(context_used);
     }
+    if report.clear_context_tokens {
+        facts.context_tokens = None;
+    }
     if let Some(context_tokens) = report.context_tokens {
         facts.context_tokens = Some(context_tokens);
     }

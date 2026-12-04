@@ -30,6 +30,7 @@ if [ -n "$MUSTER_DAEMON" ]; then
     # session id says whose context it is: after /clear the JSON has a new session's id and no
     # context, and the pane forgets the last session's.
     { printf '%s' "$input" | "$MUSTER_DAEMON" report --agent claude --session-name '' --effort '' \
+        --context-tokens '' \
         --from context-used=/context_window/used_percentage \
         --from-sum context-tokens=/context_window/current_usage/input_tokens,/context_window/current_usage/cache_creation_input_tokens,/context_window/current_usage/cache_read_input_tokens \
         --from context-session=/session_id \

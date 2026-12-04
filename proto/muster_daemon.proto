@@ -701,6 +701,10 @@ message PaneRequest {
     // Since 1.20. Current context size in raw tokens (`AgentFacts.context_tokens`), where the
     // harness's adapter reports one.
     optional uint64 context_tokens = 21;
+    // Since 1.20. Clears `AgentFacts.context_tokens` when a harness reports no current usage
+    // (such as Claude Code right after `/compact` within the same session). Ignored when
+    // `context_tokens` is also set on the same report.
+    bool clear_context_tokens = 22;
   }
 }
 

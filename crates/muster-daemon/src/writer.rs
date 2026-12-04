@@ -657,8 +657,9 @@ impl Writer {
             if counts_accepted
                 && took > 0
                 && let Some(at_ms) = io.record_accepted_input(crate::state_since::now_ms())
+                && self.reports.send(self.serial, Reported::Input(at_ms))
             {
-                self.reports.send(self.serial, Reported::Input(at_ms));
+                io.mark_input_reported(at_ms);
             }
             Ok(took)
         };

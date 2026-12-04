@@ -1899,7 +1899,8 @@ impl Session {
         self.emit_inner(payload, false);
     }
 
-    fn emit_inner(&mut self, payload: Payload, persist: bool) {
+    fn emit_inner(&mut self, mut payload: Payload, persist: bool) {
+        self.sync_emitted_last_input(&mut payload);
         self.tell_api(&payload);
         if persist
             && !matches!(
@@ -1975,11 +1976,36 @@ impl Session {
         }
     }
 
+    /// Keeps `pane.record.last_input_ms` and emitted pane payloads monotonically up to date with
+    /// the writer's atomic so metadata changes during the input cooldown never roll the timestamp
+    /// back after a snapshot or earlier event.
+    fn sync_emitted_last_input(&mut self, payload: &mut Payload) {
+        let (Payload::PaneOpened(proto::PaneOpened { pane: Some(record) })
+        | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) })) = payload
+        else {
+            return;
+        };
+        let Some(pane) = self.panes.iter_mut().find(|pane| pane.record.pane == record.pane) else {
+            return;
+        };
+        if let Some(terminal) = pane.body.terminal() {
+            sync_last_input(&mut pane.record, &terminal.io);
+        }
+        if let Some(live) = pane.record.last_input_ms
+            && record.last_input_ms.is_none_or(|emitted| live > emitted)
+        {
+            record.last_input_ms = Some(live);
+        }
+    }
+
     /// Weighs each of `panes` that this daemon runs against what the API last said of it.
     fn api_panes_changed(&mut self, panes: &[String]) {
         for name in panes {
             let hidden = self.hidden(name);
-            if let Some(pane) = self.panes.iter().find(|pane| pane.record.pane == *name) {
+            if let Some(pane) = self.panes.iter_mut().find(|pane| pane.record.pane == *name) {
+                if let Some(terminal) = pane.body.terminal() {
+                    sync_last_input(&mut pane.record, &terminal.io);
+                }
                 api_pane(&mut self.api_panes, &self.api, self.cause.as_ref(), &pane.record, hidden);
             }
         }
@@ -3157,9 +3183,7 @@ impl Session {
         let record = &mut self.panes[index].record;
         let before_shown = record.shown_state();
         let mut current = record.facts.clone();
-        if new_session && let Some(facts) = current.as_mut() {
-            (facts.context_used, facts.context_tokens, facts.cost_usd) = (None, None, None);
-        }
+        reset_stale_context(current.as_mut(), new_session, change.kind);
         let facts = match facts::apply(current.as_ref(), report) {
             Ok(facts) => facts,
             Err(why) => return Reply::refused(why),
@@ -6981,6 +7005,19 @@ fn live_record(pane: &Pane) -> proto::Pane {
         sync_last_input(&mut record, &terminal.io);
     }
     record
+}
+
+fn reset_stale_context(
+    facts: Option<&mut proto::AgentFacts>,
+    new_session: bool,
+    change: proto::ContextChangeKind,
+) {
+    let Some(facts) = facts else { return };
+    if new_session {
+        (facts.context_used, facts.context_tokens, facts.cost_usd) = (None, None, None);
+    } else if change == proto::ContextChangeKind::Compacted {
+        facts.context_tokens = None;
+    }
 }
 
 fn sync_last_input(record: &mut proto::Pane, io: &PaneIo) {

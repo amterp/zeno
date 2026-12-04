@@ -464,3 +464,39 @@ fn last_input_ms_updates_on_accepted_input_and_survives_handoff() {
         "handoff lost last_input_ms"
     );
 }
+
+#[test]
+fn metadata_change_during_input_cooldown_never_rolls_back_last_input_ms() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    until_text(&mut control, "p1", "$");
+
+    let mut input = Input::connect(daemon.socket_path());
+    input
+        .send("p1", Typed::Send(input_event::Send { text: "a".to_string(), ..Default::default() }));
+    until_text(&mut control, "p1", "a");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    // Second input lands inside the 1 s cooldown: the writer's atomic advances past what
+    // `apply_input_report` has stored on `pane.record`.
+    input
+        .send("p1", Typed::Send(input_event::Send { text: "b".to_string(), ..Default::default() }));
+    until_text(&mut control, "p1", "ab");
+
+    let (mut api, snap) = subscribed(&daemon);
+    let snap_ts = in_snapshot(&snap, "p1").last_input_ms.expect("snapshot carries live timestamp");
+
+    let quiet = pane(pane_request::Request::Quiet(pane_request::Quiet {
+        pane: "p1".to_string(),
+        quiet: true,
+    }));
+    expect(&mut control, quiet, proto::Outcome::Done);
+    let changed = api.event_matching("p1 to become quiet", |event| {
+        carried(event).is_some_and(|p| p.pane == "p1" && p.quiet)
+    });
+    let after_ts = carried(&changed).unwrap().last_input_ms.expect("quiet event keeps timestamp");
+    assert!(
+        after_ts >= snap_ts,
+        "quiet change rolled last_input_ms back from {snap_ts} to {after_ts}"
+    );
+}

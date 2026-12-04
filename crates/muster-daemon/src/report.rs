@@ -338,14 +338,7 @@ fn parse(
                         .map_err(|_| format!("--context-used {given} is not a number"))?,
                 );
             }
-            "--context-tokens" => {
-                let given = value("--context-tokens")?;
-                report.context_tokens = Some(
-                    given
-                        .parse()
-                        .map_err(|_| format!("--context-tokens {given} is not a token count"))?,
-                );
-            }
+            "--context-tokens" => parse_context_tokens(&mut report, &value("--context-tokens")?)?,
             "--context-session" => report.context_session = Some(value("--context-session")?),
             "--model" => report.model = Some(value("--model")?),
             "--effort" => report.effort = Some(value("--effort")?),
@@ -413,6 +406,18 @@ fn parse(
         "MUSTER_PANE is not set, so this is not running in a Muster pane; name one with --pane",
     )?;
     Ok(Parsed::Report(Box::new(report), compaction_in))
+}
+
+fn parse_context_tokens(report: &mut pane_request::Report, given: &str) -> Result<(), String> {
+    if given.is_empty() {
+        report.context_tokens = None;
+        report.clear_context_tokens = true;
+        return Ok(());
+    }
+    report.context_tokens =
+        Some(given.parse().map_err(|_| format!("--context-tokens {given} is not a token count"))?);
+    report.clear_context_tokens = false;
+    Ok(())
 }
 
 fn parse_state(given: &str) -> Result<proto::AgentState, String> {
