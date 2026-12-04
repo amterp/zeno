@@ -186,6 +186,9 @@ fn its_base_s_hooks_report_every_field_for_it() {
         cog.taken(&format!("--agent {BASE} {field}"));
     }
     cog.taken(&format!("--agent {BASE} --subagent-started"));
+    let facts = cog.record().facts.unwrap_or_default();
+    assert_eq!(facts.context_used, Some(40.0), "before any compaction");
+    assert_eq!(facts.context_tokens, Some(9000));
     let transcript = cog.daemon.root().join("home/transcript.jsonl");
     std::fs::write(&transcript, "").unwrap();
     cog.taken(&format!("--agent {BASE} --session-id s-1 --session-name builder"));
@@ -199,7 +202,7 @@ fn its_base_s_hooks_report_every_field_for_it() {
 
     let record = cog.record();
     let facts = record.facts.clone().unwrap_or_default();
-    assert_eq!(facts.context_used, Some(40.0), "{record:?}");
+    assert_eq!(facts.context_used, None, "a compaction forgets how full it was: {record:?}");
     assert_eq!(facts.context_tokens, None, "a compaction forgets the tokens: {record:?}");
     assert_eq!(facts.model.as_deref(), Some("Opus"));
     assert_eq!(facts.effort.as_deref(), Some("high"));

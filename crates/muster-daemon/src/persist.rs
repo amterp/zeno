@@ -320,6 +320,10 @@ pub(crate) struct Pane {
     /// is not hidden, or was hidden as it was made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) hidden_from: Option<ClosedTab>,
+    /// Its context generation (`proto::Pane::context`), which the pane continues from, raised
+    /// once, when it comes back.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) context: u64,
 }
 
 fn empty_path(path: &Path) -> bool {
@@ -1123,6 +1127,7 @@ mod tests {
             compaction: None,
             kept_after_maker_closed: false,
             hidden_from: None,
+            context: 3,
         }
     }
 
@@ -1386,6 +1391,7 @@ mod tests {
             compaction: None,
             kept_after_maker_closed: false,
             hidden_from: None,
+            context: 0,
         };
         let split = |axis, ratio, first: &str, second: &str| Node::Split {
             axis,

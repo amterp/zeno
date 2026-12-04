@@ -56,6 +56,7 @@ pub(crate) fn pane(
         helpers,
         quiet: record.quiet,
         hidden,
+        context: record.context,
         ..Pane::default()
     }
 }

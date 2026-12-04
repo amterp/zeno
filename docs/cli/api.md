@@ -285,6 +285,14 @@ An agent whose adapter is not installed, or was installed before 0.4, reports ne
 agent's `session` changes, in the same event or one just before or after it; a compacted one keeps
 its own.
 
+Since 0.8, `context` numbers the agent's context. The daemon raises it whenever the context starts
+over: an agent arriving or leaving, the agent's session replaced by another, a clear or a
+compaction its harness reported, and once when the pane comes back after a restart or a reopen. It
+never falls, and a handoff keeps it. Unlike `session`, which a clear can keep, it tells two
+contexts apart, so a client that acts on what it read can ask the daemon to act only if `context`
+has not moved since. When it rises, the context's `context_used` and `context_tokens` are absent
+until the agent reports them again, unless the report that began the context gave them.
+
 Since 0.7, `Pane.session_transcript` can carry the session ID, an absolute transcript path on
 the pane's machine, and a normalized working directory. It comes from the pane's foreground
 harness, with the matching session ID and directory. `features.fields` advertises it as

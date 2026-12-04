@@ -162,6 +162,7 @@
                       "state": "PANE_STATE_UNKNOWN",
                       "sinceMs": "*",
                       "facts": {},
+                      "context": "?",
                       "adapter": "*",
                       "displayState": "PANE_STATE_UNKNOWN"
                     }
@@ -183,6 +184,7 @@
                       "state": "PANE_STATE_UNKNOWN",
                       "sinceMs": "*",
                       "facts": {},
+                      "context": "?",
                       "adapter": "*",
                       "displayState": "PANE_STATE_UNKNOWN"
                     }
@@ -384,6 +386,7 @@
                       "state": "PANE_STATE_UNKNOWN",
                       "sinceMs": "$since",
                       "facts": {},
+                      "context": "?",
                       "adapter": "*",
                       "displayState": "PANE_STATE_UNKNOWN"
                     }
@@ -426,6 +429,7 @@
                         "state": "PANE_STATE_UNKNOWN",
                         "sinceMs": "$since",
                         "facts": {},
+                        "context": "?",
                         "adapter": "*",
                         "displayState": "PANE_STATE_UNKNOWN"
                       }

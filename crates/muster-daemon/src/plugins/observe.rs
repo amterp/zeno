@@ -34,9 +34,10 @@ const POSTED_BODY_BYTES: usize = 4 * 1024;
 struct Seen {
     agent: Option<String>,
     session: Option<String>,
-    /// The context's last change, which can happen within one session: its time, the id its
-    /// harness gave and its kind, as two changes can share a millisecond.
-    context: Option<proto::ContextChange>,
+    /// The context generation, which rises however the context starts over, and its last change
+    /// as the harness said it, which says how when this record is the one that changed it.
+    context: u64,
+    change: Option<proto::ContextChange>,
     state: PaneState,
     source: StateSource,
     facts: JsonMap,
@@ -50,7 +51,8 @@ impl Seen {
         Seen {
             agent: record.agent.clone(),
             session: record.session_id.clone(),
-            context: record.context_change.clone(),
+            context: record.context,
+            change: record.context_change.clone(),
             state,
             source,
             facts: agent_facts(record),
@@ -207,6 +209,7 @@ impl PaneObserver {
 fn about(kind: Kind, record: &proto::Pane, rev: u64, at_ms: u64) -> Observation {
     Observation {
         session: record.session_id.clone(),
+        context: record.context,
         rev,
         ..Observation::new(kind, Subject::Pane(record.pane.clone()), at_ms)
     }
@@ -234,17 +237,15 @@ fn changes(
                 .with("to", word(now.agent.as_ref())),
         );
     }
-    // A context changed by this record says how the session changed; one from before does not.
-    let context = now
-        .context
-        .as_ref()
-        .filter(|_| now.context != before.context)
-        .map(proto::ContextChange::kind);
-    if before.session != now.session || context.is_some() {
-        let change = match context {
-            Some(proto::ContextChangeKind::Cleared) => "cleared",
+    // An agent arriving or leaving starts a context too, which `pane.agent` has said.
+    let started_over = now.context != before.context && before.agent == now.agent;
+    if before.session != now.session || started_over {
+        let harness_said =
+            now.change.as_ref().filter(|_| started_over && now.change != before.change);
+        let change = match harness_said.map(proto::ContextChange::kind) {
             Some(proto::ContextChangeKind::Compacted) => "compacted",
-            _ => "new",
+            _ if before.session != now.session => "new",
+            _ => "cleared",
         };
         said.push(
             about(Kind::PaneSession)
@@ -482,24 +483,34 @@ mod tests {
         let mut observer = PaneObserver::new(Arc::clone(&feed));
         let before = record(proto::AgentState::Idle, "s1");
         observer.seed(std::iter::once(&before));
-        let mut context = proto::ContextChange { at_ms: 5, id: None, kind: 0 };
-        context.set_kind(proto::ContextChangeKind::Cleared);
-        let cleared = proto::Pane { context_change: Some(context), ..before.clone() };
+        let change = |kind| {
+            let mut change = proto::ContextChange { at_ms: 5, id: None, kind: 0 };
+            change.set_kind(kind);
+            Some(change)
+        };
+        let cleared = proto::Pane {
+            context: 1,
+            context_change: change(proto::ContextChangeKind::Cleared),
+            ..before.clone()
+        };
         observer.observe(&changed(cleared.clone()), 2, None);
         observer.observe(&changed(cleared.clone()), 3, None);
-        // Another change in the same millisecond.
-        let mut compacted = proto::ContextChange { at_ms: 5, id: Some("c2".into()), kind: 0 };
-        compacted.set_kind(proto::ContextChangeKind::Compacted);
-        observer.observe(
-            &changed(proto::Pane { context_change: Some(compacted), ..cleared }),
-            4,
-            None,
-        );
+        // Cleared again in the same millisecond, which only the generation tells apart.
+        let again = proto::Pane { context: 2, ..cleared.clone() };
+        observer.observe(&changed(again.clone()), 4, None);
+        let compacted = proto::Pane {
+            context: 3,
+            context_change: change(proto::ContextChangeKind::Compacted),
+            ..again
+        };
+        observer.observe(&changed(compacted.clone()), 5, None);
+        // A report's clear that names no kind of change.
+        observer.observe(&changed(proto::Pane { context: 4, ..compacted }), 6, None);
 
         let told = feed.take(16);
-        assert_eq!(told.len(), 2, "{told:?}");
-        assert_eq!(told[0].body["change"], "cleared");
-        assert_eq!(told[1].body["change"], "compacted");
+        let changes: Vec<_> = told.iter().map(|said| said.body["change"].clone()).collect();
+        assert_eq!(changes, ["cleared", "cleared", "compacted", "cleared"], "{told:?}");
+        assert_eq!(told.iter().map(|said| said.context).collect::<Vec<_>>(), [1, 2, 3, 4]);
         assert_eq!(
             (told[0].body["from"].as_str(), told[0].body["to"].as_str()),
             (Some("s1"), Some("s1"))

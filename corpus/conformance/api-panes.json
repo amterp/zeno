@@ -78,6 +78,7 @@
                         "state": "PANE_STATE_UNKNOWN",
                         "sinceMs": "*",
                         "facts": {},
+                        "context": "?",
                         "adapter": "*",
                         "displayState": "PANE_STATE_UNKNOWN"
                       }
@@ -159,6 +160,7 @@
                       "state": "PANE_STATE_UNKNOWN",
                       "sinceMs": "*",
                       "facts": {},
+                      "context": "?",
                       "adapter": "*",
                       "displayState": "PANE_STATE_UNKNOWN"
                     }
@@ -288,6 +290,7 @@
                       "idleSinceMs": "?",
                       "lastInputMs": "?",
                       "facts": {},
+                      "context": "?",
                       "adapter": "*",
                       "displayState": "PANE_STATE_IDLE",
                       "stateSource": "?",
@@ -333,6 +336,7 @@
                       "sinceMs": "*",
                       "lastInputMs": "?",
                       "facts": {},
+                      "context": "?",
                       "adapter": "*",
                       "displayState": "PANE_STATE_BLOCKED",
                       "stateSource": "?",

@@ -1193,6 +1193,7 @@ fn saved_pane(pane: &Pane) -> persist::Pane {
         compaction: pane.record.own_compaction,
         kept_after_maker_closed: pane.kept_after_maker_closed,
         hidden_from: pane.hidden_from.clone(),
+        context: pane.record.context,
     }
 }
 
@@ -2921,6 +2922,7 @@ impl Session {
             record.state_since_ms = None;
         }
         record.own_compaction = saved.compaction;
+        record.context = saved.context + 1;
         if let Err(reply) = self.open(record.clone(), grid, process, program) {
             self.reopen_failed(&reopening.closed);
             return reply;
@@ -3751,6 +3753,7 @@ impl Session {
         reply
     }
 
+    #[expect(clippy::too_many_lines, reason = "one report, applied in the order its parts need")]
     fn take_report(&mut self, mut report: pane_request::Report) -> Reply {
         let index = match self.terminal_index(&report.pane) {
             Ok(index) => index,
@@ -3792,6 +3795,7 @@ impl Session {
             return Reply::refused("a compaction or a change of context needs its agent's name");
         }
         let harness_compacts = report.compacting && self.harness_compacting(index, &agent);
+        let session_before = self.session_held(index);
         let cleared = report.clear;
         let new_session =
             self.context_session(index, &agent, cleared, report.context_session.take());
@@ -3837,7 +3841,16 @@ impl Session {
         }
         self.adapter_resume_precedence(index, &agent, from_adapter);
         let renamed = self.session_named(index, cleared, &agent, session_name.as_deref());
-        let identified = self.session_and_context(index, &agent, session_id, transcript, change);
+        let (identified, context_changed) =
+            self.session_and_context(index, &agent, session_id, transcript, change);
+        if self.started_over(
+            index,
+            &agent,
+            cleared || new_session || context_changed,
+            session_before.as_deref(),
+        ) {
+            self.context_started_over(index, context_used.is_some());
+        }
         self.refresh_compaction(index);
         let compacting = self.past_compact_at(index, cleared, context_used);
         self.past_nudge_at(index, context_used);
@@ -3924,8 +3937,38 @@ impl Session {
         ours
     }
 
+    fn session_held(&self, index: usize) -> Option<String> {
+        self.panes[index].body.terminal().and_then(|terminal| terminal.session_id.clone())
+    }
+
+    /// Whether a report from `agent` started the context of pane `index`'s agent over: it cleared
+    /// it, named another of its sessions or said it changed (`forgot`), or replaced the session
+    /// it held. An agent's first session is the context it arrived with, which detection
+    /// numbered.
+    fn started_over(
+        &self,
+        index: usize,
+        agent: &str,
+        forgot: bool,
+        session_before: Option<&str>,
+    ) -> bool {
+        if self.panes[index].record.agent.as_deref() != Some(agent) {
+            return false;
+        }
+        forgot
+            || (session_before.is_some() && self.session_held(index).as_deref() != session_before)
+    }
+
+    /// Starts pane `index`'s next context generation ([`new_context`]) and publishes it.
+    fn context_started_over(&mut self, index: usize, reported_used: bool) {
+        let pane = &mut self.panes[index];
+        new_context(&mut pane.record, reported_used);
+        let record = live_record(pane);
+        self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+    }
+
     /// Keeps the session id a report says and the change it says the context went through, and
-    /// says whether either moved. The change comes second because a session starting is judged
+    /// says whether either moved, and whether the context changed. The change comes second because a session starting is judged
     /// against the session the pane held before this report.
     fn session_and_context(
         &mut self,
@@ -3934,7 +3977,7 @@ impl Session {
         session_id: Option<String>,
         transcript: Option<proto::SessionTranscript>,
         change: ContextReport,
-    ) -> bool {
+    ) -> (bool, bool) {
         let before =
             self.panes[index].body.terminal().and_then(|terminal| terminal.session_id.clone());
         let pane = &self.panes[index].record;
@@ -3959,9 +4002,8 @@ impl Session {
         if identified.is_some() || transcript_changed {
             self.session_described(index, transcript_changed);
         }
-        self.context_changed(index, agent, change, before.as_deref())
-            || identified == Some(true)
-            || transcript_changed
+        let context_changed = self.context_changed(index, agent, change, before.as_deref());
+        (context_changed || identified == Some(true) || transcript_changed, context_changed)
     }
 
     /// Dates the change a report says its agent's context went through and publishes it, when
@@ -4902,6 +4944,9 @@ impl Session {
                 }
                 record.agent_compacts = agent_compacts(manifests.as_deref(), agent.as_deref());
                 record.agent_clears = agent_clears(manifests.as_deref(), agent.as_deref());
+                if record.agent != agent {
+                    new_context(record, false);
+                }
                 record.trust_osc_7501 =
                     agent_trusts_osc_7501(manifests.as_deref(), agent.as_deref());
                 record.agent = agent;
@@ -6551,6 +6596,8 @@ impl Session {
             maker: saved.maker,
             maker_closed: saved.maker_closed,
             own_compaction: saved.compaction,
+            // Whatever agent comes back starts a context no plugin has judged.
+            context: saved.context + 1,
             session_id: resume.as_ref().map(|resume| resume.session.clone()),
             resume: resume.as_ref().map(persist::Resume::record),
             // A resumed agent was in its state before the restart, which this daemon did not
@@ -8008,6 +8055,17 @@ fn live_record(pane: &Pane) -> proto::Pane {
         sync_last_input(&mut record, &terminal.io);
     }
     record
+}
+
+/// Raises `record`'s context generation, which a plugin guards an intent with, and forgets how
+/// full the context was unless the report that began it said so: a plugin judging the new
+/// generation must not see the old context's percentage under it and compact an agent that has
+/// just been compacted.
+fn new_context(record: &mut proto::Pane, reported_used: bool) {
+    record.context += 1;
+    if !reported_used && let Some(facts) = record.facts.as_mut() {
+        (facts.context_used, facts.context_tokens) = (None, None);
+    }
 }
 
 fn reset_stale_context(

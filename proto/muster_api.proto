@@ -928,6 +928,10 @@ message Pane {
   // Empty string selects the root record. Absent when display_state follows state.
   optional string display_program_status_id = 27;
   repeated ProgramStatus program_status = 28;
+  // Raised each time the agent's context starts over: an agent arriving or leaving, another
+  // session, a clear or a compaction, and once when the pane comes back after a restart or a
+  // reopen. Never falls. CompactAgent and ClearAgent take it as expect_context.
+  uint64 context = 29;
   // Since 0.8. At most one of canvas and conversation is set. With neither, this is a terminal.
   Conversation conversation = 39;
 }

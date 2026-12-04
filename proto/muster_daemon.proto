@@ -2509,6 +2509,10 @@ message Pane {
   repeated ProgramStatus program_status = 38;
   StateSource state_source = 39;
   bool trust_osc_7501 = 40;
+  // Since 1.20. Raised each time the agent's context starts over: an agent arriving or leaving,
+  // another session, a clear or a compaction, and once when the pane comes back after a restart
+  // or a reopen. Never falls; a handoff keeps it. A plugin guards an intent with it.
+  uint64 context = 41;
   // Since 1.20. At most one of canvas and conversation is set. With neither, this is a terminal.
   Conversation conversation = 49;
 }

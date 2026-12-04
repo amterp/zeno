@@ -452,3 +452,70 @@ fn a_large_record_mentioning_a_boundary_is_read_at_once() {
 fn no_transcript_is_no_compaction() {
     assert_eq!(compaction_reported(None), None);
 }
+
+fn generation(control: &mut Control) -> u64 {
+    record(&snapshot(control), "p1").context
+}
+
+/// Every way an agent's context starts over raises the pane's context generation once, which is
+/// what a plugin guards an intent with: a session id cannot, since a clear can keep it.
+#[test]
+fn each_new_context_raises_the_panes_generation_once() {
+    let (_daemon, mut control) = agent_in_p1();
+    let arrived = until_some("the agent's arrival to number its context", || {
+        Some(generation(&mut control)).filter(|context| *context > 0)
+    });
+    let session = |id: &str| pane_request::Report {
+        session_id: Some(id.to_string()),
+        ..report(ContextChangeKind::None)
+    };
+
+    said(&mut control, session("s-1"));
+    assert_eq!(generation(&mut control), arrived, "the session the agent arrived with");
+    said(&mut control, report(Cleared));
+    assert_eq!(generation(&mut control), arrived + 1, "cleared, keeping its session");
+    said(&mut control, report(Cleared));
+    assert_eq!(generation(&mut control), arrived + 2, "cleared again");
+    let named = pane_request::Report {
+        context_change_id: Some("boundary-1".to_string()),
+        ..report(Compacted)
+    };
+    said(&mut control, named.clone());
+    assert_eq!(generation(&mut control), arrived + 3, "compacted");
+    expect(&mut control, pane(pane_request::Request::Report(named)), proto::Outcome::AlreadySo);
+    assert_eq!(generation(&mut control), arrived + 3, "the same compaction told twice");
+    said(&mut control, session("s-2"));
+    assert_eq!(generation(&mut control), arrived + 4, "another session");
+    let other = pane_request::Report { agent: "codex".to_string(), ..report(Cleared) };
+    expect(&mut control, pane(pane_request::Request::Report(other)), proto::Outcome::Refused);
+    assert_eq!(generation(&mut control), arrived + 4, "another agent's clear");
+}
+
+/// A context starting over forgets how full the old one was, so that nothing judges the new
+/// generation by the old context's percentage, unless the report that began it says how full.
+#[test]
+fn a_new_context_forgets_how_full_the_last_one_was() {
+    let (_daemon, mut control) = agent_in_p1();
+    let used = |control: &mut Control| {
+        record(&snapshot(control), "p1").facts.as_ref().and_then(|facts| facts.context_used)
+    };
+    said(&mut control, pane_request::Report { context_used: Some(80.0), ..report(Cleared) });
+    assert_eq!(used(&mut control), Some(80.0), "said by the report that cleared it");
+    said(&mut control, report(Compacted));
+    assert_eq!(used(&mut control), None, "compacted, and not yet said again");
+}
+
+/// A pane that comes back after a restart continues from its stored generation, raised: whatever
+/// agent comes back starts a context no plugin has judged.
+#[test]
+fn a_restart_continues_the_panes_generation_and_never_lowers_it() {
+    let (mut daemon, mut control) = agent_in_p1();
+    said(&mut control, report(Cleared));
+    let before = generation(&mut control);
+    crate::persistence::until_saved(&daemon, &format!("\"context\": {before}"));
+    crate::persistence::stop(&mut daemon, &mut control);
+    daemon.restart();
+    let mut control = daemon.connect();
+    crate::persistence::until_restored(&mut control, 1);
+    assert!(generation(&mut control) > before, "{} after {before}", generation(&mut control));
+}
