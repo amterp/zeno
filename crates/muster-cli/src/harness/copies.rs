@@ -8,7 +8,6 @@
 //! is updated, the answer no longer says anything about the copy, and a window says so rather
 //! than repeating it.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use muster_core::diagnostics::clock;
@@ -147,33 +146,35 @@ pub(crate) fn stale(home: &Path, in_use: impl Fn(&str) -> Option<PathBuf>) -> Ve
         .collect()
 }
 
-/// A digest of every file under `root`, by its path inside it and its bytes.
+/// A digest of every regular file under `root`, by its path inside it and its bytes.
 pub(crate) fn fingerprint(root: &Path) -> std::io::Result<String> {
     let mut files = Vec::new();
     collect(root, Path::new(""), &mut files)?;
     files.sort();
     let mut digest = Sha256::new();
-    for relative in files {
-        let mut bytes = Vec::new();
-        std::fs::File::open(root.join(&relative))?.read_to_end(&mut bytes)?;
+    for (relative, length) in files {
         digest.update(relative.to_string_lossy().as_bytes());
         digest.update([0]);
-        digest.update((bytes.len() as u64).to_le_bytes());
-        digest.update(&bytes);
+        digest.update(length.to_le_bytes());
+        std::io::copy(&mut std::fs::File::open(root.join(&relative))?, &mut digest)?;
     }
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn collect(root: &Path, relative: &Path, found: &mut Vec<PathBuf>) -> std::io::Result<()> {
+/// Regular files only, so that reading a window never opens a pipe or a device and waits on it.
+/// A link to a file is followed, as the loader follows one; a link to a directory is not, since
+/// it may lead anywhere and a window reads this every time.
+fn collect(root: &Path, relative: &Path, found: &mut Vec<(PathBuf, u64)>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(root.join(relative))? {
         let entry = entry?;
         let path = relative.join(entry.file_name());
-        // Followed, as the loader follows links in a directory.
-        let metadata = std::fs::metadata(entry.path())?;
-        if metadata.is_dir() {
+        if entry.file_type()?.is_dir() {
             collect(root, &path, found)?;
-        } else {
-            found.push(path);
+            continue;
+        }
+        let Ok(metadata) = std::fs::metadata(entry.path()) else { continue };
+        if metadata.is_file() {
+            found.push((path, metadata.len()));
         }
     }
     Ok(())
@@ -260,6 +261,17 @@ mod tests {
         let stale = stale(&scratch.home(), |_| Some(elsewhere.clone()));
         assert_eq!(stale[0].state, "unchecked", "{stale:?}");
         assert!(super::stale(&scratch.home(), |_| None).is_empty(), "no directory in use");
+    }
+
+    #[test]
+    fn only_regular_files_count_toward_a_fingerprint() {
+        let scratch = Scratch::new("special");
+        let before = fingerprint(&scratch.harness()).unwrap();
+        let fifo = scratch.harness().join("plugin/pipe");
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status().unwrap();
+        assert!(made.success());
+        std::os::unix::fs::symlink(&scratch.0, scratch.harness().join("everything")).unwrap();
+        assert_eq!(fingerprint(&scratch.harness()).unwrap(), before, "and it returned");
     }
 
     #[test]

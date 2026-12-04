@@ -3,6 +3,8 @@ plugin, and whether that copy is this directory's."""
 
 import json
 import os
+import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -11,7 +13,9 @@ NAME = "muster"
 # The directory as Muster names it, so that a refresh installs from the path an install does.
 HERE = os.environ.get("MUSTER_HARNESS_DIR") or Path(__file__).resolve().parent.parent
 PLUGIN = Path(HERE) / "plugin"
-STEP_SECONDS = 10
+# Under the ten seconds Muster gives a differs helper, so a step that hangs is stopped here, with
+# what it started, and said, rather than the whole helper being stopped by Muster.
+STEP_SECONDS = 8
 
 
 class Trouble(Exception):
@@ -55,15 +59,42 @@ def differs(copy):
 def run(words):
     line = " ".join(words)
     try:
-        ran = subprocess.run(words, capture_output=True, timeout=STEP_SECONDS)
-    except subprocess.TimeoutExpired:
-        raise Trouble(f"`{line}` failed (it timed out after {STEP_SECONDS} seconds and was stopped)")
+        step = subprocess.Popen(words, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as error:
         raise Trouble(f"`{line}` failed ({error})")
-    if ran.returncode != 0:
-        said = ran.stderr.decode(errors="replace").strip()
-        raise Trouble(f"`{line}` failed (exit status: {ran.returncode}: {said})")
-    return ran.stdout
+    try:
+        out, err = step.communicate(timeout=STEP_SECONDS)
+    except subprocess.TimeoutExpired:
+        timed_out = f"`{line}` failed (it timed out after {STEP_SECONDS} seconds and was stopped)"
+        stop_everything(timed_out)
+        step.kill()
+        raise Trouble(timed_out)
+    if step.returncode != 0:
+        said = err.decode(errors="replace").strip()
+        raise Trouble(f"`{line}` failed (exit status: {step.returncode}: {said})")
+    return out
+
+
+def stop_everything(reason):
+    """Ends this helper with everything it started, a step's own children included, when it
+    leads its process group, as it does when Muster runs it. Run any other way, it may share its
+    group with whatever ran it, and only the step itself is stopped."""
+    if os.getpgrp() != os.getpid():
+        return
+    print(reason, file=sys.stderr, flush=True)
+    os.killpg(0, signal.SIGKILL)
+
+
+def copy_now(root):
+    """Antigravity's copy of Muster's plugin, or None when it keeps none. Where Antigravity
+    installs it, without asking Antigravity; anywhere else Antigravity lists it, by asking."""
+    copy = copy_in(root, root / NAME)
+    if copy is not None:
+        return copy
+    if shutil.which("agy") is None:
+        return None
+    found = installed(root)
+    return found[0] if found else None
 
 
 def installed(root):
@@ -74,6 +105,8 @@ def installed(root):
         entries = json.loads(listing)
     except ValueError as error:
         raise Trouble(f"invalid Antigravity plugin listing: {error}")
+    if not isinstance(entries, list):
+        raise Trouble("invalid Antigravity plugin listing: not a list of plugins")
     found = None
     for entry in entries:
         name = entry.get("name") if isinstance(entry, dict) else None

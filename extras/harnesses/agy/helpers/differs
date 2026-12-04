@@ -7,11 +7,11 @@ import sys
 # A cache written beside this file would change the directory Muster fingerprints.
 sys.dont_write_bytecode = True
 
-from antigravity_copy import NAME, Trouble, copy_in, differs, fail, plugins_root
+from antigravity_copy import Trouble, copy_now, differs, fail, plugins_root
 
 try:
     root = plugins_root()
-    copy = copy_in(root, root / NAME) if root else None
+    copy = copy_now(root) if root else None
     if copy is None:
         sys.exit(3)
     sys.exit(10 if differs(copy) else 0)

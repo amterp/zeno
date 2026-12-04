@@ -32,6 +32,11 @@ pub(super) fn run(
     args: &[&str],
     limit: Duration,
 ) -> io::Result<Option<Output>> {
+    // Absolute before the working directory moves, or a relative MUSTER_HOME names nothing from
+    // inside it. Not canonical: a link such as ~/.muster/extras keeps the path stable across an
+    // update.
+    let directory = &std::path::absolute(directory)?;
+    let helper = std::path::absolute(helper)?;
     let mut command = Command::new(helper);
     command
         .args(args)

@@ -1000,7 +1000,7 @@ fn antigravity_refresh_has_no_first_install() {
     let refresh = home.muster(&["harness", "refresh", "agy"]);
     assert_eq!(refresh.status.code(), Some(0), "{}", text(&refresh.stderr));
     assert!(text(&refresh.stdout).contains("not installed"));
-    assert!(home.asked("agy").is_empty(), "no copy, so Antigravity is not asked");
+    assert_eq!(home.asked("agy"), ["plugin list --json"], "only asked where its copy is");
     assert!(!home.agy_copy().exists());
 
     // A copy Antigravity does not list is not one to refresh either.
@@ -1008,19 +1008,36 @@ fn antigravity_refresh_has_no_first_install() {
     let refresh = home.muster(&["harness", "refresh", "agy"]);
     assert_eq!(refresh.status.code(), Some(0), "{}", text(&refresh.stderr));
     assert!(text(&refresh.stdout).contains("not installed"), "{}", text(&refresh.stdout));
-    assert_eq!(home.asked("agy"), ["plugin list --json"]);
+    assert_eq!(home.asked("agy"), ["plugin list --json", "plugin list --json"]);
     // Its differs helper said the copy differs; the window must not go on saying so.
     assert_eq!(check_of(&home, "agy")["copy"], "none");
 }
 
+/// Antigravity may list its copy somewhere in its plugins directory other than where it installs
+/// one; that copy is the one checked and refreshed.
+#[test]
+fn antigravity_refresh_finds_a_copy_antigravity_lists_elsewhere() {
+    let home = Home::new("agy-elsewhere");
+    let elsewhere = home.agy_copy().with_file_name("muster-0.1.0");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("hooks.json"), b"old").unwrap();
+    home.agy_fixture(&Home::agy_listing(&elsewhere, true));
+    home.muster(&["harness", "refresh", "agy"]);
+    let asked = home.asked("agy");
+    assert!(asked.iter().any(|asked| asked.starts_with("plugin install")), "{asked:?}");
+}
+
 #[test]
 fn antigravity_refresh_refuses_malformed_or_outside_plugin_paths() {
-    for (name, broken) in [("broken", true), ("outside", false)] {
+    for name in ["broken", "object", "outside"] {
         let home = Home::new(name);
         let outside = home.0.join("outside");
         std::fs::create_dir_all(&outside).unwrap();
-        let listing =
-            if broken { "not JSON".to_string() } else { Home::agy_listing(&outside, true) };
+        let listing = match name {
+            "broken" => "not JSON".to_string(),
+            "object" => "{}".to_string(),
+            _ => Home::agy_listing(&outside, true),
+        };
         home.agy_fixture(&listing);
         home.stale_agy_copy();
         let refresh = home.muster(&["harness", "refresh", "agy"]);
@@ -1039,9 +1056,9 @@ fn antigravity_refresh_refuses_malformed_or_outside_plugin_paths() {
     std::fs::create_dir_all(home.agy_copy().parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&outside, home.agy_copy()).unwrap();
     let refresh = home.muster(&["harness", "refresh", "agy"]);
-    assert_eq!(refresh.status.code(), Some(0), "{}", text(&refresh.stderr));
-    assert!(text(&refresh.stdout).contains("not installed"), "{}", text(&refresh.stdout));
-    assert!(home.asked("agy").is_empty());
+    assert_eq!(refresh.status.code(), Some(1), "{}", text(&refresh.stdout));
+    assert!(text(&refresh.stderr).contains("outside"), "{}", text(&refresh.stderr));
+    assert_eq!(home.asked("agy"), ["plugin list --json"]);
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "nothing was written there");
 }
 
