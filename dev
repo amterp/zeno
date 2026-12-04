@@ -561,6 +561,7 @@ fn fail_empty_suite(language, cure):
     exit(1)
 
 DAEMON_STARTUP_TEST = "lifecycle::a_spawned_daemon_answers_its_first_request_within_budget"
+TOOL_CALL_TEST = "harness_hooks::a_tool_calls_report_and_read_within_budget"
 
 // What the default gate is expected to skip, and what runs it instead.
 //
@@ -609,6 +610,8 @@ SKIPPED_SUITES = [
     { "language": "Rust", "suite": "muster-daemon's echo latency", "skipped": 1,
       "note": "a measurement, not a property; cargo test --release -p muster-daemon --test daemon -- flood::echo_latency --ignored --nocapture prints it" },
     { "language": "Rust", "suite": "muster-daemon's first answer", "skipped": 1,
+      "note": "needs a quiet machine; ./dev --perf runs it" },
+    { "language": "Rust", "suite": "muster-daemon's tool-call hook cost", "skipped": 1,
       "note": "needs a quiet machine; ./dev --perf runs it" },
     { "language": "Rust", "suite": "muster-daemon's live Claude Code checks", "skipped": 13,
       "note": "reach the network and spend model turns; ./dev --claude-code runs them" },
@@ -712,7 +715,7 @@ fn run_ssh_tier():
     //
     // muster-contract is left out because its ignored tests are the contract tier's: they
     // launch the app, and need a GUI session rather than a container.
-    stdout = $`MUSTER_DEVENV_HOST=dev@localhost MUSTER_DEVENV_SSH_OPTIONS={options} cargo test --workspace --exclude muster-contract -- --ignored --list --skip {MACOS_ONLY_IGNORED} --skip {DAEMON_STARTUP_TEST}`
+    stdout = $`MUSTER_DEVENV_HOST=dev@localhost MUSTER_DEVENV_SSH_OPTIONS={options} cargo test --workspace --exclude muster-contract -- --ignored --list --skip {MACOS_ONLY_IGNORED} --skip {DAEMON_STARTUP_TEST} --skip {TOOL_CALL_TEST}`
     names = stdout.split("\n").filter(fn(line) line.ends_with(": test"))
     if len(names) == 0:
         print_err(red("The remote tier discovered no tests."))
@@ -726,7 +729,7 @@ fn run_ssh_tier():
     // --no-fail-fast, because cargo otherwise stops at the first test binary with a failure, and
     // the seam's remote tests come after the daemon's: one failure there hid every one of them
     // from this tier from 2026-10-28, when MACOS_ONLY_IGNORED landed, until it was skipped.
-    $`MUSTER_DEVENV_HOST=dev@localhost MUSTER_DEVENV_SSH_OPTIONS={options} cargo test --workspace --exclude muster-contract --no-fail-fast -- --ignored --skip {MACOS_ONLY_IGNORED} --skip {DAEMON_STARTUP_TEST}`
+    $`MUSTER_DEVENV_HOST=dev@localhost MUSTER_DEVENV_SSH_OPTIONS={options} cargo test --workspace --exclude muster-contract --no-fail-fast -- --ignored --skip {MACOS_ONLY_IGNORED} --skip {DAEMON_STARTUP_TEST} --skip {TOOL_CALL_TEST}`
 
     // Said here because this is where it matters and nothing else says it. The container is
     // left up deliberately - a devenv is a thing you keep - but it goes on costing the machine
@@ -2056,6 +2059,7 @@ if perf:
     // shipped binary does not have.
     $`cargo build --release --bin muster-perf`
     startup_status = 0
+    tool_call_status = 0
     if not record:
         // Keep the per-unit measurements available when startup exceeds its budget.
         startup, stderr, startup_status = $`cargo test --release -p muster-daemon --test daemon -- {DAEMON_STARTUP_TEST} --ignored --exact --nocapture` catch:
@@ -2063,6 +2067,12 @@ if perf:
         print(startup.trim())
         if startup_status == 0 and not matches(startup, "test result: ok. 1 passed;", partial=true):
             fail_empty_suite("daemon startup", "Check DAEMON_STARTUP_TEST and its #[ignore] in lifecycle.rs.")
+        // What every session in a pane pays at every tool call: the hook's report and its read.
+        tool_call, stderr, tool_call_status = $`cargo test --release -p muster-daemon --test daemon -- {TOOL_CALL_TEST} --ignored --exact --nocapture` catch:
+            print_err(stderr.trim())
+        print(tool_call.trim())
+        if tool_call_status == 0 and not matches(tool_call, "test result: ok. 1 passed;", partial=true):
+            fail_empty_suite("tool-call hook cost", "Check TOOL_CALL_TEST and its #[ignore] in harness_hooks.rs.")
     // Handed over rather than sampled again on the other side, for the same reason the log path
     // and the screens are: what a load average means is a per-OS question, and this script is
     // where this repo answers those. What the harness does with it is record it, so that a
@@ -2079,6 +2089,8 @@ if perf:
     print(stdout.trim())
     if startup_status != 0:
         exit(startup_status)
+    if tool_call_status != 0:
+        exit(tool_call_status)
 
 if latency:
     announce("latency")

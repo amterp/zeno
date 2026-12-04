@@ -1209,3 +1209,93 @@ fn opencodes_plugin_revokes_previous_token_if_switch_mint_fails() {
     assert_eq!(run.report_tokens, ["mdt_fixture_1", "mdt_fixture_1", "<unset>", "<unset>"]);
     assert_eq!(run.shell_env, ["ses_b=mdt_fixture_2"]);
 }
+
+/// The calls a run of [`a_tool_calls_report_and_read_within_budget`] averages over.
+const TOOL_CALLS: u32 = 50;
+
+/// What a tool call's hook costs the agent: `report` run as Claude Code's PostToolUse hook runs
+/// it, spawned and waited on. Every session in a pane pays it at every tool call, in a group or
+/// not, so it is budgeted per call: the report alone as the hook ran it before it read messages,
+/// and with the read, for a session in no group and for an agent in one with nothing unread. The
+/// best of five runs, so that a moment's load on a shared machine does not decide it.
+#[test]
+#[ignore = "./dev --perf checks the wall-clock budget on a quiet machine"]
+fn a_tool_calls_report_and_read_within_budget() {
+    use proto::msg_request::{self, Request as Asked};
+    use proto::request::Service;
+
+    let daemon = crate::support::Daemon::start_detecting();
+    let mut control = daemon.connect();
+    crate::support::make(
+        &mut control,
+        crate::support::create("p1", crate::support::in_new_tab("t1")),
+    );
+    daemon.run_agent("p1");
+    let input = r#"{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls"}}"#;
+    let report = ["report", "--unless", "/agent_id", "--agent", "claude", "--state", "working"];
+    let calls = |reading: bool| {
+        (0..5)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                for _ in 0..TOOL_CALLS {
+                    let mut call = Command::new(env!("CARGO_BIN_EXE_muster-daemon"));
+                    call.args(report)
+                        .env_clear()
+                        .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+                        .env("MUSTER_PANE", "p1")
+                        .stdin(Stdio::piped())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::piped());
+                    if reading {
+                        call.args(["--read-messages", "at-work"]);
+                    }
+                    let mut call = call.spawn().unwrap();
+                    call.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+                    let ran = call.wait_with_output().unwrap();
+                    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+                }
+                started.elapsed() / TOOL_CALLS
+            })
+            .min()
+            .unwrap()
+    };
+
+    let alone = calls(false);
+    let in_no_group = calls(true);
+    let join = Asked::Join(msg_request::Join {
+        name: Some("worker".to_string()),
+        group: Some("integrator+worker".to_string()),
+    });
+    let caller = msg_request::Caller { pane: Some("p1".to_string()), ..Default::default() };
+    let joined =
+        control.ask(Service::Msg(proto::MsgRequest { caller: Some(caller), request: Some(join) }));
+    assert_eq!(joined.answer.outcome(), proto::Outcome::Done, "{}", joined.answer.reason);
+    let in_a_group = calls(true);
+    println!(
+        "A tool call's hook: report alone {alone:?}, with the read in no group {in_no_group:?}, \
+         in a group with nothing unread {in_a_group:?} (best of 5 runs of {TOOL_CALLS} calls)"
+    );
+    for (case, took) in [("in no group", in_no_group), ("in a group", in_a_group)] {
+        assert!(
+            took <= alone + TOOL_CALL_READ_BUDGET,
+            "a tool call's report and read {case} took {took:?}, more than the report alone \
+             ({alone:?}) and {TOOL_CALL_READ_BUDGET:?}.\n  Every session in a pane pays this at \
+             every tool call.\n  Check what the daemon's read for a hook does before it finds \
+             nothing to read, and whether `report` waits on anything new."
+        );
+    }
+    assert!(
+        alone <= TOOL_CALL_BUDGET,
+        "a tool call's report took {alone:?}, past {TOOL_CALL_BUDGET:?}.\n  Every session in \
+         a pane pays this at every tool call.\n  Check what `report` does before it dials, and \
+         what the daemon does with a report."
+    );
+}
+
+/// What a tool call's report may cost, spawned and answered: 3.0 ms was measured on an M2 Pro
+/// at a load of 16, so this is five times that.
+const TOOL_CALL_BUDGET: Duration = Duration::from_millis(15);
+
+/// What reading messages may add to a tool call's report: 0.15 ms was measured beside the 3.0
+/// ms above, in a group with nothing unread and in none.
+const TOOL_CALL_READ_BUDGET: Duration = Duration::from_millis(2);
