@@ -1,0 +1,129 @@
+-- Compacts an agent's context once it is `compact_at` percent full, and before that, at
+-- `nudge_at`, tells the agent to compact itself at its next clean break.
+--
+-- Each fires once per crossing: reports arrive every few seconds while a context stays past a
+-- threshold, so the context has to fall below it before it can cross it again. What a pane has
+-- had is kept in its store against the context it was about, so a new session, a clear or a
+-- compaction starts it afresh, even when the event saying so was lost.
+--
+-- A flag is set when the daemon says what became of a request, never when it is submitted: a
+-- request a restart or a handoff dropped leaves no flag, and is asked again.
+
+local function percent(value)
+  if type(value) == "number" then return value end
+end
+
+local function nudge_body(used, nudge_at, compact_at, takes_focus)
+  -- A compaction that takes nothing to keep refuses one, so the command must not offer it.
+  local keep = takes_focus and "<what to keep> " or ""
+  local backstop = compact_at
+    and string.format(" Muster compacts you itself at %d%%.", math.floor(compact_at))
+    or ""
+  return string.format(
+    "Your context is %.0f%% full, past the %d%% this pane is set to be reminded at. If you "
+      .. "have not compacted since this was sent, compact yourself at your next clean break: "
+      .. "`muster pane compact %s--then <prompt to carry on>`.%s",
+    used, math.floor(nudge_at), keep, backstop)
+end
+
+-- Judges one pane. `used` and `context` come from the event when there is one, so that a report
+-- is judged against the context it was about, and from the pane otherwise.
+local function judge(pane, used, context)
+  if not pane or not pane.owned or not pane.harness then return end
+  local s, cfg = pane:store(), pane:config()
+  if s:get("context") ~= context then
+    s:set("context", context)
+    s:delete("crossed")
+    s:delete("nudged")
+    s:delete("nudge_said")
+  end
+  if not used or pane.facts.compacting then return end
+
+  local at, nudge = percent(cfg.compact_at), percent(cfg.nudge_at)
+  if at and used >= at then
+    if not s:get("crossed") and pane.can.compact then
+      local asked = pane:compact{ op = "threshold", expect_context = context, unless_pending = true }
+      if asked then
+        s:set("asking", true)
+        muster.log.info("compacting", { pane = pane.id, context_used = used, threshold = at })
+      end
+    end
+  else
+    s:delete("crossed")
+    -- The threshold moved or was turned off: take back what it asked for and nobody typed yet.
+    -- Only while something is asked, since a cancel spends the pane's rate like any request.
+    if s:get("asking") == true then
+      s:set("asking", "cancelling")
+      pane:cancel("threshold")
+    end
+  end
+
+  local due = nudge and pane.can.compact and used >= nudge and (not at or used < at)
+  if due then
+    if not s:get("nudged") then
+      muster.post{
+        to = pane.id, alone = true, op = "nudge",
+        expect_context = context, unless_pending = true,
+        body = nudge_body(used, nudge, at, pane.can.compact_focus),
+      }
+    end
+  elseif not nudge or used < nudge then
+    s:delete("nudged")
+    s:delete("nudge_said")
+  end
+end
+
+local function from_pane(pane)
+  if pane then judge(pane, pane.facts.context_used, pane.context) end
+end
+
+local function everyone()
+  for _, pane in ipairs(muster.panes{ owned = true }) do from_pane(pane) end
+end
+
+muster.on("pane.facts", function(ev)
+  judge(muster.pane(ev.pane), ev.facts.context_used, ev.context)
+end)
+muster.on("pane.session", function(ev) judge(muster.pane(ev.pane), nil, ev.context) end)
+muster.on("pane.agent", function(ev) judge(muster.pane(ev.pane), nil, ev.context) end)
+muster.on("pane.moved", function(ev) from_pane(muster.pane(ev.pane)) end)
+muster.on("config.changed", everyone)
+muster.on("resync", everyone)
+muster.on("daemon.started", function()
+  -- Nothing this plugin asked for survives a restart or a handoff, so nothing is in flight.
+  for _, pane in ipairs(muster.panes{ owned = true }) do pane:store():delete("asking") end
+  everyone()
+end)
+
+muster.on("intent.done", function(ev)
+  if ev.op ~= "threshold" and ev.op ~= "nudge" then return end
+  if ev.outcome == "lost" then return muster.retry(ev) end
+  local pane = muster.pane(ev.pane)
+  if not pane then return end
+  local s = pane:store()
+  if ev.op == "threshold" then s:delete("asking") end
+  if s:get("context") ~= ev.context then return end
+
+  if ev.op == "threshold" then
+    -- Done, refused, given up or replaced by a person's: the threshold has had its one try.
+    if ev.outcome ~= "cancelled" then s:set("crossed", true) end
+  elseif ev.outcome == "done" then
+    s:set("nudged", true)
+    muster.log.info("nudged", { pane = pane.id, context_used = pane.facts.context_used })
+  elseif ev.reason ~= "pending" and ev.reason ~= "context_changed" then
+    -- What frees a nudge refused for those two sends an event of its own: the compaction that
+    -- was pending ends and changes the facts, and a new context changes the session. Nothing
+    -- does for the rest, so it is judged again in a minute.
+    if not s:get("nudge_said") then
+      s:set("nudge_said", true)
+      muster.log.warn("nudge_not_posted", {
+        pane = pane.id,
+        why = ev.reason or ev.outcome,
+        impact = "the agent was not told to compact itself; it is tried again in a minute while "
+          .. "its context stays past the threshold",
+        check = "whether messages reach this pane at all (`muster msg post`)",
+      })
+    end
+    muster.after("1m", function() from_pane(muster.pane(ev.pane)) end)
+  end
+end)

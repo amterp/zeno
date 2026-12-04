@@ -1,0 +1,33 @@
+//! The built-in plugins this checkout ships, in `plugins/`: each one checks clean and its own
+//! tests pass, so the gate runs every shipped plugin's decisions with no daemon.
+
+use std::path::{Path, PathBuf};
+
+use muster_lua::check::check;
+use muster_lua::loader::PluginSource;
+use muster_lua::testing;
+
+fn shipped() -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+    let mut directories: Vec<PathBuf> = std::fs::read_dir(&root)
+        .unwrap_or_else(|error| panic!("{} could not be read: {error}", root.display()))
+        .map(|entry| entry.expect("plugins/ lists").path())
+        .filter(|path| path.is_dir())
+        .collect();
+    directories.sort();
+    assert!(!directories.is_empty(), "no built-in plugin found in {}", root.display());
+    directories
+}
+
+#[test]
+fn every_shipped_plugin_checks_clean_and_passes_its_own_tests() {
+    for directory in shipped() {
+        let source = PluginSource::from_path(&directory)
+            .unwrap_or_else(|error| panic!("{}: {error}", directory.display()));
+        let checked = check(&source);
+        assert!(checked.ok(), "{}", checked.render());
+        let report = testing::run(&source);
+        assert!(report.passed_cases() > 0, "{} has no tests of its own", directory.display());
+        assert!(report.passed(), "{}:\n{}", directory.display(), report.render());
+    }
+}

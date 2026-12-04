@@ -1,0 +1,9 @@
+name = "compaction"
+version = "1.0.0"
+api = 1
+summary = "Compacts an agent's context past a threshold, and tells it to compact itself before that."
+impact = "No agent is compacted past compact_at or told to compact itself past nudge_at"
+
+[settings]
+compact_at = { type = "percent", optional = true }
+nudge_at = { type = "percent", optional = true }

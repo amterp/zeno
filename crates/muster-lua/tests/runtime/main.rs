@@ -8,6 +8,7 @@ mod hostile;
 mod intents;
 mod loading;
 mod sandbox;
+mod shipped;
 mod stores;
 mod timers;
 mod toy;

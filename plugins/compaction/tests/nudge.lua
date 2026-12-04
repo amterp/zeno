@@ -1,0 +1,166 @@
+-- Telling an agent to compact itself past `nudge_at`. Each case names the Rust unit test it
+-- replaced where it replaced one (crates/muster-daemon/src/compaction.rs and
+-- messages/compact_nudges.rs before the policy moved here).
+local t = require("muster.test")
+
+local function agent(fields)
+  local pane = {
+    callsign = "otter", harness = "claude", session = "s1", state = "idle",
+    can = { compact = true, compact_focus = true, clear = true },
+  }
+  for key, value in pairs(fields or {}) do pane[key] = value end
+  return t.pane(pane)
+end
+
+local function nudges()
+  local found = {}
+  for _, asked in ipairs(t.intents()) do
+    if asked.intent == "post" then table.insert(found, asked) end
+  end
+  return found
+end
+
+-- a_nudge_is_owed_once_per_crossing
+t.case("nudges once per crossing", function()
+  t.config{ compact_at = 85, nudge_at = 60 }
+  local otter = agent()
+  t.facts(otter, { context_used = 50 })
+  t.expect_no_intent()
+  t.facts(otter, { context_used = 62 })
+  t.expect_intent{ intent = "post", pane = otter, op = "nudge", alone = true, unless_pending = true }
+  t.finish("nudge", "done")
+  t.facts(otter, { context_used = 70 })
+  t.expect_no_intent()
+  t.facts(otter, { context_used = 30 })
+  t.facts(otter, { context_used = 61 })
+  t.expect_intent{ intent = "post", pane = otter, op = "nudge" }
+end)
+
+-- a_nudge_that_could_not_be_posted_is_owed_again_and_said_once
+t.case("a refused nudge is tried again in a minute and logged once", function()
+  t.config{ nudge_at = 60 }
+  local otter = agent()
+  t.facts(otter, { context_used = 62 })
+  t.expect_intent{ intent = "post", op = "nudge" }
+  t.finish("nudge", "refused", "unreachable")
+  t.expect_no_intent()
+  t.advance("1m")
+  t.expect_intent{ intent = "post", op = "nudge" }
+  t.finish("nudge", "refused", "unreachable")
+  local said = 0
+  for _, logged in ipairs(t.logged()) do
+    if logged.event == "plugin.compaction.nudge_not_posted" then said = said + 1 end
+  end
+  t.eq(said, 1)
+end)
+
+-- no_nudge_is_owed_while_a_compaction_waits_or_with_no_threshold
+t.case("no nudge at or past compact_at, or with no threshold", function()
+  t.config{ compact_at = 85, nudge_at = 60 }
+  local otter = agent()
+  t.facts(otter, { context_used = 90 })
+  t.eq(#nudges(), 0, "about to be compacted")
+  t.finish("threshold", "done")
+  t.config{ compact_at = 85 }
+  t.facts(otter, { context_used = 70 })
+  t.eq(#nudges(), 0, "the threshold went")
+end)
+
+-- a_compaction_asked_for_takes_back_a_nudge_not_yet_posted: the daemon refuses the post while a
+-- compaction is pending, and that refusal neither counts as the nudge nor is tried on a timer.
+t.case("a nudge refused while a compaction is pending is judged again by what frees it", function()
+  t.config{ nudge_at = 60 }
+  local otter = agent()
+  t.facts(otter, { context_used = 62 })
+  t.expect_intent{ intent = "post", op = "nudge" }
+  t.finish("nudge", "refused", "pending")
+  t.advance("2m")
+  t.expect_no_intent()
+  t.facts(otter, { context_used = 63 })
+  t.expect_intent{ intent = "post", op = "nudge" }
+end)
+
+-- a_threshold_raised_past_the_context_can_be_crossed_and_nudged_again
+t.case("a threshold raised past the context can be crossed and nudged again", function()
+  t.config{ nudge_at = 60 }
+  local otter = agent()
+  t.facts(otter, { context_used = 65 })
+  t.expect_intent{ intent = "post", op = "nudge" }
+  t.finish("nudge", "done")
+  t.config{ nudge_at = 80 }
+  t.expect_no_intent()
+  t.facts(otter, { context_used = 85 })
+  t.expect_intent{ intent = "post", op = "nudge" }
+end)
+
+-- a_new_session_of_the_context_can_be_nudged_again
+t.case("a new session of the context can be nudged again", function()
+  t.config{ nudge_at = 60 }
+  local otter = agent()
+  t.facts(otter, { context_used = 62 })
+  t.expect_intent{ intent = "post", op = "nudge" }
+  t.finish("nudge", "done")
+  t.session(otter, "s2", "new")
+  t.facts(otter, { context_used = 61 })
+  t.expect_intent{ intent = "post", op = "nudge" }
+end)
+
+-- a_handover_carries_that_the_agent_was_nudged
+t.case("a handoff carries that the agent was nudged", function()
+  t.config{ nudge_at = 60 }
+  local otter = agent()
+  t.facts(otter, { context_used = 62 })
+  t.expect_intent{ intent = "post", op = "nudge" }
+  t.finish("nudge", "done")
+  t.handoff()
+  t.facts(otter, { context_used = 63 })
+  t.expect_no_intent()
+end)
+
+t.case("a restart keeps that the agent was nudged", function()
+  t.config{ nudge_at = 60 }
+  local otter = agent()
+  t.facts(otter, { context_used = 62 })
+  t.expect_intent{ intent = "post", op = "nudge" }
+  t.finish("nudge", "done")
+  t.restart()
+  t.facts(otter, { context_used = 63 })
+  t.expect_no_intent()
+end)
+
+t.case("a harness that cannot compact is not nudged", function()
+  t.config{ nudge_at = 60 }
+  local otter = agent{ can = { compact = false } }
+  t.facts(otter, { context_used = 70 })
+  t.expect_no_intent()
+end)
+
+-- the_nudge_gives_the_command_and_says_when_to_ignore_it
+t.case("the nudge gives the command and says when to ignore it", function()
+  t.config{ nudge_at = 60 }
+  local otter = agent()
+  t.facts(otter, { context_used = 61.6 })
+  t.eq(nudges()[1].body,
+    "Your context is 62% full, past the 60% this pane is set to be reminded at. If you have not "
+      .. "compacted since this was sent, compact yourself at your next clean break: "
+      .. "`muster pane compact <what to keep> --then <prompt to carry on>`.")
+end)
+
+-- an_agent_whose_compaction_takes_no_focus_is_given_the_command_without_one
+t.case("an agent whose compaction takes no focus is given the command without one", function()
+  t.config{ nudge_at = 60 }
+  local otter = agent{ can = { compact = true, compact_focus = false } }
+  t.facts(otter, { context_used = 62 })
+  local body = nudges()[1].body
+  assert(body:find("`muster pane compact --then <prompt to carry on>`.", 1, true), body)
+end)
+
+-- it_names_the_compaction_muster_does_itself_only_when_there_is_one
+t.case("it names the compaction Muster does itself only when there is one", function()
+  t.config{ compact_at = 85, nudge_at = 60 }
+  local otter = agent()
+  t.facts(otter, { context_used = 62 })
+  local body = nudges()[1].body
+  assert(body:sub(-#" Muster compacts you itself at 85%.") == " Muster compacts you itself at 85%.",
+    body)
+end)
