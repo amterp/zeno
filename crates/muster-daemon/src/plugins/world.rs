@@ -15,6 +15,7 @@ pub(crate) fn pane(
     machine: &str,
     hidden: bool,
     helpers: Vec<String>,
+    compact_focus: bool,
 ) -> Pane {
     let (state, state_source, activity) = shown(record);
     let facts = record.facts.as_ref();
@@ -42,7 +43,12 @@ pub(crate) fn pane(
             .flatten()
             .map(|maker| Orphan { maker, since_ms: 0 }),
         facts: self::facts(record),
-        can: Can { compact: record.agent_compacts, clear: record.agent_clears, read_prompt: false },
+        can: Can {
+            compact: record.agent_compacts,
+            compact_focus: record.agent_compacts && compact_focus,
+            clear: record.agent_clears,
+            read_prompt: false,
+        },
         pending: match record.pending_compaction() {
             proto::PendingCompaction::None => Pending::None,
             proto::PendingCompaction::Queued => Pending::Compaction,
@@ -251,7 +257,7 @@ mod tests {
 
     #[test]
     fn a_pane_carries_its_facts_and_where_its_state_came_from() {
-        let pane = pane(&record(), "laptop", false, vec!["fox".into()]);
+        let pane = pane(&record(), "laptop", false, vec!["fox".into()], true);
         assert_eq!(
             (pane.callsign.as_str(), pane.name.as_str(), pane.session.as_deref()),
             ("otter", "builder", Some("s1"))
@@ -265,6 +271,16 @@ mod tests {
         assert!(!pane.facts.contains_key("last_input_ms"));
         assert_eq!(pane.wait.unwrap().reason, "the build");
         assert_eq!(pane.helpers, ["fox"]);
+    }
+
+    /// A compaction can keep something only where there is a compaction at all.
+    #[test]
+    fn a_compaction_takes_a_focus_only_where_the_agent_compacts() {
+        let compacts = proto::Pane { agent_compacts: true, ..record() };
+        assert!(pane(&compacts, "laptop", false, Vec::new(), true).can.compact_focus);
+        assert!(!pane(&compacts, "laptop", false, Vec::new(), false).can.compact_focus);
+        let cannot = proto::Pane { agent_compacts: false, ..record() };
+        assert!(!pane(&cannot, "laptop", false, Vec::new(), true).can.compact_focus);
     }
 
     #[test]

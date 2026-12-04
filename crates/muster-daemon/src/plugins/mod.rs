@@ -10,6 +10,7 @@
 mod host;
 mod intents;
 mod observe;
+mod settings;
 mod store;
 mod worker;
 mod world;
@@ -30,6 +31,7 @@ use muster_lua::host::{Kind, Observation, PluginId, Wanted};
 pub(crate) use intents::StepEnded;
 pub(crate) use intents::{Intents, Origin, Progress, Step as IntentStep, Subjected, Taken};
 pub(crate) use observe::{MessageObserver, PaneObserver};
+pub(crate) use settings::compaction as compaction_settings;
 pub(crate) use world::{group as plugin_group, mirrored as mirrored_pane, pane as plugin_pane};
 
 use crate::session::{Reply, Shared};
@@ -110,6 +112,9 @@ pub(crate) struct Feed {
     /// again.
     gap: AtomicBool,
     dropped: AtomicU64,
+    /// Set when a pane's resolved settings may have changed, until the worker has read them
+    /// again. Read before each batch, so a batch is judged on settings at least as new as it.
+    settings_stale: AtomicBool,
     wake: Sender<ToWorker>,
 }
 
@@ -125,6 +130,7 @@ impl Feed {
             queue: Mutex::new(VecDeque::new()),
             gap: AtomicBool::new(false),
             dropped: AtomicU64::new(0),
+            settings_stale: AtomicBool::new(false),
             wake,
         }
     }
@@ -174,6 +180,17 @@ impl Feed {
         if woke {
             let _ = self.wake.send(ToWorker::Wake);
         }
+    }
+
+    /// Has the worker read every plugin's settings again before its next batch. Never waits.
+    pub(crate) fn settings_changed(&self) {
+        if !self.settings_stale.swap(true, Ordering::AcqRel) {
+            let _ = self.wake.send(ToWorker::Wake);
+        }
+    }
+
+    fn take_settings_stale(&self) -> bool {
+        self.settings_stale.swap(false, Ordering::AcqRel)
     }
 
     /// Up to `most` of the observations waiting, oldest first.

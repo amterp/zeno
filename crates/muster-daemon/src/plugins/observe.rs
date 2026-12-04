@@ -92,6 +92,11 @@ impl PaneObserver {
         PaneObserver { feed, seen: HashMap::new(), seeded: false, holding: false, held: Vec::new() }
     }
 
+    /// The settings some pane resolves to may have changed (`Session::plugin_settings`).
+    pub(crate) fn settings_changed(&self) {
+        self.feed.settings_changed();
+    }
+
     fn listening(&mut self) -> bool {
         if PANE_KINDS.iter().any(|kind| self.feed.wants(*kind)) {
             return true;

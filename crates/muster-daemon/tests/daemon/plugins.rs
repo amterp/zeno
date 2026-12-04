@@ -822,3 +822,65 @@ fn a_plugin_tells_a_helpers_maker_and_the_person_once_per_dialog() {
     tell_asker(&mut control, "wake p1 stale");
     assert_eq!(asker_heard(&daemon, 6)[5], "stale:line:refused:first_changed");
 }
+
+const THRESHOLDS_MANIFEST: &str = "name = \"compaction\"\nversion = \"1.0.0\"\napi = 1\n\n\
+    [settings]\ncompact_at = { type = \"percent\", optional = true }\n\
+    nudge_at = { type = \"percent\", optional = true }\n";
+
+/// Writes down what `pane:config()` says for every pane each time it is told its settings
+/// changed, and how many times that was.
+const THRESHOLDS_INIT: &str = r#"
+muster.on("config.changed", function()
+  muster.store:set("changes", (muster.store:get("changes") or 0) + 1)
+  for _, pane in ipairs(muster.panes{ owned = true }) do
+    local cfg = pane:config()
+    muster.store:set(pane.id, (cfg.compact_at or "off") .. "/" .. (cfg.nudge_at or "off"))
+  end
+end)
+"#;
+
+/// The thresholds a pane resolves to reach the plugin that decides compaction as its settings,
+/// each pane's own, and a change of them is told as `config.changed`.
+#[test]
+fn a_panes_compaction_thresholds_reach_the_compaction_plugin_as_its_settings() {
+    let files: &[(&str, &str)] =
+        &[("plugin.toml", THRESHOLDS_MANIFEST), ("init.lua", THRESHOLDS_INIT)];
+    let daemon = Daemon::start_detecting_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("compaction", files)],
+    );
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", in_new_tab("t2")));
+    daemon.run_agent("p1");
+
+    let threshold = |percent| Some(proto::CompactionThreshold { percent });
+    let rules = proto::CompactionRules {
+        root: Some(proto::CompactionThresholds {
+            compact_at: threshold(Some(85)),
+            nudge_at: threshold(Some(60)),
+        }),
+        ..Default::default()
+    };
+    let set = S::SetCompactionRules(proto::SetCompactionRules { rules: Some(rules) });
+    expect(&mut control, session(set), proto::Outcome::Done);
+    saved_when(&daemon, "compaction", "p2 to read the root's thresholds", |state| {
+        state["global"]["p2"] == "85/60"
+    });
+
+    let own = pane_request::SetCompaction {
+        pane: "p1".to_string(),
+        compact_at: threshold(None),
+        nudge_at: threshold(Some(70)),
+        clear: false,
+    };
+    expect(&mut control, pane(pane_request::Request::SetCompaction(own)), proto::Outcome::Done);
+    let state = saved_when(&daemon, "compaction", "p1 to read its own thresholds", |state| {
+        state["global"]["p1"] == "off/70"
+    });
+    assert_eq!(state["global"]["p2"], "85/60", "another pane keeps the root's");
+    assert!(
+        state["global"]["changes"].as_u64().unwrap_or_default() >= 2,
+        "told each change: {state}"
+    );
+}

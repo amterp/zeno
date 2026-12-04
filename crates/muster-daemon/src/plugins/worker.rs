@@ -221,8 +221,22 @@ impl Worker {
     fn load(&mut self) {
         let (sources, unreadable) = builtin_sources(&self.builtin);
         self.unreadable = unreadable;
-        self.runtime.load(&sources, &Settings::default());
+        let settings = self.settings();
+        self.runtime.load(&sources, &settings);
         self.listened();
+    }
+
+    fn settings(&self) -> Settings {
+        self.shared.upgrade().map(|shared| shared.lock().plugin_settings()).unwrap_or_default()
+    }
+
+    /// Reads every plugin's settings again if the session said they may have changed, which
+    /// tells each plugin whose settings did `config.changed`.
+    fn reconfigure(&mut self) {
+        if self.feed.take_settings_stale() {
+            let settings = self.settings();
+            self.runtime.configure(&settings);
+        }
     }
 
     /// Tells the session and the messaging service which kinds to build, and has them take what
@@ -346,6 +360,7 @@ impl Worker {
     /// full cannot put `resync` off.
     fn deliver_queued(&mut self, receiver: &Receiver<ToWorker>) {
         while self.phase == Phase::Serving {
+            self.reconfigure();
             if let Some(dropped) = self.feed.closed_gap() {
                 for observation in self.feed.take(usize::MAX) {
                     self.runtime.deliver(observation);
@@ -434,6 +449,12 @@ impl Worker {
         match asked {
             Asked::List => self.plugins(),
             Asked::Status(name) => {
+                // Everything queued before the question is handled before it is answered, so a
+                // status read after an observation was queued says what that observation did.
+                if self.phase == Phase::Serving {
+                    self.reconfigure();
+                    self.drain();
+                }
                 let reports = self.reports();
                 match reports.into_iter().rev().find(|report| report.name == name) {
                     Some(report) => Reply {

@@ -396,8 +396,14 @@ pub struct Orphan {
 /// What the pane's harness manifest allows.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one yes-or-no a plugin reads off `pane.can`, which this is the table of"
+)]
 pub struct Can {
     pub compact: bool,
+    /// The compact line takes what to keep, so a compaction may be asked to keep something.
+    pub compact_focus: bool,
     pub clear: bool,
     pub read_prompt: bool,
 }

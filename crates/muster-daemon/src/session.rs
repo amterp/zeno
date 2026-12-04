@@ -4809,15 +4809,29 @@ impl Session {
         self.plugins.seed(self.panes.iter().map(|pane| &pane.record));
     }
 
+    /// Every plugin's settings, resolved for each pane here.
+    pub(crate) fn plugin_settings(&self) -> muster_lua::host::Settings {
+        crate::plugins::compaction_settings(
+            compaction_rules(&self.settings).root,
+            self.panes.iter().map(|pane| &pane.record),
+        )
+    }
+
     /// Every pane this daemon runs, and every closed one it can still reopen, as a plugin reads
     /// them; `machine` is this daemon's id.
     pub(crate) fn plugin_world(&self, machine: &str) -> muster_lua::host::World {
         let now_ms = state_since::now_ms();
+        let manifests = self.detecting.manifests();
         let panes = self
             .panes
             .iter()
             .map(|pane| {
                 let record = &pane.record;
+                let compact_focus = record.agent.as_deref().is_some_and(|agent| {
+                    manifests.as_deref().is_some_and(|manifests| {
+                        manifests.compaction_takes_focus(&muster_detect::Agent::new(agent))
+                    })
+                });
                 let hidden = self.tab_of(&record.pane).is_some_and(|tab| self.tabs[tab].hidden);
                 let helpers = self
                     .panes
@@ -4831,7 +4845,7 @@ impl Session {
                         other.record.callsign.clone().unwrap_or_else(|| other.record.pane.clone())
                     })
                     .collect();
-                crate::plugins::plugin_pane(record, machine, hidden, helpers)
+                crate::plugins::plugin_pane(record, machine, hidden, helpers, compact_focus)
             })
             .collect();
         let closed = self
@@ -5973,6 +5987,7 @@ impl Session {
         for index in 0..self.panes.len() {
             self.refresh_compaction_under(&placed, index);
         }
+        self.plugins.settings_changed();
         self.settings_changed()
     }
 
@@ -6070,6 +6085,7 @@ impl Session {
             record.compaction = applied;
             let record = record.clone();
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+            self.plugins.settings_changed();
         }
         self.compaction_changed(index);
     }
