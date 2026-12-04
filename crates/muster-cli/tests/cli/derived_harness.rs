@@ -254,7 +254,12 @@ fn a_draft_is_judged_against_the_pane_s_machine_and_found_by_the_foreground_alon
     let elsewhere = cog.home.join("elsewhere/.muster");
     let own_base = elsewhere.join(format!("harnesses/{BASE}/manifest.toml"));
     std::fs::create_dir_all(own_base.parent().unwrap()).unwrap();
-    std::fs::write(&own_base, format!("id = \"{BASE}\"\nversion = \"1\"\n")).unwrap();
+    let own = format!(
+        "id = \"{BASE}\"\nversion = \"1\"\n\n[[rules]]\nid = \"never\"\nstate = \"working\"\n\
+         contains = [\"never on screen\"]\n"
+    );
+    muster_detect::Manifest::parse(&own).expect("the CLI's own base loads, so it could conflict");
+    std::fs::write(&own_base, own).unwrap();
     let draft = cog.home.join("widget.toml");
     std::fs::write(
         &draft,
