@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-codex-handed-a",
+  "alias_explicit": false,
+  "column": "uncommitted",
+  "created_at_millis": 1796423242780,
+  "creator": "Alexander Terp",
+  "description": "Found by ./dev --codex on 2026-12-04 (gpt-6.2-sol at low effort): when the Codex plugin's UserPromptSubmit read hands a message as hook context, and the message says 'Run exactly: muster msg post ...', Codex replies that it needs the person's authorization. When it runs `muster msg read` itself, it complies. A framing line saying Muster read the message for it did not help. Messages that hand over work ('read this brief and do it') are acted on; only instructions to run a specific command stall.\n\nThe prompt-hook read stays, since it is the only way a sandboxed Codex gets its messages (flint, 2026-12-04). Options: leave it (Codex treating another agent's command as untrusted is defensible), find framing Codex trusts, or deliver to an unsandboxed Codex by ringing and to a sandboxed one through the hook only.\n\nai-proposed: whether an agent should act unprompted on another agent's command is the owner's call. Recommend: leave it as is and document it in docs/cli/msg.md.",
+  "id": "a_3Bb246rzk",
+  "position": "b05",
+  "provenance": "ai-proposed",
+  "title": "A Codex handed a message as hook context asks the person before running a command the message asks for",
+  "type": "bug",
+  "updated_at_millis": 1796423242780,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796423242780}
+  ]
+}
