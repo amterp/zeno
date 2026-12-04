@@ -481,7 +481,45 @@ impl MachineLinks {
         let state = poison::lock(&self.state, "machine links");
         state.saved.as_ref().and_then(|saved| saved.assets.harnesses.as_deref()).map(PathBuf::from)
     }
+
+    /// Where this machine's installed packages are, whose harness directories go to each
+    /// managed machine.
+    fn packages(&self) -> Option<PathBuf> {
+        let state = poison::lock(&self.state, "machine links");
+        state.saved.as_ref().and_then(|saved| saved.assets.packages.as_deref()).map(PathBuf::from)
+    }
 }
+
+/// The run log's words for one kind of directory sync.
+struct SyncLogs {
+    left_out: &'static str,
+    left_out_impact: &'static str,
+    synced: &'static str,
+    removed: &'static str,
+    unsynced: &'static str,
+    unsynced_impact: &'static str,
+}
+
+const HARNESS_LOGS: SyncLogs = SyncLogs {
+    left_out: "machine_links.harness_not_synced",
+    left_out_impact: "that harness is not detected or installable on that machine from this one's \
+                      directory",
+    synced: "machine_links.harnesses_synced",
+    removed: "machine_links.harnesses_removed",
+    unsynced: "machine_links.harnesses_unsynced",
+    unsynced_impact: "that machine detects with the harness directories it already had; its \
+                      panes are unaffected",
+};
+
+const PACKAGE_LOGS: SyncLogs = SyncLogs {
+    left_out: "machine_links.package_harness_not_synced",
+    left_out_impact: "that package's harness is not detected or installable on that machine",
+    synced: "machine_links.packages_synced",
+    removed: "machine_links.packages_removed",
+    unsynced: "machine_links.packages_unsynced",
+    unsynced_impact: "that machine detects with the package harness directories it already had; \
+                      its panes are unaffected",
+};
 
 fn validate(machines: &[proto::SshMachine]) -> Result<(), String> {
     let mut names = BTreeSet::new();
@@ -761,18 +799,12 @@ impl Worker {
             return false;
         }
         let synced = match self.syncing.try_lock() {
-            Ok(_syncing) => self.sync_harnesses(
-                remote,
-                &managed.installed,
-                shared.machine_links.harnesses().as_deref(),
-            ),
+            Ok(_syncing) => {
+                self.sync_directories(remote, &managed.installed, &shared.machine_links)
+            }
             Err(std::sync::TryLockError::Poisoned(poisoned)) => {
                 let _syncing = poisoned.into_inner();
-                self.sync_harnesses(
-                    remote,
-                    &managed.installed,
-                    shared.machine_links.harnesses().as_deref(),
-                )
+                self.sync_directories(remote, &managed.installed, &shared.machine_links)
             }
             Err(std::sync::TryLockError::WouldBlock) => false,
         };
@@ -827,44 +859,53 @@ impl Worker {
         if let Some((remote, installed)) = far
             && !self.stopped()
         {
-            self.sync_harnesses(&remote, &installed, shared.machine_links.harnesses().as_deref());
+            self.sync_directories(&remote, &installed, &shared.machine_links);
         }
     }
 
-    /// Makes the machine's synced harness directory hold what `harnesses` holds here, or removes
-    /// it when there is nothing to sync. Its daemon reads the change within seconds, so nothing
-    /// asks it to. A failure costs that machine the harness directories and nothing else, so it
-    /// is logged and the link goes on. Says whether it succeeded.
-    fn sync_harnesses(
+    /// Makes the machine's synced harness directories, a person's and the installed packages',
+    /// hold what this machine has, or removes them when there is nothing to sync. Its daemon
+    /// reads the change within seconds, so nothing asks it to. A failure costs that machine those
+    /// directories and nothing else, so it is logged and the link goes on. Says whether both
+    /// succeeded.
+    fn sync_directories(
         &self,
         remote: &Remote,
         installed: &remote::Installed,
-        harnesses: Option<&Path>,
+        links: &MachineLinks,
     ) -> bool {
+        let harnesses =
+            directory_sync::sync_harnesses(remote, installed, links.harnesses().as_deref());
+        let harnesses = self.logged(&HARNESS_LOGS, harnesses);
+        let packages =
+            directory_sync::sync_packages(remote, installed, links.packages().as_deref());
+        let packages = self.logged(&PACKAGE_LOGS, packages);
+        harnesses && packages
+    }
+
+    fn logged(&self, logs: &SyncLogs, synced: Result<Synced, String>) -> bool {
         let machine = self.machine.name.clone();
         let warn_left_out = |left_out: &[directory_sync::LeftOut]| {
             for left in left_out {
                 log::warn(
-                    "machine_links.harness_not_synced",
+                    logs.left_out,
                     fields! {
                         "machine" => machine.clone(),
                         "directory" => left.directory.display(),
                         "problem" => left.problem.clone(),
-                        "impact" => "that harness is not detected or installable on that \
-                                     machine from this one's directory",
+                        "impact" => logs.left_out_impact,
                         "check" => "the problem named; the directory is sent at the next \
                                     connect or config save once it is put right",
                     },
                 );
             }
         };
-        let synced = directory_sync::sync_harnesses(remote, installed, harnesses);
         let succeeded = synced.is_ok();
         match synced {
             Ok(Synced::Copied { directories, left_out }) => {
                 warn_left_out(&left_out);
                 log::info(
-                    "machine_links.harnesses_synced",
+                    logs.synced,
                     fields! {
                         "machine" => machine,
                         "directories" => directories.join(","),
@@ -872,18 +913,15 @@ impl Worker {
                     },
                 );
             }
-            Ok(Synced::Removed) => {
-                log::info("machine_links.harnesses_removed", fields! { "machine" => machine });
-            }
+            Ok(Synced::Removed) => log::info(logs.removed, fields! { "machine" => machine }),
             Ok(Synced::Unchanged { left_out }) => warn_left_out(&left_out),
             Ok(Synced::Nothing) => {}
             Err(error) => log::warn(
-                "machine_links.harnesses_unsynced",
+                logs.unsynced,
                 fields! {
                     "machine" => machine,
                     "error" => error,
-                    "impact" => "that machine detects with the harness directories it already \
-                                 had; its panes are unaffected",
+                    "impact" => logs.unsynced_impact,
                     "check" => "the error, then reconnect or save the config file to sync again",
                 },
             ),

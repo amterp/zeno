@@ -1960,6 +1960,10 @@ message SshAssets {
   // absent unless config.toml's `sync_harnesses` is on, and then that machine's synced copy is
   // removed. Since 1.20.
   optional string harnesses = 6;
+  // Where this machine's installed packages are, whose harness directories are copied to each
+  // managed machine's synced package directory. A machine with none installed, or that sends
+  // none, has that synced copy removed. Since 1.20.
+  optional string packages = 7;
 }
 
 message GetMachineLink {

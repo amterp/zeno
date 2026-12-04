@@ -47,10 +47,12 @@ pub(crate) fn remember_in(directory: Option<&Path>) {
 }
 
 /// Hands the local daemon the SSH machines `daemons` names and what to install on them, with
-/// this machine's harness directories to copy there when `sync_harnesses` says so.
+/// this machine's harness directories to copy there when `sync_harnesses` says so, and where its
+/// installed packages are, whose harness directories always go.
 pub(super) fn configure(daemons: &[Daemon], sync_harnesses: bool, retry_refused: bool) {
     let home = proto::install::muster_home(|name| std::env::var(name).ok());
     let default = home.as_deref().map(proto::install::socket_path);
+    let packages = home.as_deref().map(muster_core::packages::root);
     let harnesses = home.filter(|_| sync_harnesses).map(|home| home.join("harnesses"));
     let locals: Vec<_> = daemons
         .iter()
@@ -75,6 +77,7 @@ pub(super) fn configure(daemons: &[Daemon], sync_harnesses: bool, retry_refused:
             data: path(assets.data),
             extras: path(assets.extras),
             harnesses: path(harnesses),
+            packages: path(packages),
         }),
         retry_refused,
     };

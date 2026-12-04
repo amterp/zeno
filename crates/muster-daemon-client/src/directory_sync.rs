@@ -72,7 +72,19 @@ pub const HARNESSES: Kind = Kind {
     far: install::synced_harnesses,
 };
 
-/// A directory to send, and the path it goes under in the archive.
+/// The harness directories of installed packages, `~/.muster/packages/<name>/harnesses/`, each
+/// under its package's name with the package's record, so the far daemon knows which package
+/// and commit each came from. Plugins and themes stay here: plugins reach a daemon with the
+/// plugin push, and only the app reads a theme.
+pub const PACKAGES: Kind = Kind {
+    what: "package harness directories",
+    kept: "detects with the package harness directories it had",
+    own: "files of the machine's own",
+    rules: HARNESSES.rules,
+    far: install::synced_packages,
+};
+
+/// A directory, or a single file, to send, and the path it goes under in the archive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     pub name: PathBuf,
@@ -130,6 +142,30 @@ pub fn harness_items(root: &Path) -> io::Result<Vec<Item>> {
         .collect())
 }
 
+/// Every harness directory of every package installed under `root`, each under
+/// `<package>/harnesses/<id>`, with each package's record beside them. A package with no
+/// harness directories sends nothing.
+pub fn package_items(root: &Path) -> Vec<Item> {
+    let mut items = Vec::new();
+    for package in muster_core::packages::installed(root) {
+        let name = PathBuf::from(&package.record.name);
+        let harnesses = package.kind(muster_core::packages::HARNESSES);
+        let found = muster_adapters::directory::directories(&harnesses).unwrap_or_default();
+        if found.is_empty() {
+            continue;
+        }
+        items.push(Item {
+            name: name.join(muster_core::packages::RECORD),
+            path: package.directory.join(muster_core::packages::RECORD),
+        });
+        for path in found {
+            let Some(id) = path.file_name() else { continue };
+            items.push(Item { name: name.join(muster_core::packages::HARNESSES).join(id), path });
+        }
+    }
+    items
+}
+
 /// Packs every harness directory under `root` that can go.
 pub fn pack_harnesses(root: &Path) -> io::Result<Packed> {
     pack(harness_items(root)?, &HARNESSES)
@@ -141,7 +177,12 @@ pub fn pack(items: Vec<Item>, kind: &Kind) -> io::Result<Packed> {
     let mut directories = Vec::new();
     let mut left_out = Vec::new();
     for Item { name, path: directory } in items {
-        let entries = match contained::gather(&directory, &kind.rules) {
+        let read = if std::fs::symlink_metadata(&directory).is_ok_and(|found| found.is_file()) {
+            single_file(&directory)
+        } else {
+            contained::gather(&directory, &kind.rules)
+        };
+        let entries = match read {
             Ok(entries) => entries,
             Err(problem) => {
                 left_out.push(LeftOut { directory, problem });
@@ -188,6 +229,15 @@ pub fn pack(items: Vec<Item>, kind: &Kind) -> io::Result<Packed> {
     Ok(Packed { archive, stamp, directories, left_out })
 }
 
+/// A plain file sent whole, with its permission bits.
+fn single_file(path: &Path) -> Result<Vec<Entry>, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let unreadable = |error: io::Error| format!("the file could not be read: {error}");
+    let mode = std::fs::metadata(path).map_err(unreadable)?.permissions().mode() & 0o777;
+    let bytes = std::fs::read(path).map_err(unreadable)?;
+    Ok(vec![Entry::File { path: PathBuf::new(), bytes, mode }])
+}
+
 /// A header with nothing of this machine's in it, so the same files pack to the same bytes.
 fn header(mode: u32) -> tar::Header {
     let mut header = tar::Header::new_ustar();
@@ -223,6 +273,17 @@ pub fn sync_harnesses(
         })
         .transpose()?;
     sync(remote, installed, &HARNESSES, items)
+}
+
+/// [`sync`] for the harness directories of the packages installed under `packages`. None
+/// installed is the same as none sent: the far machine's synced copy is removed.
+pub fn sync_packages(
+    remote: &impl Far,
+    installed: &Installed,
+    packages: Option<&Path>,
+) -> Result<Synced, String> {
+    let items = packages.map(package_items).filter(|items| !items.is_empty());
+    sync(remote, installed, &PACKAGES, items)
 }
 
 /// Makes the far machine's synced directory for `kind` hold `items`, or, with none, removes the
@@ -879,6 +940,45 @@ mod tests {
     }
 
     /// A path a sync names is quoted for the far shell, whatever is in it.
+    /// A package's harness directories go with its record, under its name, into the synced
+    /// packages directory; its plugins and themes stay here, and with no package left the copy
+    /// there goes.
+    #[test]
+    fn packages_send_their_harness_directories_and_record_only() {
+        let root = scratch("packages");
+        let installed = root.join("near/packages/widgets");
+        write(
+            &installed.join(muster_core::packages::RECORD),
+            "name = \"widgets\"\nsource = \"s\"\ncommit = \"c\"\n",
+        );
+        write(&installed.join("harnesses/widget/manifest.toml"), "id = \"widget\"\n");
+        write(&installed.join("plugins/greeter/init.lua"), "print('hi')\n");
+        write(&installed.join("themes/evening.toml"), "");
+        let themes_only = root.join("near/packages/paint");
+        write(
+            &themes_only.join(muster_core::packages::RECORD),
+            "name = \"paint\"\nsource = \"s\"\ncommit = \"c\"\n",
+        );
+        write(&themes_only.join("themes/dawn.toml"), "");
+
+        let home = root.join("far");
+        let far = installed_in(&home);
+        let packages = root.join("near/packages");
+        let synced = sync_packages(&Here, &far, Some(&packages)).unwrap();
+        assert!(matches!(synced, Synced::Copied { .. }), "{synced:?}");
+        let there = synced_there(&far, &PACKAGES);
+        assert!(there.join("widgets/harnesses/widget/manifest.toml").is_file());
+        assert!(there.join("widgets").join(muster_core::packages::RECORD).is_file());
+        assert!(!there.join("widgets/plugins").exists());
+        assert!(!there.join("paint").exists());
+        assert_eq!(muster_core::packages::installed(&there).len(), 1);
+
+        std::fs::remove_dir_all(&installed).unwrap();
+        assert_eq!(sync_packages(&Here, &far, Some(&packages)).unwrap(), Synced::Removed);
+        assert!(!there.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn the_scripts_quote_the_far_path() {
         let there = Path::new("/home/o'neil/.muster/synced/harnesses");

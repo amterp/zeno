@@ -699,6 +699,11 @@ impl ManagedLink {
 
     /// Configures the near daemon's link, with `harnesses` to sync when given.
     fn configure(&self, harnesses: Option<&Path>) {
+        self.configure_with(harnesses, None);
+    }
+
+    fn configure_with(&self, harnesses: Option<&Path>, packages: Option<&Path>) {
+        let path = |path: Option<&Path>| path.map(|path| path.to_string_lossy().into_owned());
         expect(
             &mut self.near.connect(),
             session(proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks {
@@ -708,7 +713,8 @@ impl ManagedLink {
                     ..proto::SshMachine::default()
                 }],
                 assets: Some(proto::SshAssets {
-                    harnesses: harnesses.map(|path| path.to_string_lossy().into_owned()),
+                    harnesses: path(harnesses),
+                    packages: path(packages),
                     ..proto::SshAssets::default()
                 }),
                 retry_refused: false,
@@ -795,5 +801,52 @@ fn a_managed_link_syncs_harness_directories_below_the_far_machine_s_own() {
         widget.map(|widget| widget.source()),
         Some(proto::ManifestSource::Directory),
         "the far machine's own widget stays in use"
+    );
+}
+
+/// A managed link copies the harness directories of this machine's installed packages into the
+/// far machine's synced packages directory, where its daemon detects each as its package's, and
+/// takes them away there once none is installed here.
+#[test]
+fn a_managed_link_syncs_installed_packages_harness_directories() {
+    let link = ManagedLink::start(&[]);
+    let (far, far_home) = (&link.far, link.far_home());
+    let packages = far.root().join("laptop-packages");
+    let widgets = packages.join("widgets");
+    for (path, text) in [
+        (
+            ".muster-package",
+            "name = \"widgets\"\nsource = \"/src/widgets\"\n\
+             commit = \"0123456789abcdef0123456789abcdef01234567\"\n"
+                .to_string(),
+        ),
+        ("harnesses/gadget/manifest.toml", manifest("gadget", "1")),
+        ("plugins/greeter/init.lua", "print('hi')\n".to_string()),
+    ] {
+        let path = widgets.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    link.configure_with(None, Some(&packages));
+
+    let synced = far_home.join(".muster/synced/packages");
+    let harnesses =
+        muster_harness::until_some("the far daemon to detect the package's gadget", || {
+            let harnesses = far_harnesses(far);
+            in_use(&harnesses, "gadget")
+                .is_some_and(|gadget| gadget.source() == proto::ManifestSource::Package)
+                .then_some(harnesses)
+        });
+    let gadget = in_use(&harnesses, "gadget").unwrap();
+    assert_eq!(gadget.package, "widgets@0123456789ab");
+    assert_eq!(gadget.origin, synced.join("widgets/harnesses/gadget").display().to_string());
+    assert!(!synced.join("widgets/plugins").exists(), "plugins go by the plugin push");
+
+    std::fs::remove_dir_all(&widgets).unwrap();
+    link.configure_with(None, Some(&packages));
+    until(
+        "the synced packages to be removed",
+        || !synced.exists() && in_use(&far_harnesses(far), "gadget").is_none(),
+        || format!("{:?}", far_harnesses(far)),
     );
 }
