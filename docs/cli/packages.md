@@ -1,0 +1,85 @@
+# Packages
+
+A package is a git repository of harness directories, Lua plugins and themes. Muster fetches
+nothing a person did not explicitly name: only the packages you add, each pinned in `config.toml`
+to a commit that only `muster package` moves.
+
+    muster package add https://github.com/someone/muster-widgets
+    muster package add ~/src/my-muster-things --name mine --branch dev
+    muster package list
+    muster package update widgets
+    muster package fetch
+    muster package remove widgets
+
+## What a package holds
+
+```
+muster-widgets/
+  muster-package.toml      name, and optionally summary and version
+  harnesses/<id>/          harness directories, as in ~/.muster/harnesses/ (muster docs adapters)
+  plugins/<name>/          Lua plugins, as in ~/.muster/plugins/ (muster docs plugins)
+  themes/<name>.toml       themes, as in ~/.muster/themes/
+```
+
+```toml
+# muster-package.toml
+name = "widgets"                # a lowercase letter, then lowercase letters, digits, _ or -
+summary = "Widgets for everyone."
+version = "1.2.0"
+```
+
+A package needs at least one of the three directories. Each is read the way Muster reads your own
+directories, and each sits below yours: a harness directory in `~/.muster/harnesses/`, a plugin in
+`~/.muster/plugins/` or a theme in `~/.muster/themes/` with the same name replaces the package's,
+and the package's replaces Muster's own. `muster harness list`, `muster plugin list` and
+`muster theme list` say where each one in use came from and what it replaces.
+
+## The commands
+
+| Command | |
+|---|---|
+| `muster package add <source>` | Fetches the newest commit of a git URL or a local git repository, checks it, installs it, and writes `[packages.<name>]` in `config.toml` with that commit. `--name` keeps it under another name than its manifest gives, `--branch` follows a branch other than the default, and `--auto-update` updates it each time Muster launches. |
+| `muster package update [name]` | Fetches the newest commit on each package's branch, checks it, installs it, and moves the pin. Prints the old and new commits, what was added (`+`), changed (`~`) and removed (`-`) of each kind, and the newest ten commit subjects. |
+| `muster package fetch [name]` | Installs the commit `config.toml` pins each package to, without moving any pin: for a `config.toml` synced from another machine. |
+| `muster package remove <name>` | Takes the package out of `config.toml` and deletes its files. |
+| `muster package list` | Every package `config.toml` names or this machine has installed: its commit, source, state and contents. |
+
+Each takes `--json`. `list` gives each package a state: `installed`, `missing` (named in
+`config.toml` and not fetched here), `differs` (installed at another commit than the pin) or
+`unlisted` (installed, and not named in `config.toml`), with the command that resolves it.
+
+## Checked before it replaces anything
+
+`add`, `update` and `fetch` export the commit beside what is installed and read it first: the
+manifest, every harness directory as `muster harness check` reads one, every plugin's
+`plugin.toml` and files, and every theme. A link inside the package that leads out of it, or to a
+directory, refuses the commit too. Nothing in a package runs while it is checked. A commit that
+fails leaves the installed version in use and the pin where it was, and the command says why and
+exits 1.
+
+## Fetching and credentials
+
+Muster runs your own `git`, with your credential helpers, ssh agent and git configuration, and
+keeps no credentials of its own. A source is any URL `git fetch` takes, or a path to a git
+repository on this machine, which is pinned like any other source. A relative path is written to
+`config.toml` as an absolute one.
+
+`auto_update = true` in a package's block updates it when Muster launches, through
+`muster package update --auto`. Nothing else fetches on its own: saving `config.toml` or
+reloading it fetches nothing. The launch update asks nothing, so a source that needs a password or
+a passphrase not already in an agent is left as it was, and the run log says so.
+
+## Where packages live
+
+`~/.muster/packages/<name>` is the installed package: a link to an export of its commit, without
+its git history, which is kept apart in `~/.muster/packages/.repos/`. A new version is put in use
+by replacing that link in one step, so Muster reads either the old version or the new one.
+
+Packages reach the SSH machines Muster installs a daemon on without being fetched there: each
+package's harness directories are copied over the same connection, into
+`~/.muster/synced/packages/` on that machine, at every connect and config save. Themes stay on
+the machine the app runs on, which is the only one that reads them.
+
+A daemon reads no package's plugins yet, as it reads none of `~/.muster/plugins/`: the app's push
+of a person's plugins to each daemon, which carries a package's plugins with its name and commit,
+comes in a later release. Installing a package checks its plugins all the same.

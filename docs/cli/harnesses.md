@@ -285,6 +285,12 @@ heard of as much a harness as one it ships, or replaces one it ships. `muster do
 to write one: its manifest, its `adapter.toml`, its hooks and what they report, with a small
 complete harness to start from, and how to check each part.
 
+A package you added with `muster package add` can hold harness directories too, in its
+`harnesses/` (`muster docs packages`). Each sits over Muster's own and under yours, so a directory
+in `~/.muster/harnesses/` with the same id replaces the package's. A package's harness directories
+reach every SSH machine whose daemon Muster installs, into `~/.muster/synced/packages/<name>/` there,
+whether or not `sync_harnesses` is on, by the same one-step copy described below.
+
 ## Your harness directories on an SSH machine
 
 With `sync_harnesses = true` in `config.toml`, Muster copies `~/.muster/harnesses/` on the machine
@@ -312,9 +318,11 @@ files and directories, or more than 4 MiB; one copy sends at most 16 MiB.
 ## What a daemon loaded
 
 A daemon detects each harness by its manifest: Muster's own, sent by the app when it connects,
-from a harness directory of yours or one synced from another machine, or yours in `~/.muster/agent-detection/<id>.toml`
+from an installed package, from a harness directory of yours or one synced from another machine,
+or yours in `~/.muster/agent-detection/<id>.toml`
 (`docs/configuration.md` has the format). `muster harness list` asks the daemon the pane runs on
-which harnesses it detects, where each one's manifest came from and what it shadows, which have an
+which harnesses it detects, where each one's manifest came from (a package's names the package and
+its commit) and what it shadows, which have an
 adapter, and which manifests and directories it ignored and why: a parse error, a file named for
 another agent, or a detection engine newer than the daemon's.
 

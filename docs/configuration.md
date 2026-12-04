@@ -469,9 +469,11 @@ Set `theme = "tokyo-night"` at the top level of `config.toml`. Muster ships
 `muster-default`, `tokyo-night`, `catppuccin-mocha`, `gruvbox-dark`, and `catppuccin-latte`.
 `muster-default` uses the renderer's defaults and the standard Muster chrome.
 
-A name looks in `~/.muster/themes/<name>.toml`, then the built-in themes, then
-`~/.muster/packages/<package>/themes/<name>.toml`. If two installed packages supply the same
-name, choose the file explicitly. Paths can be absolute, start with `~/`, or be relative to
+A name looks in `~/.muster/themes/<name>.toml`, then in each installed package's
+`themes/<name>.toml`, then among the built-in themes, so a package's theme replaces a built-in one
+of the same name and yours replaces both. If two installed packages supply the same name and you
+have none by it, choose the file explicitly. `muster theme list` names every theme, where the one
+in use comes from, and what it replaces. Paths can be absolute, start with `~/`, or be relative to
 `config.toml`. For example, `theme = "./themes/my-theme.toml"` reads the file beside your config
 under `themes/`. Save the config to apply its new theme immediately. Use **Reload Configuration**
 after editing a theme file. If a new config or theme is invalid, Muster keeps the previous settings.
@@ -504,6 +506,25 @@ omitted chrome colors and adjusts colors where needed to keep text at 4.5:1 cont
 
 The built-in palettes draw on [Tokyo Night](https://github.com/folke/tokyonight.nvim),
 [Catppuccin](https://github.com/catppuccin/ghostty), and [Gruvbox](https://github.com/morhetz/gruvbox).
+
+### Packages
+
+A package is a git repository of harness directories, Lua plugins and themes that you name with
+`muster package add`, which writes a block like this one. Muster fetches nothing a person did not
+explicitly name, and moves a pin only when `muster package update` asks it to.
+
+```toml
+[packages.widgets]
+source = "https://github.com/someone/muster-widgets"  # a git URL, or a git repository's path
+commit = "0123456789abcdef0123456789abcdef01234567"    # the whole commit id it is pinned to
+branch = "main"                # optional: what `update` follows; the source's default otherwise
+auto_update = true             # optional, off by default: update it each time Muster launches
+```
+
+A `config.toml` synced from another machine can name a package this one never fetched:
+`muster package list` says so, and `muster package fetch` installs it at its pin. `muster docs
+packages` has the commands, what a package holds, and how each layer of its content sits below
+yours.
 
 The tab and pane colors you assign are stored by the daemon. A named hue follows the terminal
 palette when you change it. An explicit hex value keeps the same RGB. See
@@ -806,7 +827,8 @@ spinner from a Braille character to a half-circle while the one rule that could 
 `working` still matched Braille, and eleven agent transitions over a day on two machines never
 once said `working`. So a fix to a manifest has to reach a daemon that is already running. The
 daemon's manifests are built in, the app sends its own when it connects, and a file here beats
-both; nothing is fetched from the network. A file is one agent's manifest in herdr's format,
+both. Muster fetches nothing a person did not explicitly name: a package you added
+(`muster docs packages`) is the only manifest that comes from a network, and only when you ask. A file is one agent's manifest in herdr's format,
 named for the agent - `claude.toml` replaces the built-in claude, and a new name adds an agent
 Muster never knew. A file named for a different agent than its `id`, or needing a newer
 detection engine than the daemon has, is ignored, and `muster harness list` and the daemon's log

@@ -72,6 +72,11 @@ pub const TOPICS: &[Topic] = &[
         text: include_str!("../../../docs/cli/plugins.md"),
     },
     Topic {
+        name: "packages",
+        about: "fetch harnesses, plugins and themes from a git repository, pinned to a commit",
+        text: include_str!("../../../docs/cli/packages.md"),
+    },
+    Topic {
         name: "limits",
         about: "what this surface cannot do, and what to do instead",
         text: include_str!("../../../docs/cli/limits.md"),

@@ -26,7 +26,7 @@ not answer.
 
 | Command | |
 |---|---|
-| `muster plugin list` | Each plugin's version, source and health: `running`, `degraded` (a handler was stopped), `stopped` (for memory), `failed`, `not loaded`, `disabled` or `shadowed`. |
+| `muster plugin list` | Each plugin's version, source (a package plugin's names its package and commit) and health: `running`, `degraded` (a handler was stopped), `stopped` (for memory), `failed`, `not loaded`, `disabled` or `shadowed`. |
 | `muster plugin status [name]` | The same, with counts of listeners, timers, actions and commands, memory, store size, and each stopped handler with its last error. |
 | `muster plugin disable <name>` | Turns a plugin off until its daemon restarts. Its store is saved and kept. |
 | `muster plugin disable --all-user` | Turns off every plugin that is not built in, and every one loaded later, for a broken `init.lua`. Built-in plugins keep running. |
