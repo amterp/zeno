@@ -1,0 +1,218 @@
+use std::collections::BTreeMap;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use clap::Subcommand;
+use muster_daemon_proto as proto;
+use muster_daemon_proto::forward_endpoint::Address;
+use muster_daemon_proto::forward_request::{Action, List};
+use muster_daemon_proto::{ConnectionKind, connection, install, version};
+use serde_json::{Value, json};
+
+use crate::{Trouble, daemon, environment, windowless};
+
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
+const WINDOW_TIMEOUT: Duration = Duration::from_millis(150);
+
+#[derive(Clone, Debug, Subcommand)]
+pub enum Command {
+    /// Start a forward and print its ID and listening address
+    Add {
+        /// Name of the SSH machine in config.toml
+        machine: String,
+        /// Port or absolute Unix socket to listen on here
+        #[arg(long, required_unless_present = "remote", conflicts_with = "remote")]
+        local: Option<String>,
+        /// Port or absolute Unix socket to listen on at the SSH machine
+        #[arg(long)]
+        remote: Option<String>,
+        /// Port or absolute Unix socket to reach on the other machine
+        #[arg(long)]
+        to: String,
+    },
+    /// Show forwards and their current state
+    List {
+        /// Show only forwards for this SSH machine
+        machine: Option<String>,
+    },
+    /// Close the forward with this ID
+    Remove { id: String },
+}
+
+pub(crate) fn run(
+    command: Command,
+    environment: &BTreeMap<String, String>,
+    json: bool,
+) -> Result<String, Trouble> {
+    let action = match command {
+        Command::Add { machine, local, remote, to } => Action::Add(proto::ForwardSpec {
+            machine,
+            reverse: remote.is_some(),
+            listen: Some(endpoint(&local.or(remote).unwrap_or_default(), true)?),
+            target: Some(endpoint(&to, false)?),
+        }),
+        Command::List { machine } => Action::List(List { machine }),
+        Command::Remove { id } => Action::Remove(id),
+    };
+    let removed = matches!(action, Action::Remove(_));
+    let entries = request(action, environment, COMMAND_TIMEOUT)?;
+    if removed {
+        return Ok(if json { json!({ "removed": true }).to_string() } else { String::new() });
+    }
+    Ok(if json {
+        Value::Array(entries.iter().map(entry_json).collect()).to_string()
+    } else {
+        lines(&entries)
+    })
+}
+
+fn endpoint(typed: &str, listen: bool) -> Result<proto::ForwardEndpoint, Trouble> {
+    let address = if typed.starts_with('/') {
+        Address::Socket(typed.to_string())
+    } else if let Ok(port) = typed.parse::<u16>()
+        && (listen || port != 0)
+    {
+        Address::Port(u32::from(port))
+    } else {
+        return Err(Trouble::Refused(format!(
+            "expected a TCP port or absolute Unix socket, got {typed:?}"
+        )));
+    };
+    Ok(proto::ForwardEndpoint { address: Some(address) })
+}
+
+pub(crate) fn coordinator(environment: &BTreeMap<String, String>) -> Result<PathBuf, Trouble> {
+    if let Some(path) = environment::muster_home(environment)
+        .map(|home| install::ssh_coordinator_record(Path::new(&home)))
+        .and_then(|record| std::fs::read_to_string(record).ok())
+        .filter(|path| Path::new(path).is_absolute())
+    {
+        return Ok(PathBuf::from(path));
+    }
+    daemon::socket_or_refusal(environment)
+}
+
+pub(crate) fn ask(
+    asked: proto::session_request::Request,
+    environment: &BTreeMap<String, String>,
+    timeout: Duration,
+    since: u32,
+) -> Result<proto::Answer, Trouble> {
+    let socket = coordinator(environment)?;
+    let mut stream = UnixStream::connect(&socket)
+        .map_err(|error| Trouble::Unreachable(format!("{}: {error}", socket.display())))?;
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    let welcome = connection::open(&mut stream, ConnectionKind::Control, "muster SSH")
+        .map_err(|error| Trouble::Unreachable(error.to_string()))?;
+    if let Some(problem) = version::too_old(
+        "the SSH coordinator",
+        welcome.protocol.as_ref(),
+        since,
+        "manage SSH links for this command",
+        "changed",
+    ) {
+        return Err(Trouble::Refused(problem));
+    }
+    let service = proto::request::Service::Session(proto::SessionRequest { request: Some(asked) });
+    let answer = windowless::answered_within(stream, &socket, service, timeout)?;
+    if matches!(answer.outcome(), proto::Outcome::Done | proto::Outcome::AlreadySo) {
+        Ok(answer)
+    } else {
+        Err(Trouble::Refused(answer.reason))
+    }
+}
+
+pub(crate) fn request(
+    action: Action,
+    environment: &BTreeMap<String, String>,
+    timeout: Duration,
+) -> Result<Vec<proto::ForwardEntry>, Trouble> {
+    let removed = matches!(action, Action::Remove(_));
+    let answer = ask(
+        proto::session_request::Request::Forward(proto::ForwardRequest { action: Some(action) }),
+        environment,
+        timeout,
+        version::SSH_FORWARDS,
+    )?;
+    match answer.detail {
+        Some(proto::answer::Detail::Forwards(forwards)) => Ok(forwards.entries),
+        _ if removed => Ok(Vec::new()),
+        _ => Err(Trouble::Refused("the coordinator did not return its forwards".into())),
+    }
+}
+
+fn endpoint_text(endpoint: Option<&proto::ForwardEndpoint>) -> String {
+    match endpoint.and_then(|endpoint| endpoint.address.as_ref()) {
+        Some(Address::Port(port)) => format!("127.0.0.1:{port}"),
+        Some(Address::Socket(path)) => path.clone(),
+        None => String::new(),
+    }
+}
+
+fn entry_json(entry: &proto::ForwardEntry) -> Value {
+    let spec = entry.spec.as_ref().cloned().unwrap_or_default();
+    json!({
+        "id": entry.id,
+        "machine": spec.machine,
+        "direction": if spec.reverse { "remote" } else { "local" },
+        "listen": endpoint_text(entry.bound.as_ref().or(spec.listen.as_ref())),
+        "target": endpoint_text(spec.target.as_ref()),
+        "state": if entry.active { "active" } else { "reconnecting" },
+        "detail": entry.detail,
+    })
+}
+
+fn lines(entries: &[proto::ForwardEntry]) -> String {
+    entries
+        .iter()
+        .map(|entry| {
+            let spec = entry.spec.as_ref().cloned().unwrap_or_default();
+            let machine = &spec.machine;
+            let listen = endpoint_text(entry.bound.as_ref().or(spec.listen.as_ref()));
+            let target = endpoint_text(spec.target.as_ref());
+            let sides = if spec.reverse {
+                format!("{machine}:{listen} -> local:{target}")
+            } else {
+                format!("local:{listen} -> {machine}:{target}")
+            };
+            let state = if entry.active { "active" } else { &entry.detail };
+            format!("{} {sides} ({state})", entry.id)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub(crate) fn window(
+    rendered: String,
+    window: Option<&muster_proto::Window>,
+    environment: &BTreeMap<String, String>,
+    json: bool,
+) -> String {
+    if window.is_some_and(|window| window.daemons.iter().all(|daemon| daemon.host.is_empty())) {
+        return rendered;
+    }
+    let Ok(mut entries) =
+        request(Action::List(List { machine: None }), environment, WINDOW_TIMEOUT)
+    else {
+        return rendered;
+    };
+    if let Some(window) = window {
+        entries.retain(|entry| {
+            entry.spec.as_ref().is_some_and(|spec| {
+                window.daemons.iter().any(|daemon| daemon.daemon_id == spec.machine)
+            })
+        });
+    }
+    if entries.is_empty() {
+        return rendered;
+    }
+    if json {
+        let Ok(mut value) = serde_json::from_str::<Value>(&rendered) else { return rendered };
+        value["forwards"] = Value::Array(entries.iter().map(entry_json).collect());
+        value.to_string()
+    } else {
+        format!("{}\n\nSSH forwards\n{}", rendered.trim_end(), lines(&entries))
+    }
+}

@@ -1725,9 +1725,11 @@ impl Session {
                     self.callsigns_elsewhere = set.callsigns;
                     Reply::done()
                 }
-                S::SetMachineLinks(_) | S::GetMachineLink(_) | S::StopLinkedDaemon(_) => {
-                    Reply::unsupported()
-                }
+                S::SetMachineLinks(_)
+                | S::GetMachineLink(_)
+                | S::StopLinkedDaemon(_)
+                | S::Forward(_)
+                | S::ForwardLease(_) => Reply::unsupported(),
                 S::ReadGrids(_) => self.grids(),
                 S::ReadHarnesses(_) => Reply {
                     detail: Some(Box::new(Detail::Harnesses(self.detecting.harnesses()))),

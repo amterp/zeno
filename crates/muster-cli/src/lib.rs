@@ -28,6 +28,7 @@ pub mod dial;
 pub mod docs;
 pub mod environment;
 pub mod events;
+mod forward;
 pub mod harness;
 pub mod messaging;
 pub mod opening;
@@ -175,6 +176,10 @@ fn run_command<W: Write>(
         }
         args::Asking::Plugin(task) => {
             return plugins::run(&task, environment, json, out, errors);
+        }
+        args::Asking::Forward(task) => {
+            let rendered = forward::run(task, environment, json);
+            return finish(rendered, json, out, errors);
         }
         args::Asking::Install { harness: name, dry_run } => {
             return match harness::install(&name, dry_run, json, environment, out, errors) {
@@ -464,7 +469,13 @@ pub(crate) fn answer_here(
         Some(muster_proto::response::Payload::Window(_)) => here(environment),
         _ => render::Local::default(),
     };
-    render::answer_on(response, json, &local)
+    let text = render::answer_on(response, json, &local)?;
+    Ok(match &response.payload {
+        Some(muster_proto::response::Payload::Window(window)) => {
+            forward::window(text, Some(window), environment, json)
+        }
+        _ => text,
+    })
 }
 
 /// Asks the window the caller means, or this machine's daemon when no window answers at all.
@@ -634,7 +645,8 @@ fn render_daemon(
     match answer {
         windowless::Answered::Response(response) => answer_here(&response, json, environment),
         windowless::Answered::Window { window, socket } => {
-            Ok(render::daemon_window(&window, &socket, json, &here(environment)))
+            let text = render::daemon_window(&window, &socket, json, &here(environment));
+            Ok(forward::window(text, None, environment, json))
         }
     }
 }

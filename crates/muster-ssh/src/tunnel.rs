@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -148,9 +149,12 @@ impl Drop for WindowForward {
     }
 }
 
-fn control_identity(path: &str) -> Option<(u64, u64, i64, i64)> {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MasterIdentity(u64, u64, i64, i64);
+
+pub(crate) fn control_identity(path: &str) -> Option<MasterIdentity> {
     let file = std::fs::metadata(path).ok()?;
-    Some((file.dev(), file.ino(), file.ctime(), file.ctime_nsec()))
+    Some(MasterIdentity(file.dev(), file.ino(), file.ctime(), file.ctime_nsec()))
 }
 
 /// The longest a unix socket path can be, near enough.
@@ -607,6 +611,23 @@ fn control(forward: &Forward, request: &str) -> Result<(), Unanswered> {
     )
 }
 
+pub(crate) fn change_forward(
+    host: &str,
+    control_path: &str,
+    reverse: bool,
+    adding: bool,
+    endpoints: &str,
+) -> Result<(), String> {
+    let action = if adding { "forward" } else { "cancel" };
+    let direction = if reverse { "-R" } else { "-L" };
+    bounded(
+        control_path,
+        action,
+        ["-F", "/dev/null", "-O", action, "-S", control_path, direction, endpoints, "--", host],
+    )
+    .map_err(Unanswered::into_detail)
+}
+
 fn check_tunnel(forward: &Forward, child: &Mutex<Master>) -> Result<(), Unanswered> {
     let answer = control(forward, "check");
     let status = poison::lock(child, "ssh-child").process.try_wait();
@@ -653,6 +674,10 @@ fn forward_refuses(path: &str) -> io::Result<()> {
 }
 
 fn probe_forward(path: &str) -> io::Result<()> {
+    connect_streamlocal(path).map(drop)
+}
+
+pub fn connect_streamlocal(path: &str) -> io::Result<UnixStream> {
     // SAFETY: a C socket address is valid zeroed before its fields are set.
     let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
     let path = std::ffi::CString::new(path)?;
@@ -689,7 +714,12 @@ fn probe_forward(path: &str) -> io::Result<()> {
         }
         libc::connect(fd, std::ptr::from_ref(&address).cast(), length)
     };
-    if connected == -1 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    if connected == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    let stream = UnixStream::from(socket);
+    stream.set_nonblocking(false)?;
+    Ok(stream)
 }
 
 /// A timed-out control request gets another check before the supervisor retries the tunnel.

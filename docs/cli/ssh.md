@@ -1,0 +1,37 @@
+# SSH forwards
+
+Run these commands on the machine running Muster's SSH coordinator. Use the name of an SSH
+machine in `config.toml`, such as `devenv`. The commands work with the app closed.
+
+```sh
+muster forward add devenv --local 8080 --to 3000
+muster forward add devenv --remote 9000 --to 9000
+muster forward add devenv --local /path/to/private/dev.sock --to 3000
+muster forward list
+muster forward list devenv
+muster forward remove ID
+```
+
+The first command reaches the remote port 3000 at `http://127.0.0.1:8080` on this machine.
+The second makes port 9000 on this machine reachable from port 9000 on the SSH machine.
+`--local` and `--remote` name the side that listens. `--to` names the target on the other side.
+
+Each endpoint takes a TCP port or an absolute Unix socket path. TCP uses IPv4 loopback
+on both machines. Ask to listen on port 0 to let the OS pick a port. For a Unix listener, use a
+path in a directory owned by and accessible only to the daemon's user. A file already at
+that path causes the command to fail. The directory must already exist.
+
+`add` prints the ID and address to use. `list` shows the address and current state.
+`muster window` also lists forwards for its SSH machines. In JSON, `forwards` appears when
+there are forwards to show. Each entry gives `id`, `machine`, `direction`, `listen`, `target`,
+`state`, and `detail`. `state` is `active` or `reconnecting`. The `detail` field says why a
+forward needs to reconnect.
+
+The coordinator keeps forwards when the app quits. If SSH disconnects or Muster hands over
+to a new daemon during an upgrade, existing connections may break. The forward reconnects
+at the same address. If another process took that address on the listening machine, `list`
+shows the bind error while Muster retries it. A normal daemon restart clears the table.
+Removing an SSH machine or changing its connection settings clears that machine's forwards.
+
+Reverse forwards require a Muster daemon that supports them on the SSH machine. Both
+directions use the coordinator's existing SSH connection.

@@ -1,7 +1,7 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use crate::tunnel::{Forward, master_answers};
+use crate::tunnel::{Forward, MasterIdentity, change_forward, control_identity, master_answers};
 
 /// The machine at the other end of a master somebody is already holding open.
 ///
@@ -69,6 +69,19 @@ impl Remote {
     /// learn whether the far machine is there says yes or no about a different connection.
     pub fn master_answers(&self) -> bool {
         master_answers(&self.host, &self.control_path)
+    }
+
+    pub fn master_identity(&self) -> Option<MasterIdentity> {
+        control_identity(&self.control_path)
+    }
+
+    pub fn change_forward(
+        &self,
+        reverse: bool,
+        adding: bool,
+        endpoints: &str,
+    ) -> Result<(), String> {
+        change_forward(&self.host, &self.control_path, reverse, adding, endpoints)
     }
 
     /// Runs one command over the master and hands back what it printed.

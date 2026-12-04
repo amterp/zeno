@@ -21,6 +21,7 @@ mod detect;
 mod effects;
 mod ends_with;
 mod facts;
+mod forwards;
 mod handoff;
 mod hold;
 mod images;
@@ -290,6 +291,7 @@ fn run(
         );
     }
     serve(&shared, signals, stopping).map_err(Failure::Other)?;
+    machine_links::MachineLinks::start(&shared);
 
     // Once the socket is served: a shell starting in a directory on a hung mount must not keep
     // the daemon from answering.
@@ -335,7 +337,6 @@ pub(crate) fn serve(
         .name("signals".to_string())
         .spawn(move || wait_for_signals(&signals, &stopping))
         .map_err(|error| format!("could not start the signal thread: {error}"))?;
-    machine_links::MachineLinks::start(shared);
     let accepting = Arc::clone(shared);
     std::thread::Builder::new()
         .name("accept".to_string())

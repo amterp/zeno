@@ -1,0 +1,24 @@
+id = "ssh-forward-listeners"
+question = "Which addresses can a user forward listen on, and who owns the listener?"
+tags = ["ssh", "security", "forward"]
+paths = ["crates/muster-daemon/src/forwards/relay.rs", "crates/muster-ssh/src/tunnel.rs"]
+
+[[revisions]]
+id = "40bbcspt"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+TCP binds and connects through IPv4 loopback. A Unix listener is created by the daemon
+in a directory accessible only to its owner. The daemon refuses an occupied path.
+Muster relays either listener through a private Unix socket carried by the existing SSH
+master. A reverse listener on the linked daemon lasts as long as its control connection.
+'''
+why = '''
+A reverse TCP forward requested directly from sshd can bind every interface when the server
+has GatewayPorts yes. Binding ourselves guarantees loopback on either machine and supports
+an OS-assigned port on the near side. Unix sockets rely on directory permissions for privacy.
+'''
+review = "Overnight design decision for morning review"

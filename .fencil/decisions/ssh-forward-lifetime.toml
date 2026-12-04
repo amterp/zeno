@@ -1,0 +1,24 @@
+id = "ssh-forward-lifetime"
+question = "What happens to user forwards on reconnect, handoff, and restart?"
+tags = ["ssh", "daemon", "forward"]
+paths = ["crates/muster-daemon/src/forwards/mod.rs", "crates/muster-daemon/src/handoff/mod.rs"]
+
+[[revisions]]
+id = "kezvc56s"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The coordinator owns the desired forwards and recreates them when an SSH master reconnects.
+A handoff carries their IDs, endpoints and machine identities to the successor. A normal
+daemon restart clears them. Removing or changing a machine's SSH identity clears its
+forwards. Traffic can break during reconnect or handoff.
+'''
+why = '''
+An app quit should have no effect. The daemon's upgrade path keeps the same setup as the
+panes it serves. A stored name could later describe another host, so a forward belongs to
+the full SSH identity. The desired table lives only with a running daemon or its successor.
+'''
+review = "Overnight design decision for morning review"

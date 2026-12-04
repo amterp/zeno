@@ -3,7 +3,7 @@ ctl= near= far= operation= master=
 while [ "$#" -gt 0 ]; do
     case "$1" in
         -S) ctl="$2"; shift 2 ;;
-        -L) near="${2%%:*}"; far="${2#*:}"; shift 2 ;;
+        -L|-R) near="${2%%:*}"; far="${2#*:}"; shift 2 ;;
         -O) operation="$2"; shift 2 ;;
         -M) master=yes; shift ;;
         -N) shift ;;
@@ -20,6 +20,8 @@ case "$operation" in
             rm -f "$ctl"
         fi
         exit 0 ;;
+    forward) test -f "$ctl" && ln -s "$far" "$near"; exit ;;
+    cancel) test -h "$near" && test "$(readlink "$near")" = "$far" && rm -f "$near"; exit ;;
 esac
 
 # A command over the master runs here, in the far machine's home, when a test names one; the

@@ -204,6 +204,10 @@ message SessionRequest {
     EnablePlugin enable_plugin = 32;
     // Since 1.20. Deletes the stored state of a plugin the daemon no longer has.
     ForgetPlugin forget_plugin = 33;
+    // Since 1.20. Manage forwards on this daemon's configured SSH links.
+    ForwardRequest forward = 35;
+    // Since 1.20. Hold a reverse listener for the life of this control connection.
+    ForwardLeaseRequest forward_lease = 36;
   }
 
   // Answered with Plugins.
@@ -1799,6 +1803,9 @@ message Answer {
     Plugins plugins = 29;
     // Since 1.20.
     PluginReport plugin_status = 30;
+    // Since 1.20.
+    Forwards forwards = 32;
+    ForwardLease forward_lease = 33;
   }
 }
 
@@ -1926,6 +1933,53 @@ message MachineLinkInfo {
   string remote_socket = 3;
   optional string remote_home = 4;
   bool started = 5;
+}
+
+message ForwardEndpoint {
+  oneof address {
+    uint32 port = 1;
+    string socket = 2;
+  }
+}
+
+message ForwardSpec {
+  string machine = 1;
+  bool reverse = 2;
+  ForwardEndpoint listen = 3;
+  ForwardEndpoint target = 4;
+}
+
+message ForwardRequest {
+  oneof action {
+    ForwardSpec add = 1;
+    List list = 2;
+    string remove = 3;
+  }
+
+  message List {
+    optional string machine = 1;
+  }
+}
+
+message ForwardEntry {
+  string id = 1;
+  ForwardSpec spec = 2;
+  ForwardEndpoint bound = 3;
+  bool active = 4;
+  string detail = 5;
+}
+
+message Forwards {
+  repeated ForwardEntry entries = 1;
+}
+
+message ForwardLeaseRequest {
+  ForwardEndpoint listen = 1;
+}
+
+message ForwardLease {
+  ForwardEndpoint bound = 1;
+  string transport_socket = 2;
 }
 
 // What a canvas holds: one self-contained document. Since 1.17.
@@ -3145,6 +3199,17 @@ message Handoff {
     Serving serving = 9;
     // Since 1.20. One plugin's state, sent after Session as many times as it says.
     PluginState plugin_state = 10;
+    // Since 1.20. Present after plugin state when Session.has_forwards is set.
+    ForwardTable forward_table = 11;
+  }
+
+  message ForwardTable {
+    repeated KeptForward entries = 1;
+  }
+
+  message KeptForward {
+    ForwardEntry entry = 1;
+    bytes machine_sha256 = 2;
   }
 
   // A plugin's state as the handing daemon held it in memory, encoded as its store file is, so
@@ -3182,6 +3247,7 @@ message Handoff {
     bool saving_stopped = 3;
     // Since 1.20. How many PluginState messages follow this one.
     uint32 plugin_states = 4;
+    bool has_forwards = 5;
   }
 
   message Pane {

@@ -135,6 +135,7 @@ fn unexpected(awaited: &str, came: &handoff::Message) -> String {
         handoff::Message::Commit(_) => "commit",
         handoff::Message::Serving(_) => "serving",
         handoff::Message::PluginState(_) => "a plugin's state",
+        handoff::Message::ForwardTable(_) => "the SSH forwards",
     };
     format!("{came} came where {awaited} belonged")
 }
@@ -359,8 +360,17 @@ fn handed(
         .map(|(agent, toml)| proto::Manifest { agent: agent.clone(), toml: toml.clone() })
         .collect();
     let saving_stopped = !handing.persister.saving();
-    let session = handoff::Session { state, app_manifests, saving_stopped, plugin_states: 0 };
+    let forwards = shared.machine_links.forwards_for_handoff();
+    let has_forwards = !forwards.entries.is_empty();
+    if has_forwards && protocol.minor < proto::version::SSH_FORWARDS {
+        return Err("the successor cannot carry active SSH forwards".into());
+    }
+    let session =
+        handoff::Session { state, app_manifests, saving_stopped, plugin_states: 0, has_forwards };
     send_session(&mut link, session, plugin_states)?;
+    if has_forwards {
+        send(&mut link, handoff::Message::ForwardTable(forwards))?;
+    }
 
     for pane in &handing.panes {
         send_pane(&mut link, pane, protocol.minor >= PROGRAM_RESUME)?;
@@ -668,6 +678,7 @@ pub(crate) fn take_over(
     // Here too: until Serving the daemon handing over may resume, and the plugins' files are
     // still its own.
     shared.plugins.start(Arc::downgrade(&shared), crate::plugins::Started::Handoff, plugin_states);
+    crate::machine_links::MachineLinks::start(&shared);
     shared.socket.accepting.release();
     crate::daemon_log::lifecycle(
         "daemon.handoff.serving",
@@ -758,6 +769,14 @@ fn build(
             Err(why) => return refuse(link, format!("a plugin's state was sent under {why}")),
         }
     }
+    let forwards = if session.has_forwards {
+        match receive(link, "the SSH forwards")? {
+            handoff::Message::ForwardTable(forwards) => forwards,
+            other => return Err(unexpected("the SSH forwards", &other)),
+        }
+    } else {
+        handoff::ForwardTable::default()
+    };
     let state = match persist::parse(&session.state) {
         persist::Loaded::State(state) => *state,
         persist::Loaded::Newer(version) => {
@@ -799,6 +818,9 @@ fn build(
     let (stopping, stop) = mpsc::channel();
     let inherited: Vec<_> = std::env::vars_os().collect();
     let shared = Shared::new(crate::instance(), stopping.clone(), inherited, places, saved, socket);
+    if let Err(problem) = shared.machine_links.adopt_forwards(forwards) {
+        return refuse(link, problem);
+    }
     let path = persister.path();
     let loaded = (!session.saving_stopped).then(|| persist::load(path));
     let known = matches!(loaded, Some(persist::Loaded::Nothing | persist::Loaded::State(_)));

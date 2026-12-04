@@ -16,6 +16,12 @@ use std::path::{Path, PathBuf};
 /// This build's install.
 pub const INSTALL: &str = env!("MUSTER_DAEMON_INSTALL");
 
+pub const SSH_COORDINATOR_FILE: &str = "ssh-coordinator";
+
+pub fn ssh_coordinator_record(muster_home: &Path) -> PathBuf {
+    muster_home.join("state").join(INSTALL).join(SSH_COORDINATOR_FILE)
+}
+
 /// Whether [`INSTALL`] is this checkout's own rather than one `MUSTER_INSTALL` named, so a build
 /// that would start a daemon beside an installed Muster's can say so without knowing how
 /// `build.rs` spells a checkout's name.

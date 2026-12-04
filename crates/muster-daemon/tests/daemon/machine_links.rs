@@ -1,5 +1,7 @@
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, Shutdown, TcpStream};
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -8,7 +10,7 @@ use muster_daemon_proto as proto;
 use muster_harness::requests::{
     attending_request, create, expect, in_new_tab, machine_link, make, session, snapshot,
 };
-use muster_harness::{Api, Control, Daemon, built_daemon, until};
+use muster_harness::{Api, Control, Daemon, built_daemon, until, until_some};
 
 struct Ssh {
     log: PathBuf,
@@ -66,6 +68,117 @@ fn set(control: &mut Control, machines: Vec<proto::SshMachine>, retry_refused: b
         })),
         proto::Outcome::Done,
     );
+}
+
+fn forward(
+    control: &mut Control,
+    action: proto::forward_request::Action,
+    outcome: proto::Outcome,
+) -> Vec<proto::ForwardEntry> {
+    let reply = expect(
+        control,
+        session(proto::session_request::Request::Forward(proto::ForwardRequest {
+            action: Some(action),
+        })),
+        outcome,
+    );
+    match reply.detail {
+        Some(proto::answer::Detail::Forwards(forwards)) => forwards.entries,
+        _ => Vec::new(),
+    }
+}
+
+fn forward_from(target: &Path, reverse: bool) -> proto::forward_request::Action {
+    use proto::forward_endpoint::Address;
+    proto::forward_request::Action::Add(proto::ForwardSpec {
+        machine: "devenv".into(),
+        reverse,
+        listen: Some(proto::ForwardEndpoint { address: Some(Address::Port(0)) }),
+        target: Some(proto::ForwardEndpoint {
+            address: Some(Address::Socket(target.to_str().unwrap().to_string())),
+        }),
+    })
+}
+
+fn forward_round_trip(listener: &UnixListener, port: u16) {
+    let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let mut server = until_some("the forwarded connection", || match listener.accept() {
+        Ok((stream, _)) => Some(stream),
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => None,
+        Err(error) => panic!("could not accept the forwarded connection: {error}"),
+    });
+    server.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    client.write_all(b"ping").unwrap();
+    client.shutdown(Shutdown::Write).unwrap();
+    let mut input = String::new();
+    server.read_to_string(&mut input).unwrap();
+    assert_eq!(input, "ping");
+    server.write_all(b"pong").unwrap();
+    server.shutdown(Shutdown::Write).unwrap();
+    let mut output = String::new();
+    client.read_to_string(&mut output).unwrap();
+    assert_eq!(output, "pong");
+}
+
+#[test]
+fn user_forwards_keep_addresses_during_a_coordinator_handoff_and_close_by_id() {
+    use proto::forward_endpoint::Address;
+    use proto::forward_request::{Action, List};
+
+    let mut ssh = Ssh::start();
+    let mut control = ssh.near.connect();
+    set(&mut control, vec![ssh.machine("devenv")], false);
+    machine_link(&mut control, "devenv");
+    let target = ssh.far.root().join("service.sock");
+    let listener = UnixListener::bind(&target).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let created: Vec<_> = [false, true]
+        .into_iter()
+        .map(|reverse| {
+            let entry = forward(&mut control, forward_from(&target, reverse), proto::Outcome::Done)
+                .pop()
+                .unwrap();
+            let Some(Address::Port(port)) = entry.bound.unwrap().address else {
+                panic!("the forward did not return a TCP port");
+            };
+            let port = u16::try_from(port).unwrap();
+            forward_round_trip(&listener, port);
+            (entry.id, port)
+        })
+        .collect();
+    drop(control);
+    assert_eq!(ssh.calls("devenv"), 1);
+
+    let replaced = ssh.near.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{replaced:?}");
+    let mut restored = ssh.near.connect();
+    let listed = || Action::List(List { machine: Some("devenv".into()) });
+    until(
+        "both SSH forwards to reconnect",
+        || {
+            let found = forward(&mut ssh.near.connect(), listed(), proto::Outcome::Done);
+            found.len() == created.len() && found.iter().all(|entry| entry.active)
+        },
+        || format!("{:?}", ssh.statuses()),
+    );
+    for (id, port) in created {
+        let found = forward(&mut restored, listed(), proto::Outcome::Done);
+        assert!(found.iter().any(|entry| {
+            entry.id == id
+                && entry.bound.as_ref().and_then(|end| end.address.as_ref())
+                    == Some(&Address::Port(u32::from(port)))
+        }));
+        forward_round_trip(&listener, port);
+        forward(&mut restored, Action::Remove(id), proto::Outcome::Done);
+        until(
+            "the removed listener to close",
+            || TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err(),
+            || format!("port {port} is still listening"),
+        );
+    }
+    assert!(forward(&mut restored, listed(), proto::Outcome::Done).is_empty());
+    assert_eq!(ssh.calls("devenv"), 2);
 }
 
 #[test]

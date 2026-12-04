@@ -211,6 +211,11 @@ checking ssh slow to start on a loaded machine: it is logged as `tunnel.slow` an
 only a second timeout ends it. Ending on the first cost seven panes their bridges on a master that was working
 (kan a_2YQCqiInL).
 
+**User forwards belong to the SSH coordinator.** The listening daemon binds an IPv4 loopback
+port or a Unix socket in a private directory. The master carries traffic over a separate Unix
+socket for each forward. A reverse listener follows its control connection to the coordinator.
+The desired forwards survive reconnects and daemon handoff. See `docs/cli/ssh.md` for their lifetime.
+
 **Muster's SSH clients leave the control path to the master.** Every ssh that runs a command over a master pins
 `ControlMaster=no` and `ControlPersist=no`, because under a personal config's `ControlMaster auto` a client that finds
 nothing answering its `-S` path becomes the master for it, with no forward, and `-O check` then calls a tunnel healthy

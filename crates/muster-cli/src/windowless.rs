@@ -384,7 +384,7 @@ pub(crate) fn answered(
 }
 
 /// [`answered`], giving up on an answer that has not come within `patience`.
-fn answered_within(
+pub(crate) fn answered_within(
     mut stream: UnixStream,
     socket: &Path,
     service: daemon_proto::request::Service,

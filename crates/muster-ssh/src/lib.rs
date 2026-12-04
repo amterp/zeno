@@ -29,6 +29,7 @@ pub use left_behind::{end_left_behind, tunnel_path};
 pub use remote::{Platform, Remote, quoted};
 pub use tunnel::end_master_at;
 pub use tunnel::{
-    Failure, FailureKind, Forward, Report, Reverse, State, Tunnel, WindowForward, master_arguments,
-    remote_environment, remote_environment_classified, reverse_arguments,
+    Failure, FailureKind, Forward, MasterIdentity, Report, Reverse, State, Tunnel, WindowForward,
+    connect_streamlocal, master_arguments, remote_environment, remote_environment_classified,
+    reverse_arguments,
 };

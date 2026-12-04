@@ -57,6 +57,11 @@ pub const TOPICS: &[Topic] = &[
         text: include_str!("../../../docs/cli/harnesses.md"),
     },
     Topic {
+        name: "ssh",
+        about: "forward TCP ports and Unix sockets across Muster's SSH links",
+        text: include_str!("../../../docs/cli/ssh.md"),
+    },
+    Topic {
         name: "plugins",
         about: "checking a Lua plugin and running its tests, with no daemon",
         text: include_str!("../../../docs/cli/plugins.md"),

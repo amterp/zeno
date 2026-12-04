@@ -361,6 +361,7 @@ pub(crate) fn serve(
     );
     let peer = attribution::peer_pid(&stream);
     let reader_ended = Arc::new(AtomicBool::new(false));
+    let mut forward_lease = None;
 
     loop {
         let request = match connection::receive::<proto::Request>(&mut stream) {
@@ -444,6 +445,26 @@ pub(crate) fn serve(
             Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::StopLinkedDaemon(asked)),
             })) => Handled::Reply(shared.machine_links.stop_linked_daemon(&asked)),
+            Some(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::Forward(asked)),
+            })) => Handled::Reply(shared.machine_links.forward(asked)),
+            Some(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::ForwardLease(asked)),
+            })) => {
+                let reply = if forward_lease.is_some() {
+                    Reply::refused("this connection already holds a reverse listener")
+                } else {
+                    match crate::forwards::ServingLease::bind(&asked) {
+                        Ok(lease) => {
+                            let reply = lease.answer();
+                            forward_lease = Some(lease);
+                            reply
+                        }
+                        Err(why) => Reply::refused(why),
+                    }
+                };
+                Handled::Reply(reply)
+            }
             Some(Service::Pane(proto::PaneRequest {
                 request: Some(pane_request::Request::Delegate(req)),
             })) => {

@@ -20,6 +20,7 @@ use muster_ssh::{Failure, FailureKind, Forward, Remote, Report, State, Tunnel};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::forwards::{self, CurrentLink};
 use crate::messages::peer;
 use crate::session::{HANDING_OVER, Reply, Shared};
 
@@ -34,6 +35,7 @@ pub(crate) struct MachineLinks {
 struct Configured {
     saved: Option<Saved>,
     workers: BTreeMap<String, Arc<Worker>>,
+    forwards: forwards::Table,
     paused: bool,
 }
 
@@ -189,6 +191,38 @@ impl MachineLinks {
         Reply::done()
     }
 
+    pub(crate) fn forward(&self, asked: proto::ForwardRequest) -> Reply {
+        use proto::forward_request::Action;
+
+        let mut state = poison::lock(&self.state, "machine links");
+        match asked.action {
+            Some(Action::List(list)) => {
+                forwards::listed(state.forwards.list(list.machine.as_deref()))
+            }
+            _ if state.paused => Reply::refused(HANDING_OVER),
+            Some(Action::Add(spec)) => {
+                let Some(worker) = state.workers.get(&spec.machine).cloned() else {
+                    return Reply::not_there(format!(
+                        "no configured SSH link named {}",
+                        spec.machine
+                    ));
+                };
+                match state.forwards.add(worker.machine.clone(), spec, worker.forward_link()) {
+                    Ok(entry) => forwards::listed(vec![entry]),
+                    Err(why) => Reply::refused(why),
+                }
+            }
+            Some(Action::Remove(id)) => {
+                if state.forwards.remove(&id) {
+                    Reply::done()
+                } else {
+                    Reply::not_there(format!("no SSH forward named {id}"))
+                }
+            }
+            None => Reply::unsupported(),
+        }
+    }
+
     pub(crate) fn start(shared: &Arc<Shared>) {
         let links = &shared.machine_links;
         let mut state = poison::lock(&links.state, "machine links");
@@ -199,13 +233,36 @@ impl MachineLinks {
     pub(crate) fn pause(&self) {
         let mut state = poison::lock(&self.state, "machine links");
         state.paused = true;
+        state.forwards.pause();
         for worker in std::mem::take(&mut state.workers).into_values() {
             worker.stop();
         }
     }
 
+    pub(crate) fn forwards_for_handoff(&self) -> proto::handoff::ForwardTable {
+        poison::lock(&self.state, "machine links").forwards.carried()
+    }
+
+    pub(crate) fn adopt_forwards(
+        &self,
+        handed: proto::handoff::ForwardTable,
+    ) -> Result<(), String> {
+        let mut state = poison::lock(&self.state, "machine links");
+        let machines = state.saved.as_ref().map_or(&[][..], |saved| saved.machines.as_slice());
+        state.forwards = forwards::Table::from_handoff(handed, machines)?;
+        Ok(())
+    }
+
     fn reconcile(&self, shared: &Arc<Shared>, state: &mut Configured, retry_refused: bool) {
         let Some(saved) = &state.saved else { return };
+        state.forwards.retain(&saved.machines);
+        if state.workers.values().any(|worker| {
+            (retry_refused && worker.is_refused())
+                || saved.suspended.contains(&worker.machine.name)
+                    != worker.suppress_start.load(Ordering::Acquire)
+        }) {
+            state.forwards.pause();
+        }
         state.workers.retain(|name, worker| {
             let remains = saved.machines.iter().any(|machine| machine.name == *name);
             let same = remains && saved.machines.contains(&worker.machine);
@@ -240,6 +297,7 @@ impl MachineLinks {
                 worker.report(shared, api::MachineLinkState::Unreachable, error.to_string());
             }
         }
+        state.forwards.resume(|machine| state.workers.get(&machine.name).map(Worker::forward_link));
     }
 
     fn assets(&self) -> Carried {
@@ -302,6 +360,19 @@ struct LinkState {
 }
 
 impl Worker {
+    fn forward_link(self: &Arc<Self>) -> CurrentLink {
+        let worker = Arc::downgrade(self);
+        Arc::new(move || {
+            let worker = worker.upgrade()?;
+            let state = poison::lock(&worker.state, "machine link");
+            let (tunnel, _) = state.tunnel.as_ref()?;
+            Some(forwards::Link {
+                remote: tunnel.remote().only_master(),
+                daemon_socket: PathBuf::from(tunnel.local_socket_path()),
+            })
+        })
+    }
+
     fn new(machine: proto::SshMachine, suspended: bool) -> Worker {
         Worker {
             machine,

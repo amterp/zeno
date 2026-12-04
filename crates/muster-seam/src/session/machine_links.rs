@@ -35,7 +35,7 @@ static SENDING: Mutex<()> = Mutex::new(());
 const PROBLEM: &str = "machine-links-configuration";
 
 pub(crate) fn remember_in(directory: Option<&Path>) {
-    let record = directory.map(|directory| directory.join("ssh-coordinator"));
+    let record = directory.map(|directory| directory.join(proto::install::SSH_COORDINATOR_FILE));
     let owner = record
         .as_ref()
         .and_then(|path| std::fs::read_to_string(path).ok())

@@ -100,6 +100,7 @@ pub enum Asking {
     Print(String),
     /// A Lua plugin's files, read from this machine's disk and answered here.
     Plugin(PluginTask),
+    Forward(crate::forward::Command),
     /// Every window on this machine, asked the same thing and answered together.
     Survey {
         closed: bool,
@@ -274,6 +275,11 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum What {
+    /// Manage TCP and Unix socket forwards on configured SSH machines
+    Forward {
+        #[command(subcommand)]
+        command: crate::forward::Command,
+    },
     /// What the window is showing: its daemons, its tabs, its panes, and what each agent is doing
     #[command(args_conflicts_with_subcommands = true)]
     Window {
@@ -1709,6 +1715,7 @@ pub fn parse(
         }
         What::Daemons => send(request::Payload::ReadDaemons(ReadDaemons {})),
         What::Events => Asking::Events,
+        What::Forward { command } => Asking::Forward(command.clone()),
         What::Upgrade => send(request::Payload::UpgradeMuster(UpgradeMuster {})),
         // The window's verb among the daemon's: a conversation is shown in a window. No daemon
         // is named, which the core reads as this machine's: the human is homed here, and a group
@@ -1963,6 +1970,7 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         }
         Asking::Print(_)
         | Asking::Plugin(_)
+        | Asking::Forward(_)
         | Asking::CloseWindow(_)
         | Asking::Install { .. }
         | Asking::RefreshAdapter { .. }
