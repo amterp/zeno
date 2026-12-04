@@ -72,6 +72,14 @@ pub fn failure_check(harness: &str) -> String {
     )
 }
 
+/// The inode of the socket at `path`; none for anything else, which is looked at and never
+/// opened, as a FIFO would block its opener.
+pub fn socket_inode(path: &str) -> Option<u64> {
+    use std::os::unix::fs::FileTypeExt;
+    let found = std::fs::metadata(path).ok()?;
+    found.file_type().is_socket().then(|| found.ino())
+}
+
 pub fn inode(socket: &str) -> std::io::Result<u64> {
     std::fs::metadata(socket).map(|metadata| metadata.ino())
 }

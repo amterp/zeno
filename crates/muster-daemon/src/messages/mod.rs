@@ -767,11 +767,13 @@ pub(crate) fn as_nested(mut request: proto::MsgRequest, its_own: bool) -> proto:
     request
 }
 
-/// Takes the caller's inbox from the sockets its environment named, as [`inbox_among`] chooses,
-/// with the harness whose adapter declares it and the wake it declares now, which the
-/// participant keeps. Before the manifests load, nothing can say which socket is an inbox, and
-/// the caller has none. An inbox a caller gives itself brings no wake: only an adapter says what
-/// a wake is.
+/// Takes the caller's inbox from the paths its environment named, with the harness whose
+/// adapter declares it and the wake it declares now, which the participant keeps. The inbox of
+/// the harness its hooks name (`harness`), when that harness declares one and the caller offers
+/// it; with none named, as [`inbox_among`] chooses among the inboxes of every harness in use.
+/// Only a path in a variable some adapter declares is looked at, and only to see that it is a
+/// socket. Before the manifests load, nothing can say which path is an inbox, and the caller has
+/// none. An inbox a caller gives itself brings no wake: only an adapter says what a wake is.
 pub(crate) fn choose_inbox(shared: &Shared, request: &mut proto::MsgRequest) {
     let Some(caller) = request.caller.as_mut() else { return };
     let offered = std::mem::take(&mut caller.offered);
@@ -797,51 +799,46 @@ pub(crate) fn choose_inbox(shared: &Shared, request: &mut proto::MsgRequest) {
         );
         return;
     };
-    let candidates: Vec<Candidate> = manifests
-        .adapters()
-        .into_iter()
-        .filter_map(|(id, adapter)| {
-            let declared = adapter.inbox()?;
-            let offer = offered.iter().find(|offer| offer.variable == declared.environment)?;
-            Some(Candidate { harness: id.to_string(), offer, wake: &declared.wake })
-        })
-        .collect();
-    let variable_of = |harness: &str| {
+    // A harness's own inbox, as its adapter declares it, when the caller offers it.
+    let inbox_of = |harness: &str| {
         let adapter = manifests.adapter_for(harness)?;
-        adapter.inbox().map(|declared| declared.environment.clone())
+        let declared = adapter.inbox()?;
+        let offer = offered.iter().find(|offer| offer.variable == declared.environment)?;
+        Some(Candidate {
+            harness: harness.to_string(),
+            socket: &offer.socket,
+            variable: &offer.variable,
+            inode: inbox::socket_inode(&offer.socket)?,
+            wake: declared.wake.clone(),
+        })
     };
     let pane = caller.pane.clone().filter(|pane| !pane.is_empty());
-    let in_its_pane = || {
-        pane.as_deref()
-            .and_then(|pane| agent_in_pane(shared, pane))
-            .and_then(|agent| variable_of(&agent))
-    };
-    let accepting =
-        |candidate: &Candidate| inbox::alive(&candidate.offer.socket, candidate.offer.inode);
-    let chosen = match named.as_deref().map(variable_of) {
-        // Its hooks speak for a harness whose sessions have no inbox.
-        Some(None) => Ok(None),
-        named => inbox_among(&candidates, named.flatten().as_deref(), in_its_pane, accepting),
+    // A harness's hooks know which harness they are; one with no inbox has none.
+    let chosen = if let Some(named) = named.as_deref() {
+        Ok(inbox_of(named))
+    } else {
+        let candidates: Vec<Candidate> =
+            manifests.adapters().into_iter().filter_map(|(id, _)| inbox_of(id)).collect();
+        let in_its_pane = || {
+            let agent = agent_in_pane(shared, pane.as_deref()?)?;
+            inbox_of(&agent)
+        };
+        inbox_among(&candidates, in_its_pane, inbox::alive)
     };
     match chosen {
         Ok(chosen) => {
             caller.inbox = chosen.map(|chosen| proto::msg_request::Inbox {
-                socket: chosen.offer.socket.clone(),
-                inode: chosen.offer.inode,
-                harness: chosen.harness.clone(),
-                variable: chosen.offer.variable.clone(),
-                wake: chosen.wake.to_string(),
+                socket: chosen.socket.to_string(),
+                inode: chosen.inode,
+                harness: chosen.harness,
+                variable: chosen.variable.to_string(),
+                wake: chosen.wake,
             });
         }
         Err(unsure) => log::warn(
             "msg.inbox.unchosen",
             fields! {
                 "pane" => pane.as_deref().unwrap_or(""),
-                "offered" => candidates
-                    .iter()
-                    .map(|candidate| format!("{}={}", candidate.harness, candidate.offer.socket))
-                    .collect::<Vec<_>>()
-                    .join(","),
                 "error" => unsure,
                 "impact" => "the caller is taken for its pane's agent, or the human outside a \
                              pane, for this one request, and is not woken through an inbox",
@@ -851,51 +848,65 @@ pub(crate) fn choose_inbox(shared: &Shared, request: &mut proto::MsgRequest) {
     }
 }
 
-/// A socket a caller offered whose variable a harness in use declares, as that harness's inbox.
-#[derive(Debug)]
+/// A socket a caller offered, in the variable a harness's adapter declares, as that harness's
+/// inbox.
+#[derive(Debug, Clone, PartialEq)]
 struct Candidate<'a> {
     harness: String,
-    offer: &'a proto::msg_request::Inbox,
-    wake: &'a str,
+    socket: &'a str,
+    variable: &'a str,
+    inode: u64,
+    wake: String,
 }
 
-/// Which of `candidates` is the caller's own inbox. The one in `named`, the variable of the harness
-/// its hooks named, if offered; else the only candidate;
-/// else, of several, the only one `accepting` a connection, since a socket a session left behind
-/// in an environment is no inbox; else, of several accepting, the one whose variable the agent
-/// detected in the caller's pane declares (`in_its_pane`). Several sessions' inboxes are offered
-/// by a session started inside another's, and the outer one is not the caller: when nothing says
-/// which is, the caller has none, with why.
-fn inbox_among<'c, 'a>(
-    candidates: &'c [Candidate<'a>],
-    named: Option<&str>,
-    in_its_pane: impl FnOnce() -> Option<String>,
-    accepting: impl Fn(&Candidate<'a>) -> bool,
-) -> Result<Option<&'c Candidate<'a>>, &'static str> {
-    if let Some(named) = named {
-        return Ok(candidates.iter().find(|candidate| candidate.offer.variable == named));
+/// Which of `candidates`, the inboxes the harnesses in use declare among those a caller offered,
+/// is its own when its hooks did not say. The only socket; else, of several, the only one
+/// `accepting` a connection, since a session that has ended leaves its socket's variable behind
+/// in what it started; else the inbox of the agent detected in the caller's pane
+/// (`in_its_pane`), if it is one of those sockets. One socket that two harnesses declare with
+/// different wakes takes the pane's word too. A session started inside another's offers both
+/// sessions' inboxes, and the outer one is not the caller: when nothing says which is, the
+/// caller has none, with why.
+fn inbox_among<'a>(
+    candidates: &[Candidate<'a>],
+    in_its_pane: impl FnOnce() -> Option<Candidate<'a>>,
+    accepting: impl Fn(&str, u64) -> bool,
+) -> Result<Option<Candidate<'a>>, &'static str> {
+    let mut sockets: Vec<(&str, u64)> =
+        candidates.iter().map(|candidate| (candidate.socket, candidate.inode)).collect();
+    sockets.sort_unstable();
+    sockets.dedup();
+    let several = sockets.len() > 1;
+    if several {
+        sockets.retain(|&(socket, inode)| accepting(socket, inode));
     }
-    if candidates.len() < 2 {
-        return Ok(candidates.first());
-    }
-    let accepting: Vec<&Candidate> = candidates.iter().filter(|c| accepting(c)).collect();
-    match accepting[..] {
-        [one] => return Ok(Some(one)),
-        [] => {
+    match sockets[..] {
+        [] if several => {
             return Err("several harnesses' inboxes are in its environment, and none accepts a \
-                          connection");
+                        connection");
+        }
+        [] => return Ok(None),
+        [one] => {
+            let mut declaring =
+                candidates.iter().filter(|candidate| (candidate.socket, candidate.inode) == one);
+            let first = declaring.next().expect("a socket comes from a candidate");
+            if declaring.all(|other| other.wake == first.wake) {
+                return Ok(Some(first.clone()));
+            }
         }
         _ => {}
     }
+    let unsure = if sockets.len() == 1 {
+        "two harnesses in use declare its inbox's variable with different wakes, and no agent \
+         detected in its pane says which it runs"
+    } else {
+        "several harnesses' inboxes in its environment accept a connection, and neither its \
+         hooks nor the agent in its pane says which is its own"
+    };
     in_its_pane()
-        .and_then(|variable| {
-            accepting.into_iter().find(|candidate| candidate.offer.variable == variable)
-        })
+        .filter(|candidate| sockets.contains(&(candidate.socket, candidate.inode)))
         .map(Some)
-        .ok_or(
-            "several harnesses' inboxes in its environment accept a connection, and neither \
-                its hooks nor the agent in its pane says which is its own",
-        )
+        .ok_or(unsure)
 }
 
 /// The agent detected in `pane`, by id.
@@ -3360,55 +3371,68 @@ mod tests {
         assert_eq!(harness_from("", || None), (None, "the agent in its pane"));
     }
 
-    fn offer(variable: &str) -> proto::msg_request::Inbox {
-        proto::msg_request::Inbox {
-            socket: format!("/tmp/{variable}.sock"),
-            variable: variable.to_string(),
-            ..Default::default()
+    /// A candidate of the harness `harness`, on the socket `socket`, woken with `wake`.
+    fn candidate<'a>(harness: &str, socket: &'a str, wake: &str) -> Candidate<'a> {
+        Candidate {
+            harness: harness.to_string(),
+            socket,
+            variable: "",
+            inode: 1,
+            wake: wake.to_string(),
         }
     }
 
-    /// The variables of the candidates `inbox_among` chooses from, or why it chose none.
+    /// The harness `inbox_among` chooses, given the harness in the caller's pane and the sockets
+    /// accepting a connection, or why it chose none.
     fn chosen(
-        offered: &[proto::msg_request::Inbox],
-        named: Option<&str>,
+        candidates: &[Candidate],
         in_its_pane: Option<&str>,
         accepting: &[&str],
     ) -> Result<Option<String>, &'static str> {
-        let candidates: Vec<Candidate> = offered
-            .iter()
-            .map(|offer| Candidate { harness: offer.variable.to_lowercase(), offer, wake: "" })
-            .collect();
-        let pane = || in_its_pane.map(str::to_string);
-        let accepts =
-            |candidate: &Candidate| accepting.contains(&candidate.offer.variable.as_str());
-        inbox_among(&candidates, named, pane, accepts)
-            .map(|chosen| chosen.map(|chosen| chosen.offer.variable.clone()))
+        let pane = || {
+            let harness = in_its_pane?;
+            candidates.iter().find(|candidate| candidate.harness == harness).cloned()
+        };
+        let accepts = |socket: &str, _| accepting.contains(&socket);
+        inbox_among(candidates, pane, accepts).map(|chosen| chosen.map(|chosen| chosen.harness))
     }
 
     /// A session started inside another's has both inboxes in its environment, and either may be
-    /// listed first. Its hooks name its own; failing that, a socket left behind by a session that
-    /// has ended is passed over, and of two live ones the agent in its pane decides. With nothing
-    /// to go on the caller has none rather than the outer session's.
+    /// listed first. A socket left behind by a session that has ended is passed over, and of two
+    /// live ones the agent in its pane decides. With nothing to go on the caller has none rather
+    /// than the outer session's.
     #[test]
-    fn of_several_inboxes_the_caller_s_is_named_else_the_only_live_one_else_its_pane_s() {
-        let (outer, inner) = (offer("OUTER"), offer("INNER"));
+    fn of_several_inboxes_the_caller_s_is_the_only_live_one_else_its_pane_s() {
+        let (outer, inner) = (candidate("gear", "/outer", "g"), candidate("cog", "/inner", "c"));
         let both = [outer.clone(), inner.clone()];
-        let some = |variable: &str| Ok(Some(variable.to_string()));
+        let some = |harness: &str| Ok(Some(harness.to_string()));
 
-        assert_eq!(chosen(&[], None, None, &[]), Ok(None));
-        assert_eq!(chosen(std::slice::from_ref(&outer), None, None, &[]), some("OUTER"));
-        assert_eq!(chosen(&both, Some("INNER"), Some("OUTER"), &["OUTER"]), some("INNER"));
-        assert_eq!(chosen(std::slice::from_ref(&outer), Some("INNER"), None, &["OUTER"]), Ok(None));
+        assert_eq!(chosen(&[], None, &[]), Ok(None));
+        assert_eq!(chosen(std::slice::from_ref(&outer), None, &[]), some("gear"));
 
-        assert_eq!(chosen(&both, None, None, &["INNER"]), some("INNER"));
-        assert_eq!(chosen(&both, None, None, &["OUTER"]), some("OUTER"));
-        assert!(chosen(&both, None, None, &[]).is_err());
+        assert_eq!(chosen(&both, None, &["/inner"]), some("cog"));
+        assert_eq!(chosen(&both, None, &["/outer"]), some("gear"));
+        assert!(chosen(&both, None, &[]).is_err());
 
-        let live = ["OUTER", "INNER"];
-        assert_eq!(chosen(&both, None, Some("INNER"), &live), some("INNER"));
-        assert!(chosen(&both, None, None, &live).is_err());
-        assert!(chosen(&both, None, Some("ELSEWHERE"), &live).is_err());
+        let live = ["/outer", "/inner"];
+        assert_eq!(chosen(&both, Some("cog"), &live), some("cog"));
+        assert!(chosen(&both, None, &live).is_err());
+        assert!(chosen(&both, Some("elsewhere"), &live).is_err());
+        assert!(
+            chosen(&both, Some("gear"), &["/inner"])
+                .is_ok_and(|chosen| chosen == Some("cog".into()))
+        );
+    }
+
+    /// Two harnesses can declare the same variable. Where they agree on the wake it does not
+    /// matter which; where they do not, only the agent in the caller's pane says.
+    #[test]
+    fn one_socket_two_harnesses_declare_differently_is_the_pane_s_to_say() {
+        let agreeing = [candidate("cog", "/s", "w"), candidate("gear", "/s", "w")];
+        assert_eq!(chosen(&agreeing, None, &[]), Ok(Some("cog".to_string())));
+        let differing = [candidate("cog", "/s", "c"), candidate("gear", "/s", "g")];
+        assert_eq!(chosen(&differing, Some("gear"), &[]), Ok(Some("gear".to_string())));
+        assert!(chosen(&differing, None, &[]).is_err());
     }
 
     #[test]

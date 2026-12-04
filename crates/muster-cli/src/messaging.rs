@@ -8,7 +8,6 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Read;
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -352,22 +351,17 @@ fn post_body(
     }
 }
 
-/// Every Unix socket the environment names, with the variable naming it: the daemon takes the
-/// caller's inbox from among them, by which variable a harness's adapter declares. Only absolute
-/// paths are looked at, and only their metadata, so a FIFO is never opened.
+/// Every variable in the environment holding an absolute path, as a caller's inbox may: the
+/// daemon looks only at those a harness's adapter declares. Nothing here touches the filesystem,
+/// since a path on a mount that hangs would hold up every hook that runs a msg command.
 fn offered_inboxes(environment: &BTreeMap<String, String>) -> Vec<msg_request::Inbox> {
     environment
         .iter()
         .filter(|(_, path)| path.starts_with('/'))
-        .filter_map(|(variable, path)| {
-            let found = std::fs::metadata(path).ok()?;
-            found.file_type().is_socket().then(|| msg_request::Inbox {
-                socket: path.clone(),
-                inode: found.ino(),
-                harness: String::new(),
-                wake: String::new(),
-                variable: variable.clone(),
-            })
+        .map(|(variable, path)| msg_request::Inbox {
+            socket: path.clone(),
+            variable: variable.clone(),
+            ..msg_request::Inbox::default()
         })
         .collect()
 }

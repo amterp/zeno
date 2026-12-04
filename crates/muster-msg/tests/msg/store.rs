@@ -369,7 +369,7 @@ fn an_inbox_kept_without_its_harness_is_the_same_address() {
 
 /// A session is woken the way it was first known to speak for as long as its address holds: a
 /// later command that says nothing, or says otherwise because its harness's adapter has since
-/// changed, leaves the harness and wake known.
+/// changed, leaves the harness and wake known, under whatever name the session takes.
 #[test]
 fn a_session_keeps_the_harness_and_wake_first_known_for_its_address() {
     let mut service = Messaging::new(Memory::default());
@@ -394,4 +394,10 @@ fn a_session_keeps_the_harness_and_wake_first_known_for_its_address() {
     assert_eq!(kept(&service), first);
     service.read(&saying("gear", "[{text:json}]", 1), None, &Everyone).unwrap();
     assert_eq!(kept(&service), first);
+
+    // The same session taking a name of its own brings them along.
+    let renamed = saying("gear", "[{text:json}]", 1);
+    service.join(&renamed, Some("receiver"), Some("g"), &Everyone, 2).unwrap();
+    let inbox = service.participant("receiver").unwrap().inbox.clone().unwrap();
+    assert_eq!((inbox.harness, inbox.wake), first);
 }

@@ -1254,11 +1254,12 @@ message MsgRequest {
     // process-group walk and authorizes the request as the token's pane (overriding `pane`).
     // An invalid, revoked, or expired token is refused, never ignored.
     optional string token = 5;
-    // Every Unix socket the caller's environment names, with the variable naming it. The daemon
-    // takes `inbox` from the one whose variable a harness's adapter in use declares, so that what
-    // a caller is follows the adapters the daemon has loaded. Of several, it takes the one
-    // `harness` names; else the only one still accepting connections; else the one of the harness
-    // detected in the caller's pane; else none.
+    // Every variable in the caller's environment holding an absolute path, each as `variable`
+    // and `socket`, with no inode: the caller looks at no file. The daemon takes `inbox` from a
+    // path that is a socket in a variable some harness's adapter in use declares, so that what a
+    // caller is follows the adapters the daemon has loaded: the inbox of the harness `harness`
+    // names; else the only such socket; else the only one still accepting connections; else the
+    // inbox of the agent detected in the caller's pane; else none.
     repeated Inbox offered = 6;
     // The harness the caller's session runs, by id, as its own hooks say it: which of `offered`
     // is its inbox when its environment names another session's too, as a session started

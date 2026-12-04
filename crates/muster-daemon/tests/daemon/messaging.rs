@@ -197,11 +197,11 @@ fn declaring_an_inbox(id: &str, variable: &str) -> [(String, String); 2] {
 }
 
 impl Inbox {
-    /// This socket, as a caller's environment offers it in `variable`.
+    /// This socket, as a caller's environment offers it in `variable`: by its path alone,
+    /// which the daemon looks at only when an adapter declares `variable`.
     fn offered_as(&self, variable: &str) -> msg_request::Inbox {
         msg_request::Inbox {
             socket: self.path.display().to_string(),
-            inode: std::fs::metadata(&self.path).expect("the socket exists").ino(),
             variable: variable.to_string(),
             ..Default::default()
         }
@@ -278,6 +278,28 @@ fn a_caller_offered_a_stale_inbox_first_is_woken_through_the_live_one() {
     assert!(live.next_wake()[0]["sprocket"].is_string());
 }
 
+/// Two harnesses can declare the same variable with different wakes, as a fork of a harness can.
+/// A session whose hooks name its harness is woken with that harness's line.
+#[test]
+fn a_session_whose_hooks_name_its_harness_is_woken_as_that_harness_declares() {
+    let files = [
+        declaring_an_inbox("gear", "SESSION_INBOX"),
+        declaring_an_inbox("sprocket", "SESSION_INBOX"),
+    ];
+    let files: Vec<(&str, &str)> =
+        files.iter().flatten().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+    let daemon = Daemon::start_with_files(&files);
+    let mut control = daemon.connect();
+    let (a, b) = (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "b"));
+    join(&mut control, &a.caller(), "a", "g");
+    join(&mut control, &offering(vec![b.offered_as("SESSION_INBOX")], Some("sprocket")), "b", "g");
+
+    let posted = expect(&mut control, post(&a.caller(), "the parser is in"), proto::Outcome::Done);
+
+    assert_eq!(reached(&posted), [("b".to_string(), msg_answer::Reach::Woken)]);
+    assert!(b.next_wake()[0]["sprocket"].is_string());
+}
+
 /// A session is woken the way its harness's adapter said when it joined, for as long as it
 /// runs: an edit to the adapter, loaded while the session's socket stays live, changes the line
 /// for sessions that join after it and not for one already speaking the old one.
@@ -295,13 +317,25 @@ fn editing_an_adapter_leaves_a_running_session_woken_as_it_joined() {
     join(&mut control, &a.caller(), "a", "g");
     join(&mut control, &joined(&b), "b", "g");
 
-    let log = || std::fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
-    let loads = || log().matches("\"event\":\"daemon.detect.loaded\"").count();
-    let before = loads();
     let adapter = daemon.root().join("home/.muster/harnesses/sprocket/adapter.toml");
-    let edited = std::fs::read_to_string(&adapter).unwrap().replace("to_the_fake_agent", "edited");
+    let edited = std::fs::read_to_string(&adapter)
+        .unwrap()
+        .replace("to_the_fake_agent", "edited")
+        .replace("Fake Agent", "Edited Agent");
     std::fs::write(&adapter, edited).unwrap();
-    until_some("the daemon to load the edited adapter", || (loads() > before).then_some(()));
+    // The harnesses the daemon lists are the ones in use, so the new name says the edit is.
+    until_some("the daemon to put the edited adapter in use", || {
+        let asked = expect(
+            &mut control,
+            session(session_request::Request::ReadHarnesses(session_request::ReadHarnesses {})),
+            proto::Outcome::Done,
+        );
+        let Some(proto::answer::Detail::Harnesses(harnesses)) = asked.answer.detail else {
+            panic!("ReadHarnesses answered {:?}", asked.answer);
+        };
+        let sprocket = harnesses.manifests.into_iter().find(|manifest| manifest.id == "sprocket");
+        sprocket.filter(|sprocket| sprocket.adapter == "Edited Agent").map(drop)
+    });
 
     let posted = expect(&mut control, post(&a.caller(), "the parser is in"), proto::Outcome::Done);
     assert_eq!(reached(&posted), [("b".to_string(), msg_answer::Reach::Woken)]);

@@ -318,12 +318,14 @@ command, for as long as its socket stays the same one, so editing `wake` changes
 session already running: sessions that start once the daemon has loaded the edit get the new line.
 
 A session started inside another's has both sessions' variables set when the two harnesses each
-declare an inbox. Of the declared sockets a command's environment names, the daemon takes the one
-whose harness `muster msg --harness <id>` names, which a harness's hooks pass for that reason;
-else the only one that accepts a connection, since a session that has ended leaves its variable
-behind in what it started; else the one whose harness is the agent detected in the command's
-pane. When none of these says, the command has no inbox, rather than the outer session's, and the
-daemon's log says why under `msg.inbox.unchosen`.
+declare an inbox. `muster msg` hands the daemon every variable holding an absolute path, without
+looking at the files, and the daemon looks only at the ones an adapter in use declares. It takes
+the inbox of the harness `muster msg --harness <id>` names, which a harness's hooks pass for that
+reason; else the only declared socket; else the only one that accepts a connection, since a
+session that has ended leaves its variable behind in what it started; else the inbox of the agent
+detected in the command's pane. That agent also decides between two harnesses that declare the
+same variable with different wakes. When none of these says, the command has no inbox, rather than
+the outer session's, and the daemon's log says why under `msg.inbox.unchosen`.
 
 The daemon reads the directory when it starts and looks at it every couple of seconds, as it does
 `~/.muster/agent-detection/`. It ignores a directory, saying why in `muster harness list`, when:

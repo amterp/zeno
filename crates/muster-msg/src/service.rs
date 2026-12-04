@@ -2808,6 +2808,19 @@ impl<S: Store> Messaging<S> {
     /// address belongs to one participant, so any other holding it lets go, and one that is left
     /// holding nothing - a default name the caller has since replaced with its own - goes.
     pub(crate) fn adopt(&mut self, name: &str, caller: &Caller) {
+        // Whoever holds the address now, this name or the one it is moving from, knows how its
+        // session was first known to speak.
+        let inbox = caller.inbox.as_ref().map(|given| {
+            let holding = |participant: &Participant| participant.inbox.as_ref() == Some(given);
+            let held =
+                self.participants.get(name).filter(|own| holding(own)).or_else(|| {
+                    self.participants.values().find(|participant| holding(participant))
+                });
+            match held.and_then(|held| held.inbox.as_ref()) {
+                Some(kept) => kept.kept_for(given),
+                None => given.clone(),
+            }
+        });
         let participant =
             self.participants.entry(name.to_string()).or_insert_with(|| Participant::named(name));
         if name == HUMAN {
@@ -2822,11 +2835,8 @@ impl<S: Store> Messaging<S> {
             participant.woken.clear();
             participant.rewoken.clear();
         }
-        if let Some(inbox) = &caller.inbox {
-            participant.inbox = Some(match participant.inbox.as_ref() {
-                Some(kept) if kept == inbox => kept.kept_for(inbox),
-                _ => inbox.clone(),
-            });
+        if inbox.is_some() {
+            participant.inbox = inbox;
             participant.gone = false;
         }
         if caller.pane.is_some() {
