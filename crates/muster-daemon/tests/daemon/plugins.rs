@@ -682,6 +682,58 @@ fn two_panes_nudged_in_one_handler_under_one_op_are_each_posted_and_end_for_thei
     }
 }
 
+const NAMING_MANIFEST: &str = "name = \"naming\"\nversion = \"1.0.0\"\napi = 1\n";
+
+/// Once `builder` is in `g`, writes down its pane and posts it a guarded nudge by that name.
+const NAMING_INIT: &str = r#"
+local posted = false
+muster.on("intent.done", function(ev) muster.store:set("done", tostring(ev.pane)) end)
+muster.every("100ms", function()
+  local group = muster.group("g")
+  if posted or not group then return end
+  for _, member in ipairs(group.members) do
+    if member.name == "builder" then
+      posted = true
+      muster.store:set("member", tostring(member.pane))
+      local ok, id = pcall(muster.post, {
+        group = "g", to = "builder", unless_pending = true, op = "nudge", body = "compact soon",
+      })
+      muster.store:set("posted", (ok and math.type(id) == "integer") and "id" or tostring(id))
+    end
+  end
+end)
+"#;
+
+#[test]
+fn a_guarded_post_to_a_member_joined_under_its_own_name_is_about_its_pane() {
+    let files: &[(&str, &str)] = &[("plugin.toml", NAMING_MANIFEST), ("init.lua", NAMING_INIT)];
+    let daemon = Daemon::start_detecting_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("naming", files)],
+    );
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    let join = proto::msg_request::Join {
+        name: Some("builder".into()),
+        group: Some("g".into()),
+        pull: false,
+    };
+    let joined = proto::request::Service::Msg(proto::MsgRequest {
+        caller: Some(proto::msg_request::Caller { pane: Some("p1".into()), ..Default::default() }),
+        request: Some(proto::msg_request::Request::Join(join)),
+    });
+    expect(&mut control, joined, proto::Outcome::Done);
+
+    let saved = saved_when(&daemon, "naming", "the nudge to builder to end", |saved| {
+        saved["global"]["done"].is_string()
+    });
+    let global = &saved["global"];
+    assert_eq!(global["member"], "p1", "{saved}");
+    assert_eq!(global["posted"], "id", "{saved}");
+    assert_eq!(global["done"], "p1", "{saved}");
+}
+
 const HOLDINGS_MANIFEST: &str = "name = \"holdings\"\nversion = \"1.0.0\"\napi = 1\n";
 
 /// Writes down every `msg.holding` as `member:wake`, and what `muster.holding("g")` answered then.

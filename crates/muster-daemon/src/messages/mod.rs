@@ -376,7 +376,16 @@ impl Messages {
     /// Every group this daemon keeps or copies, as a plugin reads it; `here` is this daemon's id.
     pub(crate) fn plugin_groups(&self, here: &str) -> Vec<muster_lua::host::Group> {
         let summaries = self.service.groups();
-        summaries.iter().map(|summary| crate::plugins::plugin_group(summary, here)).collect()
+        let groups = summaries.iter().map(|summary| crate::plugins::plugin_group(summary, here));
+        groups
+            .map(|mut group| {
+                for member in &mut group.members {
+                    let held = self.service.participant(&member.name);
+                    member.pane = held.and_then(|held| held.pane.clone());
+                }
+                group
+            })
+            .collect()
     }
 
     /// What the API's subscribers have been told of the messages, brought up to date.

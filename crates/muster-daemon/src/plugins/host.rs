@@ -22,8 +22,10 @@ impl Host for DaemonHost {
         let mut world = shared.lock().plugin_world(&self.machine.id);
         world.panes.extend(shared.api.linked.plugin_panes());
         world.groups = shared.messages().plugin_groups(&self.machine.id);
+        // A member here has its participant's pane; one on another machine is found by its
+        // callsign among the mirrored panes.
         for group in &mut world.groups {
-            for member in &mut group.members {
+            for member in group.members.iter_mut().filter(|member| member.pane.is_none()) {
                 member.pane = world
                     .panes
                     .iter()
