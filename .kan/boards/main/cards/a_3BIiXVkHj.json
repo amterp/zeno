@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "sync-harness",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796379593169,
+  "creator": "Alexander Terp",
+  "description": "With `sync_harnesses = true`, an edit to `~/.muster/harnesses/` reaches SSH machines on the next connect or config save. The local daemon already watches that directory for its own reloads, so it could start the sync itself. Raised by the worker that built harness sync (a_3B65Fe4vO).\n\nai-proposed: a behavior change beyond what the sync card asked for; the owner decides.",
+  "id": "a_3BIiXVkHj",
+  "position": "b3v",
+  "provenance": "ai-proposed",
+  "title": "Sync harness directories to SSH machines when ~/.muster/harnesses/ changes, not only on connect or config save",
+  "type": "feature",
+  "updated_at_millis": 1796379593169,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796379593169}
+  ]
+}

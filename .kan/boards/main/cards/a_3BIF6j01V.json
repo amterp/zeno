@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "flaky-fake-ssh-left",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796378461815,
+  "creator": "Alexander Terp",
+  "description": "`left_behind::a_master_whose_muster_is_gone_is_ended_and_a_running_ones_is_not` (crates/muster-ssh/tests/fake_ssh) failed once in a full `./dev` run at load 19 on 2026-12-04: the orphaned master was still running at the five-second assertion. It passes alone. A first look could not tell whether a reused owner PID or an `ssh -O exit` that missed its two-second deadline caused it, because the failure output lacks the fake ssh's request log and the exit call's result. Start by making the failure say which step failed.\n\nAgent-approved: fixes a defect (the owner treats flakes as bugs), overturns no decision, adds no interface, changes nothing outside the repo.",
+  "id": "a_3BIF6j01V",
+  "position": "b29",
+  "provenance": "agent-approved",
+  "title": "Flaky: fake_ssh left_behind master of a gone Muster still running at the 5s assertion under load",
+  "type": "bug",
+  "updated_at_millis": 1796378461815,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796378461815}
+  ]
+}
