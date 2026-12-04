@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "the-gate-s-test",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796405121353,
   "creator": "Alexander Terp",
   "description": "On 2026-12-04 a full `./dev` sat for 40 minutes with no output: `tools/run-tests.py` was waiting on two daemon tests and a whole CLI test binary that would never finish (a test opening a FIFO for writing that nothing would read). Nothing said which binary was stuck; it took `ps` to find them. Give each test binary (and each split test) a deadline well past its usual time, end it there with its process group, and report it as hung, naming the test it was running. It then fails the gate in minutes and says where, rather than holding the gate and the machine's cores.\n\nagent-approved: fixes a defect in the repo's own tooling; nothing a user sees.",
   "id": "a_3BTQdzlW1",
-  "position": "b2V",
+  "position": "Ys4",
   "provenance": "agent-approved",
   "title": "The gate's test runner ends a test binary that runs far past its usual time, naming it",
   "type": "bug",
-  "updated_at_millis": 1796405121353,
+  "updated_at_millis": 1796426172014,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796405121353}
+    {"field":"column","value":"backlog-hi","at":1796405121353},
+    {"field":"column","value":"done","at":1796426172014}
   ]
 }

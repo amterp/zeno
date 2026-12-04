@@ -36,6 +36,12 @@
       "body": "2026-12-04: compactions::an_agent_nudged_before_a_restart_is_nudged_again_after_it (new in the compaction port) timed out waiting for 2 nudges once in the gate and once in 9 runs alone on main; 6 of 6 on the port's own branch. A real race, not load: the second nudge after the restart sometimes never comes. For the test's author (the compaction port) to look at.",
       "author": "Alexander Terp",
       "created_at_millis": 1796421156227
+    },
+    {
+      "id": "c_3BcFOYCFH",
+      "body": "2026-12-04: muster-daemon unit test detect::tests::a_synced_layer_loads_through_the_sync_s_link_and_its_replacement_is_a_change (from the atomic harness sync work) failed once in the gate ('manifests.expect(\"the first load\").agent_named(\"sprite\").is_some()' false) and passed 5 of 5 alone. A unit test in the daemon binary failing only beside its neighbors points at shared process state (an environment variable such as the home or synced directory, or a process-wide manifest cache) rather than load; check what detect.rs's tests set globally.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796426138386
     }
   ],
   "created_at_millis": 1796387919936,
@@ -46,7 +52,7 @@
   "provenance": "agent-approved",
   "title": "Flaky under load: api_corpus::subscribing misses a paneAppeared, fake_ssh foreign_master ends too late",
   "type": "bug",
-  "updated_at_millis": 1796421156228,
+  "updated_at_millis": 1796426138387,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796387919936}
   ]
