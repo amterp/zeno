@@ -1,0 +1,19 @@
+{
+  "_v": 4,
+  "alias": "helpers-and-maker",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796419042416,
+  "creator": "Alexander Terp",
+  "description": "First of the policy ports after compaction (a_3B7OSzarP), in the order and with the mechanism/decision line in round plan plan-3f.md section 1: the decisions (when a maker is told, when an orphaned helper is closed) move to a shipped Lua plugin; delivery, readiness-gated typing and the durable log stay in Rust. Missing primitives are added for every plugin. A disabled or broken helper plugin means no automatic notices or orphan closure, shown in muster plugin list (flint, 2026-12-04). Tests are not weakened; changes say why.\n\nagent-approved: follows from the owner's direction on a_3B7OSzarP, now that the compaction port has landed.",
+  "id": "a_3BZGnKIbs",
+  "parent": "a_3B7OSzarP",
+  "position": "b2X",
+  "provenance": "agent-approved",
+  "title": "Helpers and maker notices run as a built-in Lua plugin",
+  "type": "chore",
+  "updated_at_millis": 1796419042416,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796419042416}
+  ]
+}
