@@ -97,7 +97,7 @@ const CLAUDE_CODE: Harness = Harness {
     extras: "claude-code",
     hooks: include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../extras/claude-code/hooks/hooks.json"
+        "/../../extras/harnesses/claude/plugin/hooks/hooks.json"
     )),
     reports: &[
         (
@@ -201,7 +201,10 @@ fn reported_in(shell: &str, command: &str, scratch: &Scratch) -> String {
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("MUSTER_DAEMON", &daemon)
-        .env("CLAUDE_PLUGIN_ROOT", concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/claude-code"))
+        .env(
+            "CLAUDE_PLUGIN_ROOT",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/harnesses/claude/plugin"),
+        )
         .stdin(Stdio::null());
     let ran = muster_harness::until_exit(&format!("the hook `{command}`"), &mut hook);
     assert!(ran.success(), "a hook never fails a session: {command}");

@@ -202,7 +202,7 @@ fn read_if_unread_says_nothing_when_only_joins_and_leaves_are_new() {
 fn claude_codes_subagent_hook_leaves_messages_for_the_main_agent() {
     let hooks: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../extras/claude-code/messaging-hooks.json"
+        "/../../extras/harnesses/claude/plugin/messaging-hooks.json"
     )))
     .unwrap();
     let command = hooks["hooks"]["PostToolUse"][0]["hooks"][0]["command"].as_str().unwrap();

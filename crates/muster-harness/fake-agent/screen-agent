@@ -56,7 +56,7 @@
 # $HOME/fake-agent-nested-out.
 #
 # `prompt-hooks` has it report, from then on, every line it reads as a prompt it accepted, as
-# Claude Code's UserPromptSubmit hook does with extras/claude-code's hooks: the line as JSON on the
+# Claude Code's UserPromptSubmit hook does with extras/harnesses/claude's hooks: the line as JSON on the
 # stdin of `"$MUSTER_DAEMON" report --agent claude --from accepted-prompt=/prompt`, run as `hook`
 # runs its report, before the line is acted on. Each appends `prompted <status>` to
 # $HOME/fake-agent-reported. The `prompt-hooks` line is the first it reports. `wakes-unreported`

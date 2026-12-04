@@ -1048,7 +1048,10 @@ contains = ["probe-state:working"]
         let _ = std::fs::remove_dir_all(&overrides);
         std::fs::create_dir_all(&overrides).unwrap();
         std::fs::write(overrides.join("broken.toml"), "id = ").unwrap();
+        // Claude Code's manifest is one of the harness directories Muster ships.
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses");
         let detecting = Detecting::start(Directories {
+            shipped: Some(shipped),
             overrides: Some(overrides.clone()),
             ..Directories::default()
         });
@@ -1056,10 +1059,7 @@ contains = ["probe-state:working"]
         let (_, ignored) = detecting.listing().unwrap();
         assert_eq!(ignored.len(), 1, "the broken file is kept as ignored");
 
-        let claude = Manifests::built_in_sources()
-            .find(|(file, _)| *file == "claude.toml")
-            .map(|(_, text)| text)
-            .unwrap();
+        let claude = include_str!("../../../extras/harnesses/claude/manifest.toml");
         std::fs::write(overrides.join("claude.toml"), claude).unwrap();
         std::fs::remove_file(overrides.join("broken.toml")).unwrap();
         let changed = detecting.adopt(detecting.load(&[]));

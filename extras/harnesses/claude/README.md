@@ -16,14 +16,15 @@ listens. Outside a Muster pane neither is set, and nothing here does anything.
 the running Muster carries, and prints the statusline step below. By hand, from this checkout:
 
 ```sh
-claude plugin marketplace add /path/to/muster/extras
+claude plugin marketplace add /path/to/muster/extras/harnesses/claude
 claude plugin install muster@muster
 ```
 
-Or merge the `hooks` in `hooks/hooks.json` into `~/.claude/settings.json`, or a project's
+Or merge the `hooks` in `plugin/hooks/hooks.json` into `~/.claude/settings.json`, or a project's
 `.claude/settings.json`, beside any hooks already there; the plugin's file is in the settings
 format. Claude Code sets `${CLAUDE_PLUGIN_ROOT}` only for a plugin's hooks, so in settings replace
-it, in the `PostCompact` hook, with this directory's path: `/path/to/muster/extras/claude-code`.
+it, in the `PostCompact` hook, with the path of this directory's `plugin/`:
+`/path/to/muster/extras/harnesses/claude/plugin`.
 
 Each hook reports the state its event means, and that state outranks what Muster reads off
 Claude Code's screen, so a Claude Code update that changes its screen does not change what Muster
@@ -124,7 +125,7 @@ command after it:
   "statusLine": {
     "type": "command",
     "refreshInterval": 2,
-    "command": "/path/to/muster/extras/claude-code/statusline.sh ~/.claude/statusline.sh"
+    "command": "/path/to/muster/extras/harnesses/claude/plugin/statusline.sh ~/.claude/statusline.sh"
   }
 }
 ```
@@ -149,7 +150,7 @@ and a Linux devenv may not.
 `messaging-hooks.json` is for a session that takes part in `muster msg` (`muster docs msg`): its
 own hooks fetch its messages, so nothing has to be typed into its pane or held for approval at
 its inbox. Pass it to the sessions that should use it, `claude --settings
-/path/to/muster/extras/claude-code/messaging-hooks.json`, or merge it into a project's
+/path/to/muster/extras/harnesses/claude/plugin/messaging-hooks.json`, or merge it into a project's
 `.claude/settings.json`. It is not in the plugin, because every session with the plugin would
 then take part in messaging.
 

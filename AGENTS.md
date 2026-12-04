@@ -312,7 +312,7 @@ copied unchanged from the pin, which the daemon gives every shell it starts. It 
 daemon rather than inside it, because the bash and zsh scripts are GPLv3 (`packaging/muster-daemon-data/README.md`).
 
 `./dev --claude-code` reaches a model, where `--notarize` reaches only Apple and `--ssh` only what Docker fetches: it
-drives the Claude Code installed here for one turn, in a pane with `extras/claude-code`'s hooks and one without, and
+drives the Claude Code installed here for one turn, in a pane with `extras/harnesses/claude`'s hooks and one without, and
 checks that both the hooks and the screen rules read it working and then idle - which is what says a Claude Code
 update has broken neither - and that a pane's name and its session's follow each other. It compacts both sessions
 through the daemon. It restarts a hooked one in its pane, checking it ends when asked rather than being killed, and
@@ -429,9 +429,9 @@ regenerates on demand; a normal build does it only when the schema's hash change
   message is recorded there (the `fencil` skill), at the level the owner's words support.
 - `extras/` holds things that are Muster-adjacent rather than Muster: a Claude Code skill pointing an agent at
   `muster docs`, each harness's wiring that reports a session's state and its context to the daemon that owns
-  its pane - `extras/claude-code` and `extras/codex`, plugins each harness installs from this directory
-  (MIP-5) - `extras/harnesses/`, the harnesses Muster ships as directories in the format a person's
-  `~/.muster/harnesses/` uses, OpenCode and Antigravity among them (Fencil: `harness-catalog`), and `extras/api-client-go`, a client of
+  its pane - `extras/codex`, a plugin Codex installs from this directory (MIP-5) - `extras/harnesses/`,
+  the harnesses Muster ships as directories in the format a person's `~/.muster/harnesses/` uses,
+  Claude Code, Antigravity and OpenCode among them (Fencil: `harness-catalog`), and `extras/api-client-go`, a client of
   the API generated from its published schema, which the gate neither builds nor runs.
 - `packaging/` is everything that exists only so that Muster can leave this machine: the icon and its source, the
   entitlements a release is signed with, the Homebrew cask - which lives here rather than only in the tap because

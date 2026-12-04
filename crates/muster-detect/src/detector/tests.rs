@@ -2018,7 +2018,8 @@ mod foreground_command {
 
     /// A pane on Claude's real manifest, the agent identified and at the recorded prompt.
     fn at_the_permission_prompt() -> Run {
-        let mut run = Run::with_manifest(include_str!("../../manifests/claude.toml"));
+        let mut run =
+            Run::with_manifest(include_str!("../../../../extras/harnesses/claude/manifest.toml"));
         run.tick();
         run.start_agent();
         run.report(State::Blocked);
@@ -2046,7 +2047,8 @@ mod foreground_command {
     /// and no prompt ever draws.
     #[test]
     fn a_permission_report_with_no_prompt_never_reads_blocked_over_a_command() {
-        let mut run = Run::with_manifest(include_str!("../../manifests/claude.toml"));
+        let mut run =
+            Run::with_manifest(include_str!("../../../../extras/harnesses/claude/manifest.toml"));
         run.tick();
         run.start_agent();
         run.paint(&command());
@@ -2060,7 +2062,8 @@ mod foreground_command {
     /// screen it drew.
     #[test]
     fn a_permission_report_for_a_prompt_the_rules_cannot_read_still_counts() {
-        let mut run = Run::with_manifest(include_str!("../../manifests/claude.toml"));
+        let mut run =
+            Run::with_manifest(include_str!("../../../../extras/harnesses/claude/manifest.toml"));
         run.tick();
         run.start_agent();
         run.paint(&command());

@@ -103,14 +103,14 @@ fn claude_code_is_installed_through_its_own_plugin_commands() {
     assert_eq!(
         home.asked("claude"),
         [
-            format!("plugin marketplace add {}", extras.display()),
+            format!("plugin marketplace add {}", extras.join("harnesses/claude").display()),
             "plugin install muster@muster".to_string()
         ]
     );
     let said = text(&ran.stdout);
     assert!(said.contains("claude said plugin"), "the harness's own output is passed on: {said}");
     assert!(
-        said.contains(&extras.join("claude-code/statusline.sh").display().to_string()),
+        said.contains(&extras.join("harnesses/claude/plugin/statusline.sh").display().to_string()),
         "the statusline, which no command sets, is left to the person: {said}"
     );
 }
@@ -589,7 +589,7 @@ fn a_harness_without_an_adapter_or_a_muster_without_adapters_is_refused() {
     let home = Home::new("refused");
     let ran = home.muster(&["harness", "install", "gemini"]);
     assert_eq!(ran.status.code(), Some(1));
-    assert!(text(&ran.stderr).contains("claude-code, codex, opencode"), "{}", text(&ran.stderr));
+    assert!(text(&ran.stderr).contains("agy, claude, codex, opencode"), "{}", text(&ran.stderr));
 
     std::fs::remove_file(home.extras()).unwrap();
     let ran = home.muster(&["harness", "install", "codex", "--dry-run"]);
@@ -604,7 +604,8 @@ fn the_json_answer_lists_the_commands_and_whether_they_ran() {
     let answer: serde_json::Value = serde_json::from_slice(&ran.stdout).expect("JSON");
     assert_eq!(answer["ran"], false);
     assert_eq!(answer["commands"][1], "claude plugin install muster@muster");
-    assert_eq!(answer["extras"], Path::new(&home.extras()).display().to_string());
+    let directory = home.extras().join("harnesses/claude");
+    assert_eq!(answer["directory"], directory.display().to_string());
 }
 
 #[test]
@@ -1043,11 +1044,7 @@ fn antigravity_refresh_refuses_malformed_or_outside_plugin_paths() {
 /// give the same reason for the broken file, and the other is listed as the override it is.
 #[test]
 fn list_and_check_agree_on_a_broken_manifest_and_list_an_override_equal_to_the_built_in() {
-    let claude = muster_adapters::catalog::BUNDLED
-        .iter()
-        .find(|harness| harness.id == "claude")
-        .expect("claude is bundled")
-        .manifest;
+    let claude = include_str!("../../../../extras/harnesses/claude/manifest.toml");
     let broken = "id = \"broken\"\n[[rules]\n";
     let daemon = muster_harness::Daemon::start_with_overrides(&[
         ("broken.toml", broken),
@@ -1055,6 +1052,8 @@ fn list_and_check_agree_on_a_broken_manifest_and_list_an_override_equal_to_the_b
     ]);
     let home = daemon.root().join("home");
     let overrides = home.join(".muster/agent-detection");
+    // Claude Code's manifest is one of the harness directories Muster ships beside its CLI.
+    std::os::unix::fs::symlink(EXTRAS, home.join(".muster/extras")).unwrap();
     let muster = |arguments: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_muster"))
             .args(arguments)

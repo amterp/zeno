@@ -1,7 +1,7 @@
 id = "agy-context-change-evidence"
 question = "When does Muster report that Antigravity cleared or compacted its context?"
 tags = ["agy", "harnesses", "hooks"]
-paths = ["extras/agy/report.py", "docs/cli/harnesses.md"]
+paths = ["extras/harnesses/agy/plugin/report.py", "docs/cli/harnesses.md"]
 
 [[revisions]]
 id = "x8rvfufd"

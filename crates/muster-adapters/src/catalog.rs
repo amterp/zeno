@@ -3,8 +3,8 @@
 
 use std::io::Write;
 
+use crate::codex;
 use crate::install::{InstallContext, Plan, Run};
-use crate::{claude_code, codex};
 
 #[derive(Debug)]
 pub struct Harness {
@@ -39,26 +39,6 @@ type RefreshRun = fn(&InstallContext<'_>, &mut dyn Write, &mut Run<'_>) -> Resul
 pub struct Refresh {
     pub run: RefreshRun,
 }
-
-const CLAUDE_CODE: Adapter = Adapter {
-    dir: "claude-code",
-    name: "Claude Code",
-    assets: &[
-        ".claude-plugin/marketplace.json",
-        "claude-code/.claude-plugin/plugin.json",
-        "claude-code/hooks/hooks.json",
-        "claude-code/hooks/compacted.sh",
-        "claude-code/messaging-hooks.json",
-        "claude-code/statusline.sh",
-        "claude-code/README.md",
-    ],
-    install: claude_code::install::install,
-    install_failure: " If it says a `muster` marketplace is already added from somewhere else, \
-                      such as a checkout of Muster's source, `claude plugin marketplace remove muster` \
-                      makes room for this one.",
-    copy: None,
-    refresh: None,
-};
 
 const CODEX: Adapter = Adapter {
     dir: "codex",
@@ -101,7 +81,6 @@ macro_rules! bundled {
 
 pub static BUNDLED: &[Harness] = &[
     bundled!("amp", "amp.toml"),
-    bundled!("claude", "claude.toml", CLAUDE_CODE),
     bundled!("cline", "cline.toml"),
     bundled!("codex", "codex.toml", CODEX),
     bundled!("cursor", "cursor.toml"),

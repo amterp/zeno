@@ -415,7 +415,7 @@ fn migrated_regions_slice_recorded_screens_like_legacy_regions() {
     let manifests: &[(&str, &str, RegionPairs<'_>)] = &[
         (
             "claude",
-            include_str!("../../manifests/claude.toml"),
+            include_str!("../../../../extras/harnesses/claude/manifest.toml"),
             &[
                 ("composer", "prompt_box_body"),
                 ("above_composer", "above_prompt_box"),

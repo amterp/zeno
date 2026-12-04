@@ -1,4 +1,4 @@
-//! The Claude Code statusline in `extras/claude-code/`, run as Claude Code runs it. Its hooks,
+//! The Claude Code statusline in `extras/harnesses/claude/plugin/`, run as Claude Code runs it. Its hooks,
 //! and every other harness's, are `harness_hooks`'.
 
 use std::io::Write;
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use crate::support::*;
 
 const STATUSLINE: &str =
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/claude-code/statusline.sh");
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/harnesses/claude/plugin/statusline.sh");
 
 /// What Claude Code hands its statusline command, trailing newline and all.
 const STATUS: &str = "{\"model\":{\"display_name\":\"Opus\"},\"context_window\":\

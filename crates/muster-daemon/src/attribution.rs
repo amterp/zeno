@@ -386,8 +386,12 @@ mod tests {
         }
     }
 
+    /// What a daemon built from this checkout detects with: Claude Code's manifest is one of
+    /// the harness directories Muster ships rather than compiled in.
     fn manifests() -> Manifests {
-        Manifests::built_in()
+        let shipped =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses");
+        Manifests::shipped(&shipped).0
     }
 
     /// The walk's answer, which these cases expect to be an agent when there is one.

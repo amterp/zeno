@@ -16,10 +16,13 @@ use muster_core::diagnostics::clock::format_iso8601;
 use proto::ContextChangeKind::{self, Cleared, Compacted};
 use proto::pane_request;
 
-const CLAUDE_HOOKS: &str =
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/claude-code/hooks/hooks.json"));
+const CLAUDE_HOOKS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../extras/harnesses/claude/plugin/hooks/hooks.json"
+));
 /// The plugin directory Claude Code names in `CLAUDE_PLUGIN_ROOT` for its hooks.
-const CLAUDE_PLUGIN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/claude-code");
+const CLAUDE_PLUGIN: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/harnesses/claude/plugin");
 const CODEX_HOOKS: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/codex/hooks/hooks.json"));
 

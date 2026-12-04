@@ -1265,7 +1265,7 @@ by the next deadline - a quiet period ending, a Return due again, or five second
 section 6).
 
 **An agent whose own hooks fetch its messages is never rung while they run.** A Claude Code session given
-`extras/claude-code/messaging-hooks.json` reads what arrived after each tool call and, when its turn ends, waits in
+`extras/harnesses/claude/plugin/messaging-hooks.json` reads what arrived after each tool call and, when its turn ends, waits in
 the background with `muster msg wait --due`, whose answer starts its next turn. While that wait is connected, or it is
 working and one of its verbs ran in the last five minutes, a post marks it woken and types nothing; otherwise it is
 rung as any agent in a pane is. An agent seen idle with no wait connected is rung for what its hooks were counted

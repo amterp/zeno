@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "muster",
-      "source": "./claude-code",
+      "source": "./plugin",
       "description": "Reports Claude Code's state and sub-agents to the Muster daemon that owns its pane."
     }
   ]

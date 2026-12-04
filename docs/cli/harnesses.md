@@ -217,7 +217,7 @@ since Claude Code takes a statusline only from its settings.
     claude plugin marketplace add <extras>
     claude plugin install muster@muster
 
-`extras/claude-code/README.md` has the statusline and the messaging hooks.
+`extras/harnesses/claude/README.md` has the statusline and the messaging hooks.
 
 **Codex**: a plugin for its hooks, optional messaging hooks, and its shared app-server turned off.
 

@@ -1,4 +1,4 @@
-//! What `extras/claude-code/hooks/hooks.json` tells the daemon, run as Claude Code runs it: each
+//! What `extras/harnesses/claude/plugin/hooks/hooks.json` tells the daemon, run as Claude Code runs it: each
 //! command through a shell, the hook's input on stdin, `$MUSTER_DAEMON` naming a program that
 //! writes down what it was asked.
 //!
@@ -18,7 +18,10 @@ const RECORDED_HOOKS: &str =
     include_str!("../../../../corpus/claude-code-2.1.318/background-hooks.jsonl");
 
 fn hooks() -> Value {
-    serde_json::from_str(include_str!("../../../../extras/claude-code/hooks/hooks.json")).unwrap()
+    serde_json::from_str(include_str!(
+        "../../../../extras/harnesses/claude/plugin/hooks/hooks.json"
+    ))
+    .unwrap()
 }
 
 fn command(event: &str) -> String {
@@ -95,7 +98,10 @@ fn run(shell: &str, command: &str, daemon: Option<&Path>, payload: &Value) {
     hook.args(["-c", command])
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
-        .env("CLAUDE_PLUGIN_ROOT", concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/claude-code"))
+        .env(
+            "CLAUDE_PLUGIN_ROOT",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/harnesses/claude/plugin"),
+        )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -243,7 +249,7 @@ fn post_compact_runs_from_settings_with_the_plugins_path_in_place() {
     assert!(said.contains("CLAUDE_PLUGIN_ROOT is unset"), "{said}");
     assert_eq!(scratch.asked(), Vec::<String>::new());
 
-    let plugin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/claude-code");
+    let plugin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/harnesses/claude/plugin");
     let placed = command("PostCompact").replace("${CLAUDE_PLUGIN_ROOT}", plugin);
     assert_eq!(in_settings(&placed), "");
     assert_eq!(

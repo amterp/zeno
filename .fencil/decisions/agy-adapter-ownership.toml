@@ -1,7 +1,7 @@
 id = "agy-adapter-ownership"
 question = "Who owns the Antigravity hook plugin and status-line setting?"
 tags = ["agy", "harnesses", "hooks"]
-paths = ["extras/agy/**", "docs/observations/antigravity-1.5.14.md"]
+paths = ["extras/harnesses/agy/**", "docs/observations/antigravity-1.5.14.md"]
 
 [[revisions]]
 id = "oz4ptwho"

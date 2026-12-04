@@ -3031,7 +3031,7 @@ Apache License
 
 ### herdr's agent-detection catalog (each manifest's own version, in NOTICE) - Apache-2.0 - https://herdr.dev/agent-detection/
 
-In `muster-detect`: `crates/muster-detect/manifests/claude.toml`, `crates/muster-detect/manifests/cline.toml`, `crates/muster-detect/manifests/codex.toml`, `crates/muster-detect/manifests/cursor.toml`, `crates/muster-detect/manifests/github-copilot.toml`, `crates/muster-detect/manifests/grok.toml`, `crates/muster-detect/manifests/kiro.toml`, `crates/muster-detect/manifests/pi.toml`.
+In `muster-detect`: `crates/muster-detect/manifests/cline.toml`, `crates/muster-detect/manifests/codex.toml`, `crates/muster-detect/manifests/cursor.toml`, `crates/muster-detect/manifests/github-copilot.toml`, `crates/muster-detect/manifests/grok.toml`, `crates/muster-detect/manifests/kiro.toml`, `crates/muster-detect/manifests/pi.toml`, `extras/harnesses/claude/manifest.toml`.
 
 ```
 Apache License

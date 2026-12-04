@@ -2675,7 +2675,7 @@ fn a_prompt_cover_is_rechecked_on_takeover_and_leaves_with_its_agent() {
 
 impl Agent {
     /// [`Agent::in_a_pane`], whose agent reports every line it reads as a prompt it accepted, as
-    /// Claude Code does with `extras/claude-code`'s hooks, starting with the line that says so.
+    /// Claude Code does with `extras/harnesses/claude`'s hooks, starting with the line that says so.
     fn with_prompt_hooks() -> Agent {
         let agent = Agent::in_a_pane();
         agent.type_in("prompt-hooks", true);

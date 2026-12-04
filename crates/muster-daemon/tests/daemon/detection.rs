@@ -389,7 +389,7 @@ fn manifests_sent_at_connect_leave_an_unchanged_agents_state_alone() {
     // codex, which changes only codex.
     let codex = "id = \"codex\"\nversion = \"9999.1.1.1\"\nmin_engine_version = 1\n\n\
                  [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"thinking\"]\n";
-    let claude = include_str!("../../../muster-detect/manifests/claude.toml");
+    let claude = include_str!("../../../../extras/harnesses/claude/manifest.toml");
     let manifest = |agent: &str, toml: &str| proto::Manifest {
         agent: agent.to_string(),
         toml: toml.to_string(),
@@ -938,10 +938,12 @@ fn an_agents_own_report_wins_until_its_screen_stops_moving() {
     assert_eq!(refused.outcome(), proto::Outcome::Refused, "unknown is not reported");
 }
 
-const CLAUDE_CODE_HOOKS: &str =
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/claude-code/hooks/hooks.json"));
+const CLAUDE_CODE_HOOKS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../extras/harnesses/claude/plugin/hooks/hooks.json"
+));
 
-/// The command in the first entry `extras/claude-code/hooks/hooks.json` has for `event`, and its
+/// The command in the first entry `extras/harnesses/claude/plugin/hooks/hooks.json` has for `event`, and its
 /// matcher: the one that reports what the event means. A later entry reports something else,
 /// such as the prompt `UserPromptSubmit` accepted.
 pub(super) fn claude_code_hook(event: &str) -> (Option<String>, String) {

@@ -1,7 +1,7 @@
 id = "wake-carries-message"
 question = "Which wakes carry their message's text, and how is it typed?"
 tags = ["messaging", "doorbell", "harnesses"]
-paths = ["crates/muster-daemon/src/messages/doorbell.rs", "crates/muster-daemon-proto/src/messaging.rs", "crates/muster-msg/src/service.rs", "extras/claude-code/hooks/hooks.json"]
+paths = ["crates/muster-daemon/src/messages/doorbell.rs", "crates/muster-daemon-proto/src/messaging.rs", "crates/muster-msg/src/service.rs", "extras/harnesses/claude/plugin/hooks/hooks.json"]
 
 [[revisions]]
 id = "t0bh09nh"

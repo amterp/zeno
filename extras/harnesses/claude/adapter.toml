@@ -1,0 +1,18 @@
+# How Muster installs Claude Code's adapter (`muster harness install claude`). `{dir}` is this
+# directory, wherever Muster or a person keeps it; it is also the `muster` marketplace Claude
+# Code adds, whose one plugin is `plugin/`.
+contract = 1
+name = "Claude Code"
+
+[install]
+run = [
+  ["claude", "plugin", "marketplace", "add", "{dir}"],
+  ["claude", "plugin", "install", "muster@muster"],
+]
+then = [
+  "Claude Code takes a statusline only from its settings, which Muster does not edit. To report context, model and cost, and to name the pane after the session, add this to your settings yourself:",
+  "  \"statusLine\": {\"type\": \"command\", \"refreshInterval\": 2, \"command\": \"{dir}/plugin/statusline.sh\"}",
+  "Sessions already running take the plugin up when they restart.",
+  "{dir}/README.md has the statusline and the messaging hooks.",
+]
+on_failure = "If it says a `muster` marketplace is already added from somewhere else, such as a checkout of Muster's source or an earlier Muster that kept it elsewhere, `claude plugin marketplace remove muster` makes room for this one."

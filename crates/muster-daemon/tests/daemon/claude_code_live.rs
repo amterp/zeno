@@ -20,7 +20,7 @@ use crate::support::*;
 use muster_harness::Input;
 use proto::input_event::{self, Input as Event};
 
-const PLUGIN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/claude-code");
+const PLUGIN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/harnesses/claude/plugin");
 
 /// Long enough for Claude Code to start, answer one short prompt and settle.
 const TURN: Duration = Duration::from_mins(3);
@@ -261,7 +261,7 @@ fn claude_code_at_its_plan_approval_dialog_reads_blocked_through_both_paths() {
 }
 
 /// A pane named when it is made names the session started in it, and a session renamed in
-/// Claude Code renames the pane, through the statusline in `extras/claude-code`. No turn is
+/// Claude Code renames the pane, through the statusline in `extras/harnesses/claude/plugin`. No turn is
 /// taken: `/rename` is Claude Code's own.
 #[test]
 #[ignore = "reaches the network with the real Claude Code; run through ./dev --claude-code"]

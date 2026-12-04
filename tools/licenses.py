@@ -93,7 +93,6 @@ VENDORED = (
         "paths": tuple(
             DETECT_MANIFESTS + name
             for name in (
-                "claude.toml",
                 "cline.toml",
                 "codex.toml",
                 "cursor.toml",
@@ -102,7 +101,8 @@ VENDORED = (
                 "kiro.toml",
                 "pi.toml",
             )
-        ),
+        )
+        + (HARNESS_DIRECTORIES + "claude/manifest.toml",),
     },
 )
 

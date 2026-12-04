@@ -80,7 +80,7 @@ fn a_machine_with_no_daemon_gets_this_one_installed_started_and_then_adopted() {
             "cd {} && test -f installed && test -d muster-daemon-data \
              && test -x muster-daemon-data/bin/ghostty \
              && test -x muster-daemon-data/bin/muster \
-             && test -f {}/.claude-plugin/marketplace.json && echo placed",
+             && test -f {}/harnesses/claude/.claude-plugin/marketplace.json && echo placed",
             muster_ssh::quoted(&installed.directory.to_string_lossy()),
             muster_ssh::quoted(&installed.extras().to_string_lossy()),
         ))

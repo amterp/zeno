@@ -206,7 +206,7 @@ that names the read:
     [muster] review: 3 new (#40-42), 1 to you, from director, critic. Read: muster msg read --group review
 
 **A wake for one short message carries it**, in a pane whose harness says which prompts it
-accepted: Claude Code with `extras/claude-code`'s hooks, once its prompt hook has reported a
+accepted: Claude Code with `extras/harnesses/claude`'s hooks, once its prompt hook has reported a
 prompt. The message has to be one line of at most 120 characters and offer no answers. It is typed
 in quotes, with any quote or backslash in it escaped, so it cannot pass for the wake's own words:
 
@@ -330,7 +330,7 @@ outside a pane is sent it on its inbox. Nor does it change anything for the huma
 post that wakes them notifies at once.
 
 **A Claude Code session can fetch its own messages with hooks** instead of being rung.
-`extras/claude-code/messaging-hooks.json` holds two: after every tool call, `read --if-unread`
+`extras/harnesses/claude/plugin/messaging-hooks.json` holds two: after every tool call, `read --if-unread`
 hands the model any message that arrived, and when a turn ends, `wait --due` waits in the
 background and starts the next turn when a wake is due. Merge them into the session's settings or
 pass the file with `--settings`. While a session's hooks are running, nothing is typed into its

@@ -53,7 +53,7 @@ Codex's screen, so a Codex update that changes its screen does not change what M
 Esc ends a turn with `Interrupt` and no `Stop`, and so does declining a command at its approval
 prompt; a message queued while Codex works and sent with Esc fires `Interrupt` and then
 `UserPromptSubmit`. How long Muster keeps believing a report, and when it reads the screen
-instead, is the same for every harness: `extras/claude-code/README.md` has it.
+instead, is the same for every harness: `extras/harnesses/claude/README.md` has it.
 
 `SubagentStart` and `SubagentStop` count sub-agents. `SessionStart` forgets the last session's
 facts when a new session starts or `/clear` runs. Codex fires it with the session's first prompt,
