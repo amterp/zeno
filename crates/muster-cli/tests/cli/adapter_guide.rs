@@ -202,32 +202,59 @@ fn the_guide_s_inbox_declaration_reaches_its_program() {
         toml::from_str(&text(".muster/harnesses/sprocket/adapter.toml")).unwrap();
     let wake = adapter["inbox"]["wake"].as_str().unwrap();
 
-    let mut sprocket = Command::new("python3")
-        .arg(&program)
-        .env("SPROCKET_HOME", root.join("no-hooks"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("python3 runs");
-    let socket = PathBuf::from(format!("/tmp/sprocket-{}.sock", sprocket.id()));
-    until("Sprocket to listen on its inbox", || socket.exists(), || "no socket".to_string());
+    let mut sprocket = Ended(
+        Command::new("python3")
+            .arg(&program)
+            .env("SPROCKET_HOME", root.join("no-hooks"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("python3 runs"),
+    );
+    let printed = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let out = BufReader::new(sprocket.0.stdout.take().unwrap());
+    let reading = printed.clone();
+    std::thread::spawn(move || {
+        for line in out.lines().map_while(Result::ok) {
+            let mut printed = reading.lock().unwrap();
+            printed.push_str(&line);
+            printed.push('\n');
+        }
+    });
+    let socket = PathBuf::from(format!("/tmp/sprocket-{}.sock", sprocket.0.id()));
+    let mut connection = None;
+    until(
+        "Sprocket to listen on its inbox",
+        || {
+            connection = std::os::unix::net::UnixStream::connect(&socket).ok();
+            connection.is_some()
+        },
+        || format!("Sprocket printed: {}", printed.lock().unwrap()),
+    );
     let message = "hello from the guide's test";
     let line = wake.replace("{text:json}", &serde_json::to_string(message).unwrap());
-    let mut connection = std::os::unix::net::UnixStream::connect(&socket).unwrap();
+    let mut connection = connection.unwrap();
     writeln!(connection, "{line}").unwrap();
     drop(connection);
 
-    let mut out = BufReader::new(sprocket.stdout.take().unwrap());
-    let mut printed = String::new();
     let wanted = format!("[message] {message}");
-    while !printed.contains(&wanted) {
-        let mut line = String::new();
-        assert_ne!(out.read_line(&mut line).unwrap(), 0, "Sprocket printed: {printed}");
-        printed.push_str(&line);
-    }
-    let _ = sprocket.kill();
-    let _ = sprocket.wait();
+    until(
+        "Sprocket to print the message its inbox was sent",
+        || printed.lock().unwrap().contains(&wanted),
+        || format!("Sprocket printed: {}", printed.lock().unwrap()),
+    );
+    drop(sprocket);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A child killed when the test is done with it, a failing assertion included.
+struct Ended(std::process::Child);
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 /// Every word the guide writes as code: in backquotes, in an indented block or in a fenced one.
