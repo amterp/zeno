@@ -32,7 +32,9 @@ use crate::attention::Notifications;
 use crate::compaction::{Directory, Rules, Setting, Thresholds, is_directory_path};
 use crate::composition::{Daemon, DaemonId, Endpoint};
 
+mod resume;
 mod theme;
+pub use resume::{ResumeAction, ResumeFlag, ResumeRule, parse_resume_rules};
 pub use theme::{ChromeColors, ChromeSurface, ThemeFile, built_in_theme};
 
 /// Everything a config file says.
@@ -55,6 +57,7 @@ pub struct Config {
     pub appearance: Appearance,
     /// What a pane is, for the daemon that makes one.
     pub panes: Panes,
+    pub resume_rules: Vec<ResumeRule>,
     /// Which agent states are worth interrupting somebody for.
     pub notifications: Notifications,
     /// What messages between agents call you where they show you (`human_name`), beside the
@@ -574,7 +577,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 26] = [
+const ROOT_KEYS: [&str; 27] = [
     "theme",
     "chrome",
     "daemon",
@@ -594,6 +597,7 @@ const ROOT_KEYS: [&str; 26] = [
     "harness",
     "directory",
     "resume_agents",
+    "resume",
     "reopen_closed_minutes",
     "human_name",
     "font",
@@ -709,6 +713,7 @@ pub fn parse_with_theme(
         feel: read_feel(root)?,
         appearance: Appearance { machine_colors, ..read_appearance(root, load_theme)? },
         panes: read_panes(root)?,
+        resume_rules: resume::read_rules(root)?,
         notifications: read_notifications(block(root, "notifications", &NOTIFICATION_KEYS)?)?,
         human_name: read_human_name(root)?,
     })
