@@ -1,0 +1,12 @@
+#!/bin/sh
+# Muster's, and not Ghostty's (README.md). Set as BROWSER in remote panes so programs that launch
+# $BROWSER open http:// and https:// URLs in the attached Mac's system browser via `muster open`.
+commands="${MUSTER_HOME:-$HOME/.muster}/bin"
+if [ -x "$commands/muster" ]; then
+    exec "$commands/muster" open -- "$@"
+fi
+echo "muster-open: there is no $commands/muster for this to run." >&2
+echo "  Impact: the URL could not be sent to Muster." >&2
+echo "  Fix: open Muster once on this machine, or attach it from a Muster window over ssh;" >&2
+echo "  either puts the CLI there." >&2
+exit 127

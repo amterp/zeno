@@ -30,7 +30,8 @@ public func commandsPath(environment: [String: String] = ProcessInfo.processInfo
   return home.appendingPathComponent("bin", isDirectory: true).path
 }
 
-/// Points `<commands>/muster` at the CLI this build staged, and says whether a pane will find one.
+/// Points `<commands>/muster` and `<commands>/muster-open` at the CLI this build staged, and says
+/// whether a pane will find them.
 ///
 /// Nil means there is no command to offer, and then the core is told nothing: an empty directory on
 /// a daemon's PATH is harmless, but a *dangling* link on it is worse than nothing - `muster` would
@@ -48,8 +49,8 @@ public func refreshMusterCommand(
   files: FileManager = .default
 ) -> String? {
   guard let commands else { return nil }
-  let link = URL(fileURLWithPath: commands, isDirectory: true)
-    .appendingPathComponent("muster")
+  let directory = URL(fileURLWithPath: commands, isDirectory: true)
+  let names = ["muster", "muster-open"]
   let staged = URL(fileURLWithPath: executable)
     .deletingLastPathComponent()
     .appendingPathComponent("muster-cli")
@@ -57,25 +58,30 @@ public func refreshMusterCommand(
   guard files.isExecutableFile(atPath: staged.path) else {
     // Only a link is removed, and only one that no longer resolves. Anything else in this
     // directory belongs to whoever put it there.
-    if let existing = try? files.destinationOfSymbolicLink(atPath: link.path),
-      !files.isExecutableFile(atPath: absolute(existing, from: link))
-    {
-      try? files.removeItem(at: link)
+    for name in names {
+      let link = directory.appendingPathComponent(name)
+      if let existing = try? files.destinationOfSymbolicLink(atPath: link.path),
+        !files.isExecutableFile(atPath: absolute(existing, from: link))
+      {
+        try? files.removeItem(at: link)
+      }
     }
     return nil
   }
 
   do {
-    try files.createDirectory(
-      at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try files.createDirectory(at: directory, withIntermediateDirectories: true)
     // Removed and remade rather than checked and left, because the answer to "does this point at
     // the right thing" is the same amount of work as pointing it there.
-    if (try? files.destinationOfSymbolicLink(atPath: link.path)) != nil
-      || files.fileExists(atPath: link.path)
-    {
-      try files.removeItem(at: link)
+    for name in names {
+      let link = directory.appendingPathComponent(name)
+      if (try? files.destinationOfSymbolicLink(atPath: link.path)) != nil
+        || files.fileExists(atPath: link.path)
+      {
+        try files.removeItem(at: link)
+      }
+      try files.createSymbolicLink(at: link, withDestinationURL: staged)
     }
-    try files.createSymbolicLink(at: link, withDestinationURL: staged)
   } catch {
     return nil
   }

@@ -615,11 +615,16 @@ fn said_how_it_went(
 fn pane_environment(
     window: Option<String>,
     far_window: Option<String>,
+    remote: bool,
 ) -> BTreeMap<String, String> {
-    window
-        .or(far_window)
-        .map(|socket| BTreeMap::from([(environment::WINDOW_SOCKET.to_string(), socket)]))
-        .unwrap_or_default()
+    let mut env = BTreeMap::new();
+    if let Some(socket) = window.or(far_window) {
+        env.insert(environment::WINDOW_SOCKET.to_string(), socket);
+    }
+    if remote {
+        env.insert(environment::BROWSER.to_string(), environment::BROWSER_VALUE.to_string());
+    }
+    env
 }
 
 /// This window's name on other machines, drawn once for the life of the process.
@@ -1449,6 +1454,7 @@ impl Session {
             pane_environment(
                 reached.remote_host.is_none().then(command::listening_at).flatten(),
                 reached.far_window.clone(),
+                reached.remote_host.is_some(),
             ),
             description.clone(),
         ));
@@ -5236,6 +5242,65 @@ pub(crate) fn window_name(window: WindowId) -> String {
     poison::lock(&SESSION, "session").windows[window].name.to_string()
 }
 
+/// Target window and optional calling pane metadata for `muster open`.
+#[derive(Debug, Clone)]
+pub(crate) struct OpenUrlContext {
+    pub window: String,
+    pub daemon_id: String,
+    pub pane_id: String,
+    pub source: String,
+}
+
+/// Resolves an open window and the calling pane's human-readable label for `muster open`.
+pub(crate) fn open_url_context(
+    window: WindowId,
+    from_pane: &str,
+) -> Result<OpenUrlContext, String> {
+    let session = poison::lock(&SESSION, "session");
+    let target = if !session.windows[window].is_closed() {
+        window
+    } else if !session.windows[session.front].is_closed() {
+        session.front
+    } else {
+        let Some(open) =
+            session.windows.iter().find_map(|(id, state)| (!state.is_closed()).then_some(id))
+        else {
+            return Err("no Muster window is open to handle `muster open`".to_string());
+        };
+        open
+    };
+    let window_name = session.windows[target].name.to_string();
+    let (daemon_id, pane_id, source) = if from_pane.is_empty() {
+        (String::new(), String::new(), String::new())
+    } else {
+        let pane_key = PaneId::new(from_pane);
+        match session.locate(&pane_key) {
+            Some((daemon, _)) => {
+                let remote = session.remote(&daemon);
+                let label = session
+                    .backends
+                    .get(&daemon)
+                    .and_then(|backend| {
+                        let mirror = poison::lock(&backend.mirror, "mirror");
+                        mirror.pane(&pane_key).map(|pane| {
+                            pane.name
+                                .as_deref()
+                                .filter(|s| !s.is_empty())
+                                .or_else(|| pane.callsign.as_deref().filter(|s| !s.is_empty()))
+                                .unwrap_or(from_pane)
+                                .to_string()
+                        })
+                    })
+                    .unwrap_or_else(|| from_pane.to_string());
+                let source = if remote { format!("{label}@{daemon}") } else { label };
+                (daemon.to_string(), from_pane.to_string(), source)
+            }
+            None => (String::new(), from_pane.to_string(), from_pane.to_string()),
+        }
+    };
+    Ok(OpenUrlContext { window: window_name, daemon_id, pane_id, source })
+}
+
 /// Brings one of this process's windows to the front, because somebody went to one of its tabs
 /// from somewhere else.
 pub(crate) fn raise(window: WindowId) {
@@ -8840,8 +8905,13 @@ mod tests {
     #[test]
     fn a_pane_is_told_the_window_socket_on_its_own_machine() {
         let window = Some("/Users/someone/.muster/state/command-1.sock".to_string());
-        let here = pane_environment(window.clone(), None);
+        let here = pane_environment(window.clone(), None, false);
         assert_eq!(here.get(environment::WINDOW_SOCKET), window.as_ref());
+        assert_eq!(
+            here.get(environment::BROWSER),
+            None,
+            "local Mac panes should not override BROWSER"
+        );
 
         let far = window_beside("/home/dev/.muster/daemon/dev-0123456789ab.sock", "w1w3r07bsd");
         assert_eq!(
@@ -8849,12 +8919,17 @@ mod tests {
             Some("/home/dev/.muster/daemon/window-dev-0123456789ab-w1w3r07bsd.sock"),
             "the window's socket over there does not say which install it belongs to"
         );
-        let there = pane_environment(None, far.clone());
+        let there = pane_environment(None, far.clone(), true);
         assert_eq!(
             there.get(environment::WINDOW_SOCKET),
             far.as_ref(),
             "a devenv pane was not told where the window answers on its own machine, so \
              `muster` there cannot drive the window it is drawn in"
+        );
+        assert_eq!(
+            there.get(environment::BROWSER).map(String::as_str),
+            Some(environment::BROWSER_VALUE),
+            "a remote SSH pane must get BROWSER=muster-open"
         );
     }
 }

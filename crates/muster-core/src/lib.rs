@@ -32,6 +32,7 @@ pub mod message_groups;
 pub mod mirror;
 pub mod names;
 pub mod omni_bar;
+pub mod open_url;
 pub mod painting;
 pub mod pane_address;
 pub mod pane_focus;

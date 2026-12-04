@@ -14,6 +14,7 @@ mod harness;
 #[cfg(target_os = "macos")]
 mod install_main;
 mod messaging;
+mod open_url;
 mod plugins;
 mod two_windows;
 mod unknown_harness;

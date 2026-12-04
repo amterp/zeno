@@ -136,4 +136,41 @@ struct LinkPolicyTests {
     let elsewhere = ["review@devenv", "@human@laptop", "@human@laptop@x"]
     #expect(elsewhere.allSatisfy(LinkPolicy.keptElsewhere))
   }
+
+  @Test("program URLs allow only clean http and https web addresses")
+  func programUrlsAllowOnlyCleanWebAddresses() throws {
+    let https = try #require(URL(string: "https://github.com/org/repo?tab=1"))
+    #expect(LinkPolicy.decide(programUrl: "https://github.com/org/repo?tab=1") == .open(https))
+
+    let upper = try #require(URL(string: "http://LocalHost:3000/callback"))
+    #expect(LinkPolicy.decide(programUrl: "HTTP://LocalHost:3000/callback") == .open(upper))
+
+    let ipv6 = try #require(URL(string: "http://[::1]:8080/oauth"))
+    #expect(LinkPolicy.decide(programUrl: "http://[::1]:8080/oauth") == .open(ipv6))
+
+    for refused in [
+      "",
+      "file:///etc/passwd",
+      "FILE:///etc/passwd",
+      "/etc/passwd",
+      "./index.html",
+      "javascript:alert(1)",
+      "mailto:person@example.com",
+      "ssh://user@host",
+      "vscode://file/tmp/x",
+      "https:relative",
+      "https:///only-path",
+      "https://good.com@evil.com/login",
+      "https://good.com\\@evil.com/login",
+      "https://example.com/a b",
+      "https://example.com/\nfoo",
+      "https://example.com/\u{202E}gpj.exe",
+      "https://example.com:0/",
+    ] {
+      guard case .refuse = LinkPolicy.decide(programUrl: refused) else {
+        Issue.record("expected programUrl refusal for \(refused.debugDescription)")
+        continue
+      }
+    }
+  }
 }

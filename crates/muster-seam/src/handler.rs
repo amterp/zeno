@@ -271,6 +271,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::SplitPane(split) => split_pane(window, &split),
         request::Payload::SetFloatingPane(set) => set_floating_pane(window, &set),
         request::Payload::OpenCanvas(open) => open_canvas(window, open, from_pane),
+        request::Payload::OpenUrl(open) => open_url(window, &open, from_pane),
         request::Payload::WriteCanvas(write) => write_canvas(window, write, from_pane),
         request::Payload::ReadCanvas(read) => read_canvas(window, &read, from_pane),
         request::Payload::CanvasPage(page) => canvas_page(&page),
@@ -2899,6 +2900,51 @@ fn split_onto(
     };
     let intent = BackendIntent::CreatePane { placement, new };
     relayed(session::submit_from(window, onto, &intent, keyboard, from.as_ref()).map(made_or_ok))
+}
+
+fn open_url(window: WindowId, open: &proto::OpenUrl, from_pane: &str) -> Response {
+    let valid = match muster_core::open_url::validate(&open.url) {
+        Ok(valid) => valid,
+        Err(reason) => {
+            log::warn(
+                "open_url.refused",
+                fields! {
+                    "pane" => from_pane,
+                    "reason" => reason.as_str(),
+                    "impact" => "no browser was opened",
+                },
+            );
+            return Response::failure(reason);
+        }
+    };
+    let context = match session::open_url_context(window, from_pane) {
+        Ok(context) => context,
+        Err(reason) => return Response::failure(reason),
+    };
+    let origin = valid.origin();
+    // Log scheme, host, and origin only: the URL path or query may carry OAuth or login tokens.
+    log::info(
+        "open_url.opened",
+        fields! {
+            "window" => context.window.as_str(),
+            "daemon" => context.daemon_id.as_str(),
+            "pane" => context.pane_id.as_str(),
+            "scheme" => valid.scheme.as_str(),
+            "host" => valid.host.as_str(),
+            "origin" => origin.as_str(),
+        },
+    );
+    crate::ffi::emit(
+        &proto::Event::new(event::Payload::OpenUrlRequested(proto::OpenUrlRequested {
+            url: valid.url,
+            origin,
+            daemon_id: context.daemon_id,
+            pane_id: context.pane_id,
+            source: context.source,
+        }))
+        .for_window(context.window),
+    );
+    Response::ok()
 }
 
 fn open_canvas(window: WindowId, open: proto::OpenCanvas, from: &str) -> Response {

@@ -153,6 +153,13 @@ there it is a path on that machine, which the app's ssh connection carries back,
 works from a devenv pane exactly as it does here. Without it, `muster` looks for the app listening
 under `~/.muster/state`.
 
+Remote SSH panes also receive `BROWSER=muster-open`, and `muster-open` is staged beside `muster`
+in both `~/.muster/bin` and the daemon's data `bin/` directory. `muster open <url>` (and tools
+that launch `$BROWSER`) sends `http://` and `https://` URLs back to the attached Mac window to
+open in the system browser, showing a brief notice in that window and logging the pane and URL
+origin in the run log. Other schemes (`file://`, `javascript:`, `ssh:`, custom schemes) and bare
+file paths are refused.
+
 The socket says which Muster, and the window is decided after that: `--window NAME` when it is
 given; inside a pane, the window holding that pane's tab; outside every pane, the window in front.
 A request naming a tab or a pane is answered by the window holding it, whichever that is. So from a

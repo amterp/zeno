@@ -32,6 +32,7 @@ mod messages_for_the_human;
 mod new_tab_directory;
 mod numbering;
 mod one_app;
+mod open_url;
 mod pane_focus;
 mod pane_gone;
 mod perform_on_pane;

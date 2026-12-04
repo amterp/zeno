@@ -130,6 +130,7 @@ message Request {
     SearchOmniBar search_omni_bar = 121;
     CapturePane capture_pane = 122;
     SetFloatingPane set_floating_pane = 123;
+    OpenUrl open_url = 124;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -3254,6 +3255,7 @@ message Event {
     ImagePasteChanged image_paste_changed = 101;
     AskingListChanged asking_list_changed = 102;
     CanvasChanged canvas_changed = 103;
+    OpenUrlRequested open_url_requested = 104;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the
@@ -3294,6 +3296,25 @@ message ClipboardWrite {
   string daemon_id = 1;
   string pane_id = 2;
   string text = 3;
+}
+
+// Asks the attached window to open a validated http:// or https:// URL in this Mac's system
+// browser (`muster open`, `BROWSER=muster-open`).
+message OpenUrl {
+  string url = 1;
+}
+
+// A validated http:// or https:// URL requested through `muster open` for the shell to open in
+// the system browser with a brief visible notice.
+message OpenUrlRequested {
+  string url = 1;
+  // Privacy-safe origin (`scheme://host[:port]`, omitting default 80/443) for notices and logs.
+  string origin = 2;
+  // Calling pane, when invoked inside one; empty outside every pane.
+  string daemon_id = 3;
+  string pane_id = 4;
+  // Human-readable source label for the notice (e.g. "otter" or "otter@devenv"), empty if none.
+  string source = 5;
 }
 
 // Open a window: a closed one again, onto one of its tabs, or a new one.

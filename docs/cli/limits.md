@@ -25,6 +25,15 @@ original bytes. See the [WebKit observations](../observations/webkit-21624.1.16.
 the network behavior measured on macOS 26.4.1.
 
 
+## What `muster open` allows
+
+`muster open <url>` (and `BROWSER=muster-open` in remote SSH panes) requires an attached Muster
+window and accepts only `http://` and `https://` URLs with a valid host and no userinfo,
+whitespace, control, or invisible formatting characters. `file://` URLs, bare local or remote file
+paths, `javascript:`, `ssh:`, `mailto:`, and custom schemes are all refused. The Mac window shows
+a brief transient notice naming the URL origin and source pane, and logs only the scheme, host,
+and origin in the run log so query tokens are not written to disk.
+
 ## A window that never answers costs two seconds a command
 
 A socket can accept a connection with nothing behind it to answer. A devenv holds one for every

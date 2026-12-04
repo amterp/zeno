@@ -346,6 +346,11 @@ fn install_script(installed: &Installed, stamp: &str) -> String {
          mkdir -p \"$b\" && \
          ln -sfn \"$d/muster\" \"$b/.muster.$$\" && mv -f \"$b/.muster.$$\" \"$b/muster\";; \
          esac || true; }} && \
+         {{ [ ! -f \"$d/muster\" ] || {{ [ -e \"$b/muster-open\" ] && [ ! -L \"$b/muster-open\" ]; }} || \
+         case \"$(readlink \"$b/muster-open\" 2>/dev/null)\" in \"\"|\"${{d%/*}}\"/*) \
+         mkdir -p \"$b\" && \
+         ln -sfn \"$d/muster\" \"$b/.muster-open.$$\" && mv -f \"$b/.muster-open.$$\" \"$b/muster-open\";; \
+         esac || true; }} && \
          {{ [ ! -d \"$d/extras\" ] || {{ [ -e \"$x\" ] && [ ! -L \"$x\" ]; }} || \
          case \"$(readlink \"$x\" 2>/dev/null)\" in \"\"|\"${{d%/*}}\"/*) \
          mkdir -p \"${{x%/*}}\" && ln -sfn \"$d/extras\" \"$x\";; \
@@ -671,6 +676,8 @@ mod tests {
         let link = installed.commands.join("muster");
         assert_eq!(std::fs::read_link(&link).unwrap(), installed.directory.join("muster"));
         assert_eq!(std::fs::read(&link).unwrap(), b"cli");
+        let open_link = installed.commands.join("muster-open");
+        assert_eq!(std::fs::read_link(&open_link).unwrap(), installed.directory.join("muster"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

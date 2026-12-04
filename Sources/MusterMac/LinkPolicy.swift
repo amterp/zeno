@@ -79,6 +79,65 @@ public enum LinkPolicy {
       onThisMachine: !keptElsewhere(group))
   }
 
+  /// Strict policy for a URL asked for by a program (`muster open` / `BROWSER=muster-open`).
+  ///
+  /// Only `http://` and `https://` URLs with a non-empty host and no userinfo, whitespace,
+  /// control, or invisible formatting characters are allowed. Local/remote paths, `file://`,
+  /// `mailto:`, `javascript:`, and custom schemes are all refused without confirmation.
+  public static func decide(programUrl text: String) -> Decision {
+    guard !text.isEmpty else { return .refuse("the URL was empty") }
+    guard text.utf8.count <= 8192 else { return .refuse("the URL is too long") }
+    guard
+      !text.unicodeScalars.contains(where: {
+        isUnsafeCharacter($0) || CharacterSet.whitespacesAndNewlines.contains($0)
+      })
+    else {
+      return .refuse("the URL holds whitespace, control, or invisible characters")
+    }
+    guard let colon = text.firstIndex(of: ":") else {
+      return .refuse("muster open only opens http:// and https:// URLs")
+    }
+    let scheme = text[..<colon].lowercased()
+    if scheme == "file" {
+      return .refuse(
+        "muster open refuses file:// URLs; it only opens http:// and https:// URLs")
+    }
+    guard scheme == "http" || scheme == "https" else {
+      return .refuse("muster open only opens http:// and https:// URLs")
+    }
+    let afterColon = text[text.index(after: colon)...]
+    guard afterColon.hasPrefix("//") else {
+      return .refuse("the web URL must start with \(scheme)://")
+    }
+    let afterSlashes = afterColon.dropFirst(2)
+    let authorityEnd =
+      afterSlashes.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" })
+      ?? afterSlashes.endIndex
+    let authority = afterSlashes[..<authorityEnd]
+    guard !authority.isEmpty else { return .refuse("the web URL has no host") }
+    guard !authority.contains("\\") else {
+      return .refuse("the URL authority must not contain backslashes")
+    }
+    guard !authority.contains("@") else {
+      return .refuse("the URL must not contain userinfo")
+    }
+    let normalized = scheme + ":" + afterColon
+    guard let url = URL(string: normalized),
+      let parsedScheme = url.scheme?.lowercased(),
+      parsedScheme == "http" || parsedScheme == "https",
+      let host = url.host, !host.isEmpty
+    else {
+      return .refuse("the URL is not a valid http:// or https:// web address")
+    }
+    if url.user != nil || url.password != nil {
+      return .refuse("the URL must not contain userinfo")
+    }
+    if let port = url.port, port == 0 {
+      return .refuse("the URL port is invalid")
+    }
+    return .open(url)
+  }
+
   /// Whether a group's name says it is kept on another machine: something, an @, and a machine,
   /// the daemon's own rule (`muster_msg::split_machine`), so `@human+otter` is kept here.
   static func keptElsewhere(_ group: String) -> Bool {

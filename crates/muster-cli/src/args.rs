@@ -314,6 +314,12 @@ enum What {
         doing: WithCanvas,
     },
 
+    /// Open an http:// or https:// URL in the attached Mac's system browser
+    Open {
+        /// The http:// or https:// URL to open
+        url: String,
+    },
+
     /// Make a tab, go to one, or name one
     Tab {
         #[command(subcommand)]
@@ -1736,6 +1742,10 @@ pub fn parse(
         }
         What::Pane { doing } => pane(doing, environment, here)?,
         What::Canvas { doing } => canvas(doing, environment, here)?,
+        What::Open { url } => {
+            let valid = muster_core::open_url::validate(url).map_err(Failure::Refused)?;
+            send(request::Payload::OpenUrl(muster_proto::OpenUrl { url: valid.url }))
+        }
         What::Tab { doing } => tab(doing, environment, here, cli.window.as_deref())?,
         What::Focus { asking: true, .. } => send(request::Payload::FocusAsking(FocusAsking {})),
         What::Focus { back: true, .. } => {

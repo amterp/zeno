@@ -43,6 +43,9 @@ import Testing
     window it no longer matches
     """)
   #expect(FileManager.default.isExecutableFile(atPath: link.path))
+  let openLink = URL(fileURLWithPath: commands).appendingPathComponent("muster-open")
+  #expect(try FileManager.default.destinationOfSymbolicLink(atPath: openLink.path) == staged.path)
+  #expect(FileManager.default.isExecutableFile(atPath: openLink.path))
 }
 
 @Test func aLinkLeftByAnEarlierBuildIsRepointed() throws {

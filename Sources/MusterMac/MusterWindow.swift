@@ -149,6 +149,12 @@ public final class MusterWindow: NSObject {
   /// The banners for messages to the human, drawn over the panes while this is the main window.
   let banners = BannerHost()
 
+  /// Transient notice shown when a program asks Muster to open a URL (`muster open`).
+  let openUrlNotice = OpenUrlNoticeView(frame: .zero)
+
+  /// External URL launcher, overridable by tests so they never launch a real browser.
+  var openExternalURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+
   private var focusedConversation: ConversationPaneView? {
     keyboardChrome()?.content as? ConversationPaneView
   }
@@ -256,6 +262,7 @@ public final class MusterWindow: NSObject {
       self?.speaking { Core.changeFloating(.bounds(bounds), pane: pane, tab: tab, then: then) }
     }
     split.attach(banners: banners.hosting, room: banners.room)
+    split.attach(openUrlNotice: openUrlNotice)
     banners.show(window.isMainWindow)
     banners.onLink = { [weak self] url, daemon, group in
       self?.open(messageLink: url, daemon: daemon, group: group)
@@ -1022,6 +1029,46 @@ extension MusterWindow: CanvasWindow {
   func apply(pane: PaneKey, canvasRevision: UInt64, reset: Bool) {
     guard surfaces.chrome(for: pane)?.content is CanvasView else { return }
     canvasPages.publish(pane: pane, revision: canvasRevision, reset: reset)
+  }
+}
+
+extension MusterWindow: OpenUrlWindow {
+  func open(programUrl asked: Muster_OpenUrlRequested) {
+    switch LinkPolicy.decide(programUrl: asked.url) {
+    case .open(let url):
+      let origin = asked.origin.isEmpty ? OpenUrlNotice.origin(from: url) : asked.origin
+      openUrlNotice.show(origin: origin, source: asked.source)
+      if !openExternalURL(url) {
+        Core.warn(
+          "open_url.launch_failed",
+          [
+            "daemon": asked.daemonID,
+            "pane": asked.paneID,
+            "origin": origin,
+            "impact": "macOS did not open the URL in a browser",
+          ])
+      }
+    case .confirm:
+      NSSound.beep()
+      Core.warn(
+        "open_url.refused",
+        [
+          "daemon": asked.daemonID,
+          "pane": asked.paneID,
+          "reason": "only http:// and https:// URLs may open automatically",
+          "impact": "no browser was opened",
+        ])
+    case .refuse(let reason):
+      NSSound.beep()
+      Core.warn(
+        "open_url.refused",
+        [
+          "daemon": asked.daemonID,
+          "pane": asked.paneID,
+          "reason": reason,
+          "impact": "no browser was opened",
+        ])
+    }
   }
 }
 
@@ -1995,6 +2042,20 @@ final class WindowLayout: NSView {
       banners.topAnchor.constraint(equalTo: strip.topAnchor, constant: inset),
       banners.trailingAnchor.constraint(equalTo: strip.trailingAnchor, constant: -inset),
       banners.bottomAnchor.constraint(lessThanOrEqualTo: strip.bottomAnchor, constant: -inset),
+    ])
+  }
+
+  /// Transient notice for `muster open`, anchored at the bottom right of the pane area so it
+  /// stays clear of both the bottom-left hover link banner and top-right message banners.
+  func attach(openUrlNotice: NSView) {
+    guard let strip else { return }
+    openUrlNotice.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(openUrlNotice)
+    NSLayoutConstraint.activate([
+      openUrlNotice.trailingAnchor.constraint(equalTo: strip.trailingAnchor, constant: -12),
+      openUrlNotice.bottomAnchor.constraint(equalTo: strip.bottomAnchor, constant: -12),
+      openUrlNotice.leadingAnchor.constraint(
+        greaterThanOrEqualTo: strip.leadingAnchor, constant: 12),
     ])
   }
 

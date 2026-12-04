@@ -2088,6 +2088,7 @@ public enum Core {
     case .closeTab: return "close_tab"
     case .hideTab: return "hide_tab"
     case .openCanvas: return "open_canvas"
+    case .openURL: return "open_url"
     case .writeCanvas: return "write_canvas"
     case .readCanvas: return "read_canvas"
     case .canvasPage: return "canvas_page"
@@ -2386,6 +2387,23 @@ public enum Core {
         (window as? CanvasWindow)?.apply(
           pane: pane, canvasRevision: changed.revision, reset: changed.reset)
       }
+    case .openURLRequested(let asked):
+      let target =
+        (window(for: event) as? OpenUrlWindow)
+        ?? (Windows.inFront as? OpenUrlWindow)
+        ?? (Windows.all.last as? OpenUrlWindow)
+      guard let target else {
+        warn(
+          "open_url.no_window",
+          [
+            "daemon": asked.daemonID,
+            "pane": asked.paneID,
+            "origin": asked.origin,
+            "impact": "no browser was opened because no Muster window is open",
+          ])
+        break
+      }
+      target.open(programUrl: asked)
     case nil:
       break
     }

@@ -10,7 +10,7 @@ pub(crate) const NAME: &str = "muster-daemon-data";
 
 /// What a pane needs from it. Checked once at start, because a pane started without them runs
 /// as a terminal no program in it can find.
-const REQUIRED: [&str; 9] = [
+const REQUIRED: [&str; 10] = [
     "terminfo/x/xterm-ghostty",
     "terminfo/78/xterm-ghostty",
     "shell-integration/bash/ghostty.bash",
@@ -20,8 +20,10 @@ const REQUIRED: [&str; 9] = [
     "shell-integration/fish/vendor_conf.d/ghostty-shell-integration.fish",
     // What the integration's ssh wrapper runs; without it, `ssh` in a pane fails outright.
     "bin/ghostty",
-    // What `muster` is on a PATH a login profile has reset (`spawn::shell_features`).
+    // What `muster` and `BROWSER=muster-open` are on a PATH a login profile has reset
+    // (`spawn::shell_features`).
     "bin/muster",
+    "bin/muster-open",
 ];
 
 /// How to get a complete directory, for every error that lacks one.

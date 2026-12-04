@@ -144,6 +144,7 @@ core and this is the other door into it.
     muster pane new --down --run claude
     muster msg post --to otter --file brief.md
     muster canvas open report.md --title "Test results"
+    muster open https://example.com
     muster pane wait --pane otter --until idle,blocked
     muster tab focus t1w3r07bsd
     muster tab color t1w3r07bsd blue

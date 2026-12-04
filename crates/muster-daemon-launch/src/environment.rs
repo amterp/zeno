@@ -22,6 +22,11 @@ pub const PANE_TOKEN: &str = "MUSTER_PANE_TOKEN";
 /// have several Musters open and a pane belongs to exactly one.
 pub const WINDOW_SOCKET: &str = "MUSTER_SOCKET";
 
+/// Browser command set in remote SSH panes so tools honoring `$BROWSER` open `http://` and
+/// `https://` URLs on the attached Mac through `muster open`.
+pub const BROWSER: &str = "BROWSER";
+pub const BROWSER_VALUE: &str = "muster-open";
+
 /// The whole environment to start this machine's daemon with: what it may carry from
 /// `environment`, then what Muster supplies on top.
 pub fn for_daemon(

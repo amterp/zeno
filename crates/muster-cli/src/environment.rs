@@ -6,7 +6,9 @@
 //! this reads them through: a drift would leave every running pane under the old name, so an
 //! agent asking which pane it is would silently act on whichever one has the keyboard.
 
-pub use muster_daemon_launch::environment::{PANE_NAME, PANE_TOKEN, WINDOW_SOCKET};
+pub use muster_daemon_launch::environment::{
+    BROWSER, BROWSER_VALUE, PANE_NAME, PANE_TOKEN, WINDOW_SOCKET,
+};
 
 /// Where Muster writes down the daemons it starts, under its home.
 pub fn daemon_records(home: &std::path::Path) -> std::path::PathBuf {
