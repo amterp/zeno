@@ -360,41 +360,65 @@ fn refused(plugin: &str, refusal: &Refusal) -> Said {
     Said::Refused(reason)
 }
 
-/// A thread per linked machine that tells it of the entries a plugin's posts added, in order.
-#[derive(Debug, Default)]
+/// Work for one linked machine, run on that machine's thread.
+pub(crate) type Job = Box<dyn FnOnce(&Arc<Shared>) + Send>;
+
+/// A thread per linked machine, `plugin-carry-<machine>`, that runs the plugins' traffic for it
+/// in the order it was queued: the entries a plugin's posts added, what each member holds, and
+/// intents carried there. Whoever queues never waits on the machine's link.
+#[derive(Default)]
 pub(crate) struct Carriers {
-    machines: Mutex<HashMap<String, Sender<Tell>>>,
+    machines: Mutex<HashMap<String, Sender<Job>>>,
+}
+
+impl std::fmt::Debug for Carriers {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let machines = poison::lock(&self.machines, "daemon.plugins.carriers");
+        formatter.debug_struct("Carriers").field("machines", &machines.keys()).finish()
+    }
 }
 
 impl Carriers {
     fn tell(&self, shared: &Arc<Shared>, tells: Vec<Tell>) {
-        let mut machines = poison::lock(&self.machines, "daemon.plugins.carriers");
         for tell in tells {
             let machine = tell.machine.clone();
-            let sent = match machines.get(&machine) {
-                Some(carrier) => carrier.send(tell),
-                None => match Self::start(&machine, Arc::downgrade(shared)) {
-                    Some(carrier) => {
-                        let sent = carrier.send(tell);
-                        machines.insert(machine.clone(), carrier);
-                        sent
-                    }
-                    None => continue,
-                },
-            };
-            if sent.is_err() {
-                machines.remove(&machine);
-            }
+            self.queue(
+                shared,
+                &machine,
+                Box::new(move |shared| {
+                    peer::tell(shared, &[tell]);
+                }),
+            );
         }
     }
 
-    fn start(machine: &str, shared: Weak<Shared>) -> Option<Sender<Tell>> {
-        let (send, take) = mpsc::channel::<Tell>();
+    /// Runs `job` on `machine`'s thread once what was queued there before it has run. Answers
+    /// false when no thread could be started for it, and the job is dropped.
+    pub(crate) fn queue(&self, shared: &Arc<Shared>, machine: &str, job: Job) -> bool {
+        let mut machines = poison::lock(&self.machines, "daemon.plugins.carriers");
+        let job = match machines.get(machine) {
+            Some(carrier) => match carrier.send(job) {
+                Ok(()) => return true,
+                Err(mpsc::SendError(job)) => job,
+            },
+            None => job,
+        };
+        let Some(carrier) = Self::start(machine, Arc::downgrade(shared)) else {
+            machines.remove(machine);
+            return false;
+        };
+        let sent = carrier.send(job).is_ok();
+        machines.insert(machine.to_string(), carrier);
+        sent
+    }
+
+    fn start(machine: &str, shared: Weak<Shared>) -> Option<Sender<Job>> {
+        let (send, take) = mpsc::channel::<Job>();
         let spawned =
             std::thread::Builder::new().name(format!("plugin-carry-{machine}")).spawn(move || {
-                for tell in take {
+                for job in take {
                     let Some(shared) = shared.upgrade() else { return };
-                    peer::tell(&shared, &[tell]);
+                    job(&shared);
                 }
             });
         match spawned {
@@ -405,8 +429,9 @@ impl Carriers {
                     fields! {
                         "machine" => machine,
                         "error" => error,
-                        "impact" => "a plugin's message is not sent on to that machine now; it \
-                                     catches up when the link next comes back",
+                        "impact" => "what a plugin sends that machine is not sent now: a \
+                                     message catches up when the link next comes back, and \
+                                     an intent carried there ends refused",
                         "check" => "whether the daemon is out of threads",
                     },
                 );

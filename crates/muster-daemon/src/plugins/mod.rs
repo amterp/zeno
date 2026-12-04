@@ -196,6 +196,8 @@ impl Feed {
 pub(crate) struct Plugins {
     feed: Arc<Feed>,
     intents: Arc<Intents>,
+    /// The thread per linked machine the plugins' traffic for it runs on.
+    carriers: crate::messages::Carriers,
     sender: Sender<ToWorker>,
     receiver: Mutex<Option<Receiver<ToWorker>>>,
     worker: Mutex<Option<JoinHandle<()>>>,
@@ -213,6 +215,7 @@ impl Plugins {
         Plugins {
             feed: Arc::new(Feed::waking(sender.clone())),
             intents: Arc::new(Intents::new(sender.clone())),
+            carriers: crate::messages::Carriers::default(),
             sender,
             receiver: Mutex::new(Some(receiver)),
             worker: Mutex::new(None),
@@ -228,6 +231,11 @@ impl Plugins {
     /// Whether a plugin runs on this daemon, or the plugins are still loading.
     pub(crate) fn any_running(&self) -> bool {
         self.started() && self.feed.any_wanted()
+    }
+
+    /// The thread per linked machine the plugins' traffic for it runs on.
+    pub(crate) fn carriers(&self) -> &crate::messages::Carriers {
+        &self.carriers
     }
 
     pub(crate) fn intents(&self) -> Arc<Intents> {
@@ -340,6 +348,7 @@ impl Plugins {
     /// daemon has been handed the files, and the intents still waiting are dropped for it.
     pub(crate) fn stop(&self, save: bool) {
         self.intents.stop(if save { "stopping" } else { "handoff" });
+        self.carriers.stop();
         let Some(worker) = poison::lock(&self.worker, "daemon.plugins.worker").take() else {
             return;
         };

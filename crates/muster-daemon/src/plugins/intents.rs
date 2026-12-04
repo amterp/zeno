@@ -24,7 +24,7 @@ use muster_lua::host::{
 
 use super::worker::ToWorker;
 use crate::compaction::{self, ExpectSession};
-use crate::messages::{self, Answered, Carriers, PluginPost, PostEnded, Said, TellPerson};
+use crate::messages::{self, Answered, PluginPost, PostEnded, Said, TellPerson};
 use crate::ready_line;
 use crate::session::{Asking, Refused, Shared};
 
@@ -178,7 +178,6 @@ pub(crate) struct Intents {
     ready: Condvar,
     worker: Sender<ToWorker>,
     thread: Mutex<Option<JoinHandle<()>>>,
-    carriers: Carriers,
 }
 
 impl Intents {
@@ -189,7 +188,6 @@ impl Intents {
             ready: Condvar::new(),
             worker,
             thread: Mutex::new(None),
-            carriers: Carriers::default(),
         }
     }
 
@@ -432,7 +430,6 @@ impl Intents {
         if let Some(thread) = poison::lock(&self.thread, "daemon.plugins.intents.thread").take() {
             let _ = thread.join();
         }
-        self.carriers.stop();
     }
 
     fn serve(self: &Arc<Self>, shared: &Weak<Shared>) {
@@ -595,11 +592,16 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
                 options,
                 guards: &compaction_guards(guards),
             };
-            messages::plugin_post(shared, &intents.carriers, &post, ended())
+            messages::plugin_post(shared, shared.plugins.carriers(), &post, ended())
         }
-        Intent::TellMaker { helper, body } => {
-            messages::tell_maker(shared, &intents.carriers, plugin.as_str(), helper, body, ended())
-        }
+        Intent::TellMaker { helper, body } => messages::tell_maker(
+            shared,
+            shared.plugins.carriers(),
+            plugin.as_str(),
+            helper,
+            body,
+            ended(),
+        ),
         Intent::TellPerson { body, about, options, key, block } => {
             if let Some(key) = key {
                 log::info("plugin.tell_person.key", fields! { "plugin" => plugin, "key" => key });
@@ -611,7 +613,7 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
                 options,
                 block: *block,
             };
-            messages::tell_person(shared, &intents.carriers, &tell, ended())
+            messages::tell_person(shared, shared.plugins.carriers(), &tell, ended())
         }
         Intent::WakeAgain { member, group, expect_first } => {
             messages::wake_again(shared, member, group, *expect_first)
