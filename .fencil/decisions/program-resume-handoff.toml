@@ -1,0 +1,21 @@
+id = "program-resume-handoff"
+question = "How does a live terminal's OSC 7577 state cross a daemon handoff?"
+tags = ["daemon", "protocols", "resume"]
+paths = ["proto/muster_daemon.proto", "crates/muster-daemon/src/program_resume.rs", "crates/muster-daemon/src/handoff/mod.rs"]
+
+[[revisions]]
+id = "k5jg97t8"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The handoff protocol describes the live credential, authenticated report and replay guard,
+partial OSC framing, and any pending launch as protobuf messages. A pending launch carries its
+descriptor after the pane frame. A successor validates this state before taking over.'''
+why = '''
+The predecessor and successor can run different builds. Giving the fields a schema keeps
+renames and serialization changes in the daemon protocol's compatibility checks. The credential
+and partial terminal bytes belong only to the live handoff, away from public pane records,
+saved state and diagnostics.'''

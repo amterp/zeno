@@ -688,11 +688,11 @@ impl Detection {
         self.progress.get()
     }
 
-    pub(crate) fn osc_framing(&self) -> Vec<u8> {
+    pub(crate) fn osc_framing(&self) -> muster_detect::OscFraming {
         self.progress.framing()
     }
 
-    pub(crate) fn restore_osc_framing(&mut self, framing: &[u8]) {
+    pub(crate) fn restore_osc_framing(&mut self, framing: muster_detect::OscFraming) {
         self.progress.restore_framing(framing);
     }
 

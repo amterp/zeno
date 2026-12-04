@@ -3357,10 +3357,54 @@ message Handoff {
   }
 
   message ProgramResume {
-    bytes live = 1;
-    bytes framing = 2;
+    message Live {
+      string token = 1;
+      Held held = 2;
+      repeated Seen seen = 3;
+      uint64 clock_seconds = 4;
+      bool blocked = 5;
+    }
+
+    message Held {
+      int32 pid = 1;
+      // Opaque process start stamp from the kernel on the machine doing the handoff.
+      uint64 process_start_stamp = 2;
+      Record record = 3;
+      optional uint64 exited_ms = 4;
+    }
+
+    message Seen {
+      int32 pid = 1;
+      uint64 time_seconds = 2;
+      repeated bytes macs = 3;
+    }
+
+    message Record {
+      repeated string argv = 1;
+      string cwd = 2;
+      uint32 uid = 3;
+    }
+
+    message Framing {
+      enum State {
+        STATE_GROUND = 0;
+        STATE_ESCAPE = 1;
+        STATE_BODY = 2;
+        STATE_BODY_ESCAPE = 3;
+        STATE_IGNORING_STRING = 4;
+        STATE_IGNORING_STRING_ESCAPE = 5;
+        STATE_DISCARDING = 6;
+        STATE_DISCARDING_ESCAPE = 7;
+      }
+
+      State state = 1;
+      bytes body = 2;
+    }
+
+    Live live = 1;
+    Framing framing = 2;
     // A pending launch's state. Its private descriptor follows the Pane frame, before replay.
-    bytes pending = 3;
+    Record pending = 3;
   }
 
   message DelegatedAttachment {

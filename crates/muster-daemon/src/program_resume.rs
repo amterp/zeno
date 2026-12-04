@@ -14,6 +14,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use muster_core::config::{ResumeAction, ResumeRule, parse_resume_rules};
+use muster_daemon_proto::handoff::program_resume as wire;
+use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
@@ -32,8 +34,7 @@ const MAX_LAUNCH_BYTES: u32 = 32_000;
 const PATH_PATIENCE: Duration = Duration::from_secs(2);
 const FIRST_LAUNCH_FD: i32 = 64;
 
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(transparent)]
+#[derive(Clone)]
 pub(crate) struct Token(String);
 
 impl Token {
@@ -209,9 +210,23 @@ impl Record {
                         && command != "..")
             })
     }
+
+    fn carried(&self) -> wire::Record {
+        wire::Record {
+            argv: self.argv.clone(),
+            cwd: self.cwd.to_string_lossy().into_owned(),
+            uid: self.uid,
+        }
+    }
+
+    fn from_carried(carried: &wire::Record) -> Option<Self> {
+        let record =
+            Self { argv: carried.argv.clone(), cwd: PathBuf::from(&carried.cwd), uid: carried.uid };
+        record.valid().then_some(record)
+    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Owner {
     pid: i32,
     started: u64,
@@ -246,21 +261,21 @@ impl Owner {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug)]
 struct Seen {
     pid: i32,
     seconds: u64,
     macs: Vec<[u8; 32]>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug)]
 struct Held {
     owner: Owner,
     record: Record,
     exited_ms: Option<u64>,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default)]
 pub(crate) struct Live {
     pub(crate) token: Option<Token>,
     held: Option<Held>,
@@ -353,27 +368,68 @@ impl Live {
         self.held.take().is_some()
     }
 
-    pub(crate) fn handoff(&self) -> Option<Vec<u8>> {
-        self.token.as_ref()?;
-        serde_json::to_vec(self).ok()
+    pub(crate) fn handoff(&self) -> Option<wire::Live> {
+        Some(wire::Live {
+            token: self.token.as_ref()?.0.clone(),
+            held: self.held.as_ref().map(|held| wire::Held {
+                pid: held.owner.pid,
+                process_start_stamp: held.owner.started,
+                record: Some(held.record.carried()),
+                exited_ms: held.exited_ms,
+            }),
+            seen: self
+                .seen
+                .iter()
+                .map(|seen| wire::Seen {
+                    pid: seen.pid,
+                    time_seconds: seen.seconds,
+                    macs: seen.macs.iter().map(|mac| mac.to_vec()).collect(),
+                })
+                .collect(),
+            clock_seconds: self.clock_seconds,
+            blocked: self.blocked,
+        })
     }
 
-    pub(crate) fn adopted(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() > MAX_HANDOFF_BYTES {
-            return None;
-        }
-        let live: Self = serde_json::from_slice(bytes).ok()?;
-        if live
-            .token
-            .as_ref()
-            .is_none_or(|token| token.0.len() != 64 || !token.0.bytes().all(is_hex))
-            || live.seen.len() > MAX_OWNERS
-            || live.seen.iter().any(|seen| seen.macs.len() > MAX_SAME_SECOND)
-            || live.held.as_ref().is_some_and(|held| !held.record.valid())
+    pub(crate) fn adopted(carried: &wire::Live) -> Option<Self> {
+        if carried.encoded_len() > MAX_HANDOFF_BYTES
+            || carried.token.len() != 64
+            || !carried.token.bytes().all(is_hex)
+            || carried.seen.len() > MAX_OWNERS
+            || carried.seen.iter().any(|seen| seen.macs.len() > MAX_SAME_SECOND)
         {
             return None;
         }
-        Some(live)
+        let held = match &carried.held {
+            Some(held) => Some(Held {
+                owner: Owner { pid: held.pid, started: held.process_start_stamp },
+                record: Record::from_carried(held.record.as_ref()?)?,
+                exited_ms: held.exited_ms,
+            }),
+            None => None,
+        };
+        let seen = carried
+            .seen
+            .iter()
+            .map(|seen| {
+                Some(Seen {
+                    pid: seen.pid,
+                    seconds: seen.time_seconds,
+                    macs: seen
+                        .macs
+                        .iter()
+                        .map(|mac| mac.as_slice().try_into().ok())
+                        .collect::<Option<_>>()?,
+                })
+            })
+            .collect::<Option<_>>()?;
+        Some(Self {
+            token: Some(Token(carried.token.clone())),
+            held,
+            seen,
+            clock_seconds: carried.clock_seconds,
+            blocked: carried.blocked,
+        })
     }
 }
 
@@ -545,15 +601,12 @@ impl Pending {
         self.record
     }
 
-    pub(crate) fn carry(&self) -> Option<(Vec<u8>, BorrowedFd<'_>)> {
-        Some((serde_json::to_vec(&self.record).ok()?, self.link.as_fd()))
+    pub(crate) fn carry(&self) -> (wire::Record, BorrowedFd<'_>) {
+        (self.record.carried(), self.link.as_fd())
     }
 
-    pub(crate) fn adopt(bytes: &[u8], link: OwnedFd) -> Option<Self> {
-        let record: Record = serde_json::from_slice(bytes).ok()?;
-        if !record.valid() {
-            return None;
-        }
+    pub(crate) fn adopt(carried: &wire::Record, link: OwnedFd) -> Option<Self> {
+        let record = Record::from_carried(carried)?;
         Some(Self { link: UnixStream::from(link), record })
     }
 }
@@ -723,13 +776,22 @@ mod tests {
         for frame in [&first, &clear] {
             assert!(live.permit(owner, &Report::read(frame.as_bytes(), &token).unwrap(), 160));
         }
-        let mut adopted = Live::adopted(&live.handoff().unwrap()).unwrap();
+        let bytes = live.handoff().unwrap().encode_to_vec();
+        let mut adopted = Live::adopted(&wire::Live::decode(bytes.as_slice()).unwrap()).unwrap();
         for frame in [&first, &clear, &older] {
             assert!(!adopted.permit(owner, &Report::read(frame.as_bytes(), &token).unwrap(), 160));
         }
         let reused = Owner { pid: owner.pid, started: owner.started + 1 };
         assert!(!adopted.permit(reused, &Report::read(first.as_bytes(), &token).unwrap(), 160));
         assert!(!Report::read(first.as_bytes(), &token).unwrap().fresh(161));
+    }
+
+    #[test]
+    fn a_carried_replay_guard_refuses_a_mac_of_the_wrong_size() {
+        let live = Live::new(Token::new());
+        let mut carried = live.handoff().unwrap();
+        carried.seen.push(wire::Seen { pid: 10, time_seconds: 100, macs: vec![vec![0; 31]] });
+        assert!(Live::adopted(&carried).is_none());
     }
 
     #[test]
@@ -769,8 +831,12 @@ mod tests {
             link: parent,
             record: Record { argv: vec!["pi".into()], cwd: "/tmp".into(), uid: 1 },
         };
-        let (record, fd) = pending.carry().unwrap();
-        let successor = Pending::adopt(&record, fd.try_clone_to_owned().unwrap()).unwrap();
+        let (record, fd) = pending.carry();
+        let encoded = record.encode_to_vec();
+        let carried = wire::Record::decode(encoded.as_slice()).unwrap();
+        let invalid = wire::Record { cwd: "relative/directory".into(), ..carried.clone() };
+        assert!(Pending::adopt(&invalid, fd.try_clone_to_owned().unwrap()).is_none());
+        let successor = Pending::adopt(&carried, fd.try_clone_to_owned().unwrap()).unwrap();
         helper.write_all(&17_i32.to_be_bytes()).unwrap();
         assert_eq!(successor.received_pid().unwrap(), 17);
         drop(successor);

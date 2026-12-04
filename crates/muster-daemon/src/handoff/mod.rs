@@ -1110,11 +1110,11 @@ fn take_pending_resume(
     link: &UnixStream,
     resume: Option<&handoff::ProgramResume>,
 ) -> Result<Option<crate::program_resume::Pending>, String> {
-    let Some(resume) = resume.filter(|resume| !resume.pending.is_empty()) else { return Ok(None) };
+    let Some(pending) = resume.and_then(|resume| resume.pending.as_ref()) else { return Ok(None) };
     let fd = fds::receive(link, 1)
         .map_err(|error| format!("a pane's pending program resume did not arrive: {error}"))?
         .remove(0);
-    crate::program_resume::Pending::adopt(&resume.pending, fd)
+    crate::program_resume::Pending::adopt(pending, fd)
         .map(Some)
         .ok_or_else(|| "a pane's pending program resume is invalid".to_string())
 }

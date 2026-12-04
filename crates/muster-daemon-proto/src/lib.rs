@@ -30,11 +30,24 @@ pub const CLOSED_PANES_KEPT: usize = 64;
 
 include!(concat!(env!("OUT_DIR"), "/muster.daemon.rs"));
 
-impl std::fmt::Debug for handoff::ProgramResume {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("ProgramResume(..)")
-    }
+macro_rules! redact_resume_debug {
+    ($($record:path),+ $(,)?) => {
+        $(impl std::fmt::Debug for $record {
+            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str(concat!(stringify!($record), "(..)"))
+            }
+        })+
+    };
 }
+
+redact_resume_debug!(
+    handoff::ProgramResume,
+    handoff::program_resume::Framing,
+    handoff::program_resume::Held,
+    handoff::program_resume::Live,
+    handoff::program_resume::Record,
+    handoff::program_resume::Seen,
+);
 
 impl Pane {
     /// What the pane is called: the name somebody gave it, or failing that its callsign. Here so that every reader of a record derives it one way, since a name is an

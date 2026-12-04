@@ -3112,7 +3112,7 @@ impl Session {
             resume_policy: &self.resume_policy,
             program_resume: program_resume::Live::new(resume_token),
             pending_resume,
-            osc_framing: &[],
+            osc_framing: muster_detect::OscFraming::default(),
         };
         let pane = Pane::start(
             record,
@@ -7254,6 +7254,26 @@ impl Session {
             record.callsign = Some(self.draw_callsign(besides, Some(Path::new(&record.cwd)), &[]));
         }
         self.next_serial += 1;
+        let (program_resume, osc_framing) = match resuming.program_resume {
+            Some(carried) => {
+                let live = carried
+                    .live
+                    .as_ref()
+                    .and_then(program_resume::Live::adopted)
+                    .ok_or("a pane's live program resume is invalid")?;
+                let framing = carried
+                    .framing
+                    .as_ref()
+                    .and_then(|framing| {
+                        u8::try_from(framing.state).ok().and_then(|state| {
+                            muster_detect::OscFraming::from_parts(state, framing.body.clone())
+                        })
+                    })
+                    .ok_or("a pane's program resume framing is invalid")?;
+                (live, framing)
+            }
+            None => (program_resume::Live::default(), muster_detect::OscFraming::default()),
+        };
         let watching = Watching {
             ended: &self.ended,
             reports: &self.reports,
@@ -7264,12 +7284,9 @@ impl Session {
             detection: resuming.detection,
             turns: resuming.turns,
             resume_policy: &self.resume_policy,
-            program_resume: resuming
-                .program_resume
-                .and_then(|carried| program_resume::Live::adopted(&carried.live))
-                .unwrap_or_default(),
+            program_resume,
             pending_resume: resuming.pending_resume,
-            osc_framing: resuming.program_resume.map_or(&[], |carried| carried.framing.as_slice()),
+            osc_framing,
         };
         let name = record.pane.clone();
         let mut pane = Pane::start(

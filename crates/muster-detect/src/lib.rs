@@ -38,7 +38,7 @@ pub use manifests::{
     Adapter, Derived, DirectoryAdapter, Draft, HarnessDirectory, Listed, MANIFEST_FILE, Manifests,
     Source, Sources, Warning, Written, is_override_file, read_harness_directory, read_override,
 };
-pub use osc::{Progress, title};
+pub use osc::{OscFraming, Progress, title};
 pub use process::{Job, Placed, Process, Processes, System};
 pub use resume::{Resume, without_gone_files};
 

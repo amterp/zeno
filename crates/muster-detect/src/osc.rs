@@ -27,6 +27,23 @@ pub struct Progress {
     latest: Option<String>,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct OscFraming {
+    state: State,
+    body: Vec<u8>,
+}
+
+impl OscFraming {
+    pub fn from_parts(state_code: u8, body: Vec<u8>) -> Option<Self> {
+        let &state = State::ALL.get(usize::from(state_code))?;
+        (body.len() <= Collector::MAX_BODY_BYTES).then_some(Self { state, body })
+    }
+
+    pub fn into_parts(self) -> (u8, Vec<u8>) {
+        (self.state as u8, self.body)
+    }
+}
+
 impl Progress {
     /// Whether a payload arrived in `bytes`, even one the same as the last.
     pub fn observe(&mut self, bytes: &[u8]) -> bool {
@@ -51,19 +68,13 @@ impl Progress {
         arrived
     }
 
-    pub fn framing(&self) -> Vec<u8> {
-        let mut state = vec![self.collector.state as u8];
-        state.extend_from_slice(&self.collector.body);
-        state
+    pub fn framing(&self) -> OscFraming {
+        OscFraming { state: self.collector.state, body: self.collector.body.clone() }
     }
 
-    pub fn restore_framing(&mut self, framing: &[u8]) {
-        let Some((&tag, body)) = framing.split_first() else { return };
-        let Some(&state) = State::ALL.get(usize::from(tag)) else { return };
-        if body.len() <= Collector::MAX_BODY_BYTES {
-            self.collector.state = state;
-            self.collector.body = body.to_vec();
-        }
+    pub fn restore_framing(&mut self, framing: OscFraming) {
+        self.collector.state = framing.state;
+        self.collector.body = framing.body;
     }
 
     /// The last payload, or empty when there has been none since the last `clear`.
@@ -96,16 +107,16 @@ struct Collector {
 #[repr(u8)]
 enum State {
     #[default]
-    Ground,
-    Escape,
-    Body,
-    BodyEscape,
+    Ground = 0,
+    Escape = 1,
+    Body = 2,
+    BodyEscape = 3,
     /// DCS, SOS, PM or APC: a string that may hold anything, including what looks like an OSC.
-    IgnoringString,
-    IgnoringStringEscape,
+    IgnoringString = 4,
+    IgnoringStringEscape = 5,
     /// An OSC past the size cap, dropped up to its terminator.
-    Discarding,
-    DiscardingEscape,
+    Discarding = 6,
+    DiscardingEscape = 7,
 }
 
 impl State {
@@ -220,7 +231,7 @@ mod tests {
         let mut progress = Progress::default();
         progress.observe_with_resume(b"\x1b]7577;partial\x1b", |_| panic!("incomplete"));
         let mut adopted = Progress::default();
-        adopted.restore_framing(&progress.framing());
+        adopted.restore_framing(progress.framing());
         let mut bodies = Vec::new();
         adopted.observe_with_resume(b"\\\x1b]9;4;3;\x07", |body| bodies.push(body.to_vec()));
         assert_eq!(bodies, [b"partial".to_vec()]);

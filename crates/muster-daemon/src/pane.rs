@@ -155,7 +155,7 @@ pub(crate) struct PaneIo {
     carried: Mutex<Option<proto::handoff::Detection>>,
     program_resume: Mutex<program_resume::Live>,
     pending_resume: Mutex<Option<program_resume::Pending>>,
-    osc_framing: Mutex<Vec<u8>>,
+    osc_framing: Mutex<muster_detect::OscFraming>,
     /// What the pane's agent last said about its own state, for the reader to hand detection.
     self_report: Mutex<Option<(String, muster_detect::State)>>,
     /// A Return or Esc somebody typed, for the reader to tell detection: it may have answered a
@@ -347,13 +347,19 @@ impl PaneIo {
         else {
             return Ok(None);
         };
-        let framing = poison::lock(&self.osc_framing, "daemon.pane.osc_framing").clone();
-        let (pending, link) = match pending.as_ref().and_then(program_resume::Pending::carry) {
-            Some((state, link)) => (state, Some(link.try_clone_to_owned()?)),
-            None => (Vec::new(), None),
+        let (state, body) =
+            poison::lock(&self.osc_framing, "daemon.pane.osc_framing").clone().into_parts();
+        let framing = proto::handoff::program_resume::Framing { state: i32::from(state), body };
+        let (pending, link) = match pending.as_ref().map(program_resume::Pending::carry) {
+            Some((state, link)) => (Some(state), Some(link.try_clone_to_owned()?)),
+            None => (None, None),
         };
         Ok(Some(HandedResume {
-            report: proto::handoff::ProgramResume { live, framing, pending },
+            report: proto::handoff::ProgramResume {
+                live: Some(live),
+                framing: Some(framing),
+                pending,
+            },
             pending_fd: link,
         }))
     }
@@ -1260,7 +1266,7 @@ pub(crate) struct Watching<'a> {
     pub(crate) resume_policy: &'a program_resume::Policy,
     pub(crate) program_resume: program_resume::Live,
     pub(crate) pending_resume: Option<program_resume::Pending>,
-    pub(crate) osc_framing: &'a [u8],
+    pub(crate) osc_framing: muster_detect::OscFraming,
 }
 
 /// Starts the thread that waits for a pane's child to end, and says how it ended.
