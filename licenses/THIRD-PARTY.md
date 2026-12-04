@@ -2788,7 +2788,7 @@ Compiled in as part of a Muster crate rather than linked as a crate of its own.
 
 ### herdr 0.8.0 - Apache-2.0 - https://github.com/herdrdev/herdr
 
-In `muster-detect`: `crates/muster-detect/src`, `crates/muster-detect/manifests/amp.toml`, `crates/muster-detect/manifests/antigravity.toml`, `crates/muster-detect/manifests/devin.toml`, `crates/muster-detect/manifests/droid.toml`, `crates/muster-detect/manifests/gemini.toml`, `crates/muster-detect/manifests/hermes.toml`, `crates/muster-detect/manifests/kilo.toml`, `crates/muster-detect/manifests/kimi.toml`, `crates/muster-detect/manifests/maki.toml`, `crates/muster-detect/manifests/opencode.toml`, `crates/muster-detect/manifests/qodercli.toml`.
+In `muster-detect`: `crates/muster-detect/src`, `crates/muster-detect/manifests/amp.toml`, `crates/muster-detect/manifests/antigravity.toml`, `crates/muster-detect/manifests/devin.toml`, `crates/muster-detect/manifests/droid.toml`, `crates/muster-detect/manifests/gemini.toml`, `crates/muster-detect/manifests/hermes.toml`, `crates/muster-detect/manifests/kilo.toml`, `crates/muster-detect/manifests/kimi.toml`, `crates/muster-detect/manifests/maki.toml`, `crates/muster-detect/manifests/qodercli.toml`, `extras/harnesses/opencode/manifest.toml`.
 
 ```
 Apache License

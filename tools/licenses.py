@@ -54,6 +54,7 @@ SHIPPED_ROOTS = ("muster-seam", "muster-cli", "muster-bridge", "muster-daemon")
 # herdr's detection manifests come from two places (NOTICE says which is which), so they are
 # two entries: labelling all of them v0.8.0 would say something untrue of eight.
 DETECT_MANIFESTS = "crates/muster-detect/manifests/"
+HARNESS_DIRECTORIES = "extras/harnesses/"
 VENDORED = (
     {
         "crate": "muster-detect",
@@ -76,10 +77,10 @@ VENDORED = (
                     "kilo.toml",
                     "kimi.toml",
                     "maki.toml",
-                    "opencode.toml",
                     "qodercli.toml",
                 )
             ),
+            HARNESS_DIRECTORIES + "opencode/manifest.toml",
         ),
     },
     {
@@ -262,15 +263,22 @@ def shipped_vendored(meta: dict, shipped_crates: set[str]) -> list[dict]:
                 "update the entry in tools/licenses.py; if it was removed, drop the entry."
             )
     listed = sorted(
-        path for entry in VENDORED for path in entry["paths"] if path.startswith(DETECT_MANIFESTS)
+        path
+        for entry in VENDORED
+        for path in entry["paths"]
+        if path.startswith((DETECT_MANIFESTS, HARNESS_DIRECTORIES))
     )
     on_disk = sorted(
-        DETECT_MANIFESTS + path.name for path in (ROOT / DETECT_MANIFESTS).glob("*.toml")
+        str(path.relative_to(ROOT))
+        for path in (
+            *(ROOT / DETECT_MANIFESTS).glob("*.toml"),
+            *(ROOT / HARNESS_DIRECTORIES).glob("*/manifest.toml"),
+        )
     )
     if listed != on_disk:
         sys.exit(
-            f"VENDORED lists the detection manifests {listed}, and {DETECT_MANIFESTS} holds "
-            f"{on_disk}.\n"
+            f"VENDORED lists the detection manifests {listed}, and {DETECT_MANIFESTS} and "
+            f"{HARNESS_DIRECTORIES} hold {on_disk}.\n"
             "Impact: a manifest would ship attributed to the wrong source, or to none.\n"
             "Add a new manifest to the VENDORED entry for where it came from (NOTICE says\n"
             "which manifests came from where), or drop one that was removed."
