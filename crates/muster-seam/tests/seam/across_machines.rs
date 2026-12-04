@@ -2601,6 +2601,12 @@ fn check_catch_up_after_a_partial_spanning_write(restart: bool) {
             daemon_proto::Outcome::Refused,
         );
         if restart {
+            let revision = snapshot(laptop)
+                .tabs
+                .into_iter()
+                .find(|tab| tab.tab == LAPTOP_TAB)
+                .unwrap()
+                .local_float_revision;
             expect(
                 &mut owner,
                 request_session(daemon_proto::session_request::Request::Stop(
@@ -2610,6 +2616,16 @@ fn check_catch_up_after_a_partial_spanning_write(restart: bool) {
             );
             laptop.wait_for_exit();
             laptop.restart();
+            until(
+                "the owner to restore its revision before catch-up",
+                || {
+                    snapshot(laptop)
+                        .tabs
+                        .iter()
+                        .any(|tab| tab.tab == LAPTOP_TAB && tab.local_float_revision == revision)
+                },
+                || format!("the restarted owner holds {:?}", snapshot(laptop).tabs),
+            );
         }
     });
     let holds_float = |daemon: &Daemon| {
