@@ -191,7 +191,9 @@ final class NeedsYouHeader: NSView {
     badge = count
     if folded {
       icons = cards.map { card in
-        let icon = card.isGroup ? Self.envelope() : StateIconView(state: card.state)
+        let icon =
+          card.isGroup
+          ? Self.envelope(tint: palette.accentText.color) : StateIconView(state: card.state)
         addSubview(icon)
         return icon
       }
@@ -203,12 +205,17 @@ final class NeedsYouHeader: NSView {
     needsLayout = true
   }
 
-  private static func envelope() -> NSView {
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    guard !cards.isEmpty, let control else { return }
+    show(cards: cards, folded: control.isFolded)
+  }
+
+  private static func envelope(tint: NSColor) -> NSView {
     let image = NSImage(systemSymbolName: "envelope.fill", accessibilityDescription: "message")?
       .withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
     let view = NSImageView(image: image ?? NSImage())
-    view.contentTintColor =
-      ChromePalette.current(for: view.effectiveAppearance).list.accentText.color
+    view.contentTintColor = tint
     return view
   }
 

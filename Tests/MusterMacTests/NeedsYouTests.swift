@@ -11,6 +11,28 @@ import Testing
 private let epoch = Date(timeIntervalSince1970: 1_000_000)
 
 @MainActor
+@Test("the Needs You heading repaints when the macOS appearance changes")
+func headingFollowsAppearance() throws {
+  defer { PaneAppearance.adopt(chrome: .none) }
+  PaneAppearance.adopt(chrome: .none)
+  let header = NeedsYouHeader()
+  header.appearance = NSAppearance(named: .aqua)
+  let card = NeedsYouModel.Card(
+    subject: .group(daemon: "local", group: "inbox"), alert: "message", state: "",
+    title: "Inbox", word: "Unread", detail: "", keys: [], isTimed: false)
+  header.show(cards: [card], folded: true)
+  let title = try #require(header.subviews.compactMap { $0 as? NSTextField }.first)
+  let light = try #require(title.textColor)
+
+  let dark = try #require(NSAppearance(named: .darkAqua))
+  header.appearance = dark
+  header.viewDidChangeEffectiveAppearance()
+  let actual = try #require(title.textColor)
+  #expect(RGB(actual).hex == ChromePalette.current(for: dark).list.dimText.hex)
+  #expect(RGB(actual) != RGB(light))
+}
+
+@MainActor
 private func pane(
   _ id: String, tabPress: Int = 0, press: Int = 0, callsign: String = "", subtitle: String = "",
   daemon: String = "local"

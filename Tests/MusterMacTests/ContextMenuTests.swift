@@ -733,7 +733,7 @@ struct ContextMenuTests {
 
     choose("Custom Color…", in: tabColors)
     choose("Custom Color…", in: paneColors)
-    #expect(CustomColorPanel.hex(panel.color) == palette.accent.hex)
+    #expect(CustomColorPanel.hex(panel.color) == palette.list.accent.hex)
     picker.sourceClosed(tabHost)
     panel.color = custom
     Core.speaking(for: "window-1") { apply.performClick(nil) }
