@@ -700,9 +700,7 @@ fn a_pane_can_be_read_back(pane: &str, environment: &[(&str, String)]) {
     );
 }
 
-/// `muster msg open` shows a group's conversation and answers with the window, and `muster window
-/// --json` then says which group's conversation the window shows, so an agent can see that the
-/// human is reading it (mip/0009-group-conversation.md, section 8).
+/// The open command returns the pane, which appears beside the terminal in the window report.
 #[test]
 fn msg_open_shows_a_conversation_and_window_says_so() {
     let _turn = muster::testing::fresh_session();
@@ -735,21 +733,27 @@ fn msg_open_shows_a_conversation_and_window_says_so() {
             let opened = run(&["msg", "open", "--group", "review", "--json"], &outside);
             (opened.code == 0).then_some(opened)
         });
-    let window = json_from(&opened)["window"].as_str().map(str::to_string);
-    assert!(window.is_some_and(|window| !window.is_empty()), "it names no window: {}", opened.out);
+    let opened = json_from(&opened);
+    let conversation = opened["pane"].as_str().expect("open returns the pane ID");
+    let callsign = opened["callsign"].as_str().expect("open returns the callsign");
 
-    let described = json_from(&run(&["window", "--json"], &outside));
+    let described = json_from(&run(&["window", "--layout", "--json"], &outside));
+    assert_eq!(opened["window"], described["name"]);
     assert_eq!(
         described["conversation"],
         json!({ "daemon": "local", "group": "review" }),
         "the window does not say whose conversation it shows: {described}"
     );
-    let plain = run(&["window"], &outside);
-    assert!(
-        plain.out.starts_with("showing the conversation of review"),
-        "the plain answer does not lead with the conversation: {}",
-        plain.out
-    );
+    let panes = described["panes"].as_array().expect("the window lists its panes");
+    assert_eq!(panes.len(), 2, "{described}");
+    assert!(panes.iter().all(|pane| pane["on_screen"] == true), "{described}");
+    let pane = panes.iter().find(|pane| pane["pane"] == conversation).unwrap();
+    assert_eq!(pane["conversation"], described["conversation"]);
+    assert_eq!(pane["frame"]["width"], 0.5);
+    let plain = run(&["window", "--layout"], &outside);
+    assert!(plain.out.contains(callsign) && plain.out.contains("review"), "{}", plain.out);
+    let reopened = run(&["msg", "open", "--group", "review"], &outside);
+    assert_eq!(reopened.out.trim(), callsign);
 }
 
 /// How the tab on screen is arranged, which nothing else in the answer implies.

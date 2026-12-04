@@ -263,6 +263,10 @@ Since 0.6, a canvas's `Pane.canvas` holds the revision, kind, title, byte count,
 opener id. A successful write publishes its revision through PaneChanged before its answer.
 Fetch the body with `pane.read_canvas` when you need it.
 
+Since 0.8, `Pane.conversation` names the messaging daemon and group a conversation pane shows.
+The pane's `source` identifies the daemon that owns its placement. A conversation has no
+terminal text or agent state.
+
 Since 0.4, `context_change` is the last time the agent's context was cleared or compacted: its kind
 and `at_ms`, when the daemon heard of it. It arrives in a PaneChanged like any other change, and in
 every snapshot, so a client that was away catches up. A client that keeps these stores each it sees
