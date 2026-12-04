@@ -9,7 +9,13 @@ import sys
 # A cache written beside this file would change the directory Muster fingerprints.
 sys.dont_write_bytecode = True
 
+import time
+
+import antigravity_copy
 from antigravity_copy import NAME, PLUGIN, Trouble, differs, fail, installed, plugins_root, run
+
+# Its steps end before the minute Muster gives a refresh helper.
+antigravity_copy.deadline = time.monotonic() + 58
 
 
 def disabled_note(enabled):

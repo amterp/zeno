@@ -7,6 +7,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 NAME = "muster"
@@ -16,6 +17,10 @@ PLUGIN = Path(HERE) / "plugin"
 # Under the ten seconds Muster gives a differs helper, so a step that hangs is stopped here, with
 # what it started, and said, rather than the whole helper being stopped by Muster.
 STEP_SECONDS = 8
+# When every step must have ended: before the shortest limit Muster gives a helper using this
+# module, differs's ten seconds, since a step runs in a process group of its own, which Muster
+# stopping this helper would not reach. A refresh, with a minute, sets its own.
+deadline = time.monotonic() + 9
 
 
 class Trouble(Exception):
@@ -57,32 +62,51 @@ def differs(copy):
 
 
 def run(words):
+    """What `words` printed, run in a process group of its own and stopped with everything it
+    started once it runs past its limit."""
     line = " ".join(words)
+    limit = min(STEP_SECONDS, deadline - time.monotonic())
+    if limit <= 0:
+        raise Trouble(f"`{line}` was not run: the helper ran out of time before it")
     try:
-        step = subprocess.Popen(words, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        step = subprocess.Popen(
+            words,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
     except OSError as error:
         raise Trouble(f"`{line}` failed ({error})")
     try:
-        out, err = step.communicate(timeout=STEP_SECONDS)
+        out, err = step.communicate(timeout=limit)
     except subprocess.TimeoutExpired:
-        timed_out = f"`{line}` failed (it timed out after {STEP_SECONDS} seconds and was stopped)"
-        stop_everything(timed_out)
-        step.kill()
-        raise Trouble(timed_out)
+        stop_group(step)
+        raise Trouble(f"`{line}` failed (it timed out after {round(limit)} seconds and was stopped)")
     if step.returncode != 0:
         said = err.decode(errors="replace").strip()
         raise Trouble(f"`{line}` failed (exit status: {step.returncode}: {said})")
     return out
 
 
-def stop_everything(reason):
-    """Ends this helper with everything it started, a step's own children included, when it
-    leads its process group, as it does when Muster runs it. Run any other way, it may share its
-    group with whatever ran it, and only the step itself is stopped."""
-    if os.getpgrp() != os.getpid():
-        return
-    print(reason, file=sys.stderr, flush=True)
-    os.killpg(0, signal.SIGKILL)
+def stop_group(step):
+    """Kills `step`'s process group, reaps the step, then kills the group again every 10 ms until
+    nothing is left in it, for at most a second: a child mid-fork when the first signal arrived
+    can leave one behind (as Muster's own run_within does)."""
+    try:
+        os.killpg(step.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    step.wait()
+    for stream in (step.stdout, step.stderr):
+        stream.close()
+    give_up = time.monotonic() + 1
+    while time.monotonic() < give_up:
+        try:
+            os.killpg(step.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return
+        time.sleep(0.01)
 
 
 def copy_now(root):

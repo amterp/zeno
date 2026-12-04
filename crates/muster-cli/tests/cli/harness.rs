@@ -947,29 +947,57 @@ fn codexs_copy_differs_when_a_shipped_file_is_missing_or_changed() {
     assert_eq!(home.codex_differs(Some(&elsewhere)), Some(3), "CODEX_HOME is where it looks");
 }
 
-/// A step of Codex's helpers that runs past its limit is stopped with everything it started, and
-/// said by the command it was.
-#[test]
-fn a_codex_step_past_its_limit_is_stopped_with_what_it_started() {
-    let home = Home::new("codex-step-limit");
+/// Runs `call`, Python run from inside a harness directory's `helpers/`, with `{step}` replaced by
+/// a command that starts children and hangs; says what it printed and whether anything of the
+/// step's process group is left.
+fn a_hung_step_in(harness: &str, call: &str) -> (String, bool) {
+    let home = Home::new(&format!("{harness}-step-limit"));
     let leader = home.0.join("leader");
-    let script = format!(
-        "import sys\nsys.dont_write_bytecode = True\nfrom codex_plugin import Steps, StepFailed\n\
-         try:\n    Steps(1, 60).run(['/bin/sh', '-c', 'echo $$ > {}; sleep 30 & sleep 30'])\n\
-         except StepFailed as failed:\n    print(failed)\n",
+    let step = format!(
+        "['/bin/sh', '-c', 'echo $$ > {}; for i in 1 2 3 4 5 6 7 8; do sleep 30 & done; wait']",
         leader.display()
     );
+    let script =
+        format!("import sys\nsys.dont_write_bytecode = True\n{}", call.replace("{step}", &step));
     let ran = Command::new("/bin/sh")
         .args(["-c", "exec python3 -c \"$0\"", &script])
-        .current_dir(Path::new(EXTRAS).join("harnesses/codex/helpers"))
+        .current_dir(Path::new(EXTRAS).join("harnesses").join(harness).join("helpers"))
         .output()
         .unwrap();
-    let said = text(&ran.stdout);
-    assert!(said.contains("`/bin/sh -c echo"), "{said}{}", text(&ran.stderr));
-    assert!(said.contains("timed out after 1 seconds"), "{said}");
-    let group: i32 = std::fs::read_to_string(&leader).unwrap().trim().parse().unwrap();
+    let said = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+    let group: i32 = std::fs::read_to_string(&leader)
+        .unwrap_or_else(|error| panic!("the step never ran ({error}); the helper said: {said}"))
+        .trim()
+        .parse()
+        .unwrap();
     // SAFETY: signal 0 only asks whether the group has a member.
-    assert_eq!(unsafe { libc::kill(-group, 0) }, -1, "the step's group is empty");
+    let left = unsafe { libc::kill(-group, 0) } == 0;
+    (said, left)
+}
+
+/// A step of a harness's helpers that runs past its limit is stopped with everything it started,
+/// in a group of its own so the helper itself goes on to say which command it was.
+#[test]
+fn a_helper_step_past_its_limit_is_stopped_with_what_it_started() {
+    let (said, left) = a_hung_step_in(
+        "codex",
+        "from codex_plugin import Steps, StepFailed\n\
+         try:\n    Steps(1, 60).run({step})\nexcept StepFailed as failed:\n    print(failed)\n",
+    );
+    assert!(
+        said.contains("`/bin/sh -c echo") && said.contains("timed out after 1 seconds"),
+        "{said}"
+    );
+    assert!(!left, "Codex's step left its group behind");
+
+    let (said, left) = a_hung_step_in(
+        "agy",
+        "import antigravity_copy\nantigravity_copy.STEP_SECONDS = 1\n\
+         try:\n    antigravity_copy.run({step})\nexcept antigravity_copy.Trouble as trouble:\n    \
+         print(trouble)\n",
+    );
+    assert!(said.contains("timed out after 1 seconds and was stopped"), "{said}");
+    assert!(!left, "Antigravity's step left its group behind");
 }
 
 impl Home {
