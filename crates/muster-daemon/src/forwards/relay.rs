@@ -34,13 +34,14 @@ impl Endpoint {
             Some(Address::Socket(path))
                 if Path::new(path).is_absolute()
                     && path.len() <= SOCKET_PATH_BYTES
-                    && !path.contains(':')
+                    && (listen || (!path.contains([':', '\\', '%']) && !path.contains("${")))
                     && !path.chars().any(char::is_control) =>
             {
                 Ok(Self::Unix(path.clone()))
             }
             Some(Address::Socket(_)) => Err(format!(
-                "expected an absolute Unix socket path within {SOCKET_PATH_BYTES} bytes, without a colon or control character"
+                "expected an absolute Unix socket path within {SOCKET_PATH_BYTES} bytes. \
+                 SSH targets cannot contain a colon, backslash, percent, or environment expansion."
             )),
             None => Err("the forward needs both endpoints".into()),
         }
@@ -101,10 +102,17 @@ impl Listener {
     }
 
     fn accept(&self) -> io::Result<Connection> {
+        // macOS gives accepted sockets the listener's nonblocking flag.
         match self {
-            Self::Tcp(listener) => listener.accept().map(|(stream, _)| Connection::Tcp(stream)),
+            Self::Tcp(listener) => {
+                let (stream, _) = listener.accept()?;
+                stream.set_nonblocking(false)?;
+                Ok(Connection::Tcp(stream))
+            }
             Self::Unix { listener, .. } => {
-                listener.accept().map(|(stream, _)| Connection::Unix(stream))
+                let (stream, _) = listener.accept()?;
+                stream.set_nonblocking(false)?;
+                Ok(Connection::Unix(stream))
             }
         }
     }
@@ -135,7 +143,10 @@ fn check_private_directory(path: &Path) -> io::Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     // SAFETY: geteuid has no arguments.
     let uid = unsafe { libc::geteuid() };
-    if metadata.is_dir() && metadata.mode() & 0o077 == 0 && metadata.uid() == uid {
+    let private = metadata.is_dir() && metadata.mode() & 0o077 == 0 && metadata.uid() == uid;
+    #[cfg(target_os = "macos")]
+    let private = private && has_no_extended_acl(path)?;
+    if private {
         Ok(())
     } else {
         Err(io::Error::other(format!(
@@ -143,6 +154,31 @@ fn check_private_directory(path: &Path) -> io::Result<()> {
             path.display()
         )))
     }
+}
+
+#[cfg(target_os = "macos")]
+fn has_no_extended_acl(path: &Path) -> io::Result<bool> {
+    use std::ffi::{CString, c_char, c_int, c_void};
+    use std::os::unix::ffi::OsStrExt;
+
+    const ACL_TYPE_EXTENDED: c_int = 0x0000_0100;
+    unsafe extern "C" {
+        fn acl_get_link_np(path: *const c_char, kind: c_int) -> *mut c_void;
+        fn acl_free(acl: *mut c_void) -> c_int;
+    }
+    let path = CString::new(path.as_os_str().as_bytes())?;
+    // SAFETY: the path is NUL-terminated. A non-null result is an owned ACL.
+    let acl = unsafe { acl_get_link_np(path.as_ptr(), ACL_TYPE_EXTENDED) };
+    if acl.is_null() {
+        let error = io::Error::last_os_error();
+        if matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ENOTSUP)) {
+            return Ok(true);
+        }
+        return Err(error);
+    }
+    // SAFETY: acl is an owned result from acl_get_link_np.
+    unsafe { acl_free(acl) };
+    Ok(false)
 }
 
 #[derive(Debug)]
@@ -166,6 +202,10 @@ impl Transport {
         check_private_directory(&base)?;
         let directory = base.join(random_id()?);
         builder.create(&directory)?;
+        if let Err(error) = check_private_directory(&directory) {
+            let _ = fs::remove_dir(&directory);
+            return Err(error);
+        }
         let path = directory.join("ssh.sock").to_string_lossy().into_owned();
         Ok(Self { path, directory })
     }
@@ -203,19 +243,37 @@ struct RelayState {
 
 impl Relay {
     pub(super) fn bind(endpoint: &Endpoint) -> Result<Self, String> {
-        Self::start(endpoint).map_err(|why| format!("could not listen on {endpoint}: {why}"))
+        Self::start(endpoint, None).map_err(|why| format!("could not listen on {endpoint}: {why}"))
     }
 
-    fn start(endpoint: &Endpoint) -> io::Result<Self> {
+    pub(super) fn bind_for_lease(
+        endpoint: &Endpoint,
+        connection: UnixStream,
+    ) -> Result<Self, String> {
+        Self::start(endpoint, Some(connection))
+            .map_err(|why| format!("could not listen on {endpoint}: {why}"))
+    }
+
+    fn start(endpoint: &Endpoint, connection: Option<UnixStream>) -> io::Result<Self> {
         let listener = Listener::bind(endpoint)?;
         let bound = listener.endpoint()?;
         let (stop, wake) = UnixStream::pair()?;
         let state = Arc::new(Mutex::new(RelayState::default()));
         let running = Arc::clone(&state);
-        let worker = thread::Builder::new()
-            .name("forward-listener".into())
-            .spawn(move || accept(&listener, &wake, &running))?;
+        let worker = thread::Builder::new().name("forward-listener".into()).spawn(move || {
+            let ended = accept(&listener, &wake, &running);
+            drop(listener);
+            if ended.is_err()
+                && let Some(connection) = connection
+            {
+                let _ = connection.shutdown(Shutdown::Both);
+            }
+        })?;
         Ok(Self { bound, state, stop, worker: Some(worker) })
+    }
+
+    pub(super) fn running(&self) -> bool {
+        self.worker.as_ref().is_some_and(|worker| !worker.is_finished())
     }
 
     pub(super) fn point_to(&self, target: Option<String>) {
@@ -237,7 +295,11 @@ impl Drop for Relay {
     }
 }
 
-fn accept(listener: &Listener, stop: &UnixStream, state: &Arc<Mutex<RelayState>>) {
+fn accept(
+    listener: &Listener,
+    stop: &UnixStream,
+    state: &Arc<Mutex<RelayState>>,
+) -> io::Result<()> {
     let mut descriptors = [
         libc::pollfd { fd: stop.as_raw_fd(), events: libc::POLLIN, revents: 0 },
         libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 },
@@ -245,11 +307,15 @@ fn accept(listener: &Listener, stop: &UnixStream, state: &Arc<Mutex<RelayState>>
     loop {
         // SAFETY: both descriptors and the array are live for this call.
         let ready = unsafe { libc::poll(descriptors.as_mut_ptr(), 2, -1) };
-        if ready == -1 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
-            continue;
+        if ready == -1 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error);
         }
-        if ready <= 0 || descriptors[0].revents != 0 {
-            return;
+        if descriptors[0].revents != 0 {
+            return Ok(());
         }
         match listener.accept() {
             Ok(client) => start_client(client, state),
@@ -258,12 +324,31 @@ fn accept(listener: &Listener, stop: &UnixStream, state: &Arc<Mutex<RelayState>>
                     error.kind(),
                     io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
                 ) => {}
-            Err(_) => return,
+            Err(error)
+                if matches!(
+                    error.raw_os_error(),
+                    Some(
+                        libc::EMFILE
+                            | libc::ENFILE
+                            | libc::ENOBUFS
+                            | libc::ENOMEM
+                            | libc::ECONNABORTED
+                    )
+                ) =>
+            {
+                thread::sleep(std::time::Duration::from_millis(100))
+            }
+            Err(error) => return Err(error),
         }
     }
 }
 
 fn start_client(client: Connection, state: &Arc<Mutex<RelayState>>) {
+    if let Connection::Unix(stream) = &client
+        && !same_user(stream)
+    {
+        return;
+    }
     let mut relay = poison::lock(state, "forward relay");
     let Some(target) = relay.target.as_deref() else { return };
     if relay.clients.len() >= CONNECTIONS_PER_FORWARD {
@@ -285,6 +370,12 @@ fn start_client(client: Connection, state: &Arc<Mutex<RelayState>>) {
     {
         relay.clients.remove(&id);
     }
+}
+
+fn same_user(stream: &UnixStream) -> bool {
+    // SAFETY: geteuid has no arguments.
+    let uid = unsafe { libc::geteuid() };
+    crate::attribution::peer_uid(stream) == Some(uid)
 }
 
 #[derive(Debug)]

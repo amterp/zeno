@@ -51,6 +51,7 @@ pub(crate) fn run(
             reverse: remote.is_some(),
             listen: Some(endpoint(&local.or(remote).unwrap_or_default(), true)?),
             target: Some(endpoint(&to, false)?),
+            expected_daemon_socket: None,
         }),
         Command::List { machine } => Action::List(List { machine }),
         Command::Remove { id } => Action::Remove(id),

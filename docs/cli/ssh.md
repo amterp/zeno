@@ -18,8 +18,10 @@ The second makes port 9000 on this machine reachable from port 9000 on the SSH m
 
 Each endpoint takes a TCP port or an absolute Unix socket path. TCP uses IPv4 loopback
 on both machines. Ask to listen on port 0 to let the OS pick a port. For a Unix listener, use a
-path in a directory owned by and accessible only to the daemon's user. A file already at
-that path causes the command to fail. The directory must already exist.
+path in an existing private directory without an extended ACL on macOS. The listener accepts
+connections from the daemon's user. A file already at that path causes the command to fail.
+Unix targets cannot contain a colon, backslash, percent sign, or shell-style environment
+expansion, which OpenSSH can interpret in forwarding paths.
 
 `add` prints the ID and address to use. `list` shows the address and current state.
 `muster window` also lists forwards for its SSH machines. In JSON, `forwards` appears when

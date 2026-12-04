@@ -590,7 +590,7 @@ SKIPPED_SUITES = [
       "note": "need the devenv container; ./dev --ssh runs them" },
     { "language": "Rust", "suite": "muster-daemon-client's devenv test", "skipped": 1,
       "note": "needs the devenv container; ./dev --ssh runs it" },
-    { "language": "Rust", "suite": "muster-daemon's ssh and sudo devenv tests", "skipped": 2,
+    { "language": "Rust", "suite": "muster-daemon's ssh, sudo and forwarding devenv tests", "skipped": 3,
       "note": "need the devenv container; ./dev --ssh runs them" },
     { "language": "Rust", "suite": "muster-seam's remote handover", "skipped": 1,
       "note": "needs the devenv container; ./dev --ssh runs it" },

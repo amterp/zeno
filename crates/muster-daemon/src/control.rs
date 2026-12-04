@@ -454,7 +454,7 @@ pub(crate) fn serve(
                 let reply = if forward_lease.is_some() {
                     Reply::refused("this connection already holds a reverse listener")
                 } else {
-                    match crate::forwards::ServingLease::bind(&asked) {
+                    match shared.machine_links.hold_reverse_listener(&asked, &stream) {
                         Ok(lease) => {
                             let reply = lease.answer();
                             forward_lease = Some(lease);

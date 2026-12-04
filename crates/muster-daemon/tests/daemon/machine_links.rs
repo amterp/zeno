@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpStream};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -10,7 +10,7 @@ use muster_daemon_proto as proto;
 use muster_harness::requests::{
     attending_request, create, expect, in_new_tab, machine_link, make, session, snapshot,
 };
-use muster_harness::{Api, Control, Daemon, built_daemon, until, until_some};
+use muster_harness::{Api, Control, Daemon, built_daemon, until};
 
 struct Ssh {
     log: PathBuf,
@@ -82,7 +82,7 @@ fn forward(
         })),
         outcome,
     );
-    match reply.detail {
+    match reply.answer.detail {
         Some(proto::answer::Detail::Forwards(forwards)) => forwards.entries,
         _ => Vec::new(),
     }
@@ -97,17 +97,20 @@ fn forward_from(target: &Path, reverse: bool) -> proto::forward_request::Action 
         target: Some(proto::ForwardEndpoint {
             address: Some(Address::Socket(target.to_str().unwrap().to_string())),
         }),
+        expected_daemon_socket: None,
     })
 }
 
 fn forward_round_trip(listener: &UnixListener, port: u16) {
     let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
     client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-    let mut server = until_some("the forwarded connection", || match listener.accept() {
-        Ok((stream, _)) => Some(stream),
-        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => None,
-        Err(error) => panic!("could not accept the forwarded connection: {error}"),
-    });
+    let mut server =
+        muster_harness::until_some("the forwarded connection", || match listener.accept() {
+            Ok((stream, _)) => Some(stream),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => None,
+            Err(error) => panic!("could not accept the forwarded connection: {error}"),
+        });
+    server.set_nonblocking(false).unwrap();
     server.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     client.write_all(b"ping").unwrap();
     client.shutdown(Shutdown::Write).unwrap();
@@ -179,6 +182,164 @@ fn user_forwards_keep_addresses_during_a_coordinator_handoff_and_close_by_id() {
     }
     assert!(forward(&mut restored, listed(), proto::Outcome::Done).is_empty());
     assert_eq!(ssh.calls("devenv"), 2);
+}
+
+#[test]
+fn a_reverse_unix_forward_rebinds_when_its_linked_daemon_is_replaced() {
+    use proto::forward_endpoint::Address;
+    use proto::forward_request::Action;
+
+    let mut ssh = Ssh::start();
+    let mut control = ssh.near.connect();
+    set(&mut control, vec![ssh.machine("devenv")], false);
+    machine_link(&mut control, "devenv");
+
+    let private = ssh.far.root().join("forward");
+    std::fs::DirBuilder::new().mode(0o700).create(&private).unwrap();
+    let forwarded = private.join("listen");
+    let target = private.join("target");
+    let listener = UnixListener::bind(&target).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let endpoint = |path: &Path| {
+        Some(proto::ForwardEndpoint { address: Some(Address::Socket(path.display().to_string())) })
+    };
+    let entry = forward(
+        &mut control,
+        Action::Add(proto::ForwardSpec {
+            machine: "devenv".into(),
+            reverse: true,
+            listen: endpoint(&forwarded),
+            target: endpoint(&target),
+            expected_daemon_socket: None,
+        }),
+        proto::Outcome::Done,
+    )
+    .pop()
+    .unwrap();
+    assert_eq!(entry.bound, endpoint(&forwarded));
+
+    let replaced = ssh.far.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{replaced:?}");
+    let mut client = muster_harness::until_some("the reverse Unix listener to return", || {
+        UnixStream::connect(&forwarded).ok()
+    });
+    let mut server = muster_harness::until_some("the forwarded Unix connection", || {
+        listener.accept().ok().map(|(socket, _)| socket)
+    });
+    server.set_nonblocking(false).unwrap();
+    client.write_all(b"it still works").unwrap();
+    client.shutdown(Shutdown::Write).unwrap();
+    server.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let mut body = String::new();
+    server.read_to_string(&mut body).unwrap();
+    assert_eq!(body, "it still works");
+}
+
+#[test]
+#[ignore = "needs a devenv container; run through ./dev --ssh"]
+fn forwards_and_copy_use_the_configured_master_in_devenv() {
+    use proto::forward_endpoint::Address;
+    use proto::forward_request::Action;
+
+    let near = Daemon::start_built();
+    let mut control = near.connect();
+    let remote_home = format!("/tmp/muster-forward-test-{}", std::process::id());
+    let mut options: Vec<_> = std::env::var("MUSTER_DEVENV_SSH_OPTIONS")
+        .expect("run the real SSH test through ./dev --ssh")
+        .split_whitespace()
+        .map(str::to_string)
+        .collect();
+    options.extend(["-o".into(), format!("SetEnv=MUSTER_HOME={remote_home}")]);
+    let machine = proto::SshMachine {
+        name: "devenv".into(),
+        host: std::env::var("MUSTER_DEVENV_HOST").expect("the SSH tier names the test host"),
+        options,
+        socket: None,
+    };
+    expect(
+        &mut control,
+        session(proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks {
+            machines: vec![machine],
+            assets: Some(proto::SshAssets {
+                linux: Some(muster_harness::built_linux_daemons().display().to_string()),
+                data: Some(muster_harness::DAEMON_DATA.into()),
+                ..proto::SshAssets::default()
+            }),
+            retry_refused: false,
+        })),
+        proto::Outcome::Done,
+    );
+    let link = machine_link(&mut control, "devenv");
+    let remote = muster_ssh::Remote::at_master(link.control_socket);
+    let target = near.root().join("upstream");
+    let listener = UnixListener::bind(&target).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let reverse =
+        forward(&mut control, forward_from(&target, true), proto::Outcome::Done).pop().unwrap();
+    let Some(Address::Port(remote_port)) = reverse.bound.unwrap().address else {
+        panic!("reverse forward did not return a TCP port");
+    };
+    let host_ip = remote.shell("set -- $(hostname -I); printf '%s' \"$1\"").unwrap();
+    assert!(!host_ip.is_empty());
+    assert!(
+        remote
+            .run(&[
+                "curl",
+                "-fsS",
+                "--noproxy",
+                "'*'",
+                "--max-time",
+                "1",
+                &format!("http://{host_ip}:{remote_port}/")
+            ])
+            .is_err()
+    );
+    let local = forward(
+        &mut control,
+        Action::Add(proto::ForwardSpec {
+            machine: "devenv".into(),
+            reverse: false,
+            listen: Some(proto::ForwardEndpoint { address: Some(Address::Port(0)) }),
+            target: Some(proto::ForwardEndpoint { address: Some(Address::Port(remote_port)) }),
+            expected_daemon_socket: None,
+        }),
+        proto::Outcome::Done,
+    )
+    .pop()
+    .unwrap();
+    let Some(Address::Port(local_port)) = local.bound.unwrap().address else {
+        panic!("local forward did not return a TCP port");
+    };
+    forward_round_trip(&listener, u16::try_from(local_port).unwrap());
+
+    let cli = built_daemon().with_file_name("muster");
+    let uploaded = format!("devenv:{remote_home}/copy [literal] 'name'");
+    let source = near.root().join("source * 'name'");
+    let destination = near.root().join("result");
+    let cp = |from: &str, to: &str| {
+        let output = std::process::Command::new(&cli)
+            .args(["cp", from, to])
+            .env("MUSTER_HOME", near.root())
+            .env("MUSTER_DAEMON_SOCKET", near.socket_path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    };
+    for bytes in [b"\x00\xff\r\n".as_slice(), b"".as_slice()] {
+        std::fs::write(&source, bytes).unwrap();
+        cp(source.to_str().unwrap(), &uploaded);
+        cp(&uploaded, destination.to_str().unwrap());
+        assert_eq!(std::fs::read(&destination).unwrap(), bytes);
+    }
+
+    expect(
+        &mut control,
+        session(proto::session_request::Request::StopLinkedDaemon(proto::StopLinkedDaemon {
+            name: "devenv".into(),
+            local_socket: link.local_socket,
+        })),
+        proto::Outcome::Done,
+    );
 }
 
 #[test]

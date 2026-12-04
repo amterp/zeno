@@ -126,28 +126,44 @@ pub(crate) fn peer_pid(stream: &UnixStream) -> Option<u32> {
     }
     #[cfg(target_os = "linux")]
     {
-        let mut credentials = libc::ucred { pid: 0, uid: 0, gid: 0 };
-        let mut size = libc::socklen_t::try_from(size_of::<libc::ucred>()).ok()?;
-        // SAFETY: `credentials` is valid for `size` bytes of writes, which SO_PEERCRED writes.
-        let read = unsafe {
-            libc::getsockopt(
-                fd,
-                libc::SOL_SOCKET,
-                libc::SO_PEERCRED,
-                (&raw mut credentials).cast(),
-                &raw mut size,
-            )
-        };
-        (read == 0)
-            .then_some(credentials.pid)
-            .and_then(|pid| u32::try_from(pid).ok())
-            .filter(|&p| p > 0)
+        u32::try_from(peer_credentials(fd)?.pid).ok().filter(|&pid| pid > 0)
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = fd;
         None
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn peer_uid(stream: &UnixStream) -> Option<libc::uid_t> {
+    let mut uid = 0;
+    let mut gid = 0;
+    // SAFETY: both output pointers and the socket are valid during the call.
+    let read = unsafe { libc::getpeereid(stream.as_raw_fd(), &raw mut uid, &raw mut gid) };
+    (read == 0).then_some(uid)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn peer_uid(stream: &UnixStream) -> Option<libc::uid_t> {
+    Some(peer_credentials(stream.as_raw_fd())?.uid)
+}
+
+#[cfg(target_os = "linux")]
+fn peer_credentials(fd: std::os::fd::RawFd) -> Option<libc::ucred> {
+    let mut credentials = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut size = libc::socklen_t::try_from(size_of::<libc::ucred>()).ok()?;
+    // SAFETY: credentials has room for the size bytes SO_PEERCRED writes.
+    let read = unsafe {
+        libc::getsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut credentials).cast(),
+            &raw mut size,
+        )
+    };
+    (read == 0).then_some(credentials)
 }
 
 /// The nearest agent or server at or above `sender` on this machine, if a walk finds one.

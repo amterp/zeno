@@ -32,6 +32,7 @@ RUN printf '%s\n' \
         'PasswordAuthentication no' \
         'PermitRootLogin no' \
         'AllowUsers dev' \
+        'GatewayPorts yes' \
         'AcceptEnv MUSTER_*' \
         'AcceptEnv COLORTERM TERM_PROGRAM TERM_PROGRAM_VERSION' \
     > /etc/ssh/sshd_config.d/devenv.conf

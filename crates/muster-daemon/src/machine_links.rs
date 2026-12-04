@@ -5,9 +5,10 @@ use std::fs::{DirBuilder, File};
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use muster_api as api;
@@ -29,6 +30,7 @@ pub(crate) struct MachineLinks {
     path: PathBuf,
     socket: PathBuf,
     state: Mutex<Configured>,
+    incoming: Mutex<Incoming>,
 }
 
 #[derive(Debug, Default)]
@@ -36,6 +38,15 @@ struct Configured {
     saved: Option<Saved>,
     workers: BTreeMap<String, Arc<Worker>>,
     forwards: forwards::Table,
+    adding_forwards: usize,
+    paused: bool,
+}
+
+#[derive(Debug, Default)]
+struct Incoming {
+    listeners: Vec<Weak<forwards::ServingLease>>,
+    adding: usize,
+    generation: u64,
     paused: bool,
 }
 
@@ -73,6 +84,7 @@ impl MachineLinks {
             path,
             socket: socket.to_path_buf(),
             state: Mutex::new(Configured { saved, ..Configured::default() }),
+            incoming: Mutex::new(Incoming::default()),
         }
     }
 
@@ -105,8 +117,11 @@ impl MachineLinks {
         if state.saved.as_ref() != Some(&saved) {
             self.save(&mut state, saved)?;
         }
-        self.reconcile(shared, &mut state, asked.retry_refused);
+        let retired = self.reconcile(shared, &mut state, asked.retry_refused);
         Self::sync_connected(shared, &state);
+        drop(state);
+        drop(retired);
+        self.resume_forwards();
         Ok(())
     }
 
@@ -194,26 +209,22 @@ impl MachineLinks {
     pub(crate) fn forward(&self, asked: proto::ForwardRequest) -> Reply {
         use proto::forward_request::Action;
 
-        let mut state = poison::lock(&self.state, "machine links");
         match asked.action {
             Some(Action::List(list)) => {
+                let state = poison::lock(&self.state, "machine links");
                 forwards::listed(state.forwards.list(list.machine.as_deref()))
             }
-            _ if state.paused => Reply::refused(HANDING_OVER),
-            Some(Action::Add(spec)) => {
-                let Some(worker) = state.workers.get(&spec.machine).cloned() else {
-                    return Reply::not_there(format!(
-                        "no configured SSH link named {}",
-                        spec.machine
-                    ));
-                };
-                match state.forwards.add(worker.machine.clone(), spec, worker.forward_link()) {
-                    Ok(entry) => forwards::listed(vec![entry]),
-                    Err(why) => Reply::refused(why),
-                }
-            }
+            Some(Action::Add(spec)) => self.add_forward(spec),
             Some(Action::Remove(id)) => {
-                if state.forwards.remove(&id) {
+                let removed = {
+                    let mut state = poison::lock(&self.state, "machine links");
+                    if state.paused {
+                        return Reply::refused(HANDING_OVER);
+                    }
+                    state.forwards.remove(&id)
+                };
+                if removed.is_some() {
+                    drop(removed);
                     Reply::done()
                 } else {
                     Reply::not_there(format!("no SSH forward named {id}"))
@@ -223,20 +234,125 @@ impl MachineLinks {
         }
     }
 
+    fn add_forward(&self, mut spec: proto::ForwardSpec) -> Reply {
+        let worker = {
+            let mut state = poison::lock(&self.state, "machine links");
+            if state.paused {
+                return Reply::refused(HANDING_OVER);
+            }
+            let Some(worker) = state.workers.get(&spec.machine).cloned() else {
+                return Reply::not_there(format!("no configured SSH link named {}", spec.machine));
+            };
+            if let Some(socket) = spec.expected_daemon_socket.take()
+                && !worker.matches_socket(&socket)
+            {
+                return Reply::refused("the SSH link changed while discovering the pane's port");
+            }
+            if let Some(existing) = state.forwards.matching(&spec) {
+                return forwards::listed(vec![existing]);
+            }
+            if state.forwards.len() + state.adding_forwards >= forwards::MAX_FORWARDS {
+                return Reply::refused("this daemon already holds or is opening too many forwards");
+            }
+            state.adding_forwards += 1;
+            worker
+        };
+        let prepared =
+            forwards::Forward::prepare(worker.machine.clone(), spec.clone(), worker.forward_link());
+        let mut state = poison::lock(&self.state, "machine links");
+        state.adding_forwards -= 1;
+        if state.paused
+            || !state
+                .workers
+                .get(&spec.machine)
+                .is_some_and(|current| Arc::ptr_eq(current, &worker))
+        {
+            return Reply::refused("the machine's SSH link changed while the forward was starting");
+        }
+        if let Some(existing) = state.forwards.matching(&spec) {
+            return forwards::listed(vec![existing]);
+        }
+        match prepared {
+            Ok(forward) => {
+                let entry = forward.entry();
+                if state.forwards.contains(&entry.id) {
+                    drop(state);
+                    return Reply::refused("could not allocate a forward ID, please try again");
+                }
+                state.forwards.insert(entry.id.clone(), forward);
+                forwards::listed(vec![entry])
+            }
+            Err(why) => Reply::refused(why),
+        }
+    }
+
+    fn resume_forwards(&self) {
+        let mut state = poison::lock(&self.state, "machine links");
+        if !state.paused {
+            let Configured { workers, forwards, .. } = &mut *state;
+            forwards.resume(|machine| workers.get(&machine.name).map(Worker::forward_link));
+        }
+    }
+
+    pub(crate) fn hold_reverse_listener(
+        &self,
+        asked: &proto::ForwardLeaseRequest,
+        connection: &UnixStream,
+    ) -> Result<Arc<forwards::ServingLease>, String> {
+        let connection = connection.try_clone().map_err(|error| error.to_string())?;
+        let generation = {
+            let mut incoming = poison::lock(&self.incoming, "incoming SSH forwards");
+            if incoming.paused {
+                return Err(HANDING_OVER.into());
+            }
+            incoming.listeners.retain(|lease| lease.strong_count() != 0);
+            if incoming.listeners.len() + incoming.adding >= forwards::MAX_FORWARDS {
+                return Err("this daemon already holds too many reverse listeners".into());
+            }
+            incoming.adding += 1;
+            incoming.generation
+        };
+        let lease = forwards::ServingLease::bind(asked, connection).map(Arc::new);
+        let mut incoming = poison::lock(&self.incoming, "incoming SSH forwards");
+        incoming.adding -= 1;
+        if incoming.generation != generation {
+            return Err(HANDING_OVER.into());
+        }
+        let lease = lease?;
+        incoming.listeners.push(Arc::downgrade(&lease));
+        Ok(lease)
+    }
+
     pub(crate) fn start(shared: &Arc<Shared>) {
         let links = &shared.machine_links;
         let mut state = poison::lock(&links.state, "machine links");
         state.paused = false;
-        links.reconcile(shared, &mut state, false);
+        poison::lock(&links.incoming, "incoming SSH forwards").paused = false;
+        let retired = links.reconcile(shared, &mut state, false);
+        drop(state);
+        drop(retired);
+        links.resume_forwards();
     }
 
     pub(crate) fn pause(&self) {
         let mut state = poison::lock(&self.state, "machine links");
         state.paused = true;
-        state.forwards.pause();
-        for worker in std::mem::take(&mut state.workers).into_values() {
+        let listeners = {
+            let mut incoming = poison::lock(&self.incoming, "incoming SSH forwards");
+            incoming.paused = true;
+            incoming.generation = incoming.generation.wrapping_add(1);
+            std::mem::take(&mut incoming.listeners)
+        };
+        let retired = state.forwards.pause();
+        let workers = std::mem::take(&mut state.workers);
+        drop(state);
+        for lease in listeners.into_iter().filter_map(|lease| lease.upgrade()) {
+            lease.close();
+        }
+        for worker in workers.into_values() {
             worker.stop();
         }
+        drop(retired);
     }
 
     pub(crate) fn forwards_for_handoff(&self) -> proto::handoff::ForwardTable {
@@ -253,23 +369,27 @@ impl MachineLinks {
         Ok(())
     }
 
-    fn reconcile(&self, shared: &Arc<Shared>, state: &mut Configured, retry_refused: bool) {
-        let Some(saved) = &state.saved else { return };
-        state.forwards.retain(&saved.machines);
-        if state.workers.values().any(|worker| {
-            (retry_refused && worker.is_refused())
-                || saved.suspended.contains(&worker.machine.name)
-                    != worker.suppress_start.load(Ordering::Acquire)
-        }) {
-            state.forwards.pause();
-        }
+    fn reconcile(
+        &self,
+        shared: &Arc<Shared>,
+        state: &mut Configured,
+        retry_refused: bool,
+    ) -> Vec<forwards::Running> {
+        let Some(saved) = &state.saved else { return Vec::new() };
+        let replaced: BTreeSet<_> = state
+            .workers
+            .values()
+            .filter(|worker| {
+                (retry_refused && worker.is_refused())
+                    || saved.suspended.contains(&worker.machine.name)
+                        != worker.suppress_start.load(Ordering::Acquire)
+            })
+            .map(|worker| worker.machine.name.clone())
+            .collect();
+        let retired = state.forwards.reconcile(&saved.machines, |name| replaced.contains(name));
         state.workers.retain(|name, worker| {
-            let remains = saved.machines.iter().any(|machine| machine.name == *name);
-            let same = remains && saved.machines.contains(&worker.machine);
-            if same
-                && saved.suspended.contains(name) == worker.suppress_start.load(Ordering::Acquire)
-                && !(retry_refused && worker.is_refused())
-            {
+            let same = saved.machines.contains(&worker.machine);
+            if same && !replaced.contains(name) {
                 return true;
             }
             worker.stop();
@@ -297,7 +417,7 @@ impl MachineLinks {
                 worker.report(shared, api::MachineLinkState::Unreachable, error.to_string());
             }
         }
-        state.forwards.resume(|machine| state.workers.get(&machine.name).map(Worker::forward_link));
+        retired
     }
 
     fn assets(&self) -> Carried {

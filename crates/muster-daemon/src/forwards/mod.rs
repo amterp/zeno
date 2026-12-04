@@ -3,7 +3,6 @@ use std::io::{self, Read};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -21,7 +20,7 @@ mod relay;
 
 use relay::{Endpoint, Relay, Transport, random_id};
 
-const MAX_FORWARDS: usize = 24;
+pub(crate) const MAX_FORWARDS: usize = 24;
 const RECONNECT_INTERVAL: Duration = Duration::from_millis(500);
 const LEASE_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -39,53 +38,31 @@ pub(crate) struct Table {
 }
 
 #[derive(Debug)]
-struct Forward {
+pub(crate) struct Forward {
     machine: proto::SshMachine,
     entry: Arc<Mutex<proto::ForwardEntry>>,
     running: Option<Running>,
 }
 
 impl Table {
-    pub(crate) fn add(
-        &mut self,
-        machine: proto::SshMachine,
-        spec: proto::ForwardSpec,
-        current: CurrentLink,
-    ) -> Result<proto::ForwardEntry, String> {
-        let listened = Endpoint::parse(spec.listen.as_ref(), true)?;
-        let target = Endpoint::parse(spec.target.as_ref(), false)?;
-        if let Some(entry) = self
-            .forwards
-            .values()
-            .map(Forward::entry)
-            .find(|entry| entry.spec.as_ref() == Some(&spec))
-        {
-            return Ok(entry);
-        }
-        if self.forwards.len() >= MAX_FORWARDS {
-            return Err(format!("this daemon already holds {MAX_FORWARDS} forwards"));
-        }
-        let id = random_id().map_err(|error| error.to_string())?;
-        if self.forwards.contains_key(&id) {
-            return Err("could not allocate a forward ID, please try again".into());
-        }
-        let mut live = Live::new(spec.reverse, listened, target)?;
-        live.reconnect(&current)?;
-        let entry = proto::ForwardEntry {
-            id: id.clone(),
-            bound: live.bound().map(Endpoint::wire),
-            spec: Some(spec),
-            active: true,
-            detail: String::new(),
-        };
-        let shared = Arc::new(Mutex::new(entry.clone()));
-        let running = Running::start(live, Arc::clone(&shared), current)?;
-        self.forwards.insert(id, Forward { machine, entry: shared, running: Some(running) });
-        Ok(entry)
+    pub(crate) fn matching(&self, spec: &proto::ForwardSpec) -> Option<proto::ForwardEntry> {
+        self.forwards.values().map(Forward::entry).find(|entry| entry.spec.as_ref() == Some(spec))
     }
 
-    pub(crate) fn remove(&mut self, id: &str) -> bool {
-        self.forwards.remove(id).is_some()
+    pub(crate) fn len(&self) -> usize {
+        self.forwards.len()
+    }
+
+    pub(crate) fn contains(&self, id: &str) -> bool {
+        self.forwards.contains_key(id)
+    }
+
+    pub(crate) fn insert(&mut self, id: String, forward: Forward) {
+        self.forwards.insert(id, forward);
+    }
+
+    pub(crate) fn remove(&mut self, id: &str) -> Option<Forward> {
+        self.forwards.remove(id)
     }
 
     pub(crate) fn list(&self, machine: Option<&str>) -> Vec<proto::ForwardEntry> {
@@ -96,19 +73,24 @@ impl Table {
             .collect()
     }
 
-    pub(crate) fn retain(&mut self, machines: &[proto::SshMachine]) {
-        self.forwards.retain(|_, forward| machines.contains(&forward.machine));
+    pub(crate) fn reconcile(
+        &mut self,
+        machines: &[proto::SshMachine],
+        replaces_worker: impl Fn(&str) -> bool,
+    ) -> Vec<Running> {
+        let mut retired = Vec::new();
+        self.forwards.retain(|_, forward| {
+            let keep = machines.contains(&forward.machine);
+            if !keep || replaces_worker(&forward.machine.name) {
+                retired.extend(forward.stop());
+            }
+            keep
+        });
+        retired
     }
 
-    pub(crate) fn pause(&mut self) {
-        for forward in self.forwards.values() {
-            if let Some(running) = &forward.running {
-                running.stop();
-            }
-        }
-        for forward in self.forwards.values_mut() {
-            forward.running.take();
-        }
+    pub(crate) fn pause(&mut self) -> Vec<Running> {
+        self.forwards.values_mut().filter_map(Forward::stop).collect()
     }
 
     pub(crate) fn carried(&self) -> proto::handoff::ForwardTable {
@@ -190,8 +172,38 @@ fn fingerprint(machine: &proto::SshMachine) -> [u8; 32] {
 }
 
 impl Forward {
-    fn entry(&self) -> proto::ForwardEntry {
+    pub(crate) fn prepare(
+        machine: proto::SshMachine,
+        spec: proto::ForwardSpec,
+        current: CurrentLink,
+    ) -> Result<Self, String> {
+        let listened = Endpoint::parse(spec.listen.as_ref(), true)?;
+        let target = Endpoint::parse(spec.target.as_ref(), false)?;
+        let id = random_id().map_err(|error| error.to_string())?;
+        let mut live = Live::new(spec.reverse, listened, target)?;
+        live.reconnect(&current)?;
+        let entry = Arc::new(Mutex::new(proto::ForwardEntry {
+            id,
+            bound: live.bound().map(Endpoint::wire),
+            spec: Some(spec),
+            active: true,
+            detail: String::new(),
+        }));
+        let running = Running::start(live, Arc::clone(&entry), current)?;
+        Ok(Self { machine, entry, running: Some(running) })
+    }
+
+    pub(crate) fn entry(&self) -> proto::ForwardEntry {
         poison::lock(&self.entry, "forward status").clone()
+    }
+
+    fn stop(&mut self) -> Option<Running> {
+        let running = self.running.take()?;
+        running.stop();
+        let mut entry = poison::lock(&self.entry, "forward status");
+        entry.active = false;
+        entry.detail = "waiting for the SSH link".into();
+        Some(running)
     }
 }
 
@@ -203,7 +215,7 @@ pub(crate) fn listed(entries: Vec<proto::ForwardEntry>) -> Reply {
 }
 
 #[derive(Debug)]
-struct Running {
+pub(crate) struct Running {
     stopping: Arc<(Mutex<bool>, Condvar)>,
     thread: Option<JoinHandle<()>>,
 }
@@ -278,6 +290,10 @@ impl Live {
     }
 
     fn bind_local(&mut self) -> Result<(), String> {
+        if self.relay.as_ref().is_some_and(|relay| !relay.running()) {
+            self.relay.take();
+            self.channel.take();
+        }
         if !self.reverse && self.relay.is_none() {
             let relay = Relay::bind(&self.listen)?;
             self.listen = relay.bound.clone();
@@ -443,50 +459,37 @@ impl Lease {
 
 #[derive(Debug)]
 pub(crate) struct ServingLease {
-    relay: Relay,
-    transport: Transport,
-    _slot: LeaseSlot,
+    connection: UnixStream,
+    address: proto::ForwardLease,
+    resources: Mutex<Option<(Relay, Transport)>>,
 }
 
 impl ServingLease {
-    pub(crate) fn bind(request: &proto::ForwardLeaseRequest) -> Result<Self, String> {
-        let slot = LeaseSlot::acquire()?;
+    pub(crate) fn bind(
+        request: &proto::ForwardLeaseRequest,
+        connection: UnixStream,
+    ) -> Result<Self, String> {
         let endpoint = Endpoint::parse(request.listen.as_ref(), true)?;
-        let relay = Relay::bind(&endpoint)?;
+        let ended = connection.try_clone().map_err(|error| error.to_string())?;
+        let relay = Relay::bind_for_lease(&endpoint, ended)?;
         let transport = Transport::new().map_err(|error| error.to_string())?;
         relay.point_to(Some(transport.path.clone()));
-        Ok(Self { relay, transport, _slot: slot })
+        let address = proto::ForwardLease {
+            bound: Some(relay.bound.wire()),
+            transport_socket: transport.path.clone(),
+        };
+        Ok(Self { connection, address, resources: Mutex::new(Some((relay, transport))) })
     }
 
     pub(crate) fn answer(&self) -> Reply {
         Reply {
-            detail: Some(Box::new(proto::answer::Detail::ForwardLease(proto::ForwardLease {
-                bound: Some(self.relay.bound.wire()),
-                transport_socket: self.transport.path.clone(),
-            }))),
+            detail: Some(Box::new(proto::answer::Detail::ForwardLease(self.address.clone()))),
             ..Reply::done()
         }
     }
-}
 
-static LEASES: AtomicUsize = AtomicUsize::new(0);
-
-#[derive(Debug)]
-struct LeaseSlot;
-
-impl LeaseSlot {
-    fn acquire() -> Result<Self, String> {
-        LEASES
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |open| {
-                (open < MAX_FORWARDS).then_some(open + 1)
-            })
-            .map(|_| Self)
-            .map_err(|_| "this daemon already holds too many reverse listeners".into())
-    }
-}
-
-impl Drop for LeaseSlot {
-    fn drop(&mut self) {
-        LEASES.fetch_sub(1, Ordering::AcqRel);
+    pub(crate) fn close(&self) {
+        drop(poison::lock(&self.resources, "reverse listener").take());
+        let _ = self.connection.shutdown(Shutdown::Both);
     }
 }

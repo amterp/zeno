@@ -22,3 +22,29 @@ has GatewayPorts yes. Binding ourselves guarantees loopback on either machine an
 an OS-assigned port on the near side. Unix sockets rely on directory permissions for privacy.
 '''
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "t607lyjg"
+base = "40bbcspt"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+TCP binds and connects through IPv4 loopback. A Unix listener is created by the daemon in
+an owner-only directory without an extended ACL on macOS. It accepts connections from
+the daemon's own user and refuses an occupied path. SSH targets that OpenSSH would
+reinterpret are refused. Muster relays either listener through a private Unix socket
+carried by the existing SSH master. A reverse listener on the linked daemon lasts
+as long as its control connection.
+'''
+why = '''
+A reverse TCP forward requested directly from sshd can bind every interface when the server
+has GatewayPorts yes. Binding ourselves guarantees loopback on either machine and supports
+an OS-assigned port on the near side. On macOS, an extended ACL can grant access that the
+directory's mode appears to deny. Checking peer credentials protects the service even if
+permissions change after binding.
+'''
+change = "Address the review findings for Unix socket access and literal paths."
+review = "Overnight design decision for morning review"
