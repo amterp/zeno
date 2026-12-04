@@ -748,9 +748,10 @@ fn a_codex_draft_holds_its_wake_until_the_composer_is_empty() {
     );
     assert!(read_text(&mut control, "worker", 0, 0).text.contains("› half typed"));
     key(&mut input, "ctrl+u");
-    assert!(until_turns(TURN, "delivery after clearing the draft", || {
+    let delivered = until_turns(TURN, "delivery after clearing the draft", || {
         log_of(&mut control, &group).iter().any(|line| line == &format!("worker: got {nonce}"))
-    }));
+    });
+    assert!(delivered, "worker: {}", read_text(&mut control, "worker", 0, 0).text);
     assert_eq!(prompt_sessions(&daemon).len(), 2);
 }
 
@@ -782,9 +783,10 @@ fn a_codex_new_conversation_gets_the_message_and_resume_adds_no_stale_turn() {
         .status
         .success()
     );
-    assert!(until_turns(TURN, "the new conversation replying", || {
+    let replied = until_turns(TURN, "the new conversation replying", || {
         log_of(&mut control, &group).iter().any(|line| line == "worker: got new")
-    }));
+    });
+    assert!(replied, "worker: {}", read_text(&mut control, "worker", 0, 0).text);
     let turns = prompt_sessions(&daemon);
     assert_eq!(turns.len(), 2, "{turns:?}");
     assert_ne!(turns[0], turns[1], "the old conversation took the wake");
