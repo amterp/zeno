@@ -283,4 +283,52 @@ struct ChromePaletteTests {
     #expect(
       after.list == before.list, "the list is the platform's and the terminal did not move it")
   }
+
+  @MainActor
+  @Test("the shell adopts theme colors and clears overrides on reload")
+  func adoptsTheme() {
+    defer { PaneAppearance.adopt(chrome: .none) }
+    let dark = NSAppearance(named: .darkAqua)!
+    var message = Muster_Appearance()
+    message.background = "#123456"
+    message.foreground = "#ffffff"
+    message.themedSidebar = true
+    message.headerColors.background = "#103254"
+    message.surfaceColors.dimText = "#ddeeff"
+    adoptChrome(Core.read(message))
+
+    let themed = ChromePalette.current(for: dark)
+    #expect(themed.list.background.hex == "#123456")
+    #expect(themed.header.background.hex == "#103254")
+    #expect(themed.pane.dimText.hex == "#ddeeff")
+    #expect(PaneAppearance.terminal.background.hex == "#123456")
+
+    adoptChrome(Core.read(Muster_Appearance()))
+    let cleared = ChromePalette.current(for: dark)
+    #expect(cleared.header.background != themed.header.background)
+    #expect(!PaneAppearance.configured.colors.paintsSidebar)
+  }
+
+  @Test("overrides keep their colors where the text can still be read")
+  func overriddenContrast() {
+    let terminal = themes[0].terminal
+    let palette = ChromePalette.make(
+      terminal: terminal, agents: lists[0].agents, appearance: lists[0].list,
+      overrides: .init(
+        sidebar: .init(background: .black, raised: .white, text: .white, dimText: .black),
+        header: .init(
+          background: rgb("#111111"), raised: rgb("#222222"), text: .white,
+          dimText: rgb("#bbbbbb"), accent: rgb("#f0b688")),
+        themedSidebar: true))
+    #expect(palette.header.raised.hex == "#222222")
+    #expect(palette.header.accentText.hex == "#f0b688")
+    #expect(palette.header.dimText.hex == "#bbbbbb")
+    #expect(palette.list.background == .black)
+    #expect(palette.list.raised != .white)
+    for text in [palette.list.text, palette.list.dimText] {
+      for background in [palette.list.background, palette.list.raised] + palette.list.tint.values {
+        #expect(text.contrast(with: background) >= ChromePalette.minimumContrast)
+      }
+    }
+  }
 }

@@ -1,8 +1,7 @@
 # Configuring Muster
 
-Everything Muster owns lives in `~/.muster`, and `MUSTER_HOME` moves the lot. Two files in
-it, both optional, both TOML. `~/.muster/config.toml` is yours to write, and it is the only
-file Muster reads: `[[daemon]]` blocks name the machines a window attaches to, `[keymap]`
+Everything Muster owns lives in `~/.muster`, and `MUSTER_HOME` moves the lot. Your optional
+`~/.muster/config.toml` holds the settings. `[[daemon]]` blocks name the machines a window attaches to, `[keymap]`
 rebinds any of Muster's own actions, `[font]`, `[colors]` and `[cursor]` decide what the
 window looks like, `[notifications]` decides which agents interrupt you, and the rest decides
 what a keystroke becomes on its way to a pane.
@@ -30,6 +29,7 @@ reopen_closed_minutes = 10     # the default 60: how long a closed pane can be r
 human_name = "Alex"            # what messages call you beside @human; omit for your login name
 pane_padding = 2               # points between a pane's text and its edges; 0 fits the most rows
 scrollback_bytes = 50000000    # history a pane keeps; omit for the daemon's own answer
+theme = "tokyo-night"          # a shipped theme, a theme name from disk, or a TOML file path
 
 [[daemon]]
 id = "devenv"                  # Muster's name for the machine, in the agent list and the logs
@@ -442,16 +442,54 @@ close, so this is a known limit rather than an oversight.
 unit is worth its cost only where two of them are genuinely plausible, and nobody wants
 padding measured in cells.
 
-`[font]`, `[colors]` and `[cursor]` are the window's appearance, and every one of them is
-optional. **Leave a value out and you get the renderer's own default, not one Muster
-invented** - the vocabulary names what you may change and nothing else, because Muster has no
-opinion about which monospace font your machine has and a default palette written into Muster
-would be a transcription of somebody else's. `palette` is the sixteen ANSI colours, all of
-them or none: a partial one leaves the rest as the renderer's and produces a scheme nobody
-designed. `divider`, `focus_ring`, the `agent_*` and the two `context_*`
+`[font]`, `[colors]`, `[cursor]`, and `[chrome]` are optional. A terminal color you omit uses
+the selected theme's value, then the renderer's default. Set all 16 ANSI colors when you set
+`palette`. `divider`, `focus_ring`, the `agent_*` and the two `context_*`
 sit with the pane colours even though Muster rather than the renderer paints them, because you
 pick colours all at once and which piece of code holds the brush is not something you should
 have to know.
+
+### Themes
+
+Set `theme = "tokyo-night"` at the top level of `config.toml`. Muster ships
+`muster-default`, `tokyo-night`, `catppuccin-mocha`, `gruvbox-dark`, and `catppuccin-latte`.
+`muster-default` uses the renderer's defaults and the standard Muster chrome.
+
+A name looks in `~/.muster/themes/<name>.toml`, then the built-in themes, then
+`~/.muster/packages/<package>/themes/<name>.toml`. If two installed packages supply the same
+name, choose the file explicitly. Paths can be absolute, start with `~/`, or be relative to
+`config.toml`. For example, `theme = "./themes/my-theme.toml"` reads the file beside your config
+under `themes/`. Save the config to apply its new theme immediately. Use **Reload Configuration**
+after editing a theme file. If a new config or theme is invalid, Muster keeps the previous settings.
+
+Share a theme as one Muster TOML file. `[colors]` accepts the same keys and hex colors as
+`config.toml`. The optional `[meta]` table describes the theme with `name` and `author` strings
+and an `appearance` of `"dark"` or `"light"`.
+
+```toml
+[meta]
+name = "Evening"
+appearance = "dark"
+
+[colors]
+background = "#171c28"
+foreground = "#e8ebf5"
+
+[chrome.sidebar]
+background = "#121620"
+raised = "#212a3d"
+accent = "#a6bbff"
+```
+
+`[chrome.sidebar]` colors the agent list, `[chrome.header]` colors pane headers, and
+`[chrome.surface]` colors the pane area, including conversations and banners. Each surface
+accepts `background`, `raised`, `text`, `dim_text`, and `accent`. A header uses its `raised`
+color when its pane has the keyboard. Set any of the same keys in `config.toml` to override the
+theme one key at a time. A `palette` override replaces all 16 colors together. Muster derives
+omitted chrome colors and adjusts colors where needed to keep text at 4.5:1 contrast.
+
+The built-in palettes draw on [Tokyo Night](https://github.com/folke/tokyonight.nvim),
+[Catppuccin](https://github.com/catppuccin/ghostty), and [Gruvbox](https://github.com/morhetz/gruvbox).
 
 The tab and pane colors you assign are stored by the daemon. A named hue follows the terminal
 palette when you change it. An explicit hex value keeps the same RGB. See
@@ -495,10 +533,7 @@ columns stop lining up, which reads as a Muster bug rather than a font one. Both
 rather than refusals - a font is wrong only on the machine that lacks it, so refusing the file
 would mean one config could not be shared between a laptop and a devenv.
 
-Muster reads no file belonging to another application. It used to: fonts and colours came
-from a Ghostty config if you had one, which is why the whole of `[colors]` is new rather than
-a rename. If you configured Muster's appearance through Ghostty, that stops working and this
-is where it moves to. `docs/architecture.md` says what the loan cost and why it went.
+Use Muster's TOML format for theme files and put font and cursor behavior in `config.toml`.
 
 **`[notifications]` is what interrupts you, and all three states are on.** `blocked` is an agent
 waiting on you; `done` is an agent that finished while nobody was looking, which is what

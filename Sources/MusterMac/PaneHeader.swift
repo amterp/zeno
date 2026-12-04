@@ -168,12 +168,14 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     }
     let chrome = ChromePalette.current(for: effectiveAppearance)
     let palette = chrome.header
-    // Every header is painted, not only a tinted one: its text was worked out against this color
-    // (the terminal's background moved toward its foreground), and on the window's own background
-    // a light terminal under a dark appearance, or the reverse, is unreadable.
-    fillColor = palette.background.color
-    layer?.backgroundColor = palette.background.color.cgColor
-    grip.contentTintColor = palette.dimText.color
+    let overrides = PaneAppearance.configured.colors.header
+    let background =
+      shown?.hasKeyboard == true && overrides.raised != nil
+      ? palette.raised : palette.background
+    let accent = overrides.accent == nil ? palette.dimText : palette.accentText
+    fillColor = background.color
+    layer?.backgroundColor = background.color.cgColor
+    grip.contentTintColor = accent.color
     if let row = shown, case .pane(let first, let second) = row.kind {
       for press in [first, second] where SidebarRowView.pressable(press) {
         let key = KeycapView(digit: press)
@@ -183,12 +185,12 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       }
     }
     if let canvasTitle {
-      canvasIcon.contentTintColor = palette.dimText.color
+      canvasIcon.contentTintColor = accent.color
       addSubview(canvasIcon)
       name.textColor = palette.text.color
       name.stringValue = canvasTitle
       var label = canvasTitle.isEmpty ? "Canvas" : "Canvas, \(canvasTitle)"
-      if let row = shown, showChip(for: row, on: palette.background, chrome: chrome) {
+      if let row = shown, showChip(for: row, on: background, chrome: chrome) {
         label = "\(row.callsign), \(label)"
       }
       toolTip = label
@@ -219,7 +221,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     layer?.addSublayer(icon)
 
     if showChip(
-      for: row, on: (tinted ? palette.tint[row.state] : nil) ?? palette.background,
+      for: row, on: (tinted ? palette.tint[row.state] : nil) ?? background,
       chrome: chrome)
     {
       name.textColor = palette.text.color

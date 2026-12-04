@@ -84,17 +84,7 @@ public struct RGB: Equatable, Sendable {
   }
 }
 
-/// Every color the redesign's new surfaces are drawn with, derived from colors that already exist.
-///
-/// Muster has no theme of its own (Fencil decision `chrome-colors`): the agent list keeps the
-/// platform's colors, a pane's chrome takes the terminal's background and foreground, and a
-/// state's tint is that state's `agent_*` color mixed into the surface it sits on, so repainting
-/// `agent_blocked` repaints the tint. Nothing here is a setting.
-///
-/// One pure function (`make`) so that a color that loses contrast on an unusual theme - a light
-/// terminal beside a dark-mode list - is a test that fails rather than a window somebody squints
-/// at. Text is pushed toward the foreground until it reaches `minimumContrast` against every
-/// surface it can sit on.
+/// Resolves theme colors and keeps text readable on the backgrounds where it appears.
 public struct ChromePalette: Equatable, Sendable {
   /// WCAG's floor for body text.
   public static let minimumContrast = 4.5
@@ -140,6 +130,23 @@ public struct ChromePalette: Equatable, Sendable {
   /// The seven states an agent is painted in, by the backend's own spelling.
   public static let states = ["working", "blocked", "stuck", "waiting", "done", "idle", "unknown"]
 
+  struct SurfaceOverrides: Equatable, Sendable {
+    var background: RGB?
+    var raised: RGB?
+    var text: RGB?
+    var dimText: RGB?
+    var accent: RGB?
+  }
+
+  struct Overrides: Equatable, Sendable {
+    var sidebar = SurfaceOverrides()
+    var header = SurfaceOverrides()
+    var surface = SurfaceOverrides()
+    var themedSidebar = false
+
+    var paintsSidebar: Bool { themedSidebar || sidebar.background != nil }
+  }
+
   /// What is drawn on one background: the agent list's, or a pane header's.
   public struct Surface: Equatable, Sendable {
     public var background: RGB
@@ -155,6 +162,7 @@ public struct ChromePalette: Equatable, Sendable {
     public var keycapFill: RGB
     public var keycapEdge: RGB
     public var keycapText: RGB
+    public var accent: RGB
     /// The accent mixed into `background`: what a message to the person sits on.
     public var accentTint: RGB
     /// The accent as text or a bar, readable on `background`, `raised` and `accentTint`.
@@ -166,7 +174,6 @@ public struct ChromePalette: Equatable, Sendable {
   /// The pane area: what the group conversation and the message banner are drawn on.
   public var pane: Surface
   private var hues: [RGB]
-  private(set) var accent: RGB
 
   static let personalHueNames = ["red", "green", "yellow", "blue", "magenta", "cyan"]
 
@@ -199,7 +206,8 @@ public struct ChromePalette: Equatable, Sendable {
 
   func listRowBackground(raised: Bool, tint: RGB?, keyboard: Bool) -> RGB {
     let background = tint ?? (raised ? list.raised : list.background)
-    return keyboard ? background.mixed(toward: accent, Self.keyboardHighlightOpacity) : background
+    return keyboard
+      ? background.mixed(toward: list.accent, Self.keyboardHighlightOpacity) : background
   }
 
   func callsignChip(hue: RGB, on background: RGB, text: RGB) -> PersonalFill {
@@ -222,56 +230,78 @@ public struct ChromePalette: Equatable, Sendable {
   public static func make(
     terminal: Terminal, agents: [String: RGB], appearance: ListAppearance
   ) -> ChromePalette {
-    ChromePalette(
+    make(terminal: terminal, agents: agents, appearance: appearance, overrides: .init())
+  }
+
+  static func make(
+    terminal: Terminal, agents: [String: RGB], appearance: ListAppearance, overrides: Overrides
+  ) -> ChromePalette {
+    let hues = terminal.hues.count == 6 ? terminal.hues : PaneAppearance.defaultHues
+    let accent = overrides.themedSidebar ? hues[3] : appearance.accent
+    return ChromePalette(
       list: surface(
-        background: appearance.background, text: appearance.foreground, agents: agents,
-        accent: appearance.accent),
+        background: overrides.themedSidebar ? terminal.background : appearance.background,
+        text: overrides.themedSidebar ? terminal.foreground : appearance.foreground,
+        agents: agents, accent: accent, overrides: overrides.sidebar),
       header: surface(
         background: terminal.background.mixed(toward: terminal.foreground, raisedAmount),
-        text: terminal.foreground, agents: agents, accent: appearance.accent),
+        text: terminal.foreground, agents: agents, accent: accent, overrides: overrides.header),
       pane: surface(
         background: terminal.background, text: terminal.foreground, agents: agents,
-        accent: appearance.accent),
-      hues: terminal.hues.count == 6 ? terminal.hues : PaneAppearance.defaultHues,
-      accent: appearance.accent)
+        accent: accent, overrides: overrides.surface),
+      hues: hues)
   }
 
   private static func surface(
-    background: RGB, text foreground: RGB, agents: [String: RGB], accent: RGB
+    background base: RGB, text foreground: RGB, agents: [String: RGB], accent defaultAccent: RGB,
+    overrides: SurfaceOverrides
   ) -> Surface {
-    // A panel standing above the background, but never so far that the text cannot be read on it:
-    // on a mid-gray background the lighter panel is the surface text has the least contrast with,
-    // and no color can reach the floor on both.
-    var raised = background.mixed(toward: foreground, raisedAmount)
-    var lift = raisedAmount
-    while foreground.contrast(againstAll: [raised]) < minimumContrast, lift > 0.004 {
-      lift /= 2
-      raised = background.mixed(toward: foreground, lift)
+    let background = overrides.background ?? base
+    let foreground = overrides.text ?? foreground
+    let accent = overrides.accent ?? defaultAccent
+    var raised = overrides.raised ?? background.mixed(toward: foreground, raisedAmount)
+    var text = foreground.pushed(
+      toward: foreground, until: minimumContrast, on: [background, raised])
+    if text.contrast(againstAll: [background, raised]) < minimumContrast {
+      // Black and white surfaces cannot share a readable text color.
+      text = foreground.pushed(toward: foreground, until: minimumContrast, on: [background])
+      raised = readableFill(raised, over: background, behind: text)
     }
     var tint: [String: RGB] = [:]
     var stateText: [String: RGB] = [:]
     for state in states {
       let color = agents[state] ?? agents["unknown"] ?? RGB(red: 0.5, green: 0.5, blue: 0.5)
-      let tinted = background.mixed(toward: color, tintAmount)
+      let tinted = readableFill(
+        background.mixed(toward: color, tintAmount), over: background, behind: text)
       tint[state] = tinted
       stateText[state] = color.pushed(
-        toward: foreground, until: minimumContrast, on: [background, raised, tinted])
+        toward: text, until: minimumContrast, on: [background, raised, tinted])
     }
     // Body text also sits on the accent's tint, which is where a message to the person is drawn.
-    let accentTint = background.mixed(toward: accent, tintAmount)
-    let text = foreground.pushed(
-      toward: foreground, until: minimumContrast, on: [background, raised, accentTint])
-    let dim = text.mixed(toward: background, 0.3).pushed(
-      toward: text, until: minimumContrast, on: [background, raised, accentTint])
-    let keycapFill = background.mixed(toward: text, keycapFillAmount)
+    let accentTint = readableFill(
+      background.mixed(toward: accent, tintAmount), over: background, behind: text)
+    let dim = (overrides.dimText ?? text.mixed(toward: background, 0.3)).pushed(
+      toward: text, until: minimumContrast,
+      on: [background, raised, accentTint] + Array(tint.values))
+    let keycapFill = readableFill(
+      background.mixed(toward: text, keycapFillAmount), over: background, behind: text)
     return Surface(
       background: background, raised: raised, text: text, dimText: dim, tint: tint,
       stateText: stateText, keycapFill: keycapFill,
       keycapEdge: background.mixed(toward: text, keycapEdgeAmount),
       keycapText: text.pushed(toward: text, until: minimumContrast, on: [keycapFill]),
-      accentTint: accentTint,
+      accent: accent, accentTint: accentTint,
       accentText: accent.pushed(
-        toward: foreground, until: minimumContrast, on: [background, raised, accentTint]))
+        toward: text, until: minimumContrast, on: [background, raised, accentTint]))
+  }
+
+  private static func readableFill(_ fill: RGB, over background: RGB, behind text: RGB) -> RGB {
+    var candidate = fill
+    for _ in 0..<8 {
+      if text.contrast(with: candidate) >= minimumContrast { return candidate }
+      candidate = candidate.mixed(toward: background, 0.5)
+    }
+    return background
   }
 }
 
@@ -332,7 +362,8 @@ extension ChromePalette {
     }
     let palette = make(
       terminal: PaneAppearance.terminal, agents: agents,
-      appearance: ListAppearance(background: background, foreground: foreground, accent: accent))
+      appearance: ListAppearance(background: background, foreground: foreground, accent: accent),
+      overrides: PaneAppearance.configured.colors)
     resolved[dark] = palette
     return palette
   }

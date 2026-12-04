@@ -955,16 +955,18 @@ public enum Core {
     public let agents: AgentColors
     public let contextEmpty: String?
     public let contextFull: String?
+    let colors: ChromePalette.Overrides
 
     init(
       divider: String?, focusRing: String?, agents: AgentColors, contextEmpty: String? = nil,
-      contextFull: String? = nil
+      contextFull: String? = nil, colors: ChromePalette.Overrides = .init()
     ) {
       self.divider = divider
       self.focusRing = focusRing
       self.agents = agents
       self.contextEmpty = contextEmpty
       self.contextFull = contextFull
+      self.colors = colors
     }
 
     public static let none = Chrome(divider: nil, focusRing: nil, agents: AgentColors())
@@ -1019,6 +1021,12 @@ public enum Core {
     // Empty is how a string field says "nothing was named", so it becomes nil rather than an
     // empty family name or a colour of no digits.
     let named = { (value: String) in value.isEmpty ? nil : value }
+    let surface = { (colors: Muster_ChromeSurface) in
+      ChromePalette.SurfaceOverrides(
+        background: RGB(hex: colors.background), raised: RGB(hex: colors.raised),
+        text: RGB(hex: colors.text), dimText: RGB(hex: colors.dimText),
+        accent: RGB(hex: colors.accent))
+    }
     return Appearance(
       pane: MusterRenderer.Appearance(
         fontFamily: named(answer.fontFamily),
@@ -1051,7 +1059,10 @@ public enum Core {
           idle: named(answer.agentColors.idle),
           unknown: named(answer.agentColors.unknown)),
         contextEmpty: named(answer.contextEmptyColor),
-        contextFull: named(answer.contextFullColor)))
+        contextFull: named(answer.contextFullColor),
+        colors: ChromePalette.Overrides(
+          sidebar: surface(answer.sidebarColors), header: surface(answer.headerColors),
+          surface: surface(answer.surfaceColors), themedSidebar: answer.themedSidebar)))
   }
 
   /// How big the window should be, and whether it should be full-screen.

@@ -1627,8 +1627,21 @@ public final class SidebarView: NSView {
   /// what they are painted in, so the diff that keeps a fifteen-row list from flickering on
   /// every agent transition would correctly decide there was nothing to do.
   public func reloadColors() {
+    needsDisplay = true
     table.reloadData()
     strip.recolor()
+  }
+
+  public override func draw(_ dirtyRect: NSRect) {
+    super.draw(dirtyRect)
+    guard PaneAppearance.configured.colors.paintsSidebar else { return }
+    ChromePalette.current(for: effectiveAppearance).list.background.color.setFill()
+    NSBezierPath(rect: dirtyRect).fill()
+  }
+
+  public override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
   }
 
   /// Redraws the rows that would come out different, and only those.

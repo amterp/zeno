@@ -204,7 +204,8 @@ final class NeedsYouHeader: NSView {
     let image = NSImage(systemSymbolName: "envelope.fill", accessibilityDescription: "message")?
       .withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
     let view = NSImageView(image: image ?? NSImage())
-    view.contentTintColor = .controlAccentColor
+    view.contentTintColor =
+      ChromePalette.current(for: view.effectiveAppearance).list.accentText.color
     return view
   }
 
@@ -352,11 +353,11 @@ final class NeedsYouCardView: NSView {
 
     let edgeColor: NSColor
     if card.isGroup {
-      edgeColor = .controlAccentColor
+      edgeColor = palette.accent.color
       let image = NSImage(systemSymbolName: "envelope.fill", accessibilityDescription: "message")?
         .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
       let view = NSImageView(image: image ?? NSImage())
-      view.contentTintColor = .controlAccentColor
+      view.contentTintColor = palette.accentText.color
       addSubview(view)
       envelope = view
     } else {

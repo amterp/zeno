@@ -306,9 +306,8 @@ final class SidebarRowView: NSView {
     }
     if row.hasKeyboard {
       paint(
-        highlight,
-        NSColor.controlAccentColor.withAlphaComponent(ChromePalette.keyboardHighlightOpacity))
-      highlight.borderColor = NSColor.controlAccentColor.cgColor
+        highlight, palette.accent.color.withAlphaComponent(ChromePalette.keyboardHighlightOpacity))
+      highlight.borderColor = palette.accent.color.cgColor
       backgrounds.append(highlight)
     }
     if row.isTinted {
@@ -404,7 +403,7 @@ final class SidebarRowView: NSView {
         let failed = progress.state == "error"
         progressFilled = failed ? 1 : CGFloat(min(max(progress.percent ?? 0, 0), 100)) / 100
         paint(progressTrack, .quaternaryLabelColor)
-        paint(progressBar, failed ? .systemRed : .controlAccentColor)
+        paint(progressBar, failed ? .systemRed : palette.accent.color)
         layer?.addSublayer(progressTrack)
         layer?.addSublayer(progressBar)
       }
@@ -578,9 +577,6 @@ final class SidebarRowView: NSView {
     effectiveAppearance.performAsCurrentDrawingAppearance {
       for (layer, color) in layerColors {
         layer.backgroundColor = color.cgColor
-      }
-      if highlight.superlayer != nil {
-        highlight.borderColor = NSColor.controlAccentColor.cgColor
       }
       icon.resolve()
       for folded in foldIcons { folded.resolve() }
