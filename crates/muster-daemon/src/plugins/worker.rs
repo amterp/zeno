@@ -585,6 +585,8 @@ fn report(status: &PluginStatus, replaced: bool) -> proto::PluginReport {
         memory_bytes: status.memory_bytes as u64,
         shadows: status.shadows.map_or(proto::PluginSourceKind::Unspecified, source_kind).into(),
         store_bytes: status.store_bytes as u64,
+        // Which package a package plugin came from arrives with the plugin push.
+        package: String::new(),
         disabled: status
             .disabled
             .iter()

@@ -193,13 +193,16 @@ fn all_failed(mut answers: Vec<Answered>) -> Trouble {
     Trouble::Refused(said.join("\n"))
 }
 
-fn source(report: &daemon_proto::PluginReport) -> &'static str {
+fn source(report: &daemon_proto::PluginReport) -> String {
     match report.source() {
-        daemon_proto::PluginSourceKind::Builtin => "built in",
-        daemon_proto::PluginSourceKind::Package => "from a package",
-        daemon_proto::PluginSourceKind::Local => "local",
-        daemon_proto::PluginSourceKind::User => "init.lua",
-        daemon_proto::PluginSourceKind::Unspecified => "from a newer Muster",
+        daemon_proto::PluginSourceKind::Package if !report.package.is_empty() => {
+            format!("from the package {}", report.package)
+        }
+        daemon_proto::PluginSourceKind::Builtin => "built in".into(),
+        daemon_proto::PluginSourceKind::Package => "from a package".into(),
+        daemon_proto::PluginSourceKind::Local => "local".into(),
+        daemon_proto::PluginSourceKind::User => "init.lua".into(),
+        daemon_proto::PluginSourceKind::Unspecified => "from a newer Muster".into(),
     }
 }
 
@@ -278,7 +281,7 @@ fn said(task: &PluginTask, answers: &[Answered]) -> String {
 }
 
 fn listed(report: &daemon_proto::PluginReport, width: usize) -> String {
-    let mut said = vec![source(report).to_string(), health(report).to_string()];
+    let mut said = vec![source(report), health(report).to_string()];
     if !report.version.is_empty() {
         said.insert(0, report.version.clone());
     }
@@ -360,6 +363,7 @@ fn report_json(report: &daemon_proto::PluginReport, machine: &str, socket: &str)
         "name": report.name,
         "version": report.version,
         "source": source_kind_word(report.source()),
+        "package": (!report.package.is_empty()).then_some(&report.package),
         "health": health(report),
         "problem": (!report.problem.is_empty()).then_some(&report.problem),
         "shadows": (shadows != daemon_proto::PluginSourceKind::Unspecified)
@@ -377,4 +381,28 @@ fn report_json(report: &daemon_proto::PluginReport, machine: &str, socket: &str)
             "last_error": handler.last_error,
         })).collect::<Vec<_>>(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A package plugin says which package and commit it came from, where the daemon knows.
+    #[test]
+    fn a_package_plugin_names_its_package() {
+        let mut report = daemon_proto::PluginReport {
+            name: "greeter".into(),
+            version: "1.0.0".into(),
+            source: daemon_proto::PluginSourceKind::Package.into(),
+            health: daemon_proto::PluginHealth::Running.into(),
+            package: "widgets@0123456789ab".into(),
+            ..Default::default()
+        };
+        let line = anstream::adapter::strip_str(&listed(&report, 7)).to_string();
+        assert_eq!(line, "greeter  1.0.0 · from the package widgets@0123456789ab · running");
+        assert_eq!(report_json(&report, "here", "/s")["package"], "widgets@0123456789ab");
+        report.package.clear();
+        let line = anstream::adapter::strip_str(&listed(&report, 7)).to_string();
+        assert_eq!(line, "greeter  1.0.0 · from a package · running");
+    }
 }

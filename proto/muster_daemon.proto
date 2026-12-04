@@ -1925,6 +1925,9 @@ message PluginReport {
   uint64 store_bytes = 12;
   // The handlers the circuit breaker stopped.
   repeated PluginHandler disabled = 13;
+  // For a PACKAGE plugin, the package and its commit: `widgets@0123456789ab`; empty when the
+  // plugin's push did not say. Since 1.20.
+  string package = 14;
 }
 
 message PluginHandler {
