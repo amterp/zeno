@@ -2699,6 +2699,18 @@ impl Agent {
         expect(&mut self.control, request, proto::Outcome::AlreadySo);
     }
 
+    /// A report that the agent accepted prompt `id`, from this test rather than from its hooks.
+    fn accepts_unattributed(&mut self, id: &str) {
+        let report = proto::pane_request::Report {
+            pane: "p1".to_string(),
+            agent: "claude".to_string(),
+            accepted_prompt_id: Some(id.to_string()),
+            ..Default::default()
+        };
+        let request = pane(proto::pane_request::Request::Report(report));
+        expect(&mut self.control, request, proto::Outcome::AlreadySo);
+    }
+
     /// A post with `draft`'s fields, from `caller`.
     fn posting_from(
         &mut self,
@@ -2811,6 +2823,38 @@ fn a_carried_wake_another_hook_blocks_stays_unread() {
 
     agent.type_in(&rung[0], true);
     until_some("the carried message to be read", || agent.unread().is_empty().then_some(()));
+}
+
+/// Only the agent's own hooks may accept a prompt: a report from anywhere else naming the id the
+/// agent's hook gave the submitted wake reads nothing.
+#[test]
+fn an_acceptance_from_outside_the_agent_reads_no_carried_message() {
+    let mut agent = Agent::with_prompt_hooks();
+    agent.type_in("prompts-blocked", true);
+    assert_eq!(crate::attribution::until_reported(&agent.daemon, 2).len(), 2);
+    agent.post("p1", "Take the lexer.");
+    let rung = agent.until_rung(1);
+    assert!(rung[0].ends_with("integrator wrote: \"Take the lexer.\""), "{rung:?}");
+    assert_eq!(crate::attribution::until_reported(&agent.daemon, 3).len(), 3);
+    // The fake agent numbers its prompts from the `prompt-hooks` line: the wake is its third.
+    agent.accepts_unattributed("prompt-3");
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(agent.unread().len(), 1, "read on an acceptance from outside the agent");
+}
+
+/// A wake typed into a running turn, for an urgent post, carries no message even where the
+/// harness reports accepted prompts: Claude Code reports a prompt typed mid-turn under the running
+/// turn's id, so a hook blocking it could not be told from the turn going on.
+#[test]
+fn an_urgent_wake_typed_at_work_names_the_read() {
+    let mut agent = Agent::with_prompt_hooks();
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    std::thread::sleep(QUIET);
+    agent.post_urgently("p1", "Take the lexer.");
+    let rung = agent.until_rung(1);
+    let read = format!("muster msg read --group {}", agent.pair("p1"));
+    assert!(rung[0].ends_with(&read), "{rung:?}");
+    assert!(!rung[0].contains("Take the lexer."), "{rung:?}");
 }
 
 /// A harness that has reported prompts submitted and never one accepted gets the wake that names

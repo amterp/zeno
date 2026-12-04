@@ -122,6 +122,10 @@ pub(crate) struct Shared {
     pub(crate) canvases: Store,
     /// Messages between agents, under a lock of their own (see [`crate::messages`]).
     pub(crate) messages: Mutex<Messages>,
+    /// Held while prompt reports are taken from the session and applied to the messages, so two
+    /// threads apply them in the order they were made, and a thread finding none left knows the
+    /// one before it has applied its own. Taken before either lock above.
+    pub(crate) applying_prompt_reports: Mutex<()>,
     /// Rings agents in panes once they can be rung.
     pub(crate) doorbell: Doorbell,
     /// Links to other machines' daemons, which groups span machines over.
@@ -197,6 +201,7 @@ impl Shared {
                 images: crate::images::Images::beside(&socket.path),
                 canvases: Store::beside(&socket.path),
                 messages: Mutex::new(messages),
+                applying_prompt_reports: Mutex::new(()),
                 doorbell: Doorbell::default(),
                 peers: Peers::beside(&socket.path),
                 machine_links: crate::machine_links::MachineLinks::beside(&socket.path),

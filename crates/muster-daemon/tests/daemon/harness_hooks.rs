@@ -487,6 +487,11 @@ const CLAUDE_PROMPTS: &str = include_str!(concat!(
     "/../../corpus/claude-code-2.1.336/prompt-hooks.jsonl"
 ));
 
+const CLAUDE_MID_TURN: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../corpus/claude-code-2.1.336/mid-turn-prompt.jsonl"
+));
+
 /// Answers every report sent to `socket` as done, keeping each in the order it came.
 fn reports_kept(
     socket: &Path,
@@ -531,13 +536,14 @@ fn reports_kept(
 /// hook after its submission carried its id. Played through the shipped hooks, the blocked
 /// prompt is reported submitted and never accepted, and the other accepted by its own id
 /// (docs/observations/claude-code-2.1.336.md).
-#[test]
-fn claude_codes_hooks_report_a_blocked_prompt_submitted_and_never_accepted() {
-    let scratch = Scratch::new("claude-prompts");
+/// Plays `recorded`'s prompt, tool and stop hooks through Claude Code's shipped hooks and the
+/// real `report`, and answers what reached the daemon, in order.
+fn claude_prompt_reports(recorded: &str, name: &str) -> Vec<proto::pane_request::Report> {
+    let scratch = Scratch::new(name);
     let socket = scratch.0.join("daemon.sock");
     let kept = reports_kept(&socket);
     let mut played = 0;
-    for line in CLAUDE_PROMPTS.lines() {
+    for line in recorded.lines() {
         let row: serde_json::Value = serde_json::from_str(line).unwrap();
         let Some(event) = row["hook_event_name"].as_str() else { continue };
         if !["UserPromptSubmit", "PreToolUse", "Stop"].contains(&event) {
@@ -563,20 +569,48 @@ fn claude_codes_hooks_report_a_blocked_prompt_submitted_and_never_accepted() {
         }
     }
     assert!(played > 0, "the recording played no hook");
-    let reports = kept.lock().unwrap().clone();
-    let submitted: Vec<(String, String)> = reports
+    kept.lock().unwrap().clone()
+}
+
+fn submitted(reports: &[proto::pane_request::Report]) -> Vec<(String, String)> {
+    reports
         .iter()
         .filter_map(|report| {
             Some((report.submitted_prompt.clone()?, report.submitted_prompt_id.clone()?))
         })
-        .collect();
-    let accepted: Vec<&str> =
-        reports.iter().filter_map(|report| report.accepted_prompt_id.as_deref()).collect();
+        .collect()
+}
+
+fn accepted(reports: &[proto::pane_request::Report]) -> Vec<&str> {
+    reports.iter().filter_map(|report| report.accepted_prompt_id.as_deref()).collect()
+}
+
+/// Claude Code 2.1.336 handed a prompt that a second `UserPromptSubmit` hook blocked to Muster's
+/// prompt hook, and nothing after it; the prompt it let through ran a tool and stopped, and each
+/// hook after its submission carried its id. Played through the shipped hooks, the blocked
+/// prompt is reported submitted and never accepted, and the other accepted by its own id
+/// (docs/observations/claude-code-2.1.336.md).
+#[test]
+fn claude_codes_hooks_report_a_blocked_prompt_submitted_and_never_accepted() {
+    let reports = claude_prompt_reports(CLAUDE_PROMPTS, "claude-prompts");
+    let submitted = submitted(&reports);
     assert_eq!(submitted.len(), 2, "{reports:?}");
     let (blocked, through) = (&submitted[0], &submitted[1]);
     assert!(blocked.0.starts_with("BLOCKME"), "{submitted:?}");
     assert_ne!(blocked.1, through.1, "each prompt has an id of its own");
-    assert_eq!(accepted, [through.1.as_str(), through.1.as_str()], "its tool call, then its Stop");
+    let id = through.1.as_str();
+    assert_eq!(accepted(&reports), [id, id], "its tool call, then its Stop");
+}
+
+/// A prompt typed while a turn runs is submitted under that turn's id, so nothing after it can
+/// say whether a hook blocked it: which is why a wake typed at work carries no message.
+#[test]
+fn claude_code_submits_a_prompt_typed_mid_turn_under_the_running_turns_id() {
+    let reports = claude_prompt_reports(CLAUDE_MID_TURN, "claude-mid-turn");
+    let submitted = submitted(&reports);
+    assert_eq!(submitted.len(), 2, "{reports:?}");
+    assert_eq!(submitted[0].1, submitted[1].1, "{submitted:?}");
+    assert!(accepted(&reports).iter().all(|id| *id == submitted[0].1), "{reports:?}");
 }
 
 #[test]

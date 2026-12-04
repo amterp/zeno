@@ -424,10 +424,14 @@ pub(crate) fn ring_all(shared: &Shared, ringing: Vec<(Wake, Seen)>) -> Vec<Came>
     for (wake, seen) in ringing {
         match prompt::look(&seen.io, &seen.agent, &shared.detecting, is_urgent(&wake)) {
             AtPrompt::Empty { at_work } => {
-                let (line, carried) = ring_line(shared, &wake, &seen);
+                let (line, carried) = ring_line(shared, &wake, &seen, at_work);
                 let text = prompt::as_typed(&line);
-                // Kept before the wake is typed: its harness can report taking it at once.
-                expect_carried(shared, &wake, carried, &line);
+                // Kept before the wake is typed: its harness can report taking it at once. A wake
+                // typed into a running turn leaves an earlier wake's record alone, since that
+                // turn may be the earlier wake's and not yet have reported it accepted.
+                if !at_work {
+                    expect_carried(shared, &wake, carried, &line);
+                }
                 let wait = waits::MessageWait::for_notice(
                     shared,
                     &wake.name,
@@ -1009,8 +1013,10 @@ pub(crate) struct Carried {
 /// `seen`'s agent says which prompts it accepted, a short message goes in the line itself
 /// ([`messaging::inlined`]), and a person's answer to a question is shown with the read command
 /// left in, since the answer is read with its question; anywhere else, and for anything else,
-/// the line names the command that reads it.
-fn ring_line(shared: &Shared, wake: &Wake, seen: &Seen) -> (String, Option<u64>) {
+/// the line names the command that reads it. A wake typed `at_work`, into a running turn, carries
+/// nothing: Claude Code reports a prompt typed mid-turn under the running turn's id, so a hook
+/// that blocked it could not be told from the turn going on.
+fn ring_line(shared: &Shared, wake: &Wake, seen: &Seen, at_work: bool) -> (String, Option<u64>) {
     let notice = notice_of(&wake.notice);
     let plain = || (messaging::wake_text(&notice), None);
     if !seen.confirms_prompts {
@@ -1021,6 +1027,7 @@ fn ring_line(shared: &Shared, wake: &Wake, seen: &Seen) -> (String, Option<u64>)
         return plain();
     };
     match sole.answering {
+        None if at_work => plain(),
         None => match messaging::inlined(sole.body) {
             Some(body) => {
                 (messaging::wake_text_carrying(&notice, sole.author, body), Some(wake.notice.first))
@@ -1075,6 +1082,8 @@ fn forget_carried(shared: &Shared, wake: &Wake, line: &str) {
 /// prompt holding anything else marks nothing, and leaves the wake waiting for its own.
 /// Called with no lock held; takes the session's and then the messages' lock, never both.
 pub(crate) fn read_accepted(shared: &Shared) {
+    let _applying =
+        shared.applying_prompt_reports.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let reported = shared.lock().take_prompt_reports();
     if reported.is_empty() {
         return;

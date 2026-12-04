@@ -80,7 +80,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; input=$(cat); case \"$input\" in *'\"agent_id\":'*|*'\"agent_id\" :'*) exit 0 ;; esac; printf '%s' \"$input\" | \"$MUSTER_DAEMON\" report --agent claude --from accepted-prompt-id=/prompt_id >/dev/null 2>&1 || true"
+            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --from accepted-prompt-id=/prompt_id >/dev/null 2>&1 || true"
           }
         ]
       }

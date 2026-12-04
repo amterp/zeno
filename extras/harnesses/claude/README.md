@@ -106,7 +106,10 @@ have reported an accepted prompt since the agent started there; anywhere else ev
 `muster msg read`, as before. Muster matches the prompt against the wake it typed and then drops
 it, without logging it or writing it down. The prompt's hook is separate from the one that reports
 working, so a prompt over 1 MiB, which it cannot report, costs only the carried message's read.
-`PreToolUse` starts one report for each tool call the session makes, and none for a sub-agent's.
+`PreToolUse` starts one report for each tool call, a sub-agent's included: telling them apart in
+the shell would mean matching `agent_id` anywhere in the tool's input. A wake typed into a running
+turn, for an urgent post, carries no message, since Claude Code reports a prompt typed mid-turn
+under the running turn's id.
 
 A `claude -p` that Claude Code starts from its Bash tool inherits `$MUSTER_PANE`, and with the
 plugin installed at user level its hooks report into the outer session's pane. Muster refuses

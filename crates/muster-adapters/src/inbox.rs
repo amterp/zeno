@@ -166,6 +166,11 @@ fn looked_up<T: Send + 'static>(
         }
         paths = LOOKING.1.wait_timeout(paths, left).unwrap_or_else(PoisonError::into_inner).0;
     }
+    // The path may be let go just as the deadline passes: a look started then has no time left
+    // to answer in, and would hold the path for the next caller.
+    if Instant::now() >= deadline {
+        return Err(Stalled);
+    }
     paths.insert(path.to_string());
     drop(paths);
     let (answer, answered) = mpsc::sync_channel(1);

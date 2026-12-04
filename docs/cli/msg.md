@@ -217,7 +217,8 @@ in quotes, with any quote or backslash in it escaped, so it cannot pass for the 
 The message counts as read only once the harness reports a prompt holding that wake as submitted,
 and then the same prompt as accepted: Claude Code's hooks report the second from the turn's first
 tool call or its end, which a prompt another of your hooks blocks never reaches. A wake typed and
-never accepted leaves it unread. A message with a character that reorders or hides text, such as a
+never accepted leaves it unread. A wake typed into a running turn, for an urgent post, carries no
+message. A message with a character that reorders or hides text, such as a
 bidirectional control, is never carried. A person's reply to the agent's question, when it
 is the answer alone with no note under it, shows the answer and the question's number, and still
 names the read, which marks it read with the question beside it:

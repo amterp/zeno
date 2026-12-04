@@ -27,3 +27,11 @@ The prompt let through ran `UserPromptSubmit`, `PreToolUse`, `PostToolUse` and `
 `prompt_id` `f9ae9a91-...`. `PreToolUse` ran before the Bash call, 1.5 s after the prompt hook.
 `SessionStart` carried no `prompt_id`, and `SessionEnd` carried one matching neither prompt; in
 `claude -p` it carried the last prompt's.
+
+## 3. A prompt typed mid-turn is submitted under the running turn's id
+
+`corpus/claude-code-2.1.336/mid-turn-prompt.jsonl` is a second session: a prompt whose turn ran
+`sleep 6; echo one` and `echo two` with the Bash tool, and a second prompt typed 2 s after its
+first `PreToolUse`, while the sleep ran. The second prompt ran `UserPromptSubmit` with the first's
+`prompt_id`, `9eae972a-...`, and every later hook, `PostToolUse` and `Stop`, carried that id too.
+So for a prompt typed into a running turn, no later hook can say whether a hook blocked it.
