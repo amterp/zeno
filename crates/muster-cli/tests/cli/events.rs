@@ -142,7 +142,8 @@ fn events_json_streams_snapshot_pane_lifecycle_facts_and_replaced_end() {
     });
     let n3 = typed["number"].as_u64().expect("number");
     assert!(n3 > n2);
-    assert_osc7501_and_conversation(&mut control, &mut input, &lines);
+    let home_daemon = snapshot["sources"][0]["source"]["daemon"].as_str().expect("home identity");
+    assert_osc7501_and_conversation(&mut control, &mut input, &lines, home_daemon);
 
     // Closing p2 arrives as pane_closed.
     expect(&mut control, close_request("p2"), proto::Outcome::Done);
@@ -167,6 +168,7 @@ fn assert_osc7501_and_conversation(
     control: &mut muster_harness::Control,
     input: &mut Input,
     lines: &Receiver<String>,
+    home: &str,
 ) {
     // An OSC 7501 report updates display_state and program_status while leaving detector state alone.
     input.send(
@@ -191,14 +193,15 @@ fn assert_osc7501_and_conversation(
     assert_eq!(osc["pane"]["program_status"][0]["message"], "Failed", "{osc}");
     assert_eq!(osc["pane"]["program_status"][0]["source"], "osc7501", "{osc}");
 
-    // A conversation pane projects `conversation.daemon_id` directly from the API schema.
+    // A conversation pane projects `conversation.daemon_id` directly from the API schema. Its
+    // home is named by the daemon's identity, as the snapshot's source gives it.
     expect(
         control,
         pane(pane_request::Request::CreateConversation(pane_request::CreateConversation {
             pane: "c1".into(),
             placement: Some(in_new_tab("t3")),
             conversation: Some(proto::Conversation {
-                daemon_id: "local".into(),
+                daemon_id: home.to_string(),
                 group: "review".into(),
             }),
             ..Default::default()
@@ -208,7 +211,7 @@ fn assert_osc7501_and_conversation(
     let convo = next_matching(lines, "pane_appeared for conversation pane c1", |v| {
         v["type"] == "pane_appeared" && v["pane"]["pane"] == "c1"
     });
-    assert_eq!(convo["pane"]["conversation"]["daemon_id"], "local", "{convo}");
+    assert_eq!(convo["pane"]["conversation"]["daemon_id"], home, "{convo}");
     assert_eq!(convo["pane"]["conversation"]["group"], "review", "{convo}");
 }
 

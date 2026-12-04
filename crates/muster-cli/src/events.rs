@@ -726,10 +726,10 @@ mod tests {
             display_program_status_id: Some("build/test".to_string()),
             program_status: vec![status],
             context: 3,
-            conversation: Some(api::Conversation {
+            body: Some(api::pane::Body::Conversation(api::Conversation {
                 daemon_id: "d1".to_string(),
                 group: "review".to_string(),
-            }),
+            })),
             ..api::Pane::default()
         };
         pane.set_state(api::PaneState::Idle);
@@ -835,8 +835,16 @@ mod tests {
         let object = value
             .as_object()
             .unwrap_or_else(|| panic!("{} did not serialize to an object", descriptor.full_name()));
+        for oneof in descriptor.oneofs().filter(|oneof| !oneof.is_synthetic()) {
+            let present = oneof.fields().filter(|arm| object.contains_key(arm.name())).count();
+            assert_eq!(present, 1, "{} must project exactly one arm", oneof.full_name());
+        }
         for field in descriptor.fields() {
             let name = field.name();
+            let in_real_oneof = field.containing_oneof().is_some_and(|oneof| !oneof.is_synthetic());
+            if in_real_oneof && !object.contains_key(name) {
+                continue;
+            }
             let projected = object.get(name).unwrap_or_else(|| {
                 panic!("missing field {}.{name} in JSON projection", descriptor.full_name())
             });
@@ -899,6 +907,20 @@ mod tests {
             let populated = populate_message(&descriptor);
             let projected = dynamic_message_json(&populated);
             assert_all_descriptor_fields_present(&descriptor, &projected, &mut seen_enums);
+            // A oneof keeps only the arm set last, so each arm gets a pass of its own.
+            for oneof in descriptor.oneofs().filter(|oneof| !oneof.is_synthetic()) {
+                for arm in oneof.fields() {
+                    let mut populated = populate_message(&descriptor);
+                    populated.set_field(&arm, sample_reflect_value(&arm.kind()));
+                    let projected = dynamic_message_json(&populated);
+                    assert!(
+                        projected.get(arm.name()).is_some(),
+                        "{} is not projected",
+                        arm.full_name()
+                    );
+                    assert_all_descriptor_fields_present(&descriptor, &projected, &mut seen_enums);
+                }
+            }
         }
         assert!(seen_enums.contains("muster.api.PaneState"));
         assert!(seen_enums.contains("muster.api.StateSource"));
