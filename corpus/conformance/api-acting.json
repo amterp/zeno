@@ -891,7 +891,9 @@
                         "facts": {},
                         "adapter": "*",
                         "name": "once",
-                        "displayState": "PANE_STATE_UNKNOWN"
+                        "displayState": "PANE_STATE_UNKNOWN",
+                        "stateSource": "?",
+                        "displayStateSource": "?"
                       }
                     ]
                   }
