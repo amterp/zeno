@@ -1,0 +1,15 @@
+id = "wake-carries-message"
+question = "Which wakes carry their message's text, and how is it typed?"
+tags = ["messaging", "doorbell", "harnesses"]
+paths = ["crates/muster-daemon/src/messages/doorbell.rs", "crates/muster-daemon-proto/src/messaging.rs", "crates/muster-msg/src/service.rs", "extras/claude-code/hooks/hooks.json"]
+
+[[revisions]]
+id = "t0bh09nh"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A wake typed into a pane carries its message's text only when: the pane's agent's harness has reported an accepted prompt (`report --accepted-prompt`) since that agent came to the pane; the wake is for exactly one message; that message offers no answers; and its body is one line of at most 120 characters with no control character, no whitespace but spaces, and none of the bidirectional controls or zero-width characters. A body failing any of these is not carried at all, rather than carried with characters removed. The body is typed in double quotes with quotes and backslashes escaped: `director wrote: \"Take the lexer.\"`. A reply to a question is never carried as read; when its author is the human, the wake shows the reply's `Answer: ...` line and the question's number and still names `muster msg read`, and the reply stays unread. Only Claude Code's adapter reports accepted prompts so far, from a `UserPromptSubmit` hook separate from its state report."
+why = "wake-carried-read@pci62cvd rules that a carried message is read only on the adapter's word and that harnesses which cannot give it carry nothing. Learning that a harness can give it from a report it actually sent, rather than a declaration at session start, needs no second flag and cannot be wrong about a plugin too old to have the hook; the cost is that a session's first wake, before any prompt, names the read. The one-line limit keeps a wake a few prompt rows long, and harnesses fold long pastes into placeholders. Refusing a body with hidden or reordering characters, rather than stripping them, avoids showing the agent words other than those posted. The human's answer is shown in the wake because Claude Code's auto-mode reviewer reads the user's prompt but not tool output, and denied commands the owner had approved through Muster; leaving it unread follows the ruling that replies stay on the ordinary read, which also shows the question beside the answer."
+review = "The ruling says --answer replies stay on ordinary read, while the card asks for a @human Answer line in the wake; this reads both as: show the human's answer in the wake but leave it unread. Confirm that reading."

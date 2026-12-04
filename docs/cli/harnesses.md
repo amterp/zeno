@@ -25,6 +25,7 @@ harness has an adapter that has stayed silent.
 | Rung at an empty prompt | yes | yes | yes | yes | no |
 | Rung while it works, for an urgent post | no | yes | yes | no | no |
 | Messages fetched by its hooks | no | yes | yes | no | no |
+| A short message carried in its wake | no | yes | no | no | no |
 | Woken by its own command, typing nothing | no | no | no | no | no |
 | Its session named after the pane | yes | yes | yes | no | no |
 | The pane named after its session | yes | yes | no | no | no |
@@ -89,6 +90,10 @@ hook that ends a turn, so Muster has no compaction receipt.
   tool call it is in returns, Codex as a message held for after its next tool call. OpenCode holds
   a line typed at work until the turn ends, so it is not rung at work. Its Return is
   pressed only once a second look sees the wake alone in the prompt, never at a dialog.
+- **A short message carried in its wake**: a wake for one short message types the message itself,
+  quoted, in place of the read, and the message counts as read once the adapter's prompt hook
+  reports a prompt holding that wake (`muster docs msg`, "Being woken"). Needs the adapter, and
+  only a pane whose prompt hook has reported a prompt since its agent started there.
 - **Messages fetched by its hooks**: the session is handed what arrived after each tool call, with
   nothing typed into its pane. Needs the adapter's messaging hooks. Claude Code's are also woken
   when a turn ends, by a hook waiting in the background. Codex has no such hook, so between turns

@@ -197,10 +197,28 @@ holds a delete back, so read the group with `log` first if anything in it matter
 ## Being woken
 
 A post wakes each participant it is for once, and not again for that group until it reads or a
-post finds it idle (below). Ten messages arriving while an agent works cost it one wake. The wake is one line and never the
-message:
+post finds it idle (below). Ten messages arriving while an agent works cost it one wake. The wake is one line
+that names the read:
 
     [muster] review: 3 new (#40-42), 1 to you, from director, critic. Read: muster msg read --group review
+
+**A wake for one short message carries it**, in a pane whose harness says which prompts it
+accepted: Claude Code with `extras/claude-code`'s hooks, once its prompt hook has reported a
+prompt. The message has to be one line of at most 120 characters and offer no answers. It is typed
+in quotes, with any quote or backslash in it escaped, so it cannot pass for the wake's own words:
+
+    [muster] review: 1 new (#7), 1 to you, from director. director wrote: "Take the lexer."
+
+The message counts as read only once the harness reports a prompt holding that wake; a wake
+typed and never accepted leaves it unread. A message with a character that reorders or hides text,
+such as a bidirectional control, is never carried. A person's reply to the agent's question shows
+its answer and the question's number, and still names the read, which marks it read with the
+question beside it:
+
+    [muster] g: 1 new (#9), 1 to you, from @human. @human answered #5: "Answer: Run it now". Read: muster msg read --group g
+
+Everywhere else, including Codex, OpenCode, a session command and a Claude Code inbox, every wake
+names the read.
 
 **An agent in a pane is woken by the doorbell**: the wake is typed into its pane as one line and
 a Return, and only into a prompt the daemon has just read as empty. Just before it types, the
