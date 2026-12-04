@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "tools-linux-run",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796392620338,
+  "creator": "Alexander Terp",
+  "description": "`tools/linux-run/run` mounts the checkout into its Debian container but not the destination of a symlinked `target/`. A worktree whose build output was moved to an external volume to save disk (as several were on 2026-12-04, to /Volumes/ext-0) leaves the container unable to resolve its test binaries, so `./dev --linux` cannot run there. Mount the resolved target directory too (or resolve the binary paths before handing them in), and say in the failure which path it could not see.\n\nReported by a worker during the 2026-12-04 overnight run.\n\nagent-approved: fixes a defect in the repo's own tooling; nothing a user sees.",
+  "id": "a_3BOBR3c2a",
+  "position": "b2N",
+  "provenance": "agent-approved",
+  "title": "tools/linux-run cannot find test binaries when a checkout's target/ is a symlink to another volume",
+  "type": "bug",
+  "updated_at_millis": 1796392620338,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796392620338}
+  ]
+}
