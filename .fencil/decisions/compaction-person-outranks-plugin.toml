@@ -1,0 +1,15 @@
+id = "compaction-person-outranks-plugin"
+question = "When a person and a plugin both ask to compact or clear one pane, whose request stands?"
+tags = ["lua", "plugins", "compaction", "daemon"]
+paths = ["crates/muster-daemon/src/compaction.rs", "crates/muster-daemon/src/session.rs"]
+
+[[revisions]]
+id = "jx8l4obi"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A person's ask, meaning any request that comes from no plugin (the CLI, the API, a keystroke), always replaces whatever is queued for the pane, and a plugin's queued work it replaces ends superseded. A plugin's ask is refused with pending while a person's ask or its follow-up prompt is queued, whether or not the plugin set unless_pending. A plugin's ask replaces its own or another plugin's queued work, which ends superseded. A plugin's cancel removes only its own operation, never a person's."
+why = "Before plugins, a second compaction request simply replaced the first, so a threshold could silently overwrite a follow-up prompt a person had typed (docs/lua-plugins.md, the compaction port's Easy to break list). A plugin acts on a snapshot that may be stale, while a person's request is a deliberate act made now, so the person's should win in both directions. Rejected: first come first served, which would let a threshold compaction block a person's /compact with a focus; and letting plugins replace a person's ask when they set no guard, which reintroduces the lost follow-up."
+review = "Overnight design decision for morning review"

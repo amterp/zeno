@@ -2,10 +2,11 @@
 
 Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/`. Muster ships
 none yet, and a daemon reads no plugin of yours yet: `~/.muster/plugins/` and `init.lua` come in
-a later release. A plugin can listen, read panes and groups, keep a store and run timers. What
-it asks the daemon to do, such as compact a pane or post a message, is refused for now with
-`unsupported`. `docs/lua-plugins.md` in the repository is the design, and its section 11 is the
-whole Lua API.
+a later release. A plugin can listen, read panes and groups, keep a store and run timers, and ask
+the daemon to compact or clear a pane, type a line at an idle agent, close an orphaned helper, or
+post as Muster, and it hears how each ended in `intent.done`. What it asks about a pane on
+another machine ends `refused` with `unreachable` for now. `docs/lua-plugins.md` in the repository
+is the design, and its section 11 is the whole Lua API.
 
     muster plugin list
     muster plugin status compaction

@@ -90,7 +90,9 @@ says so rather than answering nothing.
 Posts as `muster msg post` does: as the human unless `as` names another participant, to the group
 it names or, naming none, the group the author and `to` share, made for it when there is none.
 Every post records the client's name from its Hello, shown beside the author as `Alex (@human) via
-lookout`. That name is attribution, not identity: any program can give any name. A post offering
+lookout`. That name is attribution, not identity: any program can give any name. Since 0.8, a
+post Muster made for a plugin, by `@muster`, names that plugin in `via_plugin`
+(`msg.post.via_plugin` in `features.fields`). A post offering
 `answers` is a question, and one with `answering` answers a question. An answer is composed as the
 CLI composes one, `Answer: Yes` and then the post's body as a note, and goes to whoever asked
 unless `to` names others. A question takes one answer, so a second is refused ANSWERED, and a
@@ -205,6 +207,14 @@ and a prompt to carry on with, each one line. DONE means the compaction is queue
 it once the agent is idle at an empty prompt, never in the middle of a turn. A pane running no
 agent, or one whose harness Muster cannot compact, is refused.
 
+Since 0.8, `guards` on `pane.compact` and `pane.clear` (`pane.guards` in `features.requests`) say
+what must still hold, so a client that decided from an earlier read acts only if nothing has moved
+since: `expect_session` or `expect_no_session`, `expect_context` (the pane's `context`), and
+`unless_pending`, which refuses while a compaction or its follow-up is already queued. A guard that
+fails is answered REFUSED, with a reason starting `session_changed`, `context_changed` or
+`pending`. `operation` names the request so that `cancel` can take it back while it is still
+queued.
+
 ### pane.restart
 
 Ends the agent in a pane and resumes its session at the shell left behind, with the flags it ran
@@ -291,7 +301,8 @@ compaction its harness reported, and once when the pane comes back after a resta
 never falls, and a handoff keeps it. Unlike `session`, which a clear can keep, it tells two
 contexts apart, so a client that acts on what it read can ask the daemon to act only if `context`
 has not moved since. When it rises, the context's `context_used` and `context_tokens` are absent
-until the agent reports them again, unless the report that began the context gave them.
+until the agent reports them again, unless the report that began the context gave them. Welcome
+lists `pane.context` in `features.fields`.
 
 Since 0.7, `Pane.session_transcript` can carry the session ID, an absolute transcript path on
 the pane's machine, and a normalized working directory. It comes from the pane's foreground

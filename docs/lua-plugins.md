@@ -2107,6 +2107,27 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
 3. **Intents.** `Compact`, `Clear` and their guards on the request and the API, `Post`,
    `TellMaker`, `TellPerson`, `WakeAgain`, `CloseOrphan`, `TypeWhenReady`, `Cancel`, `intent.done`,
    the threads that carry them, and `MemberHolding` between machines.
+   **Built in part**, on protocol 1.20 and API 0.8, neither shipped. Every intent is carried out
+   for a pane on the plugin's own daemon, and the pane's `context` generation is numbered. Not
+   built yet, and the next step to take: carrying an intent to the machine that owns its pane,
+   which ends `refused` with `unreachable` until then, as does a `TellMaker` whose maker is on
+   another machine; and `MemberHolding`, so `muster.holding()` is still empty. Otherwise it differs
+   from the sections above in these ways. The guards are one message, `Guards`, on the daemon's
+   `Compact` and `Clear` and the API's `CompactAgent` and `ClearAgent`, rather than six fields on
+   each, and Welcome lists `pane.guards`, `pane.context` and `msg.post.via_plugin`. The daemon
+   protocol has no `PaneRequest` arm for `TypeWhenReady` or `CloseOrphan`: the `plugin-intents`
+   thread calls the session itself, and nothing else asks for them. A person's compaction outranks
+   a plugin's: while a person's ask or its follow-up is queued a plugin's is refused `pending`,
+   and a person's ask replaces a plugin's, which ends `superseded`. `Cause` names no plugin, since
+   the API has no event field for one, so the run log names it (`daemon.compact.asked`,
+   `plugin.intent.done`). An intent with a `then` that is refused ends both its steps refused.
+   Queued intents do not cross a handoff or a restart. The per-pane limit of 4 a minute counts
+   each plugin's intents separately. A `Post` naming no group goes to its one recipient's own
+   group, and guards on a post that is not to exactly one agent in a pane here are refused rather
+   than ignored. Besides section 6.2's reasons, an intent can be refused with `invalid`, for a
+   line or post the daemon will not send, and `no_group`. `pane.block_since_ms` is the date the
+   pane began reading blocked, which a Return or Esc at the dialog keeps. `busy` stays unknown,
+   and `TellPerson`'s `key` is only logged until banners (step 9).
 4. **Settings and pushed code.** `[plugins]`, `[lua]`, scoped resolution, `SetPlugins`, the cache,
    `init.lua`, reload, `muster plugin set`, the version checks.
 5. **The compaction port** (`a_3B7OSXCYB`). Needs 1 to 4 and the pane facts card.

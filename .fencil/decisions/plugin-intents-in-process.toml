@@ -1,0 +1,15 @@
+id = "plugin-intents-in-process"
+question = "Does the daemon protocol get request arms for the intents only plugins make, such as TypeWhenReady and CloseOrphan?"
+tags = ["lua", "plugins", "daemon", "protocol"]
+paths = ["crates/muster-daemon/src/plugins/intents.rs", "proto/muster_daemon.proto"]
+
+[[revisions]]
+id = "56w30q3x"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "No. The plugin-intents thread calls the session and messaging code in-process, so the daemon protocol gains no PaneRequest arm for TypeWhenReady or CloseOrphan and no request for a plugin's post. Compact and Clear gain their guards on the existing requests, because the CLI and the API use them too. An intent for another machine's pane will be carried over the API, where section 4.5 of docs/lua-plugins.md already sends it, with the API request numbers reserved for that step."
+why = "Nothing outside the daemon asks a local daemon for these, so an arm would be protocol surface with one caller that never crosses a socket, numbered and kept forever. The remote path is the API in either case. Rejected: routing plugin intents through Session::handle as daemon requests, which would also put a plugin's work on the same path as a person's request and blur the precedence between them."
+review = "Overnight design decision for morning review"

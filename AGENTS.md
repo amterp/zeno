@@ -130,8 +130,8 @@ optional `init.lua` beside it for Lua plugin code (`docs/architecture.md`, Fenci
 
 `crates/muster-lua` is the runtime and `crates/muster-daemon/src/plugins/` hosts it: each daemon loads the
 built-in plugins in its data directory's `plugins/`, and `muster plugin list`, `status`, `disable`, `enable` and
-`forget` ask it about them. No user plugin is loaded and no intent is carried out yet (`docs/lua-plugins.md`,
-section 20.1). `muster plugin check` and `muster plugin test` run a plugin with no daemon (`muster docs plugins`).
+`forget` ask it about them. A plugin's intents are carried out for panes on its own daemon, and not yet for
+another machine's; no user plugin is loaded yet (`docs/lua-plugins.md`, section 20.1). `muster plugin check` and `muster plugin test` run a plugin with no daemon (`muster docs plugins`).
 
 ## Driving Muster
 
