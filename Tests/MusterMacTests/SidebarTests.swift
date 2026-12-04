@@ -51,6 +51,8 @@ struct SidebarTests {
     let agent = pane("local", "w1:p1", callsign: "otter")
     let roster = roster([tab("local", label: "Today", onScreen: true, panes: [agent])])
     let rows = SidebarModel.rows(roster: roster, agents: [:])
+    let tabRow = try #require(rows.first { $0.isTab })
+    let paneRow = try #require(rows.first { $0.isPane })
     for (name, background, text, dimText) in choices {
       let view = SidebarRowView()
       view.appearance = NSAppearance(named: name)
@@ -61,8 +63,8 @@ struct SidebarTests {
             sidebar: .init(
               background: RGB(hex: background), text: RGB(hex: text), dimText: RGB(hex: dimText)))))
       for (row, label, expected) in [
-        (try #require(rows.first(where: \.isTab)), "Today", text),
-        (try #require(rows.first(where: \.isPane)), "otter", dimText),
+        (tabRow, "Today", text),
+        (paneRow, "otter", dimText),
       ] {
         view.show(row)
         let field = try #require(
