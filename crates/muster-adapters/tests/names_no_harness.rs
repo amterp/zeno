@@ -376,16 +376,40 @@ fn attribute_end(tokens: &[Lexed], at: usize) -> Option<usize> {
 }
 
 fn is_test_only(attribute: &[Lexed]) -> bool {
-    let idents: Vec<&str> = attribute
-        .iter()
-        .filter_map(|lexed| match &lexed.token {
-            Token::Ident(ident) => Some(ident.as_str()),
-            _ => None,
-        })
-        .collect();
-    match idents.first() {
-        Some(&"test") => idents.len() == 1,
-        Some(&"cfg") => idents.contains(&"test") && !idents.contains(&"not"),
+    let tokens: Vec<&Token> = attribute.iter().map(|lexed| &lexed.token).collect();
+    match tokens.get(2) {
+        Some(Token::Ident(name)) if name == "test" => tokens.len() == 4,
+        Some(Token::Ident(name)) if name == "cfg" => requires_test(&tokens, &mut 4),
+        _ => false,
+    }
+}
+
+/// Whether the cfg predicate starting at `at` holds only when compiling tests, reading past it.
+/// `any(test, feature = "x")` also holds in a build that ships, so it does not.
+fn requires_test(tokens: &[&Token], at: &mut usize) -> bool {
+    let Some(Token::Ident(name)) = tokens.get(*at) else {
+        *at += 1;
+        return false;
+    };
+    *at += 1;
+    if !matches!(tokens.get(*at), Some(Token::Punct('('))) {
+        if matches!(tokens.get(*at), Some(Token::Punct('='))) {
+            *at += 2;
+        }
+        return name == "test";
+    }
+    *at += 1;
+    let mut parts = Vec::new();
+    while !matches!(tokens.get(*at), Some(Token::Punct(')')) | None) {
+        parts.push(requires_test(tokens, at));
+        if matches!(tokens.get(*at), Some(Token::Punct(','))) {
+            *at += 1;
+        }
+    }
+    *at += 1;
+    match name.as_str() {
+        "all" => parts.contains(&true),
+        "any" => !parts.is_empty() && !parts.contains(&false),
         _ => false,
     }
 }
@@ -460,8 +484,14 @@ fn words(identifier: &str) -> Vec<String> {
     out
 }
 
+/// A harness's name as one of the identifier's words, or as several of them run together:
+/// `OpenCode` is the words `open` and `code`, and names `opencode`.
 fn identifier_names_one(names: &Names, identifier: &str) -> Option<String> {
-    words(identifier).into_iter().find(|word| names.words.contains(word) && !is_ordinary(word))
+    let words = words(identifier);
+    (0..words.len())
+        .flat_map(|start| (start + 1..=words.len()).map(move |end| (start, end)))
+        .map(|(start, end)| words[start..end].concat())
+        .find(|joined| names.words.contains(joined) && !is_ordinary(joined))
 }
 
 fn is_ordinary(word: &str) -> bool {
@@ -779,6 +809,25 @@ fn prose_comments_test_code_and_ordinary_words_pass() {
         fn real() {}
     "##;
     assert_eq!(caught(source), Vec::<String>::new());
+}
+
+#[test]
+fn code_a_shipped_build_also_compiles_is_read() {
+    assert_eq!(caught("#[cfg(any(test, feature = \"x\"))]\nfn codex() {}").len(), 1);
+    assert_eq!(caught("#[cfg(not(test))]\nfn codex() {}").len(), 1);
+    assert_eq!(caught("#[cfg(unix)]\nfn codex() {}").len(), 1);
+    assert!(caught("#[cfg(all(unix, test))]\nfn codex() {}").is_empty());
+    assert!(caught("#[cfg(any(test, all(test, unix)))]\nfn codex() {}").is_empty());
+}
+
+#[test]
+fn a_name_split_across_an_identifier_s_words_is_caught() {
+    let mut names = sample_names();
+    names.words.insert("opencode".into());
+    let caught = |source| violations_in(&names, source).0.len();
+    assert_eq!(caught("struct OpenCode;"), 1);
+    assert_eq!(caught("fn open_code_server() {}"), 1);
+    assert_eq!(caught("fn open_file() {}"), 0);
 }
 
 #[test]
