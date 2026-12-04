@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "live-claude-code",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796385268324,
+  "creator": "Alexander Terp",
+  "description": "Run against Claude Code 2.1.336 on 2026-12-04, three live tests fail independent of the change under test:\n\n- `claude_code_live.rs` (~line 240) waits for \"proceed?\"; the plan dialog now says \"Exit plan mode?\".\n- `claude_code_doorbell.rs` (~line 337) expects an urgent post to print `woke: worker (working)`; Muster now prints `woke: sparrow (worker, working)`. That is Muster's own output changing, so the test is stale.\n- `claude_code_live.rs` (~line 458): the restart found Claude Code killed rather than ended when asked.\n\nThe first two are test updates; the third needs a look at whether `muster pane restart` still asks Claude Code to end before killing it.\n\nAgent-approved: fixes defects in the live tier, changes no decision, adds no interface, nothing outside the repo.",
+  "id": "a_3BL6AxbSM",
+  "position": "b2A",
+  "provenance": "agent-approved",
+  "title": "Live --claude-code tier drifted: plan dialog text, an urgent post's wake line, and restart ending",
+  "type": "bug",
+  "updated_at_millis": 1796385268324,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796385268324}
+  ]
+}
