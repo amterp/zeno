@@ -352,6 +352,10 @@ fn it_comes_back_in_its_session_after_a_daemon_restart() {
     });
     assert!(command.ends_with(&format!("{ID} --model opus --resume s-9")), "{command:?}");
     sprocket.daemon.until_agent("p1", proto::AgentState::Idle);
+    // What the manifest's resume command handed the fake, not only what the daemon meant it to.
+    let args = std::fs::read_to_string(sprocket.daemon.root().join("home/fake-agent-args"))
+        .expect("the fake wrote down its arguments");
+    assert_eq!(args.trim_end(), "--model opus --resume s-9");
 }
 
 /// An agent that ended a turn without reporting has an adapter that could report and does not.

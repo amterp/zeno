@@ -209,6 +209,11 @@ impl Manifests {
     /// The agents whose manifest in use differs from the one `before` used: added, removed, or
     /// written differently. A pane running any other agent is detected exactly as it was, so
     /// only these need their detection started over when the manifests are reloaded.
+    ///
+    /// Also every agent that gained or lost a name or a script path to another. Which manifest a
+    /// shared alias reaches depends on the layer each came from, so an override saved with the
+    /// very text it replaces can move an alias from one agent to another without any agent's
+    /// text changing, and a pane identified by that alias is then running a different agent.
     pub fn changed_since(&self, before: &Manifests) -> Vec<Agent> {
         let mut changed: Vec<Agent> = self
             .entries
@@ -223,7 +228,33 @@ impl Manifests {
                 .filter(|old| self.entry(&old.agent).is_none())
                 .map(|old| old.agent.clone()),
         );
+        let (owners_now, owners_before) = (self.name_owners(), before.name_owners());
+        for name in owners_now.keys().chain(owners_before.keys()) {
+            let (now, then) = (owners_now.get(name), owners_before.get(name));
+            if now != then {
+                changed.extend(now.into_iter().chain(then).map(|agent| Agent::new(agent)));
+            }
+        }
+        changed.sort_by(|a, b| a.id().cmp(b.id()));
+        changed.dedup();
         changed
+    }
+
+    /// Which agent each name and script path reaches, by the agent's id: what decides which agent
+    /// a pane is identified as.
+    fn name_owners(&self) -> HashMap<(Named, String), &str> {
+        let mut owners: HashMap<(Named, String), &str> = self
+            .names
+            .iter()
+            .map(|(name, &index)| ((Named::Name, name.clone()), self.entries[index].agent.id()))
+            .collect();
+        for (path, index) in &self.script_paths {
+            // The first entry for a path is the one `agent_for_script_path` finds.
+            owners
+                .entry((Named::ScriptPath, path.join("/")))
+                .or_insert(self.entries[*index].agent.id());
+        }
+        owners
     }
 
     /// Where the manifest in use for an agent came from.
@@ -385,6 +416,13 @@ impl Manifests {
     fn entry(&self, agent: &Agent) -> Option<&Entry> {
         self.entries.iter().find(|entry| &entry.agent == agent)
     }
+}
+
+/// What [`Manifests::name_owners`] keys by: a name an agent answers to, or a script path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Named {
+    Name,
+    ScriptPath,
 }
 
 /// Replaces the manifest with the same id, or adds a new agent.

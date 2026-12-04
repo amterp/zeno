@@ -365,3 +365,25 @@ fn only_toml_files_are_overrides() {
     assert!(!is_override_file(Path::new("/x/README.md")));
     assert!(!is_override_file(Path::new("/x/claude.toml.bak")));
 }
+
+/// An override saved with the very text of the manifest it replaces changes no rule, but it can
+/// move an alias another override shares from that agent to this one: a pane identified by the
+/// alias is running a different agent now, so both agents count as changed.
+#[test]
+fn an_alias_moving_to_another_agent_is_a_change_for_both() {
+    let sprocket = "id = \"sprocket\"\naliases = [\"claude-code\"]\n\
+                    [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"busy\"]\n";
+    let claude = BUNDLED.iter().find(|harness| harness.id == "claude").unwrap().manifest;
+    let only = Overrides::new("alias-before", &[("sprocket.toml", sprocket)]);
+    let (before, _) = Manifests::load(&[], Some(&only.0));
+    let both =
+        Overrides::new("alias-after", &[("sprocket.toml", sprocket), ("claude.toml", claude)]);
+    let (after, warnings) = Manifests::load(&[], Some(&both.0));
+    assert_eq!(warnings, []);
+    assert_ne!(
+        before.agent_named("claude-code"),
+        after.agent_named("claude-code"),
+        "the alias moved; otherwise this test shows nothing"
+    );
+    assert_eq!(after.changed_since(&before), [Agent::new("claude"), Agent::new("sprocket")]);
+}
