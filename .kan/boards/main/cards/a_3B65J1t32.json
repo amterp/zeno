@@ -5,19 +5,20 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "done",
   "created_at_millis": 1796349485662,
   "creator": "Alexander Terp",
   "description": "A rule such as \"this model, idle 55 minutes, over 400k tokens: compact\" cannot be written against Muster today. A pane's facts hold `context_used` as a percentage, `model`, `effort`, `cost_usd`, `subagents` and `waiting` (`crates/muster-daemon/src/facts.rs:33-93`). There is no token count, and the API's pane snapshot gives time in the underlying state, while what a person sees overlays `waiting` and `done` on it.\n\n## Build\n\nTyped fields, in `muster window --json` and in the public API's pane (`proto/muster_api.proto`):\n\n- context tokens as a number, where the harness's adapter reports one;\n- when the pane's agent last became idle, as seen by a person (after the `waiting` and `done` overlays);\n- when the pane last accepted input.\n\nName each with its unit (`context_tokens`, `idle_since_ms` or the schema's existing time type).\n\n## Not here\n\nA turn-ended event. The feed carries none today; whether a rule needs one beyond the idle time is a question for the idle-compaction experiment.\n\nApproved: it follows from the owner's ask for automation primitives and is additive. It adds fields to the public API, so it takes the API's usual minor bump and baseline update.\n\nThe plan this card belongs to was reviewed on 2026-12-03 by a Codex agent (gpt-6.2-sol, xhigh) against the code and a Gemini agent (gemini-4-neon, high) against other plugin platforms. From tooling feedback a_3AG2usneH.",
   "id": "a_3B65J1t32",
   "parent": "a_3B65IZ4md",
-  "position": "Zrt",
+  "position": "Ysm",
   "provenance": "approved",
   "title": "Pane facts carry raw context tokens, how long the pane has been idle and when it last took input",
   "type": "enhancement",
-  "updated_at_millis": 1796358273498,
+  "updated_at_millis": 1796367526878,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796349485662},
-    {"field":"column","value":"next","at":1796349576563}
+    {"field":"column","value":"next","at":1796349576563},
+    {"field":"column","value":"done","at":1796367526878}
   ]
 }

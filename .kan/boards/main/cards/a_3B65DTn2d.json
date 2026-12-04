@@ -5,18 +5,19 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "done",
   "created_at_millis": 1796349482228,
   "creator": "Alexander Terp",
   "description": "Someone writing a manifest outside the repo cannot see what the daemon did with it. A manifest that was ignored (wrong file name, engine too new, parse error) is said only in the daemon's log, as `daemon.detect.manifest_ignored`.\n\n## Build\n\n- `muster harness list [--json]`: every id the pane's daemon has, its source (built-in, app, or the override's path), its engine version, and every ignored file with the reason.\n- `muster harness check \u003cfile\u003e`: parse and validate a manifest with no daemon running, using the loader's own parser, engine check and file-name rule, and printing the loader's own messages.\n\n## Known in the code\n\n`Manifests::agents`, `source` and the parser exist (`crates/muster-detect/src/manifests.rs:178,403`). Two things have to change for `list` to be true:\n\n- The loader produces the warnings and drops them after logging (`crates/muster-daemon/src/detect.rs:109,242`). Keep them.\n- The loader compares manifest text to decide whether to replace the loaded set, so an override byte-identical to what it replaces leaves the old source recorded. Track a change of source too.\n\nMIP-5 decision 2 deferred a live list \"once a user has written one\"; one has.\n\n## Later, not here\n\nThe capability columns of `muster docs harnesses` computed live. The table's test scans known hook text for flags (`crates/muster-detect/tests/detect/harnesses.rs:85`), which cannot describe an arbitrary adapter. That waits for runtime capability checks.\n\n## Done when\n\nA manifest with a deliberate parse error in `~/.muster/agent-detection/` shows in `muster harness list` with its reason, `muster harness check` prints the same reason for the same file, and a valid override shows its path as its source, including when its text equals the built-in's. From tooling feedback a_3ArCy3FBt.",
   "id": "a_3B65DTn2d",
   "parent": "a_3B65D4TzV",
-  "position": "ZrV",
+  "position": "Ysk",
   "provenance": "approved",
   "title": "muster harness list says which harnesses a daemon loaded, and muster harness check validates a manifest file",
   "type": "feature",
-  "updated_at_millis": 1796358273144,
+  "updated_at_millis": 1796367527390,
   "history": [
-    {"field":"column","value":"next","at":1796349482228}
+    {"field":"column","value":"next","at":1796349482228},
+    {"field":"column","value":"done","at":1796367527390}
   ]
 }
