@@ -1818,8 +1818,8 @@ impl Session {
                 Ok(capturing) => return Handled::Capture(Box::new(capturing)),
                 Err(refused) => refused,
             },
-            P::ListenPorts(_) => Reply::unsupported(),
-            P::CreateCanvas(_)
+            P::ListenPorts(_)
+            | P::CreateCanvas(_)
             | P::WriteCanvas(_)
             | P::ReadCanvas(_)
             | P::StoreImage(_)

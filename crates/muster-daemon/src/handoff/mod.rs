@@ -350,27 +350,7 @@ fn handed(
     let plugin_states = shared.plugins.quiesce()?;
     let plugin_states = if protocol.minor >= PLUGINS { plugin_states } else { Vec::new() };
 
-    let state = serde_json::to_vec(&handing.state).map_err(|error| error.to_string())?;
-    let socket = &shared.socket;
-    fds::send(&link, &[socket.listener.as_fd(), socket.lock.as_fd()])
-        .map_err(|error| format!("could not send the socket: {error}"))?;
-    let app_manifests = handing
-        .app_manifests
-        .iter()
-        .map(|(agent, toml)| proto::Manifest { agent: agent.clone(), toml: toml.clone() })
-        .collect();
-    let saving_stopped = !handing.persister.saving();
-    let forwards = shared.machine_links.forwards_for_handoff();
-    let has_forwards = !forwards.entries.is_empty();
-    if has_forwards && protocol.minor < proto::version::SSH_FORWARDS {
-        return Err("the successor cannot carry active SSH forwards".into());
-    }
-    let session =
-        handoff::Session { state, app_manifests, saving_stopped, plugin_states: 0, has_forwards };
-    send_session(&mut link, session, plugin_states)?;
-    if has_forwards {
-        send(&mut link, handoff::Message::ForwardTable(forwards))?;
-    }
+    send_session(&mut link, handing, plugin_states, shared, protocol)?;
 
     for pane in &handing.panes {
         send_pane(&mut link, pane, protocol.minor >= PROGRAM_RESUME)?;
@@ -410,18 +390,41 @@ fn handed(
     }
 }
 
-/// Sends the session, then each plugin's state in a message of its own, so that no frame grows
-/// with the number of plugins.
+/// Sends the listening socket and the session, then plugin state and SSH forwards.
 fn send_session(
     link: &mut UnixStream,
-    session: handoff::Session,
+    handing: &Handing,
     plugin_states: Vec<(PluginId, Vec<u8>)>,
+    shared: &Shared,
+    protocol: proto::Version,
 ) -> Result<(), String> {
-    let count = u32::try_from(plugin_states.len()).map_err(|error| error.to_string())?;
-    send(link, handoff::Message::Session(handoff::Session { plugin_states: count, ..session }))?;
+    let forwards = shared.machine_links.forwards_for_handoff();
+    let has_forwards = !forwards.entries.is_empty();
+    if has_forwards && protocol.minor < proto::version::SSH_FORWARDS {
+        return Err("the successor cannot carry active SSH forwards".into());
+    }
+    let state = serde_json::to_vec(&handing.state).map_err(|error| error.to_string())?;
+    let socket = &shared.socket;
+    fds::send(link, &[socket.listener.as_fd(), socket.lock.as_fd()])
+        .map_err(|error| format!("could not send the socket: {error}"))?;
+    let session = handoff::Session {
+        state,
+        app_manifests: handing
+            .app_manifests
+            .iter()
+            .map(|(agent, toml)| proto::Manifest { agent: agent.clone(), toml: toml.clone() })
+            .collect(),
+        saving_stopped: !handing.persister.saving(),
+        plugin_states: u32::try_from(plugin_states.len()).map_err(|error| error.to_string())?,
+        has_forwards,
+    };
+    send(link, handoff::Message::Session(session))?;
     for (plugin, json) in plugin_states {
         let state = handoff::PluginState { plugin: plugin.to_string(), json };
         send(link, handoff::Message::PluginState(state))?;
+    }
+    if has_forwards {
+        send(link, handoff::Message::ForwardTable(forwards))?;
     }
     Ok(())
 }
@@ -769,14 +772,7 @@ fn build(
             Err(why) => return refuse(link, format!("a plugin's state was sent under {why}")),
         }
     }
-    let forwards = if session.has_forwards {
-        match receive(link, "the SSH forwards")? {
-            handoff::Message::ForwardTable(forwards) => forwards,
-            other => return Err(unexpected("the SSH forwards", &other)),
-        }
-    } else {
-        handoff::ForwardTable::default()
-    };
+    let forwards = receive_forward_table(link, session.has_forwards)?;
     let state = match persist::parse(&session.state) {
         persist::Loaded::State(state) => *state,
         persist::Loaded::Newer(version) => {
@@ -840,6 +836,19 @@ fn build(
         app_manifests: session.app_manifests,
         plugin_states,
     })
+}
+
+fn receive_forward_table(
+    link: &mut UnixStream,
+    present: bool,
+) -> Result<handoff::ForwardTable, String> {
+    if !present {
+        return Ok(handoff::ForwardTable::default());
+    }
+    match receive(link, "the SSH forwards")? {
+        handoff::Message::ForwardTable(forwards) => Ok(forwards),
+        other => Err(unexpected("the SSH forwards", &other)),
+    }
 }
 
 /// Takes each pane as it arrives, and refuses the handoff at one this daemon cannot take.

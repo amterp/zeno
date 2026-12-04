@@ -433,8 +433,7 @@ impl Lease {
             })),
         };
         connection::send(&mut stream, &request).map_err(|error| error.to_string())?;
-        let answer = connection::receive::<proto::ControlMessage>(&mut stream)
-            .map_err(|error| error.to_string())?
+        let answer = connection::receive::<proto::ControlMessage>(&mut stream)?
             .and_then(|message| match message.message {
                 Some(proto::control_message::Message::Answer(answer)) if answer.id == 1 => {
                     Some(answer)
