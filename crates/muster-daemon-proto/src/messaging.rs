@@ -39,6 +39,23 @@ pub fn command(verb: &str, arguments: &str) -> String {
     if arguments.is_empty() { command } else { format!("{command} {arguments}") }
 }
 
+/// Every variable in the environment holding an absolute path, as a caller's inbox may: the
+/// daemon looks only at those a harness's adapter declares. Nothing here touches the filesystem,
+/// since a path on a mount that hangs would hold up every hook that runs a msg command.
+pub fn offered_inboxes<'a>(
+    environment: impl IntoIterator<Item = (&'a String, &'a String)>,
+) -> Vec<crate::msg_request::Inbox> {
+    environment
+        .into_iter()
+        .filter(|(_, path)| path.starts_with('/'))
+        .map(|(variable, path)| crate::msg_request::Inbox {
+            socket: path.clone(),
+            variable: variable.clone(),
+            ..crate::msg_request::Inbox::default()
+        })
+        .collect()
+}
+
 /// What a woken agent is told: how many messages wait for it in which group, from whom, and the
 /// command that reads them. It carries the range because Claude Code drops a message identical
 /// to one it received shortly before. It carries no body: [`wake_text_carrying`] is the wake

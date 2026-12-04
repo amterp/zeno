@@ -5,7 +5,7 @@
 //! two must agree on and nothing else: the generated messages (`proto/muster_daemon.proto`,
 //! whose header is the protocol's documentation), the version rule, where an install's daemon
 //! listens, how long a daemon just started is given, the handshake that opens every connection,
-//! how the messaging commands are spelled, how a pane is asked for when no window places it, how
+//! how the messaging commands are spelled and what a read of messages prints, how a pane is asked for when no window places it, how
 //! a pane's newest rows are read through pages, what state a pane's record shows its agent in,
 //! how compaction thresholds are written in a message,
 //! and how many closed panes a daemon remembers.
@@ -20,6 +20,7 @@ pub mod making;
 pub mod messaging;
 mod pane_state;
 pub mod pane_text;
+pub mod reading;
 pub mod version;
 
 pub use pane_state::PaneState;
