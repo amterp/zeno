@@ -7,7 +7,8 @@
 -- compaction starts it afresh, even when the event saying so was lost.
 --
 -- A flag is set when the daemon says what became of a request, never when it is submitted: a
--- request a restart or a handoff dropped leaves no flag, and is asked again.
+-- request a restart or a handoff dropped leaves no flag, and is asked again. While one is in
+-- flight nothing else is asked for the pane, since reports keep coming before it ends.
 
 local function percent(value)
   if type(value) == "number" then return value end
@@ -26,6 +27,15 @@ local function nudge_body(used, nudge_at, compact_at, takes_focus)
     used, math.floor(nudge_at), keep, backstop)
 end
 
+-- Takes back a compaction this plugin asked for and nobody typed yet. Only while one is asked,
+-- since a cancel spends the pane's rate like any request.
+local function withdraw(pane, s)
+  if s:get("asking") == true then
+    s:set("asking", "cancelling")
+    pane:cancel("threshold")
+  end
+end
+
 -- Judges one pane. `used` and `context` come from the event when there is one, so that a report
 -- is judged against the context it was about, and from the pane otherwise.
 local function judge(pane, used, context)
@@ -37,11 +47,14 @@ local function judge(pane, used, context)
     s:delete("nudged")
     s:delete("nudge_said")
   end
+  -- Turned off for this pane, by a directory or a harness: a pane's own events no longer come,
+  -- but a change of settings or a restart still judges every pane.
+  if cfg.enabled == false then return withdraw(pane, s) end
   if not used or pane.facts.compacting then return end
 
   local at, nudge = percent(cfg.compact_at), percent(cfg.nudge_at)
   if at and used >= at then
-    if not s:get("crossed") and pane.can.compact then
+    if not s:get("crossed") and not s:get("asking") and pane.can.compact then
       local asked = pane:compact{ op = "threshold", expect_context = context, unless_pending = true }
       if asked then
         s:set("asking", true)
@@ -50,22 +63,19 @@ local function judge(pane, used, context)
     end
   else
     s:delete("crossed")
-    -- The threshold moved or was turned off: take back what it asked for and nobody typed yet.
-    -- Only while something is asked, since a cancel spends the pane's rate like any request.
-    if s:get("asking") == true then
-      s:set("asking", "cancelling")
-      pane:cancel("threshold")
-    end
+    -- The threshold moved or was turned off.
+    withdraw(pane, s)
   end
 
   local due = nudge and pane.can.compact and used >= nudge and (not at or used < at)
   if due then
-    if not s:get("nudged") then
-      muster.post{
+    if not s:get("nudged") and not s:get("nudging") then
+      local posting = muster.post{
         to = pane.id, alone = true, op = "nudge",
         expect_context = context, unless_pending = true,
         body = nudge_body(used, nudge, at, pane.can.compact_focus),
       }
+      if posting then s:set("nudging", true) end
     end
   elseif not nudge or used < nudge then
     s:delete("nudged")
@@ -91,7 +101,10 @@ muster.on("config.changed", everyone)
 muster.on("resync", everyone)
 muster.on("daemon.started", function()
   -- Nothing this plugin asked for survives a restart or a handoff, so nothing is in flight.
-  for _, pane in ipairs(muster.panes{ owned = true }) do pane:store():delete("asking") end
+  for _, pane in ipairs(muster.panes{ owned = true }) do
+    pane:store():delete("asking")
+    pane:store():delete("nudging")
+  end
   everyone()
 end)
 
@@ -101,12 +114,19 @@ muster.on("intent.done", function(ev)
   local pane = muster.pane(ev.pane)
   if not pane then return end
   local s = pane:store()
-  if ev.op == "threshold" then s:delete("asking") end
+  s:delete(ev.op == "threshold" and "asking" or "nudging")
   if s:get("context") ~= ev.context then return end
 
   if ev.op == "threshold" then
-    -- Done, refused, given up or replaced by a person's: the threshold has had its one try.
-    if ev.outcome ~= "cancelled" then s:set("crossed", true) end
+    if ev.outcome == "cancelled" then
+      -- The threshold may have come back under the context while the cancel was on its way.
+      from_pane(pane)
+    elseif ev.outcome == "refused" and ev.reason == "rate_limited" then
+      muster.after("1m", function() from_pane(muster.pane(ev.pane)) end)
+    else
+      -- Done, refused, given up or replaced by a person's: the threshold has had its one try.
+      s:set("crossed", true)
+    end
   elseif ev.outcome == "done" then
     s:set("nudged", true)
     muster.log.info("nudged", { pane = pane.id, context_used = pane.facts.context_used })

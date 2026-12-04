@@ -254,9 +254,15 @@ impl Worker {
         let (mut sources, unreadable) = builtin_sources(&self.builtin);
         self.unreadable = unreadable;
         if let Some(pushed) = &self.pushed {
-            sources.extend(pushed.sources());
+            let mut pushed = pushed.sources();
+            // With every plugin but the built-in ones off, a pushed one must not take a built-in
+            // one's place, or neither would run.
+            if self.user_disabled {
+                pushed.retain(|source| !sources.iter().any(|builtin| builtin.id() == source.id()));
+            }
+            sources.extend(pushed);
         }
-        let settings = self.settings();
+        let settings = self.settings_for(&sources);
         if sources == self.loaded {
             self.runtime.configure(&settings);
         } else {
@@ -319,15 +325,27 @@ impl Worker {
         self.plugins()
     }
 
-    fn settings(&self) -> Settings {
-        self.shared.upgrade().map(|shared| shared.lock().plugin_settings()).unwrap_or_default()
+    /// Every plugin's settings, for a runtime that loads `sources`. The daemon's compaction
+    /// thresholds are for the built-in `compaction` only: a plugin of the same name that replaces
+    /// it declares settings of its own.
+    fn settings_for(&self, sources: &[PluginSource]) -> Settings {
+        let runs_compaction = sources
+            .iter()
+            .filter(|source| source.id().as_str() == super::settings::COMPACTION)
+            .max_by_key(|source| source.layer);
+        let builtin_compaction =
+            runs_compaction.is_some_and(|source| source.layer == Layer::Builtin);
+        self.shared
+            .upgrade()
+            .map(|shared| shared.lock().plugin_settings(builtin_compaction))
+            .unwrap_or_default()
     }
 
     /// Reads every plugin's settings again if the session said they may have changed, which
     /// tells each plugin whose settings did `config.changed`.
     fn reconfigure(&mut self) {
         if self.feed.take_settings_stale() {
-            let settings = self.settings();
+            let settings = self.settings_for(&self.loaded);
             self.runtime.configure(&settings);
         }
     }
@@ -433,12 +451,16 @@ impl Worker {
     /// last they hear on this daemon.
     fn drain(&mut self) {
         if let Some(dropped) = self.feed.closed_gap() {
-            for observation in self.feed.take(usize::MAX) {
+            let queued = self.feed.take(usize::MAX);
+            self.reconfigure();
+            for observation in queued {
                 self.runtime.deliver(observation);
             }
             self.resync_after_gap(dropped);
         }
-        for observation in self.feed.take(usize::MAX) {
+        let queued = self.feed.take(usize::MAX);
+        self.reconfigure();
+        for observation in queued {
             self.runtime.deliver(observation);
         }
     }
@@ -457,7 +479,9 @@ impl Worker {
         while self.phase == Phase::Serving {
             self.reconfigure();
             if let Some(dropped) = self.feed.closed_gap() {
-                for observation in self.feed.take(usize::MAX) {
+                let queued = self.feed.take(usize::MAX);
+                self.reconfigure();
+                for observation in queued {
                     self.runtime.deliver(observation);
                 }
                 self.resync_after_gap(dropped);
@@ -466,6 +490,9 @@ impl Worker {
             if batch.is_empty() {
                 return;
             }
+            // The session marks settings stale before it queues what they apply to, so taking
+            // them after the batch delivers each observation against settings that cover it.
+            self.reconfigure();
             for observation in batch {
                 self.runtime.deliver(observation);
             }
@@ -569,7 +596,6 @@ impl Worker {
                 // Everything queued before the question is handled before it is answered, so a
                 // status read after an observation was queued says what that observation did.
                 if self.phase == Phase::Serving {
-                    self.reconfigure();
                     self.drain();
                 }
                 let reports = self.reports();

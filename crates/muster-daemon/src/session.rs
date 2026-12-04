@@ -2190,6 +2190,12 @@ impl Session {
             Payload::PaneClosed(_) => self.closed_by.take(),
             _ => None,
         };
+        // A pane that opens gets settings of its own wherever the pushed ones depend on its
+        // harness or directory. Marked stale before its opening is queued, so that the plugins
+        // take them before they hear of it.
+        if matches!(payload, Payload::PaneOpened(_)) && self.pushed_plugin_settings.is_scoped() {
+            self.plugins.settings_changed();
+        }
         self.plugins.observe(&payload, self.seq + 1, closed_by.as_deref());
         if let Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload {
             self.hand_on_ended(&record.pane.clone());
@@ -4730,15 +4736,18 @@ impl Session {
         self.plugins.seed(self.panes.iter().map(|pane| &pane.record));
     }
 
-    /// Every plugin's settings, resolved for each pane here.
     /// Every plugin's settings for every pane: what an app pushed, resolved for each pane's
-    /// harness and directory, with the compaction thresholds this daemon applies laid over it.
-    pub(crate) fn plugin_settings(&self) -> muster_lua::host::Settings {
+    /// harness and directory, with the compaction thresholds this daemon applies laid over it
+    /// when the `compaction` that runs is the built-in one.
+    pub(crate) fn plugin_settings(&self, builtin_compaction: bool) -> muster_lua::host::Settings {
         let records = || self.panes.iter().map(|pane| &pane.record);
         let pushed =
             self.pushed_plugin_settings.resolve(records().map(|record| {
                 (record.pane.as_str(), record.agent.as_deref(), Path::new(&record.cwd))
             }));
+        if !builtin_compaction {
+            return pushed;
+        }
         crate::plugins::with_compaction(
             pushed,
             crate::plugins::compaction_settings(compaction_rules(&self.settings).root, records()),

@@ -155,3 +155,46 @@ t.case("a compaction a restart dropped is asked again", function()
   t.restart()
   t.expect_intent{ intent = "compact", pane = otter }
 end)
+
+t.case("a compaction refused for the pane's rate is asked again a minute later", function()
+  t.config{ compact_at = 80 }
+  local otter = agent()
+  t.facts(otter, { context_used = 90 })
+  t.expect_intent{ intent = "compact", pane = otter }
+  t.finish("threshold", "refused", "rate_limited")
+  t.expect_no_intent()
+  t.advance("1m")
+  t.expect_intent{ intent = "compact", pane = otter }
+end)
+
+t.case("a threshold back under the context while its cancel is on its way compacts", function()
+  t.config{ compact_at = 80 }
+  local otter = agent()
+  t.facts(otter, { context_used = 90 })
+  t.expect_intent{ intent = "compact", pane = otter }
+  t.config{ compact_at = 95 }
+  t.expect_intent{ intent = "cancel", pane = otter }
+  t.config{ compact_at = 80 }
+  t.expect_no_intent()
+  t.finish("threshold", "cancelled")
+  t.expect_intent{ intent = "compact", pane = otter }
+end)
+
+t.case("a pane the plugin is turned off for is not compacted, even when settings change", function()
+  t.config{ compact_at = 80 }
+  local otter = agent()
+  t.pane_config(otter, { enabled = false })
+  t.facts(otter, { context_used = 90 })
+  t.expect_no_intent()
+  t.config{ compact_at = 81 }
+  t.expect_no_intent()
+end)
+
+t.case("turning the plugin off for a pane takes back its compaction not yet typed", function()
+  t.config{ compact_at = 80 }
+  local otter = agent()
+  t.facts(otter, { context_used = 90 })
+  t.expect_intent{ intent = "compact", pane = otter }
+  t.pane_config(otter, { enabled = false })
+  t.expect_intent{ intent = "cancel", pane = otter }
+end)

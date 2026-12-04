@@ -293,7 +293,23 @@ impl Code {
             }
         }
         let previous = self.current_name();
-        persist::write(&self.current_file(), name.as_bytes())?;
+        if let Err(error) = persist::write(&self.current_file(), name.as_bytes()) {
+            // The rename that switches generations can succeed and the sync after it fail; then
+            // `current` names this one already, and a restart loads it, so it has to run now.
+            if self.current_name().as_deref() != Some(name.as_str()) {
+                return Err(error);
+            }
+            log::warn(
+                "plugin.pushed.unsynced",
+                fields! {
+                    "generation" => name,
+                    "error" => error,
+                    "impact" => "the pushed plugins run, and a power loss now could bring back \
+                                 the ones pushed before them",
+                    "check" => "the disk the daemon's state is on",
+                },
+            );
+        }
         self.sweep(&[Some(name.clone()), previous]);
         Ok(name)
     }

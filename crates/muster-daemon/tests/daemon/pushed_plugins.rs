@@ -197,3 +197,73 @@ fn pushed_settings_resolve_for_each_pane_by_its_directory() {
         state["global"]["p1"] == "deep" && state["global"]["p2"] == "hello"
     });
 }
+
+/// What the pushed rule writes down for each pane it hears open: the setting it read then.
+const OPENED_READER: &str = r#"
+muster.on("pane.opened", function(ev)
+  local pane = muster.pane(ev.pane)
+  if pane then muster.store:set(ev.pane, pane:config().greeting or "none") end
+end)
+"#;
+
+/// A pane that opens in a directory with settings of its own is heard of with them already
+/// resolved, not with the root's.
+#[test]
+fn a_pane_opened_in_a_directory_is_heard_of_with_its_settings() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let work = canonical(&{
+        let work = daemon.root().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        work
+    });
+    let settings = serde_json::json!({
+        "plugins": { "user": { "greeting": "hello" } },
+        "directory": [
+            { "path": work.display().to_string(), "plugins": { "user": { "greeting": "work" } } },
+        ],
+    });
+    pushed(&mut control, vec![init_lua(OPENED_READER)], &settings);
+    let mut p1 = create("p1", in_new_tab("t1"));
+    p1.cwd = Some(work.display().to_string());
+    make(&mut control, p1);
+    saved_when(&daemon, "user", "p1 to be heard of with the directory's greeting", |state| {
+        state["global"]["p1"] == "work"
+    });
+}
+
+const MY_COMPACTION: &str = "name = \"compaction\"\nversion = \"9.0.0\"\napi = 1\n";
+
+/// A local plugin of the built-in one's name: `compaction` from the `plugins/` beside a config.
+fn my_compaction() -> PushedPlugin {
+    PushedPlugin {
+        source: proto::PluginSourceKind::Local.into(),
+        name: "compaction".to_string(),
+        package: String::new(),
+        files: vec![file("plugin.toml", MY_COMPACTION), file("init.lua", COUNTING)],
+    }
+}
+
+/// A plugin of the built-in one's name replaces it, and loads with its own settings: the
+/// thresholds the daemon hands the built-in `compaction` are not declared by another.
+#[test]
+fn a_local_plugin_named_compaction_replaces_the_built_in_one() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let plugins = pushed(&mut control, vec![my_compaction()], &Value::Null);
+    let running = report(&plugins, "compaction");
+    assert_eq!(running.source(), proto::PluginSourceKind::Local, "{plugins:?}");
+    assert_eq!(running.health(), proto::PluginHealth::Running, "{plugins:?}");
+}
+
+/// With every plugin but the built-in ones off, the built-in `compaction` runs rather than the
+/// one replacing it.
+#[test]
+fn with_no_scripts_the_built_in_compaction_runs_in_place_of_a_local_one() {
+    let daemon = daemon_with(&[("MUSTER_NO_SCRIPTS", "1")]);
+    let mut control = daemon.connect();
+    let plugins = pushed(&mut control, vec![my_compaction()], &Value::Null);
+    let running = report(&plugins, "compaction");
+    assert_eq!(running.source(), proto::PluginSourceKind::Builtin, "{plugins:?}");
+    assert_eq!(running.health(), proto::PluginHealth::Running, "{plugins:?}");
+}

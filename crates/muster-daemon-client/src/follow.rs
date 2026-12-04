@@ -753,6 +753,17 @@ fn send_settings(
         sent.push(control.set_resume_agents(settings.resume_agents));
     }
     let minor = control.welcome().protocol.unwrap_or_default().minor;
+    // Before the compaction rules, which have the compaction plugin judge every pane: a save that
+    // sets a threshold and turns the plugin off for some panes must reach it with both. An older
+    // daemon runs no plugin, and would refuse the push every time.
+    if minor >= muster_daemon_proto::version::PLUGINS
+        && previous.is_none_or(|previous| {
+            previous.plugin_settings != settings.plugin_settings
+                || previous.plugin_code != settings.plugin_code
+        })
+    {
+        sent.push(control.set_plugins(&settings.plugin_code, &settings.plugin_settings));
+    }
     if previous.is_none_or(|previous| previous.compaction != settings.compaction) {
         sent.push(match compaction_for(minor, &settings.compaction) {
             Compaction::Rules => control.set_compaction_rules(&settings.compaction),
@@ -769,15 +780,6 @@ fn send_settings(
             .is_none_or(|previous| previous.reopen_closed_minutes != settings.reopen_closed_minutes)
     {
         sent.push(control.set_reopen_closed(settings.reopen_closed_minutes));
-    }
-    // An older daemon runs no plugin, and would refuse the push every time.
-    if minor >= muster_daemon_proto::version::PLUGINS
-        && previous.is_none_or(|previous| {
-            previous.plugin_settings != settings.plugin_settings
-                || previous.plugin_code != settings.plugin_code
-        })
-    {
-        sent.push(control.set_plugins(&settings.plugin_code, &settings.plugin_settings));
     }
     sent
 }

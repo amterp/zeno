@@ -20,7 +20,7 @@ import Foundation
 @MainActor
 public final class ConfigWatcher {
   private var directorySource: DispatchSourceFileSystemObject?
-  private var pluginsSource: DispatchSourceFileSystemObject?
+  /// Every other file and directory watched, made again after each change.
   private var fileSources: [DispatchSourceFileSystemObject] = []
   private var pending: DispatchWorkItem?
   private let onChange: @MainActor () -> Void
@@ -54,8 +54,6 @@ public final class ConfigWatcher {
     pending = nil
     directorySource?.cancel()
     directorySource = nil
-    pluginsSource?.cancel()
-    pluginsSource = nil
     for source in fileSources { source.cancel() }
     fileSources = []
   }
@@ -83,17 +81,26 @@ public final class ConfigWatcher {
     return source
   }
 
-  /// Watches the files as they are now, and `plugins/`, whose saves its own directory sees. One
-  /// not there yet is watched once the directory says it has arrived. A save inside a plugin's
-  /// own directory changes no entry of `plugins/`, so `muster reload` pushes that.
+  /// Watches the files as they are now, `plugins/`, and each plugin in it: its directory, which
+  /// sees an editor's save by rename, and its `init.lua` and `plugin.toml`, written in place by
+  /// others. One not there yet is watched once its directory says it has arrived. A file deeper
+  /// in a plugin, written in place, is pushed by `muster reload`.
   private func watchFiles() {
     for source in fileSources { source.cancel() }
     let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
-    let files = [path, directory.appendingPathComponent("init.lua").path]
-    fileSources = files.compactMap { watch($0, for: [.write, .extend, .delete, .rename]) }
-    pluginsSource?.cancel()
-    pluginsSource = watch(
-      directory.appendingPathComponent("plugins").path, for: [.write, .rename, .delete])
+    let plugins = directory.appendingPathComponent("plugins")
+    var files = [path, directory.appendingPathComponent("init.lua").path]
+    var directories = [plugins.path]
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: plugins.path)) ?? []
+    for name in names where !name.hasPrefix(".") {
+      let plugin = plugins.appendingPathComponent(name)
+      directories.append(plugin.path)
+      files.append(plugin.appendingPathComponent("init.lua").path)
+      files.append(plugin.appendingPathComponent("plugin.toml").path)
+    }
+    fileSources =
+      files.compactMap { watch($0, for: [.write, .extend, .delete, .rename]) }
+      + directories.compactMap { watch($0, for: [.write, .rename, .delete]) }
   }
 
   /// Waits for the writing to stop before asking anybody to read.

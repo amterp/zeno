@@ -720,10 +720,11 @@ inside a block it turns the plugin off for that block's panes. `init.lua` is the
 `user`, so `[plugins.user]` holds its settings and takes any key. A plugin directory in the
 `plugins/` beside this file, holding a `plugin.toml`, is pushed too, and replaces a built-in plugin
 of the same name. Muster sends all of it to every daemon it attaches when it reads this file, and
-again when this file, `init.lua` or `plugins/` is saved; a daemon keeps the last push, so one that
-restarts with no window attached runs it. A daemon from before Muster 0.31 is sent none. The
-daemon checks each key against the plugin's `plugin.toml`, and a plugin given one it does not
-declare does not load: `muster plugin status <name>` says why. `muster-daemon --no-scripts`, or
+again when this file, `init.lua` or a plugin is saved, though a file in a folder of a plugin's own
+that an editor writes in place waits for `muster reload`. A daemon keeps the last push, so one that
+restarts with no window attached runs it. A daemon from before Muster 0.31 is sent none. A key
+the plugin's `plugin.toml` does not declare, or a table for a plugin that is not installed, refuses
+the file as any key nobody reads does. `muster-daemon --no-scripts`, or
 `MUSTER_NO_SCRIPTS=1` in its environment, runs the built-in plugins only, for an `init.lua` that
 broke.
 
