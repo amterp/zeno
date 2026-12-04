@@ -120,11 +120,14 @@ pub enum Asking {
         harness: String,
         dry_run: bool,
     },
+    /// The adapter a harness names refreshed where the harness's copy of it differs, or with no
+    /// harness every adapter this machine can refresh.
     RefreshAdapter {
-        adapter: &'static muster_adapters::catalog::Adapter,
-        refresh: &'static muster_adapters::catalog::Refresh,
+        harness: Option<String>,
         login: bool,
     },
+    /// What to tell somebody replacing Muster about the copies harnesses keep of its adapters.
+    CopyReminders,
     /// The detection manifests a daemon has in use and the ones it ignored, asked of the daemon.
     ListHarnesses,
     /// A manifest file read as a daemon would read it from its override directory, asking nobody.
@@ -511,12 +514,8 @@ fn installing(verb: &HarnessVerb, here: Option<&Path>) -> Result<Asking, Failure
         HarnessVerb::Install { harness, dry_run } => {
             Ok(Asking::Install { harness: harness.clone(), dry_run: *dry_run })
         }
-        HarnessVerb::Refresh { harness, login } => {
-            let adapter = crate::harness::adapter(harness).map_err(Failure::Refused)?;
-            let refresh = adapter.refresh.as_ref().ok_or_else(|| {
-                Failure::Refused(format!("Muster cannot refresh the {} adapter.", adapter.name))
-            })?;
-            Ok(Asking::RefreshAdapter { adapter, refresh, login: *login })
+        HarnessVerb::Refresh { harness, all: _, login } => {
+            Ok(Asking::RefreshAdapter { harness: harness.clone(), login: *login })
         }
         HarnessVerb::BundledAssets => Ok(Asking::Print(
             muster_adapters::catalog::adapters()
@@ -524,27 +523,24 @@ fn installing(verb: &HarnessVerb, here: Option<&Path>) -> Result<Asking, Failure
                 .collect::<Vec<_>>()
                 .join("\n"),
         )),
-        HarnessVerb::CopyReminders => Ok(Asking::Print(
-            muster_adapters::catalog::adapters()
-                .filter_map(|(_, adapter)| Some(adapter.copy?.install_reminder))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        )),
+        HarnessVerb::CopyReminders => Ok(Asking::CopyReminders),
     }
-}
-
-fn refreshable_adapters() -> clap::builder::PossibleValuesParser {
-    let names = muster_adapters::catalog::adapters()
-        .filter_map(|(_, adapter)| adapter.refresh.as_ref().map(|_| adapter.dir));
-    clap::builder::PossibleValuesParser::new(names)
 }
 
 #[derive(Debug, Subcommand)]
 pub enum HarnessVerb {
-    /// Refresh an installed adapter when its content differs from this Muster
+    /// Refresh the copy a harness keeps of Muster's adapter, when it differs from this Muster's
+    ///
+    /// Asks the adapter whether the harness's copy differs, refreshes it if so, and checks it no
+    /// longer does. Only adapters whose harness keeps a copy refresh: today Antigravity's and
+    /// Codex's, and any harness directory with a refresh helper.
     Refresh {
-        #[arg(value_name = "HARNESS", value_parser = refreshable_adapters())]
-        harness: String,
+        /// The harness, by its id; required unless --all
+        #[arg(value_name = "HARNESS", required_unless_present = "all", conflicts_with = "all")]
+        harness: Option<String>,
+        /// Refresh every adapter this machine can refresh
+        #[arg(long)]
+        all: bool,
         /// Read the login-shell environment first, as an app launched from the Dock needs
         #[arg(long)]
         login: bool,
@@ -1865,6 +1861,7 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         | Asking::CloseWindow(_)
         | Asking::Install { .. }
         | Asking::RefreshAdapter { .. }
+        | Asking::CopyReminders
         | Asking::CheckManifest(_) => "this command is not about a window".to_string(),
         Asking::ListHarnesses => {
             "`muster harness list` asks the daemon this pane runs on, whichever window shows it"

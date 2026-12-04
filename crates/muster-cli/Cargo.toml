@@ -37,6 +37,7 @@ muster-proto.workspace = true
 prost.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 toml.workspace = true
 unicode-width = "0.2"
 

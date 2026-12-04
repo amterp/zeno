@@ -185,11 +185,11 @@ pub struct Local {
     /// The socket of the daemon this CLI is on, which names the one machine in a window's answer
     /// the rest of this describes.
     pub daemon_socket: Option<String>,
-    pub stale_adapter_copies: Vec<(&'static str, &'static str)>,
+    pub stale_adapter_copies: Vec<crate::harness::copies::Stale>,
 }
 
 impl Local {
-    fn stale_copies_on(&self, machine: &muster_proto::Machine) -> &[(&'static str, &'static str)] {
+    fn stale_copies_on(&self, machine: &muster_proto::Machine) -> &[crate::harness::copies::Stale] {
         if self.daemon_socket.as_deref() == Some(machine.socket.as_str()) {
             &self.stale_adapter_copies
         } else {
@@ -1287,8 +1287,8 @@ fn daemon_lines(machine: &muster_proto::Machine, local: &Local) -> Vec<String> {
         if machine.color.is_empty() { String::new() } else { format!(" · {}", machine.color) };
     lines.push(styled(&format!("  {where_it_runs} · {whose} · {holding}{color}"), QUIET));
     lines.push(styled(&format!("  {}", machine.socket), QUIET));
-    for (_, warning) in local.stale_copies_on(machine) {
-        lines.push(styled(&format!("  {warning}"), QUIET));
+    for stale in local.stale_copies_on(machine) {
+        lines.push(styled(&format!("  {}", stale.warning), QUIET));
     }
     lines
 }
@@ -1738,8 +1738,12 @@ fn machines_json(window: &Window, local: &Local) -> Vec<Value> {
         .iter()
         .map(|daemon| {
             let stale = local.stale_copies_on(daemon);
-            let copies = (!stale.is_empty())
-                .then(|| stale.iter().map(|(id, _)| (*id, "differs")).collect::<BTreeMap<_, _>>());
+            let copies = (!stale.is_empty()).then(|| {
+                stale
+                    .iter()
+                    .map(|copy| (copy.harness.as_str(), copy.state))
+                    .collect::<BTreeMap<_, _>>()
+            });
             json!({
                 "daemon": daemon.daemon_id,
                 "state": daemon.state,
@@ -2483,10 +2487,13 @@ mod tests {
         };
         let stale = Local {
             daemon_socket: Some("/home/me/.muster/daemon/release.sock".to_string()),
-            stale_adapter_copies: vec![(
-                "codex",
-                "Codex's copy of Muster's adapter differs from this Muster's: muster harness install codex",
-            )],
+            stale_adapter_copies: vec![crate::harness::copies::Stale {
+                harness: "codex".to_string(),
+                warning: "Codex's copy of Muster's adapter differs from this Muster's: muster \
+                          harness install codex"
+                    .to_string(),
+                state: "differs",
+            }],
         };
         let blocks = |local: &Local| -> Vec<String> {
             let text = window_text(&window, 0, Others::All, false, local);
@@ -2535,10 +2542,13 @@ mod tests {
             [("/a.sock".to_string(), app("window-1")), ("/b.sock".to_string(), app("window-1"))];
         let stale = Local {
             daemon_socket: Some("/home/me/.muster/daemon/release.sock".to_string()),
-            stale_adapter_copies: vec![(
-                "codex",
-                "Codex's copy of Muster's adapter differs from this Muster's: muster harness install codex",
-            )],
+            stale_adapter_copies: vec![crate::harness::copies::Stale {
+                harness: "codex".to_string(),
+                warning: "Codex's copy of Muster's adapter differs from this Muster's: muster \
+                          harness install codex"
+                    .to_string(),
+                state: "differs",
+            }],
         };
         let text = super::answers(&answered, false, &stale);
         assert_eq!(text.matches("Codex's copy of Muster's adapter differs").count(), 2, "{text}");

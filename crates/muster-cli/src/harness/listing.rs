@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 
+use muster_core::diagnostics::clock;
 use muster_daemon_proto::{self as daemon_proto, ConnectionKind, ManifestSource};
 use serde_json::{Value, json};
 
@@ -53,15 +54,32 @@ pub fn list(
             socket.display()
         )));
     }
+    let refreshed = refreshed(environment, &harnesses);
     let _ = if json {
-        writeln!(out, "{}", list_json(&harnesses))
+        writeln!(out, "{}", list_json(&harnesses, &refreshed))
     } else {
-        writeln!(out, "{}", list_text(&harnesses))
+        writeln!(out, "{}", list_text(&harnesses, &refreshed))
     };
     Ok(())
 }
 
-fn list_text(harnesses: &daemon_proto::Harnesses) -> String {
+/// When a refresh on this machine last changed each listed harness's copy of its adapter.
+fn refreshed(
+    environment: &BTreeMap<String, String>,
+    harnesses: &daemon_proto::Harnesses,
+) -> BTreeMap<String, i64> {
+    let Some(home) = environment::muster_home(environment) else { return BTreeMap::new() };
+    harnesses
+        .manifests
+        .iter()
+        .filter_map(|manifest| {
+            let checked = super::copies::read(Path::new(&home), &manifest.id)?;
+            Some((manifest.id.clone(), checked.refreshed_at_ms?))
+        })
+        .collect()
+}
+
+fn list_text(harnesses: &daemon_proto::Harnesses, refreshed: &BTreeMap<String, i64>) -> String {
     let mut lines = vec![format!("Detection engine {}.", harnesses.engine)];
     for (directory, what) in [
         (&harnesses.shipped, "Muster's own harness directories are read from"),
@@ -111,6 +129,16 @@ fn list_text(harnesses: &daemon_proto::Harnesses) -> String {
                 QUIET.render_reset()
             ));
         }
+        if let Some(&at_ms) = refreshed.get(&manifest.id) {
+            lines.push(format!(
+                "{:width$}  {}adapter refreshed {}; sessions started before then still run the \
+                 adapter they loaded at start, until they restart{}",
+                "",
+                QUIET.render(),
+                clock::format_iso8601(at_ms),
+                QUIET.render_reset()
+            ));
+        }
     }
     for (heading, problems) in [
         ("Ignored", &harnesses.ignored),
@@ -144,7 +172,7 @@ fn source_text(source: ManifestSource, origin: &str) -> String {
     }
 }
 
-fn list_json(harnesses: &daemon_proto::Harnesses) -> Value {
+fn list_json(harnesses: &daemon_proto::Harnesses, refreshed: &BTreeMap<String, i64>) -> Value {
     let problems = |problems: &[daemon_proto::IgnoredManifest]| {
         problems
             .iter()
@@ -170,6 +198,9 @@ fn list_json(harnesses: &daemon_proto::Harnesses) -> Value {
                 "aliases": manifest.aliases,
                 "adapter": given(&manifest.adapter),
                 "adapter_directory": given(&manifest.adapter_directory),
+                "adapter_refreshed_at": refreshed.get(&manifest.id).map(|&at_ms| {
+                    clock::format_iso8601(at_ms)
+                }),
                 "shadowed": manifest.shadowed.iter().map(|shadowed| {
                     let mut listed = json!({});
                     source_json(&mut listed, shadowed.source(), &shadowed.origin);
@@ -477,7 +508,7 @@ mod tests {
 
     #[test]
     fn the_list_says_each_source_and_every_line_of_why_a_file_was_ignored() {
-        let text = list_text(&harnesses());
+        let text = list_text(&harnesses(), &BTreeMap::new());
         let text = anstream::adapter::strip_str(&text).to_string();
         assert!(text.starts_with("Detection engine 21.\nOverrides are read from /h/"), "{text}");
         assert!(
@@ -504,9 +535,31 @@ mod tests {
         );
     }
 
+    /// A session keeps the adapter it loaded at start, so the list says when a refresh changed
+    /// the copy a harness loads from.
+    #[test]
+    fn a_refreshed_adapter_is_listed_with_when_it_was_refreshed() {
+        let refreshed = BTreeMap::from([("widget".to_string(), 1_796_400_000_123)]);
+        let text = list_text(&harnesses(), &refreshed);
+        let text = anstream::adapter::strip_str(&text).to_string();
+        assert!(
+            text.contains(
+                "/m/extras/harnesses/widget
+          adapter refreshed \
+                 2026-12-04T16:00:00.123Z; sessions started before then still run the adapter \
+                 they loaded at start, until they restart
+"
+            ),
+            "{text}"
+        );
+        let json = list_json(&harnesses(), &refreshed);
+        assert_eq!(json["manifests"][2]["adapter_refreshed_at"], "2026-12-04T16:00:00.123Z");
+        assert!(json["manifests"][0]["adapter_refreshed_at"].is_null());
+    }
+
     #[test]
     fn the_listed_json_names_where_each_manifest_came_from_by_kind() {
-        let json = list_json(&harnesses());
+        let json = list_json(&harnesses(), &BTreeMap::new());
         assert_eq!(json["manifests"][0]["source"], "app");
         assert_eq!(json["manifests"][0]["app_manifest"], "claude.toml");
         assert_eq!(json["manifests"][1]["source"], "override");
@@ -557,7 +610,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let text = anstream::adapter::strip_str(&list_text(&listed)).to_string();
+        let text = anstream::adapter::strip_str(&list_text(&listed, &BTreeMap::new())).to_string();
         assert!(
             text.contains(
                 "Harness directories synced from another machine are read from \
@@ -577,7 +630,7 @@ mod tests {
             "{text}"
         );
 
-        let json = list_json(&listed);
+        let json = list_json(&listed, &BTreeMap::new());
         assert_eq!(json["synced"], "/h/synced/harnesses");
         assert_eq!(json["manifests"][0]["source"], "synced");
         assert_eq!(json["manifests"][0]["path"], synced("gadget"));

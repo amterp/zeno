@@ -577,9 +577,13 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         Asking::Install { harness, dry_run: true } => {
             Some(json!(format!("printing how to install {harness}'s adapter")))
         }
-        Asking::RefreshAdapter { adapter, .. } => {
-            Some(json!(format!("refreshing {}'s installed adapter", adapter.name)))
+        Asking::RefreshAdapter { harness: Some(harness), .. } => {
+            Some(json!(format!("refreshing {harness}'s installed adapter")))
         }
+        Asking::RefreshAdapter { harness: None, .. } => {
+            Some(json!("refreshing every installed adapter that can be refreshed"))
+        }
+        Asking::CopyReminders => Some(json!("printing what to tell somebody replacing Muster")),
         Asking::ListHarnesses => Some(json!("asking this machine's daemon for its harnesses")),
         Asking::CheckManifest(path) => {
             Some(json!(format!("checking {} as the daemon would read it", path.display())))

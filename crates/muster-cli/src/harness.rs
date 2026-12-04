@@ -16,22 +16,10 @@ use serde_json::json;
 use crate::Trouble;
 use crate::environment::muster_home;
 
+pub mod copies;
 mod helpers;
 pub mod listing;
 mod login;
-
-/// A refreshable adapter by its harness's id or its directory's name. Only adapters compiled
-/// into Muster refresh.
-pub fn adapter(name: &str) -> Result<&'static Adapter, String> {
-    catalog::named(name).ok_or_else(|| {
-        let known: Vec<_> = catalog::adapters().map(|(_, adapter)| adapter.dir).collect();
-        format!(
-            "Muster ships no adapter for {name:?}, so there is nothing to install. It has one for \
-             {}; every other harness is read off its screen (`muster docs harnesses`).",
-            known.join(", ")
-        )
-    })
-}
 
 /// An adapter `muster harness install` can install.
 #[derive(Debug, Clone)]
@@ -303,45 +291,175 @@ pub fn install(
         }
     }
     printed(out, true);
+    if let Installable::Directory { id, found } = &installable {
+        // Written down for the window to read; a failed check leaves nothing to say there.
+        let _ = helpers::check(id, found, environment);
+    }
     Ok(())
 }
 
+/// An adapter `muster harness refresh` can refresh.
+enum Refreshable {
+    Compiled(&'static Adapter, &'static Refresh),
+    Directory { id: String, found: Box<DirectoryAdapter> },
+}
+
+impl Refreshable {
+    fn of(installable: Installable) -> Option<Refreshable> {
+        match installable {
+            Installable::Compiled(adapter) => {
+                adapter.refresh.as_ref().map(|refresh| Refreshable::Compiled(adapter, refresh))
+            }
+            Installable::Directory { id, found } => found
+                .adapter
+                .helper(&found.directory, Helper::Refresh)
+                .map(|_| Refreshable::Directory { id, found }),
+        }
+    }
+
+    fn named(&self) -> &str {
+        match self {
+            Refreshable::Compiled(adapter, _) => adapter.dir,
+            Refreshable::Directory { id, .. } => id,
+        }
+    }
+}
+
+/// Refreshes the adapter `harness` names, or with none every adapter this machine can refresh,
+/// where the harness's copy differs from this Muster's.
 pub fn refresh(
-    adapter: &Adapter,
-    refresh: &Refresh,
+    harness: Option<&str>,
     login: bool,
+    json: bool,
     environment: &BTreeMap<String, String>,
-    out: &mut dyn Write,
+    out: &mut impl Write,
+    errors: &mut impl Write,
 ) -> Result<(), Trouble> {
     let login_environment;
     let environment = if login {
         login_environment = login::environment(environment).map_err(|reason| {
             Trouble::Refused(format!(
-                "{reason}, so {}'s adapter was not refreshed. {}",
-                adapter.name, refresh.login_repair
+                "{reason}, so no adapter was refreshed. Run `muster harness refresh {}` from a \
+                 terminal.",
+                harness.unwrap_or("--all")
             ))
         })?;
         &login_environment
     } else {
         environment
     };
-    let extras = extras(environment, std::env::current_exe().ok())?;
-    let home = muster_home(environment).map(PathBuf::from);
-    let context = InstallContext { extras: &extras, environment, muster_home: home.as_deref() };
-    (refresh.run)(&context, out, &mut |words, limit| run(environment, words, limit))
-        .map_err(Trouble::Refused)
+    let refreshable = || installable(environment).into_iter().filter_map(Refreshable::of);
+    let targets: Vec<Refreshable> = match harness {
+        None => refreshable().collect(),
+        Some(name) => {
+            let found = installing(name, environment).ok().and_then(Refreshable::of);
+            vec![found.ok_or_else(|| {
+                let known: Vec<String> = refreshable().map(|r| r.named().to_string()).collect();
+                Trouble::Refused(format!(
+                    "Muster has no adapter for {name:?} that it can refresh: only an adapter whose \
+                     harness keeps a copy of it refreshes. It can refresh {}; `muster harness \
+                     install <harness>` installs any adapter again.",
+                    if known.is_empty() { "none here".to_string() } else { known.join(", ") }
+                ))
+            })?]
+        }
+    };
+    let mut answers = Vec::new();
+    let mut failed = 0;
+    for target in &targets {
+        let outcome = match target {
+            Refreshable::Compiled(_, refresh) => refresh_compiled(refresh, environment),
+            Refreshable::Directory { id, found } => helpers::refresh(id, found, environment),
+        };
+        match outcome {
+            Ok(said) if json => answers.push(json!({"harness": target.named(), "outcome": said})),
+            Ok(said) => {
+                let _ = writeln!(out, "{said}");
+            }
+            Err(reason) if harness.is_some() => return Err(Trouble::Refused(reason)),
+            Err(reason) => {
+                failed += 1;
+                let _ = if json {
+                    answers.push(json!({"harness": target.named(), "error": reason}));
+                    Ok(())
+                } else {
+                    writeln!(errors, "muster: {reason}")
+                };
+            }
+        }
+    }
+    if json {
+        let _ = match (harness, answers.as_slice()) {
+            (Some(_), [only]) => writeln!(out, "{only}"),
+            _ => writeln!(out, "{}", serde_json::Value::Array(answers)),
+        };
+    }
+    if failed > 0 {
+        return Err(Trouble::Refused(format!(
+            "{failed} of {} adapters could not be refreshed; {} what each said.",
+            targets.len(),
+            if json { "the answer has" } else { "the lines above say" }
+        )));
+    }
+    Ok(())
 }
 
-pub fn stale_copies(environment: &BTreeMap<String, String>) -> Vec<(&'static str, &'static str)> {
-    let Ok(extras) = extras(environment, std::env::current_exe().ok()) else { return Vec::new() };
+/// Refreshes an adapter compiled into Muster through its own Rust, saying what happened.
+fn refresh_compiled(
+    refresh: &Refresh,
+    environment: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let extras = match extras(environment, std::env::current_exe().ok()) {
+        Ok(extras) => extras,
+        Err(Trouble::Refused(reason)) => return Err(reason),
+        Err(other) => return Err(format!("{other:?}")),
+    };
     let home = muster_home(environment).map(PathBuf::from);
     let context = InstallContext { extras: &extras, environment, muster_home: home.as_deref() };
-    catalog::adapters()
-        .filter_map(|(id, adapter)| {
+    let mut said = Vec::new();
+    (refresh.run)(&context, &mut said, &mut |words, limit| run(environment, words, limit))?;
+    Ok(String::from_utf8_lossy(&said).trim().to_string())
+}
+
+/// What a window says of the copies harnesses keep of their adapters on this machine: those
+/// compiled in, checked here, and those in harness directories, as their last check found them.
+pub fn stale_copies(environment: &BTreeMap<String, String>) -> Vec<copies::Stale> {
+    let mut stale = Vec::new();
+    if let Ok(extras) = extras(environment, std::env::current_exe().ok()) {
+        let home = muster_home(environment).map(PathBuf::from);
+        let context = InstallContext { extras: &extras, environment, muster_home: home.as_deref() };
+        stale.extend(catalog::adapters().filter_map(|(id, adapter)| {
             let copy = adapter.copy?;
-            (copy.differs)(&context).then_some((id, copy.warning))
+            (copy.differs)(&context).then(|| copies::Stale {
+                harness: id.to_string(),
+                warning: copy.warning.to_string(),
+                state: "differs",
+            })
+        }));
+    }
+    if let Some(home) = muster_home(environment) {
+        stale.extend(copies::stale(Path::new(&home)));
+    }
+    stale
+}
+
+/// A line for each adapter whose harness keeps a copy of it, saying how to bring that copy up to
+/// date: what somebody replacing Muster needs to hear.
+pub fn copy_reminders(environment: &BTreeMap<String, String>) -> String {
+    installable(environment)
+        .iter()
+        .filter_map(|found| match found {
+            Installable::Compiled(adapter) => Some(adapter.copy?.install_reminder.to_string()),
+            Installable::Directory { id, found } => {
+                found.adapter.helper(&found.directory, Helper::Differs)?;
+                Some(format!(
+                    "{} keeps its own copy of Muster's adapter: muster harness refresh {id}.",
+                    found.adapter.name
+                ))
+            }
         })
-        .collect()
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn run(

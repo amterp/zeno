@@ -182,27 +182,18 @@ fn run_command<W: Write>(
                 Err(trouble) => report(&trouble, json, errors),
             };
         }
-        args::Asking::RefreshAdapter { adapter, refresh, login } => {
-            let mut said = Vec::new();
-            let refreshed = harness::refresh(adapter, refresh, login, environment, &mut said);
-            return match refreshed {
-                Ok(()) => {
-                    let outcome = String::from_utf8_lossy(&said);
-                    let _ = if json {
-                        writeln!(
-                            out,
-                            "{}",
-                            serde_json::json!({
-                                "harness": adapter.dir, "outcome": outcome.trim(),
-                            })
-                        )
-                    } else {
-                        out.write_all(&said)
-                    };
-                    0
-                }
+        args::Asking::RefreshAdapter { harness: name, login } => {
+            return match harness::refresh(name.as_deref(), login, json, environment, out, errors) {
+                Ok(()) => 0,
                 Err(trouble) => report(&trouble, json, errors),
             };
+        }
+        args::Asking::CopyReminders => {
+            let reminders = harness::copy_reminders(environment);
+            if !reminders.is_empty() {
+                let _ = writeln!(out, "{reminders}");
+            }
+            return 0;
         }
         args::Asking::ListHarnesses => {
             return match harness::listing::list(environment, json, out) {

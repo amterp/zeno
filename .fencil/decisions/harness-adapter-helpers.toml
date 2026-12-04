@@ -1,0 +1,15 @@
+id = "harness-adapter-helpers"
+question = "How does Muster run the executables a harness directory ships for install, the copy check and refresh?"
+tags = ["harnesses", "adapters"]
+paths = ["crates/muster-adapters/src/directory.rs", "crates/muster-cli/src/harness.rs", "crates/muster-cli/src/harness/helpers.rs"]
+
+[[revisions]]
+id = "ute6fyh3"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "`adapter.toml` names each helper under `[helpers]` as `{dir}/<path>`: an executable regular file inside the directory, or the directory does not load. An install helper replaces `install.run`; a refresh helper needs a differs helper. Muster runs a helper with no arguments, or `--dry-run` for install, in its directory, with the CLI's environment (the login shell's for `refresh --login`) plus `MUSTER_HARNESS`, `MUSTER_HARNESS_DIR` and `MUSTER_HOME`, and stdin closed. Exit statuses: differs 0 matches, 1 differs, 3 no copy installed; refresh 0 done, 3 nothing installed, 4 left alone on purpose; install 0 installed; anything else fails with stderr as the reason. A dry run changes nothing and prints one command per line, `#` lines as notes. Limits: install five minutes, refresh one minute, differs ten seconds; past them Muster kills the helper's process group and keeps signalling it until it is empty. Muster runs the differs helper before and after a refresh and refuses a refresh that leaves the copy differing. A helper in a directory synced from another machine runs only when a person runs `install` or `refresh` on the machine it was synced to."
+why = "The owner ruled that no harness is implemented in Rust (harness-catalog@shbig2n9), and the card asked for a stated contract: arguments, environment, dry run, exit codes and a time limit. Exit statuses rather than parsed output keep a helper writable in any language and its prose free for a person to read; 1 for differs follows diff and cmp. Checking the copy before and after in Muster, not in each helper, gives every harness the same refusal of a refresh that did nothing. A synced helper is the person's own file and `install.run` can already name `{dir}/install.sh`, so running one on request adds no trust; nothing runs one unasked, since refresh at launch is opt-in per machine and syncing never writes `config.toml`."
+review = "Overnight design decision for morning review"

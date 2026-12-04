@@ -10,11 +10,15 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::time::Duration;
 
-use muster_adapters::directory::INSTALL_HELPER_LIMIT;
+use muster_adapters::directory::{
+    COPY_DIFFERS, COPY_MATCHES, DIFFERS_LIMIT, Helper, INSTALL_HELPER_LIMIT, LEFT_ALONE,
+    NOT_INSTALLED, REFRESH_LIMIT,
+};
 use muster_adapters::install::shell_word;
 use muster_detect::DirectoryAdapter;
 use serde_json::json;
 
+use super::copies::{self, Copy};
 use crate::Trouble;
 use crate::environment::muster_home;
 
@@ -120,10 +124,131 @@ pub(super) fn install(
     }
     let _ = if json { errors.write_all(&ran.stdout) } else { out.write_all(&ran.stdout) };
     let _ = errors.write_all(&ran.stderr);
+    // Written down for the window to read; a failed check leaves nothing to say there.
+    let _ = check(id, found, environment);
     let _ = if json {
         writeln!(out, "{}", answer(vec![line], then, true))
     } else {
         writeln!(out, "{}", then.join("\n"))
     };
     Ok(())
+}
+
+/// Asks `found`'s `differs` helper whether the harness's copy of the adapter differs, and writes
+/// the answer down for a window to read. None when the directory ships no such helper.
+pub(super) fn check(
+    id: &str,
+    found: &DirectoryAdapter,
+    environment: &BTreeMap<String, String>,
+) -> Option<Result<Copy, String>> {
+    let helper = found.adapter.helper(&found.directory, Helper::Differs)?;
+    let display = &found.adapter.name;
+    let line = shell_word(&helper.display().to_string());
+    let copy = match run(environment, id, &found.directory, &helper, &[], DIFFERS_LIMIT) {
+        Err(error) => Err(format!("{display}'s differs helper {line} could not be run ({error})")),
+        Ok(None) => Err(format!(
+            "{display}'s differs helper {line} had not finished after {}s and was stopped",
+            DIFFERS_LIMIT.as_secs()
+        )),
+        Ok(Some(ran)) => match ran.status.code() {
+            Some(COPY_MATCHES) => Ok(Copy::Matches),
+            Some(COPY_DIFFERS) => Ok(Copy::Differs),
+            Some(NOT_INSTALLED) => Ok(Copy::None),
+            _ => Err(format!(
+                "{display}'s differs helper {line} failed ({}: {})",
+                ran.status,
+                String::from_utf8_lossy(&ran.stderr).trim()
+            )),
+        },
+    };
+    Some(copy.inspect(|copy| write_down(id, found, *copy, false, environment)))
+}
+
+fn write_down(
+    id: &str,
+    found: &DirectoryAdapter,
+    copy: Copy,
+    refreshed: bool,
+    environment: &BTreeMap<String, String>,
+) {
+    let Some(home) = muster_home(environment) else { return };
+    let _ = copies::record(
+        Path::new(&home),
+        id,
+        &found.adapter.name,
+        &found.directory,
+        copy,
+        refreshed,
+    );
+}
+
+/// Refreshes the harness's copy of the adapter in `found` when its `differs` helper says the copy
+/// differs, and checks it no longer does afterwards. What happened, in a line, or why it failed.
+pub(super) fn refresh(
+    id: &str,
+    found: &DirectoryAdapter,
+    environment: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let display = &found.adapter.name;
+    let not_refreshed = format!(
+        "so {display}'s adapter was not refreshed. Its copy may still be old; `muster window` \
+         says when it differs. Run `muster harness refresh {id}` from a terminal to see why."
+    );
+    let checked = check(id, found, environment)
+        .ok_or_else(|| format!("{display}'s adapter has no differs helper"))?;
+    match checked.map_err(|reason| format!("{reason}, {not_refreshed}"))? {
+        Copy::None => {
+            return Ok(format!("{display}'s adapter is not installed; nothing to refresh."));
+        }
+        Copy::Matches => {
+            return Ok(format!("{display}'s copy of the adapter matches this Muster's."));
+        }
+        Copy::Differs => {}
+    }
+    let helper = found
+        .adapter
+        .helper(&found.directory, Helper::Refresh)
+        .ok_or_else(|| format!("{display}'s adapter has no refresh helper"))?;
+    let line = shell_word(&helper.display().to_string());
+    let ran = run(environment, id, &found.directory, &helper, &[], REFRESH_LIMIT)
+        .map_err(|error| format!("{line} could not be run ({error}), {not_refreshed}"))?
+        .ok_or_else(|| {
+            format!(
+                "{line} had not finished after {}s and was stopped with everything it started, \
+                 {not_refreshed}",
+                REFRESH_LIMIT.as_secs()
+            )
+        })?;
+    let said = String::from_utf8_lossy(&ran.stdout).trim().to_string();
+    let said_or = |otherwise: String| if said.is_empty() { otherwise } else { said.clone() };
+    match ran.status.code() {
+        Some(0) => {}
+        Some(NOT_INSTALLED) => {
+            return Ok(said_or(format!(
+                "{display}'s adapter is not installed; nothing to refresh."
+            )));
+        }
+        Some(LEFT_ALONE) => {
+            return Ok(said_or(format!("{display}'s refresh left its copy alone.")));
+        }
+        _ => {
+            return Err(format!(
+                "{line} failed ({}: {}), {not_refreshed}",
+                ran.status,
+                String::from_utf8_lossy(&ran.stderr).trim()
+            ));
+        }
+    }
+    match check(id, found, environment) {
+        Some(Ok(Copy::Matches)) => {
+            write_down(id, found, Copy::Matches, true, environment);
+            Ok(said_or(format!("{display}'s adapter refreshed; restart {display} to load it.")))
+        }
+        Some(Ok(_)) => Err(format!(
+            "{display}'s refresh reported success, but its copy still differs from this \
+             Muster's. Run `muster harness install {id}`."
+        )),
+        Some(Err(reason)) => Err(format!("{reason} after a refresh, {not_refreshed}")),
+        None => Err(format!("{display}'s adapter has no differs helper")),
+    }
 }

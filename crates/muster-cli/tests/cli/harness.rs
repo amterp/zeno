@@ -392,6 +392,143 @@ fn a_failed_install_helper_says_so_with_the_adapter_s_failure_line() {
     assert!(!text(&ran.stdout).contains("Restart Sprocket."), "{}", text(&ran.stdout));
 }
 
+/// A `differs` helper that exits with whatever `copy-state` beside the directory says, 3 (no
+/// copy) without one, and a `refresh` helper that runs `refresh`.
+fn refreshing_sprocket(home: &Home, refresh: &str) -> PathBuf {
+    let directory = home.0.join("home/.muster/harnesses/sprocket");
+    helped_sprocket(
+        &directory,
+        &[
+            (
+                "differs",
+                "exit \"$(/bin/cat \"$MUSTER_HARNESS_DIR/../copy-state\" 2>/dev/null || echo 3)\"",
+            ),
+            ("refresh", refresh),
+        ],
+    );
+    directory
+}
+
+fn copy_state(directory: &Path, state: &str) {
+    std::fs::write(directory.with_file_name("copy-state"), state).unwrap();
+}
+
+fn last_check(home: &Home) -> serde_json::Value {
+    let path = home.0.join("home/.muster/state/adapter-copies/sprocket.json");
+    serde_json::from_slice(&std::fs::read(path).expect("the check was written down")).unwrap()
+}
+
+/// A refresh asks the `differs` helper first, runs `refresh` only for a copy that differs, and
+/// checks the copy matches afterwards; each answer is written down for a window to read.
+#[test]
+fn a_directory_adapter_refreshes_only_a_copy_that_differs() {
+    let home = Home::new("refresh-helper");
+    let directory =
+        refreshing_sprocket(&home, "echo 0 > ../copy-state; echo 'Sprocket refreshed.'");
+
+    let absent = home.muster(&["harness", "refresh", "sprocket"]);
+    assert_eq!(absent.status.code(), Some(0), "{}", text(&absent.stderr));
+    assert_eq!(text(&absent.stdout), "Sprocket's adapter is not installed; nothing to refresh.\n");
+    assert_eq!(last_check(&home)["copy"], "none");
+
+    copy_state(&directory, "0");
+    let matching = home.muster(&["harness", "refresh", "sprocket"]);
+    assert_eq!(text(&matching.stdout), "Sprocket's copy of the adapter matches this Muster's.\n");
+    assert!(helper_runs(&directory, "refresh").is_empty(), "a matching copy is left alone");
+
+    copy_state(&directory, "1");
+    let ran = home.muster(&["--json", "harness", "refresh", "sprocket"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    let answer: serde_json::Value = serde_json::from_slice(&ran.stdout).expect("JSON");
+    assert_eq!(
+        answer,
+        serde_json::json!({"harness": "sprocket", "outcome": "Sprocket refreshed."})
+    );
+    assert_eq!(helper_runs(&directory, "refresh").len(), 1);
+    let checked = last_check(&home);
+    assert_eq!(checked["copy"], "matches");
+    assert!(checked["refreshed_at_ms"].is_i64(), "{checked}");
+}
+
+/// A refresh that leaves the copy differing, or that fails, is a failure that says so.
+#[test]
+fn a_refresh_that_does_not_take_is_a_failure() {
+    let home = Home::new("refresh-helper-fails");
+    let directory = refreshing_sprocket(&home, "echo 'did nothing'");
+    copy_state(&directory, "1");
+    let ran = home.muster(&["harness", "refresh", "sprocket"]);
+    assert_eq!(ran.status.code(), Some(1));
+    assert!(text(&ran.stderr).contains("its copy still differs"), "{}", text(&ran.stderr));
+    assert_eq!(last_check(&home)["copy"], "differs");
+
+    let home = Home::new("refresh-helper-errs");
+    let directory = refreshing_sprocket(&home, "echo 'no sprocket' >&2; exit 9");
+    copy_state(&directory, "1");
+    let said = text(&home.muster(&["harness", "refresh", "sprocket"]).stderr);
+    assert!(said.contains("exit status: 9: no sprocket"), "{said}");
+    assert!(said.contains("was not refreshed"), "{said}");
+
+    copy_state(&directory, "7");
+    let said = text(&home.muster(&["harness", "refresh", "sprocket"]).stderr);
+    assert!(said.contains("differs helper") && said.contains("failed"), "{said}");
+}
+
+/// A refresh helper may decline, and what it says is the answer.
+#[test]
+fn a_refresh_helper_may_leave_the_copy_alone() {
+    let home = Home::new("refresh-helper-declines");
+    let directory = refreshing_sprocket(&home, "echo 'Sprocket uses another source.'; exit 4");
+    copy_state(&directory, "1");
+    let ran = home.muster(&["harness", "refresh", "sprocket"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    assert_eq!(text(&ran.stdout), "Sprocket uses another source.\n");
+}
+
+/// `--all` refreshes every adapter that can be, compiled in or in a directory, and a harness
+/// that cannot be refreshed is refused naming those that can.
+#[test]
+fn every_refreshable_adapter_is_refreshed_with_all() {
+    let home = Home::new("refresh-all");
+    // An Antigravity with no plugins installed.
+    let agy = home.0.join("bin/agy");
+    std::fs::write(&agy, "#!/bin/sh\necho '[]'\n").unwrap();
+    std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let directory =
+        refreshing_sprocket(&home, "echo 0 > ../copy-state; echo 'Sprocket refreshed.'");
+    copy_state(&directory, "1");
+    let ran = home.muster(&["harness", "refresh", "--all"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    let said = text(&ran.stdout);
+    assert!(said.contains("Sprocket refreshed.\n"), "{said}");
+    assert!(said.contains("Codex plugin not installed"), "{said}");
+
+    let refused = home.muster(&["harness", "refresh", "opencode"]);
+    assert_eq!(refused.status.code(), Some(1));
+    let said = text(&refused.stderr);
+    assert!(said.contains("codex") && said.contains("sprocket"), "{said}");
+    let neither = home.muster(&["harness", "refresh"]);
+    assert_eq!(neither.status.code(), Some(2), "{}", text(&neither.stderr));
+}
+
+/// Installing through a directory with a `differs` helper writes down what the copy is, and the
+/// reminders for somebody replacing Muster name its refresh.
+#[test]
+fn an_install_writes_down_the_copy_and_reminders_name_its_refresh() {
+    let home = Home::new("install-checks");
+    let directory = refreshing_sprocket(&home, "exit 0");
+    copy_state(&directory, "0");
+    let ran = home.muster(&["harness", "install", "sprocket"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    assert_eq!(last_check(&home)["copy"], "matches");
+    let reminders = text(&home.muster(&["harness", "copy-reminders"]).stdout);
+    assert!(
+        reminders.contains(
+            "Sprocket keeps its own copy of Muster's adapter: muster harness refresh sprocket."
+        ),
+        "{reminders}"
+    );
+}
+
 /// A harness directory a person wrote installs through the commands its adapter.toml names,
 /// run in its own directory's terms.
 #[test]
