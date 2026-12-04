@@ -454,7 +454,16 @@ fn printed(line: &str, dir: &Path) -> String {
     let word = shell_word(&dir.display().to_string());
     let quoted = serde_json::to_string(&word).unwrap_or_default();
     let in_json = quoted.get(1..quoted.len().saturating_sub(1)).unwrap_or_default();
-    line.replace(JSON_PLACEHOLDER, in_json).replace(PLACEHOLDER, &word)
+    // One pass, so a path that itself holds a placeholder is not expanded again.
+    let mut expanded = String::new();
+    let mut rest = line;
+    while let Some((at, length)) = next_placeholder(rest) {
+        expanded.push_str(&rest[..at]);
+        expanded.push_str(if length == JSON_PLACEHOLDER.len() { in_json } else { &word });
+        rest = &rest[at + length..];
+    }
+    expanded.push_str(rest);
+    expanded
 }
 
 /// Every harness directory under `root`, by name so the order is stable: each directory not
@@ -531,7 +540,12 @@ mod tests {
                        on_failure = \"see {dir:json}/plugin.js\"\n";
         let scratch = Scratch::new("json", &[("adapter.toml", snippet), ("plugin.js", "")]);
         let read = read(&scratch.0).unwrap().unwrap();
-        for dir in ["/h/it's mine/sprocket", "/h/say \"hi\"/sprocket", "/h/plain/sprocket"] {
+        for dir in [
+            "/h/it's mine/sprocket",
+            "/h/say \"hi\"/sprocket",
+            "/h/plain/sprocket",
+            "/h/{dir} \"x\"/sprocket",
+        ] {
             let line = read.adapter.plan(Path::new(dir)).then.remove(0);
             let object: serde_json::Value =
                 serde_json::from_str(&format!("{{{line}}}")).expect("the line is JSON");
