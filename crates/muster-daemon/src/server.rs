@@ -193,7 +193,7 @@ fn open(mut stream: UnixStream, shared: &Arc<Shared>) {
             crate::messages::peer::serve(stream, shared, hello.protocol.unwrap_or_default());
         }
         _ => {
-            control::serve(stream, shared, &hello.client, hello.protocol.unwrap_or_default().minor)
+            control::serve(stream, shared, &hello.client, hello.protocol.unwrap_or_default().minor);
         }
     }
 }
