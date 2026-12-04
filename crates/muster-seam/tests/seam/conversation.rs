@@ -488,10 +488,11 @@ fn a_picked_answer_survives_a_relaunch() {
     );
     answer(pick(question, Some(0)));
     let arrangement = open.daemon.root().join("windows/window-1.toml");
+    let drafts = open.daemon.root().join("holding/tabs.toml.drafts.toml");
     until(
         "the pick to be written down",
-        || std::fs::read_to_string(&arrangement).is_ok_and(|text| text.contains("Merge")),
-        || std::fs::read_to_string(&arrangement).unwrap_or_default(),
+        || std::fs::read_to_string(&drafts).is_ok_and(|text| text.contains("Merge")),
+        || std::fs::read_to_string(&drafts).unwrap_or_default(),
     );
 
     open.turn.relaunch();
