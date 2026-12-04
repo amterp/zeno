@@ -574,6 +574,9 @@ pub(crate) fn take_over(
         shared.adopt_manifests(app_manifests);
     }
     adopt_panes(&mut link, &shared, offer.panes, &saved)?;
+    // With no manifests from an app, the first load is still compiling on its own thread, and
+    // nothing relabels the panes once it lands.
+    shared.detecting.manifests_within(crate::control::MANIFESTS_PATIENCE);
     shared.lock().say_whose_silence_has_an_adapter();
     let tabs = shared.lock().adopt_tabs(tabs);
     if let Err(problem) = tabs {
