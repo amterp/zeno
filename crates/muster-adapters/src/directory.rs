@@ -4,8 +4,22 @@
 //! every file it names is checked to be inside its own directory before the directory is used.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::install::{Plan, Step, shell_word};
+
+/// How long a helper may run before Muster stops it and everything it started.
+pub const INSTALL_HELPER_LIMIT: Duration = Duration::from_mins(5);
+pub const DIFFERS_LIMIT: Duration = Duration::from_secs(10);
+pub const REFRESH_LIMIT: Duration = Duration::from_mins(1);
+
+/// What a `differs` helper's exit status says of the harness's copy of the adapter.
+pub const COPY_MATCHES: i32 = 0;
+pub const COPY_DIFFERS: i32 = 1;
+/// From `differs` and `refresh` alike: the harness has no copy of the adapter.
+pub const NOT_INSTALLED: i32 = 3;
+/// From `refresh`: the helper chose not to touch the copy, and its output says why.
+pub const LEFT_ALONE: i32 = 4;
 
 /// The contract this Muster reads. A file written for any other is not loaded.
 pub const CONTRACT: i64 = 1;

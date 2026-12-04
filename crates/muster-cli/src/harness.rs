@@ -8,6 +8,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use muster_adapters::catalog::{self, Adapter, Refresh};
+use muster_adapters::directory::Helper;
 use muster_adapters::install::{InstallContext, PATIENCE, Plan, REFRESH_PATIENCE, extras_beside};
 use muster_detect::{DirectoryAdapter, Manifests, Sources};
 use serde_json::json;
@@ -15,6 +16,7 @@ use serde_json::json;
 use crate::Trouble;
 use crate::environment::muster_home;
 
+mod helpers;
 pub mod listing;
 mod login;
 
@@ -37,7 +39,7 @@ pub enum Installable {
     /// One compiled into Muster, installed from the adapters beside this CLI.
     Compiled(&'static Adapter),
     /// One a harness directory holds: Muster's own or a person's.
-    Directory { id: String, found: DirectoryAdapter },
+    Directory { id: String, found: Box<DirectoryAdapter> },
 }
 
 impl Installable {
@@ -113,7 +115,7 @@ pub fn installable(environment: &BTreeMap<String, String>) -> Vec<Installable> {
         .map(|(id, adapter)| match adapter {
             muster_detect::Adapter::Compiled(compiled) => Installable::Compiled(compiled),
             muster_detect::Adapter::Directory(found) => {
-                Installable::Directory { id: id.to_string(), found: found.clone() }
+                Installable::Directory { id: id.to_string(), found: Box::new(found.clone()) }
             }
         })
         .collect()
@@ -145,7 +147,7 @@ fn installing(name: &str, environment: &BTreeMap<String, String>) -> Result<Inst
         .map(|(id, adapter)| match adapter {
             muster_detect::Adapter::Compiled(compiled) => Installable::Compiled(compiled),
             muster_detect::Adapter::Directory(found) => {
-                Installable::Directory { id: id.to_string(), found: found.clone() }
+                Installable::Directory { id: id.to_string(), found: Box::new(found.clone()) }
             }
         })
         .or_else(|| catalog::named(name).map(Installable::Compiled));
@@ -206,8 +208,13 @@ pub fn install(
     errors: &mut impl Write,
 ) -> Result<(), Trouble> {
     let installable = installing(name, environment)?;
+    if let Installable::Directory { id, found } = &installable
+        && let Some(helper) = found.adapter.helper(&found.directory, Helper::Install)
+    {
+        return helpers::install(id, found, &helper, dry_run, json, environment, out, errors);
+    }
     let display = installable.name().to_string();
-    let (plan, failure, from): (Plan, &str, (&str, PathBuf)) = match &installable {
+    let (plan, failure, from): (Plan, String, (&str, PathBuf)) = match &installable {
         Installable::Compiled(adapter) => {
             let extras = extras(environment, std::env::current_exe().ok())?;
             let home = muster_home(environment).map(PathBuf::from);
@@ -216,11 +223,13 @@ pub fn install(
             let plan = (adapter.install)(&context, dry_run, &mut |words, limit| {
                 run(environment, words, limit)
             });
-            (plan, adapter.install_failure, ("extras", extras))
+            (plan, adapter.install_failure.to_string(), ("extras", extras))
         }
         Installable::Directory { found, .. } => {
             let plan = found.adapter.plan(&found.directory);
-            (plan, "", ("directory", found.directory.clone()))
+            let failure = found.adapter.failure_line(&found.directory);
+            let failure = failure.map(|line| format!(" {line}")).unwrap_or_default();
+            (plan, failure, ("directory", found.directory.clone()))
         }
     };
     let printed = |out: &mut dyn Write, ran: bool| {
@@ -387,15 +396,36 @@ fn run_within(command: &mut Command, limit: Duration) -> io::Result<Option<Outpu
         if began.elapsed() >= limit {
             // A harness can leave a child holding its pipes even after the harness itself exits.
             // Stop the group and never wait for pipe-reader threads past the deadline.
-            if let Ok(group) = i32::try_from(child.id()) {
-                // SAFETY: the child created its own process group; this signals only that group.
-                unsafe { libc::kill(-group, libc::SIGKILL) };
-            }
-            let _ = child.kill();
-            let _ = child.wait();
+            stop_group(&mut child);
             return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// How long [`stop_group`] keeps signalling a group that still has members.
+const GROUP_STOP_LIMIT: Duration = Duration::from_secs(1);
+
+/// Kills `child`, which leads a process group of its own, and every process in that group.
+fn stop_group(child: &mut std::process::Child) {
+    let group = i32::try_from(child.id()).ok();
+    if let Some(group) = group {
+        // SAFETY: the child created its own process group; this signals only that group.
+        unsafe { libc::kill(-group, libc::SIGKILL) };
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    let Some(group) = group else { return };
+    // On macOS a process a member was forking when the signal went out can join the group after
+    // the signal was delivered to it, and live on. Signal again, from outside the group, until
+    // no member is left.
+    let began = Instant::now();
+    while began.elapsed() < GROUP_STOP_LIMIT {
+        // SAFETY: as above; a failure (ESRCH) means the group is empty.
+        if unsafe { libc::kill(-group, libc::SIGKILL) } != 0 {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -415,6 +445,29 @@ mod tests {
             began.elapsed() < Duration::from_secs(5),
             "the child's pipes held the timeout open"
         );
+    }
+
+    #[test]
+    fn every_process_a_stopped_command_started_is_stopped_too() {
+        let leader = std::env::temp_dir().join(format!("muster-forks-{}.pid", std::process::id()));
+        let script = format!(
+            "echo $$ > '{}'; i=0; while [ $i -lt 100 ]; do /bin/sleep 30 & i=$((i+1)); done; wait",
+            leader.display()
+        );
+        let ran =
+            run_within(Command::new("/bin/sh").args(["-c", &script]), Duration::from_millis(100));
+        assert!(ran.unwrap().is_none());
+        let group: i32 = std::fs::read_to_string(&leader).unwrap().trim().parse().unwrap();
+        let _ = std::fs::remove_file(&leader);
+        let began = Instant::now();
+        // SAFETY: signal 0 only asks whether the group has a member.
+        while unsafe { libc::kill(-group, 0) } == 0 {
+            assert!(
+                began.elapsed() < Duration::from_secs(5),
+                "a process the command started outlived it"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]

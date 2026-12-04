@@ -303,6 +303,95 @@ fn sprocket(directory: &Path, name: &str) -> String {
     directory.join("plugin.js").display().to_string()
 }
 
+/// Writes a `sprocket` harness directory at `directory` whose adapter installs, checks and
+/// refreshes through helpers: shell scripts that write their arguments, harness, directory and
+/// working directory to `<helper>.ran` beside the directory, then run `body`.
+fn helped_sprocket(directory: &Path, bodies: &[(&str, &str)]) {
+    sprocket(directory, "Sprocket");
+    std::fs::write(
+        directory.join("adapter.toml"),
+        "contract = 1\nname = \"Sprocket\"\n[install]\nthen = [\"Restart Sprocket.\"]\n\
+         on_failure = \"Sprocket's log says more: {dir}/plugin.js\"\n\
+         [helpers]\ninstall = \"{dir}/bin/install\"\ndiffers = \"{dir}/bin/differs\"\n\
+         refresh = \"{dir}/bin/refresh\"\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(directory.join("bin")).unwrap();
+    for helper in ["install", "differs", "refresh"] {
+        let body =
+            bodies.iter().find(|(name, _)| *name == helper).map_or("exit 0", |(_, body)| body);
+        let log = directory.with_file_name(format!("{helper}.ran"));
+        let path = directory.join("bin").join(helper);
+        std::fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\necho \"$* | $MUSTER_HARNESS | $MUSTER_HARNESS_DIR | $(pwd -P)\" >> '{}'\n\
+                 {body}\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+fn helper_runs(directory: &Path, helper: &str) -> Vec<String> {
+    std::fs::read_to_string(directory.with_file_name(format!("{helper}.ran")))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// An adapter with an install helper installs by running it, in its own directory with its
+/// harness named, and a dry run asks the helper what it would run.
+#[test]
+fn an_install_helper_runs_in_its_directory_and_answers_a_dry_run() {
+    let home = Home::new("install-helper");
+    let directory = home.0.join("home/.muster/harnesses/sprocket");
+    let dry_run = "if [ \"$1\" = --dry-run ]; then echo 'sprocket add x'; \
+                   echo '# Nothing was asked of Sprocket.'; exit 0; fi\necho installed";
+    helped_sprocket(&directory, &[("install", dry_run)]);
+    let real = directory.canonicalize().unwrap().display().to_string();
+
+    let dry = home.muster(&["harness", "install", "sprocket", "--dry-run"]);
+    assert_eq!(dry.status.code(), Some(0), "{}", text(&dry.stderr));
+    assert_eq!(
+        text(&dry.stdout),
+        "sprocket add x\n# Nothing was asked of Sprocket.\n# Restart Sprocket.\n"
+    );
+    let json = home.muster(&["--json", "harness", "install", "sprocket", "--dry-run"]);
+    let answer: serde_json::Value = serde_json::from_slice(&json.stdout).expect("JSON");
+    assert_eq!(answer["commands"], serde_json::json!(["sprocket add x"]));
+    assert_eq!(answer["then"][0], "Nothing was asked of Sprocket.");
+    assert_eq!(answer["ran"], false);
+
+    let ran = home.muster(&["harness", "install", "sprocket"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    let helper = directory.join("bin/install").display().to_string();
+    assert_eq!(text(&ran.stdout), format!("$ {helper}\ninstalled\nRestart Sprocket.\n"));
+    let runs = helper_runs(&directory, "install");
+    let shown = directory.display().to_string();
+    assert_eq!(runs[0], format!("--dry-run | sprocket | {shown} | {real}"));
+    assert_eq!(runs[2], format!(" | sprocket | {shown} | {real}"));
+}
+
+/// A failed install helper stops the install, passes on what it said, and adds the adapter's
+/// own line about failing.
+#[test]
+fn a_failed_install_helper_says_so_with_the_adapter_s_failure_line() {
+    let home = Home::new("install-helper-fails");
+    let directory = home.0.join("home/.muster/harnesses/sprocket");
+    helped_sprocket(&directory, &[("install", "echo 'no sprocket here' >&2; exit 5")]);
+    let ran = home.muster(&["harness", "install", "sprocket"]);
+    assert_eq!(ran.status.code(), Some(1));
+    let said = text(&ran.stderr);
+    assert!(said.starts_with("no sprocket here\n"), "{said}");
+    assert!(said.contains("failed (exit status: 5)"), "{said}");
+    assert!(said.contains("Sprocket's log says more:"), "{said}");
+    assert!(!text(&ran.stdout).contains("Restart Sprocket."), "{}", text(&ran.stdout));
+}
+
 /// A harness directory a person wrote installs through the commands its adapter.toml names,
 /// run in its own directory's terms.
 #[test]
