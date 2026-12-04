@@ -56,6 +56,7 @@ const CLAUDE_CODE: Adapter = Adapter {
         ".claude-plugin/marketplace.json",
         "claude-code/.claude-plugin/plugin.json",
         "claude-code/hooks/hooks.json",
+        "claude-code/hooks/compacted.sh",
         "claude-code/messaging-hooks.json",
         "claude-code/statusline.sh",
         "claude-code/README.md",

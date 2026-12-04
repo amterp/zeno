@@ -102,7 +102,7 @@ const CLAUDE_CODE: Harness = Harness {
     reports: &[
         (
             "SessionStart",
-            "[report][--clear][report][--agent][claude][--session-source][clear][report][--agent]\
+            "[report][--clear][report][--agent][claude][--context-cleared][report][--agent]\
              [claude][--from][session-id=/session_id]",
         ),
         ("SubagentStart", "[report][--subagent-started]"),
@@ -117,7 +117,9 @@ const CLAUDE_CODE: Harness = Harness {
         ("PermissionRequest", "[report][--agent][claude][--state][blocked]"),
         ("Notification", "[report][--agent][claude][--state][blocked]"),
         ("PreCompact", "[report][--agent][claude][--compacting]"),
-        ("PostCompact", "[report][--agent][claude][--from][compacted-in=/transcript_path]"),
+        // Its script reports only a compaction the session's transcript records, which an
+        // empty input names none of: `claude_code_hooks` and `context_changes` play it.
+        ("PostCompact", ""),
         ("Stop", "[report][--agent][claude][--from][session-id=/session_id][--state][idle]"),
         ("StopFailure", "[report][--agent][claude][--state][idle]"),
     ],
@@ -199,6 +201,7 @@ fn reported_in(shell: &str, command: &str, scratch: &Scratch) -> String {
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("MUSTER_DAEMON", &daemon)
+        .env("CLAUDE_PLUGIN_ROOT", concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/claude-code"))
         .stdin(Stdio::null());
     let ran = muster_harness::until_exit(&format!("the hook `{command}`"), &mut hook);
     assert!(ran.success(), "a hook never fails a session: {command}");
@@ -458,8 +461,7 @@ fn codexs_session_start_reports_its_session_id() {
         assert!(output.stdout.is_empty(), "{shell}: what it prints reaches the model");
         let said = std::fs::read_to_string(&arguments).unwrap_or_default();
         assert_eq!(
-            said,
-            "[report][--agent][codex][--from][session-id=/session_id][--from][session-source=/source]",
+            said, "[report][--agent][codex][--from][session-id=/session_id][--session-started]",
             "in {shell}"
         );
         let handed: serde_json::Value =

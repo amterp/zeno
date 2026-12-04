@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; input=$(cat); case \"$input\" in *'\"session_id\"'*) printf '%s' \"$input\" | \"$MUSTER_DAEMON\" report --agent codex --from session-id=/session_id --from session-source=/source >/dev/null 2>&1 || printf '%s' \"$input\" | \"$MUSTER_DAEMON\" report --agent codex --from session-id=/session_id >/dev/null 2>&1 ;; esac; exit 0"
+            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; input=$(cat); case \"$input\" in *'\"session_id\"'*) ;; *) exit 0 ;; esac; change=; case \"$input\" in *'\"source\":\"startup\"'*|*'\"source\": \"startup\"'*) change=--session-started ;; *'\"source\":\"clear\"'*|*'\"source\": \"clear\"'*) change=--context-cleared ;; esac; printf '%s' \"$input\" | \"$MUSTER_DAEMON\" report --agent codex --from session-id=/session_id $change >/dev/null 2>&1 || printf '%s' \"$input\" | \"$MUSTER_DAEMON\" report --agent codex --from session-id=/session_id >/dev/null 2>&1; exit 0"
           }
         ]
       }

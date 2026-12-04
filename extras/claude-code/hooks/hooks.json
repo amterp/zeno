@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --session-source clear >/dev/null 2>&1 || true"
+            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --context-cleared >/dev/null 2>&1 || true"
           }
         ]
       },
@@ -133,7 +133,7 @@
           {
             "type": "command",
             "async": true,
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; input=$(cat); case \"$input\" in *'\"agent_id\":'*|*'\"agent_id\" :'*) exit 0 ;; esac; printf '%s' \"$input\" | \"$MUSTER_DAEMON\" report --agent claude --from compacted-in=/transcript_path >/dev/null 2>&1 || true"
+            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; sh \"${CLAUDE_PLUGIN_ROOT}/hooks/compacted.sh\" >/dev/null 2>&1 || true"
           }
         ]
       }

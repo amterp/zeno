@@ -70,7 +70,7 @@ def hook_report(daemon, payload, seen, sampled_at):
         if changed:
             args.extend(("--context-session", conversation))
             if known:
-                args.extend(("--clear", "--session-source", "startup"))
+                args.extend(("--clear", "--session-started"))
         if has_transcript:
             args.extend(("--session-transcript", transcript, "--session-directory", payload["cwd"]))
 

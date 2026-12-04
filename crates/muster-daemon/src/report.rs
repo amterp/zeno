@@ -24,7 +24,7 @@ use crate::session::HANDING_OVER;
 const STDIN_BYTES: u64 = 1 << 20;
 
 /// The flags `--from` may fill: each one that takes one value.
-const FROM_FLAGS: [&str; 16] = [
+const FROM_FLAGS: [&str; 15] = [
     "context-used",
     "context-tokens",
     "context-session",
@@ -36,8 +36,7 @@ const FROM_FLAGS: [&str; 16] = [
     "session-id",
     "session-transcript",
     "session-directory",
-    "session-source",
-    "compacted-in",
+    "context-change-id",
     "agent",
     "state",
     "accepted-prompt",
@@ -70,8 +69,8 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [
     [--fact KEY=VALUE]... [--waiting TEXT [--until-exits PID | --until-message-from SENDER]] [--clear] \
     [--agent NAME [--state working|blocked|idle] [--session-name NAME] \
     [--session-id ID [--session-transcript PATH --session-directory DIRECTORY]] \
-    [--session-source SOURCE] [--compacting] \
-    [--context-compacted | --compacted-in TRANSCRIPT] [--accepted-prompt TEXT]] \
+    [--compacting] [--context-cleared | --context-compacted | --session-started \
+    [--context-change-id ID]] [--accepted-prompt TEXT]] \
     [--from FLAG=POINTER]... [--from-sum FLAG=POINTER,POINTER,...]...\n\n\
     Tells the daemon that owns this pane what the agent in it says about itself. The pane is \
     $MUSTER_PANE unless --pane names another, by its id, callsign or name, and the daemon is the one at \
@@ -101,14 +100,14 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [
     --session-transcript and --session-directory attach absolute paths from the same hook as \
     a nonempty --session-id. A daemon before protocol 1.19 receives the session id alone. \
     --compacting says the agent's harness began compacting its context by itself, so the turn it \
-    shows as is not the agent going to work; it needs --agent too. --session-source is what \
-    started the session, in the words of a hook's `source`: clear says the agent's context was \
-    cleared, startup says so too when the agent still held another session, which --session-id \
-    in the same report settles, and anything else says nothing. --context-compacted says the \
-    agent's context was compacted. --compacted-in says so about a Claude Code transcript, which \
-    has to record the compaction first: a sub-agent's fires the same hooks as its parent's and \
-    records it elsewhere, so the report waits a few seconds for the transcript and sends nothing \
-    if it stays silent. All three need --agent. --accepted-prompt is a prompt the agent's harness \
+    shows as is not the agent going to work; it needs --agent too. --context-cleared says the \
+    agent's context was cleared, and --context-compacted that it was compacted. \
+    --session-started says a session started, which counts as a clear only when the agent still \
+    held another session, as --session-id in the same report settles. A report says at most one \
+    of the three, and needs --agent. --context-change-id is the harness's own id for that \
+    change, by which the daemon takes one change once however many hooks report it. A harness's \
+    hooks translate what their harness hands them into these flags: Muster reads no harness's \
+    hook payload. --accepted-prompt is a prompt the agent's harness \
     accepted, as its prompt hook is handed it: a wake typed carrying a message's text counts that \
     message read only when its harness says so, and only a pane whose harness has said so once is \
     sent such wakes. It needs --agent. \
@@ -133,34 +132,22 @@ pub(crate) fn run(arguments: impl Iterator<Item = String>) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let (mut report, compaction_in) =
-        match parse(arguments.into_iter(), |name| std::env::var(name).ok()) {
-            Ok(Parsed::Report(report, compaction_in)) => (*report, compaction_in),
-            Ok(Parsed::Help) => {
-                println!("{USAGE}");
-                return ExitCode::SUCCESS;
-            }
-            Err(problem) => {
-                eprintln!("muster-daemon report: {problem}\n{USAGE}");
-                return ExitCode::from(2);
-            }
-        };
+    let report = match parse(arguments.into_iter(), |name| std::env::var(name).ok()) {
+        Ok(Parsed::Report(report)) => *report,
+        Ok(Parsed::Help) => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(problem) => {
+            eprintln!("muster-daemon report: {problem}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
     // A hook whose input held none of what it reads from it - a session start that carried no id
     // - has nothing to tell, and the daemon is not dialed for it. An explicitly present empty
     // token is never silently ignored as a no-op.
     if came_up_empty && says_nothing(&report) && report.token.as_deref() != Some("") {
         return ExitCode::SUCCESS;
-    }
-    if let Some(transcript) = compaction_in {
-        let started = crate::state_since::now_ms();
-        let Some(boundary) = muster_adapters::hooks::recorded_compaction(
-            &transcript,
-            started,
-            muster_core::diagnostics::clock::format_iso8601,
-        ) else {
-            return ExitCode::SUCCESS;
-        };
-        report.context_change_id = Some(boundary);
     }
     let Some(socket) = std::env::var_os("MUSTER_DAEMON_SOCKET").map(PathBuf::from) else {
         eprintln!(
@@ -315,8 +302,7 @@ fn read_stdin() -> Result<String, String> {
 }
 
 enum Parsed {
-    /// The report, and the transcript that has to record its compaction before it is sent.
-    Report(Box<pane_request::Report>, Option<PathBuf>),
+    Report(Box<pane_request::Report>),
     Help,
 }
 
@@ -328,7 +314,6 @@ fn parse(
     let mut pane = None;
     let mut token = None;
     let mut facts = HashMap::new();
-    let mut compaction_in = None;
     let mut transcript_path = None;
     let mut session_directory = None;
     while let Some(argument) = arguments.next() {
@@ -387,13 +372,11 @@ fn parse(
             "--session-id" => report.session_id = Some(value("--session-id")?),
             "--session-transcript" => transcript_path = Some(value("--session-transcript")?),
             "--session-directory" => session_directory = Some(value("--session-directory")?),
-            "--session-source" => {
-                report.set_context_change(from_source(&value("--session-source")?));
+            "--context-cleared" | "--context-compacted" | "--session-started" => {
+                set_context_change(&mut report, &argument)?;
             }
-            "--context-compacted" => report.set_context_change(proto::ContextChangeKind::Compacted),
-            "--compacted-in" => {
-                compaction_in = Some(PathBuf::from(value("--compacted-in")?));
-                report.set_context_change(proto::ContextChangeKind::Compacted);
+            "--context-change-id" => {
+                report.context_change_id = Some(value("--context-change-id")?);
             }
             "--agent" => report.agent = value("--agent")?,
             "--accepted-prompt" => report.accepted_prompt = Some(value("--accepted-prompt")?),
@@ -414,7 +397,7 @@ fn parse(
     // the protocol check and daemon refuse it rather than silently falling back to MUSTER_PANE.
     report.token = token.or_else(|| environment("MUSTER_PANE_TOKEN"));
     report.pane = resolve_pane(pane, environment("MUSTER_PANE"), report.token.is_some())?;
-    Ok(Parsed::Report(Box::new(report), compaction_in))
+    Ok(Parsed::Report(Box::new(report)))
 }
 
 fn parse_token(given: &str) -> Result<String, String> {
@@ -476,13 +459,21 @@ fn set_subagent_change(report: &mut pane_request::Report, flag: &str) -> Result<
     }
 }
 
-fn from_source(source: &str) -> proto::ContextChangeKind {
-    use muster_adapters::hooks::{SessionSource, session_source};
-
-    match session_source(source) {
-        SessionSource::Cleared => proto::ContextChangeKind::Cleared,
-        SessionSource::Started => proto::ContextChangeKind::SessionStarted,
-        SessionSource::Other => proto::ContextChangeKind::None,
+fn set_context_change(report: &mut pane_request::Report, flag: &str) -> Result<(), String> {
+    let change = match flag {
+        "--context-cleared" => proto::ContextChangeKind::Cleared,
+        "--context-compacted" => proto::ContextChangeKind::Compacted,
+        _ => proto::ContextChangeKind::SessionStarted,
+    };
+    match report.context_change() {
+        proto::ContextChangeKind::None => {
+            report.set_context_change(change);
+            Ok(())
+        }
+        previous if previous == change => Err(format!("{flag} is given twice")),
+        _ => Err("--context-cleared, --context-compacted and --session-started say different \
+             changes: give one"
+            .to_string()),
     }
 }
 
@@ -515,10 +506,17 @@ fn validate(report: &pane_request::Report) -> Result<(), String> {
     }
     if report.context_change() != proto::ContextChangeKind::None && report.agent.is_empty() {
         return Err(
-            "--context-compacted, --compacted-in and --session-source need --agent, naming the \
-             agent that is reporting"
+            "--context-cleared, --context-compacted and --session-started need --agent, naming \
+             the agent that is reporting"
                 .to_string(),
         );
+    }
+    if report.context_change_id.is_some()
+        && report.context_change() == proto::ContextChangeKind::None
+    {
+        return Err("--context-change-id needs the change it names: --context-cleared, \
+                    --context-compacted or --session-started"
+            .to_string());
     }
     Ok(())
 }
@@ -686,7 +684,7 @@ mod tests {
     fn a_sender_condition_needs_a_wait_and_excludes_a_process_condition() {
         let parse =
             |args: &[&str]| parse(args.iter().map(|s| (*s).to_string()), |_| Some("p1".into()));
-        let Ok(Parsed::Report(report, _)) =
+        let Ok(Parsed::Report(report)) =
             parse(&["--waiting", "review", "--until-message-from", "otter"])
         else {
             panic!("valid sender wait refused")
@@ -721,8 +719,7 @@ mod tests {
         ];
         let report = |input| {
             let flags = filled(&arguments, input).unwrap();
-            let Parsed::Report(report, _) =
-                parse(flags.into_iter(), |_| Some("p1".into())).unwrap()
+            let Parsed::Report(report) = parse(flags.into_iter(), |_| Some("p1".into())).unwrap()
             else {
                 panic!("expected a report");
             };
@@ -844,7 +841,7 @@ mod tests {
     fn parsed(arguments: &[&str], pane: Option<&str>) -> Result<pane_request::Report, String> {
         let arguments = arguments.iter().map(|argument| (*argument).to_string());
         match parse(arguments, |name| (name == "MUSTER_PANE").then(|| pane.map(str::to_string))?)? {
-            Parsed::Report(report, _) => Ok(*report),
+            Parsed::Report(report) => Ok(*report),
             Parsed::Help => Err("help".to_string()),
         }
     }
@@ -861,15 +858,18 @@ mod tests {
     }
 
     #[test]
-    fn a_sessions_source_says_what_it_did_to_the_context() {
-        let source = |source: &str| {
-            let arguments = ["--agent", "codex", "--session-source", source];
-            parsed(&arguments, Some("p1")).unwrap().context_change()
-        };
-        assert_eq!(source("clear"), proto::ContextChangeKind::Cleared);
-        assert_eq!(source("startup"), proto::ContextChangeKind::SessionStarted);
-        assert_eq!(source("resume"), proto::ContextChangeKind::None);
-        assert_eq!(source("compact"), proto::ContextChangeKind::None);
+    fn a_report_says_one_change_of_context_and_may_name_it() {
+        let change =
+            |flag: &str| parsed(&["--agent", "codex", flag], Some("p1")).unwrap().context_change();
+        assert_eq!(change("--context-cleared"), proto::ContextChangeKind::Cleared);
+        assert_eq!(change("--context-compacted"), proto::ContextChangeKind::Compacted);
+        assert_eq!(change("--session-started"), proto::ContextChangeKind::SessionStarted);
+        let named = ["--agent", "claude", "--context-compacted", "--context-change-id", "b1"];
+        assert_eq!(parsed(&named, Some("p1")).unwrap().context_change_id.as_deref(), Some("b1"));
+        let two = ["--agent", "claude", "--context-cleared", "--context-compacted"];
+        assert!(parsed(&two, Some("p1")).unwrap_err().contains("give one"));
+        let unnamed = ["--agent", "claude", "--context-change-id", "b1"];
+        assert!(parsed(&unnamed, Some("p1")).unwrap_err().contains("needs the change"));
     }
 
     /// A prompt hook hands the daemon the prompt it accepted, whatever it holds.
@@ -893,19 +893,8 @@ mod tests {
     #[test]
     fn a_change_of_context_needs_its_agent() {
         assert!(parsed(&["--context-compacted"], Some("p1")).is_err());
-        assert!(parsed(&["--session-source", "clear"], Some("p1")).is_err());
-    }
-
-    /// A sub-agent's compaction reads as its parent's unless the transcript says otherwise, so a
-    /// hook's input with no transcript to ask reports nothing, rather than a compaction unchecked.
-    #[test]
-    fn a_compaction_with_no_transcript_to_confirm_it_says_nothing() {
-        let arguments = ["--agent", "claude", "--from", "compacted-in=/transcript_path"];
-        let Filled { arguments: given, came_up_empty } =
-            filled_from(arguments.map(String::from).to_vec(), || Ok("{}".to_string())).unwrap();
-        assert!(came_up_empty);
-        let report = parsed(&given.iter().map(String::as_str).collect::<Vec<_>>(), Some("p1"));
-        assert!(says_nothing(&report.unwrap()));
+        assert!(parsed(&["--context-cleared"], Some("p1")).is_err());
+        assert!(parsed(&["--session-started"], Some("p1")).is_err());
     }
 
     /// A hook hands its session's id in the JSON on its standard input, however the session
@@ -1077,7 +1066,7 @@ mod tests {
             (name == "MUSTER_PANE_TOKEN").then(|| "mdt_tok".to_string())
         })
         .unwrap();
-        let Parsed::Report(report, _) = from_env else { panic!("expected report") };
+        let Parsed::Report(report) = from_env else { panic!("expected report") };
         assert_eq!(report.token.as_deref(), Some("mdt_tok"));
         assert_eq!(report.pane, "");
 
@@ -1088,7 +1077,7 @@ mod tests {
             |_| None,
         )
         .unwrap();
-        let Parsed::Report(report, _) = from_flag else { panic!("expected report") };
+        let Parsed::Report(report) = from_flag else { panic!("expected report") };
         assert_eq!(report.token.as_deref(), Some("mdt_flag"));
         assert_eq!(report.pane, "p2");
 

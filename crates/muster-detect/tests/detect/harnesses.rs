@@ -99,8 +99,8 @@ fn supplied(manifests: &Manifests, wiring: &str, agent: &Agent) -> Supplied {
         names_pane: reports(wiring, "session-name"),
         compacts: manifests.session_compact(agent, None).is_some(),
         clears: manifests.session_clear(agent).is_some(),
-        says_cleared: reports(wiring, "session-source"),
-        says_compacted: reports(wiring, "context-compacted") || reports(wiring, "compacted-in"),
+        says_cleared: reports(wiring, "context-cleared") || reports(wiring, "session-started"),
+        says_compacted: reports(wiring, "context-compacted"),
         transcript: reports(wiring, "session-transcript"),
         // The manifest says how, and the adapter reports the session to resume.
         resumes: manifests.session_resume(agent, "id", &[], None).is_some()

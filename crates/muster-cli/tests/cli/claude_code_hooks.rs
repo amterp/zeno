@@ -95,6 +95,7 @@ fn run(shell: &str, command: &str, daemon: Option<&Path>, payload: &Value) {
     hook.args(["-c", command])
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
+        .env("CLAUDE_PLUGIN_ROOT", concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/claude-code"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -147,15 +148,29 @@ fn a_subagents_tool_call_says_nothing_about_its_parent() {
 
 /// Claude Code 2.1.323 runs the compaction hooks for a sub-agent's compaction too, with its
 /// `agent_id`. The session itself is not compacting then, so they report nothing, while the
-/// session's own compaction still reports, and `PostCompact` still hands the daemon its input.
+/// session's own compaction still reports, named by the boundary its transcript records.
 #[test]
 fn a_subagents_compaction_says_nothing_about_its_parent() {
     let scratch = Scratch::new("compaction");
+    // The session's own compaction leaves its boundary in its own transcript, which the
+    // PostCompact hook names the compaction by.
+    let transcript = scratch.0.join("session.jsonl");
+    let boundary = "b7f1c2d4-0000-4000-8000-000000000001";
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    std::fs::write(
+        &transcript,
+        format!(
+            "{{\"type\":\"system\",\"subtype\":\"compact_boundary\",\"uuid\":\"{boundary}\",\
+             \"timestamp\":\"{}\"}}\n",
+            muster_core::diagnostics::clock::format_iso8601(i64::try_from(now * 1000).unwrap())
+        ),
+    )
+    .unwrap();
     let session = |event: &str| {
         json!({
             "hook_event_name": event,
             "session_id": "3ae927cb-2f4b-4a8e-9a51-6c1d0b7e2f10",
-            "transcript_path": "/tmp/session.jsonl",
+            "transcript_path": transcript.display().to_string(),
             "trigger": "auto",
         })
     };
@@ -176,12 +191,10 @@ fn a_subagents_compaction_says_nothing_about_its_parent() {
         let post = command("PostCompact");
         run(shell, &post, Some(&scratch.program()), &subagents("PostCompact"));
         assert_eq!(scratch.asked(), Vec::<String>::new(), "{shell}, PostCompact");
-        let payload = session("PostCompact");
-        run(shell, &post, Some(&scratch.program()), &payload);
-        let reported = "report --agent claude --from compacted-in=/transcript_path";
+        run(shell, &post, Some(&scratch.program()), &session("PostCompact"));
+        let reported =
+            format!("report --agent claude --context-compacted --context-change-id {boundary}");
         assert_eq!(scratch.asked(), [reported], "{shell}");
-        let read: Value = serde_json::from_str(&scratch.read()).expect("the hook's input");
-        assert_eq!(read, payload, "{shell}");
     }
 }
 
@@ -192,7 +205,6 @@ fn a_value_ending_in_the_fields_name_still_reports() {
     let scratch = Scratch::new("value");
     let reports = [
         ("PreCompact", "report --agent claude --compacting"),
-        ("PostCompact", "report --agent claude --from compacted-in=/transcript_path"),
         ("PostToolUse", "report --agent claude --state working"),
         ("PostToolUseFailure", "report --agent claude --state working"),
     ];

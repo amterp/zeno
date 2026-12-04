@@ -206,7 +206,7 @@ fn a_session_transcript_requires_the_panes_hook_and_directory() {
     daemon.type_into("p1", &format!("hook {args}"));
     assert_eq!(until_reported(&daemon, 6)[5], "hook 0");
     assert!(current_pane(&daemon, "p1").session_transcript.is_some());
-    daemon.type_into("p1", "hook --agent claude --session-source clear");
+    daemon.type_into("p1", "hook --agent claude --context-cleared");
     assert_eq!(until_reported(&daemon, 7)[6], "hook 0");
     assert!(current_pane(&daemon, "p1").session_transcript.is_none());
 }

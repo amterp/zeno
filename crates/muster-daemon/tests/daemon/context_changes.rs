@@ -18,6 +18,8 @@ use proto::pane_request;
 
 const CLAUDE_HOOKS: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/claude-code/hooks/hooks.json"));
+/// The plugin directory Claude Code names in `CLAUDE_PLUGIN_ROOT` for its hooks.
+const CLAUDE_PLUGIN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/claude-code");
 const CODEX_HOOKS: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/codex/hooks/hooks.json"));
 
@@ -133,6 +135,7 @@ pub(super) fn run_report_hook(command: &str, input: &serde_json::Value, daemon: 
         .env("MUSTER_DAEMON", muster_harness::built_daemon())
         .env("MUSTER_DAEMON_SOCKET", socket(daemon))
         .env("MUSTER_PANE", "p1")
+        .env("CLAUDE_PLUGIN_ROOT", CLAUDE_PLUGIN)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .spawn()
@@ -329,4 +332,62 @@ fn a_change_from_another_agent_or_none_is_not_the_panes() {
     let nameless = pane_request::Report { agent: String::new(), ..report(Cleared) };
     expect(&mut control, pane(pane_request::Request::Report(nameless)), proto::Outcome::Refused);
     assert_eq!(record(&snapshot(&mut control), "p1").context_change, None);
+}
+
+/// What the shipped `PostCompact` hook makes of a transcript holding what `transcript` writes,
+/// handed the time the hook is about to run (none: no file), as p1's context change.
+fn compaction_reported(transcript: Option<fn(u64) -> String>) -> Option<ContextChangeKind> {
+    let (daemon, mut control) = agent_in_p1();
+    until(
+        "p1 to be identified as claude, whose report the hook makes",
+        || record(&snapshot(&mut control), "p1").agent.as_deref() == Some("claude"),
+        (),
+    );
+    let scratch = Scratch::new(&format!("context-changes-script-{}", now_ms()));
+    let path = scratch.0.join("transcript.jsonl");
+    if let Some(text) = transcript {
+        std::fs::write(&path, text(now_ms())).unwrap();
+    }
+    let hooks: serde_json::Value = serde_json::from_str(CLAUDE_HOOKS).unwrap();
+    let input = serde_json::json!({ "transcript_path": path.display().to_string() });
+    for command in commands(&hooks, "PostCompact", &input) {
+        run_report_hook(&command, &input, &daemon);
+    }
+    record(&snapshot(&mut control), "p1").context_change.clone().map(|change| change.kind())
+}
+
+fn boundary_at(ms: u64) -> String {
+    let line = CLAUDE_BOUNDARIES.lines().last().unwrap();
+    let mut boundary: serde_json::Value = serde_json::from_str(line).unwrap();
+    boundary["timestamp"] = format_iso8601(ms.cast_signed()).into();
+    format!("{boundary}\n")
+}
+
+#[test]
+fn a_boundary_recorded_now_is_the_sessions_compaction() {
+    assert_eq!(compaction_reported(Some(boundary_at)), Some(Compacted));
+}
+
+#[test]
+fn a_boundary_from_before_the_hook_is_another_compaction() {
+    assert_eq!(compaction_reported(Some(|now| boundary_at(now - 10_000))), None);
+}
+
+/// A message that quotes a boundary's fields is escaped in the transcript, and is no boundary.
+#[test]
+fn the_words_of_a_boundary_in_a_message_are_not_one() {
+    let quoted = |now: u64| {
+        let quoted = serde_json::json!({
+            "type": "user",
+            "message": "\"subtype\":\"compact_boundary\",\"uuid\":\"not-one\"",
+            "timestamp": format_iso8601(now.cast_signed()),
+        });
+        format!("{quoted}\n")
+    };
+    assert_eq!(compaction_reported(Some(quoted)), None);
+}
+
+#[test]
+fn no_transcript_is_no_compaction() {
+    assert_eq!(compaction_reported(None), None);
 }
