@@ -9,6 +9,7 @@ mod api;
 mod attention;
 mod attribution;
 mod canvas;
+mod capture;
 mod compaction;
 mod control;
 mod daemon_log;

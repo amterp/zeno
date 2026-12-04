@@ -21,6 +21,10 @@ pub const PROGRAM_RESUME: u32 = 20;
 /// (`SessionRequest.ReadHarnesses`). An older one refuses the request as unknown.
 pub const HARNESS_LIST: u32 = 20;
 
+/// The first minor whose daemon captures a pane's screen as detection reads it
+/// (`PaneRequest.Capture`). An older one refuses the request as unknown.
+pub const CAPTURES: u32 = 20;
+
 /// The first minor that holds SSH links on its own and declares the human's home to peers.
 pub const MACHINE_LINKS: u32 = 20;
 

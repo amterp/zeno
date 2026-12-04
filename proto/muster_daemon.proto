@@ -353,6 +353,8 @@ message PaneRequest {
     Delegate delegate = 25;
     // Since 1.20.
     RevokeDelegation revoke_delegation = 26;
+    // Since 1.20. Answered with PaneCapture.
+    Capture capture = 27;
   }
 
   // Mints a delegated attachment token for an out-of-process-group worker (such as OpenCode
@@ -374,6 +376,17 @@ message PaneRequest {
     string attachment = 2;
     bool all = 3;
     optional string token = 4;
+  }
+
+  // What a pane's agent detection reads, taken now: its screen as drawn and as typed, its title,
+  // its last OSC 9 payload and its foreground processes, with what detection made of them. Only
+  // ever on a request somebody made by name (`muster pane capture`, `muster pane detect`), since
+  // a screen holds whatever was printed or typed in the pane and a command line can hold a
+  // secret; the daemon logs that a capture was taken and none of what it holds. REFUSED for a
+  // canvas, which has no screen.
+  message Capture {
+    // The pane's id, callsign or name.
+    string pane = 1;
   }
 
   message SetColor {
@@ -1674,6 +1687,8 @@ message Answer {
     Harnesses harnesses = 26;
     // Since 1.20.
     Delegated delegated = 27;
+    // Since 1.20.
+    PaneCapture capture = 28;
   }
 }
 
@@ -1946,6 +1961,57 @@ message ClosedPane {
   // (`Pane.maker_closed`), so reopening its maker on this daemon reopens it too, and a client
   // reopening "the pane closed last" passes over it for one somebody closed.
   bool closed_with_maker = 11;
+}
+
+// A pane's screen as its agent detection reads it (PaneRequest.Capture). Since 1.20.
+message PaneCapture {
+  uint32 columns = 1;
+  uint32 rows = 2;
+  // The detection text: each row of the active screen without trailing whitespace, trailing
+  // blank rows dropped, joined and ended by a newline.
+  string screen = 3;
+  // The same rows with every faint cell blank, a character for each of `screen`'s and without
+  // its last newline: what a prompt is read from, since a suggestion is drawn faint.
+  string typed = 4;
+  // The title as the pane's program set it.
+  string title = 5;
+  // The last OSC 9 payload the pane's program wrote, empty for none.
+  string progress = 6;
+  // The pane's own process, and the terminal's foreground group with every process in it.
+  uint32 shell = 7;
+  optional uint32 foreground_group = 8;
+  repeated CapturedProcess processes = 9;
+  // The agent detection found in the foreground now, by this daemon's manifests: the process it
+  // was found as, the name that process went by, and whether its MUSTER_AGENT named it rather
+  // than its name.
+  optional string found_agent = 10;
+  optional uint32 found_pid = 11;
+  string found_name = 12;
+  bool found_by_hint = 13;
+  // What the pane's record publishes: its agent, its state, and where the state came from.
+  optional string agent = 14;
+  AgentState agent_state = 15;
+  StateSource state_source = 16;
+  // The OSC 7501 records the pane's program wrote, as the pane's record holds them.
+  repeated ProgramStatus program_status = 17;
+  // The manifest of `agent`, or else `found_agent`, as it was written, and where it came from,
+  // in words. Empty when neither has one.
+  string manifest = 18;
+  string manifest_source = 19;
+}
+
+// A process in a pane's foreground, as the kernel described it. Since 1.20.
+message CapturedProcess {
+  uint32 pid = 1;
+  // The kernel's name for it.
+  string name = 2;
+  // The basename of its argv[0], where the OS reports it apart from the name.
+  optional string argv0 = 3;
+  // Its arguments, when the kernel would say: `argv_known` tells none from an empty list.
+  repeated string argv = 4;
+  bool argv_known = 5;
+  // The MUSTER_AGENT it was started with.
+  optional string hint = 6;
 }
 
 message PaneText {

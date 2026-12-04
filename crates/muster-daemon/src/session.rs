@@ -674,6 +674,9 @@ pub(crate) enum Handled {
     /// A pane's text to read with the session unlocked, since a long page takes a while to
     /// format. It holds the pane's lock a batch of rows at a time.
     Read(Box<Reading>),
+    /// A pane's screen to capture with the session unlocked: it lists the pane's foreground
+    /// processes.
+    Capture(Box<crate::capture::Capturing>),
     /// Manifests to compile with the session unlocked, then put in use with
     /// [`Session::manifests_loaded`].
     Manifests(Box<Loading>),
@@ -1708,6 +1711,10 @@ impl Session {
                 },
                 P::Read(read) => match self.reading(&read) {
                     Ok(reading) => return Handled::Read(Box::new(reading)),
+                    Err(refused) => refused,
+                },
+                P::Capture(capture) => match self.capturing(&capture.pane) {
+                    Ok(capturing) => return Handled::Capture(Box::new(capturing)),
                     Err(refused) => refused,
                 },
                 P::CreateCanvas(_)
@@ -6583,6 +6590,19 @@ impl Session {
     }
 
     /// What reads the page `read` asks for, outside the lock.
+    pub(crate) fn capturing(&self, pane: &str) -> Result<crate::capture::Capturing, Reply> {
+        let pane = self.find_pane(pane)?;
+        let terminal = Self::need_terminal(pane)?;
+        Ok(crate::capture::Capturing {
+            io: Arc::clone(&terminal.io),
+            detecting: Arc::clone(&self.detecting),
+            agent: pane.record.agent.clone(),
+            agent_state: pane.record.agent_state(),
+            state_source: pane.record.state_source(),
+            program_status: pane.record.program_status.clone(),
+        })
+    }
+
     pub(crate) fn reading(&self, read: &pane_request::Read) -> Result<Reading, Reply> {
         let pane = self.find_pane(&read.pane)?;
         let terminal = Self::need_terminal(pane).map_err(|mut refused| {

@@ -562,6 +562,7 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
                 locked().reopen_canvas(*starting, document)
             }
             Handled::Read(reading) => reading.read(),
+            Handled::Capture(capturing) => capturing.capture(),
             // Outside the lock too: compiling reads the override directory, which can hang.
             Handled::Manifests(loading) => {
                 let loaded = loading.load();

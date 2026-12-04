@@ -159,7 +159,7 @@ pub(crate) fn look(io: &PaneIo, agent: &str, detecting: &Detecting, at_work: boo
 
 /// The screen as detection reads it, and the same screen as typed: a line for each row, a
 /// character for each character, with trailing blank rows dropped from both.
-fn views(grid: &Grid) -> (String, String) {
+pub(crate) fn views(grid: &Grid) -> (String, String) {
     let mut drawn: Vec<String> =
         grid.rows.iter().map(|row| row.text().trim_end().to_string()).collect();
     let mut typed: Vec<String> =

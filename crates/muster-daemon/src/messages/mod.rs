@@ -17,6 +17,7 @@ mod notices;
 pub(crate) mod peer;
 mod presence;
 mod prompt;
+pub(crate) use prompt::views;
 mod renames;
 mod stalls;
 mod store;
