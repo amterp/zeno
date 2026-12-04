@@ -30,6 +30,7 @@ pub mod events;
 pub mod harness;
 pub mod messaging;
 pub mod opening;
+mod plugins;
 mod redraw;
 pub mod render;
 mod starting;
@@ -171,6 +172,7 @@ fn run_command<W: Write>(
             let _ = writeln!(out, "{}", text.trim_end());
             return 0;
         }
+        args::Asking::Plugin(task) => return plugins::run(&task, json, out, errors),
         args::Asking::Install { adapter, dry_run } => {
             return match harness::install(adapter, dry_run, json, environment, out, errors) {
                 Ok(()) => 0,

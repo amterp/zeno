@@ -128,6 +128,9 @@ Settings live in `config.toml` (including `[plugins.<name>]` tuning tables, `[pa
 optional `init.lua` beside it for Lua plugin code (`docs/architecture.md`, Fencil: `config-toml-and-init-lua`,
 `lua-agent-plugins`, `package-fetching-and-pinning`).
 
+No daemon loads a plugin yet. `crates/muster-lua` is the runtime, the first step of `docs/lua-plugins.md`, and
+`muster plugin check` and `muster plugin test` run a plugin in it with no daemon (`muster docs plugins`).
+
 ## Driving Muster
 
 Everything a chord does, `muster` does. `muster window` says what a window is showing and what

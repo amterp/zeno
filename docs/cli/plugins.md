@@ -1,0 +1,151 @@
+# Checking and testing a Lua plugin
+
+`muster plugin check` and `muster plugin test` run a plugin's code on this machine, in the
+runtime a daemon will load it into, with no daemon and no window. No daemon loads plugins yet:
+these two commands are what there is to run one with. `docs/lua-plugins.md` in the repository
+is the design, and its section 11 is the whole Lua API.
+
+    muster plugin check ~/.muster/plugins/standup
+    muster plugin test ~/.muster/plugins/standup
+    muster plugin test ~/.muster/plugins/standup --json
+
+## What a plugin is
+
+A directory:
+
+    standup/
+      plugin.toml      what it is, read without running any code
+      init.lua         runs once at load; registers listeners, timers, actions, commands
+      lib/*.lua        optional; reached with require("lib.name")
+      tests/*.lua      optional; run by `muster plugin test`
+
+```toml
+name = "standup"     # lowercase letters, digits and `_`; the plugin's id everywhere
+version = "1.0.0"
+api = 1              # the lowest plugin API version it runs on
+summary = "Tells the person about a pane that has stayed blocked."
+impact = "Blocked panes are not brought to you"   # what is lost while it is broken
+
+[settings]           # the settings it reads, each with a type
+nudge_after = { type = "duration", default = "5m" }
+quiet_hours = { type = "bool", optional = true }
+```
+
+A setting's `type` is `string`, `int`, `number`, `bool`, `duration`, `percent` or `enum`, and
+an `enum` lists its `values`. A setting needs a `default` unless it is `optional`. Both
+commands also take a lone `init.lua`, or a directory with no `plugin.toml`, and read it as the
+`user` plugin, which declares no settings.
+
+## `muster plugin check`
+
+It compiles every `.lua` file, runs `init.lua`, and lists what the plugin registered with the
+file and line of each:
+
+    standup 1.0.0
+      listeners: 2
+        on("pane.state") at init.lua:4
+        on("timer") at init.lua:17
+      timers: 0
+      actions: 1
+        standup.snooze at init.lua:25
+      commands: 0
+    ok
+
+It exits 0 when the plugin loads and 1 when it does not, with an `error:` line for each problem:
+a syntax error in any file, an error `init.lua` raised, a `plugin.toml` key that is wrong.
+`init.lua` runs against a daemon that refuses everything, so a plugin that acts while loading
+gets `nil, "disabled"` back from the call and nothing happens.
+
+## `muster plugin test`
+
+It runs each `tests/*.lua` file. Every `t.case` in a file gets the plugin loaded fresh, an empty
+store, and a clock that starts at 2026-01-01 00:00:00 UTC and moves only when the test moves it.
+Nothing sleeps, and nothing reaches the network or the disk.
+
+```lua
+local t = require("muster.test")
+
+t.case("a pane blocked for five minutes is brought to the person", function()
+  local otter = t.pane{ callsign = "otter" }
+  t.state(otter, "blocked")
+  t.advance("299s")
+  t.expect_no_intent()
+  t.advance("1s")
+  t.expect_intent{ intent = "tell_person", about = otter }
+end)
+```
+
+It prints one line per case and exits 1 if a case failed, a file raised an error outside a
+case, or no case ran:
+
+    ok    tests/nudge.lua: a pane blocked for five minutes is brought to the person
+    FAIL  tests/nudge.lua: the wait is a setting
+          tests/nudge.lua:14: expected the intent {"intent":"tell_person"}, and the plugin asked for nothing
+    1 passed, 1 failed
+
+With `--json` it prints one document: `plugin`, `ok`, `passed`, `failed`, and `files`, each with
+its `cases` (`name`, `ok`, `error`, and `output`, the lines the case printed).
+
+### The test library
+
+Every call below except `t.case` and `t.eq` belongs inside a case. A call that changes the
+world also delivers the events a daemon would send for that change, so what the plugin reads
+and what it was told cannot disagree.
+
+| Call | |
+|---|---|
+| `t.case(name, fn)` | One test. It fails if `fn` raises. |
+| `t.eq(got, want, [what])` | Fails unless the two are equal, tables compared by content. |
+| `t.pane{...}` | Opens a pane and returns it. Any field a plugin reads on a pane can be given; `id` and `callsign` are made up when left out. `t.pane{ machine = "devenv", owned = false }` is a pane on another machine. Giving a closed pane's `id` reopens it. |
+| `t.group{...}` | Makes a group. `members` may be pane callsigns. |
+| `t.close(pane)`, `t.forget(pane)` | Close a pane, and end the time in which it can be reopened. |
+| `t.state(pane, to, [source])` | Change a pane's state. `source` defaults to `hook`. |
+| `t.facts(pane, {...})` | An agent's report: `context_used`, `model` and so on. |
+| `t.session(pane, id, [change])` | A new session id, or the same one `cleared` or `compacted`. |
+| `t.turn(pane, {...})` | A turn began. `typed_by` is `someone`, `doorbell` or `chore`. |
+| `t.orphan(pane, maker)` | A helper's maker closed. `nil` for the maker undoes it. |
+| `t.post{ group, from, to, body, urgent }` | A message was stored. Returns its sequence number. |
+| `t.read(member, group, through)` | A member read up to a message. |
+| `t.holding(member, group, {...})` | What a member holds unread. `nil` in place of the table means nothing. |
+| `t.busy(participant, answer)` | `busy`, `free` or `unknown`. |
+| `t.reach(in_reach)` | Whether the person can be reached. |
+| `t.link(machine, up)` | Take the link to a machine down or bring it up. While it is down that machine's panes read `unreachable`, and an intent for one ends `refused` with `unreachable`. |
+| `t.lose_next()` | The next intent for a machine whose link is down ends `lost` instead. |
+| `t.emit(name, payload)` | Another plugin's event, named `plugin.<id>.<name>`. |
+| `t.drop_observations(n)` | Lose the next `n` events, then deliver `resync`. |
+| `t.advance(duration)` | Move the clock, running each timer when it comes due. |
+| `t.config{...}`, `t.pane_config(pane, {...})` | Set the plugin's settings, for every pane or for one. |
+| `t.expect_intent{...}` | The next thing the plugin asked for must have these fields. Returns all of its fields. |
+| `t.expect_no_intent()` | The plugin asked for nothing since the last assertion. |
+| `t.intents()` | Everything it asked for since the last assertion, which counts as asserting on it. |
+| `t.finish(op, outcome, [reason])` | Answer an intent, which delivers `intent.done`. |
+| `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.emitted()`, `t.logged()` | What the plugin posted, published, drew, emitted and logged. |
+| `t.restart()` | Load the plugin again over the same store and clock, as a daemon restart does. |
+| `t.handoff()`, `t.handoff_refused()` | Hand the plugin's state to a newer daemon, or have that refused. |
+| `t.run_action(name, [args], [{ pane }])` | Run an action. Returns `stdout`, `stderr`, `exit` and `json`. |
+| `t.run_command(argv, [{ pane, cwd }])` | Run a command as typed after `muster`: a string, or a list of words. |
+| `t.fail_saves(failing)` | Make saving the store fail, as a full disk does. |
+| `t.now_ms()` | The fake clock's time. |
+
+An intent is matched by the fields the plugin's call was given, plus `intent`, the call's name
+(`compact`, `clear`, `type_when_ready`, `cancel`, `close_orphan`, `tell_maker`, `post`,
+`tell_person`, `wake_again`), and `op`. Where a field is a pane, pass the pane `t.pane`
+returned.
+
+A test file may `require` the plugin's own modules, such as `require("lib.thresholds")`, to
+test a function directly. It gets its own copy: the plugin under test is loaded separately for
+each case.
+
+## What a plugin runs under
+
+These hold in a daemon as they do under both commands.
+
+- A plugin has Lua 5.4's `string`, `table`, `math`, `utf8` and `coroutine` libraries, and
+  `os.time`, `os.date`, `os.clock` and `os.difftime`. It has no `io`, `debug` or `package`, no
+  `load`, `dofile` or `loadfile`, and `require` reaches only its own files.
+- A handler may run 10 million instructions and for 250 ms, and `init.lua` 50 million
+  instructions. Past that it is interrupted, and `pcall` does not catch the interruption.
+- A plugin's state may hold 16 MiB. One that asks for more is stopped until it is reloaded.
+- A handler that fails 5 times in a row, or 10 times in 10 minutes, is no longer run until the
+  plugin is reloaded. The plugin's other handlers carry on.
+- A plugin's store holds 256 KiB.

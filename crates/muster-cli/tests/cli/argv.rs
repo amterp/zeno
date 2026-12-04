@@ -525,6 +525,7 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         | Asking::Watch { .. }
         | Asking::WatchLayout { .. } => None,
         Asking::Print(_) => Some(json!("printing something this binary holds")),
+        Asking::Plugin(_) => Some(json!("reading a plugin's files on this machine")),
         Asking::Survey { closed: false } => {
             Some(json!("listing every open window under this home"))
         }

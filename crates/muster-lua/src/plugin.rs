@@ -676,6 +676,28 @@ fn decoration_from(opts: &mut Opts) -> mlua::Result<Decoration> {
     Ok(Decoration { kind, text, tone, progress_percent })
 }
 
+/// A function of the API. An error it raises, a wrong argument among them, is given the place
+/// in the plugin's source that made the call, as an error raised in Lua has.
+fn located<A, R, F>(lua: &Lua, function: F) -> mlua::Result<Function>
+where
+    A: mlua::FromLuaMulti,
+    R: mlua::IntoLuaMulti,
+    F: Fn(&Lua, A) -> mlua::Result<R> + Send + 'static,
+{
+    lua.create_function(move |lua, given: MultiValue| {
+        let at = |message: String| match caller(lua).as_str() {
+            "?" => mlua::Error::runtime(message),
+            place => mlua::Error::runtime(format!("{place}: {message}")),
+        };
+        let given = A::from_lua_multi(given, lua)
+            .map_err(|error| at(format!("wrong argument: {}", crate::runtime::describe(&error))))?;
+        function(lua, given).map_err(|error| match error {
+            mlua::Error::RuntimeError(message) => at(message),
+            other => other,
+        })
+    })
+}
+
 /// Makes the plugin's state: the sandbox, the instruction hook, and `muster`.
 pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
     let lua = sandbox::new_state(shared.env.limits.memory_bytes)?;
@@ -789,7 +811,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "log",
-        lua.create_function(move |_, (level, event, fields): (String, String, Value)| {
+        located(lua, move |_, (level, event, fields): (String, String, Value)| {
             let well_formed = !event.is_empty()
                 && event.len() <= 64
                 && event.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.');
@@ -826,7 +848,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "on",
-        lua.create_function(move |lua, (kind, second, third): (String, Value, Value)| {
+        located(lua, move |lua, (kind, second, third): (String, Value, Value)| {
             registering(&this, "muster.on")?;
             let (opts, func) = match (&second, &third) {
                 (Value::Function(_), Value::Nil) => (Value::Nil, second),
@@ -873,7 +895,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         let name = if repeating { "every" } else { "after" };
         raw.set(
             name,
-            lua.create_function(move |lua, (length, func): (Value, Value)| {
+            located(lua, move |lua, (length, func): (Value, Value)| {
                 let what = format!("muster.{name}");
                 if repeating {
                     registering(&this, &what)?;
@@ -910,7 +932,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "cancel",
-        lua.create_function(move |_, id: u64| {
+        located(lua, move |_, id: u64| {
             this.state().tickers.retain(|ticker| ticker.id != id);
             Ok(())
         })?,
@@ -919,7 +941,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "action",
-        lua.create_function(move |lua, (name, spec, func): (String, Value, Function)| {
+        located(lua, move |lua, (name, spec, func): (String, Value, Function)| {
             registering(&this, "muster.action")?;
             let spec = json_arg("muster.action", &spec)?;
             let spec = ActionSpec::parse(this.id(), &name, &spec).map_err(wrong)?;
@@ -941,7 +963,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "command",
-        lua.create_function(move |lua, (name, spec, runs): (String, Value, Table)| {
+        located(lua, move |lua, (name, spec, runs): (String, Value, Table)| {
             registering(&this, "muster.command")?;
             let spec = json_arg("muster.command", &spec)?;
             let spec = CommandSpec::parse(this.id(), &name, &spec).map_err(wrong)?;
@@ -975,7 +997,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "panes",
-        lua.create_function(move |lua, ()| {
+        located(lua, move |lua, ()| {
             let world = this.world();
             let panes = lua.create_table()?;
             for pane in &world.panes {
@@ -989,7 +1011,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "pane",
-        lua.create_function(move |lua, reference: Option<String>| {
+        located(lua, move |lua, reference: Option<String>| {
             let world = this.world();
             match reference.as_deref().and_then(|reference| world.pane(reference)) {
                 Some(pane) => {
@@ -1004,7 +1026,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "groups",
-        lua.create_function(move |lua, ()| {
+        located(lua, move |lua, ()| {
             let groups =
                 serde_json::to_value(&this.world().groups).map_err(mlua::Error::external)?;
             json_to_lua(lua, &groups)
@@ -1014,7 +1036,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "person",
-        lua.create_function(move |lua, ()| {
+        located(lua, move |lua, ()| {
             let person =
                 serde_json::to_value(&this.world().person).map_err(mlua::Error::external)?;
             json_to_lua(lua, &person)
@@ -1024,7 +1046,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "machine",
-        lua.create_function(move |lua, ()| {
+        located(lua, move |lua, ()| {
             let machine =
                 serde_json::to_value(&this.world().machine).map_err(mlua::Error::external)?;
             json_to_lua(lua, &machine)
@@ -1034,7 +1056,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "holding",
-        lua.create_function(move |lua, ()| {
+        located(lua, move |lua, ()| {
             let holding = this.env.host().holding();
             let holding = serde_json::to_value(&holding).map_err(mlua::Error::external)?;
             json_to_lua(lua, &holding)
@@ -1044,18 +1066,18 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "busy",
-        lua.create_function(move |_, participant: String| {
+        located(lua, move |_, participant: String| {
             Ok(this.env.host().busy(&participant).as_str())
         })?,
     )?;
 
     let this = Arc::clone(shared);
-    raw.set("now_ms", lua.create_function(move |_, ()| Ok(this.env.clock.now_ms()))?)?;
+    raw.set("now_ms", located(lua, move |_, ()| Ok(this.env.clock.now_ms()))?)?;
 
     let this = Arc::clone(shared);
     raw.set(
         "config",
-        lua.create_function(move |lua, pane: Option<String>| {
+        located(lua, move |lua, pane: Option<String>| {
             let state = this.state();
             map_to_lua(lua, state.settings.for_pane(pane.as_deref()))
         })?,
@@ -1064,7 +1086,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "submit",
-        lua.create_function(move |lua, (name, pane, opts): (String, Option<String>, Value)| {
+        located(lua, move |lua, (name, pane, opts): (String, Option<String>, Value)| {
             let what = match (name.as_str(), &pane) {
                 ("post" | "tell_person" | "wake_again", _) => format!("muster.{name}"),
                 _ => format!("pane:{name}"),
@@ -1100,7 +1122,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "retry",
-        lua.create_function(move |lua, id: u64| match this.env.host().retry(this.id(), id) {
+        located(lua, move |lua, id: u64| match this.env.host().retry(this.id(), id) {
             Ok(()) => Ok(done(Value::Boolean(true))),
             Err(reason) => refused(lua, reason),
         })?,
@@ -1109,7 +1131,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "store_get",
-        lua.create_function(move |lua, (pane, key): (Option<String>, String)| {
+        located(lua, move |lua, (pane, key): (Option<String>, String)| {
             let state = this.state();
             match state.kept.get(pane.as_deref(), &key) {
                 Some(value) => json_to_lua(lua, value),
@@ -1121,7 +1143,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "store_set",
-        lua.create_function(move |lua, (pane, key, value): (Option<String>, String, Value)| {
+        located(lua, move |lua, (pane, key, value): (Option<String>, String, Value)| {
             let value = json_arg("store:set", &value)?;
             let mut state = this.state();
             if value.is_null() {
@@ -1139,7 +1161,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "store_delete",
-        lua.create_function(move |_, (pane, key): (Option<String>, String)| {
+        located(lua, move |_, (pane, key): (Option<String>, String)| {
             Ok(this.state().kept.delete(pane.as_deref(), &key))
         })?,
     )?;
@@ -1147,15 +1169,13 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "store_keys",
-        lua.create_function(move |_, pane: Option<String>| {
-            Ok(this.state().kept.keys(pane.as_deref()))
-        })?,
+        located(lua, move |_, pane: Option<String>| Ok(this.state().kept.keys(pane.as_deref())))?,
     )?;
 
     let this = Arc::clone(shared);
     raw.set(
         "schedule",
-        lua.create_function(move |lua, opts: Value| {
+        located(lua, move |lua, opts: Value| {
             let mut opts = Opts::new("muster.schedule", &opts)?;
             let key = opts.required("key")?;
             let at_ms = match (opts.duration("after")?, opts.whole("at_ms")?) {
@@ -1196,7 +1216,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "unschedule",
-        lua.create_function(move |_, key: String| {
+        located(lua, move |_, key: String| {
             let mut state = this.state();
             let before = state.kept.timers().to_vec();
             let removed = state.kept.unschedule(&key).is_some();
@@ -1212,7 +1232,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "scheduled",
-        lua.create_function(move |lua, ()| {
+        located(lua, move |lua, ()| {
             let timers =
                 serde_json::to_value(this.state().kept.timers()).map_err(mlua::Error::external)?;
             json_to_lua(lua, &timers)
@@ -1222,7 +1242,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "record",
-        lua.create_function(
+        located(
+            lua,
             move |lua,
                   (namespace, key, pane, value, opts, delete): (
                 String,
@@ -1285,35 +1306,33 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "decorate",
-        lua.create_function(
-            move |lua, (pane, key, spec, remove): (String, String, Value, bool)| {
-                let what = if remove { "pane:undecorate" } else { "pane:decorate" };
-                if key.is_empty() || key.len() > 64 {
-                    return Err(wrong(format!("{what}: a decoration's key is 1 to 64 bytes")));
-                }
-                let decoration = if remove {
-                    None
-                } else {
-                    let mut opts = Opts::new(what, &spec)?;
-                    let decoration = decoration_from(&mut opts)?;
-                    opts.done()?;
-                    Some(decoration)
-                };
-                let publication = Publication::Decoration { pane, key, decoration };
-                let published = caps::check(&publication)
-                    .and_then(|()| this.env.host().publish(this.id(), publication));
-                match published {
-                    Ok(()) => Ok(done(Value::Boolean(true))),
-                    Err(reason) => refused(lua, reason),
-                }
-            },
-        )?,
+        located(lua, move |lua, (pane, key, spec, remove): (String, String, Value, bool)| {
+            let what = if remove { "pane:undecorate" } else { "pane:decorate" };
+            if key.is_empty() || key.len() > 64 {
+                return Err(wrong(format!("{what}: a decoration's key is 1 to 64 bytes")));
+            }
+            let decoration = if remove {
+                None
+            } else {
+                let mut opts = Opts::new(what, &spec)?;
+                let decoration = decoration_from(&mut opts)?;
+                opts.done()?;
+                Some(decoration)
+            };
+            let publication = Publication::Decoration { pane, key, decoration };
+            let published = caps::check(&publication)
+                .and_then(|()| this.env.host().publish(this.id(), publication));
+            match published {
+                Ok(()) => Ok(done(Value::Boolean(true))),
+                Err(reason) => refused(lua, reason),
+            }
+        })?,
     )?;
 
     let this = Arc::clone(shared);
     raw.set(
         "emit",
-        lua.create_function(move |lua, (name, payload): (String, Value)| {
+        located(lua, move |lua, (name, payload): (String, Value)| {
             if !is_name(&name) {
                 return Err(wrong(format!(
                     "muster.emit: `{name}` is not an event name: lowercase letters, digits and \

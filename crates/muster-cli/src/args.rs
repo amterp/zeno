@@ -86,6 +86,8 @@ pub enum Asking {
         read: Box<Request>,
     },
     Print(String),
+    /// A Lua plugin's files, read from this machine's disk and answered here.
+    Plugin(PluginTask),
     /// Every window on this machine, asked the same thing and answered together.
     Survey {
         closed: bool,
@@ -410,11 +412,38 @@ enum What {
         schema: bool,
     },
 
+    /// Check a Lua plugin or run its tests, with no daemon and no window
+    Plugin {
+        #[command(subcommand)]
+        doing: WithPlugin,
+    },
+
     /// Print a completion script for a shell
     Completions {
         /// The shell to write for
         shell: Shell,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum WithPlugin {
+    /// Compile a plugin's files, run its init.lua, and list what it registers
+    Check {
+        /// The plugin's directory, or an init.lua
+        path: PathBuf,
+    },
+    /// Run the plugin's tests/*.lua against a fake clock, store and daemon
+    Test {
+        /// The plugin's directory
+        path: PathBuf,
+    },
+}
+
+/// What `muster plugin` was asked to do with the files at a path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginTask {
+    Check(PathBuf),
+    Test(PathBuf),
 }
 
 fn installing(verb: &HarnessVerb, here: Option<&Path>) -> Result<Asking, Failure> {
@@ -1545,6 +1574,10 @@ pub fn parse(
         })),
         What::Harness { verb } => installing(verb, here)?,
         What::Docs { topic, schema } => Asking::Print(documentation(topic.as_deref(), *schema)?),
+        What::Plugin { doing } => Asking::Plugin(match doing {
+            WithPlugin::Check { path } => PluginTask::Check(path.clone()),
+            WithPlugin::Test { path } => PluginTask::Test(path.clone()),
+        }),
         What::Completions { shell } => Asking::Print(completions(*shell)),
     };
 
@@ -1715,6 +1748,7 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
             "`muster window new` opens a window rather than acting in one".to_string()
         }
         Asking::Print(_)
+        | Asking::Plugin(_)
         | Asking::CloseWindow(_)
         | Asking::Install { .. }
         | Asking::RefreshAdapter { .. }

@@ -47,6 +47,28 @@ impl Checked {
     }
 }
 
+impl Checked {
+    pub fn to_json(&self) -> crate::host::Json {
+        let list = |registered: &[Registered]| {
+            registered
+                .iter()
+                .map(|one| serde_json::json!({ "handler": one.handler, "at": one.at }))
+                .collect::<Vec<_>>()
+        };
+        let status = self.status.as_ref();
+        serde_json::json!({
+            "plugin": self.plugin,
+            "version": self.version,
+            "ok": self.ok(),
+            "errors": self.errors,
+            "listeners": status.map(|status| list(&status.listeners)),
+            "timers": status.map(|status| list(&status.timers)),
+            "actions": status.map(|status| list(&status.actions)),
+            "commands": status.map(|status| list(&status.commands)),
+        })
+    }
+}
+
 pub fn check(source: &PluginSource) -> Checked {
     let mut errors = Vec::new();
     match sandbox::new_state(Limits::default().memory_bytes) {

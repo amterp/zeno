@@ -2081,6 +2081,15 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    `Clock`, `PluginStore` in memory, the loader, `muster.on`, timers, the store API, the test
    library, `muster plugin check` and `test`. No daemon change. Ends with a toy plugin's tests
    passing in the gate.
+   **Built**, as `crates/muster-lua`, with the toy plugin in its `tests/plugins/toy`. It differs
+   from the signatures of section 4.2 in these ways, each of which step 2 builds on: `Host` has `retry`,
+   which carries `muster.retry`; `Clock` has `utc_offset_s`, for `os.date` and a command's `time`
+   argument; `Observation` has `to`, naming the one plugin it is for, and `name`, the full name of
+   a `plugin.<id>.<name>` event; `World` lists the closed panes that can still be reopened, and
+   its machine has a `home`; a handler's snapshot is taken at its first read; and an event from
+   `muster.emit` reaches the other plugins inside the runtime, with a chain cut off at 256. A
+   tripped breaker shows in `status()` and the log, and its banner waits for step 9. `./dev` does
+   not run `check` over `plugins/` yet, because no built-in plugin exists until step 2.
 2. **The daemon hosts it.** The worker, observations from `Session::emit` and messaging, the pane
    and messaging facts, `state_source`, the file-backed store and its handoff, built-in plugins in
    the data directory, `muster plugin list`, `status`, `disable`, the run log events. Protocol 1.21.
