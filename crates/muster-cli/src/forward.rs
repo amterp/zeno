@@ -98,13 +98,13 @@ pub(crate) fn open(
         .filter(|port| *port != 0)
         .ok_or_else(|| Trouble::Refused("the window returned an invalid port".into()))?;
     let url = format!("http://127.0.0.1:{port}/");
-    open_url(&url, window_socket, &request.window, environment)?;
+    open_url(&url, &window_socket, &request.window, environment)?;
     Ok(if json { json!({ "url": url }).to_string() } else { url })
 }
 
 fn open_url(
     url: &str,
-    window_socket: String,
+    window_socket: &str,
     window: &str,
     environment: &BTreeMap<String, String>,
 ) -> Result<(), Trouble> {
@@ -113,7 +113,7 @@ fn open_url(
     let own_cli = std::env::current_exe().map_err(|error| Trouble::Refused(error.to_string()))?;
     let mut opening = Command::new(own_cli);
     opening
-        .args(["open", url, "--socket", &window_socket])
+        .args(["open", url, "--socket", window_socket])
         .env_clear()
         .envs(environment)
         .stdin(Stdio::null());

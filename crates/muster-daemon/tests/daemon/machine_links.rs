@@ -297,20 +297,16 @@ fn forwards_and_copy_use_the_configured_master_in_devenv() {
     let Some(Address::Port(remote_port)) = reverse.bound.unwrap().address else {
         panic!("reverse forward did not return a TCP port");
     };
-    let host_ip = remote.shell("set -- $(hostname -I); printf '%s' \"$1\"").unwrap();
-    assert!(!host_ip.is_empty());
+    let host_ip = remote
+        .shell("set -- $(hostname -I); printf '%s' \"$1\"")
+        .unwrap()
+        .parse::<Ipv4Addr>()
+        .unwrap();
+    assert!(!host_ip.is_loopback());
+    let connect = muster_ssh::quoted(&format!("exec 3<> /dev/tcp/{host_ip}/{remote_port}"));
     assert!(
-        remote
-            .run(&[
-                "curl",
-                "-fsS",
-                "--noproxy",
-                "'*'",
-                "--max-time",
-                "1",
-                &format!("http://{host_ip}:{remote_port}/")
-            ])
-            .is_err()
+        remote.shell(&format!("timeout 2 bash -c {connect}")).is_err(),
+        "the reverse listener accepts a TCP connection on {host_ip}:{remote_port}"
     );
     let local = forward(
         &mut control,
