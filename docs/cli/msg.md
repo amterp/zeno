@@ -212,9 +212,9 @@ in quotes, with any quote or backslash in it escaped, so it cannot pass for the 
 The message counts as read only once the harness reports a prompt holding that wake; a wake
 typed and never accepted leaves it unread. Claude Code reports a prompt to every one of its prompt
 hooks at once, so a wake that another of your hooks blocks still counts as read. A message with a character that reorders or hides text,
-such as a bidirectional control, is never carried. A person's reply to the agent's question shows
-its answer and the question's number, and still names the read, which marks it read with the
-question beside it:
+such as a bidirectional control, is never carried. A person's reply to the agent's question, when it
+is the answer alone with no note under it, shows the answer and the question's number, and still
+names the read, which marks it read with the question beside it:
 
     [muster] g: 1 new (#9), 1 to you, from @human. @human answered #5: "Answer: Run it now". Read: muster msg read --group g
 
