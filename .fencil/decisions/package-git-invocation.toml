@@ -1,0 +1,15 @@
+id = "package-git-invocation"
+question = "How does Muster run git to fetch packages, and how is it authenticated?"
+tags = ["packages", "security"]
+paths = ["crates/muster-cli/src/package/git.rs"]
+
+[[revisions]]
+id = "a1bkxxv1"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Muster runs the system `git` as a child process, with the person's own configuration, credential helpers and ssh agent, and keeps no credentials of its own and links no git library. A command run from a terminal lets git prompt. `muster package update --auto`, which the app runs at launch, sets `GIT_TERMINAL_PROMPT=0` and `GIT_SSH_COMMAND=\"ssh -o BatchMode=yes\"`, so it fails rather than waiting on a prompt nobody can answer. `update` fetches the branch; `fetch` and a pin no branch holds any longer fetch the pinned commit by id."
+why = "Every person who uses git already has authentication working for it, including private repositories and corporate setups; anything Muster held itself would be a second set of secrets to store and a second way to get it wrong. A git library would add a large dependency and still need the person's credentials. The launch-time run has no terminal, so a prompt there would hang a thread forever."
+review = "Overnight design decision for morning review"

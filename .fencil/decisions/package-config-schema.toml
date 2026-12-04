@@ -1,0 +1,15 @@
+id = "package-config-schema"
+question = "What does a [packages.<name>] block in config.toml hold, and what may a source be?"
+tags = ["packages", "config"]
+paths = ["crates/muster-core/src/packages.rs", "docs/configuration.md"]
+
+[[revisions]]
+id = "ckflh950"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "`source` (a git URL, or the path of a git repository on this machine), `commit` (a whole commit id, 40 or 64 lowercase hex digits), optional `branch` (what `update` follows; the source's default branch when absent) and optional `auto_update` (false unless set), with unknown keys refused. The block's key is the package's name: a lowercase letter, then up to 63 lowercase letters, digits, `_` or `-`. A path source is fetched, exported and pinned exactly as a URL is, and a relative path is written as an absolute one."
+why = "A pin that is anything short of a whole commit id, such as a branch or tag name, would move without a command of the person's, which is what pinning exists to prevent. `auto_update` is per block because the owner's ruling makes opting in per source. Treating a local path like a URL keeps one code path and one meaning of \"pinned\"; live editing of one's own harnesses and plugins is what `~/.muster/harnesses/` and `~/.muster/plugins/` are for. The name pattern keeps a package's name a directory name on every machine and a word in a command."
+review = "Overnight design decision for morning review"

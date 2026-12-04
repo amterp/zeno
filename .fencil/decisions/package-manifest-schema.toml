@@ -1,0 +1,15 @@
+id = "package-manifest-schema"
+question = "What does a package's muster-package.toml hold?"
+tags = ["packages"]
+paths = ["crates/muster-cli/src/package/store.rs", "docs/cli/packages.md"]
+
+[[revisions]]
+id = "1eg2y5xj"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "`name` (required, matching the package-name pattern), and optionally `summary` and `version`, both text that `muster package list` shows. Unknown keys are refused. A package must hold at least one harness directory in `harnesses/`, plugin in `plugins/` or theme in `themes/<name>.toml`. `muster package add` names the package after the manifest's `name` unless `--name` gives another."
+why = "The manifest only has to say what the package is called and describe it: what it provides is read from its directories, so declaring that again could only disagree with them. Refusing unknown keys matches `plugin.toml` and `config.toml`, where a key nobody reads is usually a misspelling. No minimum Muster or plugin API version is declared for the package as a whole, since each plugin already declares its own `api` and each harness manifest its detection engine."
+review = "Overnight design decision for morning review"

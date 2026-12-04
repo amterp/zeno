@@ -1,0 +1,15 @@
+id = "package-store-layout"
+question = "Where do installed packages live on disk, and how is a new version put in use?"
+tags = ["packages"]
+paths = ["crates/muster-core/src/packages.rs", "crates/muster-cli/src/package/store.rs"]
+
+[[revisions]]
+id = "kfb91t5d"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "`~/.muster/packages/<name>` is a symlink to `~/.muster/packages/.versions/<name>/<commit>/`, a plain export of that commit made with `git archive` (no `.git` in it), holding a hidden `.muster-package` record of the name, source and commit. Each package's fetched history is a bare repository at `~/.muster/packages/.repos/<name>.git`. An install exports into `.staging/`, writes the record, validates the export, renames it into `.versions/`, and renames a new link over `<name>`; the previous version is deleted only after that. Every reader follows `<name>`, takes only directories whose record names them, and passes over dot-names."
+why = "One `rename` of a link is the whole switch, so a reader sees the old version or the new one and never half of either, and a refused or interrupted install leaves the old one in use: the owner's ruling asks that an update be validated before it replaces what is loaded. Keeping history out of the export means loaders, the SSH sync and validation read only the files of one commit. Theme lookup already read `~/.muster/packages/<package>/`, so that path stays. The same link-swap pattern is what the harness sync uses on a far machine."
+review = "Overnight design decision for morning review"

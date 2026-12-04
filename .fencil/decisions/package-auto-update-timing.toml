@@ -1,0 +1,15 @@
+id = "package-auto-update-timing"
+question = "When does a package with auto_update = true update?"
+tags = ["packages", "security"]
+paths = ["crates/muster-seam/src/launch_job.rs", "crates/muster-seam/src/handler.rs"]
+
+[[revisions]]
+id = "n4ffo643"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "When the app launches, once, through this build's CLI as `muster package update --auto` on a thread of its own, the way `refresh_adapters_at_launch` runs. Not when `config.toml` is saved or reloaded."
+why = "The owner's ruling allows fetching at launch or config reload only for a source that opted in. Reload is the wrong moment here: `muster package` writes `config.toml` itself and the app reads the file again at every save, so updating on reload would reach the network at every save, including the save each update makes. Launch is a moment the person chose, and failures land in the run log as a DIS warning naming the command to run by hand."
+review = "Overnight design decision for morning review"

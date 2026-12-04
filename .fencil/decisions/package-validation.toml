@@ -1,0 +1,15 @@
+id = "package-validation"
+question = "What is checked in a package's commit before it replaces what is installed?"
+tags = ["packages", "security"]
+paths = ["crates/muster-cli/src/package/store.rs", "crates/muster-adapters/src/contained.rs"]
+
+[[revisions]]
+id = "29v8mhz6"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The manifest; every harness directory, read as `muster harness check` reads one; every plugin's `plugin.toml` and files, read as the loader reads them, without running any of its code; every theme, read as a reload reads one; and the whole export, walked by the same containment walk the harness sync uses, so a link leading out of the package or to a directory refuses the commit. Caps: 4096 files and directories and 64 MiB per package. A refused commit changes nothing on disk or in `config.toml`."
+why = "The owner's ruling asks for manifest, plugin and theme checks and symlink containment before an update replaces loaded state. Not running plugin code at check time means that fetching and updating a package never executes anything it brought: `muster plugin check`, which does run `init.lua` in the sandbox, stays a separate, deliberate step. One containment walk shared with the sync means a link that would be refused on its way to an SSH machine is refused at install too."
+review = "Overnight design decision for morning review"

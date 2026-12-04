@@ -1,0 +1,15 @@
+id = "package-ssh-sync"
+question = "What of an installed package reaches an SSH machine, and when?"
+tags = ["packages", "ssh", "harnesses"]
+paths = ["crates/muster-daemon-client/src/directory_sync.rs", "crates/muster-daemon/src/machine_links.rs", "crates/muster-seam/src/session/machine_links.rs"]
+
+[[revisions]]
+id = "g9xutwj8"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Each installed package's harness directories, with its `.muster-package` record, go to `~/.muster/synced/packages/<name>/` on every SSH machine whose daemon Muster installs, at every connect and config save, by the harness sync's own one-rename copy, whether or not `sync_harnesses` is on. The far daemon reads them as the package layer, under a package of its own of the same name. Plugins and themes do not go this way. With no package installed, the far copy is removed."
+why = "The owner's ruling is that SSH machines receive package files over the daemon link and never clone. Unlike `~/.muster/harnesses/`, which `sync_harnesses` gates because it sends a person's own files, a package is content the person explicitly named to Muster, and its plugins reach every daemon through the plugin push regardless. Plugins travel with that push, and only the app reads a theme, so sending either here would be a second copy nothing reads."
+review = "Overnight design decision for morning review"

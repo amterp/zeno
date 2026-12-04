@@ -1,0 +1,15 @@
+id = "package-commands"
+question = "Which commands manage packages, what does update print, and which of config.toml and disk is the truth?"
+tags = ["packages", "cli"]
+paths = ["crates/muster-cli/src/package.rs", "docs/cli/packages.md"]
+
+[[revisions]]
+id = "iucipyco"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "`add`, `update`, `remove` and `list`, as the card names them, and a fifth, `fetch [name]`, which installs the commit `config.toml` pins without moving any pin. `update` prints, per package, the old and new short commit ids with the commit count, what each kind gained (`+`), changed (`~`, by a digest of the item's files) and lost (`-`), and the newest ten commit subjects then \"and N more\"; \"already the newest commit on <branch>\" when nothing moved; and for a refusal, why and that the previous version stays. `config.toml` is what the commands make the disk match; loaders read only what is installed. `list` gives each package a state: installed, missing (named, not fetched), differs (installed at another commit than the pin) or unlisted (installed, no block), with the command that resolves it. Every command takes `--json`."
+why = "A config synced between machines by dotfiles names packages a machine never fetched, and the owner's card says such a package is listed and fetched when asked. `update` is the wrong answer there because it moves pins, so `fetch` installs exactly what the file says. Loaders reading only the disk keeps them free of git and of config parsing on a machine that may have no config, such as an SSH machine. The update summary is what a person needs to decide whether to keep an update: what changed in Muster's terms, then the history."
+review = "Overnight design decision for morning review"
