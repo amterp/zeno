@@ -341,21 +341,19 @@ fn an_override_saved_while_the_daemon_runs_applies() {
     until_detected(&mut control, "p1", None, proto::AgentState::Unknown);
 }
 
-/// Loading manifests reads the override directory, which can sit on a mount that hangs. A FIFO
-/// stands in for one: reading it waits until somebody opens its other end.
+/// Loading manifests reads the override directory, which can sit on a mount that hangs. A debug
+/// daemon's load hold stands in for one, since the loader refuses any file that would hang it.
 #[test]
 fn a_manifest_load_that_hangs_holds_up_no_other_request() {
     let home = Home::new("hung", &[], &[]);
-    let daemon = home.daemon();
+    let hold = home.0.join("hold");
+    let daemon = home.daemon_with(&[("MUSTER_DAEMON_DETECT_HOLD", hold.to_str().unwrap())]);
     until(
         "the daemon's first manifest load",
         || written(&daemon.root().join("daemon.log")).contains("daemon.detect.loaded"),
         (),
     );
-    let fifo = home.overrides().join("claude.toml");
-    let path = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
-    // SAFETY: mkfifo reads a NUL-terminated path the test owns.
-    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    std::fs::write(&hold, "").unwrap();
 
     let mut sending = daemon.connect();
     sending.send(session(proto::session_request::Request::SendManifests(
@@ -369,9 +367,8 @@ fn a_manifest_load_that_hangs_holds_up_no_other_request() {
         let _ = answered.send(snapshot(&mut control));
     });
     let took = answer.recv_timeout(Duration::from_secs(1));
-    // Lets the load finish, whatever the verdict.
-    drop(std::fs::OpenOptions::new().write(true).open(&fifo));
-    assert!(took.is_ok(), "a snapshot waited on a manifest load reading a hung file");
+    std::fs::remove_file(&hold).unwrap();
+    assert!(took.is_ok(), "a snapshot waited on a manifest load that hangs");
 }
 
 #[test]

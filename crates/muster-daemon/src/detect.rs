@@ -76,8 +76,10 @@ impl Directories {
         if let Some(synced) = self.synced.as_deref() {
             let mut stamp = std::ffi::OsString::from("synced stamp ");
             stamp.push(
-                std::fs::read_to_string(synced.join(muster_daemon_client::harness_sync::STAMP))
-                    .unwrap_or_default(),
+                muster_adapters::directory::read_regular(
+                    &synced.join(muster_daemon_client::harness_sync::STAMP),
+                )
+                .unwrap_or_default(),
             );
             seen.push((stamp, 0, None));
             seen.extend(harnesses_fingerprint(synced).into_iter().map(|(name, size, modified)| {
@@ -336,6 +338,24 @@ fn overrides_look() -> Duration {
     OVERRIDES_LOOK
 }
 
+/// In a debug build, a file whose existence holds every manifest load back, so a test can stand in
+/// for a load reading a mount that hangs: the loader refuses any file that would hang it, a named
+/// pipe included. A load waits at most [`HOLD_PATIENCE`], so a test that never lets go fails
+/// rather than hanging.
+const HOLD_SAID: &str = "MUSTER_DAEMON_DETECT_HOLD";
+const HOLD_PATIENCE: Duration = Duration::from_secs(30);
+
+fn held() {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let Some(hold) = std::env::var_os(HOLD_SAID) else { return };
+    let until = Instant::now() + HOLD_PATIENCE;
+    while Path::new(&hold).exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// A debug build's [`Detector::SCREEN_WAIT`] in milliseconds, when set, so a test need not wait
 /// ten minutes for a wait read off the screen to run out.
 const SCREEN_WAIT_SAID: &str = "MUSTER_DAEMON_SCREEN_WAIT_MS";
@@ -456,6 +476,7 @@ fn load(app: &[(String, String)], directories: &Directories) -> Loaded {
     // which can take long enough under load for a file to be saved meanwhile. So it is looked at
     // on both sides of the load, and a load it changed during reads as unknown, which the next
     // look loads again.
+    held();
     let before = directories.fingerprint();
     let (manifests, warnings) = Manifests::load(&directories.sources(app));
     let after = directories.fingerprint();
