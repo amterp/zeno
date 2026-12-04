@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-claude-code-pane-reads",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796402765596,
+  "creator": "Alexander Terp",
+  "description": "Seen 2026-12-04 by an integrator compacting worker panes: after `muster pane compact --pane \u003cp\u003e`, `muster window --json` reported the pane `done` (with its old context_used, 62%) while its screen showed \"Compacting conversation… esc to interrupt\". So `muster pane wait --until idle,done`, the obvious way to wait for a compaction to finish, returned at once, before the compaction ran, and a message sent next arrived mid-compaction. It happened on several compactions in a row. A compaction Muster typed should read `working` until the harness reports it finished (Claude Code's PostCompact hook reports it), or `pane compact` should offer a way to wait for it to finish.\n\nagent-approved: fixes a defect (the pane state disagrees with what the agent is doing).",
+  "id": "a_3BSRMH3R0",
+  "position": "b2S",
+  "provenance": "agent-approved",
+  "title": "A Claude Code pane reads done, not working, while Muster's own compaction of it runs",
+  "type": "bug",
+  "updated_at_millis": 1796402765596,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796402765596}
+  ]
+}
