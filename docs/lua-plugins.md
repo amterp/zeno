@@ -921,11 +921,19 @@ cross either, so `muster.retry` after a takeover runs the intent again, as it do
 So across a handoff or a restart an intent is delivered at least once if the plugin asks again, and
 nothing stops a second run except the intent's own guards. A plugin therefore records an intent as
 done when `intent.done` says so, not when it submits, and asks again from `daemon.started` for
-whatever its store does not show as done. That is safe where a guard makes a repeat harmless, which
-covers the built-in plugins: a compaction that ran raised the pane's context generation, so the
-repeat is refused with `context_changed`; a wake-again names the message it is for; a notice names
-its block. Typing with no such guard, which is what the `wake` plugin does, can happen twice, and
-section 11.7 says so.
+whatever its store does not show as done. That is safe where a guard makes a repeat harmless: a
+compaction that ran raised the pane's context generation, so the repeat is refused with
+`context_changed`; a wake-again names the message it is for; a notice to the person names its
+block. A post has no such guard. A nudge or a notice to a maker that was stored, and whose
+completion was then lost, is posted a second time, and each port says in its commit whether it
+accepts that or records more. Typing with no guard, which is what the `wake` plugin does, can also
+happen twice, and section 11.7 says so.
+
+When the context generation rises, the daemon also clears the pane's `context_used` until the
+agent next reports it. Otherwise a successor judging from `daemon.started` would apply the last
+percentage of the old context under the new generation, and compact an agent that had just been
+compacted. The compaction port tests a takeover between the agent taking the line and its next
+report.
 
 An older daemon has no plugins and sends no `PluginState`. A successor that receives none loads
 from the files, or starts empty.
@@ -1408,9 +1416,11 @@ Each step is saved before the next can be seen from outside:
 
 1. **Raising.** Before it stores the message, the raising daemon gives the banner an `id`, unique
    for good, and writes `banners: { "<key>": { id } }` into the plugin's store file, saved at once.
-   `PluginBanner` carries the `id`. A daemon that crashes after this and before the post leaves a
-   pending key with no message; the intent's operation never completed, so at the next start the
-   entry is removed and the plugin, judging again from `daemon.started`, raises it again.
+   `PluginBanner` carries the `id`. A daemon that crashes after this cannot tell, from a pending
+   entry with no completion, whether the message was stored: a group's home elsewhere may hold it.
+   So at start it does not remove the entry. It asks the place the message would be for a message
+   carrying that `id`, keeps the entry if there is one, and posts the banner again under the same
+   `id` if there is not. Posting under an `id` a message already carries stores nothing.
 2. **Answering.** The daemon that stores a reply to such a message delivers the answer to the
    machine named: to itself directly, to another with `plugin.banner_answered` over the link.
 3. **Receiving.** The raising daemon matches the answer on the `id`, not the key, so an answer to
