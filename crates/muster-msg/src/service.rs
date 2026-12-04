@@ -1713,6 +1713,27 @@ impl<S: Store> Messaging<S> {
         self.told_nothing.entry(name.to_string()).or_default().insert(group.to_string());
     }
 
+    /// Wakes `name` as new for each group its hooks were left to hand over, once they no longer
+    /// will: its agent is idle or waiting, or no tool call of its has read for [`HOOKS_LIVE_MS`].
+    /// Nothing told the agent of those groups, so waiting for a turn to end Working to Idle would
+    /// miss one that ends Working to Waiting, or never ends. A group it has read since is not
+    /// woken; one still woken by this is rung "still unread" as it goes idle, as any wake is.
+    pub fn hooks_lapsed(&mut self, name: &str, presence: &dyn Presence, now_ms: u64) -> Vec<Wake> {
+        if !self.told_nothing.contains_key(name) || self.hooked(name, now_ms, presence) {
+            return Vec::new();
+        }
+        let silent = self.told_nothing.remove(name).unwrap_or_default();
+        let Some(participant) = self.participants.get(name) else { return Vec::new() };
+        let Ok(via) = Self::via(participant, presence) else { return Vec::new() };
+        let woken: Vec<String> =
+            silent.into_iter().filter(|group| participant.woken.contains(group)).collect();
+        woken
+            .into_iter()
+            .filter_map(|group| self.notice(name, &group))
+            .map(|notice| Wake { name: name.to_string(), via: via.clone(), notice })
+            .collect()
+    }
+
     /// What a harness hook reads for the agent in the caller's pane: each group holding an unread
     /// message that rings it, whole, or with `at_work_only` at a tool call only those holding one
     /// posted to reach it at work, leaving the rest for the doorbell once the agent is idle. Notes
@@ -3540,7 +3561,7 @@ impl<S: Store> Messaging<S> {
             return Reach::Paused;
         }
         let policy = self.groups[group].policy.clone();
-        self.reach_under(name, group, &policy, urgent, posted, presence, now_ms)
+        self.reach_under(name, group, &policy, u64::from(urgent), posted, presence, now_ms)
     }
 
     /// Wakes `name` for `group` if nothing has since the last time it read.
@@ -3553,7 +3574,7 @@ impl<S: Store> Messaging<S> {
         now_ms: u64,
     ) -> Reach {
         let policy = self.groups[group].policy.clone();
-        self.reach_under(name, group, &policy, false, posted, presence, now_ms)
+        self.reach_under(name, group, &policy, 0, posted, presence, now_ms)
     }
 
     /// [`Self::reach`], for messages posted under `policy` rather than the group's policy now.
@@ -3567,11 +3588,12 @@ impl<S: Store> Messaging<S> {
         name: &str,
         group: &str,
         policy: &Policy,
-        urgent: bool,
+        at_once: u64,
         posted: &mut Posted,
         presence: &dyn Presence,
         now_ms: u64,
     ) -> Reach {
+        let urgent = at_once > 0;
         let Some(participant) = self.participants.get(name) else {
             return Reach::Gone;
         };
@@ -3582,8 +3604,9 @@ impl<S: Store> Messaging<S> {
             return Reach::Waiting;
         };
         let woken_before = participant.woken.contains(group);
-        // The notice counts this post too.
-        let reached_at_once = notice.urgent > u64::from(urgent);
+        // The notice counts the `at_once` posts being reached for too: what is left was delivered
+        // at once before them, and its wake reached the agent at once already.
+        let reached_at_once = notice.urgent > at_once;
         let waiting = self
             .waiters
             .get(name)

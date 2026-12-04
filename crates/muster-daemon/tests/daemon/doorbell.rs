@@ -858,6 +858,30 @@ fn an_agent_is_rung_as_new_once_idle_for_what_its_hooks_did_not_hand_over() {
     assert!(rung[0].contains("1 new"), "{rung:?}");
 }
 
+/// An agent that ends its turn waiting on work of its own, as a background build, goes from working
+/// to waiting rather than idle, and its hooks hand it nothing more until it works again: what
+/// they were left to hand over is rung then, as new.
+#[test]
+fn an_agent_is_rung_once_waiting_for_what_its_hooks_did_not_hand_over() {
+    let mut agent = at_work_with_a_post_left_to_its_hooks();
+    std::thread::sleep(QUIET);
+    assert!(agent.rung().is_empty(), "rung at work: {:?}", agent.rung());
+
+    let mut report = proto::pane_request::Report {
+        pane: "p1".to_string(),
+        agent: "claude".to_string(),
+        waiting: Some("a build".to_string()),
+        ..Default::default()
+    };
+    report.set_state(proto::AgentState::Idle);
+    let asked = agent.control.ask(pane(proto::pane_request::Request::Report(report)));
+    assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    let rung = agent.until_rung(1);
+    assert!(!rung[0].contains("still unread"), "{rung:?}");
+    assert!(rung[0].contains("1 new"), "{rung:?}");
+}
+
 /// Claude Code's own PostToolUse hook, run as Claude Code runs it, through the real `report`: at
 /// a tool call it hands the model what was posted to reach it at work on stderr with exit 2, and
 /// says nothing when there is nothing, and the pane is not rung over its work meanwhile.
@@ -2970,8 +2994,7 @@ fn a_persons_answer_is_shown_in_the_wake_and_left_for_the_read() {
         rung.iter().map(|line| line.trim_end()).collect::<Vec<_>>(),
         [format!(
             "[muster] {group}: 1 new (#{seq}), 1 to you, from @human. @human answered #{question}: \
-             \"Answer: Run it now\". Read it now, before you go on: muster msg read --group \
-             {group}",
+             \"Answer: Run it now\". Read: muster msg read --group {group}",
             group = asked.group,
             seq = answered.seq,
             question = asked.seq,
@@ -2988,5 +3011,5 @@ fn a_persons_answer_with_a_note_is_not_shown_without_it() {
     agent.answered_by_the_person("Answer: Run it now\n\nonly after the backup finishes");
     let rung = agent.until_rung(1);
     assert!(!rung[0].contains("Run it now"), "{rung:?}");
-    assert!(rung[0].contains("Read it now, before you go on: muster msg read"), "{rung:?}");
+    assert!(rung[0].contains("Read: muster msg read"), "{rung:?}");
 }

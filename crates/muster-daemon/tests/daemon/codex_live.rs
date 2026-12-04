@@ -535,12 +535,13 @@ fn a_message_posted_to_an_idle_codex_pane_is_rung_read_and_answered() {
     );
 }
 
-/// An urgent post reaches Codex at work: the ring is typed into its composer without its Return,
-/// returned once a second look sees it there alone, and held by Codex for after its running tool
-/// call, when the model reads the message and answers it.
+/// A post reaches Codex at work, within the turn it is running: the ring typed into its composer
+/// and held by Codex for after its running tool call, or the plugin's hook handing it over as
+/// that tool call returns, whichever comes first. Either way the model answers it before the
+/// turn ends, and the turn is the one the post found it in.
 #[test]
 #[ignore = "reaches the network with the real Codex; run through ./dev --codex"]
-fn an_urgent_post_reaches_codex_within_its_running_turn() {
+fn a_post_reaches_codex_within_its_running_turn() {
     if !asked_for("a post reaches Codex at work") {
         return;
     }
@@ -576,7 +577,10 @@ fn an_urgent_post_reaches_codex_within_its_running_turn() {
     assert!(
         as_integrator(&muster, &daemon, &["msg", "join", "--name", "integrator"]).status.success()
     );
-    let body = format!("The nonce is {nonce}. Keep following the current request.");
+    let body = format!(
+        "The nonce is {nonce}. Keep following the current request, and end your final answer \
+         with the nonce."
+    );
     let posted = as_integrator(
         &muster,
         &daemon,
@@ -593,19 +597,15 @@ fn an_urgent_post_reaches_codex_within_its_running_turn() {
             .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
             .collect::<Vec<_>>()
     };
-    assert!(
-        until_turns(TURN, "the running turn to read the urgent message", || {
-            events().iter().any(|event| {
-                event["hook_event_name"] == "PostToolUse" && event.to_string().contains(&nonce)
-            })
-        }),
-        "worker: {}",
-        read_text(&mut control, "worker", 0, 0).text
-    );
-    assert!(until_turns(TURN, "the urgent turn to end", || {
+    assert!(until_turns(TURN, "the running turn to end", || {
         events().iter().any(|event| event["hook_event_name"] == "Stop")
     }));
     let events = events();
+    let answered = events.iter().any(|event| {
+        event["hook_event_name"] == "Stop"
+            && event["last_assistant_message"].as_str().is_some_and(|said| said.contains(&nonce))
+    });
+    assert!(answered, "the turn ended without the nonce: {events:?}");
     let first = events.first().unwrap()["turn_id"].as_str().expect("a reported turn id");
     assert!(events.iter().all(|event| event["turn_id"] == first), "{events:?}");
 }

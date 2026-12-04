@@ -1609,6 +1609,34 @@
       ] }
     },
     {
+      "name": "what an agent's hooks were left to hand over is rung once they stop reading, though it still works",
+      "why": "A tool call that runs past five minutes, or hooks that stopped, leave a post delivered at once unread while the agent works on; the doorbell takes it over then rather than waiting for the turn to end, and rings it as new, since nothing told the agent of it (MIP-4, section 6).",
+      "given": {
+        "steps": [
+          {"do": "agent", "pane": "p1", "state": "working"},
+          {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
+          {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
+          {"session": "a", "do": "join", "name": "a", "group": "g"},
+          {"session": "a", "do": "post", "body": "one", "delivery": "now"},
+          {"do": "hooks lapse", "name": "b"},
+          {"do": "hooks lapse", "name": "b", "at_ms": 400000},
+          {"do": "hooks lapse", "name": "b", "at_ms": 400001}
+        ]
+      },
+      "expect": {
+        "said": [
+          "p1 working",
+          "b joined g (created)",
+          "b read nothing",
+          "a joined g",
+          "a posted #4 to g; woke b",
+          "rang nobody",
+          "rang b [g #4-4 x1 to-you:0 from a] rung p1",
+          "rang nobody"
+        ]
+      }
+    },
+    {
       "name": "an agent whose hooks read at its tool calls is not rung while they do, and is once they stop",
       "why": "At each tool call its hooks read what was posted to reach it at work, so typing into its pane would only repeat them. Hooks that have read in the last five minutes are reading; after that the doorbell takes over, in case they stopped (MIP-4, sections 6 and 7).",
       "given": { "steps": [

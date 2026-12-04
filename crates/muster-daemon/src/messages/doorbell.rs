@@ -1007,11 +1007,17 @@ pub(crate) struct Carried {
 /// `seen`'s agent says which prompts it accepted, a short message goes in the line itself
 /// ([`messaging::inlined`]), and a person's answer to a question is shown with the read command
 /// left in, since the answer is read with its question; anywhere else, and for anything else,
-/// the line names the command that reads it. A wake typed `at_work`, into a running turn, carries
-/// nothing: Claude Code reports a prompt typed mid-turn under the running turn's id, so a hook
+/// the line names the command that reads it, and asks for the read at once only `at_work`. A wake
+/// typed `at_work`, into a running turn, carries nothing: Claude Code reports a prompt typed mid-turn under the running turn's id, so a hook
 /// that blocked it could not be told from the turn going on.
 fn ring_line(shared: &Shared, wake: &Wake, seen: &Seen, at_work: bool) -> (String, Option<u64>) {
-    let notice = notice_of(&wake.notice);
+    let mut notice = notice_of(&wake.notice);
+    // "Read it now, before you go on" is for a line taken into a running turn. Said to an agent
+    // between turns, where nearly every post now reaches at once, it reads as "read, and do
+    // nothing more": a model rung with a brief that way read it and asked before acting on it.
+    if !at_work {
+        notice.urgent = 0;
+    }
     let plain = || (messaging::wake_text(&notice), None);
     if !seen.confirms_prompts {
         return plain();
@@ -1549,7 +1555,7 @@ fn until(next: Option<Instant>, unfound: bool) -> Duration {
 }
 
 /// Wakes once more each agent that went idle since the last look with what it was woken for
-/// still unread.
+/// still unread, and rings what its hooks were left to hand over once they no longer will.
 fn went_idle(
     messages: &mut Messages,
     before: &mut HashMap<String, Option<Activity>>,
@@ -1564,7 +1570,12 @@ fn went_idle(
             && activity == Some(Activity::Idle);
         // Idle after the wake, not before it: one still waiting to be rung is not late.
         let unrung = messages.pending.iter().any(|wake| wake.name == name);
-        if !went_idle || unrung {
+        if unrung {
+            continue;
+        }
+        if !went_idle {
+            let lapsed = messages.service.hooks_lapsed(&name, panes, super::now_ms());
+            messages.pending.extend(lapsed);
             continue;
         }
         let (wakes, unsaved) = messages.service.went_idle(&name, panes, super::now_ms());

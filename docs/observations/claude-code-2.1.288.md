@@ -6,10 +6,10 @@ with what is typed at them, and how its session is named.
 
 Measured 2026-10-03 on macOS 26.4.1 / arm64, with Claude Code 2.1.288 logged in to a Claude Max
 account, by `crates/muster-daemon/tests/daemon/claude_code_doorbell.rs`
-(`an_urgent_post_reaches_claude_code_mid_turn`, run by `./dev --claude-code`). The session runs
-in a pane of a daemon the test started, bypassing permission prompts, and is given a command
-that runs for forty seconds; ten seconds in, the test posts to it with `--urgent`. The
-transcripts are `corpus/claude-code-2.1.288/urgent-ring-*.txt`, condensed from the session's own
+(`a_post_reaches_claude_code_mid_turn`, then named `an_urgent_post_reaches_claude_code_mid_turn`,
+run by `./dev --claude-code`). The session runs in a pane of a daemon the test started,
+bypassing permission prompts, and is given a command that runs for forty seconds; ten seconds
+in, the test posts to it with `--urgent`. The transcripts are `corpus/claude-code-2.1.288/urgent-ring-*.txt`, condensed from the session's own
 log under `~/.claude/projects`. Sections 3 to 5 were measured the same day in a pseudo-terminal instead
 (`dialog-input.txt`, `plan-dialog.txt`, `rename.txt`), and section 6 the day after
 (`background-agent.txt`). The screens of an agent at work are in

@@ -357,8 +357,10 @@ addressee woken for the group and not read since when that wake was only for pos
 idle, since once per batch is the rule for what can wait until a turn ends. One batch is woken
 once however many of its posts are delivered at once; the doorbell keeps one ring per participant
 and group waiting, so a burst before the ring lands costs one ring. How a post was delivered is
-kept on the message in the log, so it crosses machines with it and survives a restart. Its wake
-asks for a read now, since it lands in the middle of a task:
+kept on the message in the log, so it crosses machines with it and survives a restart. A wake
+typed into a running turn asks for a read now, since it lands in the middle of a task; one rung
+between turns names the read plainly, since a model told to read "before you go on" with nothing
+else to go on to has been seen reading a brief and doing nothing more:
 
 ```
 [muster] review: 2 new (#41-42), 1 to you, from director. Read it now, before you go on: muster msg read --group review

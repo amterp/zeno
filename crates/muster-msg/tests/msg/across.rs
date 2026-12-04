@@ -2258,6 +2258,22 @@ fn replica_missing_entries() -> (Wire, Caller, u64) {
     (wire, session("builder"), head)
 }
 
+/// Two posts delivered at once in one batch wake a member its replica woke only for a post that
+/// waits for idle: that wake covered neither, however the batch counts them.
+#[test]
+fn two_posts_delivered_at_once_in_one_batch_wake_a_member_woken_for_one_that_waits() {
+    let (mut wire, builder, head) = replica_missing_entries();
+    wire.post(Side::Laptop, &builder, None, &[], "when you are done").unwrap();
+    let applied = catch_up(&mut wire, head);
+    assert_eq!(applied.reached, [("critic".to_string(), Reach::Woken)]);
+
+    let head = wire.laptop.since("review", 0).unwrap().entries.last().unwrap().seq;
+    wire.post_urgently(Side::Laptop, &builder, None, &[], "stop", true).unwrap();
+    wire.post_urgently(Side::Laptop, &builder, None, &[], "really, stop", true).unwrap();
+    let applied = catch_up(&mut wire, head);
+    assert_eq!(applied.reached, [("critic".to_string(), Reach::Woken)]);
+}
+
 /// A batch holding a message and then a pause wakes the message's members at once, as the
 /// home woke its own when it was posted. The pause forgets that wake, as it did at the home, so
 /// a resume wakes them again for what they still have unread.

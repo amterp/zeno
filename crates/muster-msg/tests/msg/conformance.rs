@@ -502,6 +502,22 @@ fn idle(service: &mut Messaging<Memory>, sessions: &Sessions, name: &str, now: u
     }
 }
 
+/// The host looks again at an agent whose hooks were left to hand it something: rung once they
+/// no longer will, for what they did not.
+fn hooks_lapse(
+    service: &mut Messaging<Memory>,
+    sessions: &Sessions,
+    name: &str,
+    now: u64,
+) -> String {
+    let wakes = service.hooks_lapsed(name, sessions, now);
+    let told: Vec<String> = wakes
+        .iter()
+        .map(|wake| format!("{} [{}]{}", wake.name, notice(&wake.notice), rung(&wake.via)))
+        .collect();
+    if told.is_empty() { "rang nobody".to_string() } else { format!("rang {}", told.join(", ")) }
+}
+
 /// The host stops and starts again from what its store kept: the logs it appended, and the
 /// state it last saved.
 fn restart(service: &mut Messaging<Memory>) -> String {
@@ -781,6 +797,7 @@ fn step(service: &mut Messaging<Memory>, sessions: &Sessions, step: &Value, now:
             Ok(format!("called {}", each.join(", ")))
         }
         "idle" => Ok(idle(service, sessions, text("name").unwrap_or_default(), now)),
+        "hooks lapse" => Ok(hooks_lapse(service, sessions, text("name").unwrap_or_default(), now)),
         "attend" => Ok(attend(sessions, text("state") != Some("off"))),
         "restart" => Ok(restart(service)),
         "human" => Ok(waits_for_the_human(service)),

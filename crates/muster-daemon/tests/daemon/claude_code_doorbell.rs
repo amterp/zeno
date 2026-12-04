@@ -284,7 +284,7 @@ fn a_new_claude_prompt_draws_what_nobody_typed_faint() {
     assert!(rest.iter().all(|cell| cell.style.faint), "a cell is not faint: {drawn:?}");
 }
 
-/// An urgent post reaches a Claude Code at work (MIP-4, section 6): the doorbell types the wake
+/// A post reaches a Claude Code at work (MIP-4, section 6): the doorbell types the wake
 /// into its prompt box while a long command runs, and Claude Code queues it and takes it into
 /// the running turn once that command returns, as a reminder to address it before going on.
 /// Claude Code's own transcript says how it took the line, which is what tells "taken into the
@@ -293,7 +293,7 @@ fn a_new_claude_prompt_draws_what_nobody_typed_faint() {
 /// printed, not held.
 #[test]
 #[ignore = "reaches the network with the real Claude Code; run through ./dev --claude-code"]
-fn an_urgent_post_reaches_claude_code_mid_turn() {
+fn a_post_reaches_claude_code_mid_turn() {
     use crate::claude_code_council::transcript_folder;
     use crate::claude_code_hooks::{arguments_or_fail, environment, prompt, skipped, start};
 
@@ -332,9 +332,9 @@ fn an_urgent_post_reaches_claude_code_mid_turn() {
         .output()
         .expect("the muster binary runs");
     let said = String::from_utf8_lossy(&posted.stdout);
-    eprintln!("claude-code: the urgent post said: {said}");
+    eprintln!("claude-code: the post said: {said}");
     assert!(posted.status.success(), "{said} {}", String::from_utf8_lossy(&posted.stderr));
-    assert!(said.contains("woke: worker (working)"), "not rung at work: {said}");
+    assert!(said.contains("(worker, working)"), "not rung at work: {said}");
 
     let home = std::env::var("HOME").expect("HOME is set");
     let folder =
@@ -364,8 +364,8 @@ fn an_urgent_post_reaches_claude_code_mid_turn() {
     assert_eq!(
         taken(&transcript()),
         ["absorbed_mid_turn"],
-        "Claude Code did not take the ring into the running turn.\n  Impact: an urgent post \
-         reaches an agent only once its turn ends, like an ordinary one.\n  Check: how this \
+        "Claude Code did not take the ring into the running turn.\n  Impact: a post \
+         reaches an agent at work only once its turn ends.\n  Check: how this \
          Claude Code version treats a line typed while it works (docs/observations), and \
          whether its transcript at {} still records queue operations.",
         folder.display()

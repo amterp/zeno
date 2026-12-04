@@ -1351,14 +1351,14 @@ impl<S: Store> Messaging<S> {
         presence: &dyn Presence,
         now_ms: u64,
     ) {
-        for Target { name, under, urgent } in targets {
+        for Target { name, under, at_once } in targets {
             let member = self.groups[key].members.contains(&name);
             if !member || !self.participants.contains_key(&name) {
                 continue;
             }
             let reach = match under {
                 Some(policy) => {
-                    self.reach_under(&name, key, &policy, urgent, posted, presence, now_ms)
+                    self.reach_under(&name, key, &policy, at_once, posted, presence, now_ms)
                 }
                 None if name == HUMAN => self.reach(&name, key, posted, presence, now_ms),
                 None => Reach::Paused,
@@ -1997,24 +1997,25 @@ fn repeated(peer: &Peer, call: &Call, group: &str, seq: u64) -> Result<Settled, 
 }
 
 /// A member a replica's new messages are for: the policy it is reached under, none when every
-/// one of them came while the group was paused, and whether any that came unpaused was urgent.
+/// one of them came while the group was paused, and how many that came unpaused were delivered
+/// at once.
 struct Target {
     name: String,
     under: Option<Policy>,
-    urgent: bool,
+    at_once: u64,
 }
 
 impl Target {
     /// Adds a message for `name`, posted under `live`, none while the group was paused: a later
     /// policy stands for an earlier one, and a paused message wakes nobody, urgent or not.
     fn add(targets: &mut Vec<Target>, name: String, live: Option<&Policy>, urgent: bool) {
-        let urgent = urgent && live.is_some();
+        let at_once = u64::from(urgent && live.is_some());
         match targets.iter_mut().find(|known| known.name == name) {
             Some(known) => {
                 known.under = live.cloned().or(known.under.take());
-                known.urgent |= urgent;
+                known.at_once += at_once;
             }
-            None => targets.push(Target { name, under: live.cloned(), urgent }),
+            None => targets.push(Target { name, under: live.cloned(), at_once }),
         }
     }
 }

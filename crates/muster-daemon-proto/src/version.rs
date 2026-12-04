@@ -5,7 +5,7 @@
 //! client deciding whether to adopt a daemon cannot disagree about it.
 
 use crate::Version;
-use crate::msg_request::Request as Asked;
+use crate::msg_request::{self, Request as Asked};
 
 /// The protocol this build speaks.
 ///
@@ -59,6 +59,9 @@ pub const TRAILING_LOGS: u32 = 20;
 /// The first minor whose daemon reads for a harness hook (`Read.hook`), and keeps no Stop hook's
 /// `wait --due` or `join --pull`.
 pub const HOOK_READS: u32 = 20;
+
+/// A group's `delivery` in its policy, and a post's `when_idle` (MIP-4, section 8).
+pub const DELIVERY: u32 = 20;
 
 /// The first minor whose reports can attach live transcript provenance.
 pub const SESSION_TRANSCRIPTS: u32 = 19;
@@ -209,6 +212,14 @@ pub fn msg_needs(request: &crate::MsgRequest) -> Option<(&'static str, u32)> {
             Some(("read for a harness hook without joining", HOOK_READS))
         }
         Some(
+            Asked::GroupNew(msg_request::GroupNew { policy: Some(policy), .. })
+            | Asked::GroupSet(msg_request::GroupSet { policy: Some(policy), .. }),
+        ) if policy.when_idle == Some(true) => {
+            // Dropped there, a group meant to wait for idle would interrupt its members once the
+            // daemon is updated, since a policy with no delivery delivers at once.
+            Some(("keep a group's delivery", DELIVERY))
+        }
+        Some(
             Asked::Groups(_)
             | Asked::GroupNew(_)
             | Asked::GroupSet(_)
@@ -297,12 +308,32 @@ mod tests {
     #[test]
     fn a_msg_request_carrying_a_delegated_token_needs_delegation_protocol() {
         let request = crate::MsgRequest {
-            caller: Some(crate::msg_request::Caller {
+            caller: Some(msg_request::Caller {
                 token: Some("mdt_tok".to_string()),
                 ..Default::default()
             }),
-            request: Some(Asked::Read(crate::msg_request::Read::default())),
+            request: Some(Asked::Read(msg_request::Read::default())),
         };
         assert_eq!(msg_needs(&request).map(|(_, minor)| minor), Some(DELEGATED_ATTACHMENTS));
+    }
+
+    /// An older daemon drops a policy's delivery unread, so a group meant to wait for idle would
+    /// interrupt its members once that daemon is updated: such a policy is refused before it is
+    /// sent. One delivering at once asks nothing new of it.
+    #[test]
+    fn a_policy_waiting_for_idle_needs_a_daemon_that_keeps_it() {
+        let set = |when_idle| crate::MsgRequest {
+            caller: None,
+            request: Some(Asked::GroupSet(msg_request::GroupSet {
+                group: "council".to_string(),
+                policy: Some(msg_request::Policy {
+                    urgent: Some(msg_request::Names::default()),
+                    when_idle,
+                    ..msg_request::Policy::default()
+                }),
+            })),
+        };
+        assert_eq!(msg_needs(&set(Some(true))).map(|(_, minor)| minor), Some(DELIVERY));
+        assert_eq!(msg_needs(&set(Some(false))).map(|(_, minor)| minor), Some(3));
     }
 }

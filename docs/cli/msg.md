@@ -321,7 +321,8 @@ again, however long that takes. If the agent reads the group meanwhile, by itsel
 paused, the ring is erased from the box once it shows again rather than sent: sent, it would wake
 the agent for nothing, and left, whatever is typed next would be submitted with it. Only a box
 holding the ring and nothing else is erased. A dialog drawn in the instant between that second look
-and the Return is the one case left unguarded (MIP-4, section 6). The wake says to read now:
+and the Return is the one case left unguarded (MIP-4, section 6). A wake typed at work says to
+read now, where one rung between turns names the read plainly:
 
     [muster] review: 2 new (#41-42), 1 to you, from director. Read it now, before you go on: muster msg read --group review
 
@@ -818,10 +819,13 @@ records who posted how many bytes where.
 A post with `--now` needs this machine's daemon, and the daemon of the machine its group is kept
 on, to be from a Muster that knows it; either being older refuses it, saying which, as
 `urgent_unsupported` in `--json`: updating Muster there is the answer, not asking whoever may post
-against the group's delivery, which is `not_urgent`. A daemon from before `delivery` delivers every
-post as one that waits for idle, and drops `--when-idle`, which asks for that anyway: a group kept
-on such a machine, and a member on one, gets posts once idle. A `group set` from an older Muster,
-which knows nothing of `urgent` or `delivery`, leaves the group's as they were.
+against the group's delivery, which is `not_urgent`. A group kept on a machine whose daemon is
+from before `delivery` delivers every post that does not say `--now` once idle, as it always
+did, and `--when-idle` asks it for nothing new. A member on such a machine is rung at work for a
+post delivered at once, since its daemon has no hooks to hand it over. A policy saying
+`delivery = "when-idle"` is refused before it reaches such a daemon, which would drop it. A
+`group set` from an older Muster, which knows nothing of `urgent` or `delivery`, leaves the
+group's as they were.
 
 A question, a reply picking an answer, and `log --last` or `--before` need a daemon from a Muster
 that knows them, on this machine and, for a post, on the machine its group is kept on; an older
