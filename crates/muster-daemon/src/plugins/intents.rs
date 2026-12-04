@@ -10,19 +10,22 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use muster_api as api;
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
-use muster_daemon_proto::pane_request;
+use muster_daemon_proto::{self as proto, pane_request};
 use muster_lua::host::{
     Expect, Guards, Intent, Kind, Observation, OpKey, PluginId, Refused as Declined, Subject,
     TypedAs, caps,
 };
 
 use super::worker::ToWorker;
+use crate::api::Cause;
+use crate::api::linked::{Lost, Reaching};
 use crate::compaction::{self, ExpectSession};
 use crate::messages::{self, Answered, PluginPost, PostEnded, Said, TellPerson};
 use crate::ready_line;
@@ -46,6 +49,14 @@ pub(crate) enum Step {
 }
 
 impl Step {
+    fn of(word: &str) -> Option<Step> {
+        match word {
+            "line" => Some(Step::Line),
+            "then" => Some(Step::Then),
+            _ => None,
+        }
+    }
+
     fn as_str(self) -> &'static str {
         match self {
             Step::Line => "line",
@@ -130,7 +141,20 @@ struct Open {
     line_done: Option<Observation>,
     /// Who asked, and under which submission, for one this daemon's plugins did not submit.
     carried: Option<(Origin, u64)>,
+    /// The linked machine it was carried to, whose daemon ends its steps.
+    awaiting: Option<String>,
+    /// What to carry out again on a retry, for one of this daemon's plugins' own.
+    again: Option<Again>,
     at: Instant,
+}
+
+/// A plugin's submission as it was made, which a retry of one that ended `lost` makes again
+/// under its id.
+#[derive(Debug, Clone)]
+struct Again {
+    key: OpKey,
+    intent: Intent,
+    subjected: Subjected,
 }
 
 /// What a submission ended as, kept for a retry.
@@ -142,6 +166,10 @@ struct Remembered {
     /// It ended `lost`: whether it was carried out is not known here.
     lost: bool,
     carried: Option<(Origin, u64)>,
+    /// The linked machine it was carried to.
+    machine: Option<String>,
+    /// What to carry out again, for one that ended `lost`.
+    again: Option<Again>,
     at: Instant,
 }
 
@@ -244,13 +272,21 @@ struct Queue {
     carrying: bool,
 }
 
+/// Where the ends of submissions go: a plugin here hears its own, and another machine's daemon
+/// is sent the steps of one it asked for.
+#[derive(Debug)]
+struct Out {
+    worker: Sender<ToWorker>,
+    shared: OnceLock<Weak<Shared>>,
+}
+
 /// The table of intents in flight and the queue the `plugin-intents` thread serves.
 #[derive(Debug)]
 pub(crate) struct Intents {
     table: Mutex<Table>,
     queue: Mutex<Queue>,
     ready: Condvar,
-    worker: Sender<ToWorker>,
+    out: Out,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -260,7 +296,7 @@ impl Intents {
             table: Mutex::new(Table { next_id: first_id(), ..Table::default() }),
             queue: Mutex::default(),
             ready: Condvar::new(),
-            worker,
+            out: Out { worker, shared: OnceLock::new() },
             thread: Mutex::new(None),
         }
     }
@@ -271,6 +307,7 @@ impl Intents {
         if thread.is_some() {
             return;
         }
+        let _ = self.out.shared.set(shared.clone());
         let intents = Arc::clone(self);
         let spawned = std::thread::Builder::new()
             .name("plugin-intents".to_string())
@@ -319,10 +356,12 @@ impl Intents {
                 key: key.clone(),
                 intent: intent.name(),
                 pane: intent.pane().map(str::to_string),
-                subjected,
+                subjected: subjected.clone(),
                 follows: intent.follows(),
                 line_done: None,
                 carried: None,
+                awaiting: None,
+                again: Some(Again { key: key.clone(), intent: intent.clone(), subjected }),
                 at: now,
             },
         );
@@ -339,7 +378,7 @@ impl Intents {
                                 rather than on a change is the usual cause",
                 },
             );
-            Self::close(&mut table, &self.worker, id, "refused", Some("rate_limited"));
+            Self::close(&mut table, &self.out, id, "refused", Some("rate_limited"));
             return Ok(id);
         }
         drop(table);
@@ -388,6 +427,8 @@ impl Intents {
                 follows: intent.follows(),
                 line_done: None,
                 carried: Some(carried.clone()),
+                awaiting: None,
+                again: None,
                 at: now,
             },
         );
@@ -401,7 +442,9 @@ impl Intents {
     }
 
     /// Sends again the outcome of a submission that has ended, or does nothing for one still in
-    /// flight. A submission is known for 10 minutes after it ends.
+    /// flight. One that ended `lost` is carried out again under its id instead, and the machine
+    /// that may have carried it out answers from what it remembers; declined `unreachable` while
+    /// no link to that machine is up. A submission is known for 10 minutes after it ends.
     pub(crate) fn retry(&self, plugin: &PluginId, id: u64) -> Result<(), Declined> {
         let mut table = poison::lock(&self.table, "daemon.plugins.intents");
         table.forget_old(Instant::now());
@@ -409,57 +452,182 @@ impl Intents {
         {
             return Ok(());
         }
-        match table.remembered.get(&id).filter(|remembered| remembered.carried.is_none()) {
-            // Sending `lost` back would have a handler that retries on `lost` loop on it, and
-            // nothing here can learn more until the machine asked remembers submissions.
-            Some(remembered) if remembered.plugin == *plugin && remembered.lost => {
-                Err(Declined::because("unresolved"))
+        let Some(remembered) = table
+            .remembered
+            .get(&id)
+            .filter(|remembered| remembered.carried.is_none() && remembered.plugin == *plugin)
+        else {
+            return Err(Declined::because("unknown_submission"));
+        };
+        if !remembered.lost {
+            for done in &remembered.done {
+                let _ = self.out.worker.send(ToWorker::Completed(done.clone()));
             }
-            Some(remembered) if remembered.plugin == *plugin => {
-                for done in &remembered.done {
-                    let _ = self.worker.send(ToWorker::Completed(done.clone()));
-                }
-                Ok(())
-            }
-            _ => Err(Declined::because("unknown_submission")),
+            return Ok(());
         }
+        let Some(again) = remembered.again.clone() else {
+            return Err(Declined::because("unknown_submission"));
+        };
+        // Declined rather than ended `lost` again, so a handler that retries on `lost` cannot
+        // spin while the machine cannot be asked.
+        if remembered.machine.as_deref().is_some_and(|machine| !self.linked(machine)) {
+            return Err(Declined::because("unreachable"));
+        }
+        table.remembered.remove(&id);
+        let Again { key, intent, subjected } = again.clone();
+        table.open.insert(
+            id,
+            Open {
+                plugin: plugin.clone(),
+                key: key.clone(),
+                intent: intent.name(),
+                pane: intent.pane().map(str::to_string),
+                subjected,
+                follows: intent.follows(),
+                line_done: None,
+                carried: None,
+                awaiting: None,
+                again: Some(again),
+                at: Instant::now(),
+            },
+        );
+        table.in_flight.entry((plugin.clone(), key.clone())).or_insert(id);
+        drop(table);
+        log::info(
+            "plugin.intent.retried",
+            fields! { "plugin" => plugin, "id" => id, "intent" => intent.name() },
+        );
+        let submitted = Submitted { id, plugin: plugin.clone(), key, intent, answer: None };
+        poison::lock(&self.queue, "daemon.plugins.intents.queue").waiting.push_back(submitted);
+        self.ready.notify_all();
+        Ok(())
+    }
+
+    /// Whether a request can be carried to the machine the link calls `machine`: its link is up
+    /// and this daemon has caught up with its panes.
+    fn linked(&self, machine: &str) -> bool {
+        let shared = self.out.shared.get().and_then(Weak::upgrade);
+        shared.is_some_and(|shared| {
+            shared.api.linked.named(machine).is_some_and(|reaching| reaching.carrier.is_some())
+        })
     }
 
     /// One step of submission `id` ended. Its last step closes it.
     pub(crate) fn ended(&self, id: u64, step: Step, outcome: &str, reason: Option<&str>) {
         let mut table = poison::lock(&self.table, "daemon.plugins.intents");
-        let Some(open) = table.open.get_mut(&id) else { return };
-        let last = step == Step::Then || !open.follows;
-        if !last {
-            let done = completion(id, open, step, outcome, reason);
-            open.line_done = Some(done.clone());
-            tell(&self.worker, open, done);
-            return;
-        }
-        Self::finish(&mut table, &self.worker, id, step, outcome, reason);
+        Self::step_ended(&mut table, &self.out, id, step, outcome, reason);
     }
 
-    /// Ends every step of submission `id` not yet ended with one outcome.
-    fn close(
+    /// [`Intents::ended`] under the table's lock. A `line` step that has ended already is not
+    /// ended again, as when a machine's push and its answer both carry it.
+    fn step_ended(
         table: &mut Table,
-        worker: &Sender<ToWorker>,
+        out: &Out,
         id: u64,
+        step: Step,
         outcome: &str,
         reason: Option<&str>,
     ) {
         let Some(open) = table.open.get_mut(&id) else { return };
+        if step == Step::Line && open.line_done.is_some() {
+            return;
+        }
+        let last = step == Step::Then || !open.follows;
+        if !last {
+            let done = completion(id, open, step, outcome, reason);
+            open.line_done = Some(done.clone());
+            tell(out, open, done);
+            return;
+        }
+        Self::finish(table, out, id, step, outcome, reason);
+    }
+
+    /// Marks submission `id` as carried to `machine`, whose daemon ends its steps.
+    fn await_machine(&self, id: u64, machine: &str) {
+        let mut table = poison::lock(&self.table, "daemon.plugins.intents");
+        if let Some(open) = table.open.get_mut(&id) {
+            open.awaiting = Some(machine.to_string());
+        }
+    }
+
+    /// What `machine`'s daemon answered to submission `id` carried there: the steps it ended at
+    /// once, or why it has no answer.
+    fn carried_answered(&self, id: u64, machine: &str, answered: Result<api::Answer, Lost>) {
+        let mut table = poison::lock(&self.table, "daemon.plugins.intents");
+        if !awaits(&table, id, machine) {
+            return;
+        }
+        let answer = match answered {
+            Err(Lost::NotSent(_)) => {
+                return Self::close(&mut table, &self.out, id, "refused", Some("unreachable"));
+            }
+            Err(Lost::Unknown(_)) => return Self::close(&mut table, &self.out, id, "lost", None),
+            Ok(answer) => answer,
+        };
+        if let Some(api::answer::Detail::IntentOutcome(outcome)) = &answer.detail {
+            for ended in &outcome.steps {
+                let Some(step) = Step::of(&ended.step) else { continue };
+                let reason = (!ended.reason.is_empty()).then_some(ended.reason.as_str());
+                Self::step_ended(&mut table, &self.out, id, step, &ended.outcome, reason);
+            }
+            return;
+        }
+        let (outcome, reason) = match (answer.outcome(), answer.refusal()) {
+            (api::Outcome::Done | api::Outcome::AlreadySo, _) => ("done", None),
+            (api::Outcome::Unknown, _) => ("lost", None),
+            (_, api::Refusal::NotFound) => ("refused", Some("no_pane")),
+            (_, api::Refusal::Invalid) => ("refused", Some("invalid")),
+            (api::Outcome::NotSent, _)
+            | (_, api::Refusal::Unsupported | api::Refusal::Unavailable) => {
+                ("refused", Some("unreachable"))
+            }
+            _ => ("refused", Some("cannot")),
+        };
+        Self::close(&mut table, &self.out, id, outcome, reason);
+    }
+
+    /// A step of submission `submission`, carried to `machine`, ended there after it answered.
+    /// Ignored unless the submission is open and awaits that machine.
+    pub(crate) fn carried_ended(&self, machine: &str, ended: &proto::IntentEnded) {
+        let Some(step) = Step::of(&ended.step) else { return };
+        let mut table = poison::lock(&self.table, "daemon.plugins.intents");
+        if !awaits(&table, ended.submission, machine) {
+            return;
+        }
+        let reason = (!ended.reason.is_empty()).then_some(ended.reason.as_str());
+        Self::step_ended(&mut table, &self.out, ended.submission, step, &ended.outcome, reason);
+    }
+
+    /// Ends `lost` every submission carried to `machine`, once no link to it is left: whether
+    /// its daemon carried each out is not known here. A retry learns it once the link is back.
+    pub(crate) fn unlinked(&self, machine: &str) {
+        let mut table = poison::lock(&self.table, "daemon.plugins.intents");
+        let lost: Vec<u64> = table
+            .open
+            .iter()
+            .filter(|(_, open)| open.awaiting.as_deref() == Some(machine))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in lost {
+            Self::close(&mut table, &self.out, id, "lost", None);
+        }
+    }
+
+    /// Ends every step of submission `id` not yet ended with one outcome.
+    fn close(table: &mut Table, out: &Out, id: u64, outcome: &str, reason: Option<&str>) {
+        let Some(open) = table.open.get_mut(&id) else { return };
         if open.follows && open.line_done.is_none() {
             let done = completion(id, open, Step::Line, outcome, reason);
             open.line_done = Some(done.clone());
-            tell(worker, open, done);
+            tell(out, open, done);
         }
         let step = if open.follows { Step::Then } else { Step::Line };
-        Self::finish(table, worker, id, step, outcome, reason);
+        Self::finish(table, out, id, step, outcome, reason);
     }
 
     fn finish(
         table: &mut Table,
-        worker: &Sender<ToWorker>,
+        out: &Out,
         id: u64,
         step: Step,
         outcome: &str,
@@ -481,11 +649,18 @@ impl Intents {
             },
         );
         let now = Instant::now();
-        tell(worker, &open, done.clone());
+        tell(out, &open, done.clone());
         let steps = open.line_done.into_iter().chain([done]).collect();
         let lost = outcome == "lost";
-        let remembered =
-            Remembered { plugin: open.plugin, done: steps, lost, carried: open.carried, at: now };
+        let remembered = Remembered {
+            plugin: open.plugin,
+            done: steps,
+            lost,
+            carried: open.carried,
+            machine: open.awaiting,
+            again: open.again.filter(|_| lost),
+            at: now,
+        };
         table.remembered.insert(id, remembered);
         table.forget_old(now);
     }
@@ -584,7 +759,7 @@ impl Intents {
             let carried = carry(&shared, self, &submitted);
             let mut table = poison::lock(&self.table, "daemon.plugins.intents");
             if let Carried::Ended { outcome, reason } = carried {
-                Self::close(&mut table, &self.worker, submitted.id, outcome, reason);
+                Self::close(&mut table, &self.out, submitted.id, outcome, reason);
             }
             if let Some(answer) = &submitted.answer
                 && let Some(progress) = table.progress(submitted.id)
@@ -618,21 +793,20 @@ fn carry(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) ->
     let Submitted { id, plugin, key, intent, answer } = submitted;
     // One carried here for another machine is about this daemon's panes alone, and is never
     // carried on: a pane held elsewhere ends it `no_pane`, as a pane gone would.
-    if let Some(pane) = intent.pane()
-        && answer.is_none()
-        && shared.lock().intent_subject(pane).is_none()
-        && shared.api.linked.holding(pane).is_some()
-    {
-        log::info(
-            "plugin.intent.elsewhere",
-            fields! {
-                "plugin" => plugin,
-                "id" => id,
-                "pane" => pane,
-                "why" => "an intent is not yet carried to the machine that owns its pane",
-            },
-        );
-        return Carried::refused("unreachable");
+    if answer.is_none() {
+        match elsewhere(shared, intent) {
+            Elsewhere::Here => {}
+            Elsewhere::There(reaching) => {
+                return carry_elsewhere(shared, intents, submitted, &reaching);
+            }
+            Elsewhere::Unreachable(why) => {
+                log::info(
+                    "plugin.intent.elsewhere",
+                    fields! { "plugin" => plugin, "id" => id, "why" => why },
+                );
+                return Carried::refused("unreachable");
+            }
+        }
     }
     // A line queued to type wakes the doorbell, which may be asleep with nothing else to do.
     let queued = |asked: Result<bool, Refused>| match asked {
@@ -703,6 +877,238 @@ fn carry(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) ->
         | Intent::TellPerson { .. }
         | Intent::WakeAgain { .. } => said(carry_message(shared, intents, submitted)),
     }
+}
+
+/// Which machine carries an intent out.
+enum Elsewhere {
+    Here,
+    /// The linked machine that owns its subject.
+    There(Box<Reaching>),
+    /// Another machine owns its subject, and the intent cannot reach it: why.
+    Unreachable(&'static str),
+}
+
+fn elsewhere(shared: &Shared, intent: &Intent) -> Elsewhere {
+    let linked = |machine: &str| {
+        shared.api.linked.named(machine).map_or(
+            Elsewhere::Unreachable("no link to the machine it is about is known here"),
+            |reaching| Elsewhere::There(Box::new(reaching)),
+        )
+    };
+    // Statements of their own, so each lock is let go before the next is taken.
+    let far = |pane: &str| {
+        let here = shared.lock().intent_subject(pane).is_some();
+        if here { None } else { shared.api.linked.holding(pane) }
+    };
+    match intent {
+        Intent::WakeAgain { member, .. } => match muster_msg::split_machine(member) {
+            Some((_, machine)) => linked(machine),
+            None => Elsewhere::Here,
+        },
+        Intent::TellPerson { about: None, .. } => {
+            let home = messages::human_home_elsewhere(shared);
+            home.map_or(Elsewhere::Here, |machine| linked(&machine))
+        }
+        // A post to a group kept elsewhere goes to the group's home as messages do; the home
+        // checks no guard and makes no group for one recipient on its machine.
+        Intent::Post { pane: Some(pane), group, guards, .. } => {
+            if far(pane).is_some() && (group.is_none() || *guards != Guards::default()) {
+                Elsewhere::Unreachable("a post naming no group, or guarded, to a pane elsewhere")
+            } else {
+                Elsewhere::Here
+            }
+        }
+        // A maker elsewhere is found by `messages::tell_maker`; a helper elsewhere is not.
+        Intent::TellMaker { helper, .. } => {
+            if far(helper).is_some() {
+                Elsewhere::Unreachable("a helper on another machine tells its maker from there")
+            } else {
+                Elsewhere::Here
+            }
+        }
+        _ => intent
+            .pane()
+            .and_then(far)
+            .map_or(Elsewhere::Here, |reaching| Elsewhere::There(Box::new(reaching))),
+    }
+}
+
+/// The request that asks another machine's daemon for `intent`, as the API names it, with the
+/// option and guards it needs that daemon to serve.
+struct FarRequest {
+    name: &'static str,
+    option: Option<&'static str>,
+    guarded: bool,
+    request: api::request::Request,
+}
+
+fn far_request(
+    intent: &Intent,
+    op: &str,
+    submission: api::Submission,
+    reaching: &Reaching,
+) -> Option<FarRequest> {
+    use api::pane_request::Request as Pane;
+    let pane = |request| api::request::Request::Pane(api::PaneRequest { request: Some(request) });
+    let msg = |request| api::request::Request::Msg(api::MsgRequest { request: Some(request) });
+    let submission = Some(submission);
+    let said = |text: &Option<String>| text.clone().unwrap_or_default();
+    let asked = match intent {
+        Intent::Compact { pane: id, focus, then, guards } => FarRequest {
+            name: "pane.compact",
+            option: Some("pane.compact.submission"),
+            guarded: *guards != Guards::default(),
+            request: pane(Pane::Compact(api::CompactAgent {
+                pane: id.clone(),
+                focus: said(focus),
+                then: said(then),
+                guards: Some(api_guards(guards, op, false)),
+                submission,
+            })),
+        },
+        Intent::Clear { pane: id, then, guards } => FarRequest {
+            name: "pane.clear",
+            option: Some("pane.clear.submission"),
+            guarded: *guards != Guards::default(),
+            request: pane(Pane::Clear(api::ClearAgent {
+                pane: id.clone(),
+                then: said(then),
+                guards: Some(api_guards(guards, op, false)),
+                submission,
+            })),
+        },
+        Intent::Cancel { pane: id, op } => FarRequest {
+            name: "pane.compact",
+            option: Some("pane.compact.submission"),
+            guarded: true,
+            request: pane(Pane::Compact(api::CompactAgent {
+                pane: id.clone(),
+                guards: Some(api_guards(&Guards::default(), op, true)),
+                submission,
+                ..api::CompactAgent::default()
+            })),
+        },
+        Intent::TypeWhenReady { pane: id, text, typed_as, guards, give_up_after } => FarRequest {
+            name: "pane.type_when_ready",
+            option: None,
+            guarded: *guards != Guards::default(),
+            request: pane(Pane::TypeWhenReady(api::TypeWhenReady {
+                pane: id.clone(),
+                text: text.clone(),
+                typed_as: match typed_as {
+                    TypedAs::Ring => api::TypedAs::Ring,
+                    TypedAs::Chore => api::TypedAs::Chore,
+                }
+                .into(),
+                give_up_after_ms: u64::try_from(give_up_after.as_millis()).unwrap_or(u64::MAX),
+                guards: Some(api_guards(guards, op, false)),
+                submission,
+            })),
+        },
+        Intent::CloseOrphan { pane: id } => FarRequest {
+            name: "pane.close_orphan",
+            option: None,
+            guarded: false,
+            request: pane(Pane::CloseOrphan(api::CloseOrphan { pane: id.clone(), submission })),
+        },
+        Intent::TellPerson { body, about, options, block, .. } => FarRequest {
+            name: "msg.tell_person",
+            option: None,
+            guarded: false,
+            request: msg(api::msg_request::Request::TellPerson(api::TellPerson {
+                body: body.clone(),
+                about: about.clone(),
+                options: options.clone(),
+                block_since_ms: *block,
+                submission,
+            })),
+        },
+        // Named as that machine names them.
+        Intent::WakeAgain { member, group, expect_first } => FarRequest {
+            name: "msg.wake_again",
+            option: None,
+            guarded: false,
+            request: msg(api::msg_request::Request::WakeAgain(api::WakeAgain {
+                group: reaching.peer.outward(group),
+                member: reaching.peer.outward(member),
+                expect_first: *expect_first,
+                submission,
+            })),
+        },
+        Intent::Post { .. } | Intent::TellMaker { .. } => return None,
+    };
+    Some(asked)
+}
+
+/// A plugin's guards as the API's request carries them, queued under `op`.
+fn api_guards(guards: &Guards, op: &str, cancel: bool) -> api::Guards {
+    api::Guards {
+        expect_session: match &guards.expect_session {
+            Expect::Is(session) => Some(session.clone()),
+            Expect::Any | Expect::NoSession => None,
+        },
+        expect_no_session: guards.expect_session == Expect::NoSession,
+        expect_context: guards.expect_context,
+        unless_pending: guards.unless_pending,
+        operation: (!op.is_empty()).then(|| op.to_string()),
+        cancel,
+    }
+}
+
+/// Carries `submitted` to the daemon of the linked machine that owns its subject, on that
+/// machine's own thread, so the `plugin-intents` thread never waits on a link. What that daemon
+/// answers, and the steps it sends later, end the submission; a link that ends first ends it
+/// `lost` (`Intents::unlinked`).
+fn carry_elsewhere(
+    shared: &Arc<Shared>,
+    intents: &Arc<Intents>,
+    submitted: &Submitted,
+    reaching: &Reaching,
+) -> Carried {
+    let Submitted { id, plugin, key, intent, .. } = submitted;
+    let machine = reaching.peer.name.clone();
+    let submission = api::Submission { id: *id, plugin: plugin.to_string() };
+    let Some(asked) = far_request(intent, &key.op, submission, reaching) else {
+        return Carried::refused("unreachable");
+    };
+    let lacks = if !reaching.serves(asked.name) {
+        Some(asked.name)
+    } else if asked.guarded && !reaching.serves("pane.guards") {
+        Some("pane.guards")
+    } else {
+        asked.option.filter(|option| !reaching.serves_option(option))
+    };
+    if let Some(lacks) = lacks {
+        log::warn(
+            "plugin.intent.older_machine",
+            fields! {
+                "plugin" => plugin,
+                "id" => id,
+                "machine" => machine,
+                "lacks" => lacks,
+                "impact" => "the intent ends refused with unreachable, and nothing is done there",
+                "check" => "the Muster version on that machine: it needs one that serves a \
+                            plugin's intents as requests",
+            },
+        );
+        return Carried::refused("unreachable");
+    }
+    let Some(carrier) = reaching.carrier.clone() else { return Carried::refused("unreachable") };
+    intents.await_machine(*id, &machine);
+    let request = api::Request { correlation: String::new(), request: Some(asked.request) };
+    let (waiting, id, there) = (Arc::clone(intents), *id, machine.clone());
+    let job = Box::new(move |_: &Arc<Shared>| {
+        let cause = Cause { connection: 0, correlation: String::new() };
+        waiting.carried_answered(id, &there, carrier.carry(request, cause));
+    });
+    if !shared.plugins.carriers().queue(shared, &machine, job) {
+        return Carried::refused("unreachable");
+    }
+    log::info(
+        "plugin.intent.carried",
+        fields! { "plugin" => plugin, "id" => id, "machine" => machine },
+    );
+    Carried::Pending
 }
 
 /// Carries out an intent that has Muster post a message or wake a member.
@@ -804,11 +1210,53 @@ fn types(intent: &Intent) -> bool {
     matches!(intent, Intent::Compact { .. } | Intent::Clear { .. } | Intent::TypeWhenReady { .. })
 }
 
-/// Sends a plugin here the `intent.done` of one of its own submissions. One carried for
-/// another daemon or a program is not this daemon's plugins' to hear.
-fn tell(worker: &Sender<ToWorker>, open: &Open, done: Observation) {
-    if open.carried.is_none() {
-        let _ = worker.send(ToWorker::Completed(done));
+/// Whether submission `id` is open and was carried to `machine`.
+fn awaits(table: &Table, id: u64, machine: &str) -> bool {
+    table.open.get(&id).is_some_and(|open| open.awaiting.as_deref() == Some(machine))
+}
+
+/// Sends a plugin here the `intent.done` of one of its own submissions, and another machine's
+/// daemon the step of one it asked for, on that machine's thread. A program asks again to learn
+/// a step that ended after its answer.
+fn tell(out: &Out, open: &Open, done: Observation) {
+    match &open.carried {
+        None => {
+            let _ = out.worker.send(ToWorker::Completed(done));
+        }
+        Some((Origin::Machine(machine), submission)) => {
+            let Some(shared) = out.shared.get().and_then(Weak::upgrade) else { return };
+            let ended = StepEnded::of(&done);
+            let frame = proto::IntentEnded {
+                submission: *submission,
+                step: ended.step,
+                outcome: ended.outcome,
+                reason: ended.reason,
+            };
+            let to = machine.clone();
+            let sent = shared.plugins.carriers().queue(
+                &shared,
+                machine,
+                Box::new(move |shared| {
+                    if let Some(link) = shared.peers.to(&to) {
+                        let frame = proto::peer_frame::Frame::IntentEnded(frame);
+                        let _ = link.send_frames(vec![frame]);
+                    }
+                }),
+            );
+            if !sent {
+                log::warn(
+                    "plugin.intent.unpushed",
+                    fields! {
+                        "machine" => machine,
+                        "submission" => submission,
+                        "impact" => "that machine's plugin hears this step only when it asks \
+                                     again, or never, and judges again after `lost`",
+                        "check" => "whether the daemon is out of threads",
+                    },
+                );
+            }
+        }
+        Some((Origin::Program(_), _)) => {}
     }
 }
 
@@ -924,7 +1372,7 @@ mod tests {
             .submit(&plugin(), key("threshold"), compact(Some("carry on")), Subjected::default())
             .unwrap();
         let mut table = poison::lock(&intents.table, "test");
-        Intents::close(&mut table, &intents.worker, 1, "refused", Some("pending"));
+        Intents::close(&mut table, &intents.out, 1, "refused", Some("pending"));
         drop(table);
         assert_eq!(
             sent(&done),
@@ -948,6 +1396,8 @@ mod tests {
                     follows: false,
                     line_done: None,
                     carried: None,
+                    awaiting: None,
+                    again: None,
                     at: Instant::now(),
                 },
             );
@@ -974,13 +1424,76 @@ mod tests {
     }
 
     #[test]
-    fn a_retry_of_a_lost_submission_is_refused_rather_than_answered_lost_again() {
+    fn a_retry_of_a_lost_submission_runs_it_again_under_its_id_unless_its_machine_is_unlinked() {
         let (intents, done) = intents();
         intents.submit(&plugin(), key("nudge"), compact(None), Subjected::default()).unwrap();
         intents.ended(1, Step::Line, "lost", None);
         sent(&done);
-        assert_eq!(intents.retry(&plugin(), 1), Err(Declined::because("unresolved")));
+        poison::lock(&intents.queue, "test").waiting.clear();
+        assert_eq!(intents.retry(&plugin(), 1), Ok(()));
+        assert!(sent(&done).is_empty(), "nothing is answered from memory");
+        assert_eq!(submitted(&intents), vec![1], "queued again under its id");
+        let repeat =
+            intents.submit(&plugin(), key("nudge"), compact(None), Subjected::default()).unwrap();
+        assert_eq!(repeat, 1, "in flight again");
+
+        intents.submit(&plugin(), key("far"), compact(None), Subjected::default()).unwrap();
+        intents.await_machine(2, "devenv");
+        intents.unlinked("devenv");
+        assert_eq!(sent(&done), vec![("line".into(), "lost".into())]);
+        assert_eq!(
+            intents.retry(&plugin(), 2),
+            Err(Declined::because("unreachable")),
+            "no link to devenv is up, so a handler retrying on lost cannot spin"
+        );
         assert!(sent(&done).is_empty());
+    }
+
+    #[test]
+    fn a_far_answer_and_its_pushed_steps_end_a_submission_once_each() {
+        let (intents, done) = intents();
+        intents.submit(&plugin(), key("full"), compact(Some("go")), Subjected::default()).unwrap();
+        intents.await_machine(1, "devenv");
+        let step = |step: &str, outcome: &str| api::IntentStep {
+            step: step.to_string(),
+            outcome: outcome.to_string(),
+            reason: String::new(),
+        };
+        let pending = api::Answer {
+            outcome: api::Outcome::Done.into(),
+            detail: Some(api::answer::Detail::IntentOutcome(api::IntentOutcome {
+                steps: vec![step("line", "done")],
+                pending: true,
+            })),
+            ..api::Answer::default()
+        };
+        let pushed = |step: &str| proto::IntentEnded {
+            submission: 1,
+            step: step.to_string(),
+            outcome: "done".to_string(),
+            reason: String::new(),
+        };
+        intents.carried_ended("devenv", &pushed("line"));
+        intents.carried_answered(1, "devenv", Ok(pending));
+        assert_eq!(sent(&done), vec![("line".into(), "done".into())], "the line ended once");
+        intents.carried_ended("winbox", &pushed("then"));
+        assert!(sent(&done).is_empty(), "only the machine it was carried to ends it");
+        intents.carried_ended("devenv", &pushed("then"));
+        assert_eq!(sent(&done), vec![("then".into(), "done".into())]);
+
+        intents.submit(&plugin(), key("gone"), compact(None), Subjected::default()).unwrap();
+        intents.await_machine(2, "devenv");
+        let refused = api::Answer {
+            outcome: api::Outcome::Refused.into(),
+            refusal: api::Refusal::NotFound.into(),
+            ..api::Answer::default()
+        };
+        intents.carried_answered(2, "devenv", Ok(refused));
+        assert_eq!(sent(&done), vec![("line".into(), "refused".into())]);
+        intents.submit(&plugin(), key("cut"), compact(None), Subjected::default()).unwrap();
+        intents.await_machine(3, "devenv");
+        intents.carried_answered(3, "devenv", Err(Lost::NotSent("down".to_string())));
+        assert_eq!(sent(&done), vec![("line".into(), "refused".into())]);
     }
 
     #[test]

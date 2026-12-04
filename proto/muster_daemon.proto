@@ -3579,7 +3579,20 @@ message PeerFrame {
     // Since 1.20, and sent only to a peer at `PLUGINS` or later.
     MemberHolding member_holding = 6;
     MemberHoldingsEnd member_holdings_end = 7;
+    IntentEnded intent_ended = 8;
   }
+}
+
+// A step of a plugin's intent that this daemon carried out for the receiving machine ended after
+// its request was answered: a compaction typed once its agent was idle, or the prompt after it
+// (`docs/lua-plugins.md`, section 4.5). `submission` is the receiver's own id, which the request
+// carried; the words are those of `muster_api.proto`'s IntentStep. A receiver that no longer waits
+// on the submission ignores it.
+message IntentEnded {
+  uint64 submission = 1;
+  string step = 2;
+  string outcome = 3;
+  string reason = 4;
 }
 
 // What a member here holds unread in a group the receiving machine keeps, as this daemon works

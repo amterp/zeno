@@ -1413,7 +1413,7 @@ fn an_agents_changes_to_a_group_kept_on_the_dialed_machine_are_carried_and_done_
     assert_eq!(kept, ["closed"], "deleted where it was kept");
 }
 
-fn in_pane(pane: &str) -> msg_request::Caller {
+pub(crate) fn in_pane(pane: &str) -> msg_request::Caller {
     msg_request::Caller { pane: Some(pane.to_string()), ..msg_request::Caller::default() }
 }
 

@@ -2688,6 +2688,11 @@ impl<S: Store> Messaging<S> {
         self.human_home.is_none()
     }
 
+    /// The machine the human is homed on, when it is another.
+    pub fn human_home(&self) -> Option<&HumanHome> {
+        self.human_home.as_ref()
+    }
+
     /// Keeps the home declared by the app's machine, here or through the peer's introduction.
     pub fn declare_human_home(&mut self, peer: Option<&Peer>) -> Result<(), Refusal> {
         let home = peer

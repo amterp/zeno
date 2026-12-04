@@ -138,12 +138,7 @@ pub(crate) fn tell_maker(
         return Said::Refused("no_pane");
     };
     if !panes.exists(&maker) {
-        // Finding which participant a maker on another machine is asks that machine.
-        log::info(
-            "plugin.tell_maker.elsewhere",
-            fields! { "plugin" => plugin, "helper" => helper, "maker" => maker },
-        );
-        return Said::Refused("unreachable");
+        return tell_maker_elsewhere(shared, carriers, plugin, helper, maker, body, ended);
     }
     let said = MusterPost { via_plugin: Some(plugin.to_string()), ..MusterPost::new(body) };
     let to = shared.messages().service.in_pane(&maker).first().map_or(maker, ToString::to_string);
@@ -155,6 +150,73 @@ pub(crate) fn tell_maker(
         }),
         Err(refusal) => refused(plugin, &refusal),
     }
+}
+
+/// [`tell_maker`] for a maker on another machine, on that machine's thread: which participant
+/// the maker is asks that machine, and the tell then goes to the group the two share, which may
+/// be kept on either.
+fn tell_maker_elsewhere(
+    shared: &Arc<Shared>,
+    carriers: &Carriers,
+    plugin: &str,
+    helper: &str,
+    maker: String,
+    body: &str,
+    ended: Ended,
+) -> Said {
+    let Some(machine) = shared.api.linked.holding(&maker).map(|reaching| reaching.peer.name) else {
+        log::info(
+            "plugin.tell_maker.elsewhere",
+            fields! { "plugin" => plugin, "helper" => helper, "maker" => maker },
+        );
+        return Said::Refused("unreachable");
+    };
+    let (plugin, helper, body) = (plugin.to_string(), helper.to_string(), body.to_string());
+    let carrier = machine.clone();
+    let job = Box::new(move |shared: &Arc<Shared>| {
+        // Ended once, whichever way the tell goes: at once here, or when the home answers.
+        let ended = Arc::new(Mutex::new(Some(ended)));
+        let end = {
+            let ended = Arc::clone(&ended);
+            move |answered| {
+                if let Some(ended) = poison::lock(&ended, "daemon.plugins.tell_maker").take() {
+                    ended(answered);
+                }
+            }
+        };
+        let found = super::whom(shared, &format!("{maker}@{machine}")).unwrap_or_default().found;
+        let [there] = found.as_slice() else {
+            log::info(
+                "plugin.tell_maker.unfound",
+                fields! { "plugin" => plugin, "maker" => maker, "machine" => machine },
+            );
+            return end(Answered::Refused("unreachable"));
+        };
+        let said = MusterPost { via_plugin: Some(plugin.clone()), ..MusterPost::new(&body) };
+        let panes = Panes::of(shared);
+        let routed =
+            shared.messages().service.route_tell_as_muster(there, &helper, None, &said, &panes);
+        let later: Ended = Box::new(end.clone());
+        let said = match routed {
+            Ok(Some(away)) => posted_at_home(shared, away, &said, later),
+            Ok(None) => posted_here(
+                shared,
+                shared.plugins.carriers(),
+                &plugin,
+                &panes,
+                |service, now_ms| {
+                    service.tell_as_muster(there, &helper, None, &said, &panes, now_ms)
+                },
+            ),
+            Err(refusal) => refused(&plugin, &refusal),
+        };
+        match said {
+            Said::Done => end(Answered::Posted),
+            Said::Refused(reason) => end(Answered::Refused(reason)),
+            Said::Asked => {}
+        }
+    });
+    if carriers.queue(shared, &carrier, job) { Said::Asked } else { Said::Refused("unreachable") }
 }
 
 /// A plugin's `TellPerson`.

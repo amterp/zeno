@@ -30,7 +30,7 @@ use muster_lua::host::{Kind, Observation, PluginId, Wanted};
 pub(crate) use intents::StepEnded;
 pub(crate) use intents::{Intents, Origin, Progress, Step as IntentStep, Subjected, Taken};
 pub(crate) use observe::{MessageObserver, PaneObserver};
-pub(crate) use world::{group as plugin_group, pane as plugin_pane};
+pub(crate) use world::{group as plugin_group, mirrored as mirrored_pane, pane as plugin_pane};
 
 use crate::session::{Reply, Shared};
 use worker::ToWorker;

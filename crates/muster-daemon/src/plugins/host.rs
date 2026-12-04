@@ -20,6 +20,7 @@ impl Host for DaemonHost {
         let Some(shared) = self.shared.upgrade() else { return World::default() };
         // One lock at a time, each let go before the next is taken.
         let mut world = shared.lock().plugin_world(&self.machine.id);
+        world.panes.extend(shared.api.linked.plugin_panes());
         world.groups = shared.messages().plugin_groups(&self.machine.id);
         for group in &mut world.groups {
             for member in &mut group.members {
@@ -47,7 +48,15 @@ impl Host for DaemonHost {
     /// queues.
     fn submit(&self, plugin: &PluginId, op: OpKey, intent: Intent) -> Result<u64, Refused> {
         let subjected = match (intent.pane(), self.shared.upgrade()) {
-            (Some(pane), Some(shared)) => shared.lock().intent_subject(pane).unwrap_or_default(),
+            (Some(pane), Some(shared)) => {
+                let here = shared.lock().intent_subject(pane);
+                here.or_else(|| {
+                    let (mirrored, _) = shared.api.linked.pane(pane)?;
+                    let session = (!mirrored.session.is_empty()).then_some(mirrored.session);
+                    Some(Subjected { session, context: mirrored.context })
+                })
+                .unwrap_or_default()
+            }
             _ => Subjected::default(),
         };
         self.intents.submit(plugin, op, intent, subjected)

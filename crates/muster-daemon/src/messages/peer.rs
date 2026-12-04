@@ -652,6 +652,7 @@ fn ended(shared: &Shared, link: &Arc<Link>, why: &str) {
             messages.take_told()
         };
         super::tell_human(shared, told);
+        shared.plugins.intents().unlinked(&link.peer.name);
     }
     // What members here hold goes again over another link to the machine, if one is up.
     shared.doorbell.nudge();
@@ -689,6 +690,9 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
             Some(Frame::Api(frame)) => over_link::received(shared, link, frame),
             Some(frame @ (Frame::MemberHolding(_) | Frame::MemberHoldingsEnd(_))) => {
                 super::holding::received(shared, &link.peer, frame);
+            }
+            Some(Frame::IntentEnded(ended)) => {
+                shared.plugins.intents().carried_ended(&link.peer.name, &ended);
             }
             Some(Frame::Introduce(_)) | None => {}
         }

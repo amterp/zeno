@@ -65,6 +65,90 @@ pub(crate) fn pane(
     }
 }
 
+/// A pane another machine runs, as a plugin here reads it from this daemon's mirror of that
+/// machine (`daemon/api/linked.rs`), on the machine the link calls `machine`. The mirror carries
+/// the API's view of a pane, so what only the owning daemon knows is absent: its queued
+/// compaction, whether its harness can compact, and its helpers. The owning daemon checks
+/// those when an intent reaches it.
+pub(crate) fn mirrored(pane: &muster_api::Pane, machine: &str) -> Pane {
+    use muster_api::PaneState as Shown;
+    let said = |text: &str| (!text.is_empty()).then(|| text.to_string());
+    let state = match pane.state() {
+        Shown::Working => PaneState::Working,
+        Shown::Blocked => PaneState::Blocked,
+        Shown::Idle => PaneState::Idle,
+        Shown::Waiting => PaneState::Waiting,
+        Shown::Stuck => PaneState::Stuck,
+        Shown::Done => PaneState::Done,
+        Shown::Unreachable => PaneState::Unreachable,
+        Shown::Unspecified | Shown::Unknown => PaneState::Unknown,
+    };
+    let activity = match state {
+        PaneState::Working => Activity::Working,
+        PaneState::Blocked => Activity::Blocked,
+        PaneState::Idle => Activity::Idle,
+        PaneState::Waiting => Activity::Waiting,
+        PaneState::Stuck => Activity::Stuck,
+        PaneState::Done | PaneState::Unknown | PaneState::Unreachable => Activity::Unknown,
+    };
+    let state_source = if state == PaneState::Unreachable {
+        StateSource::Link
+    } else {
+        match pane.state_source() {
+            muster_api::StateSource::Hook => StateSource::Hook,
+            muster_api::StateSource::Screen => StateSource::Screen,
+            muster_api::StateSource::Osc7501 => StateSource::Osc7501,
+            muster_api::StateSource::Process | muster_api::StateSource::Unspecified => {
+                StateSource::Process
+            }
+        }
+    };
+    let since_ms = pane.since_ms.unwrap_or_default();
+    let mut facts = JsonMap::new();
+    if let Some(said) = &pane.facts {
+        if let Some(percent) = said.context_used {
+            facts.insert("context_used".to_string(), Json::from(f64::from(percent)));
+        }
+        if let Some(tokens) = said.context_tokens {
+            facts.insert("context_tokens".to_string(), Json::from(tokens));
+        }
+    }
+    for (key, value) in
+        [("idle_since_ms", pane.idle_since_ms), ("last_input_ms", pane.last_input_ms)]
+    {
+        if let Some(value) = value {
+            facts.insert(key.to_string(), Json::from(value));
+        }
+    }
+    Pane {
+        id: pane.pane.clone(),
+        callsign: pane.callsign.clone(),
+        name: pane.name.clone(),
+        title: pane.title.clone(),
+        directory: pane.directory.clone(),
+        machine: machine.to_string(),
+        owned: false,
+        harness: said(&pane.harness),
+        session: said(&pane.session),
+        state,
+        state_source,
+        since_ms,
+        activity,
+        wait: pane.facts.as_ref().and_then(|facts| said(&facts.waiting)).map(|reason| Wait {
+            reason,
+            since_ms,
+            ran_out: false,
+        }),
+        facts,
+        maker: said(&pane.maker),
+        quiet: pane.quiet,
+        hidden: pane.hidden,
+        context: pane.context,
+        block_since_ms: (state == PaneState::Blocked).then_some(since_ms),
+        ..Pane::default()
+    }
+}
+
 /// The state a pane shows, where that came from, and the state without `done`.
 pub(crate) fn shown(record: &proto::Pane) -> (PaneState, StateSource, Activity) {
     use proto::PaneState as Shown;

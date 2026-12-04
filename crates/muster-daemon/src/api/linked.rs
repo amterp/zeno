@@ -607,6 +607,30 @@ impl Linked {
             .map(Reaching::of)
     }
 
+    /// Every pane the linked machines run, as a plugin here reads it.
+    pub(crate) fn plugin_panes(&self) -> Vec<muster_lua::host::Pane> {
+        let view = self.view();
+        view.machines
+            .values()
+            .flat_map(|held| {
+                held.panes.values().map(|pane| crate::plugins::mirrored_pane(pane, &held.peer.name))
+            })
+            .collect()
+    }
+
+    /// The pane `pane`, as the machine running it last said it, and that machine's link name.
+    pub(crate) fn pane(&self, pane: &str) -> Option<(api::Pane, String)> {
+        let view = self.view();
+        view.machines
+            .values()
+            .find_map(|held| Some((held.panes.get(pane)?.clone(), held.peer.name.clone())))
+    }
+
+    /// How to reach the linked machine the link calls `name`. `None` when none is linked.
+    pub(crate) fn named(&self, name: &str) -> Option<Reaching> {
+        self.view().machines.values().find(|held| held.peer.name == name).map(Reaching::of)
+    }
+
     /// How to reach the linked machine whose daemon is `machine`, by its identity. `None` when
     /// none is linked.
     pub(crate) fn machine(&self, machine: &str) -> Option<Reaching> {
@@ -651,6 +675,14 @@ impl Reaching {
         } else {
             format!("{} ({identity})", self.machine.name)
         }
+    }
+
+    /// Whether its daemon serves `option` of a request, by its Welcome's features.
+    pub(crate) fn serves_option(&self, option: &str) -> bool {
+        self.machine
+            .features
+            .as_ref()
+            .is_some_and(|features| features.options.iter().any(|served| served == option))
     }
 
     /// Whether its daemon serves `request`, by its Welcome's features.

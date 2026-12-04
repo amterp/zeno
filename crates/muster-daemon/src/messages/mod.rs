@@ -55,6 +55,11 @@ pub(crate) fn human_home_is_here(shared: &Shared) -> bool {
     shared.messages().service.human_home_is_here()
 }
 
+/// The machine the human is homed on, as the link to it calls it, when it is another.
+pub(crate) fn human_home_elsewhere(shared: &Shared) -> Option<String> {
+    shared.messages().service.human_home().map(|home| home.machine.clone())
+}
+
 pub(crate) fn declare_human_home(shared: &Shared, peer: Option<&muster_msg::Peer>) {
     if let Err(error) = shared.messages().service.declare_human_home(peer) {
         log::warn(

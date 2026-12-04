@@ -17,6 +17,7 @@ mod attention;
 mod attribution;
 mod canvas;
 mod capture;
+mod carried_intents;
 mod claude_code;
 mod claude_code_council;
 mod claude_code_doorbell;
