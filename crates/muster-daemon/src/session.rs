@@ -2519,25 +2519,12 @@ impl Session {
                  its time to be reopened is up, or it was reopened already"
             )));
         };
-        let pane = self.closed[index].pane.name.clone();
-        if self.closed[index].reopening
-            || self.pane_index(&pane).is_some()
-            || self.reserved.contains(&pane)
-        {
-            return Err(Reply::refused(format!(
-                "pane {pane} is open, or being started, so there is nothing to reopen"
-            )));
-        }
-        if with_maker && self.closed[index].pane.grid.is_none() {
-            return Err(Reply::refused(format!("pane {pane} has no maker")));
-        }
-        if let Some(target) = &self.closed[index].pane.conversation {
-            self.check_conversation_available(target)?;
-        }
+        self.check_reopenable(&self.closed[index], with_maker)?;
         self.free_tab(&reopen.tab)?;
         self.closed[index].reopening = true;
         let closed = self.closed[index].clone();
         let saved = closed.pane.clone();
+        let pane = saved.name.clone();
 
         let name_taken = given_name(saved.label.as_deref())
             .filter(|given| self.name_taken(given, &pane).is_some())
@@ -2605,6 +2592,26 @@ impl Session {
                 with_maker,
             })),
         })))
+    }
+
+    fn check_reopenable(
+        &self,
+        closed: &persist::ClosedPane,
+        with_maker: bool,
+    ) -> Result<(), Reply> {
+        let pane = &closed.pane.name;
+        if closed.reopening || self.pane_index(pane).is_some() || self.reserved.contains(pane) {
+            return Err(Reply::refused(format!(
+                "pane {pane} is open, or being started, so there is nothing to reopen"
+            )));
+        }
+        if with_maker && closed.pane.grid.is_none() {
+            return Err(Reply::refused(format!("pane {pane} has no maker")));
+        }
+        if let Some(target) = &closed.pane.conversation {
+            self.check_conversation_available(target)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn reopen_conversation(&mut self, starting: ReopeningDocument) -> Reply {
