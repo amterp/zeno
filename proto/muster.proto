@@ -2179,6 +2179,7 @@ message PrepareForwardOpen {
 
 message ForwardOpenedAddress {
   uint32 local_port = 1;
+  bool ipv6 = 2;
 }
 
 // The window an OpenWindow opened, by the name every event for it carries and every request for

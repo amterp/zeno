@@ -609,7 +609,7 @@ fn answers_here(asking: &Asking) -> Option<Value> {
 
 #[test]
 fn forwarding_open_names_the_pane_and_the_requested_port() {
-    let argv = ["muster", "forward", "open", "--port", "3100"].map(str::to_string);
+    let argv = ["forward", "open", "--port", "3100"].map(str::to_string);
     let environment = BTreeMap::from([("MUSTER_PANE".to_string(), "p0123".to_string())]);
     let invocation = args::parse(&argv, &environment, None).unwrap();
     let Asking::OpenForward(request) = invocation.asking else {

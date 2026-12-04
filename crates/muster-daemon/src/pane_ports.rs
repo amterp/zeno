@@ -1,5 +1,6 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
 use muster_daemon_proto as proto;
@@ -28,10 +29,16 @@ pub(crate) fn read(shared: &Shared, pane: &str, io: &Arc<PaneIo>) -> Reply {
     {
         return Reply::refused(format!("pane {pane} changed while its ports were being read"));
     }
+    let mut by_port = BTreeMap::new();
+    for address in ports {
+        by_port
+            .entry(u32::from(address.port()))
+            .and_modify(|ipv6| *ipv6 &= address.is_ipv6())
+            .or_insert(address.is_ipv6());
+    }
+    let ports = by_port.into_iter().map(|(port, ipv6)| proto::PanePort { port, ipv6 }).collect();
     Reply {
-        detail: Some(Box::new(proto::answer::Detail::PanePorts(proto::PanePorts {
-            ports: ports.into_iter().map(u32::from).collect(),
-        }))),
+        detail: Some(Box::new(proto::answer::Detail::PanePorts(proto::PanePorts { ports }))),
         ..Reply::done()
     }
 }
@@ -67,23 +74,26 @@ fn processes() -> io::Result<Vec<i32>> {
 }
 
 #[cfg(target_os = "linux")]
-fn listeners(pids: &[i32]) -> io::Result<BTreeSet<u16>> {
+fn listeners(pids: &[i32]) -> io::Result<BTreeSet<SocketAddr>> {
     use std::fs::{read_dir, read_link, read_to_string};
-    use std::net::Ipv4Addr;
 
-    let mut by_inode = HashMap::<u64, u16>::new();
-    let table = read_to_string("/proc/net/tcp")?;
-    for row in table.lines().skip(1) {
-        let columns: Vec<_> = row.split_whitespace().take(10).collect();
-        let [_, local, _, "0A", _, _, _, _, _, inode] = columns.as_slice() else { continue };
-        let Some((address, port)) = local.split_once(':') else { continue };
-        let Ok(address) = u32::from_str_radix(address, 16) else { continue };
-        let address = Ipv4Addr::from(address.to_ne_bytes());
-        if !(address.is_unspecified() || address == Ipv4Addr::LOCALHOST) {
-            continue;
-        }
-        if let (Ok(inode), Ok(port)) = (inode.parse(), u16::from_str_radix(port, 16)) {
-            by_inode.insert(inode, port);
+    let mut by_inode = HashMap::<u64, SocketAddr>::new();
+    for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
+        let data = match read_to_string(table) {
+            Ok(data) => data,
+            Err(error) if table.ends_with('6') && error.kind() == io::ErrorKind::NotFound => {
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        for row in data.lines().skip(1) {
+            let columns: Vec<_> = row.split_whitespace().take(10).collect();
+            let [_, local, _, "0A", _, _, _, _, _, inode] = columns.as_slice() else { continue };
+            let Some((address, port)) = local.split_once(':') else { continue };
+            let Some(address) = procfs_address(address).and_then(loopback_for) else { continue };
+            if let (Ok(inode), Ok(port)) = (inode.parse(), u16::from_str_radix(port, 16)) {
+                by_inode.insert(inode, SocketAddr::new(address, port));
+            }
         }
     }
     let mut ports = BTreeSet::new();
@@ -99,6 +109,38 @@ fn listeners(pids: &[i32]) -> io::Result<BTreeSet<u16>> {
         }
     }
     Ok(ports)
+}
+
+#[cfg(target_os = "linux")]
+fn procfs_address(hex: &str) -> Option<IpAddr> {
+    let mut address = [0u8; 16];
+    if !matches!(hex.len(), 8 | 32) {
+        return None;
+    }
+    for (word, bytes) in hex.as_bytes().chunks_exact(8).zip(address.chunks_exact_mut(4)) {
+        let word = u32::from_str_radix(std::str::from_utf8(word).ok()?, 16).ok()?;
+        bytes.copy_from_slice(&word.to_ne_bytes());
+    }
+    if hex.len() == 8 {
+        Some(Ipv4Addr::from(<[u8; 4]>::try_from(&address[..4]).ok()?).into())
+    } else {
+        Some(Ipv6Addr::from(address).into())
+    }
+}
+
+fn loopback_for(ip: IpAddr) -> Option<IpAddr> {
+    match ip {
+        IpAddr::V4(ip) if ip.is_unspecified() || ip == Ipv4Addr::LOCALHOST => {
+            Some(Ipv4Addr::LOCALHOST.into())
+        }
+        IpAddr::V6(ip) if ip.is_unspecified() || ip.is_loopback() => {
+            Some(Ipv6Addr::LOCALHOST.into())
+        }
+        IpAddr::V6(ip) if ip.to_ipv4_mapped() == Some(Ipv4Addr::LOCALHOST) => {
+            Some(Ipv4Addr::LOCALHOST.into())
+        }
+        _ => None,
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -133,18 +175,35 @@ fn processes() -> io::Result<Vec<i32>> {
 }
 
 #[cfg(target_os = "macos")]
-fn listeners(pids: &[i32]) -> io::Result<BTreeSet<u16>> {
+fn listeners(pids: &[i32]) -> io::Result<BTreeSet<SocketAddr>> {
     let named = pids.iter().map(i32::to_string).collect::<Vec<_>>().join(",");
     let mut command = std::process::Command::new("/usr/sbin/lsof");
-    command.args(["-nP", "-a", "-p", &named, "-i4TCP", "-sTCP:LISTEN", "-Fn"]).env("LC_ALL", "C");
+    command.args(["-nP", "-a", "-p", &named, "-iTCP", "-sTCP:LISTEN", "-Ftn"]).env("LC_ALL", "C");
     let output = lsof_output(&mut command, std::time::Duration::from_secs(3))?;
-    Ok(output
-        .lines()
-        .filter_map(|line| {
-            let (address, port) = line.strip_prefix('n')?.rsplit_once(':')?;
-            (address == "127.0.0.1" || address == "*").then(|| port.parse().ok()).flatten()
-        })
-        .collect())
+    let mut wildcard = Ipv4Addr::LOCALHOST.into();
+    let mut ports = BTreeSet::new();
+    for line in output.lines() {
+        match line {
+            "tIPv4" => wildcard = Ipv4Addr::LOCALHOST.into(),
+            "tIPv6" => wildcard = Ipv6Addr::LOCALHOST.into(),
+            _ => {
+                let Some((address, port)) =
+                    line.strip_prefix('n').and_then(|line| line.rsplit_once(':'))
+                else {
+                    continue;
+                };
+                let ip = if address == "*" {
+                    Some(wildcard)
+                } else {
+                    address.trim_matches(['[', ']']).parse().ok().and_then(loopback_for)
+                };
+                if let (Some(ip), Ok(port)) = (ip, port.parse()) {
+                    ports.insert(SocketAddr::new(ip, port));
+                }
+            }
+        }
+    }
+    Ok(ports)
 }
 
 #[cfg(target_os = "macos")]
@@ -192,14 +251,19 @@ fn lsof_output(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::{Ipv4Addr, TcpListener};
+    use std::net::TcpListener;
 
     #[test]
     fn port_lookup_finds_each_local_listener_for_its_process() {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let v6 = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).unwrap();
+        let wildcard = TcpListener::bind((Ipv6Addr::UNSPECIFIED, 0)).unwrap();
         let process = i32::try_from(std::process::id()).unwrap();
-        assert!(listeners(&[process]).unwrap().contains(&port));
+        let ports = listeners(&[process]).unwrap();
+        assert!(ports.contains(&v4.local_addr().unwrap()));
+        assert!(ports.contains(&v6.local_addr().unwrap()));
+        let wildcard_loopback = (Ipv6Addr::LOCALHOST, wildcard.local_addr().unwrap().port());
+        assert!(ports.contains(&wildcard_loopback.into()));
     }
 
     #[cfg(target_os = "macos")]

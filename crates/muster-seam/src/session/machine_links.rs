@@ -329,7 +329,7 @@ fn connect(path: &Path) -> Result<(UnixStream, proto::Welcome), String> {
 pub(super) fn prepare_forward(
     daemon: &DaemonId,
     daemon_socket: String,
-    target_port: u16,
+    target: std::net::SocketAddr,
 ) -> Result<u16, String> {
     use proto::forward_endpoint::Address;
     let coordinator = {
@@ -347,13 +347,16 @@ pub(super) fn prepare_forward(
     ) {
         return Err(problem);
     }
-    let port =
-        |port: u16| Some(proto::ForwardEndpoint { address: Some(Address::Port(port.into())) });
+    let endpoint = |address| Some(proto::ForwardEndpoint { address: Some(address) });
     let action = proto::forward_request::Action::Add(proto::ForwardSpec {
         machine: daemon.to_string(),
         reverse: false,
-        listen: port(0),
-        target: port(target_port),
+        listen: endpoint(Address::Port(0)),
+        target: endpoint(if target.is_ipv6() {
+            Address::Ipv6Port(target.port().into())
+        } else {
+            Address::Port(target.port().into())
+        }),
         expected_daemon_socket: Some(daemon_socket),
     });
     let answer = ask(&mut stream, Asked::Forward(proto::ForwardRequest { action: Some(action) }))?;

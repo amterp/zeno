@@ -1723,15 +1723,7 @@ pub fn parse(
         }
         What::Daemons => send(request::Payload::ReadDaemons(ReadDaemons {})),
         What::Events => Asking::Events,
-        What::Forward { command: crate::forward::Command::Open { pane, port } } => {
-            Asking::OpenForward(Box::new(Request::new(request::Payload::PrepareForwardOpen(
-                muster_proto::PrepareForwardOpen {
-                    pane_id: pane_ref(pane.as_ref(), environment),
-                    port: port.map(u32::from),
-                },
-            ))))
-        }
-        What::Forward { command } => Asking::Forward(command.clone()),
+        What::Forward { command } => forwarding(command, environment),
         What::Cp { from, to } => Asking::Copy { from: from.clone(), to: to.clone() },
         What::Upgrade => send(request::Payload::UpgradeMuster(UpgradeMuster {})),
         // The window's verb among the daemon's: a conversation is shown in a window. No daemon
@@ -1816,6 +1808,18 @@ pub fn parse(
         (Some(window), _) => for_window(asking, window)?,
     };
     Ok(Invocation { asking, json: cli.json, socket: cli.socket, no_window: cli.no_window })
+}
+
+fn forwarding(verb: &crate::forward::Command, environment: &BTreeMap<String, String>) -> Asking {
+    match verb {
+        crate::forward::Command::Open { pane, port } => Asking::OpenForward(Box::new(
+            Request::new(request::Payload::PrepareForwardOpen(muster_proto::PrepareForwardOpen {
+                pane_id: pane_ref(pane.as_ref(), environment),
+                port: port.map(u32::from),
+            })),
+        )),
+        _ => Asking::Forward(verb.clone()),
+    }
 }
 
 fn canvas(

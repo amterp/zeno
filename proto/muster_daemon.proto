@@ -1946,6 +1946,8 @@ message ForwardEndpoint {
   oneof address {
     uint32 port = 1;
     string socket = 2;
+    // An IPv6 loopback target for a discovered pane port.
+    uint32 ipv6_port = 3;
   }
 }
 
@@ -1991,7 +1993,12 @@ message ForwardLease {
 }
 
 message PanePorts {
-  repeated uint32 ports = 1;
+  repeated PanePort ports = 1;
+}
+
+message PanePort {
+  uint32 port = 1;
+  bool ipv6 = 2;
 }
 
 // What a canvas holds: one self-contained document. Since 1.17.

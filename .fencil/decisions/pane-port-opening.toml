@@ -22,3 +22,24 @@ keeps the command scoped to the work the caller named. Asking for an explicit po
 picking an unrelated service when a pane runs several.
 '''
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "dpppfpa3"
+base = "cqbhtyev"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The pane's owning daemon reports TCP listeners reachable through IPv4 or IPv6 loopback in
+the pane's process tree, including background children. Muster opens a sole port or asks for
+an explicit port when several match. It uses IPv4 when both loopback addresses reach a
+listener on that port. For an SSH pane, the desktop creates or reuses a local IPv4 forward to
+the discovered target. Muster's browser opener opens the local HTTP address.'''
+why = '''
+Looking only at the selected pane's process tree scopes discovery to the work the caller
+named. Asking for an explicit port lets the caller choose between several services. Keeping
+the listener's address family makes both dual-stack and IPv6-only services reachable.'''
+change = "Discover IPv6 wildcard and loopback listeners and preserve their address family."
+review = "Overnight design decision for morning review"

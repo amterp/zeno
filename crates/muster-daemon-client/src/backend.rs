@@ -762,7 +762,8 @@ impl BackendChannel for DaemonBackend {
         Ok(prost::Message::encode_to_vec(&capture))
     }
 
-    fn listen_ports(&self, pane: &PaneId) -> Result<Vec<u16>, Refusal> {
+    fn listen_ports(&self, pane: &PaneId) -> Result<Vec<std::net::SocketAddr>, Refusal> {
+        use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
         self.speaks_since(proto::version::SSH_FORWARDS, "find listening ports")?;
         let answered =
             self.pane_request(pane_request::Request::ListenPorts(pane_request::ListenPorts {
@@ -774,10 +775,17 @@ impl BackendChannel for DaemonBackend {
         ports
             .ports
             .into_iter()
-            .map(|port| {
-                u16::try_from(port).ok().filter(|port| *port != 0).ok_or_else(|| {
-                    Refusal::Declined(format!("the daemon returned invalid port {port}"))
-                })
+            .map(|endpoint| {
+                let port = u16::try_from(endpoint.port)
+                    .ok()
+                    .filter(|port| *port != 0)
+                    .ok_or_else(|| Refusal::Declined(format!("invalid port {}", endpoint.port)))?;
+                let ip = if endpoint.ipv6 {
+                    Ipv6Addr::LOCALHOST.into()
+                } else {
+                    Ipv4Addr::LOCALHOST.into()
+                };
+                Ok(SocketAddr::new(ip, port))
             })
             .collect()
     }

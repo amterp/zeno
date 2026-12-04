@@ -97,7 +97,8 @@ pub(crate) fn open(
         .ok()
         .filter(|port| *port != 0)
         .ok_or_else(|| Trouble::Refused("the window returned an invalid port".into()))?;
-    let url = format!("http://127.0.0.1:{port}/");
+    let host = if address.ipv6 { "[::1]" } else { "127.0.0.1" };
+    let url = format!("http://{host}:{port}/");
     open_url(&url, &window_socket, &request.window, environment)?;
     Ok(if json { json!({ "url": url }).to_string() } else { url })
 }
@@ -212,13 +213,15 @@ pub(crate) fn request(
 fn endpoint_text(endpoint: Option<&proto::ForwardEndpoint>) -> String {
     match endpoint.and_then(|endpoint| endpoint.address.as_ref()) {
         Some(Address::Port(port)) => format!("127.0.0.1:{port}"),
+        Some(Address::Ipv6Port(port)) => format!("[::1]:{port}"),
         Some(Address::Socket(path)) => path.clone(),
         None => String::new(),
     }
 }
 
 fn entry_json(entry: &proto::ForwardEntry) -> Value {
-    let spec = entry.spec.as_ref().cloned().unwrap_or_default();
+    let default = proto::ForwardSpec::default();
+    let spec = entry.spec.as_ref().unwrap_or(&default);
     json!({
         "id": entry.id,
         "machine": spec.machine,
@@ -234,7 +237,8 @@ fn lines(entries: &[proto::ForwardEntry]) -> String {
     entries
         .iter()
         .map(|entry| {
-            let spec = entry.spec.as_ref().cloned().unwrap_or_default();
+            let default = proto::ForwardSpec::default();
+            let spec = entry.spec.as_ref().unwrap_or(&default);
             let machine = &spec.machine;
             let listen = endpoint_text(entry.bound.as_ref().or(spec.listen.as_ref()));
             let target = endpoint_text(spec.target.as_ref());

@@ -8317,7 +8317,7 @@ pub(crate) fn prepare_forward_open(
     pane: &PaneId,
     requested: Option<u32>,
     from: &str,
-) -> Result<u16, String> {
+) -> Result<std::net::SocketAddr, String> {
     let remote_socket = {
         let state = poison::lock(&SESSION, "session");
         if !from.is_empty()
@@ -8335,24 +8335,30 @@ pub(crate) fn prepare_forward_open(
     let ports = channel(daemon)?.listen_ports(pane).map_err(|why| why.to_string())?;
     let port = choose_forward_port(&ports, requested)?;
     match remote_socket {
-        Some(socket) => machine_links::prepare_forward(daemon, socket, port),
+        Some(socket) => machine_links::prepare_forward(daemon, socket, port).map(|local_port| {
+            std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, local_port))
+        }),
         None => Ok(port),
     }
 }
 
-fn choose_forward_port(ports: &[u16], requested: Option<u32>) -> Result<u16, String> {
+fn choose_forward_port(
+    ports: &[std::net::SocketAddr],
+    requested: Option<u32>,
+) -> Result<std::net::SocketAddr, String> {
     if let Some(requested) = requested {
-        return u16::try_from(requested)
-            .ok()
-            .filter(|port| ports.contains(port))
+        return ports
+            .iter()
+            .copied()
+            .find(|address| u32::from(address.port()) == requested)
             .ok_or_else(|| format!("this pane is not listening on port {requested}"));
     }
     match ports {
         [port] => Ok(*port),
-        [] => Err("this pane has no TCP listener on IPv4 loopback".into()),
+        [] => Err("this pane has no TCP listener on loopback".into()),
         _ => Err(format!(
             "this pane listens on ports {}. Choose one with --port.",
-            ports.iter().map(u16::to_string).collect::<Vec<_>>().join(", ")
+            ports.iter().map(|address| address.port().to_string()).collect::<Vec<_>>().join(", ")
         )),
     }
 }

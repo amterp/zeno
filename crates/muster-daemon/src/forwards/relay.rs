@@ -18,6 +18,7 @@ const SOCKET_PATH_BYTES: usize = 100;
 #[derive(Clone, Debug)]
 pub(super) enum Endpoint {
     Tcp(u16),
+    Tcp6(u16),
     Unix(String),
 }
 
@@ -31,6 +32,12 @@ impl Endpoint {
                 .ok_or_else(|| {
                     "expected a TCP port between 1 and 65535, or 0 for a listener".into()
                 }),
+            Some(Address::Ipv6Port(port)) if !listen => u16::try_from(*port)
+                .ok()
+                .filter(|port| *port != 0)
+                .map(Self::Tcp6)
+                .ok_or_else(|| "expected a TCP port between 1 and 65535".into()),
+            Some(Address::Ipv6Port(_)) => Err("a forward listens on IPv4 loopback".into()),
             Some(Address::Socket(path))
                 if Path::new(path).is_absolute()
                     && path.len() <= SOCKET_PATH_BYTES
@@ -50,6 +57,7 @@ impl Endpoint {
     pub(super) fn wire(&self) -> ForwardEndpoint {
         let address = match self {
             Self::Tcp(port) => Address::Port(u32::from(*port)),
+            Self::Tcp6(port) => Address::Ipv6Port(u32::from(*port)),
             Self::Unix(path) => Address::Socket(path.clone()),
         };
         ForwardEndpoint { address: Some(address) }
@@ -60,6 +68,7 @@ impl std::fmt::Display for Endpoint {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Tcp(port) => write!(out, "127.0.0.1:{port}"),
+            Self::Tcp6(port) => write!(out, "[::1]:{port}"),
             Self::Unix(path) => out.write_str(path),
         }
     }
@@ -79,6 +88,7 @@ impl Listener {
                 listener.set_nonblocking(true)?;
                 Ok(Self::Tcp(listener))
             }
+            Endpoint::Tcp6(_) => Err(io::Error::other("a forward listens on IPv4 loopback")),
             Endpoint::Unix(path) => {
                 let path = PathBuf::from(path);
                 let parent = path.parent().ok_or_else(|| io::Error::other("missing parent"))?;
@@ -143,7 +153,8 @@ fn check_private_directory(path: &Path) -> io::Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     // SAFETY: geteuid has no arguments.
     let uid = unsafe { libc::geteuid() };
-    let private = metadata.is_dir() && metadata.mode() & 0o077 == 0 && metadata.uid() == uid;
+    let private =
+        metadata.is_dir() && metadata.mode().trailing_zeros() >= 6 && metadata.uid() == uid;
     #[cfg(target_os = "macos")]
     let private = private && has_no_extended_acl(path)?;
     if private {
@@ -336,7 +347,7 @@ fn accept(
                     )
                 ) =>
             {
-                thread::sleep(std::time::Duration::from_millis(100))
+                thread::sleep(std::time::Duration::from_millis(100));
             }
             Err(error) => return Err(error),
         }

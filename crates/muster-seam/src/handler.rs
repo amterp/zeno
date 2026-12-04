@@ -608,9 +608,10 @@ fn prepare_forward_open(
         Err(refused) => return Response::failure(refused),
     };
     match session::prepare_forward_open(&daemon, &pane, open.port, from_pane) {
-        Ok(port) => Response {
+        Ok(address) => Response {
             payload: Some(response::Payload::ForwardOpenedAddress(proto::ForwardOpenedAddress {
-                local_port: u32::from(port),
+                local_port: u32::from(address.port()),
+                ipv6: address.is_ipv6(),
             })),
         },
         Err(refused) => Response::failure(refused),
