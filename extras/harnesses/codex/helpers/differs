@@ -10,10 +10,11 @@ import sys
 # A cache written beside this file would change the directory Muster fingerprints.
 sys.dont_write_bytecode = True
 
-from codex_plugin import codex_home, copy_now, out_of_date
+from codex_plugin import Steps, codex_home, copy_now, out_of_date
 
 home = codex_home()
 copy = copy_now(home) if home else None
 if copy is None:
     sys.exit(3)
-sys.exit(10 if out_of_date(home, copy) else 0)
+# Each Codex command ends within the ten seconds Muster gives this helper.
+sys.exit(10 if out_of_date(Steps(step_seconds=8, helper_seconds=10), copy) else 0)

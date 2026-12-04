@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 const EXTRAS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras");
+/// What `codex plugin list --json` prints with Muster's plugin installed and on.
+const PLUGIN_ON: &str = r#"{"installed": [{"pluginId": "muster-codex@muster", "enabled": true}]}"#;
 
 /// A home with Muster's adapters linked into it, as an install on an SSH machine leaves one, and
 /// a `PATH` holding only the harnesses a test gives it.
@@ -36,18 +38,36 @@ impl Home {
     }
 
     /// A `codex` that writes its arguments down as [`Home::harness`]'s does, lists `listing` as
-    /// its marketplaces when asked for them as JSON, and runs `features` for `features disable`.
+    /// its marketplaces when asked for them as JSON until a marketplace is added, and then that
+    /// one, says the plugin is on, and runs `features` for `features disable`.
     fn codex(&self, listing: &str, features: &str) {
         let script = format!(
-            "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$*\" in\n\
-             'plugin marketplace list --json') printf '%s\\n' '{listing}'; exit 0 ;;\n\
+            "#!/bin/sh\necho \"$*\" >> '{ran}'\ncase \"$*\" in\n\
+             'plugin marketplace list --json') if [ -e '{added}' ]; then read -r root < '{added}'; \
+             printf '{{\"marketplaces\": [{{\"name\": \"muster\", \"root\": \"%s\"}}]}}\\n' \"$root\"; \
+             else printf '%s\\n' '{listing}'; fi; exit 0 ;;\n\
+             'plugin marketplace add '*) echo \"$4\" > '{added}' ;;\n\
+             'plugin list --json') printf '%s\\n' '{PLUGIN_ON}'; exit 0 ;;\n\
              'features disable daemon_auto_start') {features} ;;\n\
              esac\necho \"codex said $1\"\n",
-            self.ran("codex").display()
+            ran = self.ran("codex").display(),
+            added = self.0.join("codex.added").display(),
         );
         let path = self.0.join("bin/codex");
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// The fake `codex` answering `codex plugin list --json` with `answer` instead of saying
+    /// the plugin is on.
+    fn codex_lists_plugins(&self, answer: &str) {
+        let codex = self.0.join("bin/codex");
+        let script = std::fs::read_to_string(&codex).unwrap().replacen(
+            &format!("printf '%s\\n' '{PLUGIN_ON}'; exit 0"),
+            answer,
+            1,
+        );
+        std::fs::write(codex, script).unwrap();
     }
 
     /// What `codex plugin marketplace list --json` prints with `muster` registered at `root`.
@@ -748,7 +768,13 @@ fn refresh_preserves_hook_trust_when_the_content_matches() {
     std::fs::write(home.copy().join("README.md"), "an older README").unwrap();
     let ran = home.refresh();
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
-    assert!(home.asked("codex").is_empty(), "unchanged hooks must not be reinstalled");
+    // Only `differs` asking whether the marketplace is an earlier Muster's.
+    let asked = home.asked("codex");
+    assert_eq!(
+        asked,
+        ["plugin marketplace list --json"],
+        "unchanged hooks must not be reinstalled"
+    );
     assert!(text(&ran.stdout).contains("matches"), "{}", text(&ran.stdout));
 }
 
@@ -769,6 +795,8 @@ fn refresh_updates_changed_hooks_without_changing_codex_features() {
             format!("plugin marketplace add {}", home.codex_directory().display()),
             "plugin list --json".to_string(),
             "plugin add muster-codex@muster".to_string(),
+            // Muster checking the copy afterwards.
+            "plugin marketplace list --json".to_string(),
         ]
     );
     assert_eq!(
@@ -909,12 +937,14 @@ fn automatic_refresh_uses_the_login_profiles_path_and_codex_home() {
             format!("plugin marketplace add {}", home.codex_directory().display()),
             "plugin list --json".to_string(),
             "plugin add muster-codex@muster".to_string(),
+            // Muster checking the copy afterwards.
+            "plugin marketplace list --json".to_string(),
         ]
     );
 }
 
 /// Adding the plugin again turns it on (Codex 0.173) and Codex has no command to turn it off, so a
-/// refresh leaves a plugin the person turned off as it is, and says why, rather than editing
+/// refresh leaves a plugin Codex says is turned off as it is, and says why, rather than editing
 /// Codex's config.
 #[test]
 fn a_refresh_leaves_a_turned_off_plugin_and_codexs_config_alone() {
@@ -922,13 +952,17 @@ fn a_refresh_leaves_a_turned_off_plugin_and_codexs_config_alone() {
     home.copied_plugin();
     std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
     home.refresh_codex(&Home::listing(&home.codex_directory().canonicalize().unwrap()));
+    home.codex_lists_plugins(&format!(
+        "printf '%s\\n' '{}'; exit 0",
+        PLUGIN_ON.replace("true", "false")
+    ));
     let config = home.0.join("home/.codex/config.toml");
     let turned_off = "model = \"x\"\n\n[plugins.\"muster-codex@muster\"]\nenabled = false\n";
     std::fs::write(&config, turned_off).unwrap();
     let ran = home.refresh();
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
     assert!(
-        text(&ran.stdout).contains("turned off, so its copy was left alone"),
+        text(&ran.stdout).contains("is turned off, so its copy was left alone"),
         "{}",
         text(&ran.stdout)
     );
@@ -937,154 +971,99 @@ fn a_refresh_leaves_a_turned_off_plugin_and_codexs_config_alone() {
     assert_eq!(std::fs::read_to_string(&config).unwrap(), turned_off);
 }
 
-/// A plugin turned off in any spelling Codex accepts stays alone, and so does one that
-/// config.toml mentions in a form the refresh does not read, rather than being turned back on.
+/// When Codex cannot say whether the plugin is on, the copy is left alone too: adding it would
+/// turn on a plugin the person may have turned off.
 #[test]
-fn a_refresh_reads_a_turned_off_plugin_in_any_spelling() {
-    for (case, config, says) in [
-        ("multi-line", MULTI_LINE_TURNED_OFF, "may be turned off"),
-        (
-            "escaped",
-            "[plugins.\"muster-codex\\U00000040muster\"]\nenabled = false\n",
-            "is turned off",
-        ),
-        ("single-quoted", "[plugins.'muster-codex@muster']\nenabled = false\n", "is turned off"),
-        ("dotted", "[plugins]\n\"muster-codex@muster\".enabled = false\n", "is turned off"),
-        (
-            "inline",
-            "plugins = { \"muster-codex@muster\" = { enabled = false } }\n",
-            "may be turned off",
-        ),
+fn a_refresh_leaves_the_copy_alone_when_codex_cannot_say_whether_the_plugin_is_on() {
+    for (case, answer) in [
+        ("fails", "echo 'plugin list exploded' >&2; exit 1"),
+        ("garbled", "echo 'not json'; exit 0"),
     ] {
-        let home = Home::new(&format!("refresh-off-{case}"));
+        let home = Home::new(&format!("refresh-unsure-{case}"));
         home.copied_plugin();
         std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
         home.refresh_codex(&Home::listing(&home.codex_directory().canonicalize().unwrap()));
-        std::fs::write(home.0.join("home/.codex/config.toml"), config).unwrap();
+        home.codex_lists_plugins(answer);
         let ran = home.refresh();
         assert_eq!(ran.status.code(), Some(0), "{case}: {}", text(&ran.stderr));
-        assert!(text(&ran.stdout).contains(says), "{case}: {}", text(&ran.stdout));
-        let asked = home.asked("codex");
-        assert_eq!(asked, home.registered_then_asked(), "{case}");
+        assert!(text(&ran.stdout).contains("may be turned off"), "{case}: {}", text(&ran.stdout));
+        assert_eq!(home.asked("codex"), home.registered_then_asked(), "{case}");
     }
-}
-
-/// A turned-off table inside a multi-line string is text, not a setting.
-const MULTI_LINE_TURNED_OFF: &str = "developer_instructions = \"\"\"\n\
-     [plugins.\"muster-codex@muster\"]\nenabled = true\n\"\"\"\n\
-     [plugins.\"muster-codex@muster\"]\nenabled = false\n";
-
-/// What Codex itself says of the plugin outranks reading its config.toml.
-#[test]
-fn a_refresh_takes_codexs_word_that_the_plugin_is_off() {
-    let home = Home::new("refresh-codex-says-off");
-    home.copied_plugin();
-    std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
-    home.refresh_codex(&Home::listing(&home.codex_directory().canonicalize().unwrap()));
-    let codex = home.0.join("bin/codex");
-    let plugins = r#"{"installed": [{"pluginId": "muster-codex@muster", "enabled": false}]}"#;
-    let script = std::fs::read_to_string(&codex).unwrap().replacen(
-        "esac",
-        &format!("'plugin list --json') printf '%s\\n' '{plugins}'; exit 0 ;;\nesac"),
-        1,
-    );
-    std::fs::write(&codex, script).unwrap();
-    let ran = home.refresh();
-    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
-    assert!(text(&ran.stdout).contains("is turned off"), "{}", text(&ran.stdout));
-    assert_eq!(home.asked("codex"), home.registered_then_asked());
 }
 
 /// A `muster` marketplace from a Git repository is somebody's choice: when Codex cannot list it,
-/// the refresh fails with Codex's reason rather than replacing it, and so it does when config.toml
-/// holds a line the helper cannot read, such as a multi-line prompt quoting a local marketplace.
+/// the refresh fails with Codex's reason rather than replacing it, whatever config.toml holds.
 #[test]
 fn a_refresh_leaves_a_git_marketplace_codex_cannot_list() {
-    let local = Home::new("refresh-git-marketplace-hidden");
-    let hidden = format!(
-        "developer_instructions = \"\"\"\nsay \\\"\"\" then\n[marketplaces.muster]\n\
-         source_type = \"local\"\nsource = \"{}\"\n\"\"\"\n\
-         marketplaces.muster.source_type = \"git\"\n\
-         marketplaces.muster.source = \"https://example.com/m.git\"\n",
-        local.extras().display()
-    );
-    drop(local);
-    for (case, config) in [
-        (
-            "git",
-            "[marketplaces.muster]\nsource_type = \"git\"\nsource = \"https://example.com/m.git\"\n"
-                .to_string(),
-        ),
-        ("hidden", hidden),
-    ] {
-        a_refresh_leaves_this_marketplace_codex_cannot_list(case, &config);
-    }
-}
-
-fn a_refresh_leaves_this_marketplace_codex_cannot_list(case: &str, config: &str) {
-    let home = Home::new(&format!("refresh-git-marketplace-{case}"));
+    let home = Home::new("refresh-git-marketplace");
     home.copied_plugin();
     std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
     home.refresh_codex(&Home::listing(&home.codex_directory()));
     let codex = home.0.join("bin/codex");
     let script = std::fs::read_to_string(&codex).unwrap().replacen(
         "exit 0 ;;",
-        "echo 'snapshot missing' >&2; exit 1 ;;",
+        "echo 'Error: failed to load marketplace(s):' >&2; \
+         echo '- `muster` at https://example.com/m.git: snapshot missing' >&2; exit 1 ;;",
         1,
     );
     std::fs::write(&codex, script).unwrap();
-    std::fs::write(home.0.join("home/.codex/config.toml"), config).unwrap();
+    std::fs::write(
+        home.0.join("home/.codex/config.toml"),
+        format!(
+            "[marketplaces.muster]\nsource_type = \"local\"\nsource = \"{}\"\n",
+            home.extras().display()
+        ),
+    )
+    .unwrap();
     let ran = home.refresh();
-    assert_eq!(ran.status.code(), Some(1), "{case}: {}", text(&ran.stdout));
-    assert!(text(&ran.stderr).contains("snapshot missing"), "{case}: {}", text(&ran.stderr));
-    assert_eq!(home.asked("codex"), ["plugin marketplace list --json"], "{case}");
+    assert_eq!(ran.status.code(), Some(1), "{}", text(&ran.stdout));
+    assert!(text(&ran.stderr).contains("snapshot missing"), "{}", text(&ran.stderr));
+    assert_eq!(home.asked("codex"), ["plugin marketplace list --json"]);
 }
 
 /// Updating Muster in place leaves Codex's `muster` marketplace at the `extras` Muster registered
 /// before Codex's adapter was a harness directory, which no longer holds a marketplace, so Codex
-/// cannot even list its marketplaces. The copy counts as differing until a refresh replaces the
-/// registration from what config.toml records.
+/// cannot even list its marketplaces, naming that root in its error. The copy counts as differing
+/// until a refresh replaces the registration.
 #[test]
 fn a_registration_an_in_place_update_broke_is_replaced_by_a_refresh() {
     let home = Home::new("refresh-broken-registration");
     home.copied_plugin();
     home.refresh_codex(&Home::listing(&home.codex_directory()));
     let codex = home.0.join("bin/codex");
+    // As Codex 0.173 says it, until the marketplace is added again.
     let script = std::fs::read_to_string(&codex).unwrap().replacen(
-        "exit 0 ;;",
-        "echo 'marketplace root does not contain a supported manifest' >&2; exit 1 ;;",
-        1,
-    );
-    let config = home.0.join("home/.codex/config.toml");
-    // As Codex does, adding a marketplace records its root.
-    let script = format!(
-        "{script}if [ \"$1 $2 $3\" = 'plugin marketplace add' ]; then\n\
-         printf '[marketplaces.muster]\\nsource = \"%s\"\\n' \"$4\" > '{}'\nfi\n",
-        config.display()
-    );
-    std::fs::write(&codex, script).unwrap();
-    std::fs::write(
-        &config,
-        format!(
-            "[marketplaces.muster]\nsource_type = \"local\"\nsource = \"{}\"\n\n\
-             [plugins.\"muster-codex@muster\"]\nenabled = true\n",
+        "else printf",
+        &format!(
+            "else echo 'Error: failed to load marketplace(s):' >&2; \
+             echo '- `muster` at {}: marketplace root does not contain a supported manifest' >&2; \
+             exit 1; printf",
             home.extras().display()
         ),
-    )
-    .unwrap();
-    assert_eq!(home.codex_differs(None), Some(10), "an unchanged copy from a stale registration");
+        1,
+    );
+    std::fs::write(&codex, script).unwrap();
+    assert_eq!(
+        home.codex_differs(None),
+        Some(10),
+        "an unchanged copy behind a broken registration"
+    );
 
     let ran = home.refresh();
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
     assert_eq!(
-        home.asked("codex"),
+        home.asked("codex")[1..],
         [
+            // Muster's `differs`, then the refresh's own listing.
+            "plugin marketplace list --json".to_string(),
             "plugin marketplace list --json".to_string(),
             "plugin marketplace remove muster".to_string(),
             format!("plugin marketplace add {}", home.codex_directory().display()),
             "plugin list --json".to_string(),
             "plugin add muster-codex@muster".to_string(),
-        ]
+            "plugin marketplace list --json".to_string(),
+        ],
+        "the first listing is this test's own differs check"
     );
 }
 

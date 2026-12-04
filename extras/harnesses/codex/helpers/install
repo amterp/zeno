@@ -9,7 +9,7 @@ import sys
 sys.dont_write_bytecode = True
 
 from codex_plugin import (
-    StepFailed, Steps, Trouble, codex_home, is_stale, muster_marketplace, plugin_commands,
+    StepFailed, Steps, Trouble, is_stale, muster_marketplace, plugin_commands,
     say_stopped, shell_line,
 )
 
@@ -23,7 +23,7 @@ def stale_registration():
     """Whether Codex has a `muster` marketplace an earlier Muster left. A listing that cannot be
     had or read replaces nothing: adding then fails, and says so."""
     try:
-        root = muster_marketplace(STEPS, codex_home())
+        root = muster_marketplace(STEPS)
     except StepFailed:
         return False
     return root is not None and is_stale(root)
