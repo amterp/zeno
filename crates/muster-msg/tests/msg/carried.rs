@@ -129,3 +129,24 @@ fn a_reply_to_a_question_is_found_but_never_read_by_a_wake() {
     assert!(!service.read_carried("b", "g", seq).unwrap());
     assert!(service.unread_for("b", "g"));
 }
+
+/// A message to another member, which never woke `b`, still waits for `b`'s read and would
+/// refuse its post: a wake for the next message, to `b`, carries nothing, since accepting it
+/// could not count it read.
+#[test]
+fn a_message_that_did_not_wake_its_reader_keeps_the_next_from_being_carried() {
+    let mut service = Messaging::new(Memory::default());
+    for (at, name) in ["a", "b", "c"].into_iter().enumerate() {
+        service.join(&session(name), Some(name), Some("g"), &Everyone, at as u64).unwrap();
+    }
+    let to_a = ["a".to_string()];
+    service.post(&session("c"), Some("g"), &to_a, "For a alone.", &Everyone, 10).unwrap();
+    service.read(&session("a"), Some("g"), &Everyone).unwrap();
+    let to_b = ["b".to_string()];
+    let seq = service.post(&session("a"), Some("g"), &to_b, "Take the lexer.", &Everyone, 11);
+    let seq = seq.unwrap().seq;
+    let mut woken = notice(seq, seq);
+    woken.from = vec!["a".to_string()];
+    assert_eq!(service.sole_message("b", &woken), None);
+    assert!(!service.read_carried("b", "g", seq).unwrap());
+}

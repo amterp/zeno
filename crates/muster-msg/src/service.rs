@@ -3597,9 +3597,14 @@ impl<S: Store> Messaging<S> {
     }
 
     /// The one message `notice` wakes `name` for, which a wake may show in its own text. None for
-    /// a notice of several messages, and for a question, whose answers only a read shows.
+    /// a notice of several messages, for a question, whose answers only a read shows, and when
+    /// `name` has another message unread before it, one that did not wake it: a wake showing
+    /// only this one could not count it read.
     pub fn sole_message(&self, name: &str, notice: &Notice) -> Option<Sole<'_>> {
-        if notice.count != 1 || notice.first != notice.last {
+        if notice.count != 1
+            || notice.first != notice.last
+            || !self.only_unread_through(name, &notice.group, notice.first)
+        {
             return None;
         }
         let kept = self.groups.get(&notice.group)?;
@@ -3623,25 +3628,15 @@ impl<S: Store> Messaging<S> {
     /// through the guard over words `name` never saw; and never for a reply to a question, which
     /// is read with the question's number. True when the cursor moved.
     pub fn read_carried(&mut self, name: &str, group: &str, seq: u64) -> Result<bool, Refusal> {
-        let Some(participant) = self.participants.get(name) else { return Ok(false) };
-        if participant.removed.contains_key(group) {
+        if !self.only_unread_through(name, group, seq) {
             return Ok(false);
         }
-        let Some(kept) = self.groups.get(group) else { return Ok(false) };
-        let carriable = kept.log.iter().any(|entry| {
+        let carriable = self.groups[group].log.iter().any(|entry| {
             entry.seq == seq
                 && matches!(&entry.what, What::Message { answering: None, answers, .. }
                     if answers.is_empty())
         });
         if !carriable {
-            return Ok(false);
-        }
-        let unread: Vec<u64> = self
-            .unread_by_others(name, group, self.cursor(name, group), seq + 1)
-            .filter(|entry| !is_muster_telling_another(entry, name))
-            .map(|entry| entry.seq)
-            .collect();
-        if unread != [seq] {
             return Ok(false);
         }
         let before = self.participants[name].clone();
@@ -3659,6 +3654,21 @@ impl<S: Store> Messaging<S> {
             return Err(refusal);
         }
         Ok(true)
+    }
+
+    /// Whether message `seq` is the only message in `group` that `name`, a member still, has not
+    /// read up to and including it: what the unread guard would count, so moving `name`'s cursor
+    /// to it lets through no post over another message.
+    fn only_unread_through(&self, name: &str, group: &str, seq: u64) -> bool {
+        let Some(participant) = self.participants.get(name) else { return false };
+        if participant.removed.contains_key(group) || !self.groups.contains_key(group) {
+            return false;
+        }
+        let mut unread = self
+            .unread_by_others(name, group, self.cursor(name, group), seq + 1)
+            .filter(|entry| !is_muster_telling_another(entry, name))
+            .map(|entry| entry.seq);
+        unread.next() == Some(seq) && unread.next().is_none()
     }
 
     /// Each message waiting for this machine's human in `group`: those [`Self::human_notice`]
