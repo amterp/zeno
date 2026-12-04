@@ -1626,7 +1626,6 @@ impl Session {
     }
 
     pub(crate) fn handle(&mut self, service: Service, asker: &Outbox) -> Handled {
-        use pane_request::Request as P;
         use session_request::Request as S;
         use tab_request::Request as T;
         if self.replacing != Replacing::No && changes_anything(&service) {
@@ -1687,45 +1686,53 @@ impl Session {
                 T::SetHidden(set) => self.set_tab_hidden(set),
                 T::SetTree(set) => self.set_tree(set),
             },
-            Service::Pane(proto::PaneRequest { request: Some(request) }) => match request {
-                P::Create(create) => return self.create(create),
-                P::Reopen(reopen) => return self.reopen(reopen),
-                P::Close(close) => self.close_pane(&close.pane, &close.by),
-                P::Resize(resize) => self.resize(&resize),
-                P::Zoom(zoom) => self.zoom(&zoom),
-                P::Swap(swap) => self.swap(&swap),
-                P::Move(moved) => self.move_pane(moved),
-                P::Rename(rename) => self.rename_pane(rename),
-                P::SetColor(set) => self.set_pane_color(&set),
-                P::Report(report) => self.report(report),
-                P::Seen(seen) => self.seen(&seen.panes),
-                P::Compact(compact) => self.compact(&compact),
-                P::Clear(clear) => self.clear(&clear),
-                P::Unseen(unseen) => self.unseen(&unseen.pane),
-                P::Quiet(quiet) => self.quiet(&quiet),
-                P::SetCompaction(set) => self.set_compaction(&set),
-                P::MakerClosed(closed) => self.maker_closed(&closed),
-                P::Restart(restart) => match self.restart(&restart) {
-                    Ok(restarting) => return Handled::Restart(Box::new(restarting)),
-                    Err(refused) => refused,
-                },
-                P::Read(read) => match self.reading(&read) {
-                    Ok(reading) => return Handled::Read(Box::new(reading)),
-                    Err(refused) => refused,
-                },
-                P::Capture(capture) => match self.capturing(&capture.pane) {
-                    Ok(capturing) => return Handled::Capture(Box::new(capturing)),
-                    Err(refused) => refused,
-                },
-                P::CreateCanvas(_)
-                | P::WriteCanvas(_)
-                | P::ReadCanvas(_)
-                | P::StoreImage(_)
-                | P::Send(_)
-                | P::Delegate(_)
-                | P::RevokeDelegation(_) => Reply::unsupported(),
-            },
+            Service::Pane(proto::PaneRequest { request: Some(request) }) => {
+                return self.handle_pane(request);
+            }
             _ => Reply::unsupported(),
+        };
+        Handled::Reply(reply)
+    }
+
+    fn handle_pane(&mut self, request: pane_request::Request) -> Handled {
+        use pane_request::Request as P;
+        let reply = match request {
+            P::Create(create) => return self.create(create),
+            P::Reopen(reopen) => return self.reopen(reopen),
+            P::Close(close) => self.close_pane(&close.pane, &close.by),
+            P::Resize(resize) => self.resize(&resize),
+            P::Zoom(zoom) => self.zoom(&zoom),
+            P::Swap(swap) => self.swap(&swap),
+            P::Move(moved) => self.move_pane(moved),
+            P::Rename(rename) => self.rename_pane(rename),
+            P::SetColor(set) => self.set_pane_color(&set),
+            P::Report(report) => self.report(report),
+            P::Seen(seen) => self.seen(&seen.panes),
+            P::Compact(compact) => self.compact(&compact),
+            P::Clear(clear) => self.clear(&clear),
+            P::Unseen(unseen) => self.unseen(&unseen.pane),
+            P::Quiet(quiet) => self.quiet(&quiet),
+            P::SetCompaction(set) => self.set_compaction(&set),
+            P::MakerClosed(closed) => self.maker_closed(&closed),
+            P::Restart(restart) => match self.restart(&restart) {
+                Ok(restarting) => return Handled::Restart(Box::new(restarting)),
+                Err(refused) => refused,
+            },
+            P::Read(read) => match self.reading(&read) {
+                Ok(reading) => return Handled::Read(Box::new(reading)),
+                Err(refused) => refused,
+            },
+            P::Capture(capture) => match self.capturing(&capture.pane) {
+                Ok(capturing) => return Handled::Capture(Box::new(capturing)),
+                Err(refused) => refused,
+            },
+            P::CreateCanvas(_)
+            | P::WriteCanvas(_)
+            | P::ReadCanvas(_)
+            | P::StoreImage(_)
+            | P::Send(_)
+            | P::Delegate(_)
+            | P::RevokeDelegation(_) => Reply::unsupported(),
         };
         Handled::Reply(reply)
     }
