@@ -132,16 +132,21 @@ impl Capture {
         manifest.explain(input, self.typed.as_deref().unwrap_or(&screen))
     }
 
-    /// The agent `manifests` find in this capture's foreground, as a pane's detection probes
-    /// it; when no foreground was recorded, the agent it names, if `manifests` know it.
+    /// The agent a daemon would judge this screen as: the one the capture names, as a pane's
+    /// record names the agent it published, when `manifests` know it, or else the one they find
+    /// in the recorded foreground, probed as a pane's detection probes it. The process is the
+    /// one the probe found the agent as, and is absent when the probe found another or none.
     pub fn identify(&self, manifests: &Manifests) -> Option<Identified> {
+        let named = self.agent.as_deref().and_then(|agent| manifests.agent_named(agent));
         let Some(foreground) = &self.foreground else {
-            let agent = manifests.agent_named(self.agent.as_deref()?)?;
-            return Some(Identified { agent, process: None, by_hint: false });
+            return named.map(|agent| Identified { agent, process: None, by_hint: false });
         };
-        let Probe { agent, pid, process_name, .. } =
+        let Probe { agent: probed, pid, process_name, .. } =
             probe(foreground.shell, Some(foreground.group), foreground, manifests);
-        let agent = agent?;
+        let agent = named.or_else(|| probed.clone())?;
+        if probed.as_ref() != Some(&agent) {
+            return Some(Identified { agent, process: None, by_hint: false });
+        }
         let by_hint = pid.is_some_and(|pid| {
             foreground.agent_hint(pid).and_then(|hint| manifests.agent_named(&hint)).as_ref()
                 == Some(&agent)
@@ -298,6 +303,28 @@ prompt = '^> '
             ..by_name.clone()
         };
         assert_eq!(nothing.identify(&manifests), None);
+    }
+
+    #[test]
+    fn the_named_agent_is_judged_by_even_where_the_foreground_says_otherwise() {
+        let manifests = manifests();
+        let unprobed = Capture {
+            agent: Some("tally".to_string()),
+            foreground: Some(foreground(vec![process(20, "vim", None)])),
+            ..Capture::parse(r#"{"screen": ""}"#).unwrap()
+        };
+        let found = unprobed.identify(&manifests).unwrap();
+        assert_eq!(found, Identified { agent: Agent::new("tally"), process: None, by_hint: false });
+
+        let probed = Capture {
+            foreground: Some(foreground(vec![process(20, "tally-tui", None)])),
+            ..unprobed.clone()
+        };
+        let found = probed.identify(&manifests).unwrap();
+        assert_eq!(found.process, Some((20, "tally-tui".to_string())), "the probe agrees");
+
+        let unknown = Capture { agent: Some("nope".to_string()), ..probed };
+        assert_eq!(unknown.identify(&manifests).unwrap().agent, Agent::new("tally"));
     }
 
     #[test]

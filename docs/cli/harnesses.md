@@ -362,9 +362,11 @@ Without `--manifest`, a saved screen is read with the built-in manifests and the
 
 A capture is JSON holding what detection reads: `screen`, the active screen's rows; `typed`, the
 same rows with faint text blanked, which is what a prompt is read from; `title`; `progress`, the
-last OSC 9 payload; `agent`, the agent the pane's daemon had found there; and `foreground`, the
-processes in the pane's foreground with the `MUSTER_AGENT` each was started with. Only `screen` is required, so a screen written by hand works
-too. The keys match the cases in Muster's conformance corpus, so a capture can become one.
+last OSC 9 payload; `agent`, the agent the pane published, which a replay reads the screen as
+when a manifest knows it; and `foreground`, the processes in the pane's foreground with the
+`MUSTER_AGENT` each was started with, which a replay finds the agent in otherwise. Only `screen` is
+required, so a screen written by hand works too. The keys match the cases in Muster's conformance
+corpus, so a capture can become one.
 
 A screen holds whatever was printed or typed in the pane, and a command line can hold a secret.
 Muster captures only when you run `muster pane capture` or `muster pane detect`, never in the

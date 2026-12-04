@@ -275,6 +275,15 @@ struct Report<'a> {
     published: Option<Published>,
 }
 
+/// Whether `judge`'s names pick out a process in the recorded foreground, as opposed to the
+/// capture only naming its agent.
+fn identifies(report: &Report<'_>, judge: &Judge) -> bool {
+    report
+        .identified
+        .as_ref()
+        .is_some_and(|found| found.process.is_some() && found.agent.id() == judge.manifest.id())
+}
+
 fn source_name(source: daemon_proto::StateSource) -> &'static str {
     match source {
         daemon_proto::StateSource::Hook => "hook",
@@ -316,8 +325,7 @@ fn as_json(report: &Report<'_>, explanation: Option<&Explanation>) -> Value {
         "manifest": report.judge.as_ref().map(|judge| judge.source.clone()),
     });
     if let Some(judge) = report.judge.as_ref().filter(|judge| judge.tried) {
-        answer["identifies"] =
-            json!(identified.is_some_and(|found| found.agent.id() == judge.manifest.id()));
+        answer["identifies"] = json!(identifies(report, judge));
     }
     if let Some(published) = &report.published {
         answer["published"] = json!({
@@ -388,12 +396,7 @@ fn as_text(report: &Report<'_>, explanation: Option<&Explanation>) -> String {
     );
     if let Some(judge) = &report.judge {
         let mut source = judge.source.clone();
-        if judge.tried
-            && report
-                .identified
-                .as_ref()
-                .is_none_or(|found| found.agent.id() != judge.manifest.id())
-        {
+        if judge.tried && !identifies(report, judge) {
             let _ = write!(
                 source,
                 "; its names do not identify this foreground as {}, so its rules are read anyway",
