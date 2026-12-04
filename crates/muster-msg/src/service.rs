@@ -1709,8 +1709,14 @@ impl<S: Store> Messaging<S> {
 
     /// Notes that `name` was marked woken for `group` and its hooks were left to hand it over, with
     /// nothing telling it: going idle unread, it is rung for it as new ([`Self::went_idle`]).
+    ///
+    /// A wake queued once the hooks lapsed, and left to them again before it was rung, told the
+    /// agent nothing either, so it spends nothing: the group is watched again, for the next lapse.
     pub fn left_to_hooks(&mut self, name: &str, group: &str) {
         self.told_nothing.entry(name.to_string()).or_default().insert(group.to_string());
+        if let Some(participant) = self.participants.get_mut(name) {
+            participant.rewoken.remove(group);
+        }
     }
 
     /// Wakes `name` as new for each group its hooks were left to hand over, once they no longer

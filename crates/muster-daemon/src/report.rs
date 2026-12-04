@@ -656,6 +656,10 @@ fn send_within(
                  reported; reporting again is safe",
                 dialed.display()
             )))
+        } else if race.abandon() {
+            Err(Unreported::AnswerLost(format!(
+                "the daemon took the report and did not answer within {patience:?}"
+            )))
         } else if race.skip_read() {
             if read_messages.is_none() {
                 return Ok(Ok(String::new()));
@@ -695,6 +699,7 @@ impl Race {
     const LANDED: u8 = 3;
     const READING: u8 = 4;
     const READ_SKIPPED: u8 = 5;
+    const ABANDONED: u8 = 6;
 
     /// Claims the report for writing; false once the deadline has given it up.
     fn write(&self) -> bool {
@@ -714,6 +719,12 @@ impl Race {
     /// The daemon took the report, so what is left is reading messages after it.
     fn land(&self) {
         self.claim(Self::WRITING, Self::LANDED);
+    }
+
+    /// Claims the report, written and not yet answered, for the deadline: whatever answer comes
+    /// later lands nowhere, and no read follows it.
+    fn abandon(&self) -> bool {
+        self.claim(Self::WRITING, Self::ABANDONED)
     }
 
     /// Claims the read of messages for sending; false once the deadline has skipped it.
@@ -1286,6 +1297,30 @@ mod tests {
         assert!(retried.write());
         retried.refused();
         assert!(retried.give_up(), "a refused write leaves the report for the deadline");
+    }
+
+    /// The daemon marks what a hook reads read as it answers, so a read must never be sent once
+    /// the deadline has passed: not after the report landed late, nor after a report the
+    /// deadline abandoned unanswered lands. A read already sent is the deadline's to wait for.
+    #[test]
+    fn a_read_is_sent_only_before_the_deadline_claims_it() {
+        let landed_late = Race::default();
+        assert!(landed_late.write());
+        landed_late.land();
+        assert!(landed_late.skip_read());
+        assert!(!landed_late.read(), "read after the deadline skipped it");
+
+        let unanswered = Race::default();
+        assert!(unanswered.write());
+        assert!(unanswered.abandon());
+        unanswered.land();
+        assert!(!unanswered.read(), "read after the deadline abandoned the report");
+
+        let reading = Race::default();
+        assert!(reading.write());
+        reading.land();
+        assert!(reading.read());
+        assert!(!reading.skip_read() && !reading.abandon() && reading.reading());
     }
 
     /// A daemon that answers each step just inside a per-step timeout would hold a hook up for

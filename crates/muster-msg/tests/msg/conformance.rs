@@ -518,6 +518,22 @@ fn hooks_lapse(
     if told.is_empty() { "rang nobody".to_string() } else { format!("rang {}", told.join(", ")) }
 }
 
+/// The host leaves a group to an agent's hooks, or says which agents it watches for going idle.
+fn hooks_step(service: &mut Messaging<Memory>, step: &Value) -> String {
+    let text = |key: &str| step.get(key).and_then(Value::as_str).unwrap_or_default();
+    if step["do"] == "left to hooks" {
+        service.left_to_hooks(text("name"), text("group"));
+        return format!("left {} to {}'s hooks", text("group"), text("name"));
+    }
+    let watched: Vec<String> =
+        service.watched().into_iter().map(|(name, pane)| format!("{name} in {pane}")).collect();
+    if watched.is_empty() {
+        "watching nobody".to_string()
+    } else {
+        format!("watching {}", watched.join(", "))
+    }
+}
+
 /// The host stops and starts again from what its store kept: the logs it appended, and the
 /// state it last saved.
 fn restart(service: &mut Messaging<Memory>) -> String {
@@ -798,6 +814,7 @@ fn step(service: &mut Messaging<Memory>, sessions: &Sessions, step: &Value, now:
         }
         "idle" => Ok(idle(service, sessions, text("name").unwrap_or_default(), now)),
         "hooks lapse" => Ok(hooks_lapse(service, sessions, text("name").unwrap_or_default(), now)),
+        "left to hooks" | "watched" => Ok(hooks_step(service, step)),
         "attend" => Ok(attend(sessions, text("state") != Some("off"))),
         "restart" => Ok(restart(service)),
         "human" => Ok(waits_for_the_human(service)),

@@ -1609,6 +1609,40 @@
       ] }
     },
     {
+      "name": "a wake queued for idle and left to the hooks again before it was rung is watched for the next lapse",
+      "why": "An agent going idle has what its hooks were left to hand over queued for the doorbell, which a draft may hold. If the agent goes back to work first, its hooks are left to hand it over again, and the queued wake is dropped having told the agent nothing; were it still counted as the one extra wake an agent gets for a batch, the doorbell would stop watching the agent and the batch would sit unread.",
+      "given": {
+        "steps": [
+          {"do": "agent", "pane": "p1", "state": "working"},
+          {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
+          {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
+          {"session": "a", "do": "join", "name": "a", "group": "g"},
+          {"session": "a", "do": "post", "body": "one", "delivery": "now"},
+          {"do": "agent", "pane": "p1", "state": "idle"},
+          {"do": "idle", "name": "b"},
+          {"do": "watched"},
+          {"do": "agent", "pane": "p1", "state": "working"},
+          {"do": "left to hooks", "name": "b", "group": "g"},
+          {"do": "watched"}
+        ]
+      },
+      "expect": {
+        "said": [
+          "p1 working",
+          "b joined g (created)",
+          "b read nothing",
+          "a joined g",
+          "a posted #4 to g; woke b",
+          "p1 idle",
+          "rewoke b [g #4-4 x1 to-you:0 from a] rung p1",
+          "watching nobody",
+          "p1 working",
+          "left g to b's hooks",
+          "watching b in p1"
+        ]
+      }
+    },
+    {
       "name": "what an agent's hooks were left to hand over is rung once they stop reading, though it still works",
       "why": "A tool call that runs past five minutes, or hooks that stopped, leave a post delivered at once unread while the agent works on; the doorbell takes it over then rather than waiting for the turn to end, and rings it as new, since nothing told the agent of it (MIP-4, section 6).",
       "given": {
