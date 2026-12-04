@@ -382,8 +382,10 @@ final class SidebarRowView: NSView {
         addSubview(chip)
         name.isHidden = true
       }
-      icon.show(state: row.state, color: PaneAppearance.borderColor(state: row.state))
-      layer?.addSublayer(icon)
+      if !row.state.isEmpty {
+        icon.show(state: row.state, color: PaneAppearance.borderColor(state: row.state))
+        layer?.addSublayer(icon)
+      }
       if let machine = row.machine {
         let tag = MachineTag(name: machine.daemon, color: NSColor(hex: machine.color), text: dim)
         addSubview(tag)
@@ -459,7 +461,7 @@ final class SidebarRowView: NSView {
   /// The icons of the panes a folded caption stands in for, so a blocked agent inside still shows.
   /// Laid out later, when the room is known.
   private func drawFoldedPanes(_ panes: [SidebarModel.FoldedPane], text: NSColor) {
-    foldIcons = panes.map { pane in
+    foldIcons = panes.filter { !$0.state.isEmpty }.map { pane in
       let icon = StateIcon()
       icon.show(state: pane.state, color: PaneAppearance.borderColor(state: pane.state))
       layer?.addSublayer(icon)

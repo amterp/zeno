@@ -1653,6 +1653,22 @@ struct SidebarTests {
     #expect(row?.showsProgress == false)
   }
 
+  @Test("a conversation entry has no agent state icon")
+  @MainActor func aConversationHasNoStateIcon() {
+    let sidebar = SidebarView(
+      frame: NSRect(x: 0, y: 0, width: SidebarModel.width, height: 400))
+    let key = PaneKey(daemon: "local", pane: "p1")
+    let conversation = Roster.Pane(
+      key: key, label: "seabass · review", onScreen: true, callsign: "seabass",
+      conversationBody: ConversationGroup(daemon: "local", group: "review"))
+    sidebar.apply(roster: roster([conversation]), agents: [:])
+    _ = sidebar.drawnRows
+    let row = sidebar.rowView(at: 1)
+    #expect(row != nil)
+    #expect(row?.shownIcon == nil)
+    #expect(row?.shownStateLine == nil)
+  }
+
   /// Lets a test move the list's clock without waiting for it.
   private final class Clock {
     var now: Date

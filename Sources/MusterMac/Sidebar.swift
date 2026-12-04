@@ -735,7 +735,8 @@ public enum SidebarModel {
     }
     func foldedPane(_ pane: Roster.Pane) -> FoldedPane {
       FoldedPane(
-        key: pane.key, name: name(pane), state: (agents[pane.key] ?? "unknown").displayState)
+        key: pane.key, name: name(pane),
+        state: pane.conversationBody == nil ? (agents[pane.key] ?? "unknown").displayState : "")
     }
     func appendHidden(_ pane: Roster.Pane, tab: String) {
       rows.append(
