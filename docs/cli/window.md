@@ -337,11 +337,10 @@ One entry per pane every followed daemon holds, on screen or not.
 none. `keyboard` is the name of the pane the window's keyboard is on, or `null` when no pane has
 it.
 
-At the top level, `conversation` names the focused conversation pane's messaging target, such as
-`{"daemon": "local", "group": "review"}`. It is `null` when the keyboard is elsewhere or the
-pane's messaging route is unavailable.
-Each pane of kind `conversation` has a `conversation` field with the group's home daemon
-identity and the group's name there.
+Each conversation pane reports its group's home daemon identity and the group's name there in
+`conversation`, for example `{"daemon": "d2s10kcnn3", "group": "review"}`. The top-level
+`conversation` repeats that value for the pane with the keyboard, even when the window has yet to
+find a messaging route. It is `null` when the keyboard is elsewhere.
 Conversation panes appear in the tab's layout and count as on screen under the same rules as its
 terminal and canvas panes.
 

@@ -1674,9 +1674,13 @@ fn with_pane(
     }
     if let Some(group) = &pane.conversation {
         row["kind"] = "conversation".into();
-        row["conversation"] = json!({ "daemon": group.daemon_id, "group": group.group });
+        row["conversation"] = conversation_json(group);
     }
     row
+}
+
+fn conversation_json(target: &muster_proto::ConversationTarget) -> Value {
+    json!({ "daemon": target.daemon_id, "group": target.group })
 }
 
 /// A pane's row with what its agent is doing added, the same fields wherever the pane is listed:
@@ -1815,6 +1819,7 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
 
     let mut tabs_out = Vec::new();
     let mut panes = Vec::new();
+    let mut conversation = None;
     for tab in tabs(window) {
         let mut described = json!({
             "tab": tab.tab_id,
@@ -1835,6 +1840,10 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
         }
         tabs_out.push(described);
         for pane in &tab.panes {
+            let has_keyboard = keyboard.as_deref() == Some(pane.pane_id.as_str());
+            if has_keyboard {
+                conversation = pane.conversation.as_ref().map(conversation_json);
+            }
             panes.push(with_pane(json!({
                 "pane": pane.pane_id,
                 // What to call the pane: `--pane` and `--to` take it, renamed or not. Null only
@@ -1855,7 +1864,7 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
                 "maker": maker_json(pane),
                 "on_screen": pane.on_screen,
                 "placement": "tiled",
-                "keyboard": keyboard.as_deref() == Some(pane.pane_id.as_str()),
+                "keyboard": has_keyboard,
                 // Null rather than zeroes for a pane the window is not drawing, so this and
                 // `on_screen` above cannot say different things: a rectangle of no size is a
                 // place, and a pane behind a zoom or in a background tab has none.
@@ -1899,8 +1908,7 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
         // Which tab the window is on, named once rather than found by scanning
         // `tabs[].on_screen`, which says the same thing.
         "showing": showing(window),
-        // The messaging target of the pane with the keyboard, if it is a conversation.
-        "conversation": conversation(window).map(|(daemon, group)| json!({ "daemon": daemon, "group": group })),
+        "conversation": conversation,
         "asking": window.asking.iter().map(|entry| json!({
             "daemon": entry.daemon_id,
             "pane": (!entry.pane_id.is_empty()).then_some(&entry.pane_id),
@@ -1925,15 +1933,6 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
         "tabs": tabs_out,
         "panes": panes,
     })
-}
-
-/// The daemon and group of the focused conversation pane.
-fn conversation(window: &Window) -> Option<(&str, &str)> {
-    window
-        .view
-        .as_ref()
-        .filter(|view| !view.conversation_group.is_empty())
-        .map(|view| (view.conversation_daemon_id.as_str(), view.conversation_group.as_str()))
 }
 
 /// A tab's `layout` and `zoomed`: for the tab on screen always, and under `--layout` for every tab.
