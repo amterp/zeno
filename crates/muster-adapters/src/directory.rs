@@ -32,6 +32,10 @@ pub const FILE: &str = "adapter.toml";
 
 /// Where a step or a printed line says the harness directory goes.
 const PLACEHOLDER: &str = "{dir}";
+/// Where a printed line says the directory goes inside a JSON string, as a settings snippet a
+/// person pastes does: the shell word `{dir}` would be, escaped for JSON, so that the string's
+/// value is still a command a shell reads the directory back from.
+const JSON_PLACEHOLDER: &str = "{dir:json}";
 
 /// What an `adapter.toml` says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -318,14 +322,22 @@ pub fn named_files(dir: &Path) -> Vec<PathBuf> {
     paths.into_iter().map(|relative| dir.join(relative)).collect()
 }
 
+/// Where the next placeholder in `text` starts, and how long it is, either form.
+fn next_placeholder(text: &str) -> Option<(usize, usize)> {
+    [PLACEHOLDER, JSON_PLACEHOLDER]
+        .into_iter()
+        .filter_map(|placeholder| text.find(placeholder).map(|at| (at, placeholder.len())))
+        .min()
+}
+
 /// The path after each placeholder in `text`, up to where `ends_path` says; empty for the
 /// directory itself. A placeholder followed by anything but a separator would build a path
 /// beside the directory rather than in it, so it is refused.
 fn paths_in(text: &str, ends_path: impl Fn(char) -> bool) -> Result<Vec<String>, String> {
     let mut paths = Vec::new();
     let mut rest = text;
-    while let Some(at) = rest.find(PLACEHOLDER) {
-        rest = &rest[at + PLACEHOLDER.len()..];
+    while let Some((at, length)) = next_placeholder(rest) {
+        rest = &rest[at + length..];
         match rest.chars().next() {
             None => paths.push(String::new()),
             Some(c) if ends_path(c) => paths.push(String::new()),
@@ -353,6 +365,12 @@ impl AdapterFile {
     fn named_paths(&self) -> Result<Vec<String>, String> {
         let mut paths = Vec::new();
         for word in self.run.iter().flatten() {
+            if word.contains(JSON_PLACEHOLDER) {
+                return Err(format!(
+                    "has {JSON_PLACEHOLDER} in install.run, in {word:?}; it is for a JSON snippet \
+                     in a printed line, and a command's word takes the directory as {PLACEHOLDER}"
+                ));
+            }
             paths.extend(paths_in(word, |_| false)?);
         }
         for line in self.then.iter().chain(&self.on_failure) {
@@ -369,15 +387,13 @@ impl AdapterFile {
 
     /// `on_failure` with the placeholder made `dir`, as one shell word, as a printed line is.
     pub fn failure_line(&self, dir: &Path) -> Option<String> {
-        let quoted = shell_word(&dir.display().to_string());
-        self.on_failure.as_ref().map(|line| line.replace(PLACEHOLDER, &quoted))
+        self.on_failure.as_ref().map(|line| printed(line, dir))
     }
 
     /// What installing the adapter in `dir` takes: the placeholder becomes `dir` as it is in a
     /// command's words, and as one shell word in a line printed to be pasted.
     pub fn plan(&self, dir: &Path) -> Plan {
         let raw = dir.display().to_string();
-        let quoted = shell_word(&raw);
         Plan {
             commands: self
                 .run
@@ -386,9 +402,18 @@ impl AdapterFile {
                     words: words.iter().map(|word| word.replace(PLACEHOLDER, &raw)).collect(),
                 })
                 .collect(),
-            then: self.then.iter().map(|line| line.replace(PLACEHOLDER, &quoted)).collect(),
+            then: self.then.iter().map(|line| printed(line, dir)).collect(),
         }
     }
+}
+
+/// A line printed to be pasted, with `dir` as one shell word where it says `{dir}`, and that word
+/// escaped for a JSON string where it says `{dir:json}`.
+fn printed(line: &str, dir: &Path) -> String {
+    let word = shell_word(&dir.display().to_string());
+    let quoted = serde_json::to_string(&word).unwrap_or_default();
+    let in_json = quoted.get(1..quoted.len().saturating_sub(1)).unwrap_or_default();
+    line.replace(JSON_PLACEHOLDER, in_json).replace(PLACEHOLDER, &word)
 }
 
 /// Every harness directory under `root`, by name so the order is stable: each directory not
@@ -454,6 +479,44 @@ mod tests {
             ["/h/my harnesses/sprocket/install.sh", "--into", "/h/my harnesses/sprocket"]
         );
         assert_eq!(plan.then, ["  ln -s '/h/my harnesses/sprocket'/plugin.js ~/plugin.js"]);
+    }
+
+    /// A settings snippet printed as JSON stays JSON whatever the directory is called, and the
+    /// command it holds still finds the directory once a shell reads it.
+    #[test]
+    fn a_json_placeholder_is_the_shell_word_escaped_for_a_json_string() {
+        let snippet = "contract = 1\nname = \"Sprocket\"\n\n[install]\n\
+                       then = [\"  \\\"command\\\": \\\"{dir:json}/plugin.js\\\"\"]\n\
+                       on_failure = \"see {dir:json}/plugin.js\"\n";
+        let scratch = Scratch::new("json", &[("adapter.toml", snippet), ("plugin.js", "")]);
+        let read = read(&scratch.0).unwrap().unwrap();
+        for dir in ["/h/it's mine/sprocket", "/h/say \"hi\"/sprocket", "/h/plain/sprocket"] {
+            let line = read.adapter.plan(Path::new(dir)).then.remove(0);
+            let object: serde_json::Value =
+                serde_json::from_str(&format!("{{{line}}}")).expect("the line is JSON");
+            let command = object["command"].as_str().unwrap();
+            let said = std::process::Command::new("/bin/sh")
+                .args(["-c", &format!("printf '%s' {command}")])
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8(said.stdout).unwrap(), format!("{dir}/plugin.js"));
+        }
+        let failure = read.adapter.failure_line(Path::new("/h/plain/sprocket"));
+        assert_eq!(failure.as_deref(), Some("see /h/plain/sprocket/plugin.js"));
+    }
+
+    #[test]
+    fn a_json_placeholder_in_a_command_is_refused() {
+        let scratch = Scratch::new(
+            "json-run",
+            &[
+                ("adapter.toml", &PLUGIN.replace("\"--into\", \"{dir}\"", "\"{dir:json}\"")),
+                ("install.sh", ""),
+                ("plugin.js", ""),
+            ],
+        );
+        let refused = read(&scratch.0).unwrap_err();
+        assert!(refused.contains("{dir:json} in install.run"), "{refused}");
     }
 
     #[test]

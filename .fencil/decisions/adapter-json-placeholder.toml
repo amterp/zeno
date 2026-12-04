@@ -1,0 +1,15 @@
+id = "adapter-json-placeholder"
+question = "How does an adapter.toml line printed as a JSON snippet name the harness directory?"
+tags = ["harnesses", "adapters"]
+paths = ["crates/muster-adapters/src/directory.rs"]
+
+[[revisions]]
+id = "7vnuo841"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "With `{dir:json}`: the directory as the same single shell word `{dir}` prints, escaped to sit inside a JSON string. It is allowed in `then` and `on_failure` only; a command word in `install.run` that has it makes the directory refused, since a command takes the directory as `{dir}`, unquoted."
+why = "Settings snippets people paste, such as a status line, are JSON whose string is a shell command. `{dir}` alone printed a single-quoted shell word, so a directory whose path held an apostrophe or a double quote printed JSON that did not parse. Escaping the shell word for JSON keeps the line JSON and leaves the decoded command one a shell reads the directory back from. Escaping every `{dir}` automatically was rejected: Muster cannot tell which printed lines are JSON, and a plain line would gain backslashes."
+review = "Overnight design decision for morning review"

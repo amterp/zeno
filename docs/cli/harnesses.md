@@ -293,9 +293,16 @@ commands, each written as the words of one command, with `{dir}` for the directo
     then = ["Restart Sprocket to load the plugin."]
 
 `then` is printed after the commands run, with `{dir}` as one shell word, for what no command of
-the harness's can do. `on_failure`, also under `[install]`, is one line printed after the reason
-when a command fails: what usually causes it and how to clear it. A harness with an adapter reads `silent` in `muster window` when it ends a turn
-without reporting, as Claude Code does without its hooks, and one without reads `none`.
+the harness's can do. Inside a JSON snippet, such as a settings line to paste, write `{dir:json}`:
+the same shell word escaped for a JSON string, so the line stays JSON whatever the directory is
+called and the command in it still finds the directory:
+
+    then = ["  \"statusLine\": {\"command\": \"{dir:json}/statusline.sh\"}"]
+
+`on_failure`, also under `[install]`, is one line printed after the reason when a command fails:
+what usually causes it and how to clear it. A harness with an adapter reads `silent` in `muster
+window` when it ends a turn without reporting, as Claude Code does without its hooks, and one
+without reads `none`.
 
 A harness whose sessions listen on a socket of their own, so that one outside any pane can still be
 told about a message, declares that inbox:
@@ -335,8 +342,8 @@ The daemon reads the directory when it starts and looks at it every couple of se
 - its `adapter.toml` is for a contract other than 1, or has an `[inbox]` missing a key, naming
   another transport, or with a `wake` that has no `{text:json}` or spans lines;
 - a path written `{dir}/<path>` does not exist, or leads outside the directory once links are
-  followed.
-
+  followed;
+- a command in `install.run` has `{dir:json}`, which is for printed lines;
 - a helper (below) is not written `{dir}/<path>`, is not a file, or cannot be executed;
 - it has both `install.run` and `helpers.install`, or only one of `helpers.differs` and
   `helpers.refresh`.

@@ -9,7 +9,7 @@ run = [["agy", "plugin", "install", "{dir}/plugin"]]
 then = [
   "Restart Antigravity to load the plugin. Its hooks and status line need Python 3.",
   "Set the status line through your settings or configuration manager:",
-  "  \"statusLine\": {\"command\": \"{dir}/plugin/statusline.sh\", \"stack_with_default\": true}",
+  "  \"statusLine\": {\"command\": \"{dir:json}/plugin/statusline.sh\", \"stack_with_default\": true}",
   "{dir}/README.md shows how to keep your existing status line.",
 ]
 
