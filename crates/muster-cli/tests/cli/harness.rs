@@ -1060,16 +1060,23 @@ fn a_registration_an_in_place_update_broke_is_replaced_by_a_refresh() {
     assert!(removed.asked("codex").contains(&"plugin marketplace remove muster".to_string()));
 }
 
-/// A root Codex cannot list that Muster cannot account for, missing and outside where Muster keeps
-/// its versions, is not replaced: the refresh fails with Codex's reason.
+/// A root Codex cannot list that Muster cannot account for, missing and not exactly where Muster
+/// keeps a version's `extras`, is not replaced: the refresh fails with Codex's reason. That covers
+/// Codex's own copy of a Git marketplace even when `CODEX_HOME` sits under `~/.muster/daemon/`.
 #[test]
 fn a_missing_registration_muster_did_not_make_is_left() {
-    let home = Home::new("refresh-missing-elsewhere");
-    home.broken_registration(&home.0.join("somewhere/extras"));
-    std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
-    let ran = home.refresh();
-    assert_eq!(ran.status.code(), Some(1), "{}", text(&ran.stdout));
-    assert!(!home.asked("codex").contains(&"plugin marketplace remove muster".to_string()));
+    for (case, old) in [
+        ("elsewhere", "somewhere/extras"),
+        ("under-daemon", "home/.muster/daemon/codex-home/.tmp/marketplaces/muster"),
+    ] {
+        let home = Home::new(&format!("refresh-missing-{case}"));
+        home.broken_registration(&home.0.join(old));
+        std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
+        let ran = home.refresh();
+        assert_eq!(ran.status.code(), Some(1), "{case}: {}", text(&ran.stdout));
+        let asked = home.asked("codex");
+        assert!(!asked.contains(&"plugin marketplace remove muster".to_string()), "{case}");
+    }
 }
 
 impl Home {

@@ -196,6 +196,19 @@ def in_muster_versions(root):
     return any(under in root.parents for under in (versions, resolved(versions)))
 
 
+def a_muster_version(root):
+    """Whether `root` is where Muster registered a version's marketplace: exactly
+    `$MUSTER_HOME/daemon/<version>/extras`, or that version's `extras/harnesses/codex`."""
+    home = os.environ.get("MUSTER_HOME")
+    if not home:
+        return False
+    versions = Path(home) / "daemon"
+    for extras in (root, root.parent.parent):
+        if extras.name == "extras" and extras.parent.parent in (versions, resolved(versions)):
+            return extras == root or root == extras / "harnesses/codex"
+    return False
+
+
 def plugin_commands(replace):
     commands = []
     if replace:
@@ -215,10 +228,10 @@ def muster_marketplace(steps):
         return registered(out)
     said = err.decode(errors="replace").strip()
     # Only a root Muster can account for: a directory an earlier Muster left, or a version of
-    # Muster since removed. Any other missing path, such as Codex's own copy of a Git
+    # Muster since removed, by its exact path. Any other missing path, such as Codex's own copy of a Git
     # marketplace, is not this helper's to replace.
     for root in unlistable_roots(said):
-        if (root.is_dir() and is_stale(root)) or (not root.exists() and in_muster_versions(root)):
+        if (root.is_dir() and is_stale(root)) or (not root.exists() and a_muster_version(root)):
             return root
     raise StepFailed(LISTING, f"exit status: {status}: {said}")
 
