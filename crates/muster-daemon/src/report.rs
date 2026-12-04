@@ -63,6 +63,10 @@ const PATIENCE: Duration = Duration::from_secs(2);
 /// and was not leaves it asleep with nothing to wake it.
 const WAITING_PATIENCE: Duration = Duration::from_secs(10);
 
+/// How much longer than its patience a report waits once a read of messages it asked for is on
+/// its way: the daemon marks them read as it answers, so giving up then loses them.
+const READ_PATIENCE: Duration = Duration::from_secs(10);
+
 /// Why a report was not confirmed, by what its sender should do next.
 #[derive(Debug)]
 enum Unreported {
@@ -652,11 +656,24 @@ fn send_within(
                  reported; reporting again is safe",
                 dialed.display()
             )))
-        } else if race.landed() {
+        } else if race.skip_read() {
+            if read_messages.is_none() {
+                return Ok(Ok(String::new()));
+            }
             Ok(Err(format!(
-                "the daemon did not answer the read of messages within {patience:?}, so any it \
-                 read are not shown here: `muster msg log` lists them"
+                "no messages were read, since the report took longer than {patience:?}; they stay \
+                 unread for the next tool call or the doorbell"
             )))
+        } else if race.reading() {
+            // The daemon moves the reader's place as it answers, so an answer left behind here
+            // would be messages marked read that the model never saw.
+            finished.recv_timeout(READ_PATIENCE).unwrap_or_else(|_| {
+                Ok(Err(format!(
+                    "the daemon did not answer the read of messages within {:?}, so any it read \
+                     are not shown here: `muster msg log` lists them",
+                    patience + READ_PATIENCE
+                )))
+            })
         } else {
             Err(Unreported::AnswerLost(format!(
                 "the daemon took the report and did not answer within {patience:?}"
@@ -676,6 +693,8 @@ impl Race {
     const WRITING: u8 = 1;
     const GIVEN_UP: u8 = 2;
     const LANDED: u8 = 3;
+    const READING: u8 = 4;
+    const READ_SKIPPED: u8 = 5;
 
     /// Claims the report for writing; false once the deadline has given it up.
     fn write(&self) -> bool {
@@ -697,8 +716,18 @@ impl Race {
         self.claim(Self::WRITING, Self::LANDED);
     }
 
-    fn landed(&self) -> bool {
-        self.0.load(Ordering::Acquire) == Self::LANDED
+    /// Claims the read of messages for sending; false once the deadline has skipped it.
+    fn read(&self) -> bool {
+        self.claim(Self::LANDED, Self::READING)
+    }
+
+    /// Claims the read for the deadline, so it is never sent; false when it was sent already.
+    fn skip_read(&self) -> bool {
+        self.claim(Self::LANDED, Self::READ_SKIPPED)
+    }
+
+    fn reading(&self) -> bool {
+        self.0.load(Ordering::Acquire) == Self::READING
     }
 
     fn claim(&self, from: u8, to: u8) -> bool {
@@ -799,7 +828,7 @@ fn send(
         return Ok(Ok(String::new()));
     };
     // An older daemon cannot read for a hook without making the session a participant.
-    if welcome.protocol.unwrap_or_default().minor < proto::version::HOOK_READS {
+    if welcome.protocol.unwrap_or_default().minor < proto::version::HOOK_READS || !race.read() {
         return Ok(Ok(String::new()));
     }
     Ok(read(&mut stream, caller, hook))
