@@ -41,6 +41,7 @@ impl ChromeSurface {
     }
 }
 
+#[derive(Debug)]
 pub struct ThemeFile {
     source: String,
     text: String,
