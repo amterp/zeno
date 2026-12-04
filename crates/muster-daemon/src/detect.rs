@@ -351,6 +351,8 @@ fn overrides_fingerprint(overrides: &Path) -> Fingerprint {
 /// What the loader reads in a person's harness directories, by `<directory>/<file>`: its two
 /// files, and each file its `adapter.toml` names, since a directory that names a file not yet
 /// written is not loaded until it is. A named file not there counts as one with no size or time.
+/// Each name carries where its links lead, since the loader refuses a file that leads outside
+/// its directory, and a link moved to a file of the same size and time is still a change.
 fn harnesses_fingerprint(harnesses: &Path) -> Fingerprint {
     let Ok(found) = muster_adapters::directory::directories(harnesses) else { return Vec::new() };
     let mut seen = Vec::new();
@@ -361,7 +363,12 @@ fn harnesses_fingerprint(harnesses: &Path) -> Fingerprint {
             .chain(muster_adapters::directory::named_files(&directory));
         for path in files {
             let metadata = std::fs::metadata(&path).ok();
-            let name = path.strip_prefix(harnesses).unwrap_or(&path).as_os_str().to_os_string();
+            let mut name =
+                path.strip_prefix(harnesses).unwrap_or(&path).as_os_str().to_os_string();
+            if let Ok(resolved) = path.canonicalize() {
+                name.push(" -> ");
+                name.push(resolved);
+            }
             seen.push((
                 name,
                 metadata.as_ref().map_or(0, std::fs::Metadata::len),
@@ -926,6 +933,32 @@ contains = ["probe-state:working"]
         let changed = detecting.adopt(detecting.load(&[]));
         assert_eq!(changed.iter().map(Agent::id).collect::<Vec<_>>(), ["sprite"]);
         let _ = std::fs::remove_dir_all(&harnesses);
+    }
+
+    /// A link an adapter names moved to another file is a change, whatever that file's size and
+    /// time: where it leads decides whether the directory loads.
+    #[test]
+    fn a_link_an_adapter_names_leading_elsewhere_is_a_change() {
+        let harnesses =
+            std::env::temp_dir().join(format!("muster-detect-relinked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&harnesses);
+        let sprite = harnesses.join("sprite");
+        std::fs::create_dir_all(&sprite).unwrap();
+        std::fs::write(
+            sprite.join("adapter.toml"),
+            "contract = 1\nname = \"Sprite\"\n[install]\nrun = [[\"{dir}/install.sh\"]]\n",
+        )
+        .unwrap();
+        for target in ["a.sh", "b.sh"] {
+            std::fs::write(sprite.join(target), "").unwrap();
+        }
+        std::os::unix::fs::symlink("a.sh", sprite.join("install.sh")).unwrap();
+        let before = harnesses_fingerprint(&harnesses);
+        std::fs::remove_file(sprite.join("install.sh")).unwrap();
+        std::os::unix::fs::symlink("b.sh", sprite.join("install.sh")).unwrap();
+        let after = harnesses_fingerprint(&harnesses);
+        let _ = std::fs::remove_dir_all(&harnesses);
+        assert_ne!(before, after);
     }
 
     /// A reload that changes only where a manifest came from, or what was ignored, starts no
