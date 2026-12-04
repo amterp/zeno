@@ -796,6 +796,12 @@ fn codexs_hooks_hand_what_they_read_to_the_model_as_context() {
             said["hookSpecificOutput"]["additionalContext"],
             "#4 director: the schema changed"
         );
+        // Past Linux's 128 KiB limit on one argument, which a message of up to 1 MiB may be: the
+        // read has already moved the cursor, so a hook that cannot hand it over loses it.
+        let long = "x".repeat(200_000);
+        std::fs::write(&unread, &long).unwrap();
+        let said: serde_json::Value = serde_json::from_str(&run(command)).unwrap();
+        assert_eq!(said["hookSpecificOutput"]["additionalContext"], long.as_str(), "{event}");
     }
 }
 
