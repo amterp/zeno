@@ -1752,7 +1752,7 @@ impl Session {
             P::Zoom(zoom) => self.zoom(&zoom),
             P::Swap(swap) => self.swap(&swap),
             P::Move(moved) => self.move_pane(moved),
-            P::SetFloating(set) => self.set_floating(set),
+            P::SetFloating(set) => self.set_floating(&set),
             P::Rename(rename) => self.rename_pane(rename),
             P::SetColor(set) => self.set_pane_color(&set),
             P::Report(report) => self.report(report),
@@ -5193,7 +5193,7 @@ impl Session {
         Reply::done()
     }
 
-    fn set_floating(&mut self, set: pane_request::SetFloating) -> Reply {
+    fn set_floating(&mut self, set: &pane_request::SetFloating) -> Reply {
         use pane_request::set_floating::Change;
 
         let Some(index) = self.tab_of(&set.pane) else {
