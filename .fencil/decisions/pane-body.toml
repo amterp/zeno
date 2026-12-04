@@ -1,0 +1,25 @@
+id = "pane-body"
+question = "How does a pane record say whether it holds a terminal, canvas, or conversation?"
+tags = ["daemon", "panes", "api"]
+paths = ["proto/muster_api.proto", "proto/muster_daemon.proto", "crates/muster-cli/src/render.rs"]
+
+[[revisions]]
+id = "28pgo8t2"
+date = 2026-12-04
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The daemon protocol and public API describe a pane with one protobuf body: terminal, canvas,
+or conversation. The existing canvas field keeps its tag. Window JSON exposes the kind
+explicitly and uses state for the pane's condition.'''
+why = '''
+Exclusive variants prevent conflicting body data. A client can filter by state without
+having to interpret a document kind as an agent state.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-04
+  quote = "Number three seems reasonable to me"
+  note = "Responding to the proposal for an explicit pane body in both protocols and a separate kind in window JSON."

@@ -10,3 +10,19 @@ pub mod version;
 pub const DESCRIPTOR_SET: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/muster_api.fds.bin"));
 
 include!(concat!(env!("OUT_DIR"), "/muster.api.rs"));
+
+impl Pane {
+    pub fn canvas(&self) -> Option<&Canvas> {
+        match &self.body {
+            Some(pane::Body::Canvas(canvas)) => Some(canvas),
+            _ => None,
+        }
+    }
+
+    pub fn conversation(&self) -> Option<&Conversation> {
+        match &self.body {
+            Some(pane::Body::Conversation(conversation)) => Some(conversation),
+            _ => None,
+        }
+    }
+}

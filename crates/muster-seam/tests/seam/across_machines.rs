@@ -992,7 +992,7 @@ fn a_canvas_can_split_below_a_pane_on_another_machine_and_take_focus() {
         || format!("{tab} is drawn as {:?} and the keyboard is on {:?}", drawn(&tab), keyboard()),
     );
     let panes = muster_harness::requests::snapshot(&mut machines.devenv.connect()).panes;
-    let held = panes.iter().find(|pane| pane.pane == canvas).unwrap().canvas.as_ref().unwrap();
+    let held = panes.iter().find(|pane| pane.pane == canvas).unwrap().canvas().unwrap();
     assert_eq!(held.opened_by.as_deref(), Some(laptop.as_str()));
 }
 

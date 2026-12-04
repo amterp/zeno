@@ -164,7 +164,8 @@
                       "facts": {},
                       "context": "?",
                       "adapter": "*",
-                      "displayState": "PANE_STATE_UNKNOWN"
+                      "displayState": "PANE_STATE_UNKNOWN",
+                      "terminal": {}
                     }
                   }
                 }
@@ -186,7 +187,8 @@
                       "facts": {},
                       "context": "?",
                       "adapter": "*",
-                      "displayState": "PANE_STATE_UNKNOWN"
+                      "displayState": "PANE_STATE_UNKNOWN",
+                      "terminal": {}
                     }
                   }
                 }
@@ -388,7 +390,8 @@
                       "facts": {},
                       "context": "?",
                       "adapter": "*",
-                      "displayState": "PANE_STATE_UNKNOWN"
+                      "displayState": "PANE_STATE_UNKNOWN",
+                      "terminal": {}
                     }
                   }
                 }
@@ -431,7 +434,8 @@
                         "facts": {},
                         "context": "?",
                         "adapter": "*",
-                        "displayState": "PANE_STATE_UNKNOWN"
+                        "displayState": "PANE_STATE_UNKNOWN",
+                        "terminal": {}
                       }
                     ]
                   }

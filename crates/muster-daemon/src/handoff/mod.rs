@@ -932,7 +932,7 @@ fn adopt_terminal(
     });
     let Some(saved) = remaining
         .remove(record.pane.as_str())
-        .filter(|saved| saved.canvas.is_none() && record.canvas.is_none())
+        .filter(|saved| saved.grid.is_some() && record.is_terminal())
     else {
         return refuse(link, format!("terminal {} does not match the handed session", record.pane));
     };
@@ -1015,9 +1015,7 @@ fn adopt_document(
         Ok(document) => document,
         Err(error) => return refuse(link, format!("could not read canvas {name}: {error}")),
     };
-    if record.conversation.is_some()
-        || record.canvas.as_ref() != Some(&document.metadata(canvas.opened_by.clone()))
-    {
+    if record.canvas() != Some(&document.metadata(canvas.opened_by.clone())) {
         return refuse(link, format!("canvas {name}'s file does not match its handed record"));
     }
     shared.lock().adopt_document(record, saved.hidden_from.clone());

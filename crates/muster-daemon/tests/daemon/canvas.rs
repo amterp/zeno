@@ -87,7 +87,7 @@ fn a_canvas_is_announced_before_its_split_and_writes_publish_the_revision() {
         panic!("pane must open before its tab names it: {events:?}");
     };
     let pane_record = open.pane.as_ref().unwrap();
-    let canvas = pane_record.canvas.as_ref().unwrap();
+    let canvas = pane_record.canvas().unwrap();
     assert_eq!(pane_record.callsign.as_deref(), Some(created.callsign.as_str()));
     assert!(pane_record.quiet);
     assert!(pane_record.maker.is_none());
@@ -103,7 +103,7 @@ fn a_canvas_is_announced_before_its_split_and_writes_publish_the_revision() {
     assert_eq!(revision(&written.answer), 2);
     assert!(written.events.iter().any(|event| {
         matches!(event.event.as_ref(), Some(Event::PaneChanged(changed))
-            if changed.pane.as_ref().and_then(|pane| pane.canvas.as_ref()).is_some_and(|canvas|
+            if changed.pane.as_ref().and_then(proto::Pane::canvas).is_some_and(|canvas|
                 canvas.revision == 2 && canvas.bytes == 4 && canvas.title == "Revised"))
     }));
     assert_eq!(
@@ -177,7 +177,7 @@ fn a_write_that_fails_before_rename_keeps_the_previous_document_and_revision() {
     assert!(failed.answer.reason.contains("before rename"));
     assert!(failed.events.is_empty(), "{:?}", failed.events);
     assert_eq!(read(&mut control, "paper").document.unwrap().body, b"old");
-    assert_eq!(record(&snapshot(&mut control), "paper").canvas.as_ref().unwrap().revision, 1);
+    assert_eq!(record(&snapshot(&mut control), "paper").canvas().unwrap().revision, 1);
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn a_write_with_unknown_durability_publishes_the_revision_it_reads_back() {
     assert!(failed.answer.reason.contains("durability of this write is unknown"));
     assert!(failed.events.iter().any(|event| {
         matches!(event.event.as_ref(), Some(Event::PaneChanged(changed))
-            if changed.pane.as_ref().and_then(|pane| pane.canvas.as_ref()).is_some_and(|canvas|
+            if changed.pane.as_ref().and_then(proto::Pane::canvas).is_some_and(|canvas|
                 canvas.revision == 2 && canvas.title == "second"))
     }));
     assert_eq!(
@@ -249,7 +249,7 @@ fn overlapping_writers_get_successive_revisions_and_the_last_document_wins() {
     let other = second.send(writing("paper", markdown("third", "3")));
     wait_in_log(&mut logging, "daemon.canvas.document_wait");
     let mut observer = daemon.connect();
-    assert_eq!(record(&snapshot(&mut observer), "paper").canvas.as_ref().unwrap().revision, 1);
+    assert_eq!(record(&snapshot(&mut observer), "paper").canvas().unwrap().revision, 1);
     resume_write(&daemon);
     assert_eq!(revision(&answer(&mut first, id)), 2);
     assert_eq!(revision(&answer(&mut second, other)), 3);
@@ -330,7 +330,7 @@ fn a_mixed_tab_restores_the_latest_canvas_and_reopens_it_in_place() {
     let after = until_restored(&mut control, 2);
     let after_record = record(&after, "paper");
     assert_eq!(after.tabs, before.tabs);
-    assert_eq!(after_record.canvas, before_record.canvas);
+    assert_eq!(after_record.canvas(), before_record.canvas());
     assert_eq!(
         (&after_record.label, &after_record.callsign),
         (&before_record.label, &before_record.callsign)
@@ -420,7 +420,7 @@ fn a_conversation_moves_and_survives_handoff_restart_and_reopen() {
     let mut control = daemon.connect();
     let restored = until_restored(&mut control, 3);
     assert_eq!(restored.tabs, hidden.tabs);
-    assert_eq!(record(&restored, "discussion").conversation, Some(target));
+    assert_eq!(record(&restored, "discussion").conversation(), Some(&target));
     let callsign = record(&restored, "discussion").callsign.as_deref().unwrap();
     assert_eq!(record(&before, "discussion").callsign.as_deref(), Some(callsign));
     expect(
@@ -438,8 +438,8 @@ fn a_conversation_moves_and_survives_handoff_restart_and_reopen() {
     assert_eq!((&*reopened.pane, &*reopened.tab, reopened.made_tab), ("discussion", "t1", false));
     let after = snapshot(&mut control);
     assert_eq!(
-        record(&after, "discussion").conversation,
-        record(&before, "discussion").conversation
+        record(&after, "discussion").conversation(),
+        record(&before, "discussion").conversation()
     );
     assert_eq!(after.tabs, before.tabs);
     assert_eq!(read(&mut control, "paper").revision, 1);

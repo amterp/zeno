@@ -67,7 +67,7 @@ fn refusal(asked: ApiAsked, code: Refusal) {
 fn changed(event: &api::Event, pane: &str, revision: u64) -> bool {
     matches!(event.event.as_ref(), Some(Event::PaneChanged(change))
         if change.pane.as_ref().is_some_and(|record| record.pane == pane
-            && record.canvas.as_ref().is_some_and(|canvas| canvas.revision == revision)))
+            && record.canvas().is_some_and(|canvas| canvas.revision == revision)))
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn the_api_opens_a_canvas_and_both_protocols_see_its_edits() {
     assert_eq!(appeared.name, "Notes");
     assert_eq!(appeared.callsign, made.callsign);
     assert_eq!(
-        appeared.canvas,
+        appeared.canvas().cloned(),
         Some(api::Canvas {
             revision: 1,
             title: "Plan".into(),

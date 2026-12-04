@@ -895,7 +895,7 @@ message PaneClosed {
 // ---------------------------------------------------------------------------------------------
 // Panes
 
-// A terminal its daemon runs, and the agent in it, if any.
+// A terminal, canvas, or conversation a daemon holds, and its agent state, if any.
 message Pane {
   // Its id, which no other pane has on any machine and which it keeps for life.
   string pane = 1;
@@ -946,8 +946,6 @@ message Pane {
   // and not who chose it: a person's rename in the harness reads the same. False while `name` is
   // empty.
   bool name_from_session = 18;
-  // Since 0.6. Present for a canvas pane.
-  Canvas canvas = 19;
   // Since 0.7. Live transcript provenance for this pane's current session.
   SessionTranscript session_transcript = 20;
   // Since 0.8. While `state` is UNREACHABLE, the state it was in when its machine was last
@@ -974,9 +972,17 @@ message Pane {
   // session, a clear or a compaction, and once when the pane comes back after a restart or a
   // reopen. Never falls. CompactAgent and ClearAgent take it as expect_context.
   uint64 context = 29;
-  // Since 0.8. At most one of canvas and conversation is set. With neither, this is a terminal.
-  Conversation conversation = 39;
+  oneof body {
+    // Since 0.8. Earlier daemons omit the body for a terminal.
+    Terminal terminal = 30;
+    // Since 0.6. The canvas document's metadata.
+    Canvas canvas = 19;
+    // Since 0.8. The conversation's target.
+    Conversation conversation = 39;
+  }
 }
+
+message Terminal {}
 
 message Conversation {
   string daemon_id = 1;

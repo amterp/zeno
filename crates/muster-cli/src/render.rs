@@ -1663,9 +1663,9 @@ fn with_pane(
         });
     }
     row["color"] = json!((!pane.color.is_empty()).then_some(&pane.color));
+    row["kind"] = "terminal".into();
     if let Some(canvas) = &pane.canvas {
-        row["state"] = pane_state(Some(pane), agent).into();
-        row["display_state"] = row["state"].clone();
+        row["kind"] = "canvas".into();
         row["canvas"] = json!({
             "kind": canvas_kind(canvas.kind()),
             "title": canvas.title,
@@ -1673,8 +1673,7 @@ fn with_pane(
         });
     }
     if let Some(group) = &pane.conversation {
-        row["state"] = pane_state(Some(pane), agent).into();
-        row["display_state"] = row["state"].clone();
+        row["kind"] = "conversation".into();
         row["conversation"] = json!({ "daemon": group.daemon_id, "group": group.group });
     }
     row

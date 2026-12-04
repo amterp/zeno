@@ -178,10 +178,17 @@ pub fn pane(record: proto::Pane) -> Pane {
     let program_status = record.program_status_view();
     let state_source = record.state_source().as_str();
     let facts = record.facts.unwrap_or_default();
+    let (canvas, conversation) = match record.body {
+        Some(proto::pane::Body::Canvas(canvas)) => (Some(canvas_metadata(canvas)), None),
+        Some(proto::pane::Body::Conversation(conversation)) => {
+            (None, Some(read_conversation(conversation)))
+        }
+        None | Some(proto::pane::Body::Terminal(_)) => (None, None),
+    };
     Pane {
         id: PaneId::new(record.pane),
-        canvas: record.canvas.map(canvas_metadata),
-        conversation: record.conversation.map(read_conversation),
+        canvas,
+        conversation,
         // Which tab holds it is the tab trees' to say; the mirror sets it.
         tab: TabId::new(""),
         agent_state: match agent_state {

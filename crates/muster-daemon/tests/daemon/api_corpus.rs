@@ -129,12 +129,20 @@ fn a_client_of_the_shipped_api_can_make_a_terminal_and_subscribe() {
     assert_eq!(panes.len(), 2);
     let terminal = panes.iter().find(|pane| pane["pane"] == id).unwrap();
     assert_eq!(terminal["session"], "s-shipped");
+    if (major, minor) < (0, 8) {
+        assert!(terminal.get("terminal").is_none(), "{terminal}");
+    } else {
+        assert_eq!(terminal["terminal"], json!({}));
+    }
     if (major, minor) < (0, 7) {
         assert!(terminal.get("sessionTranscript").is_none());
     }
     let canvas = panes.iter().find(|pane| pane["pane"] == "canvas").unwrap();
     if (major, minor) < (0, 6) {
         assert!(canvas.get("canvas").is_none());
+    } else {
+        assert_eq!(canvas["canvas"]["revision"], "1");
+        assert_eq!(canvas["canvas"]["kind"], "CANVAS_KIND_MARKDOWN");
     }
 }
 
@@ -748,27 +756,43 @@ impl<'a> Conversation<'a> {
                 crate::support::pane(proto::pane_request::Request::Report(report)),
                 DONE,
             );
-        } else if let Some(conversation) = step.get("conversation").and_then(Value::as_object) {
-            let daemon_id = conversation
-                .get("daemon_id")
-                .and_then(Value::as_str)
-                .ok_or_else(|| CaseError::new("a conversation step needs `daemon_id`"))?;
-            let group = conversation
-                .get("group")
-                .and_then(Value::as_str)
-                .ok_or_else(|| CaseError::new("a conversation step needs `group`"))?;
-            let request = proto::pane_request::CreateConversation {
+        } else if let Some(title) = text("canvas") {
+            let create = proto::pane_request::CreateCanvas {
+                pane: pane.to_string(),
+                placement: Some(in_new_tab(&format!("t-{pane}"))),
+                document: Some(proto::CanvasDocument {
+                    kind: proto::CanvasKind::Markdown.into(),
+                    title: title.to_string(),
+                    body: b"notes".to_vec(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            expect(
+                &mut control,
+                crate::support::pane(proto::pane_request::Request::CreateCanvas(create)),
+                DONE,
+            );
+        } else if let Some(group) = text("conversation") {
+            let api = self.daemon.api();
+            let source = api
+                .welcome()
+                .machine
+                .as_ref()
+                .and_then(|machine| machine.source.as_ref())
+                .unwrap();
+            let create = proto::pane_request::CreateConversation {
                 pane: pane.to_string(),
                 placement: Some(in_new_tab(&format!("t-{pane}"))),
                 conversation: Some(proto::Conversation {
-                    daemon_id: daemon_id.to_string(),
+                    daemon_id: source.daemon.clone(),
                     group: group.to_string(),
                 }),
                 ..Default::default()
             };
             expect(
                 &mut control,
-                crate::support::pane(proto::pane_request::Request::CreateConversation(request)),
+                crate::support::pane(proto::pane_request::Request::CreateConversation(create)),
                 DONE,
             );
         } else if let Some(session) = text("session") {
@@ -784,7 +808,7 @@ impl<'a> Conversation<'a> {
         } else {
             return Err(CaseError::new(
                 "a pane's step says neither made, closed, shows, agent, seen, report, \
-                 conversation nor session",
+                 canvas, conversation nor session",
             ));
         }
         Ok(())

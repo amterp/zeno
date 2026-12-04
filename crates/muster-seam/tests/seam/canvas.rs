@@ -104,7 +104,11 @@ fn canvas_write_with_a_lost_answer_is_unanswered_and_lands_once() {
         .into_iter()
         .find(|pane| pane.pane == made.pane_id)
         .expect("the canvas stayed open");
-    assert_eq!(held.canvas.unwrap().revision, 2, "a second write would have advanced the revision");
+    assert_eq!(
+        held.canvas().unwrap().revision,
+        2,
+        "a second write would have advanced the revision"
+    );
 }
 
 fn open(beside: &str, take_focus: bool) -> request::Payload {

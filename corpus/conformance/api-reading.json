@@ -323,6 +323,7 @@
                         "context": "?",
                         "adapter": "*",
                         "displayState": "PANE_STATE_DONE",
+                        "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
                       }
@@ -414,6 +415,7 @@
                         "context": "?",
                         "adapter": "*",
                         "displayState": "PANE_STATE_DONE",
+                        "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
                       }

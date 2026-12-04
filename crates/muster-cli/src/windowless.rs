@@ -1308,7 +1308,7 @@ fn canvas_pane(socket: &Path, named: &str, from: &str) -> Result<String, Trouble
     canvas::opened_by(
         from,
         snapshot(socket)?.panes.into_iter().filter_map(|pane| {
-            let canvas = pane.canvas?;
+            let Some(daemon_proto::pane::Body::Canvas(canvas)) = pane.body else { return None };
             let name =
                 pane.callsign.filter(|name| !name.is_empty()).unwrap_or_else(|| pane.pane.clone());
             Some((pane.pane, name, canvas.opened_by))
@@ -1647,7 +1647,7 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
         panes: snapshot
             .panes
             .iter()
-            .filter(|pane| pane.canvas.is_none() && pane.conversation.is_none())
+            .filter(|pane| pane.is_terminal())
             .map(|pane| pane_state(&machine, pane))
             .collect(),
         daemons: vec![muster_proto::Machine {
@@ -1693,7 +1693,7 @@ fn roster_tab(
                     subtitle: record.map_or_else(String::new, |record| record.title.clone()),
                     quiet: record.is_some_and(|record| record.quiet),
                     maker: record.and_then(|record| record.maker.clone()).unwrap_or_default(),
-                    canvas: record.and_then(|record| record.canvas.as_ref()).map(|canvas| {
+                    canvas: record.and_then(|record| record.canvas()).map(|canvas| {
                         muster_proto::CanvasInfo {
                             revision: canvas.revision,
                             kind: roster_canvas_kind(canvas.kind()),
@@ -1701,7 +1701,7 @@ fn roster_tab(
                         }
                     }),
                     conversation: record
-                        .and_then(|record| record.conversation.as_ref())
+                        .and_then(|record| record.conversation())
                         .map(roster_conversation),
                     floating: floating.iter().find(|(id, _)| *id == pane).map(|(_, float)| *float),
                     pane_id: pane,
@@ -2063,11 +2063,11 @@ pub fn follow(
             let Some(pane) = snapshot.panes.iter().find(|pane| &pane.pane == named) else {
                 return Err(Trouble::Refused(not_held_said(&socket, named, "watched")));
             };
-            if pane.canvas.is_some() {
+            if pane.canvas().is_some() {
                 let name = pane.callsign.as_deref().or(pane.label.as_deref()).unwrap_or(named);
                 return Err(Trouble::Refused(canvas::terminal_refusal(name)));
             }
-            if pane.conversation.is_some() {
+            if pane.conversation().is_some() {
                 let name = pane.callsign.as_deref().or(pane.label.as_deref()).unwrap_or(named);
                 return Err(Trouble::Refused(format!(
                     "pane {name} is a conversation and has no terminal"
@@ -2149,9 +2149,7 @@ impl Watching {
     }
 
     fn watches(&self, pane: &daemon_proto::Pane) -> bool {
-        pane.canvas.is_none()
-            && pane.conversation.is_none()
-            && self.panes.as_ref().is_none_or(|panes| panes.contains(&pane.pane))
+        pane.is_terminal() && self.panes.as_ref().is_none_or(|panes| panes.contains(&pane.pane))
     }
 
     fn arrived(&self, pane: &daemon_proto::Pane) -> bool {

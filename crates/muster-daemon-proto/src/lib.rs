@@ -50,6 +50,24 @@ redact_resume_debug!(
 );
 
 impl Pane {
+    pub fn is_terminal(&self) -> bool {
+        matches!(self.body, None | Some(pane::Body::Terminal(_)))
+    }
+
+    pub fn canvas(&self) -> Option<&Canvas> {
+        match &self.body {
+            Some(pane::Body::Canvas(canvas)) => Some(canvas),
+            _ => None,
+        }
+    }
+
+    pub fn conversation(&self) -> Option<&Conversation> {
+        match &self.body {
+            Some(pane::Body::Conversation(conversation)) => Some(conversation),
+            _ => None,
+        }
+    }
+
     /// What the pane is called: the name somebody gave it, or failing that its callsign. Here so that every reader of a record derives it one way, since a name is an
     /// address and two readers disagreeing would send a request to the wrong pane. None only
     /// from a daemon before 1.5 for a pane nobody named.

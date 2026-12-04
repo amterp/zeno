@@ -409,7 +409,8 @@ fn window_reports_a_conversation_in_the_daemons_split_tree() {
         .find(|pane| pane["pane"] == "review-pane")
         .expect("the conversation is in the window report");
     assert_eq!(pane["conversation"], json!({ "daemon": "local", "group": "review" }));
-    assert_eq!(pane["state"], "conversation");
+    assert_eq!(pane["kind"], "conversation");
+    assert_eq!(pane["state"], "unknown");
     assert_eq!(pane["frame"]["width"], 0.5);
     let drawn = ok(&here.muster(&["window", "--layout"]));
     assert!(drawn.contains("conversation") && drawn.contains("review"), "{drawn}");
@@ -1456,7 +1457,7 @@ fn canvases_open_write_and_read_without_a_window() {
                 .as_ref()
                 .is_some_and(|root| muster_harness::requests::shape(root) == separate.pane)
     }));
-    assert_eq!(separate.canvas.as_ref().unwrap().opened_by, None);
+    assert_eq!(separate.canvas().unwrap().opened_by, None);
 
     let from_pane =
         |arguments: &[&str]| here.command(arguments).env("MUSTER_PANE", "p1").output().unwrap();
@@ -1469,7 +1470,7 @@ fn canvases_open_write_and_read_without_a_window() {
         muster_harness::requests::tab_shape(&mut control, "t1"),
         format!("[{}|p1 0.50]", split.pane),
     );
-    assert_eq!(split.canvas.as_ref().unwrap().opened_by.as_deref(), Some("p1"));
+    assert_eq!(split.canvas().unwrap().opened_by.as_deref(), Some("p1"));
 
     std::fs::write(source, b"# Replacement\n\n").unwrap();
     let revision = from_pane(&["canvas", "write", source, "--title", "Report"]);
@@ -1484,7 +1485,8 @@ fn canvases_open_write_and_read_without_a_window() {
     let shown: Value = serde_json::from_str(&ok(&shown)).unwrap();
     let row =
         shown["panes"].as_array().unwrap().iter().find(|row| row["callsign"] == canvas).unwrap();
-    assert_eq!(row["state"], "canvas");
+    assert_eq!(row["kind"], "canvas");
+    assert_eq!(row["state"], "unknown");
     assert_eq!(row["canvas"], json!({ "title": "Report", "kind": "markdown", "revision": 2 }));
 
     let another = ok(&from_pane(&["canvas", "open", source, "--tab"]));

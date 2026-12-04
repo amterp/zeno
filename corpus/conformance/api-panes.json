@@ -80,7 +80,8 @@
                         "facts": {},
                         "context": "?",
                         "adapter": "*",
-                        "displayState": "PANE_STATE_UNKNOWN"
+                        "displayState": "PANE_STATE_UNKNOWN",
+                        "terminal": {}
                       }
                     ]
                   }
@@ -162,7 +163,8 @@
                       "facts": {},
                       "context": "?",
                       "adapter": "*",
-                      "displayState": "PANE_STATE_UNKNOWN"
+                      "displayState": "PANE_STATE_UNKNOWN",
+                      "terminal": {}
                     }
                   }
                 }
@@ -293,6 +295,7 @@
                       "context": "?",
                       "adapter": "*",
                       "displayState": "PANE_STATE_IDLE",
+                      "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
                     }
@@ -339,6 +342,7 @@
                       "context": "?",
                       "adapter": "*",
                       "displayState": "PANE_STATE_BLOCKED",
+                      "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
                     }
@@ -835,14 +839,14 @@
           {
             "as": "a",
             "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "corpus"}},
-            "heard": [{"welcome": {"api": "$api", "machine": {"source": "$here", "name": "*", "version": "*", "features": "*"}}}]
+            "heard": [{"welcome": {"api": "$api", "machine": {"source": {"daemon": "$home", "instance": "*"}, "name": "*", "version": "*", "features": "*"}}}]
           },
           {
             "as": "a",
             "send": {"correlation": "1", "api": {"subscribe": {"topics": ["TOPIC_PANES"]}}},
             "heard": [{"answer": {"correlation": "1", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "snapshot": "*"}}]
           },
-          {"pane": "c1", "conversation": {"daemon_id": "local", "group": "review"}},
+          {"pane": "c1", "conversation": "review"},
           {
             "as": "a",
             "read": 1,
@@ -862,7 +866,7 @@
                       "facts": {},
                       "adapter": "ADAPTER_UNSAID",
                       "displayState": "PANE_STATE_UNKNOWN",
-                      "conversation": {"daemonId": "local", "group": "review"}
+                      "conversation": {"daemonId": "$home", "group": "review"}
                     }
                   }
                 }
@@ -905,6 +909,114 @@
                   "epoch": "$epoch",
                   "through": "2",
                   "closed": {"reopenUntilMs": "*"}
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a snapshot distinguishes a canvas from a conversation",
+      "why": "Document panes carry one body and a conversation gives the same daemon identity that its home announces.",
+      "given": {
+        "daemon": {}
+      },
+      "expect": {
+        "conversation": [
+          {
+            "pane": "paper",
+            "canvas": "Notes"
+          },
+          {
+            "pane": "discussion",
+            "conversation": "review"
+          },
+          {
+            "as": "a",
+            "hello": {
+              "kind": "KIND_API",
+              "api": "$api",
+              "client": {
+                "name": "corpus"
+              }
+            },
+            "heard": [
+              {
+                "welcome": {
+                  "api": "$api",
+                  "machine": {
+                    "source": {
+                      "daemon": "$home",
+                      "instance": "*"
+                    },
+                    "name": "*",
+                    "version": "*",
+                    "features": "*"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "send": {
+              "correlation": "1",
+              "api": {
+                "subscribe": {
+                  "topics": [
+                    "TOPIC_PANES"
+                  ]
+                }
+              }
+            },
+            "heard": [
+              {
+                "answer": {
+                  "correlation": "1",
+                  "outcome": "OUTCOME_DONE",
+                  "epoch": "$epoch",
+                  "snapshot": {
+                    "epoch": "$epoch",
+                    "topics": [
+                      "TOPIC_PANES"
+                    ],
+                    "sources": [
+                      {
+                        "source": "$here",
+                        "state": "SOURCE_STATE_CURRENT"
+                      }
+                    ],
+                    "panes": [
+                      {
+                        "pane": "discussion",
+                        "source": "$here",
+                        "callsign": "*",
+                        "state": "PANE_STATE_UNKNOWN",
+                        "facts": {},
+                        "displayState": "PANE_STATE_UNKNOWN",
+                        "title": "review",
+                        "conversation": {
+                          "daemonId": "$home",
+                          "group": "review"
+                        }
+                      },
+                      {
+                        "pane": "paper",
+                        "source": "$here",
+                        "callsign": "*",
+                        "state": "PANE_STATE_UNKNOWN",
+                        "facts": {},
+                        "displayState": "PANE_STATE_UNKNOWN",
+                        "canvas": {
+                          "revision": "1",
+                          "kind": "CANVAS_KIND_MARKDOWN",
+                          "title": "Notes",
+                          "bytes": "5"
+                        }
+                      }
+                    ]
+                  }
                 }
               }
             ]

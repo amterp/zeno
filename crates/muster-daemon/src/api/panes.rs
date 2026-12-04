@@ -55,22 +55,32 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         context: record.context,
         name_from_session: record.label_from_session,
         last_state: api::PaneState::Unspecified.into(),
-        canvas: record.canvas.as_ref().map(|canvas| api::Canvas {
+        body: Some(body(record)),
+        session_transcript: record.session_transcript.as_ref().map(|said| api::SessionTranscript {
+            session_id: said.session_id.clone(),
+            path: said.path.clone(),
+            directory: said.directory.clone(),
+        }),
+    }
+}
+
+fn body(record: &proto::Pane) -> api::pane::Body {
+    use api::pane::Body;
+    match &record.body {
+        None | Some(proto::pane::Body::Terminal(_)) => Body::Terminal(api::Terminal {}),
+        Some(proto::pane::Body::Canvas(canvas)) => Body::Canvas(api::Canvas {
             revision: canvas.revision,
             kind: super::pane::canvas::public_kind(canvas.kind()).into(),
             title: canvas.title.clone(),
             bytes: canvas.bytes,
             opened_by: canvas.opened_by.clone(),
         }),
-        conversation: record.conversation.as_ref().map(|conversation| api::Conversation {
-            daemon_id: conversation.daemon_id.clone(),
-            group: conversation.group.clone(),
-        }),
-        session_transcript: record.session_transcript.as_ref().map(|said| api::SessionTranscript {
-            session_id: said.session_id.clone(),
-            path: said.path.clone(),
-            directory: said.directory.clone(),
-        }),
+        Some(proto::pane::Body::Conversation(conversation)) => {
+            Body::Conversation(api::Conversation {
+                daemon_id: conversation.daemon_id.clone(),
+                group: conversation.group.clone(),
+            })
+        }
     }
 }
 

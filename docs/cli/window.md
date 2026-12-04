@@ -219,10 +219,11 @@ One entry per pane every followed daemon holds, on screen or not.
   helpers"), or `null` for a pane nobody made as one. The maker may be on another machine, or
   closed. `[.panes[], .hidden[].panes[]] | .[] | select(.maker == env.MUSTER_PANE)` is a pane's
   own helpers, wherever each is held.
-- `canvas` - a canvas pane's document metadata, with `kind`, `title`, and `revision`. The row
-  reads `state: "canvas"`. Use `muster canvas read` to get its document.
+- `kind` - `terminal`, `canvas`, or `conversation`.
+- `canvas` - a canvas pane's document metadata, with `kind`, `title`, and `revision`. Use
+  `muster canvas read` to get its document.
 - `subtitle` - what its agent is working on, empty when there is nothing worth a second line.
-- `state` - `working`, `blocked`, `stuck`, `waiting`, `idle`, `done`, `unknown`, `canvas`, or
+- `state` - `working`, `blocked`, `stuck`, `waiting`, `idle`, `done`, `unknown`, or
   `unreachable`.
 - `state_source` - where detection got the agent's state, `hook`, `screen`, or `process`.
 - `display_state` and `display_state_source` - what the pane shows, which may come from
@@ -341,7 +342,7 @@ it.
 
 At the top level, `conversation` names the focused conversation pane's messaging target, such as
 `{"daemon": "local", "group": "review"}`. It is `null` when the keyboard is on another kind of pane.
-Each conversation pane also has its own `conversation` field and a `state` of `conversation`.
+Each conversation pane also has its own `conversation` field and a `kind` of `conversation`.
 Conversation panes appear in the tab's layout and count as on screen under the same rules as its
 terminal and canvas panes.
 

@@ -265,6 +265,9 @@ and whether it is hidden or quiet. An event when a pane appears, when anything a
 it changes, and its id when it closes. A client replaces what it holds of a pane with each event's.
 The feed carries pane records. A title change arrives with the next pane update.
 
+Since 0.8, `Pane.body` selects exactly one of `terminal`, `canvas`, and `conversation`.
+Daemons before 0.8 leave the body absent for a terminal.
+
 Since 0.8, a pane includes `state_source` alongside its agent state (`pane.program_status` in
 `features.fields`). To draw a pane, use `display_state` and `display_state_source`. When OSC 7501
 supplies the display, look up `display_program_status_id` in `program_status`. An empty id selects

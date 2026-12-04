@@ -71,7 +71,8 @@ fn a_canvas_round_trips_text_and_image_bytes_through_the_cli() {
         .iter()
         .find(|pane| pane["callsign"] == second.out.trim())
         .unwrap();
-    assert_eq!(canvas["state"], "canvas");
+    assert_eq!(canvas["kind"], "canvas");
+    assert_eq!(canvas["state"], "unknown");
     assert_eq!(canvas["canvas"], json!({ "kind": "markdown", "title": "In a tab", "revision": 1 }));
     let readable = run(&["window"], &environment);
     assert!(readable.out.lines().any(|line| line.contains("canvas") && line.contains("In a tab")));

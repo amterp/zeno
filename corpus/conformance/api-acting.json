@@ -122,6 +122,7 @@
                       "adapter": "*",
                       "name": "made",
                       "displayState": "PANE_STATE_UNKNOWN",
+                      "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
                     }
@@ -165,6 +166,7 @@
                       "adapter": "*",
                       "name": "made",
                       "displayState": "PANE_STATE_UNKNOWN",
+                      "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
                     }
@@ -266,6 +268,7 @@
                         "context": "?",
                         "adapter": "*",
                         "displayState": "PANE_STATE_UNKNOWN",
+                        "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
                       },
@@ -285,6 +288,7 @@
                         "hidden": true,
                         "quiet": true,
                         "displayState": "PANE_STATE_UNKNOWN",
+                        "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
                       }
@@ -648,6 +652,7 @@
                         "adapter": "*",
                         "name": "once",
                         "displayState": "PANE_STATE_UNKNOWN",
+                        "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
                       }
@@ -690,6 +695,7 @@
                       "adapter": "*",
                       "name": "once",
                       "displayState": "PANE_STATE_UNKNOWN",
+                      "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
                     }
@@ -811,6 +817,7 @@
                       "adapter": "*",
                       "name": "once",
                       "displayState": "PANE_STATE_UNKNOWN",
+                      "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
                     }
@@ -914,6 +921,7 @@
                         "adapter": "*",
                         "name": "once",
                         "displayState": "PANE_STATE_UNKNOWN",
+                        "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
                       }
@@ -1067,6 +1075,7 @@
                         "adapter": "*",
                         "name": "once",
                         "displayState": "PANE_STATE_UNKNOWN",
+                        "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
                       }

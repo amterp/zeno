@@ -2608,11 +2608,6 @@ message Pane {
   // prompt holds something typed and not sent". Absent while no wake for it is held at its
   // prompt. Derived from the doorbell's last look, never persisted.
   optional string wake_held = 32;
-  // Since 1.17. The pane is a canvas (`PaneRequest.CreateCanvas`): it holds a document and has
-  // no terminal, so `command`, `agent` and every field about an agent or a program stay unset,
-  // and `cwd` is empty. Absent for a pane with a terminal. Never the document itself, which a
-  // view reads with ReadCanvas when `revision` moves.
-  Canvas canvas = 33;
   // Since 1.18. The palette hue or RGB value somebody gave this pane.
   optional string color = 34;
   // Since 1.19. A live observation kept through handoff.
@@ -2635,9 +2630,17 @@ message Pane {
   // another session, a clear or a compaction, and once when the pane comes back after a restart
   // or a reopen. Never falls; a handoff keeps it. A plugin guards an intent with it.
   uint64 context = 41;
-  // Since 1.20. At most one of canvas and conversation is set. With neither, this is a terminal.
-  Conversation conversation = 49;
+  oneof body {
+    // Since 1.20. An older daemon omits the body for a terminal.
+    Terminal terminal = 42;
+    // Since 1.17. Metadata for a document. Read the body with ReadCanvas when revision moves.
+    Canvas canvas = 33;
+    // Since 1.20. The target of a conversation pane.
+    Conversation conversation = 49;
+  }
 }
+
+message Terminal {}
 
 message Conversation {
   // The daemon through which the window reads the group. The pane may live on another daemon.
