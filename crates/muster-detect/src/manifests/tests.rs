@@ -203,10 +203,10 @@ fn an_invalid_override_falls_back_to_the_app_manifest() {
 
 #[test]
 fn an_override_named_for_another_agent_is_refused() {
-    let overrides = Overrides::new("misnamed", &[("claude.toml", &codex("1", "blocked", "x"))]);
+    let overrides = Overrides::new("misnamed", &[("gemini.toml", &codex("1", "blocked", "x"))]);
     let (manifests, warnings) = load(&[], Some(&overrides.0));
     assert_eq!(manifests.source(&Agent::new("codex")), Some(&Source::BuiltIn));
-    assert_eq!(manifests.source(&Agent::new("claude")), Some(&Source::BuiltIn));
+    assert_eq!(manifests.source(&Agent::new("gemini")), Some(&Source::BuiltIn));
     assert!(warnings[0].problem.contains("name it codex.toml"), "{}", warnings[0]);
 }
 
@@ -329,15 +329,15 @@ fn a_claude_suggestion_notice_leaves_its_idle_prompt_readable() {
 /// `muster harness list` says of where a manifest came from must not depend on its text.
 #[test]
 fn an_override_equal_to_the_built_in_is_the_override() {
-    let claude = BUNDLED.iter().find(|harness| harness.id == "claude").unwrap().manifest;
-    let overrides = Overrides::new("equal", &[("claude.toml", claude)]);
+    let codex = BUNDLED.iter().find(|harness| harness.id == "codex").unwrap().manifest;
+    let overrides = Overrides::new("equal", &[("codex.toml", codex)]);
     let (manifests, warnings) = load(&[], Some(&overrides.0));
     assert_eq!(warnings, []);
-    let path = overrides.0.join("claude.toml");
-    assert_eq!(manifests.source(&Agent::new("claude")), Some(&Source::Override(path.clone())));
+    let path = overrides.0.join("codex.toml");
+    assert_eq!(manifests.source(&Agent::new("codex")), Some(&Source::Override(path.clone())));
     let listed = manifests.listing();
-    let claude = listed.iter().find(|listed| listed.agent.id() == "claude").unwrap();
-    assert_eq!(claude.source, Source::Override(path));
+    let codex = listed.iter().find(|listed| listed.agent.id() == "codex").unwrap();
+    assert_eq!(codex.source, Source::Override(path));
     assert!(listed.windows(2).all(|pair| pair[0].agent.id() < pair[1].agent.id()), "by id");
 }
 
@@ -374,7 +374,7 @@ fn only_toml_files_are_overrides() {
 fn an_alias_moving_to_another_agent_is_a_change_for_both() {
     let sprocket = "id = \"sprocket\"\naliases = [\"claude-code\"]\n\
                     [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"busy\"]\n";
-    let claude = BUNDLED.iter().find(|harness| harness.id == "claude").unwrap().manifest;
+    let claude = include_str!("../../../../extras/harnesses/claude/manifest.toml");
     let only = Overrides::new("alias-before", &[("sprocket.toml", sprocket)]);
     let (before, _) = load(&[], Some(&only.0));
     let both =
@@ -589,7 +589,7 @@ fn a_harness_directory_without_an_adapter_leaves_the_one_below_in_place() {
 #[test]
 fn a_compiled_adapter_is_an_adapter_too_and_a_harness_without_one_has_none() {
     let manifests = shipped_in_checkout();
-    assert!(matches!(manifests.adapter_for("claude"), Some(Adapter::Compiled(_))));
+    assert!(matches!(manifests.adapter_for("codex"), Some(Adapter::Compiled(_))));
     assert!(manifests.adapter_for("gemini").is_none());
 }
 
