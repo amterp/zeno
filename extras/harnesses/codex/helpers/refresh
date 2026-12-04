@@ -28,18 +28,6 @@ copy = copy_now(home) if home else None
 if copy is None:
     print("Codex plugin not installed; nothing to refresh.")
     sys.exit(3)
-# Adding the plugin turns it on (Codex 0.173), and Codex has no command to turn it off again;
-# Muster does not edit a harness's config.
-enabled = plugin_enabled(home)
-if enabled is not True:
-    why = (
-        "is turned off" if enabled is False
-        else "may be turned off: config.toml mentions it in a form Muster does not read"
-    )
-    left_alone(
-        f"Codex's Muster plugin {why}, so its copy was left alone. Turn it on and run "
-        "`muster harness refresh codex`, or run `muster harness install codex`, which turns it on."
-    )
 try:
     (home / "plugins").mkdir(parents=True, exist_ok=True)
     lock = open(home / "plugins/.muster-refresh.lock", "a")
@@ -60,6 +48,20 @@ try:
     replace = is_stale(root)
     if not replace and not is_ours(root):
         left_alone("Codex's muster marketplace uses another source; it was left alone.")
+    # Adding the plugin turns it on (Codex 0.173), and Codex has no command to turn it off again;
+    # Muster does not edit a harness's config.
+    enabled = plugin_enabled(STEPS, home)
+    if enabled is not True:
+        why = (
+            "is turned off" if enabled is False
+            else "may be turned off: Codex could not say, and its config.toml holds a line Muster "
+            "does not read"
+        )
+        left_alone(
+            f"Codex's Muster plugin {why}, so its copy was left alone. Turn it on and run "
+            "`muster harness refresh codex`, or run `muster harness install codex`, which turns "
+            "it on."
+        )
     for words in plugin_commands(replace):
         STEPS.require(words)
     print("Codex plugin refreshed; restart Codex and review changed hooks in /hooks.")

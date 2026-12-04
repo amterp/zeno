@@ -962,8 +962,11 @@ fn check_bundle_is_whole(contents):
     // Every harness directory the checkout ships, which the app's daemon detects with and its
     // CLI installs from: present, and read by the bundle's own CLI as the daemon would read it.
     shipped = quiet $`ls extras/harnesses`.stdout.trim().split("\n")
-    for harness in shipped:
-        required += ["{contents}/Resources/extras/harnesses/{harness}/manifest.toml"]
+    // Every file, not only those an adapter.toml names: a harness's own install reads others,
+    // such as Codex's marketplace and the module its helpers share.
+    tracked = quiet $`git ls-files extras/harnesses`.stdout.trim().split("\n")
+    for path in tracked:
+        required += ["{contents}/Resources/{path}"]
     missing = required.filter(fn(path) not get_path(path).exists)
     if len(missing) > 0:
         print_err(red("The assembled bundle is missing {len(missing)} file(s) it needs to run."))

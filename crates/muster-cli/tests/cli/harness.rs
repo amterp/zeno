@@ -765,6 +765,7 @@ fn refresh_updates_changed_hooks_without_changing_codex_features() {
         home.asked("codex"),
         [
             "plugin marketplace list --json".to_string(),
+            "plugin list --json".to_string(),
             "plugin marketplace remove muster".to_string(),
             format!("plugin marketplace add {}", home.codex_directory().display()),
             "plugin add muster-codex@muster".to_string(),
@@ -905,6 +906,7 @@ fn automatic_refresh_uses_the_login_profiles_path_and_codex_home() {
         home.asked("codex"),
         [
             "plugin marketplace list --json".to_string(),
+            "plugin list --json".to_string(),
             format!("plugin marketplace add {}", home.codex_directory().display()),
             "plugin add muster-codex@muster".to_string(),
         ]
@@ -930,7 +932,7 @@ fn a_refresh_leaves_a_turned_off_plugin_and_codexs_config_alone() {
         "{}",
         text(&ran.stdout)
     );
-    assert!(home.asked("codex").is_empty(), "{:?}", home.asked("codex"));
+    assert_eq!(home.asked("codex"), ["plugin marketplace list --json", "plugin list --json"]);
     assert_eq!(std::fs::read_to_string(home.copy().join("hooks/hooks.json")).unwrap(), "{}");
     assert_eq!(std::fs::read_to_string(&config).unwrap(), turned_off);
 }
@@ -940,6 +942,12 @@ fn a_refresh_leaves_a_turned_off_plugin_and_codexs_config_alone() {
 #[test]
 fn a_refresh_reads_a_turned_off_plugin_in_any_spelling() {
     for (case, config, says) in [
+        ("multi-line", MULTI_LINE_TURNED_OFF, "is turned off"),
+        (
+            "escaped",
+            "[plugins.\"muster-codex\\U00000040muster\"]\nenabled = false\n",
+            "is turned off",
+        ),
         ("single-quoted", "[plugins.'muster-codex@muster']\nenabled = false\n", "is turned off"),
         ("dotted", "[plugins]\n\"muster-codex@muster\".enabled = false\n", "is turned off"),
         (
@@ -956,8 +964,61 @@ fn a_refresh_reads_a_turned_off_plugin_in_any_spelling() {
         let ran = home.refresh();
         assert_eq!(ran.status.code(), Some(0), "{case}: {}", text(&ran.stderr));
         assert!(text(&ran.stdout).contains(says), "{case}: {}", text(&ran.stdout));
-        assert!(home.asked("codex").is_empty(), "{case}: {:?}", home.asked("codex"));
+        let asked = home.asked("codex");
+        assert_eq!(asked, ["plugin marketplace list --json", "plugin list --json"], "{case}");
     }
+}
+
+/// A turned-off table inside a multi-line string is text, not a setting.
+const MULTI_LINE_TURNED_OFF: &str = "developer_instructions = \"\"\"\n\
+     [plugins.\"muster-codex@muster\"]\nenabled = true\n\"\"\"\n\
+     [plugins.\"muster-codex@muster\"]\nenabled = false\n";
+
+/// What Codex itself says of the plugin outranks reading its config.toml.
+#[test]
+fn a_refresh_takes_codexs_word_that_the_plugin_is_off() {
+    let home = Home::new("refresh-codex-says-off");
+    home.copied_plugin();
+    std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
+    home.refresh_codex(&Home::listing(&home.codex_directory().canonicalize().unwrap()));
+    let codex = home.0.join("bin/codex");
+    let plugins = r#"{"installed": [{"pluginId": "muster-codex@muster", "enabled": false}]}"#;
+    let script = std::fs::read_to_string(&codex).unwrap().replacen(
+        "esac",
+        &format!("'plugin list --json') printf '%s\\n' '{plugins}'; exit 0 ;;\nesac"),
+        1,
+    );
+    std::fs::write(&codex, script).unwrap();
+    let ran = home.refresh();
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    assert!(text(&ran.stdout).contains("is turned off"), "{}", text(&ran.stdout));
+    assert_eq!(home.asked("codex"), ["plugin marketplace list --json", "plugin list --json"]);
+}
+
+/// A `muster` marketplace from a Git repository is somebody's choice: when Codex cannot list it,
+/// the refresh fails with Codex's reason rather than replacing it.
+#[test]
+fn a_refresh_leaves_a_git_marketplace_codex_cannot_list() {
+    let home = Home::new("refresh-git-marketplace");
+    home.copied_plugin();
+    std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
+    home.refresh_codex(&Home::listing(&home.codex_directory()));
+    let codex = home.0.join("bin/codex");
+    let script = std::fs::read_to_string(&codex).unwrap().replacen(
+        "exit 0 ;;",
+        "echo 'snapshot missing' >&2; exit 1 ;;",
+        1,
+    );
+    std::fs::write(&codex, script).unwrap();
+    std::fs::write(
+        home.0.join("home/.codex/config.toml"),
+        "[marketplaces.muster]\nsource_type = \"git\"\nsource = \"https://example.com/m.git\"\n",
+    )
+    .unwrap();
+    let ran = home.refresh();
+    assert_eq!(ran.status.code(), Some(1), "{}", text(&ran.stdout));
+    assert!(text(&ran.stderr).contains("snapshot missing"), "{}", text(&ran.stderr));
+    assert_eq!(home.asked("codex"), ["plugin marketplace list --json"]);
 }
 
 /// Updating Muster in place leaves Codex's `muster` marketplace at the `extras` Muster registered
@@ -1000,6 +1061,7 @@ fn a_registration_an_in_place_update_broke_is_replaced_by_a_refresh() {
         home.asked("codex"),
         [
             "plugin marketplace list --json".to_string(),
+            "plugin list --json".to_string(),
             "plugin marketplace remove muster".to_string(),
             format!("plugin marketplace add {}", home.codex_directory().display()),
             "plugin add muster-codex@muster".to_string(),

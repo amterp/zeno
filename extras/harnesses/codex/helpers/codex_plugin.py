@@ -4,6 +4,7 @@ limit. Written for the Python 3.9 macOS ships."""
 
 import json
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -18,6 +19,7 @@ PLUGIN_ID = "muster-codex@muster"
 HERE = Path(os.environ.get("MUSTER_HARNESS_DIR") or Path(__file__).resolve().parent.parent)
 PLUGIN = HERE / "plugin"
 LISTING = ["codex", "plugin", "marketplace", "list", "--json"]
+PLUGIN_LIST = ["codex", "plugin", "list", "--json"]
 
 
 def shell_line(words):
@@ -219,16 +221,37 @@ def muster_marketplace(steps, home):
 
 
 def configured_root(home):
-    """The `source` Codex's config.toml records for the `muster` marketplace, None without one."""
-    for path, value in config_entries(home) or []:
-        if path == ("marketplaces", MARKETPLACE, "source") and isinstance(value, str):
-            return Path(value)
-    return None
+    """The directory Codex's config.toml records for a local `muster` marketplace, None for none or
+    for any other kind of source, such as a Git repository."""
+    settings = dict(entry for entry in config_entries(home) or [] if entry[0] is not None)
+    table = ("marketplaces", MARKETPLACE)
+    source = settings.get(table + ("source",))
+    if settings.get(table + ("source_type",)) != "local" or not isinstance(source, str):
+        return None
+    return Path(source)
 
 
-def plugin_enabled(home):
+def plugin_enabled(steps, home):
+    """Whether Codex leaves Muster's plugin on: True or False, or None when that cannot be told.
+    Codex's own `plugin list` says, when it can list; otherwise its config.toml, read as far as
+    `config_entries` reads it."""
+    status, out, _ = steps.run(PLUGIN_LIST)
+    if status == 0:
+        try:
+            installed = json.loads(out).get("installed")
+        except (ValueError, AttributeError):
+            installed = None
+        for plugin in installed if isinstance(installed, list) else []:
+            if isinstance(plugin, dict) and plugin.get("pluginId") == PLUGIN_ID:
+                enabled = plugin.get("enabled")
+                if isinstance(enabled, bool):
+                    return enabled
+    return configured_enabled(home)
+
+
+def configured_enabled(home):
     """Whether Codex's config.toml leaves Muster's plugin on: True or False, or None when the file
-    mentions the plugin in a form this cannot read, such as an inline table."""
+    holds a line this cannot read, which might be the plugin's setting written another way."""
     entries = config_entries(home)
     if entries is None:
         return True
@@ -237,9 +260,9 @@ def plugin_enabled(home):
         if path == setting and isinstance(value, bool):
             return value
     for path, value in entries:
-        if path is None and PLUGIN_ID in value:
+        if path is None:
             return None
-        if path is not None and value is not HEADER and setting[: len(path)] == path:
+        if value is not HEADER and setting[: len(path)] == path:
             return None
     return True
 
@@ -260,15 +283,20 @@ def config_entries(home):
         text = (home / "config.toml").read_text()
     except OSError:
         return None
+    lines = text.splitlines()
     table = ()
     entries = []
-    for line in text.splitlines():
+    at = 0
+    while at < len(lines):
+        line = lines[at]
+        at += 1
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
         if stripped.startswith("["):
-            header = None if stripped.startswith("[[") else scan_key(stripped, 1)
-            if header is not None and stripped[header[1]:].startswith("]"):
+            brackets = "]]" if stripped.startswith("[[") else "]"
+            header = scan_key(stripped, len(brackets))
+            if header is not None and stripped[header[1]:].startswith(brackets):
                 table = tuple(header[0])
                 entries.append((table, HEADER))
             else:
@@ -279,8 +307,45 @@ def config_entries(home):
         if table is None or key is None or not stripped[key[1]:].startswith("="):
             entries.append((None, line))
             continue
-        entries.append((table + tuple(key[0]), value_of(stripped[key[1] + 1:].strip())))
+        value_text = stripped[key[1] + 1:].strip()
+        entries.append((table + tuple(key[0]), value_of(value_text)))
+        at = past_value(value_text, lines, at)
     return entries
+
+
+def past_value(text, lines, at):
+    """Where the next key starts, `lines[at]` onward, after a value starting with `text` that may
+    run past its line: a multi-line string, or an array or inline table across lines."""
+    for quote in ('"""', "'''"):
+        if text.startswith(quote):
+            if text.count(quote) >= 2:
+                return at
+            while at < len(lines) and quote not in lines[at]:
+                at += 1
+            return at + 1
+    depth = bracket_depth(text)
+    while depth > 0 and at < len(lines):
+        depth += bracket_depth(lines[at])
+        at += 1
+    return at
+
+
+def bracket_depth(text):
+    """How many more brackets `text` opens than it closes, outside strings and comments."""
+    depth = 0
+    quote = None
+    for char in text:
+        if quote:
+            quote = None if char == quote else quote
+        elif char in "\"'":
+            quote = char
+        elif char == "#":
+            break
+        elif char in "[{":
+            depth += 1
+        elif char in "]}":
+            depth -= 1
+    return depth
 
 
 def scan_key(text, at):
@@ -296,10 +361,10 @@ def scan_key(text, at):
             end = closing_quote(text, at)
             if end < 0:
                 return None
-            try:
-                parts.append(json.loads(text[at:end + 1]))
-            except ValueError:
+            part = basic_string(text[at:end + 1])
+            if part is None:
                 return None
+            parts.append(part)
             at = end + 1
         elif text[at] == "'":
             end = text.find("'", at + 1)
@@ -334,15 +399,33 @@ def closing_quote(text, start):
     return -1
 
 
+TOML_ONLY_ESCAPE = re.compile(r"\\\\|\\U([0-9A-Fa-f]{8})|\\x([0-9A-Fa-f]{2})|\\e")
+
+
+def basic_string(quoted):
+    """A TOML basic string's value, `quoted` holding its quotes; None when it is not one. JSON reads
+    the same escapes except three, which become the characters they stand for first."""
+
+    def plain(match):
+        if match.group(0) == "\\\\":
+            return match.group(0)
+        number = match.group(1) or match.group(2)
+        character = chr(int(number, 16)) if number else "\x1b"
+        return json.dumps(character)[1:-1]
+
+    try:
+        return json.loads(TOML_ONLY_ESCAPE.sub(plain, quoted))
+    except (ValueError, OverflowError):
+        return None
+
+
 def value_of(text):
     if text.startswith(('"""', "'''")):
         return UNREAD
     if text.startswith('"'):
         end = closing_quote(text, 0)
-        try:
-            return json.loads(text[:end + 1]) if end > 0 else UNREAD
-        except ValueError:
-            return UNREAD
+        value = basic_string(text[:end + 1]) if end > 0 else None
+        return UNREAD if value is None else value
     if text.startswith("'"):
         end = text.find("'", 1)
         return text[1:end] if end > 0 else UNREAD
