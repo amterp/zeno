@@ -346,9 +346,9 @@ public final class PaneChrome: NSView {
   }
 
   public override func hitTest(_ point: NSPoint) -> NSView? {
-    let local = convert(point, from: superview)
-    if isFloating, !FloatEdges.hit(local, in: bounds, flipped: isFlipped).isEmpty {
-      return self
+    if isFloating {
+      let local = convert(point, from: superview)
+      if !FloatEdges.hit(local, in: bounds, flipped: isFlipped).isEmpty { return self }
     }
     return super.hitTest(point)
   }

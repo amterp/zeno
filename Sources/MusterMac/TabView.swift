@@ -95,8 +95,8 @@ public final class TabView: NSView {
     tab = contents.tab
     topFloat = contents.floating.last
     lastMinimizedFloat = contents.floating.last(where: \.minimized)
-    if !sameTab
-      || !contents.floating.contains(where: { $0.key == floatingDrag?.pane && !$0.minimized })
+    if let drag = floatingDrag,
+      !sameTab || !contents.floating.contains(where: { $0.key == drag.pane && !$0.minimized })
     {
       floatingDrag = nil
     }
@@ -120,7 +120,7 @@ public final class TabView: NSView {
       if let chrome = chrome(for: float.key) { return chrome }
       return placeholders[float.key]
     }
-    if floatingLayer.subviews.map(ObjectIdentifier.init) != overlays.map(ObjectIdentifier.init) {
+    if !floatingLayer.subviews.elementsEqual(overlays, by: { $0 === $1 }) {
       for overlay in overlays {
         floatingLayer.addSubview(overlay, positioned: .above, relativeTo: nil)
       }
