@@ -970,7 +970,7 @@ fn a_conversations_draft_survives_a_move_from_a_closed_window() {
 
 #[test]
 fn a_draft_in_a_tab_moved_to_a_closed_window_survives_app_relaunch() {
-    let mut open = Open::built();
+    let open = Open::built();
     open_second_window(&open.daemon);
     let opened = open_group("window-1", "g");
     until_loaded("window-1");
