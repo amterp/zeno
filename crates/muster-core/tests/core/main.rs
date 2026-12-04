@@ -20,6 +20,7 @@ mod log_record;
 mod markdown;
 mod mirror;
 mod names;
+mod omni_bar;
 mod pane_address;
 mod pane_input;
 mod pane_painting;

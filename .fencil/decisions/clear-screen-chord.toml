@@ -1,0 +1,15 @@
+id = "clear-screen-chord"
+question = "Which chord does clear_screen ship on, now that the omni bar has cmd+k?"
+tags = ["keymap", "shell"]
+paths = ["crates/muster-core/src/input/bindings.rs", "corpus/conformance/bindings.json"]
+
+[[revisions]]
+id = "2j982t0t"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "cmd+shift+k. clear_screen keeps a default chord, one key over from Ghostty's cmd+k, which the omni bar now holds."
+why = "The owner put the omni bar on cmd+k (omni-bar-actions), which was clear_screen's chord, copied from Ghostty. Clearing the screen is a frequent terminal gesture, so leaving it unbound would cost the most people the most; cmd+shift+k is free in Muster's defaults and is the nearest chord a Ghostty hand reaches for. Leaving clear_screen unbound was the alternative, and is one [keymap] line away for anyone who prefers it."
+review = "Chosen during the omni bar's build rather than by the owner; confirm cmd+shift+k, or say to leave clear_screen unbound."

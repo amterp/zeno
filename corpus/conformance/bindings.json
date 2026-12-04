@@ -153,8 +153,8 @@
       }
     },
     {
-      "name": "Ghostty's own binding actions ship on Ghostty's macOS chords",
-      "why": "Somebody arriving from Ghostty already has these in their hands: the four scrolls on cmd with home, end and the page keys, the prompt jumps on cmd+shift and the arrows, select all and clear screen on cmd+a and cmd+k. A different chord for the same act in the terminal Muster embeds would be a second thing to learn for nothing. `reset_terminal` ships on none, as in Ghostty, and the whole-table case names it.",
+      "name": "Ghostty's own binding actions ship on Ghostty's macOS chords, but for clear screen",
+      "why": "Somebody arriving from Ghostty already has these in their hands: the four scrolls on cmd with home, end and the page keys, the prompt jumps on cmd+shift and the arrows, and select all on cmd+a. A different chord for the same act in the terminal Muster embeds would be a second thing to learn for nothing. Clear screen is the one exception: Ghostty puts it on cmd+k, which the owner gave the omni bar, so it moves to cmd+shift+k, one finger from where a Ghostty hand reaches, rather than going unbound (Fencil `clear-screen-chord`). `reset_terminal` ships on none, as in Ghostty, and the whole-table case names it.",
       "given": {
         "actions": [
           "scroll_to_top",
@@ -176,7 +176,7 @@
           "jump_to_previous_prompt=shift+super+ArrowUp",
           "jump_to_next_prompt=shift+super+ArrowDown",
           "select_all=super+KeyA",
-          "clear_screen=super+KeyK"
+          "clear_screen=shift+super+KeyK"
         ]
       }
     },
@@ -267,9 +267,9 @@
         ]
       },
       "expect": {
-        "actions": 68,
-        "bound": 54,
-        "distinct_chords": 54
+        "actions": 69,
+        "bound": 55,
+        "distinct_chords": 55
       }
     },
     {
@@ -375,6 +375,20 @@
       "expect": {
         "chords": [
           "equalize_panes=control+super+Equal"
+        ]
+      }
+    },
+    {
+      "name": "the omni bar is on cmd+k",
+      "why": "The owner's choice (Fencil `omni-bar-actions`), and where a command palette sits in most Mac apps that have one. It takes the chord Ghostty gives clear screen, which is why that one moves.",
+      "given": {
+        "actions": [
+          "omni_bar"
+        ]
+      },
+      "expect": {
+        "chords": [
+          "omni_bar=super+KeyK"
         ]
       }
     }

@@ -1,0 +1,385 @@
+{
+  "concept": "muster.omni_bar.rank",
+  "source": "authored",
+  "citation": "The owner's ruling of 2026-12-03 (Fencil `omni-bar-actions`): the omni bar finds panes and runs actions, panes rank first, a callsign match always ranks above every other match, and a leading `>` shows actions only. The card's note of 2026-11-10 lists what a pane is found by: callsign, name, agent, directory and what it is doing.",
+  "why": "Which row is first decides where Return goes, so the order is the behavior. Pinned as data so a shell, or a later plugin list, reads the same ranking.",
+  "cases": [
+    {
+      "name": "a callsign typed whole ranks above a pane named the same",
+      "why": "The owner's rule: a match on a callsign always ranks above every other kind of match, so typing a callsign lands on that pane first even when another pane was given that word as its name.",
+      "given": {
+        "query": "otter",
+        "panes": [
+          {
+            "callsign": "kettle",
+            "given_name": "otter"
+          },
+          {
+            "callsign": "otter"
+          }
+        ],
+        "actions": []
+      },
+      "expect": {
+        "hits": [
+          "pane:otter",
+          "pane:kettle"
+        ]
+      }
+    },
+    {
+      "name": "the start of a callsign ranks above a name that is the whole query",
+      "why": "Somebody types the first letters of a callsign and stops once it is first. A pane whose given name is exactly those letters is a weaker match than the callsign they are halfway through.",
+      "given": {
+        "query": "leo",
+        "panes": [
+          {
+            "callsign": "ivory",
+            "given_name": "leo"
+          },
+          {
+            "callsign": "leopard"
+          }
+        ],
+        "actions": []
+      },
+      "expect": {
+        "hits": [
+          "pane:leopard",
+          "pane:ivory"
+        ]
+      }
+    },
+    {
+      "name": "among callsigns, the whole word, then its start, then anywhere in it",
+      "why": "Three panes whose callsigns all hold the query: the one that is the query comes first, so typing a whole callsign is never beaten by a longer one sharing its start.",
+      "given": {
+        "query": "cotton",
+        "panes": [
+          {
+            "callsign": "cottonwood"
+          },
+          {
+            "callsign": "bigcotton"
+          },
+          {
+            "callsign": "cotton"
+          }
+        ],
+        "actions": []
+      },
+      "expect": {
+        "hits": [
+          "pane:cotton",
+          "pane:cottonwood",
+          "pane:bigcotton"
+        ]
+      }
+    },
+    {
+      "name": "letters of a callsign with gaps between are not a callsign match",
+      "why": "The callsign rule is for somebody typing a callsign, so it needs the letters together. Spread letters are an ordinary fuzzy match and lose to a pane whose name starts with them.",
+      "given": {
+        "query": "ktl",
+        "panes": [
+          {
+            "callsign": "kettle"
+          },
+          {
+            "callsign": "ivory",
+            "given_name": "ktl tools"
+          }
+        ],
+        "actions": []
+      },
+      "expect": {
+        "hits": [
+          "pane:ivory",
+          "pane:kettle"
+        ]
+      }
+    },
+    {
+      "name": "every word typed has to match somewhere",
+      "why": "Two words narrow the list rather than widening it: `claude muster` is the Claude pane in the muster directory, not every Claude pane and every muster pane.",
+      "given": {
+        "query": "claude muster",
+        "panes": [
+          {
+            "callsign": "otter",
+            "agent": "claude",
+            "directory": "/src/muster"
+          },
+          {
+            "callsign": "ivory",
+            "agent": "claude",
+            "directory": "/src/rad"
+          },
+          {
+            "callsign": "leopard",
+            "agent": "codex",
+            "directory": "/src/muster"
+          }
+        ],
+        "actions": []
+      },
+      "expect": {
+        "hits": [
+          "pane:otter"
+        ]
+      }
+    },
+    {
+      "name": "a pane is found by what it is doing",
+      "why": "The card asks for panes searchable by their state: typing `blocked` lists the agents waiting on somebody.",
+      "given": {
+        "query": "blocked",
+        "panes": [
+          {
+            "callsign": "otter",
+            "state": "working"
+          },
+          {
+            "callsign": "ivory",
+            "state": "blocked"
+          }
+        ],
+        "actions": []
+      },
+      "expect": {
+        "hits": [
+          "pane:ivory"
+        ]
+      }
+    },
+    {
+      "name": "a pane is found by its directory",
+      "why": "Where an agent runs is often how somebody remembers it. The last part of the path counts most, since that is the part people say.",
+      "given": {
+        "query": "rad",
+        "panes": [
+          {
+            "callsign": "otter",
+            "directory": "/Users/me/src/muster"
+          },
+          {
+            "callsign": "ivory",
+            "directory": "/Users/me/src/rad"
+          }
+        ],
+        "actions": []
+      },
+      "expect": {
+        "hits": [
+          "pane:ivory"
+        ]
+      }
+    },
+    {
+      "name": "panes rank above actions",
+      "why": "The owner's rule: the bar finds panes first and runs actions second, so a pane matching the query is above an action matching it equally well.",
+      "given": {
+        "query": "split",
+        "panes": [
+          {
+            "callsign": "otter",
+            "given_name": "split test"
+          }
+        ],
+        "actions": [
+          {
+            "name": "split_right",
+            "title": "Split Right"
+          },
+          {
+            "name": "toggle_sidebar",
+            "title": "Show Agents"
+          },
+          {
+            "name": "close_pane",
+            "title": "Close Pane"
+          }
+        ]
+      },
+      "expect": {
+        "hits": [
+          "pane:otter",
+          "action:split_right"
+        ]
+      }
+    },
+    {
+      "name": "a leading > shows actions only",
+      "why": "The owner's rule, for somebody who knows they want an action and does not want panes in the way.",
+      "given": {
+        "query": "> split",
+        "panes": [
+          {
+            "callsign": "otter",
+            "given_name": "split test"
+          }
+        ],
+        "actions": [
+          {
+            "name": "split_right",
+            "title": "Split Right"
+          },
+          {
+            "name": "toggle_sidebar",
+            "title": "Show Agents"
+          },
+          {
+            "name": "close_pane",
+            "title": "Close Pane"
+          }
+        ]
+      },
+      "expect": {
+        "hits": [
+          "action:split_right"
+        ]
+      }
+    },
+    {
+      "name": "> alone lists every action in menu order",
+      "why": "An empty action search is the whole list, in the order the menu reads, so the bar can be browsed.",
+      "given": {
+        "query": ">",
+        "panes": [
+          {
+            "callsign": "otter"
+          }
+        ],
+        "actions": [
+          {
+            "name": "split_right",
+            "title": "Split Right"
+          },
+          {
+            "name": "toggle_sidebar",
+            "title": "Show Agents"
+          },
+          {
+            "name": "close_pane",
+            "title": "Close Pane"
+          }
+        ]
+      },
+      "expect": {
+        "hits": [
+          "action:split_right",
+          "action:toggle_sidebar",
+          "action:close_pane"
+        ]
+      }
+    },
+    {
+      "name": "nothing typed lists every pane and then every action, in the order given",
+      "why": "Opening the bar shows where everything is before anybody types. The caller's order is this window's tabs first, so that order is kept.",
+      "given": {
+        "query": "  ",
+        "panes": [
+          {
+            "callsign": "otter"
+          },
+          {
+            "callsign": "ivory"
+          }
+        ],
+        "actions": [
+          {
+            "name": "split_right",
+            "title": "Split Right"
+          }
+        ]
+      },
+      "expect": {
+        "hits": [
+          "pane:otter",
+          "pane:ivory",
+          "action:split_right"
+        ]
+      }
+    },
+    {
+      "name": "an action is found by its config name as well as its title",
+      "why": "Some titles say something else than the name a config file uses: Show Agents is `toggle_sidebar`. Somebody who knows either finds it.",
+      "given": {
+        "query": "toggle sidebar",
+        "panes": [],
+        "actions": [
+          {
+            "name": "split_right",
+            "title": "Split Right"
+          },
+          {
+            "name": "toggle_sidebar",
+            "title": "Show Agents"
+          },
+          {
+            "name": "close_pane",
+            "title": "Close Pane"
+          }
+        ]
+      },
+      "expect": {
+        "hits": [
+          "action:toggle_sidebar"
+        ]
+      }
+    },
+    {
+      "name": "equal matches keep the order they were given in",
+      "why": "The tiebreak is the caller's order, which puts this window's panes before another window's.",
+      "given": {
+        "query": "claude",
+        "panes": [
+          {
+            "callsign": "otter",
+            "agent": "claude"
+          },
+          {
+            "callsign": "ivory",
+            "agent": "claude"
+          }
+        ],
+        "actions": []
+      },
+      "expect": {
+        "hits": [
+          "pane:otter",
+          "pane:ivory"
+        ]
+      }
+    },
+    {
+      "name": "a word that matches nothing finds nothing",
+      "why": "An empty answer says so, rather than falling back to everything.",
+      "given": {
+        "query": "zzz",
+        "panes": [
+          {
+            "callsign": "otter"
+          }
+        ],
+        "actions": [
+          {
+            "name": "split_right",
+            "title": "Split Right"
+          },
+          {
+            "name": "toggle_sidebar",
+            "title": "Show Agents"
+          },
+          {
+            "name": "close_pane",
+            "title": "Close Pane"
+          }
+        ]
+      },
+      "expect": {
+        "hits": []
+      }
+    }
+  ]
+}
