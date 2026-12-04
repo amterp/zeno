@@ -323,6 +323,58 @@ impl DaemonLog {
         count
     }
 
+    /// Seals the log against any later records and returns what was withheld from the file since
+    /// [`DaemonLog::withhold_file`], in order. Used once a handoff succeeds so the retiring
+    /// daemon's post-commit records reach the successor's log file before this process exits.
+    pub(crate) fn seal_withheld(&self) -> Vec<String> {
+        let mut inner = self.inner();
+        inner.sealed = true;
+        let Some(from) = inner.withheld_from.take() else { return Vec::new() };
+        inner
+            .kept
+            .iter()
+            .filter(|(number, _)| *number >= from)
+            .map(|(_, line)| line.to_string())
+            .collect()
+    }
+
+    /// Appends records handed over by a retiring predecessor through this daemon's single log
+    /// writer, serialized with this daemon's own records.
+    pub(crate) fn take_in_lines(&self, lines: &[String]) {
+        let mut inner = self.inner();
+        for line in lines.iter().filter(|line| !line.is_empty()) {
+            if inner.withheld_from.is_none() {
+                inner.file.append(format!("{line}\n").as_bytes());
+            } else if let Some(file) = &mut inner.handing_over {
+                let _ = file.write_all(format!("{line}\n").as_bytes());
+            } else {
+                let number = inner.next;
+                inner.next += 1;
+                if inner.kept.len() == KEPT {
+                    inner.kept.pop_front();
+                }
+                inner.kept.push_back((number, Arc::<str>::from(line.as_str())));
+            }
+        }
+    }
+
+    /// Fallback append when handing off to a successor that cannot receive trailing logs over the
+    /// handoff link (or closed the link before acknowledging). Opens with `O_APPEND` and writes
+    /// without rotating or emitting `daemon.log.continued` from the retiring daemon's pid.
+    pub(crate) fn append_without_rotating(&self, lines: &[String]) {
+        if lines.is_empty() {
+            return;
+        }
+        let path = self.inner().file.path.clone();
+        let Ok(mut file) = append_to(&path) else { return };
+        let mut payload = String::new();
+        for line in lines.iter().filter(|line| !line.is_empty()) {
+            payload.push_str(line);
+            payload.push('\n');
+        }
+        let _ = file.write_all(payload.as_bytes());
+    }
+
     /// Stops handing records to a connection that has gone.
     pub(crate) fn unfollow(&self, connection: u64) {
         self.inner().followers.retain(|follower| follower.id != connection);
@@ -662,5 +714,47 @@ mod tests {
         assert_eq!(events, ["before", "while", "after"]);
         let at = |event: &str| file.find(&format!("test.record.{event}\"")).unwrap();
         assert!(at("before") < at("while") && at("while") < at("after"));
+    }
+
+    #[test]
+    fn seal_withheld_returns_post_commit_records_in_order_and_blocks_stragglers() {
+        let scratch = Scratch::new("seal-withheld");
+        let path = scratch.0.join("daemon.log");
+        let old = DaemonLog::new(Rotating::open(path.clone(), FILE_BYTES));
+        old.write(&record("daemon.handoff.committed"));
+        old.withhold_file();
+        old.write(&record("daemon.handoff.perform_dropped"));
+        old.write(&record("daemon.handoff.done"));
+        let trailing = old.seal_withheld();
+        old.write(&record("test.straggler"));
+        assert_eq!(trailing.len(), 2);
+        assert!(trailing[0].contains("daemon.handoff.perform_dropped"));
+        assert!(trailing[1].contains("daemon.handoff.done"));
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("daemon.handoff.done"));
+
+        let successor = DaemonLog::new(Rotating::open(path.clone(), FILE_BYTES));
+        successor.write(&record(SERVING));
+        successor.take_in_lines(&trailing);
+        let file = std::fs::read_to_string(&path).unwrap();
+        let at = |event: &str| file.find(event).unwrap();
+        assert!(at("daemon.handoff.committed") < at(SERVING));
+        assert!(at(SERVING) < at("daemon.handoff.perform_dropped"));
+        assert!(at("daemon.handoff.perform_dropped") < at("daemon.handoff.done"));
+        assert!(!file.contains("test.straggler"));
+    }
+
+    #[test]
+    fn after_a_handoff_old_daemons_trailing_records_do_not_hide_successors_ending() {
+        let handed = [
+            (1, STARTED),
+            (1, "daemon.handoff.committed"),
+            (2, SERVING),
+            (1, "daemon.handoff.perform_dropped"),
+            (1, "daemon.handoff.done"),
+        ];
+        let stopped = by(&[&handed[..], &[(2, STOPPED)]].concat());
+        assert_eq!(ending_in(&stopped), Some(Ending::Said));
+        let killed = by(&[&handed[..], &[(2, "test.last")]].concat());
+        assert_eq!(unsaid(&killed), "test.last");
     }
 }

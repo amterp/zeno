@@ -52,6 +52,10 @@ pub const API_OVER_LINK: u32 = 20;
 /// `MUSTER_PANE` instead, so clients refuse before sending a request carrying a token.
 pub const DELEGATED_ATTACHMENTS: u32 = 20;
 
+/// The first minor whose handoff hands the retiring daemon's post-commit log lines to the
+/// successor over the handoff link (`Handoff.TrailingLogs`).
+pub const TRAILING_LOGS: u32 = 20;
+
 /// The first minor whose reports can attach live transcript provenance.
 pub const SESSION_TRANSCRIPTS: u32 = 19;
 

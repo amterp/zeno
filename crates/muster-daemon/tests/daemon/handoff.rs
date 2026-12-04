@@ -1057,6 +1057,72 @@ fn a_new_daemon_that_fails_before_the_commit_leaves_its_records_in_the_log() {
     }
 }
 
+/// After a successful handoff, what the outgoing daemon logged after Commit - warnings such as
+/// `daemon.handoff.perform_dropped` and `daemon.handoff.done` - still reaches `daemon.log`, both
+/// over `Handoff.TrailingLogs` and through the fallback path when handing off to an older daemon.
+#[test]
+fn an_old_daemons_post_commit_warnings_reach_the_log_after_a_successful_handoff() {
+    for fault in ["pause-before-ready", "pause-before-ready,accept-1.16"] {
+        let mut daemon = daemon_with(&[("MUSTER_DAEMON_HANDOFF_FAULT", fault)]);
+        let (_control, mut input) = two_panes(&daemon);
+        let (_stream, _surface) = drawn_with_history(&daemon, &mut input);
+        let old_pid = i64::from(daemon.pid());
+
+        let replacing = daemon.start_replacing(None);
+        daemon.paused();
+        clear_screen(&mut input, "p1");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        daemon.resume();
+        let answer = daemon.finish_replacing(replacing);
+        assert_eq!(answer.outcome(), proto::Outcome::Done, "{fault}: {}", answer.reason);
+        let new_pid = i64::from(daemon.pid());
+        assert_ne!(old_pid, new_pid, "{fault}: successor pid");
+
+        // Wait until the successor has logged `daemon.handoff.serving` as well.
+        let log = until_some("daemon.log to hold serving and trailing records", || {
+            let text = std::fs::read_to_string(daemon.root().join("daemon.log")).ok()?;
+            text.contains("daemon.handoff.serving").then_some(text)
+        });
+
+        let records: Vec<serde_json::Value> = log
+            .lines()
+            .filter(|line| !line.is_empty())
+            .map(|line| {
+                serde_json::from_str(line)
+                    .unwrap_or_else(|error| panic!("{fault}: invalid JSON line {line:?}: {error}"))
+            })
+            .collect();
+        let find = |pid: i64, event: &str| {
+            records
+                .iter()
+                .position(|rec| {
+                    rec["pid"].as_i64() == Some(pid) && rec["event"].as_str() == Some(event)
+                })
+                .unwrap_or_else(|| {
+                    panic!("{fault}: missing ({pid}, {event}) in daemon.log:\n{log}")
+                })
+        };
+
+        let committed = find(old_pid, "daemon.handoff.committed");
+        let taking_over = find(new_pid, "daemon.handoff.taking_over");
+        let _serving = find(new_pid, "daemon.handoff.serving");
+        let dropped = find(old_pid, "daemon.handoff.perform_dropped");
+        let done = find(old_pid, "daemon.handoff.done");
+
+        assert_eq!(
+            records[dropped]["level"].as_str(),
+            Some("warn"),
+            "{fault}: perform_dropped should be logged at warn: {}",
+            records[dropped]
+        );
+        assert!(
+            committed < taking_over && taking_over < dropped && dropped < done,
+            "{fault}: unexpected order (committed={committed}, taking_over={taking_over}, \
+             dropped={dropped}, done={done}) in:\n{log}"
+        );
+    }
+}
+
 /// A pane closed just before a handoff, whose program ignores the hang-up, is still killed: the
 /// daemon handing over finishes the kill before it exits.
 #[test]

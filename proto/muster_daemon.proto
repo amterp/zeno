@@ -3386,6 +3386,13 @@ message Handoff {
     PluginState plugin_state = 10;
     // Since 1.20. Present after plugin state when Session.has_forwards is set.
     ForwardTable forward_table = 11;
+    // Since 1.20. Log lines the predecessor withheld after Commit, sent after Serving
+    // confirmation and acknowledged with an empty TrailingLogs before the predecessor exits.
+    TrailingLogs trailing_logs = 12;
+  }
+
+  message TrailingLogs {
+    repeated string lines = 1;
   }
 
   message ForwardTable {

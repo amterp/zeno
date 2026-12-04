@@ -24,7 +24,8 @@ use std::time::{Duration, Instant};
 use muster_core::diagnostics::log;
 use muster_core::fields;
 use muster_daemon_proto::version::{
-    CANVASES, CONVERSATION_PANES, FLOATING_PANES, PLUGINS, PROGRAM_RESUME, PROTOCOL, compatible,
+    CANVASES, CONVERSATION_PANES, FLOATING_PANES, PLUGINS, PROGRAM_RESUME, PROTOCOL, TRAILING_LOGS,
+    compatible,
 };
 use muster_daemon_proto::{self as proto, connection, handoff};
 use muster_lua::host::PluginId;
@@ -136,6 +137,7 @@ fn unexpected(awaited: &str, came: &handoff::Message) -> String {
         handoff::Message::Serving(_) => "serving",
         handoff::Message::PluginState(_) => "a plugin's state",
         handoff::Message::ForwardTable(_) => "the SSH forwards",
+        handoff::Message::TrailingLogs(_) => "trailing log records",
     };
     format!("{came} came where {awaited} belonged")
 }
@@ -186,7 +188,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
     );
     let mut successor = None;
     match handed(shared, replacement, &mut handing, &mut successor) {
-        Ok(accepted) => {
+        Ok((accepted, mut link)) => {
             let pid = successor.as_ref().map_or(0, Child::id);
             // The new daemon has the plugins' files now; this one writes none of them again.
             shared.plugins.stop(false);
@@ -231,6 +233,13 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
                     "ms" => started.elapsed().as_millis(),
                 },
             );
+            if let Some(log) = &handing.log {
+                let lines = log.seal_withheld();
+                let protocol = accepted.protocol.unwrap_or_default();
+                if !lines.is_empty() && !send_trailing_logs(&mut link, &lines, protocol) {
+                    log.append_without_rotating(&lines);
+                }
+            }
             Reply::done()
         }
         Err(why) => {
@@ -286,7 +295,7 @@ fn handed(
     replacement: &Replacement,
     handing: &mut Handing,
     successor: &mut Option<Child>,
-) -> Result<handoff::Accept, String> {
+) -> Result<(handoff::Accept, UnixStream), String> {
     // Two daemons writing the state file at once would share its temporary file.
     if !handing.persister.pause(STEP) {
         return Err("this daemon's write of its state file did not finish".to_string());
@@ -388,10 +397,26 @@ fn handed(
             if protocol.minor >= CANVASES {
                 send(&mut link, handoff::Message::Serving(handoff::Serving {}))?;
             }
-            Ok(accepted)
+            Ok((accepted, link))
         }
         other => Err(unexpected("serving", &other)),
     }
+}
+
+/// Hands the retiring daemon's post-commit log lines to the successor over the handoff link and
+/// waits for its acknowledgement so they are on disk before `hand_over` returns `Done`.
+fn send_trailing_logs(link: &mut UnixStream, lines: &[String], protocol: proto::Version) -> bool {
+    if protocol.minor < TRAILING_LOGS {
+        return false;
+    }
+    let timeout = Duration::from_secs(2);
+    let _ = link.set_read_timeout(Some(timeout));
+    let _ = link.set_write_timeout(Some(timeout));
+    let message = handoff::Message::TrailingLogs(handoff::TrailingLogs { lines: lines.to_vec() });
+    if send(link, message).is_err() {
+        return false;
+    }
+    matches!(receive(link, "trailing logs acknowledgement"), Ok(handoff::Message::TrailingLogs(_)))
 }
 
 /// Sends the listening socket and the session, then plugin state and SSH forwards.
@@ -674,6 +699,11 @@ pub(crate) fn take_over(
                             between committing and exiting on its own",
             },
         );
+    } else if protocol.minor >= TRAILING_LOGS
+        && theirs.minor >= TRAILING_LOGS
+        && let Some(log) = shared.lock().log()
+    {
+        receive_trailing_logs(link, log);
     }
     // Before Serving the predecessor can resume. A successor must not accept a write that
     // would change a shared document while the predecessor could still keep its old record.
@@ -729,6 +759,22 @@ fn confirm_serving(
         std::thread::sleep(Duration::from_millis(10));
     }
     served.map(|_| ())
+}
+
+/// Receives the retiring daemon's post-commit log lines on a short-lived thread so the successor
+/// starts serving immediately while keeping single-writer ownership of `daemon.log`.
+fn receive_trailing_logs(mut link: UnixStream, log: Arc<DaemonLog>) {
+    let _ = std::thread::Builder::new().name("handoff-log".to_string()).spawn(move || {
+        let _ = link.set_read_timeout(Some(STEP * 2));
+        let _ = link.set_write_timeout(Some(STEP));
+        if let Ok(handoff::Message::TrailingLogs(trailing)) = receive(&mut link, "trailing logs") {
+            log.take_in_lines(&trailing.lines);
+            let _ = send(
+                &mut link,
+                handoff::Message::TrailingLogs(handoff::TrailingLogs { lines: Vec::new() }),
+            );
+        }
+    });
 }
 
 /// The daemon this one becomes, built from the socket and the session handed over, with no pane
