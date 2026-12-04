@@ -247,7 +247,7 @@ Muster's principles, adapted to that evidence:
   `target/gate/test-times.json`. Fresh checkouts and CI runs without the file use the floors. At the
   deadline the runner ends the job's process group, prints `HUNG`, and fails the gate. It names the
   exact split test or any unfinished tests libtest has named in a whole binary's output. The failure
-  report includes that output and a rerun command.
+  report includes its output and a rerun command that also covers tests that failed before the hang.
 - **A Swift test that points the seam somewhere holds it while it does.** `Core.dispatcher` is one mutable global
   for the process, so a test that swaps it is writing where every other test reads. These tests all run on the main
   actor and so are never truly concurrent - but a test that awaits gives the actor up, and another test's recorder

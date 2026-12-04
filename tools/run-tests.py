@@ -277,8 +277,8 @@ def main():
             if job.passed:
                 times[job.key] = round(job.ended - job.started, 2)
             if job.timed_out:
-                tests = hung_tests(job)
-                names = f" ({', '.join(tests)})" if tests and job.test is None else ""
+                running, _ = tests_at_timeout(job)
+                names = f" ({', '.join(running)})" if running and job.test is None else ""
                 print(f"  HUNG    {job.key} after {job.ended - job.started:.1f}s{names}",
                       flush=True)
             finished[job.group()].append(job)
@@ -295,12 +295,13 @@ def main():
     print(f"\nevery test binary passed, in {wall:.1f}s", flush=True)
 
 
-def hung_tests(job):
+def tests_at_timeout(job):
     if job.test is not None:
-        return [job.test]
+        return [job.test], []
     # In parallel libtest prints a running test's name only after its slow-test warning.
     # In serial it prints the name before starting and appends the result when it finishes.
     running = {}
+    failed = []
     for line in job.output.splitlines():
         warning = LIBTEST_WARNING.fullmatch(line)
         if warning:
@@ -309,9 +310,11 @@ def hung_tests(job):
             name, separator, result = line[5:].rpartition(" ... ")
             if separator and result:
                 running.pop(name, None)
+                if result == "FAILED":
+                    failed.append(name)
             elif separator:
                 running[name] = None
-    return list(running)
+    return list(running), failed
 
 
 def report(key, jobs, failed_binaries):
@@ -328,8 +331,11 @@ def report(key, jobs, failed_binaries):
     print(f"  FAILED  {key}  ({count}{len(failures)} failed, {seconds:.1f}s)\n", flush=True)
     for job in failures:
         if job.timed_out and job.binary is not None:
-            for test in hung_tests(job):
-                print(f"---- {test} stdout ----", flush=True)
+            running, failed = tests_at_timeout(job)
+            # Rerun the whole binary if libtest never named the test that hung.
+            if running:
+                for test in [*failed, *running]:
+                    print(f"---- {test} stdout ----", flush=True)
         print(job.output, flush=True)
     binary = jobs[0].binary
     if binary is not None:
