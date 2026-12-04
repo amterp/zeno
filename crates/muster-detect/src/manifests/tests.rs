@@ -1126,3 +1126,89 @@ fn a_long_chain_read_from_its_far_end_stops_at_the_limit() {
     assert_eq!(loaded, extends::MAX_CHAIN + 1, "the root and eight variants over it");
     assert_eq!(warnings.len(), names.len() - loaded);
 }
+
+/// A whole manifest for `id` whose rules are the same whatever its id.
+fn plain_alike(id: &str) -> String {
+    format!(
+        "id = \"{id}\"\nversion = \"1\"\nmin_engine_version = 23\n\n\
+         [[rules]]\nid = \"test\"\nstate = \"working\"\ncontains = [\"shared\"]\n"
+    )
+}
+
+#[test]
+fn a_variant_s_bases_are_the_published_ones_even_where_its_rules_come_out_the_same() {
+    // zza0 extends zza1, which extends zzd; the overrides of zzc and zzd extend each other over
+    // plain manifests with the same rules, so whether zzd's override is in use changes zza1's
+    // bases and not its text.
+    let dir = Overrides::new(
+        "published-lineage",
+        &[
+            ("zza0/manifest.toml", &variant("zza0", "zza1", "zza0 waits")),
+            ("zza1/manifest.toml", &variant("zza1", "zzd", "zza1 waits")),
+            ("zzc/manifest.toml", &plain_alike("zzc")),
+            ("zzd/manifest.toml", &plain_alike("zzd")),
+        ],
+    );
+    let overrides = Overrides::new(
+        "published-lineage-overrides",
+        &[("zzc.toml", &variant("zzc", "zzd", "x")), ("zzd.toml", &variant("zzd", "zzc", "y"))],
+    );
+    let (manifests, _) = Manifests::load(&Sources {
+        harnesses: Some(&dir.0),
+        overrides: Some(&overrides.0),
+        ..Sources::default()
+    });
+    assert!(manifests.bases(&Agent::new("zzd")).is_empty());
+    assert_eq!(manifests.bases(&Agent::new("zza0")), [Agent::new("zza1"), Agent::new("zzd")]);
+    assert!(!manifests.speaks_for(&Agent::new("zza0"), "zzc"));
+}
+
+#[test]
+fn cycles_with_lower_candidates_settle_on_one_answer_every_variant_agrees_with() {
+    let dir = Overrides::new(
+        "alternating",
+        &[
+            ("zz1c/manifest.toml", &variant("zz1c", "zz4a", "zz1c waits")),
+            ("zz2b/manifest.toml", &plain_alike("zz2b")),
+            ("zz3d/manifest.toml", &variant("zz3d", "zz4a", "zz3d waits")),
+            ("zz4a/manifest.toml", &plain_alike("zz4a")),
+        ],
+    );
+    let own_rule = variant("zz4a", "zz2b", "zz4a waits")
+        .replace("id = \"extra\"\nstate = \"idle\"", "id = \"zz4a_only\"\nstate = \"blocked\"");
+    let overrides = Overrides::new(
+        "alternating-overrides",
+        &[
+            ("zz2b.toml", &variant("zz2b", "zz3d", "x")),
+            ("zz3d.toml", &variant("zz3d", "zz1c", "y")),
+            ("zz4a.toml", &own_rule),
+        ],
+    );
+    let (manifests, _) = Manifests::load(&Sources {
+        harnesses: Some(&dir.0),
+        overrides: Some(&overrides.0),
+        ..Sources::default()
+    });
+    let base = detect(&manifests, "zz4a", "zz4a rests").state;
+    assert_eq!(detect(&manifests, "zz1c", "zz4a rests").state, base);
+    assert_eq!(manifests.bases(&Agent::new("zz1c")).first(), Some(&Agent::new("zz4a")));
+    let base_bases = manifests.bases(&Agent::new("zz4a"));
+    assert_eq!(&manifests.bases(&Agent::new("zz1c"))[1..], base_bases);
+}
+
+#[test]
+fn an_unusable_id_still_makes_a_base_name_ambiguous_for_one_file_too() {
+    let dir = Overrides::new(
+        "ambiguous-unusable",
+        &[
+            ("zzbase/manifest.toml", &harness("zzbase", "1")),
+            ("zzbase.exe/manifest.toml", &variant("zzbase.exe", "nowhere", "x")),
+            ("zzcog/manifest.toml", &variant("zzcog", "ZZBASE", "zzcog waits")),
+        ],
+    );
+    let (manifests, warnings) = harnesses(&dir.0);
+    assert!(warnings.iter().any(|warning| warning.problem.contains("any of")), "{warnings:?}");
+    assert!(manifests.source(&Agent::new("zzcog")).is_none());
+    let written = Written::parse(&variant("zzcog", "ZZBASE", "x")).unwrap();
+    assert!(manifests.resolve_written(&written).unwrap_err().contains("any of"));
+}

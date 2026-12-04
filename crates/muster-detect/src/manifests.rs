@@ -236,12 +236,15 @@ pub struct Manifests {
     /// The adapter each agent's harness directory holds, by agent id: a person's directory over
     /// a synced one, and a synced one over Muster's.
     adapters: HashMap<String, DirectoryAdapter>,
+    /// Every id a layer offered a manifest for, used or not: what a variant's `extends` is
+    /// matched against.
+    offered: Vec<String>,
 }
 
 impl Manifests {
     /// The manifests compiled into this crate.
     pub fn built_in() -> Manifests {
-        let entries = BUNDLED
+        let entries: Vec<Entry> = BUNDLED
             .iter()
             .map(|harness| {
                 let (file, text) = (harness.manifest_file, harness.manifest);
@@ -260,7 +263,9 @@ impl Manifests {
                 }
             })
             .collect();
-        Manifests::indexed(entries, HashMap::new())
+        let offered: Vec<String> =
+            entries.iter().map(|entry| entry.agent.id().to_string()).collect();
+        Manifests::indexed(entries, HashMap::new(), offered)
     }
 
     /// The built-in manifests as the lowest layer of candidates.
@@ -370,11 +375,15 @@ impl Manifests {
         if let Some(Draft { manifest, text, path }) = draft {
             candidates.push(candidate(manifest, Source::Override(path.to_path_buf()), text));
         }
-        let (entries, adapters) = resolve(candidates, &mut warnings);
-        (Manifests::indexed(entries, adapters), warnings)
+        let (entries, adapters, offered) = resolve(candidates, &mut warnings);
+        (Manifests::indexed(entries, adapters, offered), warnings)
     }
 
-    fn indexed(entries: Vec<Entry>, adapters: HashMap<String, DirectoryAdapter>) -> Manifests {
+    fn indexed(
+        entries: Vec<Entry>,
+        adapters: HashMap<String, DirectoryAdapter>,
+        offered: Vec<String>,
+    ) -> Manifests {
         let mut by_rank: Vec<usize> = (0..entries.len()).collect();
         // A name two manifests both claim goes to the one from the higher layer.
         by_rank.sort_by_key(|&index| std::cmp::Reverse(entries[index].source.rank()));
@@ -391,7 +400,7 @@ impl Manifests {
                 script_paths.push((path_components(path), index));
             }
         }
-        Manifests { entries, names, script_paths, adapters }
+        Manifests { entries, names, script_paths, adapters, offered }
     }
 
     /// Every agent, in no particular order.
@@ -541,8 +550,10 @@ impl Manifests {
             Written::Derived(derived) => derived,
         };
         let named = derived.base();
-        let id = base_named(named, self.entries.iter().map(|entry| entry.agent.id()))?;
-        let base = self.entries.iter().find(|entry| entry.agent.id() == id).expect("found by id");
+        let id = base_named(named, self.offered.iter().map(String::as_str))?;
+        let base = self.entries.iter().find(|entry| entry.agent.id() == id).ok_or_else(|| {
+            format!("it extends {named}, and no manifest for {named} could be used")
+        })?;
         let chain = [derived.id().to_string()];
         if base.agent.id() == derived.id() {
             return Err(format!("it extends {named}, which extends it in turn"));
@@ -803,7 +814,7 @@ fn candidate(written: Written, source: Source, text: &str) -> Candidate {
 fn resolve(
     candidates: Vec<Candidate>,
     warnings: &mut Vec<Warning>,
-) -> (Vec<Entry>, HashMap<String, DirectoryAdapter>) {
+) -> (Vec<Entry>, HashMap<String, DirectoryAdapter>, Vec<String>) {
     let mut ids: Vec<String> = Vec::new();
     let mut offered: HashMap<String, Vec<Candidate>> = HashMap::new();
     for candidate in candidates {
@@ -813,8 +824,12 @@ fn resolve(
         }
         offered.entry(id).or_default().push(candidate);
     }
-    let mut resolver =
-        Resolver { offered: &offered, settled: HashMap::new(), why_not: HashMap::new() };
+    let mut resolver = Resolver {
+        offered: &offered,
+        settled: HashMap::new(),
+        why_not: HashMap::new(),
+        refused: HashMap::new(),
+    };
     let mut refusals: HashMap<&str, Vec<(usize, String)>> = HashMap::new();
     for id in &ids {
         let outcome = resolver.resolve_id(id, &mut Vec::new());
@@ -823,8 +838,12 @@ fn resolve(
     }
     // An id resolved on the way to another, before it was settled itself, may have been laid
     // over a candidate its own settling then refused. Lay every variant again over what was
-    // settled, until nothing moves, so each extends the base that is published.
-    for _ in 0..=ids.len() {
+    // settled, until nothing moves, so each extends the base that is published. A candidate
+    // refused when its id is settled stays refused, so the candidates only ever dwindle and two
+    // cycles cannot take turns: once none is refused anew, the rest settle within a chain's
+    // length of passes.
+    let passes = offered.values().map(Vec::len).sum::<usize>() + extends::MAX_CHAIN + 1;
+    for _ in 0..passes {
         let mut moved = false;
         for id in &ids {
             let derived =
@@ -836,7 +855,9 @@ fn resolve(
             let before = resolver.settled.remove(id).flatten();
             let outcome = resolver.resolve_id(id, &mut Vec::new());
             let same = |a: &Option<Entry>, b: &Option<Entry>| match (a, b) {
-                (Some(a), Some(b)) => a.source == b.source && a.text == b.text,
+                (Some(a), Some(b)) => {
+                    a.source == b.source && a.text == b.text && a.bases == b.bases
+                }
                 (None, None) => true,
                 _ => false,
             };
@@ -873,7 +894,7 @@ fn resolve(
     }
     let mut settled = resolver.settled;
     let entries = ids.iter().filter_map(|id| settled.remove(id).flatten()).collect();
-    (entries, adapters)
+    (entries, adapters, ids)
 }
 
 /// One id's resolution: the entry in use, if any candidate can be used, and why each candidate
@@ -891,10 +912,15 @@ struct Resolver<'a> {
     offered: &'a HashMap<String, Vec<Candidate>>,
     settled: HashMap<String, Option<Entry>>,
     why_not: HashMap<String, String>,
+    /// Each candidate, by id and place, refused when its id was settled, with why.
+    refused: HashMap<(String, usize), String>,
 }
 
 impl Resolver<'_> {
     fn settle(&mut self, id: &str, entry: Option<Entry>, refused: &[(usize, String)]) {
+        for (at, problem) in refused {
+            self.refused.entry((id.to_string(), *at)).or_insert_with(|| problem.clone());
+        }
         match refused.first().filter(|_| entry.is_none()) {
             Some((_, why)) => self.why_not.insert(id.to_string(), why.clone()),
             None => self.why_not.remove(id),
@@ -915,6 +941,10 @@ impl Resolver<'_> {
         chain.push(id.to_string());
         for (at, candidate) in candidates.iter().enumerate().rev() {
             let shadowed = || candidates[..at].iter().map(|below| below.source.clone()).collect();
+            if let Some(problem) = self.refused.get(&(id.to_string(), at)) {
+                resolved.refused.push((at, problem.clone()));
+                continue;
+            }
             let derived = match &candidate.written {
                 Written::Plain(manifest) => {
                     resolved.entry = Some(Entry {
