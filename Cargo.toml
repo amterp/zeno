@@ -85,6 +85,9 @@ tar = { version = "0.4", default-features = false }
 # the parser. `display` is here for the one thing Muster writes rather than reads: the window
 # arrangement it saves, in the same format as the file beside it.
 toml = { version = "1", default-features = false, features = ["display", "parse", "serde", "std"] }
+# `muster package` edits `[packages]` in a person's config.toml, keeping their comments and
+# order: the toml crate above reads a file and writes one of its own, and loses both.
+toml_edit = { version = "0.25", default-features = false, features = ["display", "parse"] }
 
 # Lints live here rather than in a CI flag, so that `cargo build`, rust-analyzer and the
 # gate all judge the code the same way. A rule only enforced by CI is a rule discovered

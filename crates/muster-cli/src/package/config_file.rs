@@ -1,0 +1,176 @@
+//! `config.toml`, edited where `[packages]` is and nowhere else: a person's comments, order and
+//! spacing stay as they wrote them.
+
+use std::collections::BTreeMap;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use muster_core::packages::{self, PackageSpec};
+use toml_edit::{DocumentMut, Item, Table, value};
+
+pub(crate) struct ConfigFile {
+    /// The file as named: `$MUSTER_CONFIG`, else `config.toml` in Muster's home.
+    path: PathBuf,
+    document: DocumentMut,
+}
+
+/// Where this machine's config file is, whether or not one is there: the rule the app applies
+/// (`ConfigLocation.swift`).
+pub(crate) fn location(environment: &BTreeMap<String, String>) -> Option<PathBuf> {
+    if let Some(explicit) = environment.get("MUSTER_CONFIG").filter(|path| !path.is_empty()) {
+        return Some(PathBuf::from(explicit));
+    }
+    crate::environment::muster_home(environment).map(|home| Path::new(&home).join("config.toml"))
+}
+
+impl ConfigFile {
+    /// The file at `path`, or an empty one when there is none yet.
+    pub(crate) fn open(path: &Path) -> Result<ConfigFile, String> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(format!("could not read {}: {error}", path.display())),
+        };
+        let document = text.parse::<DocumentMut>().map_err(|error| {
+            format!("{} is not valid TOML, so nothing was changed: {error}", path.display())
+        })?;
+        Ok(ConfigFile { path: path.to_path_buf(), document })
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The packages the file names, read as the app reads them.
+    pub(crate) fn specs(&self) -> Result<Vec<PackageSpec>, String> {
+        let table: toml::Table =
+            self.document.to_string().parse().map_err(|error: toml::de::Error| {
+                format!("{}: {}", self.path.display(), error.message())
+            })?;
+        packages::read(&table)
+    }
+
+    pub(crate) fn spec(&self, name: &str) -> Result<Option<PackageSpec>, String> {
+        Ok(self.specs()?.into_iter().find(|spec| spec.name == name))
+    }
+
+    /// Writes `spec` as its own `[packages.<name>]` block, in place of any there.
+    pub(crate) fn set(&mut self, spec: &PackageSpec) {
+        let packages = self.packages();
+        let mut block = Table::new();
+        block["source"] = value(spec.source.as_str());
+        block["commit"] = value(spec.commit.as_str());
+        if let Some(branch) = &spec.branch {
+            block["branch"] = value(branch.as_str());
+        }
+        if spec.auto_update {
+            block["auto_update"] = value(true);
+        }
+        packages.insert(&spec.name, Item::Table(block));
+    }
+
+    /// Moves `name`'s pin, leaving the rest of its block as written.
+    pub(crate) fn set_commit(&mut self, name: &str, commit: &str) {
+        if let Some(block) = self.packages().get_mut(name).and_then(Item::as_table_like_mut) {
+            block.insert("commit", value(commit));
+        }
+    }
+
+    /// Takes `name`'s block out. Says whether there was one.
+    pub(crate) fn remove(&mut self, name: &str) -> bool {
+        let removed = self.packages().remove(name).is_some();
+        if self.packages().is_empty() {
+            self.document.remove("packages");
+        }
+        removed
+    }
+
+    fn packages(&mut self) -> &mut Table {
+        let packages = self.document.entry("packages").or_insert_with(|| {
+            let mut table = Table::new();
+            table.set_implicit(true);
+            Item::Table(table)
+        });
+        // `read` refuses any other shape before an edit is attempted.
+        packages.as_table_mut().expect("[packages] is a table")
+    }
+
+    /// Writes the file back, after checking the packages it names still read. A file that is a
+    /// link is written through to what it leads to, so a config kept in a dotfiles repository
+    /// stays there: the new text goes to a file beside the target, which is renamed over it.
+    pub(crate) fn save(&self) -> Result<(), String> {
+        self.specs()?;
+        let target = std::fs::canonicalize(&self.path).unwrap_or_else(|_| self.path.clone());
+        let directory = target.parent().unwrap_or(Path::new("/"));
+        std::fs::create_dir_all(directory)
+            .map_err(|error| format!("could not make {}: {error}", directory.display()))?;
+        let fresh = directory.join(format!(
+            ".{}.muster-{}",
+            target.file_name().map_or("config.toml".into(), |name| name.to_string_lossy()),
+            std::process::id()
+        ));
+        let written = (|| {
+            let mut file = std::fs::File::create(&fresh)?;
+            file.write_all(self.document.to_string().as_bytes())?;
+            if let Ok(metadata) = std::fs::metadata(&target) {
+                file.set_permissions(metadata.permissions())?;
+            }
+            file.sync_all()?;
+            std::fs::rename(&fresh, &target)
+        })();
+        written.map_err(|error| {
+            let _ = std::fs::remove_file(&fresh);
+            format!("could not write {}: {error}", target.display())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+    const OTHER: &str = "fedcba9876543210fedcba9876543210fedcba98";
+
+    fn edited(text: &str, edit: impl FnOnce(&mut ConfigFile)) -> String {
+        let mut file =
+            ConfigFile { path: PathBuf::from("config.toml"), document: text.parse().unwrap() };
+        edit(&mut file);
+        file.document.to_string()
+    }
+
+    fn spec(name: &str) -> PackageSpec {
+        PackageSpec {
+            name: name.into(),
+            source: "~/src/w".into(),
+            commit: SHA.into(),
+            branch: None,
+            auto_update: false,
+        }
+    }
+
+    #[test]
+    fn an_added_package_keeps_the_file_s_comments_and_order() {
+        let before = "# my settings\ntheme = \"tokyo-night\" # dark\n\n[font]\nsize = 13\n";
+        let after = edited(before, |file| file.set(&spec("widgets")));
+        assert!(after.starts_with(before), "{after}");
+        assert!(
+            after.contains(&format!(
+                "[packages.widgets]\nsource = \"~/src/w\"\ncommit = \"{SHA}\"\n"
+            )),
+            "{after}"
+        );
+        assert!(!after.contains("[packages]\n"), "the parent table stays implicit: {after}");
+    }
+
+    #[test]
+    fn moving_a_pin_keeps_the_rest_of_its_block_and_removing_the_last_drops_the_table() {
+        let before = format!(
+            "[packages.widgets]\n# pinned for the demo\nsource = \"x\"\ncommit = \"{SHA}\"\nauto_update = true\n"
+        );
+        let moved = edited(&before, |file| file.set_commit("widgets", OTHER));
+        assert_eq!(moved, before.replace(SHA, OTHER));
+        let removed = edited(&before, |file| assert!(file.remove("widgets")));
+        assert_eq!(removed.trim(), "");
+    }
+}

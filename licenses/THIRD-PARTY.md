@@ -12,7 +12,7 @@ The Rust set is every crate reachable along a normal dependency edge from `muste
 only run at build time or under `cargo test` are not here, because they are not
 redistributed.
 
-**80 Rust crates** and **1 Swift package(s)**.
+**84 Rust crates** and **1 Swift package(s)**.
 
 ## What is in the binaries
 
@@ -42,12 +42,15 @@ redistributed.
 | crypto-common | 0.1.7 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | digest | 0.10.7 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | either | 1.17.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/either |
+| equivalent | 1.0.2 | Apache-2.0 OR MIT | https://github.com/indexmap-rs/equivalent |
 | errno | 0.3.14 | MIT OR Apache-2.0 | https://github.com/lambda-fairy/rust-errno |
 | filetime | 0.2.29 | MIT/Apache-2.0 | https://github.com/alexcrichton/filetime |
 | flexid | 0.1.0 | MIT | https://github.com/amterp/flexid-rs |
 | generic-array | 0.14.7 | MIT | https://github.com/fizyk20/generic-array.git |
 | getrandom | 0.4.3 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
+| hashbrown | 0.17.1 | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
 | heck | 0.5.0 | MIT OR Apache-2.0 | https://github.com/withoutboats/heck |
+| indexmap | 2.14.0 | Apache-2.0 OR MIT | https://github.com/indexmap-rs/indexmap |
 | is_terminal_polyfill | 1.70.2 | MIT OR Apache-2.0 | https://github.com/polyfill-rs/is_terminal_polyfill |
 | itertools | 0.13.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itoa | 1.0.18 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
@@ -89,6 +92,7 @@ redistributed.
 | terminal_size | 0.4.4 | MIT OR Apache-2.0 | https://github.com/eminence/terminal-size |
 | toml | 1.1.4+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | toml_datetime | 1.1.1+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
+| toml_edit | 0.25.15+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | toml_parser | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | toml_writer | 1.1.2+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | typenum | 1.20.1 | MIT OR Apache-2.0 | https://github.com/paholg/typenum |
@@ -110,9 +114,9 @@ the original lives:
 
 ## License texts
 
-### base64 0.22.1 and 25 others - LICENSE, LICENSE-APACHE
+### base64 0.22.1 and 28 others - LICENSE, LICENSE-APACHE
 
-base64 0.22.1, bitflags 2.13.1, bstr 1.14.0, cfg-if 1.0.4, either 1.17.0, errno 0.3.14, filetime 0.2.29, heck 0.5.0, itertools 0.13.0, lock_api 0.4.14, num-traits 0.2.19, parking_lot 0.12.5, parking_lot_core 0.9.12, prost 0.14.4, prost-derive 0.14.4, prost-reflect 0.16.5, prost-types 0.14.4, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11, rustix 1.1.4, scopeguard 1.2.0, smallvec 1.16.6, tar 0.4.46, unicase 2.9.0, unicode-width 0.2.2
+base64 0.22.1, bitflags 2.13.1, bstr 1.14.0, cfg-if 1.0.4, either 1.17.0, equivalent 1.0.2, errno 0.3.14, filetime 0.2.29, hashbrown 0.17.1, heck 0.5.0, indexmap 2.14.0, itertools 0.13.0, lock_api 0.4.14, num-traits 0.2.19, parking_lot 0.12.5, parking_lot_core 0.9.12, prost 0.14.4, prost-derive 0.14.4, prost-reflect 0.16.5, prost-types 0.14.4, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11, rustix 1.1.4, scopeguard 1.2.0, smallvec 1.16.6, tar 0.4.46, unicase 2.9.0, unicode-width 0.2.2
 
 ```
 Apache License
@@ -318,9 +322,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### anstream 0.6.21 and 18 others - LICENSE-APACHE
+### anstream 0.6.21 and 19 others - LICENSE-APACHE
 
-anstream 0.6.21, anstream 1.0.0, anstyle 1.0.14, anstyle-parse 0.2.7, anstyle-parse 1.0.0, anstyle-query 1.1.5, clap 4.6.6, clap_builder 4.6.6, clap_complete 4.6.9, clap_derive 4.6.4, clap_lex 1.1.0, colorchoice 1.0.5, is_terminal_polyfill 1.70.2, serde_spanned 1.1.1, terminal_size 0.4.4, toml 1.1.4+spec-1.1.0, toml_datetime 1.1.1+spec-1.1.0, toml_parser 1.1.3+spec-1.1.0, toml_writer 1.1.2+spec-1.1.0
+anstream 0.6.21, anstream 1.0.0, anstyle 1.0.14, anstyle-parse 0.2.7, anstyle-parse 1.0.0, anstyle-query 1.1.5, clap 4.6.6, clap_builder 4.6.6, clap_complete 4.6.9, clap_derive 4.6.4, clap_lex 1.1.0, colorchoice 1.0.5, is_terminal_polyfill 1.70.2, serde_spanned 1.1.1, terminal_size 0.4.4, toml 1.1.4+spec-1.1.0, toml_datetime 1.1.1+spec-1.1.0, toml_edit 0.25.15+spec-1.1.0, toml_parser 1.1.3+spec-1.1.0, toml_writer 1.1.2+spec-1.1.0
 
 ```
 Apache License
@@ -526,9 +530,9 @@ Apache License
    limitations under the License.
 ```
 
-### anstream 0.6.21 and 17 others - LICENSE-MIT
+### anstream 0.6.21 and 18 others - LICENSE-MIT
 
-anstream 0.6.21, anstream 1.0.0, anstyle 1.0.14, anstyle-parse 0.2.7, anstyle-parse 1.0.0, anstyle-query 1.1.5, clap 4.6.6, clap_builder 4.6.6, clap_complete 4.6.9, clap_derive 4.6.4, clap_lex 1.1.0, colorchoice 1.0.5, is_terminal_polyfill 1.70.2, serde_spanned 1.1.1, toml 1.1.4+spec-1.1.0, toml_datetime 1.1.1+spec-1.1.0, toml_parser 1.1.3+spec-1.1.0, toml_writer 1.1.2+spec-1.1.0
+anstream 0.6.21, anstream 1.0.0, anstyle 1.0.14, anstyle-parse 0.2.7, anstyle-parse 1.0.0, anstyle-query 1.1.5, clap 4.6.6, clap_builder 4.6.6, clap_complete 4.6.9, clap_derive 4.6.4, clap_lex 1.1.0, colorchoice 1.0.5, is_terminal_polyfill 1.70.2, serde_spanned 1.1.1, toml 1.1.4+spec-1.1.0, toml_datetime 1.1.1+spec-1.1.0, toml_edit 0.25.15+spec-1.1.0, toml_parser 1.1.3+spec-1.1.0, toml_writer 1.1.2+spec-1.1.0
 
 ```
 Copyright (c) Individual contributors
@@ -1556,6 +1560,66 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
+### equivalent 1.0.2 - LICENSE-MIT
+
+```
+Copyright (c) 2016--2023
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+### indexmap 2.14.0 - LICENSE-MIT
+
+```
+Copyright (c) 2016--2017
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
 ### bytes 1.12.1 - LICENSE
 
 ```
@@ -2247,6 +2311,36 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+### hashbrown 0.17.1 - LICENSE-MIT
+
+```
+Copyright (c) 2016 Amanieu d'Antras
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ```
 
 ### flexid 0.1.0 - LICENSE

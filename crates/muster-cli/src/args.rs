@@ -100,6 +100,7 @@ pub enum Asking {
     Print(String),
     /// A Lua plugin's files, read from this machine's disk and answered here.
     Plugin(PluginTask),
+    Package(PackageTask),
     Forward(crate::forward::Command),
     OpenForward(Box<Request>),
     Copy {
@@ -454,6 +455,12 @@ enum What {
         doing: WithPlugin,
     },
 
+    /// Add, update, fetch, remove and list packages: repositories of harnesses, plugins and themes
+    Package {
+        #[command(subcommand)]
+        doing: WithPackage,
+    },
+
     /// Print a completion script for a shell
     Completions {
         /// The shell to write for
@@ -499,6 +506,71 @@ enum WithPlugin {
         /// The plugin's directory
         path: PathBuf,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum WithPackage {
+    /// Fetch a repository's newest commit, check what it holds, install it and pin it in config.toml
+    Add {
+        /// A git URL, or the path of a git repository on this machine
+        source: String,
+        /// The name to keep it under; its muster-package.toml's when omitted
+        #[arg(long)]
+        name: Option<String>,
+        /// The branch to install and update along; the repository's default when omitted
+        #[arg(long)]
+        branch: Option<String>,
+        /// Update it each time Muster launches, unasked
+        #[arg(long)]
+        auto_update: bool,
+    },
+    /// Move a package's pin to the newest commit on its branch, or every package's, and say what changed
+    Update {
+        /// The package; omit for every one
+        name: Option<String>,
+        /// Only the packages with auto_update on, asking nobody anything: what launch runs
+        #[arg(long, conflicts_with = "name")]
+        auto: bool,
+    },
+    /// Install the commit config.toml pins a package to, or every package, moving no pin
+    Fetch {
+        /// The package; omit for every one
+        name: Option<String>,
+    },
+    /// Take a package out of config.toml and delete its files
+    Remove {
+        /// The package
+        name: String,
+    },
+    /// Every package config.toml names or this machine has installed, and what each holds
+    List,
+}
+
+/// What `muster package` was asked to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PackageTask {
+    Add { source: String, name: Option<String>, branch: Option<String>, auto_update: bool },
+    Update { name: Option<String>, auto: bool },
+    Fetch(Option<String>),
+    Remove(String),
+    List,
+}
+
+fn package_task(doing: &WithPackage) -> PackageTask {
+    match doing {
+        WithPackage::Add { source, name, branch, auto_update } => PackageTask::Add {
+            source: source.clone(),
+            name: name.clone(),
+            branch: branch.clone(),
+            auto_update: *auto_update,
+        },
+        WithPackage::Update { name, auto } => {
+            PackageTask::Update { name: name.clone(), auto: *auto }
+        }
+        WithPackage::Fetch { name } => PackageTask::Fetch(name.clone()),
+        WithPackage::Remove { name } => PackageTask::Remove(name.clone()),
+        WithPackage::List => PackageTask::List,
+    }
 }
 
 /// What `muster plugin` was asked to do: of the daemons, or with the files at a path.
@@ -1685,6 +1757,7 @@ enum WithTab {
 /// `here` is the directory the command was run in, which is what a relative path on it means.
 /// Passed rather than read, like the environment beside it: the one place that touches the
 /// process is `main`, and a corpus case can then say where a command line was typed.
+#[expect(clippy::too_many_lines, reason = "one arm per top-level verb, read in one place")]
 pub fn parse(
     argv: &[String],
     environment: &BTreeMap<String, String>,
@@ -1789,6 +1862,7 @@ pub fn parse(
         What::Harness { verb } => installing(verb, here)?,
         What::Docs { topic, schema } => Asking::Print(documentation(topic.as_deref(), *schema)?),
         What::Plugin { doing } => Asking::Plugin(plugin_task(doing)),
+        What::Package { doing } => Asking::Package(package_task(doing)),
         What::Completions { shell } => Asking::Print(completions(*shell)),
     };
 
@@ -1988,6 +2062,7 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         }
         Asking::Print(_)
         | Asking::Plugin(_)
+        | Asking::Package(_)
         | Asking::Forward(_)
         | Asking::Copy { .. }
         | Asking::CloseWindow(_)

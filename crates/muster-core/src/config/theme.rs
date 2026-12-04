@@ -53,6 +53,12 @@ impl ThemeFile {
         Self { source, text, themed_sidebar: true }
     }
 
+    /// Why the theme would be refused, if it would: what a reload says of it, asked before the
+    /// file is put where a reload reads it.
+    pub fn check(&self) -> Result<(), String> {
+        self.read().map(|_| ())
+    }
+
     fn read(&self) -> Result<(toml::Table, ChromeColors), String> {
         let source = format!("theme {:?}", self.source);
         let root: toml::Table = toml::from_str(&self.text).map_err(|error| {

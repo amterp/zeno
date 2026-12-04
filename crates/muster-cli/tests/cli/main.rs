@@ -16,6 +16,7 @@ mod harness;
 mod install_main;
 mod messaging;
 mod open_url;
+mod packages;
 mod plugins;
 mod two_windows;
 mod unknown_harness;

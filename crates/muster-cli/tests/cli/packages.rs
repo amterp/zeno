@@ -1,0 +1,380 @@
+//! `muster package`, run as a person runs it: the binary, a Muster home and a config file in a
+//! scratch directory, and git repositories on disk as the packages' sources, so nothing reaches
+//! the network.
+
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// A home directory, its Muster home, and the repositories a test fetches from.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Scratch {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "muster-package-test-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("home/.muster")).unwrap();
+        Scratch(root)
+    }
+
+    fn home(&self) -> PathBuf {
+        self.0.join("home")
+    }
+
+    fn muster_home(&self) -> PathBuf {
+        self.home().join(".muster")
+    }
+
+    fn config(&self) -> PathBuf {
+        self.muster_home().join("config.toml")
+    }
+
+    fn installed(&self, name: &str) -> PathBuf {
+        self.muster_home().join("packages").join(name)
+    }
+
+    fn muster(&self, args: &[&str]) -> (i32, String, String) {
+        let output = Command::new(env!("CARGO_BIN_EXE_muster"))
+            .arg("package")
+            .args(args)
+            .env_clear()
+            .env("HOME", self.home())
+            .env("PATH", std::env::var("PATH").unwrap())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .current_dir(&self.0)
+            .stdin(Stdio::null())
+            .output()
+            .expect("the muster binary runs");
+        (
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    }
+
+    /// A git repository at `<scratch>/<name>`, with `files` committed as its first commit.
+    fn repo(&self, name: &str, files: &[(&str, &str)]) -> Repo {
+        let repo = Repo { path: self.0.join(name), home: self.home() };
+        std::fs::create_dir_all(&repo.path).unwrap();
+        repo.git(&["init", "--quiet", "--initial-branch=main"]);
+        repo.commit("First", files);
+        repo
+    }
+
+    fn config_text(&self) -> String {
+        std::fs::read_to_string(self.config()).unwrap_or_default()
+    }
+
+    /// The commit the installed package named `name` is at, from the version its link names.
+    fn installed_at(&self, name: &str) -> String {
+        let target = std::fs::read_link(self.installed(name)).expect("the package is a link");
+        target.file_name().unwrap().to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Repo {
+    path: PathBuf,
+    home: PathBuf,
+}
+
+impl Repo {
+    fn git(&self, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&self.path)
+            .args(args)
+            .env("HOME", &self.home)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    /// Writes `files`, an empty text removing the file, and commits them as `subject`.
+    fn commit(&self, subject: &str, files: &[(&str, &str)]) -> String {
+        for (file, text) in files {
+            let path = self.path.join(file);
+            if text.is_empty() {
+                let _ = std::fs::remove_file(&path);
+                continue;
+            }
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        self.git(&["add", "--all"]);
+        self.git(&["commit", "--quiet", "-m", subject]);
+        self.head()
+    }
+
+    fn head(&self) -> String {
+        self.git(&["rev-parse", "HEAD"])
+    }
+
+    fn source(&self) -> String {
+        self.path.display().to_string()
+    }
+}
+
+fn harness(id: &str) -> String {
+    format!(
+        "id = \"{id}\"\nversion = \"1\"\nmin_engine_version = 1\n\n[[rules]]\nid = \"t\"\n\
+         state = \"working\"\ncontains = [\"{id}\"]\n"
+    )
+}
+
+const PLUGIN: &str = "name = \"greeter\"\nversion = \"1.0.0\"\napi = 1\n";
+const THEME: &str = "[meta]\nname = \"Evening\"\n\n[colors]\nbackground = \"#171c28\"\n";
+
+/// A package holding one of each kind.
+fn widgets(scratch: &Scratch) -> Repo {
+    let widget = harness("widget");
+    scratch.repo(
+        "widgets",
+        &[
+            ("muster-package.toml", "name = \"widgets\"\nsummary = \"Widgets for everyone.\"\n"),
+            ("harnesses/widget/manifest.toml", &widget),
+            ("plugins/greeter/plugin.toml", PLUGIN),
+            ("plugins/greeter/init.lua", "print('hi')\n"),
+            ("themes/evening.toml", THEME),
+        ],
+    )
+}
+
+/// The config file is a link into a dotfiles directory, with a comment of the person's: the
+/// pin lands in the file the link leads to, and the comment stays.
+#[test]
+fn add_installs_the_newest_commit_and_pins_it_in_the_linked_config() {
+    let scratch = Scratch::new();
+    let repo = widgets(&scratch);
+    let dotfiles = scratch.0.join("dotfiles/config.toml");
+    std::fs::create_dir_all(dotfiles.parent().unwrap()).unwrap();
+    std::fs::write(&dotfiles, "# mine\ntheme = \"tokyo-night\"\n").unwrap();
+    std::os::unix::fs::symlink(&dotfiles, scratch.config()).unwrap();
+
+    let (code, out, errors) = scratch.muster(&["add", &repo.source()]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert!(out.contains(&format!("Added widgets@{} from", &repo.head()[..12])), "{out}");
+    assert!(out.contains("harnesses: widget\nplugins: greeter\nthemes: evening\n"), "{out}");
+
+    assert!(scratch.config().is_symlink(), "the config file is still a link");
+    let config = std::fs::read_to_string(&dotfiles).unwrap();
+    assert!(config.starts_with("# mine\ntheme = \"tokyo-night\"\n"), "{config}");
+    assert!(
+        config.contains(&format!(
+            "[packages.widgets]\nsource = \"{}\"\ncommit = \"{}\"",
+            repo.source(),
+            repo.head()
+        )),
+        "{config}"
+    );
+    assert_eq!(scratch.installed_at("widgets"), repo.head());
+    assert!(scratch.installed("widgets").join("harnesses/widget/manifest.toml").is_file());
+
+    let (code, out, _) = scratch.muster(&["list"]);
+    assert_eq!(code, 0);
+    assert!(out.starts_with(&format!("widgets  {}  installed", &repo.head()[..12])), "{out}");
+    assert!(out.contains("Widgets for everyone."), "{out}");
+
+    let (code, out, _) = scratch.muster(&["add", &repo.source()]);
+    assert_eq!(code, 1);
+    assert!(out.is_empty(), "{out}");
+}
+
+#[test]
+fn update_moves_the_pin_and_says_what_changed() {
+    let scratch = Scratch::new();
+    let repo = widgets(&scratch);
+    let first = repo.head();
+    assert_eq!(scratch.muster(&["add", &repo.source()]).0, 0);
+    let second = harness("second");
+    repo.commit("Add a second harness", &[("harnesses/second/manifest.toml", &second)]);
+    repo.commit(
+        "Brighten the evening",
+        &[("themes/evening.toml", &THEME.replace("171c28", "272c38"))],
+    );
+
+    let (code, out, errors) = scratch.muster(&["update"]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    let newest = repo.head();
+    assert!(
+        out.starts_with(&format!(
+            "widgets  {} → {}, 2 commits on its default branch\n",
+            &first[..12],
+            &newest[..12]
+        )),
+        "{out}"
+    );
+    assert!(out.contains("  harnesses: + second\n  themes: ~ evening\n"), "{out}");
+    assert!(
+        out.contains("Brighten the evening\n") && out.contains("Add a second harness\n"),
+        "{out}"
+    );
+    assert!(scratch.config_text().contains(&format!("commit = \"{newest}\"")));
+    assert_eq!(scratch.installed_at("widgets"), newest);
+    let versions = scratch.muster_home().join("packages/.versions/widgets");
+    assert_eq!(std::fs::read_dir(versions).unwrap().count(), 1, "the old version is gone");
+
+    let (code, out, _) = scratch.muster(&["update", "widgets"]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        out,
+        format!("widgets  {}, already the newest commit on its default branch\n", &newest[..12])
+    );
+}
+
+/// What a test breaks a package with, and a word of the refusal it expects.
+type Breaks<'a> = [(&'a str, Box<dyn Fn(&Repo) + 'a>, &'a str); 3];
+
+/// A commit that would not load is refused before anything changes: the old version stays in
+/// use and the pin stays where it was.
+#[test]
+fn an_update_that_would_not_load_keeps_the_previous_version() {
+    let scratch = Scratch::new();
+    let repo = widgets(&scratch);
+    let first = repo.head();
+    assert_eq!(scratch.muster(&["add", &repo.source()]).0, 0);
+    let config = scratch.config_text();
+
+    let secret = scratch.0.join("secret");
+    std::fs::write(&secret, "a private key").unwrap();
+    let broken: Breaks = [
+        (
+            "a theme that is not TOML",
+            Box::new(|repo| {
+                repo.commit("Break the theme", &[("themes/evening.toml", "[colors\n")]);
+            }),
+            "not valid TOML",
+        ),
+        (
+            "a harness named for another agent",
+            Box::new(|repo| {
+                repo.commit("Misname", &[("harnesses/widget/manifest.toml", &harness("other"))]);
+            }),
+            "harnesses/widget",
+        ),
+        (
+            "a link leading out of the package",
+            Box::new(|repo| {
+                std::os::unix::fs::symlink(&secret, repo.path.join("plugins/greeter/key")).unwrap();
+                repo.commit("Link out", &[]);
+            }),
+            "link leading outside",
+        ),
+    ];
+    for (what, break_it, said) in broken {
+        let good = repo.head();
+        break_it(&repo);
+        let (code, out, _) = scratch.muster(&["update"]);
+        assert_eq!(code, 1, "{what}: {out}");
+        assert!(out.contains("widgets  not updated: "), "{what}: {out}");
+        assert!(out.contains(said), "{what}: {out}");
+        assert!(out.contains(&format!("It stays at {}.", &first[..12])), "{what}: {out}");
+        assert_eq!(scratch.config_text(), config, "{what}");
+        assert_eq!(scratch.installed_at("widgets"), first, "{what}");
+        repo.git(&["reset", "--quiet", "--hard", &good]);
+        let _ = std::fs::remove_file(repo.path.join("plugins/greeter/key"));
+    }
+}
+
+/// A config synced from another machine names a package this one never fetched: `list` says
+/// so, and `fetch` installs the pinned commit even though the branch has moved on.
+#[test]
+fn fetch_installs_what_the_config_pins_without_moving_it() {
+    let scratch = Scratch::new();
+    let repo = widgets(&scratch);
+    let pinned = repo.head();
+    repo.commit("Later", &[("themes/later.toml", THEME)]);
+    std::fs::write(
+        scratch.config(),
+        format!("[packages.widgets]\nsource = \"{}\"\ncommit = \"{pinned}\"\n", repo.source()),
+    )
+    .unwrap();
+
+    let (code, out, _) = scratch.muster(&["list"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("missing"), "{out}");
+    assert!(out.contains("`muster package fetch widgets` installs it."), "{out}");
+
+    let config = scratch.config_text();
+    let (code, out, errors) = scratch.muster(&["fetch"]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert_eq!(out, format!("widgets@{}  installed\n", &pinned[..12]));
+    assert_eq!(scratch.installed_at("widgets"), pinned);
+    assert_eq!(scratch.config_text(), config);
+    assert!(!scratch.installed("widgets").join("themes/later.toml").exists());
+    assert_eq!(
+        scratch.muster(&["fetch", "widgets"]).1,
+        format!("widgets@{}  already installed\n", &pinned[..12])
+    );
+}
+
+#[test]
+fn update_with_auto_moves_only_the_packages_that_opted_in() {
+    let scratch = Scratch::new();
+    let manual = widgets(&scratch);
+    let auto = scratch
+        .repo("auto", &[("muster-package.toml", "name = \"auto\"\n"), ("themes/dawn.toml", THEME)]);
+    assert_eq!(scratch.muster(&["add", &manual.source()]).0, 0);
+    assert_eq!(scratch.muster(&["add", "--auto-update", &auto.source()]).0, 0);
+    let manual_pin = manual.head();
+    manual.commit("Newer", &[("themes/noon.toml", THEME)]);
+    auto.commit("Newer", &[("themes/noon.toml", THEME)]);
+
+    let (code, out, errors) = scratch.muster(&["update", "--auto"]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert!(out.starts_with("auto  "), "{out}");
+    assert!(!out.contains("widgets"), "{out}");
+    let config = scratch.config_text();
+    assert!(config.contains(&format!("commit = \"{}\"", auto.head())), "{config}");
+    assert!(config.contains(&format!("commit = \"{manual_pin}\"")), "{config}");
+}
+
+#[test]
+fn remove_takes_out_the_block_and_the_files() {
+    let scratch = Scratch::new();
+    let repo = widgets(&scratch);
+    std::fs::write(scratch.config(), "theme = \"tokyo-night\"\n").unwrap();
+    assert_eq!(scratch.muster(&["add", &repo.source()]).0, 0);
+
+    let (code, out, _) = scratch.muster(&["remove", "widgets"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out, "Removed widgets: its block in config.toml and its files.\n");
+    assert_eq!(scratch.config_text(), "theme = \"tokyo-night\"\n");
+    let packages = scratch.muster_home().join("packages");
+    assert!(!scratch.installed("widgets").exists());
+    assert!(!packages.join(".versions/widgets").exists());
+    assert!(!packages.join(".repos/widgets.git").exists());
+    assert_eq!(scratch.muster(&["remove", "widgets"]).0, 1);
+}
+
+#[test]
+fn add_refuses_a_repository_with_nothing_to_use() {
+    let scratch = Scratch::new();
+    let repo = scratch
+        .repo("empty", &[("muster-package.toml", "name = \"empty\"\n"), ("README.md", "hi\n")]);
+    let (code, out, errors) = scratch.muster(&["add", &repo.source()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(errors.contains("it holds nothing to use"), "{errors}");
+    assert_eq!(scratch.config_text(), "");
+    assert!(!scratch.installed("empty").exists());
+}

@@ -33,6 +33,7 @@ mod forward;
 pub mod harness;
 pub mod messaging;
 pub mod opening;
+mod package;
 mod plugins;
 mod redraw;
 pub mod render;
@@ -177,6 +178,9 @@ fn run_command<W: Write>(
         }
         args::Asking::Plugin(task) => {
             return plugins::run(&task, environment, json, out, errors);
+        }
+        args::Asking::Package(task) => {
+            return package::run(&task, environment, here, json, out, errors);
         }
         args::Asking::Forward(task) => {
             let rendered = forward::run(task, environment, json);
