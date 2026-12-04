@@ -77,3 +77,49 @@ fn recorded_antigravity_screens_and_prompts() {
     assert_eq!(ran, corpus.cases.len());
     assert!(ran > 0);
 }
+
+/// An explanation adds each rule's own match to detection's verdict and never disagrees with
+/// it: the deciding rule matched, and no rule that decides outranks it, on every screen the
+/// corpus holds.
+#[test]
+fn an_explanation_agrees_with_the_verdict_on_every_recorded_screen() {
+    let manifests = Manifests::built_in();
+    let mut explained = 0;
+    for file in ["agent-detection.json", "agent-detection-recorded.json", "agent-detection-agy.json"]
+    {
+        for case in Conformance::load(file).cases {
+            let text = |key: &str| case.given.get(key).and_then(Value::as_str).unwrap_or("");
+            let Some(agent) = case.given.get("agent").and_then(Value::as_str) else {
+                continue;
+            };
+            let agent = Agent::new(agent);
+            let input =
+                Input { screen: text("screen"), title: text("title"), progress: text("progress") };
+            let typed = case.given.get("typed").and_then(Value::as_str).unwrap_or(input.screen);
+            let explanation =
+                manifests.explain(&agent, input, typed).expect("a built-in agent's manifest");
+            assert_eq!(explanation.detection, manifests.detect(Some(&agent), input), "{}", case.name);
+            assert_eq!(explanation.prompt, manifests.prompt(&agent, input, typed), "{}", case.name);
+            let deciding = explanation.rules.iter().filter(|rule| rule.waiting.is_none());
+            let top = deciding.filter(|rule| rule.matched).map(|rule| rule.priority).max();
+            match &explanation.detection.rule {
+                Some(id) => {
+                    let decided = explanation.rules.iter().find(|rule| &rule.id == id).unwrap();
+                    assert!(decided.matched, "{}: {id} decided without matching", case.name);
+                    assert_eq!(Some(decided.priority), top, "{}: {id} is outranked", case.name);
+                }
+                None => assert_eq!(top, None, "{}: a rule matched and none decided", case.name),
+            }
+            for rule in &explanation.rules {
+                assert!(
+                    explanation.regions.iter().any(|region| region.name == rule.region),
+                    "{}: {} reads a region the explanation leaves out",
+                    case.name,
+                    rule.region
+                );
+            }
+            explained += 1;
+        }
+    }
+    assert!(explained > 100, "only {explained} screens explained");
+}

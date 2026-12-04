@@ -10,6 +10,7 @@
 //! screen rules that classify it - built in, sent by the app, or overridden in
 //! `~/.muster/agent-detection/`.
 
+mod capture;
 mod detector;
 mod identify;
 mod manifest;
@@ -21,6 +22,7 @@ mod resume;
 use std::fmt;
 use std::sync::Arc;
 
+pub use capture::{CAPTURE_FORMAT, Capture, Foreground, Identified, RecordedProcess};
 pub use detector::{
     Carried, CarriedReport, Detector, Drift, KeyIgnored, Pane, Publication, StateSource, Tick,
 };
@@ -28,7 +30,10 @@ pub use identify::{
     Probe, agent_arguments, agent_process, agent_program, identify_in_job, identify_process, probe,
     server_of,
 };
-pub use manifest::{Detection, ENGINE_VERSION, Input, Manifest, Prompt, Server, Version};
+pub use manifest::{
+    Detection, ENGINE_VERSION, Explanation, Input, Manifest, Prompt, RegionText, RuleReading,
+    Server, Version,
+};
 pub use manifests::{
     Adapter, DirectoryAdapter, HarnessDirectory, Listed, MANIFEST_FILE, Manifests, Source, Sources,
     Warning, is_override_file, read_harness_directory, read_override,

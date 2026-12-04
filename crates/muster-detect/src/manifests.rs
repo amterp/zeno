@@ -21,7 +21,7 @@ use std::sync::Arc;
 use muster_adapters::catalog::{self, BUNDLED};
 use muster_adapters::directory::{self, AdapterFile};
 
-use crate::manifest::{ENGINE_VERSION, Manifest, Server};
+use crate::manifest::{ENGINE_VERSION, Explanation, Manifest, Server};
 use crate::{Agent, Detection, Input, Prompt, State};
 
 /// Where a manifest in use came from.
@@ -293,6 +293,14 @@ impl Manifests {
         (Manifests::indexed(entries, adapters), warnings)
     }
 
+    /// These manifests with `manifest` in use as if it were an override at `path`: a manifest a
+    /// person is writing, tried before it is saved where the daemon reads it.
+    pub fn with_override(&self, manifest: Manifest, text: &str, path: PathBuf) -> Manifests {
+        let mut entries = self.entries.clone();
+        place(&mut entries, manifest, Source::Override(path), text);
+        Manifests::indexed(entries, self.adapters.clone())
+    }
+
     fn indexed(entries: Vec<Entry>, adapters: HashMap<String, DirectoryAdapter>) -> Manifests {
         let mut by_rank: Vec<usize> = (0..entries.len()).collect();
         // A name two manifests both claim goes to the one from the higher layer.
@@ -474,6 +482,18 @@ impl Manifests {
             Some(entry) => entry.manifest.evaluate(input),
             None => Detection::fallback(State::Idle),
         }
+    }
+
+    /// What the agent's manifest makes of `input`, rule by rule ([`Manifest::explain`]); none
+    /// when the agent has no manifest.
+    pub fn explain(&self, agent: &Agent, input: Input<'_>, typed: &str) -> Option<Explanation> {
+        Some(self.entry(agent)?.manifest.explain(input, typed))
+    }
+
+    /// The agent's manifest as it was written, which is what to evaluate elsewhere to reach the
+    /// same verdicts.
+    pub fn text(&self, agent: &Agent) -> Option<&str> {
+        Some(&self.entry(agent)?.text)
     }
 
     /// What the agent's prompt holds, when its screen is the agent at its prompt

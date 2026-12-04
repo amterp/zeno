@@ -9,12 +9,12 @@ libc.workspace = true
 muster-adapters.workspace = true
 regex.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
 conformance.workspace = true
 muster-vt.workspace = true
-serde_json.workspace = true
 
 [lints]
 workspace = true

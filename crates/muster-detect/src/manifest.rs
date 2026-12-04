@@ -10,6 +10,7 @@
 //! `line_regex` per line, that the first of two equal-priority rules wins, that a known agent
 //! with nothing matching is idle - is reproduced exactly rather than improved.
 
+mod explain;
 mod region;
 
 use std::cmp::Ordering;
@@ -20,6 +21,7 @@ use regex::Regex;
 use serde::Deserialize;
 
 use crate::{State, resume};
+pub use explain::{Explanation, RegionText, RuleReading};
 use region::{Definitions, RawRegion, RawRow, Region, Screen};
 
 /// The manifest engine this crate implements. 1 to 3 are herdr's, so herdr's manifests keep
@@ -218,6 +220,8 @@ struct Rule {
     state: State,
     priority: i32,
     region: Region,
+    /// The region as the manifest spells it, for an explanation to name.
+    region_name: String,
     visible: bool,
     skip_state_update: bool,
     gate: Gate,
@@ -226,6 +230,7 @@ struct Rule {
     prompt: Option<Regex>,
     /// Where on the screen the prompt is read, when not the rule's own region.
     prompt_region: Option<Region>,
+    prompt_region_name: Option<String>,
     /// What the harness draws at the start of each of the prompt's lines after the first, which
     /// is not typed text.
     prompt_margin: Option<Regex>,
@@ -1334,6 +1339,11 @@ fn compile(raw: RawManifest, regions: Definitions) -> Result<Manifest, String> {
                 let prompt_placeholder = pattern(&rule.prompt_placeholder, "prompt_placeholder")?;
                 Ok(Rule {
                     prompt,
+                    region_name: rule.region.trim().to_string(),
+                    prompt_region_name: rule
+                        .prompt_region
+                        .as_deref()
+                        .map(|text| text.trim().to_string()),
                     prompt_region,
                     prompt_margin,
                     prompt_placeholder,
