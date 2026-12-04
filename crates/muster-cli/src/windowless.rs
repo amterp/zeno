@@ -1577,59 +1577,7 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
         snapshot.panes.iter().map(|pane| (pane.pane.as_str(), pane)).collect();
     let (hidden, shown): (Vec<&daemon_proto::Tab>, Vec<&daemon_proto::Tab>) =
         snapshot.tabs.iter().partition(|tab| tab.hidden);
-    let roster_tab = |tab: &daemon_proto::Tab| {
-        let floating = if tab.hidden { Vec::new() } else { local_floats(tab) };
-        muster_proto::RosterTab {
-            daemon_ids: vec![machine.clone()],
-            tab_id: tab.tab.clone(),
-            label: tab.label.as_ref().and_then(|label| label.text.clone()).unwrap_or_default(),
-            given_name: tab.label.as_ref().and_then(|label| label.text.clone()).unwrap_or_default(),
-            color: tab.color.as_ref().and_then(|color| color.value.clone()).unwrap_or_default(),
-            panes: local_members(tab)
-                .into_iter()
-                .map(|pane| {
-                    let record = records.get(pane.as_str());
-                    muster_proto::RosterPane {
-                        daemon_id: machine.clone(),
-                        label: record.map_or_else(String::new, |record| label_of(record)),
-                        beside_callsign: record
-                            .map_or_else(String::new, |record| beside_callsign(record)),
-                        given_name: record
-                            .and_then(|record| record.label.clone())
-                            .unwrap_or_default(),
-                        color: record.and_then(|record| record.color.clone()).unwrap_or_default(),
-                        name: record
-                            .and_then(|record| record.name())
-                            .map(str::to_string)
-                            .unwrap_or_default(),
-                        callsign: record
-                            .and_then(|record| record.callsign.clone())
-                            .unwrap_or_default(),
-                        subtitle: record.map_or_else(String::new, |record| record.title.clone()),
-                        quiet: record.is_some_and(|record| record.quiet),
-                        maker: record.and_then(|record| record.maker.clone()).unwrap_or_default(),
-                        canvas: record.and_then(|record| record.canvas.as_ref()).map(|canvas| {
-                            muster_proto::CanvasInfo {
-                                revision: canvas.revision,
-                                kind: roster_canvas_kind(canvas.kind()),
-                                title: canvas.title.clone(),
-                            }
-                        }),
-                        conversation: record
-                            .and_then(|record| record.conversation.as_ref())
-                            .map(roster_conversation),
-                        floating: floating
-                            .iter()
-                            .find(|(id, _)| *id == pane)
-                            .map(|(_, float)| *float),
-                        pane_id: pane,
-                        ..muster_proto::RosterPane::default()
-                    }
-                })
-                .collect(),
-            ..muster_proto::RosterTab::default()
-        }
-    };
+    let roster_tab = |tab| roster_tab(tab, &machine, &records);
     let mut tabs: Vec<_> = shown.into_iter().map(roster_tab).collect();
     let mut hidden: Vec<_> = hidden.into_iter().map(roster_tab).collect();
     let ranks = muster_core::helpers::order(
@@ -1672,6 +1620,57 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
             ..muster_proto::Machine::default()
         }],
         ..muster_proto::Window::default()
+    }
+}
+
+fn roster_tab(
+    tab: &daemon_proto::Tab,
+    machine: &str,
+    records: &BTreeMap<&str, &daemon_proto::Pane>,
+) -> muster_proto::RosterTab {
+    let floating = if tab.hidden { Vec::new() } else { local_floats(tab) };
+    muster_proto::RosterTab {
+        daemon_ids: vec![machine.to_string()],
+        tab_id: tab.tab.clone(),
+        label: tab.label.as_ref().and_then(|label| label.text.clone()).unwrap_or_default(),
+        given_name: tab.label.as_ref().and_then(|label| label.text.clone()).unwrap_or_default(),
+        color: tab.color.as_ref().and_then(|color| color.value.clone()).unwrap_or_default(),
+        panes: local_members(tab)
+            .into_iter()
+            .map(|pane| {
+                let record = records.get(pane.as_str());
+                muster_proto::RosterPane {
+                    daemon_id: machine.to_string(),
+                    label: record.map_or_else(String::new, |record| label_of(record)),
+                    beside_callsign: record
+                        .map_or_else(String::new, |record| beside_callsign(record)),
+                    given_name: record.and_then(|record| record.label.clone()).unwrap_or_default(),
+                    color: record.and_then(|record| record.color.clone()).unwrap_or_default(),
+                    name: record
+                        .and_then(|record| record.name())
+                        .map(str::to_string)
+                        .unwrap_or_default(),
+                    callsign: record.and_then(|record| record.callsign.clone()).unwrap_or_default(),
+                    subtitle: record.map_or_else(String::new, |record| record.title.clone()),
+                    quiet: record.is_some_and(|record| record.quiet),
+                    maker: record.and_then(|record| record.maker.clone()).unwrap_or_default(),
+                    canvas: record.and_then(|record| record.canvas.as_ref()).map(|canvas| {
+                        muster_proto::CanvasInfo {
+                            revision: canvas.revision,
+                            kind: roster_canvas_kind(canvas.kind()),
+                            title: canvas.title.clone(),
+                        }
+                    }),
+                    conversation: record
+                        .and_then(|record| record.conversation.as_ref())
+                        .map(roster_conversation),
+                    floating: floating.iter().find(|(id, _)| *id == pane).map(|(_, float)| *float),
+                    pane_id: pane,
+                    ..muster_proto::RosterPane::default()
+                }
+            })
+            .collect(),
+        ..muster_proto::RosterTab::default()
     }
 }
 

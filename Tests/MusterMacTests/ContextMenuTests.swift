@@ -492,7 +492,7 @@ struct ContextMenuTests {
       titles(menu) == [
         "Mark as Unread", "-",
         "Rename Pane…", "Compact Agent", "Clear Context", "Restart Agent…", "Move Pane to New Tab",
-        "Hide Pane",
+        "Hide Pane", "New Floating Pane", "Float Pane",
         "Show Helpers", "Hide Helpers", "Quiet Pane", "-", "Copy Pane ID", "-", "Close Pane",
       ])
     #expect(item("Hide Helpers", in: menu)?.isEnabled == false)
