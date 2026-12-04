@@ -325,6 +325,12 @@ muster.on("msg.posted", function(ev)
     pane:compact{ op = op, expect_context = 99 }
   elseif verb == "cancel" then
     pane:cancel(op)
+  elseif verb == "type" then
+    pane:type_when_ready("hello there", { op = op })
+  elseif verb == "hurry" then
+    pane:type_when_ready("too late", { op = op, give_up_after = "1s" })
+  elseif verb == "close" then
+    pane:close_orphan{ op = op }
   end
 end)
 muster.on("intent.done", function(ev)
@@ -434,4 +440,39 @@ fn a_plugins_compaction_is_refused_cancelled_and_replaced_by_a_persons() {
 
     tell_asker(&mut control, "plain p1 behind");
     assert_eq!(asker_heard(&daemon, 5)[4], "behind:line:refused:pending");
+}
+
+#[test]
+fn a_plugins_line_is_typed_once_its_agent_is_ready_or_given_up_when_it_never_is() {
+    let (daemon, mut control) = with_an_asker();
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    tell_asker(&mut control, "hurry p1 late");
+    assert_eq!(asker_heard(&daemon, 1), ["late:line:gave_up:"]);
+
+    tell_asker(&mut control, "type p1 hello");
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert!(!heard_lines(&daemon).iter().any(|line| line == "hello there"), "typed at work");
+    daemon.set_agent_state("p1", proto::AgentState::Idle);
+    assert_eq!(asker_heard(&daemon, 2)[1], "hello:line:done:");
+    let heard = heard_lines(&daemon);
+    assert!(heard.iter().any(|line| line == "hello there"), "{heard:?}");
+    assert!(!heard.iter().any(|line| line == "too late"), "{heard:?}");
+}
+
+#[test]
+fn a_plugin_closes_only_a_helper_whose_maker_has_closed() {
+    let (daemon, mut control) = with_an_asker();
+    make(&mut control, helper("h1", "p1", in_new_tab("t2")));
+    daemon.run_agent("h1");
+    tell_asker(&mut control, "close h1 early");
+    assert_eq!(asker_heard(&daemon, 1), ["early:line:refused:not_orphan"]);
+
+    expect(&mut control, close_request("p1"), proto::Outcome::Done);
+    tell_asker(&mut control, "close h1 orphan");
+    assert_eq!(asker_heard(&daemon, 2)[1], "orphan:line:done:");
+    let closed = snapshot(&mut control).closed;
+    assert!(
+        closed.iter().any(|closed| closed.pane == "h1" && closed.closed_with_maker),
+        "{closed:?}"
+    );
 }

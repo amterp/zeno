@@ -117,6 +117,19 @@ pub(crate) enum ExpectSession {
     Is(String),
 }
 
+impl Guards {
+    /// The guard the pane no longer meets, as `intent.done` names it.
+    pub(crate) fn broken(&self, session: Option<&str>, context: u64) -> Option<&'static str> {
+        if self.session.as_ref().is_some_and(|held| !held.holds(session)) {
+            Some("session_changed")
+        } else if self.context.is_some_and(|held| held != context) {
+            Some("context_changed")
+        } else {
+            None
+        }
+    }
+}
+
 impl ExpectSession {
     pub(crate) fn holds(&self, session: Option<&str>) -> bool {
         match self {
@@ -197,7 +210,8 @@ enum By {
     Threshold,
 }
 
-fn serial() -> u64 {
+/// A number no other line queued by this daemon has, the ready lines' included.
+pub(crate) fn serial() -> u64 {
     SERIALS.fetch_add(1, Ordering::Relaxed)
 }
 
@@ -287,13 +301,7 @@ impl Compaction {
     /// compaction or clear before it began a new context by design.
     pub(crate) fn recheck(&mut self, session: Option<&str>, context: u64) {
         let Some(wanted) = &self.wanted else { return };
-        let why = if wanted.guards.session.as_ref().is_some_and(|held| !held.holds(session)) {
-            "session_changed"
-        } else if wanted.guards.context.is_some_and(|held| held != context) {
-            "context_changed"
-        } else {
-            return;
-        };
+        let Some(why) = wanted.guards.broken(session, context) else { return };
         let wanted = self.wanted.take().expect("just matched");
         self.end_wanted(wanted, Outcome::Refused(why), Outcome::Refused(why));
     }

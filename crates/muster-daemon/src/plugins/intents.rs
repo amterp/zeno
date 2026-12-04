@@ -18,11 +18,14 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto::pane_request;
 use muster_lua::host::{
-    Expect, Guards, Intent, Kind, Observation, OpKey, PluginId, Refused, Subject, caps,
+    Expect, Guards, Intent, Kind, Observation, OpKey, PluginId, Refused as Declined, Subject,
+    TypedAs, caps,
 };
 
 use super::worker::ToWorker;
-use crate::session::{Asking, Shared};
+use crate::compaction::{self, ExpectSession};
+use crate::ready_line;
+use crate::session::{Asking, Refused, Shared};
 
 /// How long the outcome of a submission is remembered, for `muster.retry`.
 const REMEMBERED: Duration = Duration::from_mins(10);
@@ -206,7 +209,7 @@ impl Intents {
         key: OpKey,
         intent: Intent,
         subjected: Subjected,
-    ) -> Result<(), Refused> {
+    ) -> Result<(), Declined> {
         let now = Instant::now();
         let mut table = poison::lock(&self.table, "daemon.plugins.intents");
         let in_flight = (plugin.clone(), key.clone());
@@ -214,7 +217,7 @@ impl Intents {
             return Ok(());
         }
         if table.waiting(plugin) >= caps::INTENTS_WAITING_PER_PLUGIN {
-            return Err(Refused::because("queue_full"));
+            return Err(Declined::because("queue_full"));
         }
         table.next_id += 1;
         let id = table.next_id;
@@ -259,7 +262,7 @@ impl Intents {
 
     /// Sends again the outcome of a submission that has ended, or does nothing for one still in
     /// flight. A submission is known for 10 minutes after it ends.
-    pub(crate) fn retry(&self, plugin: &PluginId, id: u64) -> Result<(), Refused> {
+    pub(crate) fn retry(&self, plugin: &PluginId, id: u64) -> Result<(), Declined> {
         let mut table = poison::lock(&self.table, "daemon.plugins.intents");
         table.forget_old(Instant::now());
         if table.open.get(&id).is_some_and(|open| open.plugin == *plugin) {
@@ -270,7 +273,7 @@ impl Intents {
                 let _ = self.worker.send(ToWorker::Completed(remembered.done.clone()));
                 Ok(())
             }
-            _ => Err(Refused::because("unknown_submission")),
+            _ => Err(Declined::because("unknown_submission")),
         }
     }
 
@@ -414,12 +417,16 @@ impl Carried {
 
 fn carry(shared: &Shared, submitted: &Submitted) -> Carried {
     let Submitted { id, plugin, key, intent } = submitted;
-    let asked = |asking: &Asking<'_>| {
-        let mut session = shared.lock();
-        match session.ask_compaction(asking, Some((plugin.as_str(), *id))) {
-            Ok(()) => Carried::Pending,
-            Err(refused) => Carried::refused(refused.word),
+    // A line queued to type wakes the doorbell, which may be asleep with nothing else to do.
+    let queued = |asked: Result<(), Refused>| match asked {
+        Ok(()) => {
+            shared.doorbell.nudge();
+            Carried::Pending
         }
+        Err(refused) => Carried::refused(refused.word),
+    };
+    let asked = |asking: &Asking<'_>| {
+        queued(shared.lock().ask_compaction(asking, Some((plugin.as_str(), *id))))
     };
     match intent {
         Intent::Compact { pane, focus, then, guards } => {
@@ -454,6 +461,34 @@ fn carry(shared: &Shared, submitted: &Submitted) -> Carried {
                 ended @ Carried::Ended { .. } => ended,
             }
         }
+        Intent::TypeWhenReady { pane, text, typed_as, guards, give_up_after } => {
+            let text = match crate::session::then_line(Some(text)) {
+                Ok(Some(text)) => text.to_string(),
+                Ok(None) | Err(_) => return Carried::refused("invalid"),
+            };
+            let asked = ready_line::Asked {
+                text,
+                chore: *typed_as == TypedAs::Chore,
+                plugin: plugin.to_string(),
+                operation: key.op.clone(),
+                submission: *id,
+                guards: compaction::Guards {
+                    session: match &guards.expect_session {
+                        Expect::Any => None,
+                        Expect::NoSession => Some(ExpectSession::NoSession),
+                        Expect::Is(session) => Some(ExpectSession::Is(session.clone())),
+                    },
+                    context: guards.expect_context,
+                    unless_pending: guards.unless_pending,
+                },
+                give_up_at: Instant::now() + *give_up_after,
+            };
+            queued(shared.lock().ask_ready_line(pane, asked))
+        }
+        Intent::CloseOrphan { pane } => match shared.lock().close_with_maker(pane) {
+            Ok(()) => Carried::Ended { outcome: "done", reason: None },
+            Err(reason) => Carried::refused(reason),
+        },
         _ => Carried::refused("unsupported"),
     }
 }
@@ -626,7 +661,7 @@ mod tests {
         drop(table);
         let refused =
             intents.submit(&plugin(), key("one more"), compact(None), Subjected::default());
-        assert_eq!(refused, Err(Refused::because("queue_full")));
+        assert_eq!(refused, Err(Declined::because("queue_full")));
     }
 
     #[test]
@@ -640,8 +675,8 @@ mod tests {
         intents.retry(&plugin(), 1).unwrap();
         assert_eq!(sent(&done), vec![("line".into(), "gave_up".into())]);
         let other = PluginId::new("other").unwrap();
-        assert_eq!(intents.retry(&other, 1), Err(Refused::because("unknown_submission")));
-        assert_eq!(intents.retry(&plugin(), 9), Err(Refused::because("unknown_submission")));
+        assert_eq!(intents.retry(&other, 1), Err(Declined::because("unknown_submission")));
+        assert_eq!(intents.retry(&plugin(), 9), Err(Declined::because("unknown_submission")));
     }
 
     #[test]

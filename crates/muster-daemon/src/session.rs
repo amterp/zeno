@@ -60,6 +60,7 @@ use crate::pane::{Ended, Pane, PaneBody, PaneIo, Process, TerminalPane, Turns, T
 use crate::persist::{self, Persister, Tab};
 use crate::program_resume;
 use crate::pty::{self, Grid, Launch};
+use crate::ready_line;
 use crate::screen::{self, Appearance, Screen, Settled};
 use crate::server::Socket;
 use crate::spawn;
@@ -2182,9 +2183,11 @@ impl Session {
         let Some(index) = self.pane_index(pane) else { return };
         let Some(terminal) = self.panes[index].body.terminal_mut() else { return };
         let ended = terminal.compaction.take_ended();
+        let ready = terminal.ready.take_ended();
         if !ended.is_empty() {
             self.compactions_ended(pane, ended);
         }
+        self.ready_lines_ended(ready);
     }
 
     /// Tells the API's subscribers what `payload` changed about a pane as they read it.
@@ -5017,8 +5020,11 @@ impl Session {
         let mut removed = self.panes.remove(index);
         if let Some(terminal) = removed.body.terminal_mut() {
             terminal.compaction.pane_closed();
+            terminal.ready.pane_closed();
             let ended = terminal.compaction.take_ended();
+            let ready = terminal.ready.take_ended();
             self.compactions_ended(pane, ended);
+            self.ready_lines_ended(ready);
         }
         self.delegations.remove_pane(pane);
         // A daemon that stops or hands over closes its panes without ending anything: they come
@@ -5166,14 +5172,15 @@ impl Session {
     /// Closes `pane`, a helper the maker watch saw idle since its maker closed, as a person's
     /// close would, so that a reopen brings it back. Checked again here, since the watch looked
     /// with the session unlocked: not when it has gone to work, been taken over or adopted
-    /// meanwhile. Says whether it closed.
-    pub(crate) fn close_with_maker(&mut self, pane: &str) -> bool {
+    /// meanwhile. Refused with the reason a plugin's `close_orphan` ends with: `no_pane`,
+    /// `not_orphan` or `not_at_rest`.
+    pub(crate) fn close_with_maker(&mut self, pane: &str) -> Result<(), &'static str> {
         if self.stopping || self.replacing != Replacing::No {
-            return false;
+            return Err("not_at_rest");
         }
-        let Some(index) = self.pane_index(pane) else { return false };
+        let Some(index) = self.pane_index(pane) else { return Err("no_pane") };
         let helper = &self.panes[index];
-        let Some(terminal) = helper.body.terminal() else { return false };
+        let Some(terminal) = helper.body.terminal() else { return Err("no_pane") };
         let record = &helper.record;
         let at_rest = record.unread_input.is_none()
             && !is_waiting(record.facts.as_ref())
@@ -5182,8 +5189,11 @@ impl Session {
                 Some(_) => record.agent_state() == proto::AgentState::Idle,
                 None => terminal.io.since_agent_started() >= agent_to_come(),
             };
-        if !Self::closes_once_idle(helper) || !at_rest {
-            return false;
+        if !Self::closes_once_idle(helper) {
+            return Err("not_orphan");
+        }
+        if !at_rest {
+            return Err("not_at_rest");
         }
         log::info(
             "daemon.helper.closed_with_maker",
@@ -5195,7 +5205,7 @@ impl Session {
         );
         self.remember_closing(pane, true);
         self.remove(pane, proto::CloseReason::Requested, None);
-        true
+        Ok(())
     }
 
     /// What the daemon that handed these panes over had told each helper's maker, by the helper,
@@ -6059,7 +6069,11 @@ impl Session {
                 return Err(Refused::invalid("a cancel names the operation it takes back"));
             };
             let terminal = self.panes[index].body.terminal_mut().expect("request checked terminal");
-            let cancelled = terminal.compaction.cancel(plugin.map(|(plugin, _)| plugin), operation);
+            let mut cancelled =
+                terminal.compaction.cancel(plugin.map(|(plugin, _)| plugin), operation);
+            if let Some((plugin, _)) = plugin {
+                cancelled |= terminal.ready.cancel(plugin, operation);
+            }
             log::info(
                 "daemon.compact.cancelled",
                 fields! { "pane" => pane, "operation" => operation, "found" => cancelled },
@@ -6077,33 +6091,7 @@ impl Session {
             ));
         };
         let (line, then) = self.compaction_line(asked, &agent)?;
-        let record = &self.panes[index].record;
-        if let Some(expected) = &guarded.session
-            && !expected.holds(record.session_id.as_deref())
-        {
-            return Err(Refused::said(
-                "session_changed",
-                format!(
-                    "session_changed: pane {pane}'s agent is in {}, not {}",
-                    session_named(record.session_id.as_deref()),
-                    match expected {
-                        ExpectSession::NoSession => "no session".to_string(),
-                        ExpectSession::Is(session) => format!("session {session}"),
-                    }
-                ),
-            ));
-        }
-        if let Some(expected) = guarded.context
-            && record.context != expected
-        {
-            return Err(Refused::said(
-                "context_changed",
-                format!(
-                    "context_changed: pane {pane}'s context is generation {}, not {expected}",
-                    record.context
-                ),
-            ));
-        }
+        guards_hold(&self.panes[index].record, guarded.session.as_ref(), guarded.context)?;
         let ticket = (plugin.is_some() || guarded.operation.is_some()).then(|| Ticket {
             plugin: plugin.map(|(plugin, _)| plugin.to_string()),
             operation: guarded.operation.clone(),
@@ -6198,9 +6186,12 @@ impl Session {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
         terminal.compaction.recheck(pane.record.session_id.as_deref(), pane.record.context);
+        terminal.ready.recheck(pane.record.session_id.as_deref(), pane.record.context);
         let ended = terminal.compaction.take_ended();
+        let ready = terminal.ready.take_ended();
         let name = pane.record.pane.clone();
         self.compactions_ended(&name, ended);
+        self.ready_lines_ended(ready);
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
         let pending = match terminal.compaction.pending() {
@@ -6277,11 +6268,9 @@ impl Session {
     /// session, or a compaction - which keeps the doorbell's thread looking.
     pub(crate) fn wants_typing(&self) -> bool {
         self.wants_session_names()
-            || self
-                .panes
-                .iter()
-                .filter_map(|pane| pane.body.terminal())
-                .any(|terminal| terminal.compaction.pending() != Pending::Nothing)
+            || self.panes.iter().filter_map(|pane| pane.body.terminal()).any(|terminal| {
+                terminal.compaction.pending() != Pending::Nothing || terminal.ready.holds()
+            })
     }
 
     /// The line numbered `serial` of the compaction in `pane` was typed into its agent and taken.
@@ -6327,6 +6316,98 @@ impl Session {
             if let Some(submission) = ended.ticket.submission {
                 self.intents.ended(submission, step, outcome, reason);
             }
+        }
+    }
+
+    /// Queues a line a plugin asked to have typed at `pane`'s agent's prompt once it is ready,
+    /// checking every guard against the pane as it is now.
+    pub(crate) fn ask_ready_line(
+        &mut self,
+        pane: &str,
+        asked: ready_line::Asked,
+    ) -> Result<(), Refused> {
+        let index = self.terminal_index(pane).map_err(|reply| Refused::of("no_pane", reply))?;
+        let record = &self.panes[index].record;
+        let Some(agent) = record.agent.clone() else {
+            return Err(Refused::said(
+                "no_agent",
+                format!(
+                    "pane {pane} runs no agent Muster recognizes, so nothing reads a line there"
+                ),
+            ));
+        };
+        let reads = self
+            .detecting
+            .manifests()
+            .is_some_and(|manifests| manifests.reads_prompt(&muster_detect::Agent::new(&agent)));
+        if !reads {
+            return Err(Refused::said(
+                "cannot",
+                format!(
+                    "{agent}'s manifest cannot read its prompt, so Muster cannot tell when                          to type into pane {pane}"
+                ),
+            ));
+        }
+        guards_hold(record, asked.guards.session.as_ref(), asked.guards.context)?;
+        let terminal = self.panes[index].body.terminal_mut().expect("request checked terminal");
+        let compacting = terminal.compaction.pending() != Pending::Nothing;
+        if (asked.guards.unless_pending && compacting) || !terminal.ready.ask(asked) {
+            return Err(Refused::said(
+                "pending",
+                format!(
+                    "pending: pane {pane} already has a line, or a compaction, waiting to be typed"
+                ),
+            ));
+        }
+        log::info("plugin.line.asked", fields! { "pane" => pane, "agent" => agent });
+        Ok(())
+    }
+
+    /// The ready line numbered `serial` was typed into `pane`'s agent and taken.
+    pub(crate) fn ready_line_taken(&mut self, pane: &str, serial: u64) {
+        if let Some(terminal) = self.terminal_mut(pane) {
+            terminal.ready.taken(serial);
+            let ended = terminal.ready.take_ended();
+            self.ready_lines_ended(ended);
+        }
+    }
+
+    /// Typing the ready line numbered `serial` into `pane` was given up.
+    pub(crate) fn ready_line_given_up(&mut self, pane: &str, serial: u64) {
+        if let Some(terminal) = self.terminal_mut(pane) {
+            terminal.ready.given_up(serial);
+            let ended = terminal.ready.take_ended();
+            self.ready_lines_ended(ended);
+        }
+    }
+
+    /// Gives up each ready line past its time that the typist does not hold already, and says
+    /// when the next of those left runs out.
+    pub(crate) fn give_up_ready_lines(
+        &mut self,
+        now: std::time::Instant,
+        typing: &HashSet<String>,
+    ) -> Option<std::time::Instant> {
+        let mut ended = Vec::new();
+        let mut next = None;
+        for pane in &mut self.panes {
+            let typed = typing.contains(&pane.record.pane);
+            if let Some(terminal) = pane.body.terminal_mut() {
+                terminal.ready.expire(now, typed);
+                ended.extend(terminal.ready.take_ended());
+                if let Some(due) = terminal.ready.give_up_at().filter(|_| !typed) {
+                    next = Some(next.map_or(due, |next: std::time::Instant| next.min(due)));
+                }
+            }
+        }
+        self.ready_lines_ended(ended);
+        next
+    }
+
+    fn ready_lines_ended(&self, ended: Vec<ready_line::Ended>) {
+        for ended in ended {
+            let (outcome, reason) = ended.outcome.said();
+            self.intents.ended(ended.submission, crate::plugins::IntentStep::Line, outcome, reason);
         }
     }
 
@@ -7857,6 +7938,43 @@ impl Refused {
     }
 }
 
+/// Refuses with the guard `record` no longer meets: the session its agent must be in, and its
+/// context generation.
+fn guards_hold(
+    record: &proto::Pane,
+    session: Option<&ExpectSession>,
+    context: Option<u64>,
+) -> Result<(), Refused> {
+    let pane = &record.pane;
+    if let Some(expected) = session
+        && !expected.holds(record.session_id.as_deref())
+    {
+        return Err(Refused::said(
+            "session_changed",
+            format!(
+                "session_changed: pane {pane}'s agent is in {}, not {}",
+                session_named(record.session_id.as_deref()),
+                match expected {
+                    ExpectSession::NoSession => "no session".to_string(),
+                    ExpectSession::Is(session) => format!("session {session}"),
+                }
+            ),
+        ));
+    }
+    if let Some(expected) = context
+        && record.context != expected
+    {
+        return Err(Refused::said(
+            "context_changed",
+            format!(
+                "context_changed: pane {pane}'s context is generation {}, not {expected}",
+                record.context
+            ),
+        ));
+    }
+    Ok(())
+}
+
 fn session_named(session: Option<&str>) -> String {
     session.map_or_else(|| "no session".to_string(), |session| format!("session {session}"))
 }
@@ -8248,6 +8366,7 @@ fn agent_left(
         terminal.restart_env = persist::Environment::default();
     }
     forget_compaction(&mut terminal.compaction, name, left, restarting);
+    terminal.ready.agent_left();
     record.set_pending_compaction(proto::PendingCompaction::None);
     resumed
 }

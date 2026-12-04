@@ -36,6 +36,7 @@ mod process;
 mod program_resume;
 mod program_status;
 mod pty;
+mod ready_line;
 mod replace;
 mod report;
 mod restart;

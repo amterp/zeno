@@ -658,7 +658,7 @@ pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
     makers.agent_awaited =
         panes.closing().any(|(pane, at_rest)| !at_rest && panes.get(pane).is_none());
     for pane in makers.settled(panes.closing(), now) {
-        if shared.lock().close_with_maker(&pane) {
+        if shared.lock().close_with_maker(&pane).is_ok() {
             makers.at_rest_since_ms.remove(&pane);
             closed.insert(pane);
         } else {

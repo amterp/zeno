@@ -1153,6 +1153,8 @@ pub(crate) struct TerminalPane {
     /// against `compact_at`. Not handed over: a daemon that took the pane over hears the
     /// context again from its next report.
     pub(crate) compaction: Compaction,
+    /// A line a plugin asked to have typed at the agent's prompt. Not handed over either.
+    pub(crate) ready: crate::ready_line::Ready,
     /// What its maker has been told it needs and it still needs, as the maker watch
     /// (`messages::makers`) last said, for a handoff to carry.
     pub(crate) maker_told: Option<Need>,
@@ -1431,6 +1433,7 @@ impl Pane {
                 turns: watching.turns,
                 session_name: SessionName::default(),
                 compaction: Compaction::default(),
+                ready: crate::ready_line::Ready::default(),
                 session_id: None,
                 confirms_prompts: false,
                 context_session: None,

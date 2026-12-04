@@ -57,6 +57,7 @@ use super::compacts::{self, Compacting};
 use super::makers::{self, Makers};
 use super::presence::{Panes, Seen};
 use super::prompt::{self, AtPrompt, Judged, Unseen};
+use super::ready_lines::{self, Readying};
 use super::renames::{self, Typing};
 use super::stalls::{self, Stalls};
 use super::waits::{self, Waits};
@@ -1218,8 +1219,7 @@ impl Doorbell {
 fn run(shared: &Weak<Shared>) {
     // What each watched pane's agent was doing when last looked at, to see it go idle.
     let mut before: HashMap<String, Option<Activity>> = HashMap::new();
-    let mut typing = Typing::new();
-    let mut compacting = Compacting::new();
+    let mut lines = Lines::default();
     let mut moving = Moving::new();
     let mut stalls = Stalls::new(Instant::now());
     let mut makers = Makers::new();
@@ -1234,7 +1234,7 @@ fn run(shared: &Weak<Shared>) {
         read_accepted(&shared);
         // Before the look, so a nudge posted is rung on the same pass.
         compact_nudges::look(&shared);
-        sleep = look(&shared, &mut before, &mut typing, &mut compacting, &mut moving);
+        sleep = look(&shared, &mut before, &mut lines, &mut moving);
         // On its own clock rather than the doorbell's: a stall is a group nothing moves, which
         // is exactly when nothing would wake the doorbell to look.
         let (stalls_told, blocks) = shared.lock().take_carried_watches();
@@ -1254,12 +1254,11 @@ fn run(shared: &Weak<Shared>) {
 fn look(
     shared: &Arc<Shared>,
     before: &mut HashMap<String, Option<Activity>>,
-    typing: &mut Typing,
-    compacting: &mut Compacting,
+    lines: &mut Lines,
     moving: &mut Moving,
 ) -> Duration {
     let (quiet, handing_over) = standing(shared);
-    if quiet && typing.is_empty() && compacting.is_empty() && !shared.lock().wants_typing() {
+    if quiet && lines.is_empty() && !shared.lock().wants_typing() {
         before.clear();
         return IDLE;
     }
@@ -1271,7 +1270,7 @@ fn look(
     let panes = Panes::of(shared);
     // First, so that a ring looking at the same pane sees the rename's write and waits it out.
     moving.retain(|pane, _| panes.exists(pane));
-    type_lines(shared, &panes, typing, compacting, moving, &mut next);
+    type_lines(shared, &panes, lines, moving, &mut next);
     if quiet {
         before.clear();
         return until(next, false);
@@ -1318,10 +1317,7 @@ fn look(
             }
             // Its pane's command, ending, nudges the doorbell to look again; a line typed there
             // is looked at again within a second.
-            if messages.commanding.contains(pane)
-                || typing.contains_key(pane)
-                || compacting.contains_key(pane)
-            {
+            if messages.commanding.contains(pane) || lines.typing_into(pane) {
                 messages.pending.push(wake);
                 continue;
             }
@@ -1441,16 +1437,38 @@ fn forget_gone(messages: &mut Messages, panes: &Panes) {
 fn type_lines(
     shared: &Shared,
     panes: &Panes,
-    typing: &mut Typing,
-    compacting: &mut Compacting,
+    lines: &mut Lines,
     moving: &mut Moving,
     next: &mut Option<Instant>,
 ) {
+    let Lines { renaming, compacting, readying } = lines;
     let commanding = shared.messages().commanding.clone();
-    let busy = also(&commanding, compacting.keys());
-    renames::look(shared, panes, &busy, Instant::now(), typing, moving, next);
-    let busy = also(&commanding, typing.keys());
+    let busy = also(&commanding, compacting.keys().chain(readying.keys()));
+    renames::look(shared, panes, &busy, Instant::now(), renaming, moving, next);
+    let busy = also(&commanding, renaming.keys().chain(readying.keys()));
     compacts::look(shared, panes, &busy, Instant::now(), compacting, moving, next);
+    let busy = also(&commanding, renaming.keys().chain(compacting.keys()));
+    ready_lines::look(shared, panes, &busy, Instant::now(), readying, moving, next);
+}
+
+/// The lines typed into prompts and not yet seen through, by kind and then by pane.
+#[derive(Default)]
+struct Lines {
+    renaming: Typing,
+    compacting: Compacting,
+    readying: Readying,
+}
+
+impl Lines {
+    fn is_empty(&self) -> bool {
+        self.renaming.is_empty() && self.compacting.is_empty() && self.readying.is_empty()
+    }
+
+    fn typing_into(&self, pane: &str) -> bool {
+        self.renaming.contains_key(pane)
+            || self.compacting.contains_key(pane)
+            || self.readying.contains_key(pane)
+    }
 }
 
 /// `busy` and the panes `typed` names.

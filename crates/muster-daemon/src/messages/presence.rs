@@ -35,6 +35,8 @@ pub(crate) struct Seen {
     /// The line its manifest says compacts its agent, or the prompt owed once that has run, still
     /// to be typed.
     pub(crate) compact: Option<Step>,
+    /// A line a plugin asked to have typed once its prompt is ready, still to be typed.
+    pub(crate) ready: Option<crate::ready_line::Step>,
     /// The id its agent reported for its session, when its manifest names a command that wakes
     /// the session by it (`super::command`).
     pub(crate) session: Option<String>,
@@ -182,6 +184,7 @@ impl Panes {
                         confirms_prompts: terminal.confirms_prompts,
                         rename,
                         compact: terminal.compaction.wanted(),
+                        ready: terminal.ready.step(),
                         session,
                         stopped: record
                             .unread_input
