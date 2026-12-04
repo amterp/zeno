@@ -345,7 +345,7 @@ enum BoundAction {
   /// because Return chooses a highlighted item too and its keyDown is not the item's chord. A
   /// person who rebound the shortcut in System Settings gets what they actually pressed here,
   /// which is the whole reason the chord is read off the event rather than off the binding.
-  private static func chord(matching event: NSEvent?, for item: NSMenuItem) -> NSEvent? {
+  static func chord(matching event: NSEvent?, for item: NSMenuItem) -> NSEvent? {
     guard let event, event.type == .keyDown, !item.keyEquivalent.isEmpty,
       event.charactersIgnoringModifiers?.lowercased() == item.keyEquivalent.lowercased(),
       event.modifierFlags.intersection(chordModifiers)

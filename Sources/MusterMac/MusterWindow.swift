@@ -1705,10 +1705,20 @@ extension MusterWindow {
   // The two the pane's daemon carries out, handed the keystroke that asked when one did: a menu
   // item's action runs inside the key event it was chosen by.
   @objc public func clearScreen(_ sender: Any?) {
-    beepUnless(Core.perform(.clearScreen, key: NSApp.currentEvent))
+    beepUnless(
+      Core.perform(.clearScreen, key: Self.chord(choosing: sender, in: NSApp.currentEvent)))
   }
   @objc public func resetTerminal(_ sender: Any?) {
-    beepUnless(Core.perform(.resetTerminal, key: NSApp.currentEvent))
+    beepUnless(
+      Core.perform(.resetTerminal, key: Self.chord(choosing: sender, in: NSApp.currentEvent)))
+  }
+
+  /// The event, when it is the chord on the item that was chosen. Only that keystroke is the
+  /// action's own: the Return that picked it from the omni bar, or from a menu walked with the
+  /// keyboard, is a key the daemon would otherwise hand to the program in the pane.
+  static func chord(choosing sender: Any?, in event: NSEvent?) -> NSEvent? {
+    guard let item = sender as? NSMenuItem else { return nil }
+    return BoundAction.chord(matching: event, for: item)
   }
 
   private func performInPane(_ action: SurfaceAction) {

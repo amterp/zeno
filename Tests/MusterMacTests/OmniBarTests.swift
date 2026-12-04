@@ -84,4 +84,29 @@ struct OmniBarTests {
       OmniBar.row(for: .action("split_left"), offered: table).accessory == PickerRow.Accessory.none)
     #expect(OmniBar.row(for: .action("split_left"), offered: table).title == "Split Left")
   }
+
+  @MainActor
+  @Test("clear screen hands the daemon its own chord, and never the Return that picked it")
+  func onlyAnItemsOwnChordReachesThePane() throws {
+    // On the alternate screen the daemon passes that key to the program, so a Return from the
+    // omni bar would press Enter in whatever the pane is running.
+    let menuItem = NSMenuItem(title: "Clear Screen", action: nil, keyEquivalent: "k")
+    menuItem.keyEquivalentModifierMask = [.command, .shift]
+    let chord = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: 0,
+        windowNumber: 0, context: nil, characters: "K", charactersIgnoringModifiers: "k",
+        isARepeat: false, keyCode: 0x28))
+    let enter = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+        context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false,
+        keyCode: 0x24))
+    let picked = NSMenuItem(title: "Clear Screen", action: nil, keyEquivalent: "")
+
+    #expect(MusterWindow.chord(choosing: menuItem, in: chord) === chord)
+    #expect(MusterWindow.chord(choosing: picked, in: enter) == nil, "the omni bar's Return")
+    #expect(MusterWindow.chord(choosing: menuItem, in: enter) == nil, "a menu walked by keyboard")
+    #expect(MusterWindow.chord(choosing: nil, in: chord) == nil)
+  }
 }
