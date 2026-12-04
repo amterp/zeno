@@ -115,6 +115,8 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(pane_request::Request::CreateCanvas(_)) => "pane.create_canvas",
             Some(pane_request::Request::WriteCanvas(_)) => "pane.write_canvas",
             Some(pane_request::Request::ReadCanvas(_)) => "pane.read_canvas",
+            Some(pane_request::Request::Delegate(_)) => "pane.delegate",
+            Some(pane_request::Request::RevokeDelegation(_)) => "pane.revoke_delegation",
             None => "pane",
         },
         Service::Msg(asked) => match &asked.request {

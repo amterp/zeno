@@ -1690,7 +1690,12 @@ its crates, the Lua API, the wire formats and the test harness.
   disconnecting. Listeners default to local-owned subjects (`scope = "local"`) with opt-in `scope = "all"` on linked
   daemons. Muster's own agent automations (compaction first, then helpers, stall notices, and messaging behaviors)
   are built as shipped Lua plugins using only user-facing primitives. Rust keeps per-byte work, readiness-gated
-  typing (the doorbell), delivery guarantees, attribution, and durability; Lua decides what to do and when.
+  typing (the doorbell), delivery guarantees, attribution, and durability; Lua decides what to do and when. For
+  harnesses split into a thin terminal client in the pane and a detached worker outside its process group, the
+  daemon also supports delegated attachment tokens (`MUSTER_PANE_TOKEN`, minted via `muster-daemon delegate mint`
+  only under positive foreground-agent attribution, bound to the terminal client's pid and start time, stored only as
+  SHA-256 hashes verified in constant time, carried across live daemon handoffs as hashes, and invalidated on client
+  exit, pane close, revocation, or replacement).
 
 Declarative settings stay in `config.toml` (including `[plugins.<name>]` tuning tables), read-only from Lua, with an
 optional `init.lua` beside it for user code. Built-in plugins ship in the daemon's data archive; user Lua pushes from

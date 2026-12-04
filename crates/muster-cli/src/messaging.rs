@@ -363,6 +363,7 @@ pub fn parse(
             .map(|socket| msg_request::Inbox { socket: socket.to_owned(), inode: 0 }),
         pane: environment.get(environment::PANE_NAME).filter(|pane| !pane.is_empty()).cloned(),
         directory: here.map(|here| here.display().to_string()),
+        token: environment.get(environment::PANE_TOKEN).filter(|token| !token.is_empty()).cloned(),
     };
     let mut body_from = None;
     let mut policy_from = None;

@@ -244,6 +244,7 @@ impl Shared {
                     api_panes: BTreeMap::new(),
                     cause: None,
                     pane_operations: Operations::from_saved(pane_operations),
+                    delegations: crate::delegation::Delegations::default(),
                 }),
                 stopping,
                 instance,
@@ -553,6 +554,8 @@ pub(crate) struct Session {
     replacing: Replacing,
     /// Set when a stop was asked for while a handoff ran, to be carried out if it fails.
     stop_deferred: bool,
+    /// Active delegated attachment tokens (`MUSTER_PANE_TOKEN`), bound to live terminal clients.
+    delegations: crate::delegation::Delegations,
 }
 
 /// What a stop asked for does, given where a handoff stands.
@@ -711,6 +714,7 @@ pub(crate) struct Resuming<'a> {
     pub(crate) nudged: bool,
     pub(crate) kept_after_maker_closed: bool,
     pub(crate) hidden_from: Option<&'a persist::ClosedTab>,
+    pub(crate) delegations: &'a [proto::handoff::DelegatedAttachment],
 }
 
 pub(crate) struct HandedCanvas {
@@ -728,6 +732,7 @@ pub(crate) struct HandedPane {
     pub(crate) stalls_told: Vec<StallTold>,
     pub(crate) block: Option<Block>,
     pub(crate) nudged: bool,
+    pub(crate) delegations: Vec<proto::handoff::DelegatedAttachment>,
 }
 
 /// Why a daemon being replaced refuses a request that changes anything. A caller that means to
@@ -1632,7 +1637,9 @@ impl Session {
                 | P::WriteCanvas(_)
                 | P::ReadCanvas(_)
                 | P::StoreImage(_)
-                | P::Send(_) => Reply::unsupported(),
+                | P::Send(_)
+                | P::Delegate(_)
+                | P::RevokeDelegation(_) => Reply::unsupported(),
             },
             _ => Reply::unsupported(),
         };
@@ -3132,7 +3139,11 @@ impl Session {
         &self,
         report: &pane_request::Report,
         sender: Option<&crate::attribution::Sender>,
+        delegated: Option<&crate::delegation::Authenticated>,
     ) -> bool {
+        if let Some(auth) = delegated {
+            return report.pane == auth.pane && report.agent == auth.agent;
+        }
         let Some(crate::attribution::Sender::Agent(sender)) = sender else { return false };
         let Some(index) = self.pane_index(&report.pane) else { return false };
         let pane = &self.panes[index];
@@ -3143,6 +3154,144 @@ impl Session {
                     && terminal.io.foreground_group().and_then(|group| u32::try_from(group).ok())
                         == Some(sender.group)
             })
+    }
+
+    /// Authenticates a delegated attachment token against active panes and live client processes.
+    pub(crate) fn authenticate_delegation(
+        &mut self,
+        token: &str,
+    ) -> Result<crate::delegation::Authenticated, String> {
+        let panes: HashSet<String> = self
+            .panes
+            .iter()
+            .filter(|pane| pane.body.terminal().is_some())
+            .map(|pane| pane.record.pane.clone())
+            .collect();
+        self.delegations.authenticate(token, |id| panes.contains(id), pty::process_started)
+    }
+
+    /// Positively attributes `sender` to `pane_name`'s live foreground agent, returning the
+    /// canonical pane id, agent id, and bound terminal client `(pid, started)`.
+    fn verify_foreground_agent(
+        &self,
+        pane_name: &str,
+        sender: Option<&crate::attribution::Sender>,
+    ) -> Result<(String, String, i32, u64), Reply> {
+        let pane_id = self.resolve_pane_name(pane_name)?;
+        let Some(sender) = sender else {
+            return Err(Reply::refused(
+                "cannot attribute this request to a pane's foreground agent; delegated \
+                 attachments can only be managed by the pane's own agent process",
+            ));
+        };
+        let nearest = match sender {
+            crate::attribution::Sender::Server(server) => {
+                return Err(Reply::refused(server.refusal(crate::attribution::Asked::Request)));
+            }
+            crate::attribution::Sender::Agent(nearest) => nearest,
+        };
+        let index = self.terminal_index(&pane_id)?;
+        let pane = &self.panes[index];
+        let Some(own_agent) = pane.record.agent.as_deref() else {
+            return Err(Reply::refused(format!(
+                "pane {pane_id} has no identified foreground agent to delegate for"
+            )));
+        };
+        let terminal = pane.body.terminal().expect("terminal_index checked terminal");
+        let fg_group = terminal.io.foreground_group().and_then(|group| u32::try_from(group).ok());
+        if own_agent != nearest.agent
+            || terminal.io.agent_group() != Some(nearest.group)
+            || fg_group != Some(nearest.group)
+        {
+            return Err(Reply::refused(format!(
+                "pane {pane_id} runs {own_agent}, and this request came from {} (pid {}) outside \
+                 the pane's foreground agent process group",
+                nearest.agent, nearest.pid
+            )));
+        }
+        let Ok(client_pid) = i32::try_from(nearest.pid) else {
+            return Err(Reply::refused("foreground agent process id is out of range"));
+        };
+        let Some(client_started) = pty::process_started(client_pid) else {
+            return Err(Reply::refused(format!(
+                "foreground agent process {} is no longer running",
+                nearest.pid
+            )));
+        };
+        Ok((pane_id, own_agent.to_string(), client_pid, client_started))
+    }
+
+    /// Mints a delegated attachment token bound to the calling pane's foreground agent process.
+    pub(crate) fn mint_delegation(
+        &mut self,
+        request: &pane_request::Delegate,
+        sender: Option<&crate::attribution::Sender>,
+    ) -> Reply {
+        if self.replacing != Replacing::No {
+            return Reply::refused(HANDING_OVER);
+        }
+        let (pane, agent, client_pid, client_started) =
+            match self.verify_foreground_agent(&request.pane, sender) {
+                Ok(verified) => verified,
+                Err(refused) => return refused,
+            };
+        match self.delegations.mint(
+            pane.clone(),
+            agent,
+            request.attachment.clone(),
+            client_pid,
+            client_started,
+            pty::process_started,
+        ) {
+            Ok(token) => Reply {
+                outcome: Outcome::Done,
+                reason: String::new(),
+                detail: Some(Box::new(Detail::Delegated(proto::Delegated { token, pane }))),
+            },
+            Err(why) => Reply::refused(why),
+        }
+    }
+
+    /// Revokes a delegated attachment, either by self-presenting a valid token or through
+    /// positive attribution to the pane's foreground agent.
+    pub(crate) fn revoke_delegation(
+        &mut self,
+        request: &pane_request::RevokeDelegation,
+        sender: Option<&crate::attribution::Sender>,
+    ) -> Reply {
+        if self.replacing != Replacing::No {
+            return Reply::refused(HANDING_OVER);
+        }
+        if let Some(token) = request.token.as_deref() {
+            let panes: HashSet<String> = self
+                .panes
+                .iter()
+                .filter(|pane| pane.body.terminal().is_some())
+                .map(|pane| pane.record.pane.clone())
+                .collect();
+            return match self.delegations.revoke_by_token(
+                token,
+                |id| panes.contains(id),
+                pty::process_started,
+            ) {
+                Ok(_) => Reply::done(),
+                Err(why) => Reply::refused(why),
+            };
+        }
+        let (pane, _, _, _) = match self.verify_foreground_agent(&request.pane, sender) {
+            Ok(verified) => verified,
+            Err(refused) => return refused,
+        };
+        match self.delegations.revoke_for_pane(
+            &pane,
+            &request.attachment,
+            request.all,
+            pty::process_started,
+        ) {
+            Ok(0) => Reply::already(),
+            Ok(_) => Reply::done(),
+            Err(why) => Reply::refused(why),
+        }
     }
 
     /// Facts the agent in a pane states about itself.
@@ -4268,6 +4417,7 @@ impl Session {
     fn forget(&mut self, pane: &str, reason: proto::CloseReason, exit_status: Option<i32>) {
         let Some(index) = self.pane_index(pane) else { return };
         let removed = self.panes.remove(index);
+        self.delegations.remove_pane(pane);
         // A daemon that stops or hands over closes its panes without ending anything: they come
         // back, with their waits, from what it wrote or hands on.
         if !self.stopping && self.replacing == Replacing::No {
@@ -5865,6 +6015,7 @@ impl Session {
                         stalls_told: terminal.stalls_told.clone(),
                         block: terminal.block,
                         nudged: terminal.compaction.nudged(),
+                        delegations: self.delegations.export_pane(&pane.record.pane),
                     })
                 })
                 .collect(),
@@ -5897,6 +6048,7 @@ impl Session {
             };
             handed.record = live_record(pane);
             handed.nudged = terminal.compaction.nudged();
+            handed.delegations = self.delegations.export_pane(&pane.record.pane);
         }
         for handed in &mut handing.canvases {
             let Some(pane) = self.panes.iter().find(|pane| {
@@ -6039,8 +6191,9 @@ impl Session {
             self.carried_blocks.insert(name.clone(), block);
         }
         if let Some(need) = resuming.maker_told {
-            self.carried_told.insert(name, need);
+            self.carried_told.insert(name.clone(), need);
         }
+        self.delegations.adopt_pane(&name, resuming.delegations.to_vec(), pty::process_started);
         terminal.describe_session(&mut pane.record);
         self.panes.push(pane);
         Ok(())
@@ -6254,15 +6407,20 @@ impl Session {
     /// `--pane otter`. A name no pane answers to is left as it is, and the report is then refused
     /// NOT_THERE; one several answer to, or one a renamed pane gave up, is refused saying so.
     pub(crate) fn resolve_report_pane(&self, service: &mut Service) -> Result<(), Reply> {
-        use muster_core::pane_address::{self, Address, Candidate};
         let Service::Pane(proto::PaneRequest {
             request: Some(pane_request::Request::Report(report)),
         }) = service
         else {
             return Ok(());
         };
-        if self.pane_index(&report.pane).is_some() {
-            return Ok(());
+        report.pane = self.resolve_pane_name(&report.pane)?;
+        Ok(())
+    }
+
+    fn resolve_pane_name(&self, name: &str) -> Result<String, Reply> {
+        use muster_core::pane_address::{self, Address, Candidate};
+        if self.pane_index(name).is_some() {
+            return Ok(name.to_string());
         }
         // No machine: a report goes to the daemon holding the pane, so `otter@machine` asks
         // nothing a callsign alone does not.
@@ -6277,12 +6435,11 @@ impl Session {
                 former: &pane.record.former_labels,
             })
             .collect();
-        match pane_address::resolve(&report.pane, &candidates) {
-            Address::Pane(id) => report.pane = id,
-            Address::AsTyped => {}
-            Address::Ambiguous(why) | Address::Renamed(why) => return Err(Reply::refused(why)),
+        match pane_address::resolve(name, &candidates) {
+            Address::Pane(id) => Ok(id),
+            Address::AsTyped => Ok(name.to_string()),
+            Address::Ambiguous(why) | Address::Renamed(why) => Err(Reply::refused(why)),
         }
-        Ok(())
     }
 
     fn pane_index(&self, pane: &str) -> Option<usize> {
@@ -7636,6 +7793,7 @@ mod tests {
                     nudged: false,
                     kept_after_maker_closed: false,
                     hidden_from: None,
+                    delegations: &[],
                 },
             )
             .unwrap();

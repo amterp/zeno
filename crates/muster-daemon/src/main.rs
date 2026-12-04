@@ -13,6 +13,8 @@ mod compaction;
 mod control;
 mod daemon_log;
 mod data;
+mod delegate;
+mod delegation;
 mod descriptors;
 mod detect;
 mod effects;
@@ -87,6 +89,7 @@ const API_FLUSH: Duration = Duration::from_secs(1);
 const HANDED_OFF_FLUSH: Duration = Duration::from_secs(4);
 
 const USAGE: &str = "usage: muster-daemon [--socket PATH] [--data DIR] [--launch TOKEN]\n       muster-daemon report ...\n       \
+    muster-daemon delegate ...\n       \
     muster-daemon replace ...\n\n\
     Serves Muster's panes on this machine. Without --socket, listens where this install's \
     daemon listens: $MUSTER_HOME/daemon/<install>.sock. Its log and its saved tabs are beside \
@@ -97,12 +100,15 @@ const USAGE: &str = "usage: muster-daemon [--socket PATH] [--data DIR] [--launch
     is repeated to every client in its welcome, so whoever started it can tell it from a \
     daemon somebody else started on the same socket. `report` \
     tells the daemon of the pane it runs in what the agent there says about itself; \
-    `muster-daemon report --help` says how. `replace` hands a running daemon's panes to another \
+    `muster-daemon report --help` says how. `delegate` mints or revokes a delegated attachment \
+    token (`MUSTER_PANE_TOKEN`) for an out-of-process-group worker; `muster-daemon delegate \
+    --help` says how. `replace` hands a running daemon's panes to another \
     daemon without ending any; `muster-daemon replace --help` says how.";
 
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         Some("report") => return report::run(std::env::args().skip(2)),
+        Some("delegate") => return delegate::run(std::env::args().skip(2)),
         Some("replace") => return replace::run(std::env::args().skip(2)),
         Some("ssh") => return ssh::run(std::env::args().skip(2)),
         _ => {}

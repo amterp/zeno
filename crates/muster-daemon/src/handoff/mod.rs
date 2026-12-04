@@ -875,6 +875,7 @@ fn adopt_terminal(
             nudged: pane.nudged,
             kept_after_maker_closed,
             hidden_from,
+            delegations: &pane.delegations,
         },
     );
     adopted.or_else(|problem| refuse(link, problem))
@@ -971,6 +972,7 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane) -> Result<(), String> {
             wait_started_ms: pane.turns.wait_started_ms,
             wait_noticed: pane.turns.wait_noticed,
             nudged: pane.nudged,
+            delegations: pane.delegations.clone(),
         })),
     )?;
     for piece in replay.chunks(PIECE) {

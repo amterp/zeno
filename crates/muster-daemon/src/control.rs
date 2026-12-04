@@ -424,19 +424,46 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
             Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::StopLinkedDaemon(asked)),
             })) => Handled::Reply(shared.machine_links.stop_linked_daemon(&asked)),
+            Some(Service::Pane(proto::PaneRequest {
+                request: Some(pane_request::Request::Delegate(req)),
+            })) => Handled::Reply(locked().mint_delegation(&req, sender.as_ref())),
+            Some(Service::Pane(proto::PaneRequest {
+                request: Some(pane_request::Request::RevokeDelegation(req)),
+            })) => Handled::Reply(locked().revoke_delegation(&req, sender.as_ref())),
             // Outside the session's lock: messages have their own (crate::messages).
-            Some(Service::Msg(message)) => {
-                let handled = match &sender {
-                    Some(attribution::Sender::Server(server)) => {
-                        messages::Handled::Reply(messages::through_server(&message, server))
-                    }
-                    Some(attribution::Sender::Agent(nearest)) => {
-                        match from_agent(shared, message, nearest) {
-                            Ok(message) => messages::handle(shared, message, &|| hung_up(&stream)),
-                            Err(refused) => messages::Handled::Reply(refused),
+            Some(Service::Msg(mut message)) => {
+                let handled = if let Some(token) =
+                    message.caller.as_mut().and_then(|caller| caller.token.take())
+                {
+                    let auth = shared.lock().authenticate_delegation(&token);
+                    match auth {
+                        Ok(auth) => {
+                            if let Some(caller) = message.caller.as_mut() {
+                                caller.pane = Some(auth.pane);
+                            }
+                            messages::handle(shared, message, &|| hung_up(&stream))
                         }
+                        Err(why) => messages::Handled::Reply(messages::refused_as(
+                            "",
+                            "invalid_token",
+                            &why,
+                        )),
                     }
-                    None => messages::handle(shared, message, &|| hung_up(&stream)),
+                } else {
+                    match &sender {
+                        Some(attribution::Sender::Server(server)) => {
+                            messages::Handled::Reply(messages::through_server(&message, server))
+                        }
+                        Some(attribution::Sender::Agent(nearest)) => {
+                            match from_agent(shared, message, nearest) {
+                                Ok(message) => {
+                                    messages::handle(shared, message, &|| hung_up(&stream))
+                                }
+                                Err(refused) => messages::Handled::Reply(refused),
+                            }
+                        }
+                        None => messages::handle(shared, message, &|| hung_up(&stream)),
+                    }
                 };
                 match handled {
                     messages::Handled::Reply(reply) => Handled::Reply(reply),
@@ -448,6 +475,21 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
                 }
             }
             Some(mut service) => {
+                // Authenticate any delegated token on a report before pane resolution so the
+                // token overrides `MUSTER_PANE` and an invalid token is refused immediately.
+                let delegated = match authenticate_report_token(shared, &mut service) {
+                    Ok(delegated) => delegated,
+                    Err(reply) => {
+                        let session = locked();
+                        answer(
+                            &session,
+                            &outbox,
+                            reply,
+                            Answered::after(request.id, name, received, lock),
+                        );
+                        continue;
+                    }
+                };
                 // The report's own pane first, so the wait's sender is compared with its id. The
                 // lock is let go before the sender is resolved, which takes it again.
                 let resolved = locked().resolve_report_pane(&mut service);
@@ -465,7 +507,14 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
                 }
                 let (_canvas, mut session) = shared
                     .lock_canvas_change(&mut locked, |session| session.changes_canvas(&service));
-                match handle(&mut session, service, sender.as_ref(), &outbox, shared) {
+                match handle(
+                    &mut session,
+                    service,
+                    sender.as_ref(),
+                    delegated.as_ref(),
+                    &outbox,
+                    shared,
+                ) {
                     Handled::Snapshot(reply) => {
                         let timing = Answered::after(request.id, name, received, lock);
                         answer(&session, &outbox, reply, timing);
@@ -544,17 +593,20 @@ pub(crate) fn handle(
     session: &mut Session,
     mut service: Service,
     sender: Option<&attribution::Sender>,
+    delegated: Option<&crate::delegation::Authenticated>,
     outbox: &Outbox,
     shared: &Shared,
 ) -> Handled {
-    if let Some(refused) = sender.and_then(|sender| session.foreign_report(&service, sender)) {
+    if delegated.is_none()
+        && let Some(refused) = sender.and_then(|sender| session.foreign_report(&service, sender))
+    {
         return Handled::Reply(refused);
     }
     if let Service::Pane(proto::PaneRequest {
         request: Some(pane_request::Request::Report(report)),
     }) = &mut service
         && (report.session_transcript.is_some() || report.accepted_prompt.is_some())
-        && !session.is_from_its_harness(report, sender)
+        && !session.is_from_its_harness(report, sender, delegated)
     {
         report.session_transcript = None;
         report.accepted_prompt = None;
@@ -625,20 +677,45 @@ fn sender_of(
     attribution::sender(peer, &manifests)
 }
 
+fn authenticate_report_token(
+    shared: &Shared,
+    service: &mut Service,
+) -> Result<Option<crate::delegation::Authenticated>, Reply> {
+    let Service::Pane(proto::PaneRequest { request: Some(pane_request::Request::Report(report)) }) =
+        service
+    else {
+        return Ok(None);
+    };
+    let Some(token) = report.token.take() else {
+        return Ok(None);
+    };
+    let auth = shared.lock().authenticate_delegation(&token).map_err(Reply::refused)?;
+    report.pane.clone_from(&auth.pane);
+    Ok(Some(auth))
+}
+
 /// Whether `service` names who it is from in a way a walk can contradict. A msg request naming
 /// neither a pane nor an inbox is the person's, which nothing here ties to a process, and a peer
-/// daemon's link names neither.
+/// daemon's link names neither. Requests carrying a delegated attachment token authenticate via
+/// that token instead and skip the walk.
 fn attributed(service: Option<&Service>) -> Option<attribution::Asked> {
     match service? {
-        Service::Pane(proto::PaneRequest { request: Some(pane_request::Request::Report(_)) }) => {
-            Some(attribution::Asked::Report)
+        Service::Pane(proto::PaneRequest {
+            request: Some(pane_request::Request::Report(report)),
+        }) if report.token.is_none() => Some(attribution::Asked::Report),
+        Service::Pane(proto::PaneRequest { request: Some(pane_request::Request::Delegate(_)) }) => {
+            Some(attribution::Asked::Request)
         }
+        Service::Pane(proto::PaneRequest {
+            request: Some(pane_request::Request::RevokeDelegation(revoke)),
+        }) if revoke.token.is_none() => Some(attribution::Asked::Request),
         Service::Msg(request) => request
             .caller
             .as_ref()
             .filter(|caller| {
-                caller.pane.as_deref().is_some_and(|pane| !pane.is_empty())
-                    || caller.inbox.is_some()
+                caller.token.is_none()
+                    && (caller.pane.as_deref().is_some_and(|pane| !pane.is_empty())
+                        || caller.inbox.is_some())
             })
             .map(|_| attribution::Asked::Request),
         _ => None,

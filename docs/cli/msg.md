@@ -36,7 +36,10 @@ Every verb works out who is asking, in this order:
 - `--as NAME`, on any verb.
 - The Claude Code session it runs in, from `$CLAUDE_CODE_MESSAGING_SOCKET`, which Claude Code
   sets in every command a session runs.
-- The pane it runs in, from `$MUSTER_PANE`, once the daemon has found an agent there.
+- The pane it runs in, from `$MUSTER_PANE_TOKEN` (a delegated attachment token minted by the pane's
+  foreground agent for an out-of-process-group worker; overrides `$MUSTER_PANE` and is refused,
+  never ignored, when invalid or expired) or from `$MUSTER_PANE`, once the daemon has found an
+  agent there.
 - Otherwise the human: a person's own shell has no agent identity, and is `@human`. So is a
   shell in an open pane with no agent in it. On a devenv the laptop has linked to, that is you as the
   laptop's member, `@human@<laptop>` (below).
@@ -726,7 +729,10 @@ harness's server that runs every session's commands, as Codex's shared app-serve
 the environment of whichever session started the server, so it is refused, naming the server and
 what to do (`muster docs limits`). An agent the pane's agent started, such as a `claude -p` from
 its shell, posts as the pane too, but its `read` and `wait` are refused, so its messaging hooks
-leave the pane's messages to the pane's own agent.
+leave the pane's messages to the pane's own agent. A detached worker that received a valid
+`$MUSTER_PANE_TOKEN` from the pane's foreground agent (`muster-daemon delegate mint`) acts as the
+pane's own agent for `post`, `read`, and `wait`, skipping the process-group walk; an invalid,
+revoked, or expired token is refused rather than ignored.
 
 ## Across machines
 

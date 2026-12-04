@@ -2268,7 +2268,7 @@ pub(super) fn refused(caller: &str, refusal: &Refusal) -> Reply {
     refused_as(caller, refusal.code(), &words(refusal))
 }
 
-pub(super) fn refused_as(caller: &str, code: &str, reason: &str) -> Reply {
+pub(crate) fn refused_as(caller: &str, code: &str, reason: &str) -> Reply {
     let answer = proto::MsgAnswer {
         caller: caller.to_string(),
         refusal: code.to_string(),
@@ -2956,6 +2956,7 @@ mod tests {
                 inbox,
                 pane: Some("p1".to_string()),
                 directory: None,
+                token: None,
             };
             let request = proto::MsgRequest { caller: Some(caller), request: Some(request) };
             let caller = as_nested(request, its_own).caller.unwrap();

@@ -3,6 +3,7 @@
 mod argv;
 mod asking_for_a_window;
 mod claude_code_hooks;
+mod delegation;
 mod docs;
 mod driving_a_window;
 mod events;

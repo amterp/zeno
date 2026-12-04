@@ -64,7 +64,7 @@ enum Unreported {
     AnswerLost(String),
 }
 
-const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--context-used PERCENT] \
+const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [--context-used PERCENT] \
     [--context-tokens COUNT] \
     [--context-session ID] [--model NAME] [--effort LEVEL] [--cost-usd DOLLARS] [--subagent-started | --subagent-stopped] \
     [--fact KEY=VALUE]... [--waiting TEXT [--until-exits PID | --until-message-from SENDER]] [--clear] \
@@ -283,12 +283,13 @@ struct Filled {
     came_up_empty: bool,
 }
 
-/// Whether a report holds nothing beyond its pane and the agent sending it.
+/// Whether a report holds nothing beyond its pane, agent, and delegation token.
 fn says_nothing(report: &pane_request::Report) -> bool {
     *report
         == pane_request::Report {
             pane: report.pane.clone(),
             agent: report.agent.clone(),
+            token: report.token.clone(),
             ..pane_request::Report::default()
         }
 }
@@ -325,6 +326,7 @@ fn parse(
 ) -> Result<Parsed, String> {
     let mut report = pane_request::Report::default();
     let mut pane = None;
+    let mut token = None;
     let mut facts = HashMap::new();
     let mut compaction_in = None;
     let mut transcript_path = None;
@@ -333,6 +335,7 @@ fn parse(
         let mut value = |flag: &str| arguments.next().ok_or(format!("{flag} needs a value"));
         match argument.as_str() {
             "--pane" => pane = Some(value("--pane")?),
+            "--token" => token = Some(parse_token(&value("--token")?)?),
             "--context-used" => {
                 let given = value("--context-used")?;
                 let percent = given.trim_end_matches('%');
@@ -407,10 +410,31 @@ fn parse(
             Some(proto::SessionTranscript { session_id: session_id.clone(), path, directory });
     }
     report.facts = facts;
-    report.pane = pane.or_else(|| environment("MUSTER_PANE")).ok_or(
-        "MUSTER_PANE is not set, so this is not running in a Muster pane; name one with --pane",
-    )?;
+    report.token = token.or_else(|| environment("MUSTER_PANE_TOKEN").filter(|t| !t.is_empty()));
+    report.pane = resolve_pane(pane, environment("MUSTER_PANE"), report.token.is_some())?;
     Ok(Parsed::Report(Box::new(report), compaction_in))
+}
+
+fn parse_token(given: &str) -> Result<String, String> {
+    if given.is_empty() {
+        return Err("--token cannot be empty".to_string());
+    }
+    Ok(given.to_string())
+}
+
+fn resolve_pane(
+    flag: Option<String>,
+    env: Option<String>,
+    has_token: bool,
+) -> Result<String, String> {
+    match flag.or_else(|| env.filter(|pane| !pane.is_empty())) {
+        Some(pane) => Ok(pane),
+        None if has_token => Ok(String::new()),
+        None => Err(
+            "MUSTER_PANE is not set, so this is not running in a Muster pane; name one with --pane"
+                .to_string(),
+        ),
+    }
 }
 
 fn parse_context_tokens(report: &mut pane_request::Report, given: &str) -> Result<(), String> {
@@ -590,6 +614,17 @@ fn send(
         .map_err(|error| unsent(error.to_string()))?;
     if welcome.protocol.unwrap_or_default().minor < proto::version::SESSION_TRANSCRIPTS {
         report.session_transcript = None;
+    }
+    if report.token.is_some()
+        && let Some(why) = proto::version::too_old(
+            "the daemon",
+            welcome.protocol.as_ref(),
+            proto::version::DELEGATED_ATTACHMENTS,
+            "accept a delegated attachment token",
+            "reported",
+        )
+    {
+        return Err(unsent(why));
     }
     if report.waiting_until_message_from.is_some()
         && let Some(why) = proto::version::too_old(
@@ -1032,5 +1067,31 @@ mod tests {
             "{sent:?}"
         );
         assert!(took < step * 9 / 5, "the report waited {took:?}");
+    }
+
+    #[test]
+    fn report_reads_token_from_env_or_flag_allows_omitted_pane_and_refuses_empty_flag() {
+        let from_env = parse(["--context-used", "50"].into_iter().map(String::from), |name| {
+            (name == "MUSTER_PANE_TOKEN").then(|| "mdt_tok".to_string())
+        })
+        .unwrap();
+        let Parsed::Report(report, _) = from_env else { panic!("expected report") };
+        assert_eq!(report.token.as_deref(), Some("mdt_tok"));
+        assert_eq!(report.pane, "");
+
+        let from_flag = parse(
+            ["--token", "mdt_flag", "--pane", "p2", "--context-used", "10"]
+                .into_iter()
+                .map(String::from),
+            |_| None,
+        )
+        .unwrap();
+        let Parsed::Report(report, _) = from_flag else { panic!("expected report") };
+        assert_eq!(report.token.as_deref(), Some("mdt_flag"));
+        assert_eq!(report.pane, "p2");
+
+        let empty_flag =
+            parse(["--token", ""].into_iter().map(String::from), |_| Some("p1".to_string()));
+        assert!(empty_flag.is_err(), "explicit empty --token must be refused");
     }
 }

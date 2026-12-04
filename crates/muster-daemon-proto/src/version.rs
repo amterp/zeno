@@ -26,6 +26,11 @@ pub const MACHINE_LINKS: u32 = 20;
 /// one drops such frames unread, so neither side opens a channel to it.
 pub const API_OVER_LINK: u32 = 20;
 
+/// The first minor whose daemon mints, revokes, and authenticates delegated attachment tokens
+/// (`MUSTER_PANE_TOKEN`). An older daemon drops the token field unread and would act on
+/// `MUSTER_PANE` instead, so clients refuse before sending a request carrying a token.
+pub const DELEGATED_ATTACHMENTS: u32 = 20;
+
 /// The first minor whose reports can attach live transcript provenance.
 pub const SESSION_TRANSCRIPTS: u32 = 19;
 
@@ -161,6 +166,9 @@ pub fn send_needs(presses_keys: bool) -> Option<(&'static str, u32)> {
 /// answered as a plain wait rewakes the session at the end of every turn. And it refuses a
 /// request it does not know as though messaging were missing altogether.
 pub fn msg_needs(request: &crate::MsgRequest) -> Option<(&'static str, u32)> {
+    if request.caller.as_ref().is_some_and(|caller| caller.token.is_some()) {
+        return Some(("accept a delegated attachment token", DELEGATED_ATTACHMENTS));
+    }
     match &request.request {
         Some(Asked::Log(log)) if log.newest.is_some() || log.before.is_some() => {
             Some(("send a log a page at a time", PAGED_LOG))
@@ -247,5 +255,17 @@ mod tests {
         );
         assert!(too_old("d", Some(&PROTOCOL), HIDDEN_AND_QUIET, "hide", "changed").is_none());
         assert!(too_old("d", None, KEYS_IN_A_SEND, "press keys", "sent").is_some());
+    }
+
+    #[test]
+    fn a_msg_request_carrying_a_delegated_token_needs_delegation_protocol() {
+        let request = crate::MsgRequest {
+            caller: Some(crate::msg_request::Caller {
+                token: Some("mdt_tok".to_string()),
+                ..Default::default()
+            }),
+            request: Some(Asked::Read(crate::msg_request::Read { group: None })),
+        };
+        assert_eq!(msg_needs(&request).map(|(_, minor)| minor), Some(DELEGATED_ATTACHMENTS));
     }
 }

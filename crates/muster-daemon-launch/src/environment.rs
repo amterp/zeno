@@ -11,6 +11,10 @@ use std::collections::BTreeMap;
 /// request that made the pane; renaming it breaks every pane already running.
 pub const PANE_NAME: &str = "MUSTER_PANE";
 
+/// Delegated attachment bearer token minted by a pane's foreground agent for an out-of-process-group
+/// worker. Never carried into a newly started daemon's environment.
+pub const PANE_TOKEN: &str = "MUSTER_PANE_TOKEN";
+
 /// What a pane reads to find the window it is in, which the window sets on every pane it makes.
 ///
 /// The pair with [`PANE_NAME`], and useless without it: knowing which Muster to ask is half of
@@ -243,5 +247,12 @@ mod tests {
         );
         assert_eq!(given.get("PATH").map(String::as_str), Some("/h/.muster/bin:/usr/bin:/bin"));
         assert_eq!(given.get("LANG"), None);
+    }
+
+    #[test]
+    fn a_daemon_never_inherits_a_delegated_pane_token() {
+        let env = environment(&[("HOME", "/h"), (PANE_TOKEN, "mdt_secret")]);
+        assert_eq!(for_daemon(&env, None, None).get(PANE_TOKEN), None);
+        assert_eq!(for_daemon_from_a_shell(&env, None).get(PANE_TOKEN), None);
     }
 }

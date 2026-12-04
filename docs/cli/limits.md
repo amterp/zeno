@@ -562,6 +562,19 @@ stop`, and `codex --no-daemon` keeps a single session out of it. `muster msg` ru
 app-server is refused the same way, saying the same: taken, a post would be the first session's,
 and a read would hand the first session's messages to whichever session asked.
 
+A harness that splits into a thin terminal client inside the pane and a detached worker outside its
+process group (such as OpenCode `serve`/`attach`, Codex app-server, or Pi RPC mode) can vouch for
+its worker with a delegated attachment token. The terminal client runs `muster-daemon delegate mint`
+(which requires positive attribution to the pane's foreground agent; an inconclusive walk does not
+mint) and passes the returned bearer token to the worker, which sets `MUSTER_PANE_TOKEN` for the
+hooks and shell commands it starts. The token is bound to the terminal client's process (pid and
+start time) and attachment slot, never logged or persisted to disk, and dies when the client exits,
+the pane closes, the attachment is revoked (`muster-daemon delegate revoke`), or the client mints a
+replacement for the same attachment (as on a session switch). A `muster-daemon report` (any field,
+including transcript provenance) or `muster msg` carrying a valid token skips the process-group walk
+and acts as the token's pane, overriding `$MUSTER_PANE` when the two disagree. An invalid, revoked,
+or expired token is refused and never ignored.
+
 ## A reopened maker brings back helpers on its own machine only
 
 A helper closes with its maker wherever each of them is, but only a helper on the maker's own

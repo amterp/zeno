@@ -193,7 +193,7 @@ fn handled(
     }
     session.cause =
         Some(Cause { connection: caller.connection, correlation: correlation.to_string() });
-    let handled = crate::control::handle(&mut session, service, None, &caller.outbox, shared);
+    let handled = crate::control::handle(&mut session, service, None, None, &caller.outbox, shared);
     session.cause = None;
     Ok(handled)
 }
