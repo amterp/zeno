@@ -45,15 +45,17 @@ else:
             while True:
                 signal.pause()
         if "--exact" not in args:
+            print("test failed_before_hang ... FAILED", flush=True)
             print("test finished_late has been running for over 60 seconds", flush=True)
             print("test finished_late ... ok", flush=True)
-            print("test waiting_for_reader has been running for over 60 seconds", flush=True)
+            if not os.environ.get("FIXTURE_UNNAMED_HANG"):
+                print("test waiting_for_reader has been running for over 60 seconds", flush=True)
         with open("test.fifo", "w"):
             raise AssertionError("the fixture opened a FIFO with no reader")
 """
 
 
-def check(split):
+def check(split, name_hang=True):
     with tempfile.TemporaryDirectory(prefix="muster-run-tests-") as directory:
         root = Path(directory)
         (root / "Cargo.toml").write_text('[package]\nname = "fixture"\n')
@@ -71,6 +73,8 @@ def check(split):
             times.parent.mkdir(parents=True)
             times.write_text(json.dumps({key: 0.5}))
 
+        env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "PYTHONPATH": str(TOOLS)}
+        env["FIXTURE_UNNAMED_HANG"] = "" if name_hang else "1"
         result = subprocess.run(
             [
                 sys.executable,
@@ -81,7 +85,7 @@ def check(split):
                 "--jobs", "2", *args,
             ],
             cwd=root,
-            env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "PYTHONPATH": str(TOOLS)},
+            env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -96,9 +100,12 @@ def check(split):
         reruns = subprocess.check_output(
             [sys.executable, str(TOOLS / "failed-tests.py"), str(log)], text=True
         )
-        assert reruns.strip() == (
-            "cargo test -p fixture --test blocked -- --exact waiting_for_reader"
-        ), result.stdout
+        expected = "cargo test -p fixture --test blocked"
+        if split:
+            expected += " -- --exact waiting_for_reader"
+        elif name_hang:
+            expected += " -- --exact failed_before_hang waiting_for_reader"
+        assert reruns.strip() == expected, result.stdout
         known = json.loads(times.read_text())
         assert known.get(key) == (0.5 if split else None), known
         with (root / "group.lock").open() as lock:
@@ -108,4 +115,5 @@ def check(split):
 if __name__ == "__main__":
     check(split=False)
     check(split=True)
+    check(split=False, name_hang=False)
     print("Rust test runner: hung whole-binary and split jobs end with their process groups")
