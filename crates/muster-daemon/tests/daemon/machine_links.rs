@@ -237,7 +237,7 @@ fn a_reverse_unix_forward_rebinds_when_its_linked_daemon_is_replaced() {
     machine_link(&mut control, "devenv");
 
     let private = ssh.far.root().join("forward");
-    std::fs::DirBuilder::new().mode(0o700).create(&private).unwrap();
+    DirBuilder::new().mode(0o700).create(&private).unwrap();
     let forwarded = private.join("listen");
     let target = private.join("target");
     let listener = UnixListener::bind(&target).unwrap();
