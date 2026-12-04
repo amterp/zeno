@@ -127,8 +127,17 @@ struct Submitted {
     answer: Option<Sender<Progress>>,
     /// How many times it was carried out before; see [`Open::attempt`].
     attempt: u32,
-    /// The machine a retried submission ended `lost` to.
-    lost_to: Option<String>,
+    /// Where a retried submission ended `lost`.
+    lost_to: Option<LostTo>,
+}
+
+/// The machine a submission ended `lost` to, and how it was asked there, which its retry
+/// repeats: that machine knows it only under the path it came by.
+#[derive(Debug, Clone)]
+struct LostTo {
+    machine: String,
+    /// Asked as an API request, rather than as a message posted to a group's home there.
+    requested: bool,
 }
 
 /// A submission not yet ended.
@@ -147,14 +156,16 @@ struct Open {
     carried: Option<(Origin, u64)>,
     /// The linked machine it was carried to, whose daemon ends its steps.
     awaiting: Option<String>,
+    /// Whether it was carried there as an API request.
+    requested: bool,
     /// What to carry out again on a retry, for one of this daemon's plugins' own.
     again: Option<Again>,
     /// 0, or how many times a retry has carried it out again: an answer to an earlier attempt,
     /// still queued when the retry began, is not this attempt's.
     attempt: u32,
-    /// The machine a retried submission ended `lost` to. Once it is retried, an outcome that
-    /// means that machine was not asked leaves it `lost`: it may still have run there.
-    lost_to: Option<String>,
+    /// Where a retried submission ended `lost`. Once it is retried, an outcome that means that
+    /// machine was not asked leaves it `lost`: it may still have run there.
+    lost_to: Option<LostTo>,
     at: Instant,
 }
 
@@ -178,10 +189,18 @@ struct Remembered {
     carried: Option<(Origin, u64)>,
     /// The linked machine it was carried to.
     machine: Option<String>,
+    requested: bool,
     /// What to carry out again, for one that ended `lost`.
     again: Option<Again>,
     attempt: u32,
     at: Instant,
+}
+
+impl Remembered {
+    fn lost_to(&self) -> Option<LostTo> {
+        let machine = self.machine.clone()?;
+        Some(LostTo { machine, requested: self.requested })
+    }
 }
 
 /// How often each plugin has submitted lately.
@@ -372,6 +391,7 @@ impl Intents {
                 line_done: None,
                 carried: None,
                 awaiting: None,
+                requested: false,
                 again: Some(Again { key: key.clone(), intent: intent.clone(), subjected }),
                 attempt: 0,
                 lost_to: None,
@@ -437,7 +457,7 @@ impl Intents {
         }
         let (id, attempt, lost_to) =
             if let Some(ended) = lost.and_then(|id| Some((id, table.remembered.remove(&id)?))) {
-                (ended.0, ended.1.attempt + 1, ended.1.machine)
+                (ended.0, ended.1.attempt + 1, ended.1.lost_to())
             } else {
                 table.next_id += 1;
                 (table.next_id, 0, None)
@@ -454,6 +474,7 @@ impl Intents {
                 line_done: None,
                 carried: Some(carried.clone()),
                 awaiting: None,
+                requested: false,
                 again: None,
                 attempt,
                 lost_to: lost_to.clone(),
@@ -510,7 +531,7 @@ impl Intents {
             return Err(Declined::because("unreachable"));
         }
         let Some(lost) = table.remembered.remove(&id) else { return Ok(()) };
-        let (attempt, lost_to) = (lost.attempt + 1, lost.machine);
+        let (attempt, lost_to) = (lost.attempt + 1, lost.lost_to());
         let Again { key, intent, subjected } = again.clone();
         table.open.insert(
             id,
@@ -525,6 +546,7 @@ impl Intents {
                 carried: None,
                 awaiting: None,
                 again: Some(again),
+                requested: lost_to.as_ref().is_some_and(|lost| lost.requested),
                 attempt,
                 lost_to: lost_to.clone(),
                 at: Instant::now(),
@@ -592,11 +614,13 @@ impl Intents {
         Self::finish(table, out, id, step, outcome, reason);
     }
 
-    /// Marks submission `id` as carried to `machine`, whose daemon ends its steps.
-    fn await_machine(&self, id: u64, machine: &str) {
+    /// Marks submission `id` as carried to `machine`, whose daemon ends its steps: as an API
+    /// request when `requested`, or else as a message to a group's home there.
+    fn await_machine(&self, id: u64, machine: &str, requested: bool) {
         let mut table = poison::lock(&self.table, "daemon.plugins.intents");
         if let Some(open) = table.open.get_mut(&id) {
             open.awaiting = Some(machine.to_string());
+            open.requested = requested;
         }
     }
 
@@ -715,7 +739,8 @@ impl Intents {
             done: steps,
             lost,
             carried: open.carried,
-            machine: open.awaiting.or(open.lost_to),
+            machine: open.awaiting.or(open.lost_to.map(|lost| lost.machine)),
+            requested: open.requested,
             again: open.again.filter(|_| lost),
             attempt: open.attempt,
             at: now,
@@ -850,14 +875,16 @@ impl Carried {
 
 fn carry(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) -> Carried {
     let Submitted { id, plugin, key, intent, answer, .. } = submitted;
-    // A retry asks the machine it was lost to, which may remember it, even once the pane is no
-    // longer seen here; while that machine cannot be asked it stays `lost`.
-    if let Some(machine) = &submitted.lost_to {
-        let reaching = shared.api.linked.named(machine).filter(|held| held.carrier.is_some());
+    // A retry asks the machine it was lost to as it asked first, since that machine remembers
+    // it only under that path: a request again even once the pane is no longer seen here, and a
+    // message posted again under its operation. While that machine cannot be asked it stays
+    // `lost`.
+    if let Some(lost) = &submitted.lost_to {
+        let reaching = shared.api.linked.named(&lost.machine).filter(|held| held.carrier.is_some());
         let Some(reaching) = reaching else {
             return Carried::Ended { outcome: "lost", reason: None };
         };
-        if acts_on_its_pane(intent) && matches!(elsewhere(shared, intent), Elsewhere::Here) {
+        if lost.requested {
             return carry_elsewhere(shared, intents, submitted, &reaching);
         }
     }
@@ -949,19 +976,6 @@ fn carry(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submitted) ->
             said(intents, submitted.id, carry_message(shared, intents, submitted))
         }
     }
-}
-
-/// Whether an intent is carried to another machine only as a request about its pane there, and
-/// never as a message to a group's home.
-fn acts_on_its_pane(intent: &Intent) -> bool {
-    matches!(
-        intent,
-        Intent::Compact { .. }
-            | Intent::Clear { .. }
-            | Intent::Cancel { .. }
-            | Intent::TypeWhenReady { .. }
-            | Intent::CloseOrphan { .. }
-    )
 }
 
 /// Which machine carries an intent out.
@@ -1179,7 +1193,7 @@ fn carry_elsewhere(
         return Carried::refused("unreachable");
     }
     let Some(carrier) = reaching.carrier.clone() else { return Carried::refused("unreachable") };
-    intents.await_machine(*id, &machine);
+    intents.await_machine(*id, &machine, true);
     let request = api::Request { correlation: String::new(), request: Some(asked.request) };
     let (waiting, id, there, attempt) =
         (Arc::clone(intents), *id, machine.clone(), submitted.attempt);
@@ -1248,6 +1262,7 @@ fn carry_message(shared: &Arc<Shared>, intents: &Arc<Intents>, submitted: &Submi
                 about: about.as_deref(),
                 options,
                 block: *block,
+                retry: submitted.lost_to.is_some(),
             };
             messages::tell_person(shared, shared.plugins.carriers(), &tell, ended())
         }
@@ -1265,7 +1280,7 @@ fn said(intents: &Intents, id: u64, said: Said) -> Carried {
     match said {
         Said::Done => Carried::Ended { outcome: "done", reason: None },
         Said::Asked { machine } => {
-            intents.await_machine(id, &machine);
+            intents.await_machine(id, &machine, false);
             Carried::Pending
         }
         Said::Refused(reason) => Carried::refused(reason),
@@ -1503,6 +1518,7 @@ mod tests {
                     line_done: None,
                     carried: None,
                     awaiting: None,
+                    requested: false,
                     again: None,
                     attempt: 0,
                     lost_to: None,
@@ -1546,7 +1562,7 @@ mod tests {
         assert_eq!(repeat, 1, "in flight again");
 
         intents.submit(&plugin(), key("far"), compact(None), Subjected::default()).unwrap();
-        intents.await_machine(2, "devenv");
+        intents.await_machine(2, "devenv", true);
         intents.unlinked("devenv");
         assert_eq!(sent(&done), vec![("line".into(), "lost".into())]);
         assert_eq!(
@@ -1561,7 +1577,7 @@ mod tests {
     fn a_far_answer_and_its_pushed_steps_end_a_submission_once_each() {
         let (intents, done) = intents();
         intents.submit(&plugin(), key("full"), compact(Some("go")), Subjected::default()).unwrap();
-        intents.await_machine(1, "devenv");
+        intents.await_machine(1, "devenv", true);
         let step = |step: &str, outcome: &str| api::IntentStep {
             step: step.to_string(),
             outcome: outcome.to_string(),
@@ -1590,7 +1606,7 @@ mod tests {
         assert_eq!(sent(&done), vec![("then".into(), "done".into())]);
 
         intents.submit(&plugin(), key("gone"), compact(None), Subjected::default()).unwrap();
-        intents.await_machine(2, "devenv");
+        intents.await_machine(2, "devenv", true);
         let refused = api::Answer {
             outcome: api::Outcome::Refused.into(),
             refusal: api::Refusal::NotFound.into(),
@@ -1599,7 +1615,7 @@ mod tests {
         intents.carried_answered(2, 0, "devenv", Ok(refused));
         assert_eq!(sent(&done), vec![("line".into(), "refused".into())]);
         intents.submit(&plugin(), key("cut"), compact(None), Subjected::default()).unwrap();
-        intents.await_machine(3, "devenv");
+        intents.await_machine(3, "devenv", true);
         intents.carried_answered(3, 0, "devenv", Err(Lost::NotSent("down".to_string())));
         assert_eq!(sent(&done), vec![("line".into(), "refused".into())]);
     }
@@ -1610,9 +1626,9 @@ mod tests {
         intents.submit(&plugin(), key("far"), compact(None), Subjected::default()).unwrap();
         intents.ended(1, Step::Line, "lost", None);
         intents.retry(&plugin(), 1).unwrap();
-        intents.await_machine(1, "devenv");
+        intents.await_machine(1, "devenv", true);
         poison::lock(&intents.table, "test").open.get_mut(&1).unwrap().lost_to =
-            Some("devenv".to_string());
+            Some(LostTo { machine: "devenv".to_string(), requested: true });
         sent(&done);
 
         let not_sent = || Err(Lost::NotSent("the link closed".to_string()));
@@ -1626,7 +1642,7 @@ mod tests {
         intents.ended(2, Step::Line, "lost", None);
         intents.retry(&plugin(), 2).unwrap();
         poison::lock(&intents.table, "test").open.get_mut(&2).unwrap().lost_to =
-            Some("home".to_string());
+            Some(LostTo { machine: "home".to_string(), requested: false });
         sent(&done);
         intents.attempt_ended(2, 1, "refused", Some("unreachable"));
         assert_eq!(sent(&done), vec![("line".into(), "lost".into())]);
@@ -1640,7 +1656,7 @@ mod tests {
         assert!(matches!(first, Taken::Queued(_)), "{first:?}");
         let id = submitted(&intents)[0];
         poison::lock(&intents.queue, "test").waiting.clear();
-        intents.await_machine(id, "home");
+        intents.await_machine(id, "home", true);
         intents.unlinked("home");
 
         let again = intents.take_carried(far(), 77, &plugin(), key("tell"), compact(None));
@@ -1648,7 +1664,8 @@ mod tests {
         assert_eq!(submitted(&intents), vec![id], "under the same id");
         let table = poison::lock(&intents.table, "test");
         let open = &table.open[&id];
-        assert_eq!((open.attempt, open.lost_to.as_deref()), (1, Some("home")), "lost to home");
+        let lost_to = open.lost_to.as_ref().map(|lost| (lost.machine.as_str(), lost.requested));
+        assert_eq!((open.attempt, lost_to), (1, Some(("home", true))), "lost to home");
     }
 
     #[test]

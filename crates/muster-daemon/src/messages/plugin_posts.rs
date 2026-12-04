@@ -242,6 +242,9 @@ pub(crate) struct TellPerson<'a> {
     pub(crate) about: Option<&'a str>,
     pub(crate) options: &'a [String],
     pub(crate) block: Option<u64>,
+    /// A retry of one that ended `lost`: the home may hold it already and answers from its
+    /// memory, so a dialog that changed since does not refuse it.
+    pub(crate) retry: bool,
 }
 
 /// Tells the person: about an agent, in the group the two share, or in a group of the person
@@ -270,7 +273,10 @@ pub(crate) fn tell_person(
             service.tell_alone_as_muster(HUMAN, &said, &panes, now_ms)
         });
     };
-    if let Err(refused) = shared.lock().tell_person_about(pane, tell.block) {
+    let checked = shared.lock().tell_person_about(pane, tell.block);
+    if let Err(refused) = checked
+        && !tell.retry
+    {
         return Said::Refused(refused.word);
     }
     let untold = {
