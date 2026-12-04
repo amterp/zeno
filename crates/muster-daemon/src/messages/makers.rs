@@ -11,7 +11,7 @@ use muster_daemon_proto as proto;
 use muster_lua::host::{Busy as Hearing, Kind};
 use muster_msg::{Activity, Messaging};
 
-use super::busy::{ASK_BUSY_AGAIN, Busy};
+use super::busy::Busy;
 use super::now_ms;
 use super::presence::Panes;
 use super::store::Files;
@@ -39,6 +39,15 @@ impl Need {
         match self {
             Need::Blocked => "blocked",
             Need::Stuck => "stuck",
+        }
+    }
+
+    pub(crate) fn still_holds(self, pane: &proto::Pane) -> bool {
+        match self {
+            Need::Blocked => {
+                pane.agent_state() == proto::AgentState::Blocked && pane.unread_input.is_none()
+            }
+            Need::Stuck => pane.unread_input.is_some(),
         }
     }
 }
@@ -103,10 +112,6 @@ pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
     makers.there.retain(|maker, _| away.contains(maker));
     makers.asked_ms.retain(|maker, _| away.contains(maker));
     find_elsewhere(shared, &panes, makers);
-    let observing = feed.wants(Kind::PaneLifecycle) || feed.wants(Kind::BusyChanged);
-    if observing {
-        ask_busy_elsewhere(shared, &panes, makers);
-    }
     let now = now_ms();
     {
         let mut messages = shared.messages();
@@ -114,9 +119,7 @@ pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
         helper_facts.orphaned(&fresh, now);
         helper_facts.observe(&panes, service, makers, &feed, now);
     }
-    if observing && !away.is_empty() {
-        ASK_BUSY_AGAIN
-    } else if observing
+    if feed.wants(Kind::PaneLifecycle)
         && panes.closing().any(|(pane, resting)| !resting && panes.get(pane).is_none())
     {
         // There is no report when the grace for an expected agent expires.
@@ -168,22 +171,6 @@ fn find_elsewhere(shared: &Shared, panes: &Panes, makers: &mut Makers) {
                 makers.asked_ms.insert(maker.clone(), now);
             }
         }
-    }
-}
-
-fn ask_busy_elsewhere(shared: &Arc<Shared>, panes: &Panes, makers: &Makers) {
-    let asking: Vec<_> = {
-        let messages = shared.messages();
-        panes
-            .makers()
-            .filter_map(|(helper, maker)| {
-                let to = makers.there.get(maker)?;
-                Some((to, messages.service.group_told_in(to, helper)?))
-            })
-            .collect()
-    };
-    for (to, group) in asking {
-        makers.busy.ask(shared, to, Some(group));
     }
 }
 

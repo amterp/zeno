@@ -2313,7 +2313,9 @@ impl Session {
     /// ends it, and that is told as the pane's record changing.
     fn hand_on_ended(&mut self, pane: &str) {
         let Some(index) = self.pane_index(pane) else { return };
-        let Some(terminal) = self.panes[index].body.terminal_mut() else { return };
+        let changed = &mut self.panes[index];
+        let Some(terminal) = changed.body.terminal_mut() else { return };
+        terminal.maker_told = terminal.maker_told.filter(|need| need.still_holds(&changed.record));
         let ended = terminal.compaction.take_ended();
         let ready = terminal.ready.take_ended();
         if !ended.is_empty() {
@@ -7416,7 +7418,7 @@ impl Session {
         if let Some(resume) = resuming.resume {
             terminal.restart_env.clone_from(&resume.env);
         }
-        terminal.maker_told = resuming.maker_told;
+        terminal.maker_told = resuming.maker_told.filter(|need| need.still_holds(&pane.record));
         pane.quiet_before_orphaned = resuming.quiet_before_orphaned;
         pane.kept_after_maker_closed = resuming.kept_after_maker_closed;
         pane.hidden_from = resuming.hidden_from.cloned();

@@ -1275,7 +1275,7 @@ A pane has these fields, all read-only:
 | `turn` | `serial`, `typed_by`. |
 | `unread` | `program`, `bytes`, or nil. |
 | `maker`, `helpers`, `quiet`, `hidden` | |
-| `maker_busy` | `free`, `busy` or `unknown`. The owning daemon checks local makers directly and asks the linked daemon about remote ones. |
+| `maker_busy` | `free`, `busy` or `unknown`. The owning daemon checks local makers directly and exposes cached answers for remote ones. A guarded `tell_maker` checks a remote maker when a notice is due. |
 | `facts.lifecycle_revision` | The revision identifying the helper facts in this snapshot. Pass it to `pane:tell_maker` to check the facts again before posting. |
 | `last_post_ms`, `asked_since_post` | From the messaging service. |
 

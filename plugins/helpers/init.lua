@@ -124,6 +124,12 @@ local function keep_watch(store, watch)
   if changed then store:set("watch", next_watch) end
 end
 
+local function hold_notice(pane, watch)
+  if watch.held then return end
+  watch.held = true
+  muster.log.info("held", { helper = pane.id, maker = pane.maker, need = watch.kind })
+end
+
 local function request_maker(pane, watch, kind, episode, now_ms)
   local store = pane:store()
   local delivery_key = table.concat({ pane.id, pane.maker, kind, episode }, ":")
@@ -190,6 +196,16 @@ local function judge_helper(pane, helpers_at_work, now_ms)
     watch.retry_at_ms = nil
   end
   local store = pane:store()
+  if not watch.migrated then
+    watch.migrated = true
+    if kind and pane.facts.maker_told == kind then
+      remember_told(store, kind, watch.episode)
+    end
+  end
+  if kind == "waiting" and pane.facts.wait_noticed and not watch.wait_told then
+    remember_told(store, kind, watch.episode)
+    watch.wait_told = true
+  end
   keep_watch(store, watch)
   if not kind then return end
   episode = watch.episode
@@ -198,27 +214,15 @@ local function judge_helper(pane, helpers_at_work, now_ms)
   if kind == "blocked" then
     escalate(pane, watch, episode, muster.duration_ms(cfg.escalate_after), now_ms)
   end
-  if not watch.migrated then
-    watch.migrated = true
-    if pane.facts.maker_told == kind or (kind == "waiting" and pane.facts.wait_noticed) then
-      remember_told(store, kind, episode)
-      if kind == "waiting" then watch.wait_told = true end
-    end
-    keep_watch(store, watch)
-  end
   if watch.maker_submission or was_told(store, kind, episode) then return end
   if kind == "unreported" and pane.facts.wait_ran_out and watch.wait_told then return end
   local limit_ms = kind == "waiting" and muster.duration_ms(cfg.wait_after) or settle_ms
   local at_ms = math.max(watch.since_ms + limit_ms, watch.retry_at_ms or 0)
   if now_ms < at_ms then return schedule(at_ms) end
-  if pane.maker_busy ~= "free" then
-    if not watch.held then
-      watch.held = true
-      muster.log.info("held", { helper = pane.id, maker = pane.maker, need = kind })
-    end
-    return
+  local maker = muster.pane(pane.maker)
+  if maker and maker.owned and pane.maker_busy ~= "free" then
+    return hold_notice(pane, watch)
   end
-  watch.held = nil
   request_maker(pane, watch, kind, episode, now_ms)
 end
 
@@ -375,7 +379,10 @@ muster.on("intent.done", function(ev)
           keep_watch(pane:store(), watch)
         end
         muster.log.info("told", { helper = request.pane, maker = watch.maker, need = request.kind })
-      elseif not done then
+      elseif not done and watch.kind == request.kind and watch.episode == request.episode then
+        if pane and (ev.reason == "maker_busy" or ev.reason == "unreachable") then
+          hold_notice(pane, watch)
+        end
         watch.retry_at_ms = muster.now_ms() + retry_ms
       end
     end
@@ -383,6 +390,11 @@ muster.on("intent.done", function(ev)
   if done or ev.reason == "already_told" then
     judge_all()
   else
-    if not timer then timer = muster.after(retry_ms .. "ms", judge_all) end
+    local retry_at_ms = muster.now_ms() + retry_ms
+    if not timer or retry_at_ms < due_ms then
+      if timer then timer:cancel() end
+      due_ms = retry_at_ms
+      timer = muster.after(retry_ms .. "ms", judge_all)
+    end
   end
 end)

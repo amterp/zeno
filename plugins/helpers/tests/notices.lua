@@ -1,7 +1,7 @@
 local t = require("muster.test")
 
-local function helper(activity, busy)
-  local maker = t.pane{ id = "maker", callsign = "otter" }
+local function helper(activity, busy, remote)
+  local maker = t.pane{ id = "maker", callsign = "otter", owned = not remote }
   local pane = t.pane{ callsign = "maple", maker = maker, harness = "codex" }
   t.lifecycle(pane, { activity = activity or "idle", maker_busy = busy or "free" })
   return pane, maker
@@ -61,14 +61,17 @@ t.case("a need that ended while the maker was busy is dropped", function()
   t.expect_no_intent()
 end)
 
-t.case("an unknown remote maker is reconsidered when its daemon answers", function()
-  local pane = helper("idle", "unknown")
+t.case("a remote maker is asked only when a notice is due and retried if busy", function()
+  local pane = helper("idle", "unknown", true)
+  t.advance("1m")
+  t.expect_no_intent()
   block(pane)
   t.advance("10s")
+  t.expect_intent{ intent = "tell_maker", pane = pane }
+  t.finish("maker", "refused", "maker_busy")
+  t.advance("4s")
   t.expect_no_intent()
-  t.lifecycle(pane, { maker_busy = "busy" })
-  t.expect_no_intent()
-  t.lifecycle(pane, { maker_busy = "free" })
+  t.advance("1s")
   maker_notice(pane)
 end)
 
@@ -247,6 +250,15 @@ t.case("a handoff from a daemon before the plugin does not repeat its notice", f
   })
   t.advance("20s")
   t.expect_no_intent()
+end)
+
+t.case("an old handoff notice cannot suppress a dialog that has yet to open", function()
+  local maker = t.pane{ id = "maker" }
+  local pane = t.pane{ callsign = "maple", maker = maker, harness = "codex" }
+  state(pane, "idle", { maker_busy = "free", facts = { maker_told = "blocked" } })
+  block(pane)
+  t.advance("10s")
+  maker_notice(pane)
 end)
 
 t.case("the same stuck episode keeps its identity through handoff", function()

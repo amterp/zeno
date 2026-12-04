@@ -23,6 +23,42 @@ struct HoldPeerReply {
     release: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
 
+struct WatchPeerWho(std::sync::mpsc::Sender<()>);
+
+impl muster_harness::Pump for WatchPeerWho {
+    fn carry(&self, mut client: std::os::unix::net::UnixStream, daemon: &std::path::Path) {
+        use std::net::Shutdown;
+
+        use proto::connection::{receive, send};
+        use proto::peer_frame::Frame;
+
+        let mut upstream = std::os::unix::net::UnixStream::connect(daemon).unwrap();
+        let mut reading = upstream.try_clone().unwrap();
+        let mut sending = client.try_clone().unwrap();
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut reading, &mut sending);
+            let _ = sending.shutdown(Shutdown::Both);
+        });
+        let hello = receive::<proto::Hello>(&mut client).unwrap().unwrap();
+        send(&mut upstream, &hello).unwrap();
+        while let Ok(Some(frame)) = receive::<proto::PeerFrame>(&mut client) {
+            if matches!(
+                frame.frame,
+                Some(Frame::Call(proto::PeerCall {
+                    call: Some(proto::peer_call::Call::Who(_)),
+                    ..
+                }))
+            ) {
+                let _ = self.0.send(());
+            }
+            if send(&mut upstream, &frame).is_err() {
+                break;
+            }
+        }
+        let _ = upstream.shutdown(Shutdown::Both);
+    }
+}
+
 struct OldPostOutcomes;
 
 struct OverlapReplication;
@@ -1529,6 +1565,36 @@ fn a_helper_handoff_retries_a_notice_whose_home_saved_it_but_did_not_answer() {
     successor_log.logged_until(r#""event":"plugin.helpers.told""#, LINKING);
     let (again, _) = read(&mut far_control, &in_pane("p1"));
     assert!(again.is_empty(), "the retry must not append a second notice: {again:?}");
+}
+
+#[test]
+fn a_helper_checks_its_remote_maker_only_when_a_notice_is_due() {
+    let near = Daemon::start_detecting_with(&[("MUSTER_DAEMON_HELPER_SETTLE_MS", "1000")]);
+    let far = Daemon::start_detecting();
+    let (asked, calls) = std::sync::mpsc::channel();
+    let relay = muster_harness::Relay::start(
+        far.root(),
+        far.socket_path(),
+        std::sync::Arc::new(WatchPeerWho(asked)),
+    );
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    make(&mut far_control, create("p1", in_new_tab("t1")));
+    far.run_agent("p1");
+    join(&mut far_control, &in_pane("p1"), "maker", "pair");
+    let mut logging = following(&near);
+    let _holding = link_at(&near, relay.socket_path(), &mut logging, 1);
+    make(&mut near_control, helper("p2", "p1", among_helpers("t1", "p1's helpers")));
+    near.run_agent("p2");
+    join(&mut near_control, &in_pane("p2"), "helper", "pair@far");
+    assert_eq!(
+        calls.recv_timeout(Duration::from_secs(6)),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+        "an idle helper with nothing to report must not poll its maker"
+    );
+
+    near.set_agent_state("p2", proto::AgentState::Blocked);
+    calls.recv_timeout(LINKING).expect("the notice checked whether the maker was busy");
+    logging.logged_until(r#""event":"plugin.helpers.told""#, LINKING);
 }
 
 /// A helper on the far machine that blocks while its maker on the near one is at work waits for
