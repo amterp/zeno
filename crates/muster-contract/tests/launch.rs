@@ -769,19 +769,18 @@ fn a_message_for_the_human_raises_musters_own_banner() {
 
 #[test]
 #[ignore = "needs a logged-in GUI session: ./dev --contract"]
-fn a_group_conversation_is_drawn_in_place_of_the_panes() {
-    // `muster msg open` puts a group's conversation in place of the real app's panes, with the
-    // thread drawn from the group's log, and choosing a tab returns the window to its panes with
-    // the keyboard on the pane (mip/0009-group-conversation.md, sections 1 and 7). The seam's
-    // suite proves the core's half against a daemon with no app, and the shell's GUI checks prove
-    // the drawing in a window of their own; this proves they meet in the app a person runs.
+fn a_group_conversation_opens_beside_the_terminal_and_returns_focus_when_closed() {
     let scratch = Scratch::new("conversation");
     scratch.write_config(SHELL_CONFIG);
     let mut app = Running::start(&built_app(), &scratch, &[], &[]);
-    app.until_ready();
+    app.until_settled();
 
     let socket = proto::install::socket_path(&scratch.muster_home());
     let mut control = muster_harness::Control::connect(&socket);
+    let before = snapshot(&mut control);
+    let [terminal] = before.panes.as_slice() else {
+        panic!("a clean launch should start one terminal, and opened {:?}", before.panes);
+    };
     let caller = |name: Option<&str>| msg_request::Caller {
         as_name: name.map(str::to_string),
         ..msg_request::Caller::default()
@@ -810,49 +809,46 @@ fn a_group_conversation_is_drawn_in_place_of_the_panes() {
         serde_json::from_str(&muster(&scratch, &["msg", "open", "--group", "review", "--json"]))
             .expect("`muster msg open --json` answers JSON");
     let window = opened["window"].as_str().expect("msg open names the window").to_string();
-    app.until_event("conversation.shown", "the window was never told to show the conversation");
+    let conversation = opened["pane"].as_str().expect("msg open names the conversation pane");
     let described: Value =
         serde_json::from_str(&muster(&scratch, &["--window", &window, "window", "--json"]))
             .expect("`muster window --json` answers JSON");
-    assert_eq!(
-        described["conversation"]["group"].as_str(),
-        Some("review"),
-        "the window does not say it shows review's conversation: {described}"
-    );
-
-    let held = snapshot(&mut control);
-    let [pane] = held.panes.as_slice() else {
-        panic!("a cold start should leave one pane, and left {:?}", held.panes);
+    let Some([first, second]) = described["panes"].as_array().map(Vec::as_slice) else {
+        panic!("expected a terminal and a conversation: {described}");
     };
-    let [tab] = tabs_of(&scratch, &window).try_into().unwrap_or_else(|tabs: Vec<String>| {
-        panic!("a cold start should leave one tab, and left {tabs:?}")
-    });
-    muster(&scratch, &["--window", &window, "tab", "focus", &tab]);
-    app.until_event("conversation.left", "choosing a tab did not take the conversation down");
-    let records = app.stop();
+    assert_eq!(first["pane"], terminal.pane);
+    assert_eq!(second["pane"], conversation);
+    assert_eq!(first["tab"], second["tab"]);
+    assert_eq!(second["conversation"]["group"], "review");
+    assert_eq!(second["keyboard"], true);
 
-    assert!(
-        of(&records, "conversation.received").any(|record| {
-            field(record, "group").as_deref() == Some("review")
-                && field(record, "rows").and_then(|rows| rows.parse::<u32>().ok()) > Some(0)
-        }),
-        "the shell was never sent review's thread with anything in it: {}",
-        events_seen(&records)
+    let log = app.log.clone();
+    until_within(
+        "the window to receive the thread and focus its conversation pane",
+        LAUNCH_PATIENCE,
+        || {
+            let records = read_log(&log);
+            of(&records, "conversation.received").any(|record| {
+                field(record, "group").as_deref() == Some("review")
+                    && field(record, "rows").and_then(|rows| rows.parse::<u32>().ok()) > Some(0)
+            }) && of(&records, "view.received")
+                .any(|record| field(record, "keyboard").as_deref() == Some(conversation))
+        },
+        || events_seen(&read_log(&log)),
     );
-    let left = records
-        .iter()
-        .position(|record| event(record) == "conversation.left")
-        .expect("conversation.left was waited for");
-    let keyboard = records[left..]
-        .iter()
-        .rev()
-        .find(|record| event(record) == "view.received")
-        .and_then(|record| field(record, "keyboard"));
-    assert_eq!(
-        keyboard.as_deref(),
-        Some(pane.pane.as_str()),
-        "the panes came back with the keyboard somewhere other than the pane that had it"
+    let before_close = read_log(&log).len();
+    muster(&scratch, &["--window", &window, "msg", "close"]);
+    until_within(
+        "the window to return the keyboard to the terminal",
+        LAUNCH_PATIENCE,
+        || {
+            let records = read_log(&log);
+            of(&records[before_close..], "view.received")
+                .any(|record| field(record, "keyboard").as_deref() == Some(terminal.pane.as_str()))
+        },
+        || events_seen(&read_log(&log)),
     );
+    app.stop();
     expect_no_daemon_left(&scratch);
 }
 
