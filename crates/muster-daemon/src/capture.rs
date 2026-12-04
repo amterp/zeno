@@ -61,15 +61,14 @@ impl Capturing {
             .as_deref()
             .map(|manifests| muster_detect::probe(shell, group, &System, manifests));
         let found_agent = found.as_ref().and_then(|found| found.agent.clone());
-        let found_by_hint = manifests.as_deref().zip(found.as_ref()).is_some_and(
-            |(manifests, found)| {
+        let found_by_hint =
+            manifests.as_deref().zip(found.as_ref()).is_some_and(|(manifests, found)| {
                 let hinted = found
                     .pid
                     .and_then(|pid| System.agent_hint(pid))
                     .and_then(|hint| manifests.agent_named(&hint));
                 hinted.is_some() && hinted == found.agent
-            },
-        );
+            });
         let judged_by = self.agent.as_deref().map(Agent::new).or_else(|| found_agent.clone());
         let (manifest, manifest_source) = manifests
             .as_deref()

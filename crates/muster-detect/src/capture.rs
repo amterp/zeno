@@ -207,8 +207,11 @@ prompt = '^> '
 "#;
 
     fn manifests() -> Manifests {
-        Manifests::built_in()
-            .with_override(Manifest::parse(MANIFEST).unwrap(), MANIFEST, "tally.toml".into())
+        Manifests::built_in().with_override(
+            Manifest::parse(MANIFEST).unwrap(),
+            MANIFEST,
+            "tally.toml".into(),
+        )
     }
 
     fn foreground(processes: Vec<RecordedProcess>) -> Foreground {

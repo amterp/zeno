@@ -15,7 +15,8 @@ fn a_capture_holds_what_detection_reads() {
     let mut control = following(&daemon);
     // The OSC 9 payload and the title are written before the row, so a row on screen means both
     // have been read; the faint word is what the typed view blanks.
-    let script = r"printf '\033]0;tally\007\033]9;4;1;40\007ready \033[2mhint\033[0m\n'; exec sleep 30";
+    let script =
+        r"printf '\033]0;tally\007\033]9;4;1;40\007ready \033[2mhint\033[0m\n'; exec sleep 30";
     make(
         &mut control,
         p::Create {

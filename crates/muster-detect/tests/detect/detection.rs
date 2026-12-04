@@ -85,7 +85,8 @@ fn recorded_antigravity_screens_and_prompts() {
 fn an_explanation_agrees_with_the_verdict_on_every_recorded_screen() {
     let manifests = Manifests::built_in();
     let mut explained = 0;
-    for file in ["agent-detection.json", "agent-detection-recorded.json", "agent-detection-agy.json"]
+    for file in
+        ["agent-detection.json", "agent-detection-recorded.json", "agent-detection-agy.json"]
     {
         for case in Conformance::load(file).cases {
             let text = |key: &str| case.given.get(key).and_then(Value::as_str).unwrap_or("");
@@ -98,7 +99,12 @@ fn an_explanation_agrees_with_the_verdict_on_every_recorded_screen() {
             let typed = case.given.get("typed").and_then(Value::as_str).unwrap_or(input.screen);
             let explanation =
                 manifests.explain(&agent, input, typed).expect("a built-in agent's manifest");
-            assert_eq!(explanation.detection, manifests.detect(Some(&agent), input), "{}", case.name);
+            assert_eq!(
+                explanation.detection,
+                manifests.detect(Some(&agent), input),
+                "{}",
+                case.name
+            );
             assert_eq!(explanation.prompt, manifests.prompt(&agent, input, typed), "{}", case.name);
             let deciding = explanation.rules.iter().filter(|rule| rule.waiting.is_none());
             let top = deciding.filter(|rule| rule.matched).map(|rule| rule.priority).max();
