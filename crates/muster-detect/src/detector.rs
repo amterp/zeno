@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use crate::identify::probe;
 use crate::manifest::Detection;
 use crate::process::Processes;
-use crate::{Agent, Input, Manifests, Pass, State, screen_text, title};
+use crate::{Agent, Input, Manifests, State, screen_text, title};
 
 pub(crate) mod reporting;
 
@@ -560,18 +560,12 @@ impl Detector {
         self.last_detection_text.clone_from(&content);
         self.image_paste =
             Some(agent.as_ref().is_some_and(|agent| manifests.image_paste(agent, &content)));
-        let read = (!process_exited).then(|| {
-            let title = self.current_title(pane);
-            let progress = pane.progress();
-            manifests.read(
-                agent.as_ref(),
-                Input { screen: &content, title: &title, progress: &progress },
-            )
-        });
-        if let Some((detection, Pass::ScreenAlone)) = &read
-            && detection.skip_state_update
+        // The title is read only once the screen alone has not decided: reading a new one clears
+        // the mark that the title is the last agent's, which a handoff carries.
+        if !process_exited
+            && let Some(alone) = manifests.screen_alone_verdict(agent.as_ref(), &content)
         {
-            return self.covered_prompt(agent, detection, manifests).or(emitted);
+            return self.covered_prompt(agent, &alone, manifests).or(emitted);
         }
         sync_content_change_acquisition(
             self.presence.current.is_some(),
@@ -582,12 +576,19 @@ impl Detector {
             &mut self.last_content_change_at,
         );
 
-        let detection = match read {
-            None => exited_detection(),
-            Some((detection, _)) if detection.skip_state_update => {
+        let detection = if process_exited {
+            exited_detection()
+        } else {
+            let title = self.current_title(pane);
+            let progress = pane.progress();
+            let detection = manifests.detect(
+                agent.as_ref(),
+                Input { screen: &content, title: &title, progress: &progress },
+            );
+            if detection.skip_state_update {
                 return self.covered_prompt(agent, &detection, manifests).or(emitted);
             }
-            Some((detection, _)) => detection,
+            detection
         };
 
         let detection = self.startup_detection(detection, process_exited, manifests);

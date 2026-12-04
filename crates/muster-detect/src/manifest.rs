@@ -359,11 +359,17 @@ impl Manifest {
     /// first, as herdr did, and a screen to wait out (`skip_state_update`) found there is the
     /// verdict; any other screen is read again with its title and progress.
     pub fn read(&self, input: Input<'_>) -> (Detection, Pass) {
-        let alone = self.evaluate(input.screen_alone());
-        if alone.skip_state_update {
-            return (alone, Pass::ScreenAlone);
+        match self.screen_alone_verdict(input.screen) {
+            Some(alone) => (alone, Pass::ScreenAlone),
+            None => (self.evaluate(input), Pass::WithOsc),
         }
-        (self.evaluate(input), Pass::WithOsc)
+    }
+
+    /// The verdict on `screen` read alone, when it is a screen to wait out and so decides
+    /// without the title or progress ([`Manifest::read`]'s first pass).
+    pub fn screen_alone_verdict(&self, screen: &str) -> Option<Detection> {
+        let alone = self.evaluate(Input { screen, ..Input::default() });
+        alone.skip_state_update.then_some(alone)
     }
 
     /// What the screen the rule `rule` decides shows over the agent's prompt, in words, when the

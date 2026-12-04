@@ -511,6 +511,12 @@ impl Manifests {
         }
     }
 
+    /// The agent's verdict on `screen` read alone, when it decides without the title or
+    /// progress ([`Manifest::screen_alone_verdict`]).
+    pub fn screen_alone_verdict(&self, agent: Option<&Agent>, screen: &str) -> Option<Detection> {
+        self.entry(agent?)?.manifest.screen_alone_verdict(screen)
+    }
+
     /// What the agent's manifest makes of `input`, rule by rule ([`Manifest::explain`]); none
     /// when the agent has no manifest.
     pub fn explain(&self, agent: &Agent, input: Input<'_>, typed: &str) -> Option<Explanation> {
