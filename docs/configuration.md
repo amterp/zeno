@@ -696,6 +696,47 @@ Claude Code, Codex and OpenCode say how to resume them (`muster docs harnesses`)
 its adapter, which reports the session. The daemon does the restarting, so it is handed the
 answer as a setting, as `name_sessions` is.
 
+Programs can also register a resume command using the
+[OSC 7577 Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume).
+Muster requires a signed report from the pane's PTY and a matching `[[resume.rules]]` entry.
+A recognized harness whose manifest declares how to resume takes precedence.
+
+Put the rules in `config.toml` on the machine that owns the pane. For a pane on an SSH daemon,
+edit `~/.muster/config.toml` on that machine or use its `MUSTER_HOME` if you set one. The daemon
+reads the rules when it accepts a report and again before it runs the saved command. Delete or
+tighten a rule to withdraw permission for a saved report. By default there are no rules.
+
+```toml
+[[resume.rules]]
+command = "pi"
+executable = "/opt/homebrew/bin/pi"
+directory = "/Users/me/src/project"
+
+[resume.rules.flags]
+"--session" = { action = "keep", value = true }
+"--verbose" = { action = "drop", value = false }
+"--unsafe" = { action = "refuse", value = false }
+```
+
+The first rule matching the reported command exactly and the resume directory applies. A
+directory also matches its descendants. A bare name requires an absolute `executable`. The
+program runs only if that name resolves to the configured executable on the launch shell's
+`PATH`, skipping relative entries. An absolute `command` can omit `executable`. The daemon uses
+the directory in the signed report, the owner's working directory, or the new shell's default
+directory, in that order. If the chosen directory is gone, the pane comes back as a shell.
+
+Each flag declares whether it takes a value. `keep` passes the flag and its value unchanged,
+`drop` removes both, and `refuse` denies the whole resume. Long flags can put their value after
+`=`. A separate value must not start with `-`. Unlisted flags, positional arguments, and short
+flag bundles deny the resume. Allow only flags whose values you trust the program to use in an
+unattended launch.
+
+`resume_agents` also governs OSC resume on daemon restart. Explicit pane reopen uses the current
+trust rules. The daemon starts the program through the normal shell startup and passes arguments
+as data, then leaves an interactive shell when the program exits. The program can report again
+after launch. Look for `daemon.program_resume.denied` at debug level for a policy refusal at
+registration, and `daemon.program_resume.skipped` when a saved report fails the launch checks.
+
 `reopen_closed_minutes` is how long a pane somebody closed can be brought back, by
 `reopen_pane`, `muster pane reopen` or the API (`muster docs agents`). Its daemon remembers the pane
 that long, through a restart of the daemon too, and forgets it once it is reopened. An hour by

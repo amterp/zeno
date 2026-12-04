@@ -370,9 +370,13 @@ tab the keyboard is in, which is what the menu item means.
 `muster pane reopen` starts a closed pane again in a new terminal, so what was on its screen and in
 its scrollback is gone. What comes back is what its daemon wrote down as it closed: its id,
 callsign, name, directory and place, and the session its agent's harness reported, which the
-harness resumes with the conversation in it. An agent that reported no session, which takes its
-harness's adapter, comes back as a shell, and so does one whose directory is gone, since its
-session would find no conversation anywhere else.
+harness resumes with the conversation in it. A program without a harness resume can register an
+OSC 7577 resume. It comes back if the owning daemon's current [`resume.rules`](../configuration.md)
+allow the saved command and its directory is available. In other cases a pane starts a shell.
+
+`muster pane restart` restarts an agent using its harness resume. Daemon restore and pane reopen
+are the operations that use OSC 7577. A live daemon replacement keeps the existing program and
+its resume registration on the same PTY.
 
 A pane that closed out of a tab spanning machines comes back in a tab of its own: the window
 arranges such a tab, and the pane's daemon cannot put it back into the window's tree. A maker

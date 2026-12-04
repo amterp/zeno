@@ -1,0 +1,26 @@
+id = "osc-7577-resume-trust"
+question = "Which trust rules authorize an OSC 7577 resume?"
+tags = ["protocols", "resume", "configuration", "security"]
+paths = ["crates/muster-core/src/config/resume.rs", "crates/muster-daemon/src/program_resume.rs", "docs/configuration.md"]
+
+[[revisions]]
+id = "jpq1y8xa"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+An OSC 7577 resume requires an explicit rule in the owning daemon's config.toml at registration
+and at launch. The first rule matching the exact command spelling and a canonical directory subtree
+wins. Bare command names bind to an absolute executable, checked against the launch shell's PATH.
+Flags are individually kept, dropped, or refused with declared value arity. Unknown arguments deny
+the record. The defaults contain no allow rules. A recognized harness with a resume takes precedence.
+'''
+why = '''
+The daemon can restore before any window attaches, so it needs to see revocations from a local file
+at launch, including on a remote machine. An explicit executable binding and flag allowlist prevent
+authenticated terminal output from making arbitrary commands eligible for later unattended execution.
+Reapplying the current policy lets an operator withdraw or narrow an earlier authorization.
+'''
+review = "Overnight design decision for morning review"

@@ -1672,6 +1672,13 @@ daemon restores before its manifests have loaded. The arguments come from the pr
 was made with, so a wrapper has already expanded into the harness's own flags, which the manifest can describe, and
 an agent started by hand at the shell has them too.
 
+Programs without a harness resume can register one through OSC 7577. The owning daemon verifies
+the report with a token it placed in that PTY's initial environment, checks the owning process, and
+stores the authenticated command in its private pane state. It checks the owning machine's
+`config.toml` at registration and before launching the command. A live replacement takes over the
+token and replay checks along with the existing PTY. A restore or reopen starts a new PTY with a
+new token and passes the approved arguments to the program without evaluating them as shell text.
+
 ## Extensibility: harness adapters and Lua plugins
 
 Muster separates two extension mechanisms that answer two different questions (Fencil: `harness-catalog`,
