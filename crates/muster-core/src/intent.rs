@@ -187,6 +187,7 @@ pub struct NewPane {
 pub enum NewPaneBody {
     Terminal { cwd: Option<Directory>, run: Option<String>, maker: Option<Maker> },
     Canvas { document: CanvasDocument, opened_by: Option<PaneId> },
+    Conversation(crate::attention::GroupKey),
 }
 
 impl Default for NewPaneBody {
@@ -470,6 +471,7 @@ impl BackendIntent {
                     NewPaneBody::Canvas { document, opened_by } => {
                         format!("document: {document:?}, opened_by: {opened_by:?}")
                     }
+                    NewPaneBody::Conversation(_) => "conversation".into(),
                 };
                 format!(
                     "CreatePane {{ {at}, name: {}, quiet: {}, {body} }}",

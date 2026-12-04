@@ -23,7 +23,9 @@ use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
-use muster_daemon_proto::version::{CANVASES, PLUGINS, PROGRAM_RESUME, PROTOCOL, compatible};
+use muster_daemon_proto::version::{
+    CANVASES, CONVERSATION_PANES, PLUGINS, PROGRAM_RESUME, PROTOCOL, compatible,
+};
 use muster_daemon_proto::{self as proto, connection, handoff};
 use muster_lua::host::PluginId;
 
@@ -178,7 +180,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
         "daemon.handoff.started",
         fields! {
             "program" => replacement.program.display(),
-            "panes" => handing.panes.len() + handing.canvases.len(),
+            "panes" => handing.panes.len() + handing.canvases.len() + handing.conversations.len(),
         },
     );
     let mut successor = None;
@@ -301,8 +303,10 @@ fn handed(
         protocol: Some(PROTOCOL),
         daemon_version: env!("CARGO_PKG_VERSION").to_string(),
         pid: std::process::id(),
-        panes: u32::try_from(handing.panes.len() + handing.canvases.len())
-            .map_err(|error| error.to_string())?,
+        panes: u32::try_from(
+            handing.panes.len() + handing.canvases.len() + handing.conversations.len(),
+        )
+        .map_err(|error| error.to_string())?,
     };
     send(&mut link, handoff::Message::Offer(offer))?;
     let accepted = match receive(&mut link, "an accept")? {
@@ -316,7 +320,7 @@ fn handed(
             "this daemon speaks protocol {PROTOCOL}, and the successor {protocol}"
         ));
     }
-    check_canvas_protocol(&handing.state, protocol)?;
+    check_document_protocol(&handing.state, protocol)?;
 
     Faults::read().pause("before-hold", &shared.socket.path);
     // Every reader held first, and what they reported applied, before anything is captured:
@@ -335,7 +339,7 @@ fn handed(
         return Err("what the panes reported was not applied in time".to_string());
     }
     shared.lock().recapture(handing)?;
-    check_canvas_protocol(&handing.state, protocol)?;
+    check_document_protocol(&handing.state, protocol)?;
     if let Some(canvas) = handing.canvases.iter().find(|pane| pane.canvas.recovering()) {
         return Err(format!("canvas {} must be read back before handoff", canvas.record.pane));
     }
@@ -361,11 +365,12 @@ fn handed(
     for pane in &handing.panes {
         send_pane(&mut link, pane, protocol.minor >= PROGRAM_RESUME)?;
     }
-    for canvas in &handing.canvases {
+    for record in handing.canvases.iter().map(|canvas| &canvas.record).chain(&handing.conversations)
+    {
         send(
             &mut link,
             handoff::Message::Pane(Box::new(handoff::Pane {
-                record: Some(canvas.record.clone()),
+                record: Some(record.clone()),
                 ..Default::default()
             })),
         )?;
@@ -411,7 +416,12 @@ fn send_session(
     Ok(())
 }
 
-fn check_canvas_protocol(state: &persist::State, protocol: proto::Version) -> Result<(), String> {
+fn check_document_protocol(state: &persist::State, protocol: proto::Version) -> Result<(), String> {
+    if protocol.minor < CONVERSATION_PANES && state.has_conversations() {
+        return Err(format!(
+            "a live or remembered conversation requires handoff protocol 1.{CONVERSATION_PANES}; the successor speaks {protocol}"
+        ));
+    }
     if protocol.minor < CANVASES && state.canvas_names().next().is_some() {
         return Err(format!(
             "a live or remembered canvas requires handoff protocol 1.{CANVASES}; the successor speaks {protocol}"
@@ -820,14 +830,14 @@ fn adopt_panes(
     }
     let mut remaining: HashMap<&str, &persist::Pane> =
         saved.iter().map(|pane| (pane.name.as_str(), pane)).collect();
-    let canvas_count = saved.iter().filter(|pane| pane.canvas.is_some()).count();
-    for _ in 0..(saved.len() - canvas_count) {
+    let terminal_count = saved.iter().filter(|pane| pane.grid.is_some()).count();
+    for _ in 0..terminal_count {
         adopt_terminal(link, shared, &mut remaining)?;
     }
-    for _ in 0..canvas_count {
-        adopt_canvas(link, shared, &mut remaining)?;
+    for _ in terminal_count..saved.len() {
+        adopt_document(link, shared, &mut remaining)?;
     }
-    if canvas_count > 0 {
+    if terminal_count < saved.len() {
         shared.lock().order_handed_panes(saved);
     }
     Ok(())
@@ -934,25 +944,36 @@ fn adopt_terminal(
     adopted.or_else(|problem| refuse(link, problem))
 }
 
-fn adopt_canvas(
+fn adopt_document(
     link: &mut UnixStream,
     shared: &Shared,
     remaining: &mut HashMap<&str, &persist::Pane>,
 ) -> Result<(), String> {
-    let mut pane = match receive(link, "a canvas record")? {
+    let mut pane = match receive(link, "a document pane record")? {
         handoff::Message::Pane(pane) => pane,
-        other => return Err(unexpected("a canvas record", &other)),
+        other => return Err(unexpected("a document pane record", &other)),
     };
     let Some(record) = pane.record.take() else {
-        return refuse(link, "the canvas record is missing".to_string());
+        return refuse(link, "the document pane record is missing".to_string());
     };
     let name = &record.pane;
     if *pane != handoff::Pane::default() {
-        return refuse(link, format!("canvas {name} carries terminal state"));
+        return refuse(link, format!("document pane {name} carries terminal state"));
     }
     let Some(saved) = remaining.remove(name.as_str()) else {
-        return refuse(link, format!("canvas {name} does not match the handed session"));
+        return refuse(link, format!("document pane {name} does not match the handed session"));
     };
+    if saved.conversation.is_some() {
+        let expected = proto::Pane {
+            former_labels: record.former_labels.clone(),
+            ..crate::session::saved_conversation_record(saved)
+        };
+        if record != expected {
+            return refuse(link, format!("conversation {name} does not match its handed record"));
+        }
+        shared.lock().adopt_document(record, saved.hidden_from.clone());
+        return Ok(());
+    }
     let Some(canvas) = &saved.canvas else {
         return refuse(link, format!("canvas {name} was a terminal in the handed session"));
     };
@@ -960,10 +981,12 @@ fn adopt_canvas(
         Ok(document) => document,
         Err(error) => return refuse(link, format!("could not read canvas {name}: {error}")),
     };
-    if record.canvas.as_ref() != Some(&document.metadata(canvas.opened_by.clone())) {
+    if record.conversation.is_some()
+        || record.canvas.as_ref() != Some(&document.metadata(canvas.opened_by.clone()))
+    {
         return refuse(link, format!("canvas {name}'s file does not match its handed record"));
     }
-    shared.lock().adopt_canvas(record, saved.hidden_from.clone());
+    shared.lock().adopt_document(record, saved.hidden_from.clone());
     Ok(())
 }
 

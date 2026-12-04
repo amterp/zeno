@@ -258,7 +258,7 @@ fn reopened(
     let handled = session.handle(service, &caller.outbox);
     session.cause = None;
     let starting = match handled {
-        Handled::Start(_) | Handled::ReopenCanvas(_) => handled,
+        Handled::Start(_) | Handled::ReopenCanvas(_) | Handled::ReopenConversation(_) => handled,
         Handled::Reply(reply) => {
             operation.forget(&mut session);
             let refusal = match reply.outcome {
@@ -287,6 +287,11 @@ fn reopened(
             let mut session = shared.lock();
             session.cause = Some(operation.cause.clone());
             (session.reopen_canvas(*starting, document), false, session)
+        }
+        Handled::ReopenConversation(starting) => {
+            let mut session = shared.lock();
+            session.cause = Some(operation.cause.clone());
+            (session.reopen_conversation(*starting), false, session)
         }
         other => unreachable!("only a prepared reopen gets here, never {other:?}"),
     };

@@ -61,6 +61,10 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
             bytes: canvas.bytes,
             opened_by: canvas.opened_by.clone(),
         }),
+        conversation: record.conversation.as_ref().map(|conversation| api::Conversation {
+            daemon_id: conversation.daemon_id.clone(),
+            group: conversation.group.clone(),
+        }),
         session_transcript: record.session_transcript.as_ref().map(|said| api::SessionTranscript {
             session_id: said.session_id.clone(),
             path: said.path.clone(),

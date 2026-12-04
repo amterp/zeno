@@ -1075,27 +1075,28 @@ pub(crate) struct Pane {
 pub(crate) enum PaneBody {
     Terminal(Box<TerminalPane>),
     Canvas(Arc<crate::canvas::Canvas>),
+    Conversation,
 }
 
 impl PaneBody {
     pub(crate) fn terminal(&self) -> Option<&TerminalPane> {
         match self {
             Self::Terminal(terminal) => Some(terminal),
-            Self::Canvas(_) => None,
+            Self::Canvas(_) | Self::Conversation => None,
         }
     }
 
     pub(crate) fn canvas(&self) -> Option<&Arc<crate::canvas::Canvas>> {
         match self {
             Self::Canvas(canvas) => Some(canvas),
-            Self::Terminal(_) => None,
+            Self::Terminal(_) | Self::Conversation => None,
         }
     }
 
     pub(crate) fn terminal_mut(&mut self) -> Option<&mut TerminalPane> {
         match self {
             Self::Terminal(terminal) => Some(terminal),
-            Self::Canvas(_) => None,
+            Self::Canvas(_) | Self::Conversation => None,
         }
     }
 }

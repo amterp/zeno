@@ -682,7 +682,8 @@ pub(crate) enum Handled {
     Reply(Reply),
     /// A pane to start with the session unlocked, then finish with [`Session::started`].
     Start(Box<Starting>),
-    ReopenCanvas(Box<ReopeningCanvas>),
+    ReopenCanvas(Box<ReopeningDocument>),
+    ReopenConversation(Box<ReopeningDocument>),
     /// A pane's text to read with the session unlocked, since a long page takes a while to
     /// format. It holds the pane's lock a batch of rows at a time.
     Read(Box<Reading>),
@@ -718,6 +719,7 @@ pub(crate) struct Handing {
     pub(crate) app_manifests: Vec<(String, String)>,
     pub(crate) panes: Vec<HandedPane>,
     pub(crate) canvases: Vec<HandedCanvas>,
+    pub(crate) conversations: Vec<proto::Pane>,
     pub(crate) persister: Arc<Persister>,
     pub(crate) log: Option<Arc<DaemonLog>>,
 }
@@ -937,6 +939,7 @@ struct Restarted {
 #[derive(Debug)]
 enum RestoredBody {
     Canvas(std::io::Result<Document>),
+    Conversation,
     Terminal(Restarted),
 }
 
@@ -959,6 +962,7 @@ impl Restoring {
         self.panes
             .iter()
             .map(|pane| match &pane.terminal {
+                None if pane.saved.conversation.is_some() => RestoredBody::Conversation,
                 None => RestoredBody::Canvas(canvases.read(&pane.saved.name)),
                 Some(terminal) => RestoredBody::Terminal(self.start_terminal(
                     &pane.saved,
@@ -1172,6 +1176,7 @@ fn saved_pane(pane: &Pane) -> persist::Pane {
             .canvas
             .as_ref()
             .map(|canvas| persist::Canvas { opened_by: canvas.opened_by.clone() }),
+        conversation: pane.record.conversation.clone(),
         resume: terminal.and_then(|terminal| terminal.resume.clone()),
         program_resume: terminal.and_then(|terminal| terminal.io.program_resume(false)),
         quiet: pane.record.quiet,
@@ -1193,6 +1198,20 @@ fn saved_canvas_record(saved: &persist::Pane, document: &Document) -> proto::Pan
         callsign: saved.callsign.clone(),
         quiet: saved.quiet,
         canvas: Some(document.metadata(canvas.opened_by.clone())),
+        ..proto::Pane::default()
+    }
+}
+
+pub(crate) fn saved_conversation_record(saved: &persist::Pane) -> proto::Pane {
+    let conversation = saved.conversation.as_ref().expect("a saved conversation");
+    proto::Pane {
+        pane: saved.name.clone(),
+        label: saved.label.clone(),
+        color: saved.color.clone(),
+        callsign: saved.callsign.clone(),
+        quiet: saved.quiet,
+        title: conversation.group.clone(),
+        conversation: Some(conversation.clone()),
         ..proto::Pane::default()
     }
 }
@@ -1228,7 +1247,7 @@ pub(crate) fn restore(shared: &Shared, state: persist::State) {
     // Every directory asked about up front, together: a hung mount then costs the restore one
     // wait rather than one per pane in it.
     let directories = probe_directories(
-        saved.values().filter(|pane| pane.canvas.is_none()).map(|pane| pane.cwd.clone()),
+        saved.values().filter(|pane| pane.grid.is_some()).map(|pane| pane.cwd.clone()),
         DIRECTORY_PATIENCE,
         Path::is_dir,
     );
@@ -1407,7 +1426,7 @@ pub(crate) struct Starting {
 }
 
 #[derive(Debug)]
-pub(crate) struct ReopeningCanvas {
+pub(crate) struct ReopeningDocument {
     closed: persist::ClosedPane,
     target: Target,
     label: Option<String>,
@@ -1416,7 +1435,7 @@ pub(crate) struct ReopeningCanvas {
     name_taken: Option<String>,
 }
 
-impl ReopeningCanvas {
+impl ReopeningDocument {
     pub(crate) fn name(&self) -> &str {
         &self.closed.pane.name
     }
@@ -1723,6 +1742,7 @@ impl Session {
         use pane_request::Request as P;
         let reply = match request {
             P::Create(create) => return self.create(create),
+            P::CreateConversation(create) => self.create_conversation(create),
             P::Reopen(reopen) => return self.reopen(reopen),
             P::Close(close) => self.close_pane(&close.pane, &close.by),
             P::Resize(resize) => self.resize(&resize),
@@ -2310,26 +2330,65 @@ impl Session {
         }
         record.canvas = Some(document.metadata(opened_by));
         let created = proto::Created { callsign: record.callsign.clone().unwrap_or_default() };
-        self.open_canvas(record, None);
+        self.open_document(record, None);
         self.place(&name, target);
         Ok(Reply { detail: Some(Box::new(Detail::Created(created))), ..Reply::done() })
     }
 
-    fn open_canvas(&mut self, record: proto::Pane, hidden_from: Option<persist::ClosedTab>) {
-        self.emit(Payload::PaneOpened(proto::PaneOpened { pane: Some(record.clone()) }));
-        self.adopt_canvas(record, hidden_from);
+    fn create_conversation(&mut self, create: pane_request::CreateConversation) -> Reply {
+        let prepare = || -> Result<_, Reply> {
+            self.check_new_pane(&create.pane)?;
+            if let Some(why) = self.unavailable() {
+                return Err(Reply::refused(why));
+            }
+            let conversation = create
+                .conversation
+                .ok_or_else(|| Reply::refused("the request carries no conversation target"))?;
+            persist::validate_conversation(&conversation).map_err(Reply::refused)?;
+            let target = self.target(create.placement, &create.pane, None)?;
+            Ok((conversation, target))
+        };
+        let (conversation, target) = match prepare() {
+            Ok(prepared) => prepared,
+            Err(refused) => return refused,
+        };
+        let callsign = self.draw_callsign(None, None, &create.callsigns_elsewhere);
+        let pane = create.pane;
+        let record = proto::Pane {
+            pane: pane.clone(),
+            title: conversation.group.clone(),
+            callsign: Some(callsign.clone()),
+            conversation: Some(conversation),
+            ..proto::Pane::default()
+        };
+        self.open_document(record, None);
+        self.place(&pane, target);
+        Reply {
+            detail: Some(Box::new(Detail::Created(proto::Created { callsign }))),
+            ..Reply::done()
+        }
     }
 
-    pub(crate) fn adopt_canvas(
+    fn open_document(&mut self, record: proto::Pane, hidden_from: Option<persist::ClosedTab>) {
+        self.emit(Payload::PaneOpened(proto::PaneOpened { pane: Some(record.clone()) }));
+        self.adopt_document(record, hidden_from);
+    }
+
+    pub(crate) fn adopt_document(
         &mut self,
         record: proto::Pane,
         hidden_from: Option<persist::ClosedTab>,
     ) {
         self.next_serial += 1;
+        let body = if record.conversation.is_some() {
+            PaneBody::Conversation
+        } else {
+            PaneBody::Canvas(Arc::new(Canvas::default()))
+        };
         self.panes.push(Pane {
             record,
             serial: self.next_serial,
-            body: PaneBody::Canvas(Arc::new(Canvas::default())),
+            body,
             quiet_before_orphaned: None,
             kept_after_maker_closed: false,
             hidden_from,
@@ -2453,8 +2512,8 @@ impl Session {
                 "pane {pane} is open, or being started, so there is nothing to reopen"
             )));
         }
-        if with_maker && self.closed[index].pane.canvas.is_some() {
-            return Err(Reply::refused(format!("canvas {pane} has no maker")));
+        if with_maker && self.closed[index].pane.grid.is_none() {
+            return Err(Reply::refused(format!("pane {pane} has no maker")));
         }
         self.free_tab(&reopen.tab)?;
         self.closed[index].reopening = true;
@@ -2471,21 +2530,20 @@ impl Session {
             Some(callsign) => callsign,
             None => self.draw_callsign(
                 given_name(label.as_deref()),
-                saved.canvas.is_none().then_some(saved.cwd.as_path()),
+                saved.grid.is_some().then_some(saved.cwd.as_path()),
                 &[],
             ),
         };
         let target = Target::Reopened { tab: closed.tab.clone(), fresh: reopen.tab };
         self.reserve_pane(&pane, &target, &callsign);
-        if saved.canvas.is_some() {
-            return Ok(Handled::ReopenCanvas(Box::new(ReopeningCanvas {
-                closed,
-                target,
-                label,
-                callsign,
-                callsign_taken,
-                name_taken,
-            })));
+        if saved.grid.is_none() {
+            let reopening =
+                ReopeningDocument { closed, target, label, callsign, callsign_taken, name_taken };
+            return Ok(if saved.conversation.is_some() {
+                Handled::ReopenConversation(Box::new(reopening))
+            } else {
+                Handled::ReopenCanvas(Box::new(reopening))
+            });
         }
 
         let called = given_name(label.as_deref()).unwrap_or(&callsign).to_string();
@@ -2530,33 +2588,44 @@ impl Session {
         })))
     }
 
+    pub(crate) fn reopen_conversation(&mut self, starting: ReopeningDocument) -> Reply {
+        let record = saved_conversation_record(&starting.closed.pane);
+        self.reopen_document(starting, record)
+    }
+
     pub(crate) fn reopen_canvas(
         &mut self,
-        starting: ReopeningCanvas,
+        starting: ReopeningDocument,
         document: std::io::Result<Document>,
     ) -> Reply {
-        let ReopeningCanvas { closed, target, label, callsign, callsign_taken, name_taken } =
-            starting;
-        let name = closed.pane.name.clone();
-        self.release_pane(&name, &target);
         let document = match document {
             Ok(document) => document,
             Err(error) => {
-                self.reopen_failed(&closed);
+                let name = &starting.closed.pane.name;
+                self.release_pane(name, &starting.target);
+                self.reopen_failed(&starting.closed);
                 return Reply::refused(format!("could not reopen canvas {name}: {error}"));
             }
         };
+        let record = saved_canvas_record(&starting.closed.pane, &document);
+        self.reopen_document(starting, record)
+    }
+
+    fn reopen_document(&mut self, starting: ReopeningDocument, mut record: proto::Pane) -> Reply {
+        let ReopeningDocument { closed, target, label, callsign, callsign_taken, name_taken } =
+            starting;
+        let name = closed.pane.name.clone();
+        self.release_pane(&name, &target);
         if let Some(refused) = self.starting_refusal(&name, &target) {
             self.reopen_failed(&closed);
             return refused;
         }
-        let mut record = saved_canvas_record(&closed.pane, &document);
         record.label = label;
         record.callsign = Some(callsign.clone());
-        self.open_canvas(record, closed.pane.hidden_from);
+        self.open_document(record, closed.pane.hidden_from);
         self.closed.retain(|closed| closed.pane.name != name);
         let Target::Reopened { tab, fresh } = target else {
-            unreachable!("a canvas is reopened where it was placed")
+            unreachable!("a pane is reopened where it was placed")
         };
         let (tab, made_tab) = self.place_reopened(&name, &tab, fresh);
         let reopened = proto::Reopened {
@@ -5952,7 +6021,9 @@ impl Session {
             pane_operations: self.pane_operations.saved(),
             closed_panes: self.remembered(state_since::now_ms()).cloned().collect(),
         };
-        if state.canvas_names().next().is_some() {
+        if state.has_conversations() {
+            state.version = persist::CONVERSATION_VERSION;
+        } else if state.canvas_names().next().is_some() {
             state.version = persist::CANVAS_VERSION;
         }
         state
@@ -6030,13 +6101,13 @@ impl Session {
                 .unwrap_or_else(|| {
                     self.draw_callsign(
                         given_name(pane.label.as_deref()),
-                        pane.canvas.is_none().then_some(pane.cwd.as_path()),
+                        pane.grid.is_some().then_some(pane.cwd.as_path()),
                         &[],
                     )
                 });
             self.naming.insert(callsign.clone(), name.to_string());
             pane.callsign = Some(callsign.clone());
-            if pane.canvas.is_some() {
+            if pane.grid.is_none() {
                 panes.push(RestoringPane { saved: pane, terminal: None });
                 continue;
             }
@@ -6086,7 +6157,10 @@ impl Session {
         }
         match document {
             Ok(document) => {
-                self.open_canvas(saved_canvas_record(saved, &document), saved.hidden_from.clone());
+                self.open_document(
+                    saved_canvas_record(saved, &document),
+                    saved.hidden_from.clone(),
+                );
                 self.restored_from_file = true;
                 true
             }
@@ -6179,6 +6253,18 @@ impl Session {
             let name = pane.saved.name.clone();
             let restored = match started {
                 RestoredBody::Canvas(document) => self.restore_canvas(&pane.saved, document),
+                RestoredBody::Conversation => {
+                    if self.stopping {
+                        false
+                    } else {
+                        self.open_document(
+                            saved_conversation_record(&pane.saved),
+                            pane.saved.hidden_from,
+                        );
+                        self.restored_from_file = true;
+                        true
+                    }
+                }
                 RestoredBody::Terminal(restarted) => self.restore_terminal(pane, restarted),
             };
             if restored {
@@ -6330,6 +6416,12 @@ impl Session {
                     })
                 })
                 .collect(),
+            conversations: self
+                .panes
+                .iter()
+                .filter(|pane| matches!(pane.body, PaneBody::Conversation))
+                .map(|pane| pane.record.clone())
+                .collect(),
             persister: Arc::clone(&self.persister),
             log: self.log.clone(),
         }
@@ -6366,6 +6458,7 @@ impl Session {
             PaneBody::Canvas(canvas) => {
                 !handing.canvases.iter().any(|handed| Arc::ptr_eq(canvas, &handed.canvas))
             }
+            PaneBody::Conversation => !handing.conversations.contains(&pane.record),
         }) {
             return Err(format!("pane {} was made during the handoff", made.record.pane));
         }
@@ -6593,9 +6686,10 @@ impl Session {
             return Err(CanvasFailure::unavailable(why));
         }
         let pane = self.find_pane(name).map_err(CanvasFailure::request)?;
-        let canvas = pane.body.canvas().ok_or_else(|| {
-            CanvasFailure::invalid(format!("pane {name} is a terminal, not a canvas"))
-        })?;
+        let canvas = pane
+            .body
+            .canvas()
+            .ok_or_else(|| CanvasFailure::invalid(format!("pane {name} does not hold a canvas")))?;
         Ok((pane.serial, Arc::clone(canvas)))
     }
 
@@ -6636,7 +6730,8 @@ impl Session {
 
     fn need_terminal(pane: &Pane) -> Result<&TerminalPane, Reply> {
         pane.body.terminal().ok_or_else(|| {
-            Reply::refused(format!("pane {} is a canvas and has no terminal", pane.record.pane))
+            let kind = if pane.record.conversation.is_some() { "conversation" } else { "canvas" };
+            Reply::refused(format!("pane {} is a {kind} and has no terminal", pane.record.pane))
         })
     }
 
@@ -6714,7 +6809,9 @@ impl Session {
     pub(crate) fn reading(&self, read: &pane_request::Read) -> Result<Reading, Reply> {
         let pane = self.find_pane(&read.pane)?;
         let terminal = Self::need_terminal(pane).map_err(|mut refused| {
-            refused.reason.push_str(". Use `muster canvas read`.");
+            if pane.record.canvas.is_some() {
+                refused.reason.push_str(". Use `muster canvas read`.");
+            }
             refused
         })?;
         Ok(Reading {

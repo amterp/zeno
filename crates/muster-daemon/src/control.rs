@@ -561,6 +561,7 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
                 let document = shared.canvases.read(starting.name());
                 locked().reopen_canvas(*starting, document)
             }
+            Handled::ReopenConversation(starting) => locked().reopen_conversation(*starting),
             Handled::Read(reading) => reading.read(),
             Handled::Capture(capturing) => capturing.capture(),
             Handled::Plugin(asked) => shared.plugins.ask(asked),

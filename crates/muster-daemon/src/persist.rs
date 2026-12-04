@@ -27,6 +27,7 @@
 //!   machines still reads its file; one with such a tab refuses a version-2 file and saves
 //!   nothing over it. Version 3 holds canvases. A live or remembered canvas points at its
 //!   document file instead of carrying a terminal's directory, grid or resume command.
+//!   Version 4 also holds the targets of live and remembered conversation panes.
 //! - A fixture is frozen once written. A new version gets a fixture of its own, and so does a
 //!   setting added since the last fixture: the tests' `FIXTURES` says which fixture holds which
 //!   setting, and fails until every setting is held by one.
@@ -52,7 +53,8 @@ use crate::tree::{Neighbours, Node};
 
 /// The file's format. A daemon reads every version up to its own and refuses a newer one.
 pub(crate) const CANVAS_VERSION: u32 = 3;
-pub(crate) const VERSION: u32 = CANVAS_VERSION;
+pub(crate) const CONVERSATION_VERSION: u32 = 4;
+pub(crate) const VERSION: u32 = CONVERSATION_VERSION;
 
 /// The oldest version that holds these tabs: 2 once a tree holds another machine's pane, else 1.
 pub(crate) fn version_for(tabs: &[Tab]) -> u32 {
@@ -108,6 +110,13 @@ pub(crate) struct State {
 }
 
 impl State {
+    pub(crate) fn has_conversations(&self) -> bool {
+        self.panes
+            .iter()
+            .chain(self.closed_panes.iter().map(|closed| &closed.pane))
+            .any(|pane| pane.conversation.is_some())
+    }
+
     pub(crate) fn canvas_names(&self) -> impl Iterator<Item = &str> {
         self.panes
             .iter()
@@ -246,6 +255,8 @@ pub(crate) struct Pane {
     pub(crate) grid: Option<Grid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) canvas: Option<Canvas>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) conversation: Option<proto::Conversation>,
     /// What starts its agent's session again, when its agent reported one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) resume: Option<Resume>,
@@ -494,6 +505,26 @@ fn validate(state: &State) -> Result<(), String> {
 }
 
 fn validate_pane(pane: &Pane, version: u32) -> Result<(), String> {
+    if let Some(conversation) = &pane.conversation {
+        if version < CONVERSATION_VERSION {
+            return Err(format!(
+                "conversation {} requires state format {CONVERSATION_VERSION}",
+                pane.name
+            ));
+        }
+        valid_name("pane", &pane.name)?;
+        validate_conversation(conversation)?;
+        if pane.canvas.is_some()
+            || pane.grid.is_some()
+            || !pane.cwd.as_os_str().is_empty()
+            || pane.resume.is_some()
+            || pane.program_resume.is_some()
+            || pane.maker.is_some()
+        {
+            return Err(format!("conversation {} carries another pane body's state", pane.name));
+        }
+        return Ok(());
+    }
     if let Some(canvas) = &pane.canvas {
         if version < CANVAS_VERSION {
             return Err(format!("canvas {} requires state format {CANVAS_VERSION}", pane.name));
@@ -514,6 +545,22 @@ fn validate_pane(pane: &Pane, version: u32) -> Result<(), String> {
         return Err(format!("pane {} has no cells", pane.name));
     } else if pane.program_resume.as_ref().is_some_and(|resume| !resume.valid()) {
         return Err(format!("pane {} has an invalid program resume record", pane.name));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_conversation(conversation: &proto::Conversation) -> Result<(), String> {
+    if conversation.daemon_id.trim().is_empty()
+        || conversation.daemon_id.len() > 255
+        || conversation.daemon_id.chars().any(char::is_control)
+    {
+        return Err("a conversation needs a messaging daemon ID".into());
+    }
+    if conversation.group.trim().is_empty()
+        || conversation.group.len() > 512
+        || conversation.group.chars().any(char::is_control)
+    {
+        return Err("a conversation needs a group name".into());
     }
     Ok(())
 }
@@ -1010,6 +1057,7 @@ mod tests {
             cwd: PathBuf::from("/tmp"),
             grid: Some(Grid { cols: 80, rows: 24, width_px: 800, height_px: 480 }),
             canvas: None,
+            conversation: None,
             resume: None,
             program_resume: None,
             quiet: false,
@@ -1211,7 +1259,7 @@ mod tests {
 
     /// Every fixture, and the settings it holds at something other than their defaults. Each
     /// setting is held by exactly one, the first written after it was added.
-    const FIXTURES: [(&str, &[&str]); 15] = [
+    const FIXTURES: [(&str, &[&str]); 16] = [
         ("state-v1.json", &["shell", "scrollback_bytes", "palette", "clipboard_write", "cursor"]),
         ("state-v1-scroll-multiplier.json", &["scroll_multiplier"]),
         ("state-v1-name-sessions.json", &["name_sessions"]),
@@ -1236,6 +1284,7 @@ mod tests {
         // Also the first to hold a pane's own compaction thresholds.
         ("state-v2-compaction.json", &["compaction_rules"]),
         ("state-v3-canvas.json", &[]),
+        ("state-v4-conversation.json", &[]),
         ("state-v1-program-resume.json", &[]),
     ];
 
@@ -1261,6 +1310,7 @@ mod tests {
             cwd: PathBuf::from("/tmp"),
             grid: Some(grid),
             canvas: None,
+            conversation: None,
             resume: None,
             program_resume: None,
             quiet: false,

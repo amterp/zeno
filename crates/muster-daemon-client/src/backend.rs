@@ -177,6 +177,9 @@ impl DaemonBackend {
         if matches!(body, NewPaneBody::Canvas { .. }) {
             self.speaks_since(proto::version::CANVASES, "open a canvas")?;
         }
+        if matches!(body, NewPaneBody::Conversation(_)) {
+            self.speaks_since(proto::version::CONVERSATION_PANES, "open a conversation pane")?;
+        }
         let (pane, placement, created_tab) = match at {
             PanePlacement::Beside { pane, side, ratio } => {
                 (self.mint_pane(), beside_at(&pane, side, ratio), None)
@@ -248,6 +251,17 @@ impl DaemonBackend {
                     document: Some(proto::canvas::encode(document)),
                     quiet,
                     opened_by: opened_by.map(|pane| pane.to_string()),
+                    callsigns_elsewhere,
+                })
+            }
+            NewPaneBody::Conversation(target) => {
+                pane_request::Request::CreateConversation(pane_request::CreateConversation {
+                    pane: pane.to_string(),
+                    placement,
+                    conversation: Some(proto::Conversation {
+                        daemon_id: target.daemon.to_string(),
+                        group: target.group,
+                    }),
                     callsigns_elsewhere,
                 })
             }

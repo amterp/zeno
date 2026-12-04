@@ -531,6 +531,7 @@ fn agent_pane(id: &PaneId, tab: &TabId) -> Pane {
     Pane {
         id: id.clone(),
         canvas: None,
+        conversation: None,
         tab: tab.clone(),
         agent_state: AgentState::Idle,
         finished_unseen: false,

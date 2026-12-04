@@ -394,6 +394,16 @@ message PaneRequest {
     RevokeDelegation revoke_delegation = 26;
     // Since 1.20. Answered with PaneCapture.
     Capture capture = 27;
+    // Since 1.20.
+    CreateConversation create_conversation = 29;
+  }
+
+  // Makes a non-terminal pane for a message group. Answered with Created.
+  message CreateConversation {
+    string pane = 1;
+    Placement placement = 2;
+    Conversation conversation = 3;
+    repeated string callsigns_elsewhere = 4;
   }
 
   // Mints a delegated attachment token for an out-of-process-group worker (such as OpenCode
@@ -2468,6 +2478,14 @@ message Pane {
   repeated ProgramStatus program_status = 38;
   StateSource state_source = 39;
   bool trust_osc_7501 = 40;
+  // Since 1.20. At most one of canvas and conversation is set. With neither, this is a terminal.
+  Conversation conversation = 49;
+}
+
+message Conversation {
+  // The daemon through which the window reads the group. The pane may live on another daemon.
+  string daemon_id = 1;
+  string group = 2;
 }
 
 enum StateSource {

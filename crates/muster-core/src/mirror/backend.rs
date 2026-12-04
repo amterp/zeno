@@ -72,6 +72,7 @@ id_type!(
 pub struct Pane {
     pub id: PaneId,
     pub canvas: Option<crate::canvas::CanvasMetadata>,
+    pub conversation: Option<crate::attention::GroupKey>,
     /// The tab whose tree holds this pane. The daemon's record does not carry it, so the
     /// mirror sets it from the tab trees it holds, and whatever a backend passes is replaced.
     pub tab: TabId,
@@ -243,7 +244,15 @@ impl PendingCompaction {
 }
 
 impl Pane {
+    pub fn has_terminal(&self) -> bool {
+        self.canvas.is_none() && self.conversation.is_none()
+    }
+
     pub fn require_terminal(&self) -> Result<(), String> {
+        if self.conversation.is_some() {
+            let name = self.called().unwrap_or_else(|| self.id.to_string());
+            return Err(format!("pane {name} is a conversation and has no terminal"));
+        }
         if self.canvas.is_some() {
             let name = self.called().unwrap_or_else(|| self.id.to_string());
             return Err(crate::canvas::terminal_refusal(&name));

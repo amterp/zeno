@@ -928,6 +928,13 @@ message Pane {
   // Empty string selects the root record. Absent when display_state follows state.
   optional string display_program_status_id = 27;
   repeated ProgramStatus program_status = 28;
+  // Since 0.8. At most one of canvas and conversation is set. With neither, this is a terminal.
+  Conversation conversation = 39;
+}
+
+message Conversation {
+  string daemon_id = 1;
+  string group = 2;
 }
 
 enum StateSource {

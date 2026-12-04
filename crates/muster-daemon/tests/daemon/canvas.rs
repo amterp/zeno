@@ -360,6 +360,92 @@ fn a_mixed_tab_restores_the_latest_canvas_and_reopens_it_in_place() {
 }
 
 #[test]
+fn a_conversation_moves_and_survives_handoff_restart_and_reopen() {
+    use crate::persistence::{stop, until_restored};
+    use crate::reopen::{close, reopened};
+
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    expect(
+        &mut control,
+        pane(opening("paper", beside("p1", proto::Side::Right), markdown("Notes", "draft"))),
+        Outcome::Done,
+    );
+    let target = proto::Conversation { daemon_id: "local".into(), group: "review@devenv".into() };
+    expect(
+        &mut control,
+        pane(p::Request::CreateConversation(p::CreateConversation {
+            pane: "discussion".into(),
+            placement: Some(beside("paper", proto::Side::Down)),
+            conversation: Some(target.clone()),
+            ..Default::default()
+        })),
+        Outcome::Done,
+    );
+    let refused = expect(
+        &mut control,
+        pane(p::Request::Read(p::Read { pane: "discussion".into(), ..Default::default() })),
+        Outcome::Refused,
+    );
+    assert!(refused.answer.reason.contains("conversation and has no terminal"));
+    expect(
+        &mut control,
+        pane(p::Request::Resize(p::Resize {
+            pane: "discussion".into(),
+            direction: proto::Side::Up.into(),
+            fraction: Some(0.1),
+        })),
+        Outcome::Done,
+    );
+    let before = snapshot(&mut control);
+    expect(
+        &mut control,
+        pane(p::Request::Move(p::Move {
+            pane: "discussion".into(),
+            placement: Some(in_new_hidden_tab("hidden")),
+        })),
+        Outcome::Done,
+    );
+    let hidden = snapshot(&mut control);
+    assert!(hidden.tabs.iter().any(|tab| tab.tab == "hidden" && tab.hidden));
+    let replaced = daemon.replace(None);
+    assert_eq!(replaced.outcome(), Outcome::Done, "{replaced:?}");
+    let mut control = daemon.connect();
+    assert_eq!(snapshot(&mut control).tabs, hidden.tabs);
+
+    stop(&mut daemon, &mut control);
+    assert_eq!(saved_state(&daemon)["version"], 4);
+    daemon.restart();
+    let mut control = daemon.connect();
+    let restored = until_restored(&mut control, 3);
+    assert_eq!(restored.tabs, hidden.tabs);
+    assert_eq!(record(&restored, "discussion").conversation, Some(target));
+    let callsign = record(&restored, "discussion").callsign.as_deref().unwrap();
+    assert_eq!(record(&before, "discussion").callsign.as_deref(), Some(callsign));
+    expect(
+        &mut control,
+        tab(proto::tab_request::Request::SetHidden(proto::tab_request::SetHidden {
+            tab: "hidden".into(),
+            hidden: false,
+            label: None,
+        })),
+        Outcome::Done,
+    );
+    assert_eq!(snapshot(&mut control).tabs, before.tabs);
+    close(&mut control, "discussion");
+    let reopened = reopened(&mut control, callsign, "reopened");
+    assert_eq!((&*reopened.pane, &*reopened.tab, reopened.made_tab), ("discussion", "t1", false));
+    let after = snapshot(&mut control);
+    assert_eq!(
+        record(&after, "discussion").conversation,
+        record(&before, "discussion").conversation
+    );
+    assert_eq!(after.tabs, before.tabs);
+    assert_eq!(read(&mut control, "paper").revision, 1);
+}
+
+#[test]
 fn the_api_reopens_a_canvas_remembered_from_a_previous_run() {
     use crate::persistence::{stop, until_restored};
     use crate::reopen::close;

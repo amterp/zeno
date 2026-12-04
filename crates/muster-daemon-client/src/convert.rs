@@ -180,6 +180,10 @@ pub fn pane(record: proto::Pane) -> Pane {
     Pane {
         id: PaneId::new(record.pane),
         canvas: record.canvas.map(canvas_metadata),
+        conversation: record.conversation.map(|conversation| muster_core::attention::GroupKey {
+            daemon: muster_core::composition::DaemonId::new(conversation.daemon_id),
+            group: conversation.group,
+        }),
         // Which tab holds it is the tab trees' to say; the mirror sets it.
         tab: TabId::new(""),
         agent_state: match agent_state {

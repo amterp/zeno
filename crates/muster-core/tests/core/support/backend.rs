@@ -188,6 +188,10 @@ pub(crate) fn read_pane(given: &Value) -> Pane {
                 opened_by: optional(canvas, "openedBy").map(PaneId::new),
             }
         }),
+        conversation: given.get("conversation").map(|target| muster_core::attention::GroupKey {
+            daemon: muster_core::composition::DaemonId::new(text(target, "daemon")),
+            group: text(target, "group"),
+        }),
         // Set by the mirror from the trees; a case never has to.
         tab: TabId::new(""),
         agent_state: AgentState::from_backend(&text(given, "agentState")),

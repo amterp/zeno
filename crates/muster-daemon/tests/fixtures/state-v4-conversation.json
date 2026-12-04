@@ -1,0 +1,19 @@
+{
+  "version": 4,
+  "daemon": "0.31.0",
+  "settings": {},
+  "tabs": [
+    {
+      "tab": "t1",
+      "label": {"generation": 0},
+      "root": {"pane": "conversation"}
+    }
+  ],
+  "panes": [
+    {
+      "pane": "conversation",
+      "word": "seabass",
+      "conversation": {"daemon_id": "local", "group": "review@devenv"}
+    }
+  ]
+}

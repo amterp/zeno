@@ -17,6 +17,9 @@ pub const PROTOCOL: Version = Version { major: 1, minor: 20 };
 /// The first minor that can receive a live OSC 7577 credential and a pending launch descriptor.
 pub const PROGRAM_RESUME: u32 = 20;
 
+/// The first minor whose daemon holds conversation panes.
+pub const CONVERSATION_PANES: u32 = 20;
+
 /// The first minor whose daemon says which detection manifests it has in use and which it ignored
 /// (`SessionRequest.ReadHarnesses`). An older one refuses the request as unknown.
 pub const HARNESS_LIST: u32 = 20;
