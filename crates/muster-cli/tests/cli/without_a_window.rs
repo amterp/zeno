@@ -295,10 +295,11 @@ fn the_layout_is_the_daemons_trees(here: &Here) {
 
 #[test]
 fn window_reports_a_conversation_in_the_daemons_split_tree() {
+    use proto::pane_request::{CreateConversation, Request};
+
     let here = Here::new(Daemon::start_built());
     let mut control = here.daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
-    use proto::pane_request::{CreateConversation, Request};
     expect(
         &mut control,
         pane(Request::CreateConversation(CreateConversation {
