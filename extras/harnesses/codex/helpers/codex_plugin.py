@@ -225,9 +225,13 @@ def muster_marketplace(steps, home):
 
 
 def configured_root(home):
-    """The directory Codex's config.toml records for a local `muster` marketplace, None for none or
-    for any other kind of source, such as a Git repository."""
-    settings = dict(entry for entry in config_entries(home) or [] if entry[0] is not None)
+    """The directory Codex's config.toml records for a local `muster` marketplace, None for none,
+    for any other kind of source, such as a Git repository, and whenever the file holds a line
+    this cannot read, which might hide the real entry: a caller removes what this names."""
+    entries = config_entries(home) or []
+    if any(path is None for path, _ in entries):
+        return None
+    settings = dict(entries)
     table = ("marketplaces", MARKETPLACE)
     source = settings.get(table + ("source",))
     if settings.get(table + ("source_type",)) != "local" or not isinstance(source, str):

@@ -996,10 +996,33 @@ fn a_refresh_takes_codexs_word_that_the_plugin_is_off() {
 }
 
 /// A `muster` marketplace from a Git repository is somebody's choice: when Codex cannot list it,
-/// the refresh fails with Codex's reason rather than replacing it.
+/// the refresh fails with Codex's reason rather than replacing it, and so it does when config.toml
+/// holds a line the helper cannot read, such as a multi-line prompt quoting a local marketplace.
 #[test]
 fn a_refresh_leaves_a_git_marketplace_codex_cannot_list() {
-    let home = Home::new("refresh-git-marketplace");
+    let local = Home::new("refresh-git-marketplace-hidden");
+    let hidden = format!(
+        "developer_instructions = \"\"\"\nsay \\\"\"\" then\n[marketplaces.muster]\n\
+         source_type = \"local\"\nsource = \"{}\"\n\"\"\"\n\
+         marketplaces.muster.source_type = \"git\"\n\
+         marketplaces.muster.source = \"https://example.com/m.git\"\n",
+        local.extras().display()
+    );
+    drop(local);
+    for (case, config) in [
+        (
+            "git",
+            "[marketplaces.muster]\nsource_type = \"git\"\nsource = \"https://example.com/m.git\"\n"
+                .to_string(),
+        ),
+        ("hidden", hidden),
+    ] {
+        a_refresh_leaves_this_marketplace_codex_cannot_list(case, &config);
+    }
+}
+
+fn a_refresh_leaves_this_marketplace_codex_cannot_list(case: &str, config: &str) {
+    let home = Home::new(&format!("refresh-git-marketplace-{case}"));
     home.copied_plugin();
     std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
     home.refresh_codex(&Home::listing(&home.codex_directory()));
@@ -1010,15 +1033,11 @@ fn a_refresh_leaves_a_git_marketplace_codex_cannot_list() {
         1,
     );
     std::fs::write(&codex, script).unwrap();
-    std::fs::write(
-        home.0.join("home/.codex/config.toml"),
-        "[marketplaces.muster]\nsource_type = \"git\"\nsource = \"https://example.com/m.git\"\n",
-    )
-    .unwrap();
+    std::fs::write(home.0.join("home/.codex/config.toml"), config).unwrap();
     let ran = home.refresh();
-    assert_eq!(ran.status.code(), Some(1), "{}", text(&ran.stdout));
-    assert!(text(&ran.stderr).contains("snapshot missing"), "{}", text(&ran.stderr));
-    assert_eq!(home.asked("codex"), ["plugin marketplace list --json"]);
+    assert_eq!(ran.status.code(), Some(1), "{case}: {}", text(&ran.stdout));
+    assert!(text(&ran.stderr).contains("snapshot missing"), "{case}: {}", text(&ran.stderr));
+    assert_eq!(home.asked("codex"), ["plugin marketplace list --json"], "{case}");
 }
 
 /// Updating Muster in place leaves Codex's `muster` marketplace at the `extras` Muster registered
