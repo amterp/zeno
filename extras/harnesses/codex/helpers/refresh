@@ -48,22 +48,26 @@ try:
     replace = is_stale(root)
     if not replace and not is_ours(root):
         left_alone("Codex's muster marketplace uses another source; it was left alone.")
+    *registration, add_plugin = plugin_commands(replace)
+    # The marketplace first, which leaves the plugin's own setting as it was: once Codex can list
+    # it again, Codex itself says whether the plugin is on.
+    for words in registration:
+        STEPS.require(words)
     # Adding the plugin turns it on (Codex 0.173), and Codex has no command to turn it off again;
     # Muster does not edit a harness's config.
     enabled = plugin_enabled(STEPS, home)
     if enabled is not True:
         why = (
             "is turned off" if enabled is False
-            else "may be turned off: Codex could not say, and its config.toml holds a line Muster "
-            "does not read"
+            else "may be turned off: Codex could not say, and Muster could not tell from its "
+            "config.toml"
         )
         left_alone(
             f"Codex's Muster plugin {why}, so its copy was left alone. Turn it on and run "
             "`muster harness refresh codex`, or run `muster harness install codex`, which turns "
             "it on."
         )
-    for words in plugin_commands(replace):
-        STEPS.require(words)
+    STEPS.require(add_plugin)
     print("Codex plugin refreshed; restart Codex and review changed hooks in /hooks.")
 # Muster says what a failure leaves and what to run, around the reason given here.
 except (OSError, Trouble) as trouble:

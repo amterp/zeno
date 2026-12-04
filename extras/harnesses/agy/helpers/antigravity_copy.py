@@ -93,9 +93,11 @@ def stop_group(step):
     """Kills `step`'s process group, reaps the step, then kills the group again every 10 ms until
     nothing is left in it, for at most a second: a child mid-fork when the first signal arrived
     can leave one behind (as Muster's own run_within does)."""
+    # macOS answers EPERM rather than ESRCH for a group whose members have all exited but are not
+    # yet reaped, which happens once the step's children are left to launchd.
     try:
         os.killpg(step.pid, signal.SIGKILL)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
     step.wait()
     for stream in (step.stdout, step.stderr):
@@ -106,6 +108,8 @@ def stop_group(step):
             os.killpg(step.pid, signal.SIGKILL)
         except ProcessLookupError:
             return
+        except PermissionError:
+            pass
         time.sleep(0.01)
 
 

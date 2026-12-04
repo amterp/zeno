@@ -765,9 +765,9 @@ fn refresh_updates_changed_hooks_without_changing_codex_features() {
         home.asked("codex"),
         [
             "plugin marketplace list --json".to_string(),
-            "plugin list --json".to_string(),
             "plugin marketplace remove muster".to_string(),
             format!("plugin marketplace add {}", home.codex_directory().display()),
+            "plugin list --json".to_string(),
             "plugin add muster-codex@muster".to_string(),
         ]
     );
@@ -906,8 +906,8 @@ fn automatic_refresh_uses_the_login_profiles_path_and_codex_home() {
         home.asked("codex"),
         [
             "plugin marketplace list --json".to_string(),
-            "plugin list --json".to_string(),
             format!("plugin marketplace add {}", home.codex_directory().display()),
+            "plugin list --json".to_string(),
             "plugin add muster-codex@muster".to_string(),
         ]
     );
@@ -932,7 +932,7 @@ fn a_refresh_leaves_a_turned_off_plugin_and_codexs_config_alone() {
         "{}",
         text(&ran.stdout)
     );
-    assert_eq!(home.asked("codex"), ["plugin marketplace list --json", "plugin list --json"]);
+    assert_eq!(home.asked("codex"), home.registered_then_asked());
     assert_eq!(std::fs::read_to_string(home.copy().join("hooks/hooks.json")).unwrap(), "{}");
     assert_eq!(std::fs::read_to_string(&config).unwrap(), turned_off);
 }
@@ -942,7 +942,7 @@ fn a_refresh_leaves_a_turned_off_plugin_and_codexs_config_alone() {
 #[test]
 fn a_refresh_reads_a_turned_off_plugin_in_any_spelling() {
     for (case, config, says) in [
-        ("multi-line", MULTI_LINE_TURNED_OFF, "is turned off"),
+        ("multi-line", MULTI_LINE_TURNED_OFF, "may be turned off"),
         (
             "escaped",
             "[plugins.\"muster-codex\\U00000040muster\"]\nenabled = false\n",
@@ -965,7 +965,7 @@ fn a_refresh_reads_a_turned_off_plugin_in_any_spelling() {
         assert_eq!(ran.status.code(), Some(0), "{case}: {}", text(&ran.stderr));
         assert!(text(&ran.stdout).contains(says), "{case}: {}", text(&ran.stdout));
         let asked = home.asked("codex");
-        assert_eq!(asked, ["plugin marketplace list --json", "plugin list --json"], "{case}");
+        assert_eq!(asked, home.registered_then_asked(), "{case}");
     }
 }
 
@@ -992,7 +992,7 @@ fn a_refresh_takes_codexs_word_that_the_plugin_is_off() {
     let ran = home.refresh();
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
     assert!(text(&ran.stdout).contains("is turned off"), "{}", text(&ran.stdout));
-    assert_eq!(home.asked("codex"), ["plugin marketplace list --json", "plugin list --json"]);
+    assert_eq!(home.asked("codex"), home.registered_then_asked());
 }
 
 /// A `muster` marketplace from a Git repository is somebody's choice: when Codex cannot list it,
@@ -1061,9 +1061,9 @@ fn a_registration_an_in_place_update_broke_is_replaced_by_a_refresh() {
         home.asked("codex"),
         [
             "plugin marketplace list --json".to_string(),
-            "plugin list --json".to_string(),
             "plugin marketplace remove muster".to_string(),
             format!("plugin marketplace add {}", home.codex_directory().display()),
+            "plugin list --json".to_string(),
             "plugin add muster-codex@muster".to_string(),
         ]
     );
@@ -1088,6 +1088,16 @@ fn codexs_marketplace_offers_the_plugin_it_ships() {
 }
 
 impl Home {
+    /// What a refresh asks Codex before it adds a plugin that is not turned on: the marketplace
+    /// listing, the marketplace added again, and whether the plugin is on.
+    fn registered_then_asked(&self) -> Vec<String> {
+        vec![
+            "plugin marketplace list --json".to_string(),
+            format!("plugin marketplace add {}", self.codex_directory().display()),
+            "plugin list --json".to_string(),
+        ]
+    }
+
     /// What Codex's `differs` helper answers about the copy in this home, run as Muster runs it.
     fn codex_differs(&self, codex_home: Option<&Path>) -> Option<i32> {
         let mut command = Command::new(Path::new(EXTRAS).join("harnesses/codex/helpers/differs"));

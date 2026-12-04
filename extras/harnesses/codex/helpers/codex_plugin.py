@@ -87,9 +87,11 @@ def stop_group(step):
     """Kills `step`'s process group, reaps the step, then kills the group again every 10 ms until
     nothing is left in it, for at most a second: a child mid-fork when the first signal arrived
     can leave one behind (as Muster's own run_within does)."""
+    # macOS answers EPERM rather than ESRCH for a group whose members have all exited but are not
+    # yet reaped, which happens once the step's children are left to launchd.
     try:
         os.killpg(step.pid, signal.SIGKILL)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
     step.wait()
     for stream in (step.stdout, step.stderr):
@@ -100,6 +102,8 @@ def stop_group(step):
             os.killpg(step.pid, signal.SIGKILL)
         except ProcessLookupError:
             return
+        except PermissionError:
+            pass
         time.sleep(0.01)
 
 
@@ -255,13 +259,13 @@ def configured_enabled(home):
     entries = config_entries(home)
     if entries is None:
         return True
+    if any(path is None for path, _ in entries):
+        return None
     setting = ("plugins", PLUGIN_ID, "enabled")
     for path, value in entries:
         if path == setting and isinstance(value, bool):
             return value
     for path, value in entries:
-        if path is None:
-            return None
         if value is not HEADER and setting[: len(path)] == path:
             return None
     return True
@@ -275,8 +279,9 @@ def config_entries(home):
     """Codex's config.toml as (key path, value) for each line, None when there is no such file. A
     key path takes in its table's header, so `[plugins.'a']` then `enabled = false` and
     `plugins."a".enabled = false` give the same one. Reads single-line strings and booleans with
-    bare, quoted or dotted keys; a value in any other form is UNREAD, and a line this cannot read
-    at all comes back with no path and its text as the value. Not TOML at large."""
+    bare, quoted or dotted keys; a value in any other form is UNREAD. A line this cannot read at
+    all, or one starting a value that runs past it, also comes back with no path and its text as
+    the value. Not TOML at large."""
     if home is None:
         return None
     try:
@@ -309,7 +314,12 @@ def config_entries(home):
             continue
         value_text = stripped[key[1] + 1:].strip()
         entries.append((table + tuple(key[0]), value_of(value_text)))
-        at = past_value(value_text, lines, at)
+        after = past_value(value_text, lines, at)
+        if after > at:
+            # Where a value spanning lines ends depends on escapes and nesting this does not
+            # follow, so the lines after it cannot be trusted either.
+            entries.append((None, line))
+        at = after
     return entries
 
 
