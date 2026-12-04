@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "record-symlink",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3BI1xh1Fg",
+      "body": "ai-proposed: a new capability for replay across machines, not a fix of something asked for; the owner decides whether it is worth building.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796377956411
+    }
+  ],
+  "created_at_millis": 1796377943479,
+  "creator": "Alexander Terp",
+  "description": "A pane capture records each foreground process's argv as written. Replaying the capture on another machine resolves symlinked argv paths against that machine's filesystem, so the process it reports, and whether a manifest's script_paths identify it, can differ from what the live pane showed. The replayed state is already right; only the reported process and `identifies` can differ. Fixing it needs a filesystem seam through identify.rs's argv parsing. Raised from the review of `muster pane detect` / `capture` (declined there as out of scope).",
+  "id": "a_3BI1chKov",
+  "position": "b3u",
+  "provenance": "ai-proposed",
+  "title": "Record symlink resolution in a pane capture, so replay on another machine identifies the process the same way",
+  "type": "feature",
+  "updated_at_millis": 1796377956411,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796377943479}
+  ]
+}
