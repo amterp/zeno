@@ -101,6 +101,27 @@ impl Pane {
         heard
     }
 
+    /// The nudges the compaction plugin has posted to the agent, in the group named for its
+    /// callsign. Unlike [`Pane::nudges_heard`], a nudge counts before it is rung.
+    fn nudges_posted(&mut self) -> usize {
+        use proto::msg_answer::entry::What;
+        let callsign = self.record().callsign.expect("p1 has a callsign");
+        crate::claude_code_inbox::entries_of(&mut self.control, &callsign)
+            .into_iter()
+            .filter(|entry| {
+                matches!(&entry.what, Some(What::Message(message))
+                    if message.author == "@muster"
+                        && message.via_plugin.as_deref() == Some("compaction"))
+            })
+            .count()
+    }
+
+    fn until_posted(&mut self, nudges: usize) {
+        until_some(&format!("{nudges} nudges to be posted"), || {
+            (self.nudges_posted() >= nudges).then_some(())
+        });
+    }
+
     fn until_nudged(&self, times: usize) {
         until(
             &format!("{times} nudges to reach the agent"),
@@ -418,6 +439,72 @@ fn past_nudge_at_an_agent_is_told_to_compact_itself_once_per_crossing() {
     p1.until_nudged(2);
 }
 
+/// A daemon that takes a pane over knows its agent was nudged, as the agent, still running in the
+/// same context, does: the compaction plugin's store crosses the handoff.
+#[test]
+fn a_nudged_agent_is_not_nudged_again_after_a_handoff() {
+    let mut p1 = Pane::with_an_agent();
+    p1.rules(proto::CompactionRules { root: thresholds(at(85), at(60)), ..Default::default() });
+    p1.reports(62.0);
+    p1.until_posted(1);
+    p1.settled();
+
+    let answer = p1.daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    p1.control = p1.daemon.connect();
+    // A change of threshold has the plugin judge the pane again on the 62% it last heard. A
+    // report would do as well, but the successor refuses one from a test that itself runs
+    // under an agent, as coming from outside the pane's own agent.
+    p1.rules(proto::CompactionRules { root: thresholds(at(85), at(59)), ..Default::default() });
+    p1.settled();
+    std::thread::sleep(WOULD_HAVE_TYPED);
+    assert_eq!(p1.nudges_posted(), 1, "nudged again after the handoff");
+
+    // Raised past the context and lowered again: a crossing of its own, nudged.
+    p1.rules(proto::CompactionRules { root: thresholds(at(85), at(70)), ..Default::default() });
+    p1.settled();
+    p1.rules(proto::CompactionRules { root: thresholds(at(85), at(60)), ..Default::default() });
+    p1.until_posted(2);
+}
+
+/// After a restart the agent that comes back starts a context nothing has judged, so one past
+/// `nudge_at` is told again.
+#[test]
+fn an_agent_nudged_before_a_restart_is_nudged_again_after_it() {
+    use crate::persistence::{stop, until_restored};
+    let mut p1 = Pane::with_an_agent();
+    p1.rules(proto::CompactionRules { root: thresholds(at(85), at(60)), ..Default::default() });
+    p1.reports(62.0);
+    p1.until_posted(1);
+    p1.settled();
+
+    stop(&mut p1.daemon, &mut p1.control);
+    p1.daemon.restart();
+    p1.control = p1.daemon.connect();
+    until_restored(&mut p1.control, 1);
+    p1.daemon.run_agent("p1");
+    p1.reports(63.0);
+    p1.until_posted(2);
+}
+
+/// A clear somebody asks for replaces a compaction the plugin queued and nobody typed yet, and the
+/// plugin, told its compaction was superseded, does not ask again.
+#[test]
+fn a_persons_clear_outranks_a_threshold_compaction_not_yet_typed() {
+    let mut p1 = Pane::with_an_agent();
+    p1.daemon.set_agent_state("p1", proto::AgentState::Working);
+    p1.compact_at(Some(50.0));
+    p1.reports(60.0);
+    p1.until_pending(proto::PendingCompaction::Queued);
+
+    assert_eq!(p1.clear_then(None), proto::Outcome::Done);
+    p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    p1.until_heard_line("/clear");
+    p1.settled();
+    std::thread::sleep(WOULD_HAVE_TYPED);
+    assert_eq!(p1.compactions_heard(), Vec::<String>::new());
+}
+
 /// An agent that passes both thresholds in one turn is compacted and not also told to compact
 /// itself.
 #[test]
@@ -476,6 +563,8 @@ fn a_change_of_threshold_leaves_a_compaction_somebody_asked_for() {
     p1.reports(60.0);
     assert_eq!(p1.compact(Some("the plan")), proto::Outcome::Done);
     p1.own(off(), None);
+    // The plugin takes back only its own compaction, and does so on its own thread.
+    p1.settled();
     assert!(p1.queued());
 }
 

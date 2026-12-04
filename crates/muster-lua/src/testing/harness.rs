@@ -906,6 +906,12 @@ impl Harness {
 
     pub fn restart(&mut self) -> Result<(), String> {
         self.runtime.flush();
+        // A restored pane's context is raised once, since whatever agent comes back starts one
+        // no plugin has judged. A handoff keeps it.
+        for pane in &mut self.host.recorded().world.panes {
+            pane.context += 1;
+            pane.rev += 1;
+        }
         let store = self.store.clone();
         self.replace_runtime(store, "restored").map_err(|error| format!("t.restart: {error}"))
     }

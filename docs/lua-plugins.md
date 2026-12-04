@@ -1771,7 +1771,7 @@ end)
 | `t.expect_intent{...}`, `t.expect_no_intent()`, `t.intents()` | Assert on what the plugin asked for since the last assertion. |
 | `t.finish(op, outcome, [reason])` | Answer an intent, delivering `intent.done`. |
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.logged()` | Read what the plugin published. |
-| `t.restart()` | Unload and load again with the same store and clock, as a daemon restart does. |
+| `t.restart()` | Unload and load again with the same store and clock, as a daemon restart does, raising each pane's `context` once. |
 | `t.run_action(name, args)`, `t.run_command(argv)` | Invoke as a person would. |
 
 Every fixture call changes the fake host's world and delivers the observations a daemon would
@@ -2213,8 +2213,9 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    whether the compact line takes what to keep, which the nudge's wording needs. The decision is
    made on the plugins thread after the report is answered rather than inside it, and a change of
    threshold is judged at once rather than at the agent's next report. `nudged` crosses a
-   handoff in the plugin's store, so the daemon protocol's `Pane.nudged` is gone, and it now
-   survives a restart too. The gate checks and tests every plugin in `plugins/` through a Rust
+   handoff in the plugin's store, so the daemon protocol's `Pane.nudged` is gone. A restart
+   raises every pane's context, so an agent past `nudge_at` is nudged once more after one, as
+   before. The gate checks and tests every plugin in `plugins/` through a Rust
    test in `crates/muster-lua` rather than with `muster plugin check`, so a shipped plugin with
    no tests of its own fails it.
 6. **Records, events and actions on the API** (`a_3B7OTP69P`), with `muster action`.

@@ -36,31 +36,6 @@ pub fn plugins_settled(control: &mut Control, plugin: &str) {
     );
 }
 
-/// The files of the built-in plugin `name` as this checkout ships it, in `plugins/<name>/`, for
-/// [`Daemon::start_with_plugins`] and its siblings.
-pub fn shipped_plugin(name: &str) -> Vec<(String, String)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins").join(name);
-    let mut files = Vec::new();
-    let mut directories = vec![root.clone()];
-    while let Some(directory) = directories.pop() {
-        for entry in std::fs::read_dir(&directory)
-            .unwrap_or_else(|error| panic!("{} could not be read: {error}", directory.display()))
-        {
-            let path = entry.expect("the plugin's directory lists").path();
-            if path.is_dir() {
-                directories.push(path);
-            } else {
-                let relative = path.strip_prefix(&root).expect("under the plugin");
-                let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-                    panic!("{} could not be read: {error}", path.display())
-                });
-                files.push((relative.display().to_string(), text));
-            }
-        }
-    }
-    files
-}
-
 pub fn daemon_with(environment: &[(&str, &str)]) -> Daemon {
     Daemon::start_with(env!("CARGO_BIN_EXE_muster-daemon"), environment)
 }

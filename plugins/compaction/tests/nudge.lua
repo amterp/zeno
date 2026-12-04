@@ -117,7 +117,9 @@ t.case("a handoff carries that the agent was nudged", function()
   t.expect_no_intent()
 end)
 
-t.case("a restart keeps that the agent was nudged", function()
+-- A restart raises the pane's context: whatever agent comes back, a resumed one included, starts
+-- one this plugin has not judged.
+t.case("an agent nudged before a restart is nudged again", function()
   t.config{ nudge_at = 60 }
   local otter = agent()
   t.facts(otter, { context_used = 62 })
@@ -125,7 +127,7 @@ t.case("a restart keeps that the agent was nudged", function()
   t.finish("nudge", "done")
   t.restart()
   t.facts(otter, { context_used = 63 })
-  t.expect_no_intent()
+  t.expect_intent{ intent = "post", op = "nudge" }
 end)
 
 t.case("a harness that cannot compact is not nudged", function()
