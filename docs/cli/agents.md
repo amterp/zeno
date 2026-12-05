@@ -321,8 +321,9 @@ with `--cancel` takes it back if it has not been typed yet, leaving whatever som
 too old to check them, rather than typed regardless.
 
 With `compact_at = 80` in the config file's `[plugins.compaction]`, Muster also compacts an agent
-once it reports its context 80% full, once each time it crosses that line. It is off unless the
-file says so (`docs/configuration.md`). `pane wait --context`, above, is the way to choose the moment yourself.
+once it reports its context 80% full, once each time it crosses that line. It is off unless the file
+says so (`docs/configuration.md`). `pane wait --context`, above, is the way to choose the moment
+yourself.
 
 ### Being told to compact, and setting it for one pane
 

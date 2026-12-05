@@ -2234,17 +2234,19 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    the one thread that does stands in for a mutex of its own. A push that changes no plugin's
    files reconfigures the runtime rather than reloading it; one that changes any reloads them all,
    with their stores. `settings_json` holds the settings placed as `config.toml` places them -
-   `plugins`, `harness` and `directory` - and the daemon resolves each key for each pane, longest
-   directory first, then the harness, then the root (`plugins/settings.rs`), with the compaction
-   thresholds of step 5 laid over what it resolves. The app checks each key against the
-   `plugin.toml` of the built-in plugins in its daemon's data and of the local ones, and refuses
-   the file for one nobody declares, as it does an unknown key. It pushes `init.lua`, the
-   `plugins/` beside `config.toml` and the settings when it reads the file, and `ConfigWatcher`
-   watches all three; a daemon older than `version::PLUGINS` is sent nothing, and nothing says so.
-   `--no-scripts` and `MUSTER_NO_SCRIPTS=1` turn off every plugin that is not built in, as
-   `disable --all-user` does. Not built: `[lua]`, packages, `muster plugin set` and a pane's own
-   settings, `manifest.json`'s pusher in `muster plugin status`, and a `require` of a file beside
-   `init.lua`.
+   `plugins`, `harness`, `directory` and `lua` - and the daemon resolves each key for each pane:
+   the pane's own value, which `muster plugin set` gives it and its record keeps
+   (`Pane.plugin_settings`), then the longest directory, then the harness, then the root
+   (`plugins/settings.rs`). The app checks each key and its value against the `plugin.toml` of the
+   built-in plugins in its daemon's data, of the installed packages' and of the local ones, and
+   refuses the file for one nobody declares, as it does an unknown key; the daemon checks a
+   pane's own value against the plugin it loaded. It pushes the packages' plugins, `init.lua` with
+   the other `.lua` files beside it, the `plugins/` beside `config.toml` and the settings when it
+   reads the file, and `ConfigWatcher` watches them. `[lua]` replaces the budgets of section 7.2,
+   and a change to it loads every plugin again. A daemon older than `version::PLUGINS` is sent
+   nothing, and `muster window` and `muster reload` say so. `muster plugin status` names who
+   pushed what runs. `--no-scripts` and `MUSTER_NO_SCRIPTS=1` turn off every plugin that is not
+   built in, as `disable --all-user` does.
 5. **The compaction port** (`a_3B7OSXCYB`). Needs 1 to 4 and the pane facts card.
    **Built** before step 4, as `plugins/compaction/`, which `./dev` copies into the data directory
    as section 10.1 says. Its settings were at first the thresholds the daemon resolved from its
