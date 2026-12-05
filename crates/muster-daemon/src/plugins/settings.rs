@@ -139,9 +139,6 @@ impl Placed {
         for (name, root) in &self.pushed.plugins {
             settings.plugins.entry(name.clone()).or_default().root.clone_from(root);
         }
-        if cfg!(debug_assertions) {
-            debug_helper_timings(&mut settings);
-        }
         for pane in panes {
             for (name, table) in self.for_pane(pane.harness, pane.cwd, &own_tables(pane.own)) {
                 settings.plugins.entry(name).or_default().panes.insert(pane.id.to_string(), table);
@@ -210,30 +207,6 @@ impl Placed {
             .collect();
         holding.sort_by_key(|(path, _)| path.components().count());
         holding
-    }
-}
-
-/// The helpers plugin's timings from `MUSTER_DAEMON_HELPER_SETTLE_MS` and
-/// `MUSTER_DAEMON_HELPER_WAIT_MS`, for the daemon tests that cannot wait minutes for a notice.
-/// Debug builds only, and never over a timing that was pushed.
-fn debug_helper_timings(settings: &mut Settings) {
-    let helpers = &mut settings.plugins.entry("helpers".to_string()).or_default().root;
-    for (name, variable) in [
-        ("settle", "MUSTER_DAEMON_HELPER_SETTLE_MS"),
-        ("wait_after", "MUSTER_DAEMON_HELPER_WAIT_MS"),
-    ] {
-        let Some(ms) =
-            std::env::var(variable).ok().and_then(|value| value.trim().parse::<u64>().ok())
-        else {
-            continue;
-        };
-        helpers.entry(name.to_string()).or_insert_with(|| Json::from(format!("{ms}ms")));
-        if name == "settle" {
-            let escalate_ms = ms.saturating_mul(180);
-            helpers
-                .entry("escalate_after".to_string())
-                .or_insert_with(|| Json::from(format!("{escalate_ms}ms")));
-        }
     }
 }
 
