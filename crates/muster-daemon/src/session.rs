@@ -1228,6 +1228,7 @@ fn saved_canvas_record(saved: &persist::Pane, document: &Document) -> proto::Pan
         callsign: saved.callsign.clone(),
         quiet: saved.quiet,
         body: Some(proto::pane::Body::Canvas(document.metadata(canvas.opened_by.clone()))),
+        plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
         ..proto::Pane::default()
     }
 }
@@ -1242,6 +1243,7 @@ pub(crate) fn saved_conversation_record(saved: &persist::Pane) -> proto::Pane {
         quiet: saved.quiet,
         title: conversation.group.clone(),
         body: Some(proto::pane::Body::Conversation(conversation.clone())),
+        plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
         ..proto::Pane::default()
     }
 }
@@ -8905,6 +8907,21 @@ mod tests {
     use muster_daemon_proto::connection;
 
     use super::*;
+
+    /// A conversation pane brought back by a restart or a reopen keeps the plugin settings given
+    /// to it alone, as a terminal does.
+    #[test]
+    fn a_restored_conversation_keeps_its_own_plugin_settings() {
+        let mut saved: persist::Pane =
+            serde_json::from_value(serde_json::json!({ "pane": "c1" })).unwrap();
+        saved.conversation = Some(proto::ConversationTarget::default());
+        saved.plugin_settings = persist::plugin_settings(&HashMap::from([(
+            "tidy".to_string(),
+            r#"{"after":"1m"}"#.to_string(),
+        )]));
+        let record = saved_conversation_record(&saved);
+        assert_eq!(record.plugin_settings["tidy"], r#"{"after":"1m"}"#);
+    }
 
     /// A turn Muster typed carries a plain declared wait, renumbering it, and leaves a wait on a
     /// process alone: the waits watch about to end that one by its number would miss it.

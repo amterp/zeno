@@ -728,8 +728,9 @@ this file, holding a `plugin.toml`, is pushed too, and replaces a built-in plugi
 Muster sends all of it to every daemon it attaches when it reads this file, and again when this
 file, a `.lua` file beside it or a plugin is saved, though a file in a folder of a plugin's own that
 an editor writes in place waits for `muster reload`. A daemon keeps the last push, so one that
-restarts with no window attached runs it. A daemon from before Muster 0.31 is sent none, so it
-compacts no agent; `muster window` says so of its machine. A key the plugin's `plugin.toml` does not
+restarts with no window attached runs it. A daemon from before Muster 0.31 is sent none, and no
+compaction thresholds either: it goes on with whatever thresholds it already held, and `muster
+window` says so of its machine. A key the plugin's `plugin.toml` does not
 declare, a value not of the type it declares, or a table for a plugin that is not installed, refuses
 the file as any key nobody reads does. `muster-daemon --no-scripts`, or `MUSTER_NO_SCRIPTS=1` in its
 environment, runs the built-in plugins only, for an `init.lua` that broke.

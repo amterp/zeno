@@ -164,14 +164,9 @@ impl Placed {
         if let Some(value) = in_table(&own_tables(pane.own)) {
             return Some((value, Source::Pane));
         }
-        let mut holding: Vec<(&PathBuf, &Directory)> = self
-            .paths
-            .iter()
-            .zip(&self.pushed.directory)
-            .filter(|(path, _)| pane.cwd.starts_with(path))
-            .collect();
-        holding.sort_by_key(|(path, _)| std::cmp::Reverse(path.components().count()));
-        for (_, block) in holding {
+        // The order `for_pane` lays them in, read from the end, so that the two agree when two
+        // blocks name one directory by paths of the same depth, as a link and its target can.
+        for (_, block) in self.holding(pane.cwd).into_iter().rev() {
             if let Some(value) = in_table(&block.plugins) {
                 return Some((value, Source::Directory(block.path.clone())));
             }
@@ -197,19 +192,24 @@ impl Placed {
         if let Some(from) = harness.and_then(|harness| self.pushed.harness.get(harness)) {
             lay(from);
         }
+        for (_, block) in self.holding(cwd) {
+            lay(&block.plugins);
+        }
+        lay(own);
+        tables
+    }
+
+    /// The `[[directory]]` blocks holding `cwd`, the most specific last: by path length, and of
+    /// two the same length, in the file's order.
+    fn holding(&self, cwd: &Path) -> Vec<(&PathBuf, &Directory)> {
         let mut holding: Vec<(&PathBuf, &Directory)> = self
             .paths
             .iter()
             .zip(&self.pushed.directory)
             .filter(|(path, _)| cwd.starts_with(path))
             .collect();
-        // The longest last, so that its keys are the ones left standing.
         holding.sort_by_key(|(path, _)| path.components().count());
-        for (_, block) in holding {
-            lay(&block.plugins);
-        }
-        lay(own);
-        tables
+        holding
     }
 }
 
@@ -276,6 +276,26 @@ mod tests {
 
     fn pushed(json: &str) -> Placed {
         Pushed::parse(json).unwrap().placed(Path::new("/Users/somebody"), |path| path)
+    }
+
+    /// Two blocks naming one directory, as a link and its target do once both are made physical,
+    /// give the plugin and `Pane.compaction` the same answer: the later block's.
+    #[test]
+    fn two_blocks_for_one_directory_resolve_alike_for_the_plugin_and_the_record() {
+        let pushed = Pushed::parse(
+            r#"{ "directory": [
+                { "path": "/src/link", "plugins": { "tidy": { "after": "1m" } } },
+                { "path": "/src/real", "plugins": { "tidy": { "after": "2m" } } }
+            ] }"#,
+        )
+        .unwrap();
+        let placed = pushed.placed(Path::new("/home"), |_| PathBuf::from("/src/real"));
+        let own = HashMap::new();
+        let pane = PaneAt { id: "p1", harness: None, cwd: Path::new("/src/real/x"), own: &own };
+        let (value, _) = placed.resolve_key("tidy", "after", pane).unwrap();
+        assert_eq!(value, "2m");
+        let settings = placed.resolve([pane]);
+        assert_eq!(settings.plugins["tidy"].panes["p1"]["after"], "2m");
     }
 
     #[test]

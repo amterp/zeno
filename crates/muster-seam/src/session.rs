@@ -5647,13 +5647,15 @@ pub(crate) fn daemon_health() -> Vec<DaemonHealth> {
 
 /// What a machine's line in `muster window` says beside its health: why it is not connected, or
 /// for a connected one, what its last restart cost.
-/// What to tell a person about a daemon that runs no plugins, since it then compacts no agent and
-/// nothing else would say why. `subject` names the daemon.
+/// What to tell a person about a daemon that runs no plugins, since it then takes no compaction
+/// thresholds from this config and nothing else would say why. `subject` names the daemon.
 fn too_old_for_plugins(runs_plugins: Option<bool>, subject: &str) -> Option<String> {
     (runs_plugins == Some(false)).then(|| {
         format!(
-            "{subject} is older than Lua plugins, so it runs none of them, compaction included. \
-             Update Muster on its machine and restart its daemon, and it runs them."
+            "{subject} is older than Lua plugins, so it is sent no plugins and none of their \
+             settings, compaction's thresholds included; it goes on compacting by whatever \
+             thresholds it already held. Update Muster on its machine and restart its daemon, \
+             and it runs them."
         )
     })
 }
@@ -8955,7 +8957,7 @@ mod tests {
         assert_eq!(too_old_for_plugins(Some(true), "Its daemon"), None);
         let said = too_old_for_plugins(Some(false), "Its daemon").unwrap();
         assert!(said.starts_with("Its daemon is older than Lua plugins"), "{said}");
-        assert!(said.contains("compaction included"), "{said}");
+        assert!(said.contains("thresholds it already held"), "{said}");
         assert_eq!(joined("", Some("b".into())), "b");
         assert_eq!(joined("a.", Some("b".into())), "a. b");
         assert_eq!(joined("a.", None), "a.");

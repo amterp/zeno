@@ -1,7 +1,7 @@
 import Foundation
 
-/// Notices that the config file, the `init.lua` or another `.lua` file beside it, or a plugin in
-/// the `plugins/` beside it was saved, and asks for them to be read again.
+/// Notices that the config file, the `init.lua` or another `.lua` file beside it, a plugin in the
+/// `plugins/` beside it, or an installed package changed, and asks for them to be read again.
 ///
 /// A trigger rather than a second path: what it does is dispatch the same `reload_config` action
 /// the menu item and a chord dispatch, so there is one place a reload happens and one place to
@@ -96,6 +96,11 @@ public final class ConfigWatcher {
       files.append(directory.appendingPathComponent(name).path)
     }
     var directories = [plugins.path]
+    // `muster package fetch` publishes a package by replacing its link here and leaves the config
+    // file alone, so without this its plugins would wait for the next save.
+    if let packages = musterHome()?.appendingPathComponent("packages") {
+      directories.append(packages.path)
+    }
     let names = (try? FileManager.default.contentsOfDirectory(atPath: plugins.path)) ?? []
     for name in names where !name.hasPrefix(".") {
       let plugin = plugins.appendingPathComponent(name)
