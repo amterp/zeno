@@ -521,8 +521,7 @@ pub(crate) struct TellPerson<'a> {
     pub(crate) delivery_key: Option<&'a str>,
     pub(crate) expect_holding: Option<&'a HoldingGuard>,
     pub(crate) unless_holding: bool,
-    /// A retry of one that ended `lost`: the home may hold it already and answers from its
-    /// memory, so a dialog that changed since does not refuse it.
+    /// A retry of a lost notice can recover a saved answer even if its guard changed.
     pub(crate) retry: bool,
 }
 
@@ -534,20 +533,10 @@ pub(crate) fn tell_person(
     tell: &TellPerson<'_>,
     ended: Ended,
 ) -> Said {
-    let (body, scope) = match (tell.delivery_key, tell.expect_holding) {
-        (Some(_), Some(guard)) => {
-            ("", format!("{:?}/{:?}/{:?}/{}", tell.about, guard.group, guard.member, guard.first))
-        }
-        _ => (tell.body, format!("{:?}/{:?}/{:?}", tell.about, tell.block, tell.orphaned_at_ms)),
-    };
     let said = MusterPost {
         answers: tell.options.to_vec(),
         via_plugin: Some(tell.plugin.to_string()),
-        operation: Some(with_key(
-            under(tell.plugin, tell.submission, body, tell.options),
-            tell.delivery_key,
-            &scope,
-        )),
+        operation: Some(person_operation(tell)),
         ..MusterPost::new(tell.body)
     };
     if said.check().is_err() {
@@ -566,6 +555,25 @@ pub(crate) fn tell_person(
         });
     };
     send_person_about(shared, carriers, tell, pane, &said, ended)
+}
+
+fn person_operation(tell: &TellPerson<'_>) -> Operation {
+    let keyed = tell.delivery_key.is_some();
+    if keyed
+        && (tell.expect_holding.is_some() || tell.unless_holding)
+        && let (Some(pane), Some(since_ms)) = (tell.about, tell.block)
+    {
+        // Both watches tell the person about the same dialog, even if one lost its reply.
+        let key = format!("block/{pane}/{since_ms}");
+        return with_key(under(tell.plugin, tell.submission, "", tell.options), Some(&key), pane);
+    }
+    let (body, scope) = match (keyed, tell.expect_holding) {
+        (true, Some(guard)) => {
+            ("", format!("{:?}/{:?}/{:?}/{}", tell.about, guard.group, guard.member, guard.first))
+        }
+        _ => (tell.body, format!("{:?}/{:?}/{:?}", tell.about, tell.block, tell.orphaned_at_ms)),
+    };
+    with_key(under(tell.plugin, tell.submission, body, tell.options), tell.delivery_key, &scope)
 }
 
 fn send_person_about(
@@ -631,8 +639,8 @@ fn send_person_about(
                 *replay_only = true;
             }
             let ended: Ended = Box::new(move |answered| {
-                // A lost answer may or may not have told the person. The dialog is unmarked so
-                // that the plugin can tell them again: told twice rather than never told.
+                // Release the claim so a notice can retry. Both guarded watches use the same
+                // operation key for this dialog if the home already posted it.
                 if answered != Answered::Posted {
                     untold();
                 }
@@ -1011,5 +1019,46 @@ impl Carriers {
     /// Lets each thread end once it has told its machine what it holds.
     pub(crate) fn stop(&self) {
         poison::lock(&self.machines, "daemon.plugins.carriers").clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_two_watches_use_one_delivery_for_the_same_dialog() {
+        let holding = HoldingGuard {
+            group: "review".into(),
+            member: "agent".into(),
+            first: 4,
+            revision: 5,
+            epoch: 6,
+            stale: false,
+        };
+        let stalled = TellPerson {
+            plugin: "stalls",
+            submission: 10,
+            about: Some("p1"),
+            block: Some(100),
+            body: "the unread message has waited at a dialog",
+            delivery_key: Some("review/agent/4/person"),
+            options: &[],
+            orphaned_at_ms: None,
+            expect_holding: Some(&holding),
+            unless_holding: false,
+            retry: false,
+        };
+        let long_block = TellPerson {
+            submission: 11,
+            body: "the pane has been at a dialog with nothing waiting",
+            delivery_key: Some("block/p1/100"),
+            expect_holding: None,
+            unless_holding: true,
+            ..stalled
+        };
+        let later = TellPerson { block: Some(101), ..long_block };
+        assert_eq!(person_operation(&stalled), person_operation(&long_block));
+        assert_ne!(person_operation(&stalled), person_operation(&later));
     }
 }

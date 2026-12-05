@@ -1324,6 +1324,9 @@ a fresh explanation if the observed holding changed before the first post was sa
 `muster.tell_person` with `expect_holding` checks the holding on the pane's daemon, including
 whether a prompt that was covered still is. A retry for a changed dialog or holding may
 acknowledge a saved notice at the group's home.
+When a plugin supplies a delivery key and a dialog's `block` time, a guarded person notice
+uses that dialog as its delivery identity. Escalation and the long-dialog watch can both
+acknowledge the same notice if either lost the reply.
 `unless_holding = true` refuses while the pane has a message waiting. These options are
 carried on the existing person notice request along with `delivery_key`.
 

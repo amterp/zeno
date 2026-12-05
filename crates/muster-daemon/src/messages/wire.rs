@@ -629,6 +629,7 @@ mod tests {
                 by: "@human".into(),
                 answer: "Yes".into(),
             },
+            Refusal::OperationNotFound,
             Refusal::Store { error: "full".into() },
         ];
         for refusal in refusals {
