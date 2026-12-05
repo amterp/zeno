@@ -1,0 +1,35 @@
+{
+  "_v": 4,
+  "alias": "model-how-a-verb-is",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3C6j8KfK5",
+      "body": "Promoted to agent-approved: it finishes something the owner asked for, the design of the contracts (a_3C3gtMFax, \"do it\", 2026-12-05), whose fourth review returned 15 P1 findings in the contract sections, nine of them in sections 4.3 to 4.6. It overturns no decision recorded at an owner level, adds no public interface, persisted format or dependency (the model is not wired into the gate), and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796498779920
+    }
+  ],
+  "created_at_millis": 1796498779733,
+  "creator": "Alexander Terp",
+  "description": "`docs/contracts.md`, sections 4.3 to 4.6, say how a verb is repeated, cancelled and ended when the daemon that was asked and the daemon that acts are different machines. Four review rounds each found new defects there, the last one nine, several of them in the fixes of the round before: a retry after a lost reply, a cancelled try that still runs, a late copy of a withdrawn try. Each fix added a rule (a try's own id, a withdrawn mark, a cancel carried until acknowledged), and nobody has read the latest ones. Reviewing prose is not converging on this part, so it gets a model that a checker can run.\n\n**What it produces**\n\n1. A Quint model of the rules: a caller, the daemon that was asked, the daemon that acts, a link that drops, delays and repeats messages, a restart of either daemon, a caller's repeat, cancel and `forget`, and a try's deadline.\n2. The properties the rules must hold, checked on the model, at least these:\n   - A use of an operation's name acts at most once, whatever is lost, resent or restarted.\n   - Each try ends once for its caller, and the ending is true: `done` only when it acted, `refused`, `gave_up` and `cancelled` only when it did not act and never will, and `unknown` otherwise.\n   - A try whose cancel was acknowledged never acts afterward.\n   - A repeat is answered from the record and never contradicts an ending the caller already heard.\n   - Nothing acts unless its guards held at the daemon that acts.\n3. The smallest set of rules that holds them. Where the model shows a rule in the spec is not needed, it goes.\n4. Sections 4.3 to 4.6 rewritten from the model, with the sentences of 5.4, 6.1 and 6.5 that restate them brought into line, and the properties stated there as what the tests of a_3C3Ii5jKK and a_3C3IhDXGf must hold. Those two cards are amended to match.\n5. The model checked in under `docs/models/`, with the command that checks it. It is not added to the gate: a new toolchain in the gate is the owner's choice, and the card's last comment asks him.\n\nNo production code changes.\n\n**Done when** the checker finds no counterexample to the properties within the bounds the model states, a reviewer of the other model family has read the model against the rewritten sections once and every finding is ruled on, and the two cards cite the properties.\n\nThis card blocks a_3C3Ii5jKK and a_3C3IhDXGf, and through them every card that builds the verbs. The cards of `docs/contracts.md` that do not depend on these sections are not held by it.",
+  "id": "a_3C6j7sss3",
+  "position": "Zt",
+  "provenance": "agent-approved",
+  "related": [
+    "a_3C3gtMFax"
+  ],
+  "tags": [
+    "contracts"
+  ],
+  "title": "Model how a verb is repeated, cancelled and ended across two machines, and rewrite contracts.md 4.3 to 4.6 from the model",
+  "type": "chore",
+  "updated_at_millis": 1796498780555,
+  "history": [
+    {"field":"column","value":"in-progress","at":1796498779733}
+  ]
+}

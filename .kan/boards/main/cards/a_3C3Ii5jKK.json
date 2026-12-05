@@ -6,7 +6,8 @@
     "backend"
   ],
   "blocked_by": [
-    "a_3C3gtMFax"
+    "a_3C3gtMFax",
+    "a_3C6j7sss3"
   ],
   "column": "backlog-hi",
   "comments": [
@@ -62,7 +63,7 @@
   ],
   "title": "Every verb takes expect, unless and operation, is recorded where it acts, and ends once",
   "type": "enhancement",
-  "updated_at_millis": 1796498588985,
+  "updated_at_millis": 1796498780124,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490614449}
   ]
