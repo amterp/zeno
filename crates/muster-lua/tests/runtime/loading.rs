@@ -67,6 +67,30 @@ fn a_plugin_turned_off_or_given_a_wrong_setting_does_not_run() {
 }
 
 #[test]
+fn a_plugin_can_declare_validated_group_defaults() {
+    Bench::running(
+        r#"muster.group_defaults{
+            default = { delivery = "when-idle", ring = { ["*"] = {} }, urgent = {} },
+            named = { Review = { allow = { director = { "builder" } } } },
+        }"#,
+    );
+}
+
+#[test]
+fn a_group_defaults_declaration_with_invalid_rules_fails_to_load() {
+    for (spec, reason) in [
+        ("{ default = { deliver = 'now' } }", "unknown policy field"),
+        ("{ named = { Review = {}, review = {} } }", "same group name"),
+        ("{ default = { membership = { 'with a space' } } }", "invalid participant"),
+    ] {
+        let mut bench = Bench::new();
+        let reports = bench.load(&[plugin("subject", &format!("muster.group_defaults{spec}"))]);
+        let LoadOutcome::Failed { error } = &reports[0].outcome else { panic!("{reports:?}") };
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[test]
 fn a_state_file_from_a_newer_build_keeps_the_plugin_from_loading_and_is_left_alone() {
     let mut bench = Bench::new();
     let id = PluginId::new("subject").unwrap();
