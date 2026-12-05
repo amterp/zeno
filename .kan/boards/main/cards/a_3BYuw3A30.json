@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "wire-package-plugins",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796418202147,
   "creator": "Alexander Terp",
   "description": "The package manager provides `muster_core::packages::plugin_sources(home)`, and the daemon's `PluginReport.package` field exists, but the app's plugin push (`follow.rs`) does not call it yet and `plugins/worker.rs` sets `package` to an empty string. Whichever of the package manager and the plugin settings push landed second was to wire them; the push lands next. Done when a package's plugin loads on a daemon through the push and `muster plugin list` names its package and commit.\n\nagent-approved: finishes something the owner asked for (a_3B7OUC94F, Fencil package-fetching-and-pinning).",
   "id": "a_3BYuw3A30",
-  "position": "b2W",
+  "position": "Ys1",
   "provenance": "agent-approved",
   "title": "Wire package plugins into the init.lua push and fill PluginReport.package",
   "type": "chore",
-  "updated_at_millis": 1796418202147,
+  "updated_at_millis": 1796433007572,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796418202147}
+    {"field":"column","value":"backlog-hi","at":1796418202147},
+    {"field":"column","value":"done","at":1796433007572}
   ]
 }

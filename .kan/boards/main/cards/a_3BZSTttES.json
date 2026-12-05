@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "lua-plugin-settings",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796419491657,
   "creator": "Alexander Terp",
   "description": "Step 4 of docs/lua-plugins.md section 20.1 landed with plugin settings and the app's init.lua push. Left: the [lua] table; `muster plugin set` and a pane's own settings; `require` of a file beside init.lua; the pusher shown in `muster plugin status`; `muster reload` and `muster window` saying a daemon is too old for plugins. (Package plugins in the push are a_3BYuw3A30.)\n\nagent-approved: finishes something the owner asked for (the v1 Lua runtime).",
   "id": "a_3BZSTttES",
-  "position": "b2b",
+  "position": "Ys0",
   "provenance": "agent-approved",
   "title": "Lua plugin settings, the rest of step 4: [lua], plugin set, require beside init.lua, pusher in status, too-old daemons",
   "type": "chore",
-  "updated_at_millis": 1796419491657,
+  "updated_at_millis": 1796433007764,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796419491657}
+    {"field":"column","value":"backlog-hi","at":1796419491657},
+    {"field":"column","value":"done","at":1796433007764}
   ]
 }
