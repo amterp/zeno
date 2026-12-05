@@ -13,7 +13,8 @@ each found new defects in it, so its rules are written from this model, in
 ### What it has
 
 - One operation name and one caller, which calls the verb, repeats the call, cancels, and forgets
-  the name to begin a new use of it.
+  the name to begin a new use of it. A cancel or a `forget` after a try ended `no_answer` sends a
+  cancel under that try's number.
 - The daemon that was asked ("A" in the file) with its binding, and the daemon that acts ("B") with
   its record for each use.
 - A link that drops, delays, reorders and repeats messages: a message once sent may be delivered at
@@ -75,7 +76,9 @@ of forgetting, a try sent after the record expired acts a second time.
 
 - **Clocks.** Expiry is two actions, and the order between them is assumed from section 4.4's 24 and
   48 hours. The model does not derive that order from deadlines, and it marks every message sent
-  before a record was forgotten as past its deadline, which the same section argues.
+  before a record was forgotten as `late`, which the same section argues from the 12 hours. The
+  time a try has left, and what two clocks that differ do to a caller, are prose alone: a deadline
+  here is an action that can happen at any moment.
 - **Liveness.** Nothing is checked about what eventually happens. That a try's ending is always
   written is an argument from its deadline, not a result.
 - **What a verb carries.** A try has no fields, target or deadline as values, and there is one
@@ -126,11 +129,17 @@ Results on 2026-12-05, with the TLC that Apalache 0.62.4 bundles, every reachabl
 
 | Instance | Bounds | Distinct states | `safe` |
 |---|---|---|---|
-| `design` | 2 uses of 2 tries | 69,801,346 | holds, in 57 minutes |
-| `three_tries` | 1 use of 3 tries | 295,986 | holds |
-| `small` | 1 use of 2 tries | 14,866 | holds |
+| `design` | 2 uses of 2 tries | 69,801,346 | held, in 57 minutes, before the cancel after `no_answer` was added |
+| `three_tries` | 1 use of 3 tries | 362,920 | holds |
+| `two_uses` | 2 uses of 1 try | 171,082 | holds |
+| `small` | 1 use of 2 tries | 18,188 | holds |
+
+The cancel after `no_answer` was added after the `design` run and changes two of the caller's
+actions. `three_tries`, `two_uses`, `small` and every rule-off instance were checked again with it,
+and `design` was not.
 
 Every witness in the file is reached: each ending, a cancel decided by the daemon that acts, a
-cancel that came too late, a cancel that stopped a follow-up, a second try that acts, work answered
+cancel that came too late, a cancel that stopped a follow-up, a cancel after `no_answer` that took
+back queued work, a second try that acts, work answered
 under a later try's number, two uses that each act, and a forgotten use with a copy of its try
 still on the way.

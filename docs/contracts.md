@@ -612,12 +612,12 @@ with a try depends on the try's number and on the record:
 |---|---|---|
 | lower than the record's | anything | does nothing |
 | the record's | anything | answers from the record |
-| higher, or there is no record | nothing, or an ending that did nothing | takes the try up with its own fields: it checks the guards (4.3), then queues the try or ends it `refused`. A try whose deadline has passed is not taken up: it ends `gave_up` with the reason `late` |
-| higher | `queued` or `started` | gives the record the new number and answers `queued` or `started`. The work goes on with the fields and the deadline it was taken up with, and its ending is told under the new number |
+| higher, or there is no record | nothing, or an ending that did nothing | takes the try up with its own fields: it checks the guards (4.3), then queues the try or ends it `refused`. A try that is `late` (below) is not taken up: it ends `gave_up` with that reason |
+| higher | `queued` or `started` | gives the record the new number and answers `queued` or `started`. The work goes on with the fields and the time left it was taken up with, and its ending is told under the new number |
 | higher | `done`, `unknown`, or an ending at step `then` | gives the record the new number and answers that ending, a `done` marked `already` |
 
-The rows are tried in this order, so a deadline that has passed matters only to a try that would
-start work, and never changes an answer from the record. An answer from the record checks no guard
+The rows are tried in this order, so `late` matters only to a try that would start work, and never
+changes an answer from the record. An answer from the record checks no guard
 and compares no field, so a repeat of a `done` whose guards would now fail is still answered
 `done`.
 
@@ -636,7 +636,15 @@ with `restarted` at step `then`.
 erases no record. Cancel is not an intent: it has no operation and no ending of its own, so it can
 no longer report `done` for work it did not find. The try it was aimed at ends once, as that try
 really ended. A caller cancels only its own operations, and a cancel that finds no try in flight
-does nothing and costs nothing against any limit.
+ends nothing and costs nothing against any limit.
+
+One cancel with no try in flight still sends something. After a try ended `unknown` with
+`no_answer`, the daemon that acts owes an answer (rule 7) and may still hold that try's work
+queued. A cancel then, and until the answer comes or the caller calls again, makes the daemon that
+was asked send a cancel under that try's number and deadline. It changes nothing in the binding and
+tells the caller nothing more, because that try has ended. The daemon that acts treats it as any
+cancel, by the table below. It is sent once. If no link is up it is lost, and the queued work is
+given up when its own time runs out (below).
 
 The daemon that was asked ends a try `cancelled` by itself only under rules 6 and 7. Otherwise it
 sends a cancel that carries the try's number and deadline, and the try stays in flight to its
@@ -655,7 +663,8 @@ caller until an ending comes or its deadline passes. What the daemon that acts d
 So a cancel that overtakes its own try leaves `cancelled` on the record, and the try, arriving
 late, is answered `cancelled`. A cancel for an earlier try cannot withdraw a later one.
 
-**`forget`** (5.4) is a cancel for the try the use has in flight, and it frees the name at once:
+**`forget`** (5.4) is a cancel, as above, for the try the use has in flight or for the one that
+ended `no_answer`, and it frees the name at once:
 the next call under the name begins a new use, with a new id, which the daemon that acts takes for
 a different operation. The old use keeps its binding until its try has ended, so its cancel is
 still carried and its ending is still written. A caller that wants to act again after an ending
@@ -669,13 +678,32 @@ acted would let a later try act again. Three rules prevent that:
 - While the daemon that acts owes an answer (rule 7), the daemon that was asked gives no try of
   the use a deadline later than 24 hours after the deadline of the first try the answer is owed
   for. A call that comes after those 24 hours ends the use and begins a new one.
-- A message that would start work after its deadline starts none (`late`, above).
+- A try is `late` when it would start work more than 12 hours after its deadline, by the clock of
+  the daemon that acts. A `late` try starts none.
 
-So when the daemon that acts forgets a record, every message sent under that use is past its
-deadline, by a day to spare for clocks that differ, and nothing more is sent under it. The cost is
+So when the daemon that acts forgets a record, every message sent under that use is `late`, and
+nothing more is sent under it. The cost is
 stated plainly: a caller that hears nothing from another machine for a day, and then calls again,
 begins a new use, which acts even if the old one had acted unseen. Its tries in between all ended
 `unknown`.
+
+**A deadline on two clocks.** A try's deadline is a time on the clock of the daemon that was
+asked, and the two daemons' clocks can differ: a container on a machine that has slept can be
+minutes or hours off. So a try is carried with two values, its deadline and the time it had left
+when that copy was sent, and the daemon that acts uses each for one thing:
+
+- It gives up a queued try when the time left has run out, counted on its own clock from the moment
+  it took the try up. It never compares its clock with the deadline to decide that, so a clock that
+  differs shortens no queue's wait and lengthens none. A copy the link delivered late waits the time
+  it had left when it was sent, as a verb's `give_up_after_ms` does today.
+- It uses the deadline only for `late` and for how long it keeps the record.
+
+While the clock of the daemon that acts is less than 12 hours ahead of the other's, or behind it by
+any amount, a caller sees nothing of the difference. Past 12 hours ahead, every try carried to that
+daemon ends `gave_up` with `late`. No difference between the two clocks lets a use act twice. The
+48 hours, the 24 and the 12 are all counted by one daemon against deadlines the other one wrote, so
+they need no agreement between the clocks. What they need is that neither daemon's own clock is set
+back by 12 hours or more.
 
 The daemon that was asked keeps a binding for 24 hours after its last try ended. The Lua runtime
 keeps a plugin's bindings in the plugin's store for that long and for as long after as the pane
@@ -734,7 +762,7 @@ A verb ends once, in one of these ways:
 |---|---|---|
 | `done` | it happened. `already` is true when it had happened before under this operation | DONE, ALREADY_SO |
 | `refused` | it did not happen, and `reason` says why in one word | REFUSED |
-| `gave_up` | it was taken up or waiting to be sent, and was given up before it acted. `reason` says why: its deadline passed, the daemon restarted, or the machine could not be reached | `IntentEnded` (6.2) for a queued verb, REFUSED for any other |
+| `gave_up` | it was taken up or waiting to be sent, and was given up before it acted. `reason` says why: its time ran out, the daemon restarted, or the machine could not be reached | `IntentEnded` (6.2) for a queued verb, REFUSED for any other |
 | `cancelled` | its caller took it back | `IntentEnded` |
 | `superseded` | a person's or a program's request replaced it | `IntentEnded` |
 | `unknown` | it may have happened | UNKNOWN |
@@ -792,7 +820,7 @@ Reasons a verb can end with:
 | `not_ready` | `gave_up` | compact, clear, type | the prompt never became ready |
 | `unreachable` | `gave_up` | all | the machine could not be reached, and nothing was sent |
 | `restarted` | `gave_up` | compact, clear, type | the daemon restarted or handed off while the verb was queued |
-| `late` | `gave_up` | all | the try reached the daemon that acts after its deadline, and would have started work (4.4) |
+| `late` | `gave_up` | all | the try would have started work more than 12 hours after its deadline, by the clock of the daemon that acts (4.4) |
 | `no_answer`, `interrupted` | `unknown` | all | above |
 
 `session_changed`, `context_changed`, `pane_changed`, `not_at_rest`, `not_orphan`,
@@ -803,13 +831,13 @@ its own, or a repeat that operations now answer as `done`, `already`.
 ### 4.6 Other machines
 
 A verb about a pane on a linked machine is carried to the daemon that runs it, with every field and
-guard, the use's id, the try's number and its deadline, and its ending comes back under that number
-(4.4). A cancel carries the same id, number and deadline. This holds for all six verbs and for
-cancel, from a plugin and from a program alike. The daemon that was asked never acts on such a pane
-and checks none of its guards, and the daemon that acts never hears the operation's name, only the
-use's id. Today a post with guards whose group is kept elsewhere, a `tell_maker` from a far helper,
-and a `close_orphan` with its guard are refused at the daemon that was asked. `plugin.run_action` is
-carried today, but arrives without who called it (5.11).
+guard, the use's id, the try's number, its deadline and the time it has left, and its ending comes
+back under that number (4.4). A cancel carries the same id, number and deadline. This holds for all
+six verbs and for cancel, from a plugin and from a program alike. The daemon that was asked never
+acts on such a pane and checks none of its guards, and the daemon that acts never hears the
+operation's name, only the use's id. Today a post with guards whose group is kept elsewhere, a
+`tell_maker` from a far helper, and a `close_orphan` with its guard are refused at the daemon that
+was asked. `plugin.run_action` is carried today, but arrives without who called it (5.11).
 
 Two linked daemons can be different builds: a daemon that is already running is adopted as it is,
 and replaced only when a newer app takes over its panes. So:
@@ -985,7 +1013,7 @@ anything, or nil when nothing is known under that name. `pane:expect(...)` build
 (4.3).
 
 `pane:forget(operation)` and `muster.forget(operation)` end the plugin's use of a name (4.4): they
-cancel the try the use has in flight, and the name is free at once. The next call under that name
+cancel the use as `cancel` does, and the name is free at once. The next call under that name
 begins a new use, which is a new operation to every daemon, because the runtime sends each use
 under an id of its own making, kept in the binding. The old use's try still ends, as
 `intent.ended` says, and its binding is kept until then. After that the old use's ending can no
@@ -1354,10 +1382,10 @@ program that runs as several instances at once gives each a name of its own, suc
 A daemon carries a verb to another daemon as the same request a program would send, inside an
 envelope that adds what only a daemon may say: which plugin on which daemon asked, who called an
 action and from which window, where to send the ending, and for a verb the use's id, the try's
-number and its deadline (4.4). The request inside the envelope leaves out the public `operation`
-field, since the name stays with the daemon that was asked. A cancel is a message of its own with
-the same id, number and deadline, and an ending sent back carries the id and the number. The
-envelope, the ending sent back and anything else only a daemon sends are defined in
+number, its deadline and the time it has left (4.4). The request inside the envelope leaves out the
+public `operation` field, since the name stays with the daemon that was asked. A cancel is a message
+of its own with the same id, number and deadline, and an ending sent back carries the id and the
+number. The envelope, the ending sent back and anything else only a daemon sends are defined in
 `proto/muster_daemon.proto` and are no part of this contract.
 
 Linked daemons can be different builds (4.6), so:

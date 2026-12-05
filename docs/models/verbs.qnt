@@ -119,6 +119,10 @@ module verbs {
 
   pure def deadlineEnding(r: Asked): str = if (endsAtAsked(r)) "unreachable" else "no_answer"
 
+  // A's try has ended and B still owes an answer, so B may hold the use's work queued. A cancel
+  // or a `forget` then sends a cancel under the last number, and changes nothing A holds.
+  pure def withdrawable(r: Asked): bool = r.ts == "ended" and r.owed and not(r.retired)
+
   // ---- B: the daemon that acts --------------------------------------------------------------
 
   pure def didNothing(st: str): bool = Set("none", "refused", "gave_up", "cancelled").contains(st)
@@ -247,10 +251,10 @@ module verbs {
     val c = cancelAtAsked(r, current)
     all {
       current != 0,
-      cancellable(r),
-      asked' = asked.set(current, c.rec),
-      soup' = soup.union(c.msgs),
-      if (c.ends) hear(current, r.tryNo, "cancelled") else keepHeard,
+      cancellable(r) or withdrawable(r),
+      asked' = if (cancellable(r)) asked.set(current, c.rec) else asked,
+      soup' = soup.union(if (cancellable(r)) c.msgs else Set(cancelMsg(current, r.tryNo))),
+      if (cancellable(r) and c.ends) hear(current, r.tryNo, "cancelled") else keepHeard,
       keepBinding, keepActing,
     }
   }
@@ -263,7 +267,9 @@ module verbs {
     all {
       current != 0,
       asked' = if (cancellable(r)) asked.set(current, c.rec) else asked,
-      soup' = if (cancellable(r)) soup.union(c.msgs) else soup,
+      soup' = if (cancellable(r)) soup.union(c.msgs)
+              else if (withdrawable(r)) soup.union(Set(cancelMsg(current, r.tryNo)))
+              else soup,
       if (cancellable(r) and c.ends) hear(current, r.tryNo, "cancelled") else keepHeard,
       current' = 0,
       epoch' = epoch + 1,
@@ -541,6 +547,11 @@ module verbs {
   val wCancelledAtActing = USES.exists(u => asked.get(u).cancelWanted and asked.get(u).last == "cancelled")
   // A cancel that reached B too late: B had already begun to write.
   val wCancelTooLate = USES.exists(u => cancelMetWork.get(u) and asked.get(u).last == "done")
+  // A cancel sent after the try ended `no_answer` took back what B still had queued.
+  val wCancelAfterNoAnswer = USES.exists(u => and {
+    asked.get(u).last == "no_answer", not(asked.get(u).cancelWanted),
+    acting.get(u).st == "cancelled", acting.get(u).tryNo == asked.get(u).tryNo,
+  })
   // A cancel that stopped a follow-up after the first line took effect.
   val wCancelStopsFollowUp = USES.exists(u => asked.get(u).cancelWanted and asked.get(u).last == "then_stopped")
   // A later try acts after an earlier one ended without acting.

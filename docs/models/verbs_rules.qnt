@@ -17,6 +17,13 @@ module three_tries {
     RETIRE_FIRST = true, LATE_DOES_NOTHING = true).* from "./verbs"
 }
 
+module two_uses {
+  import verbs(MAX_USES = 2, MAX_TRIES = 1, A_WRITES_AHEAD = true, CANCEL_WAITS = true,
+    OWED_RULE = true, TRY_NUMBERS = true, KEEP_NOTHING = true, KEEP_STICKY = true,
+    B_WRITES_AHEAD = true, CHECK_BEFORE_WRITE = true,
+    RETIRE_FIRST = true, LATE_DOES_NOTHING = true).* from "./verbs"
+}
+
 module small {
   import verbs(MAX_USES = 1, MAX_TRIES = 2, A_WRITES_AHEAD = true, CANCEL_WAITS = true,
     OWED_RULE = true, TRY_NUMBERS = true, KEEP_NOTHING = true, KEEP_STICKY = true,
