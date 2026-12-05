@@ -2,18 +2,19 @@
   "_v": 4,
   "alias": "group-conversation",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796419042926,
   "creator": "Alexander Terp",
   "description": "Third policy port (a_3B7OSzarP), after helpers and stalls and after the message delivery changes (a_2j17531rW, a_2xhGMOtbP) land, per plan-3f.md section 3.\n\nagent-approved: follows from the owner's direction on a_3B7OSzarP.",
   "id": "a_3BZGo9NYv",
   "parent": "a_3B7OSzarP",
-  "position": "b2Z",
+  "position": "Yry",
   "provenance": "agent-approved",
   "title": "Group conversation policy runs as a built-in Lua plugin",
   "type": "chore",
-  "updated_at_millis": 1796419042926,
+  "updated_at_millis": 1796436320403,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796419042926}
+    {"field":"column","value":"backlog-hi","at":1796419042926},
+    {"field":"column","value":"done","at":1796436320403}
   ]
 }

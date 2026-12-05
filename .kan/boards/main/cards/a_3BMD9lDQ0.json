@@ -54,6 +54,12 @@
       "body": "2026-12-04 evening: the compaction nudge-after-restart race is fixed (fix(compaction): Nudge again after a restart that cut off a nudge's answer).",
       "author": "Alexander Terp",
       "created_at_millis": 1796433007894
+    },
+    {
+      "id": "c_3BgVGBvt1",
+      "body": "2026-12-04 late: plugins::a_restarted_daemon_tells_each_pane_it_brings_back_and_holds_their_timers_until_then failed once in a full gate (plugins.rs:478, pane 'late' not yet marked opened when the store was read: 'opened:late' absent) and passed 4 of 4 alone. The assertion reads the plugin's store without waiting for the pane's open event to be handled.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796436281352
     }
   ],
   "created_at_millis": 1796387919936,
@@ -64,7 +70,7 @@
   "provenance": "agent-approved",
   "title": "Flaky under load: api_corpus::subscribing misses a paneAppeared, fake_ssh foreign_master ends too late",
   "type": "bug",
-  "updated_at_millis": 1796433007895,
+  "updated_at_millis": 1796436281353,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796387919936}
   ]
