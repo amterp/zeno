@@ -1,6 +1,7 @@
 //! The `plugins` thread: the one place any plugin's Lua runs (`docs/lua-plugins.md`, section
 //! 4.3).
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Weak};
@@ -127,6 +128,7 @@ struct Worker {
     /// The `resync` put off while restoring, with how many observations were dropped: it forgets
     /// every pane it does not know, which a pane not back yet would be.
     owed_resync: Option<u64>,
+    enabled_during_restore: BTreeSet<PluginId>,
     /// The runtime's store, for what a handoff carried and could not write.
     store: FilePluginStore,
     sweep_at: Instant,
@@ -187,6 +189,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         user_disabled: false,
         restored: false,
         owed_resync: None,
+        enabled_during_restore: BTreeSet::new(),
         store,
         sweep_at: Instant::now() + SWEEP,
         held: Vec::new(),
@@ -433,6 +436,9 @@ impl Worker {
         if let Some(dropped) = self.owed_resync.take() {
             self.resync(dropped, None);
         }
+        for plugin in std::mem::take(&mut self.enabled_during_restore) {
+            self.resync(0, Some(&plugin));
+        }
         if Instant::now() >= self.sweep_at {
             if let Some(shared) = self.shared.upgrade() {
                 shared.lock().forget_expired_closed();
@@ -529,6 +535,10 @@ impl Worker {
     }
 
     fn resync(&mut self, dropped: u64, plugin: Option<&PluginId>) {
+        if plugin.is_none() {
+            self.enabled_during_restore.clear();
+        }
+        self.reconfigure();
         if dropped > 0 {
             log::warn(
                 "plugin.resync",
@@ -702,6 +712,7 @@ impl Worker {
     }
 
     fn enable(&mut self, id: &PluginId) -> Reply {
+        self.reconfigure();
         let was_loaded = self.runtime.is_loaded(id);
         let Some(report) = self.runtime.enable(id) else {
             return no_plugin(id.as_str());
@@ -712,7 +723,7 @@ impl Worker {
             && self.phase == Phase::Serving
         {
             if self.restoring() {
-                self.owed_resync.get_or_insert(0);
+                self.enabled_during_restore.insert(id.clone());
             } else {
                 self.resync(0, Some(id));
             }
