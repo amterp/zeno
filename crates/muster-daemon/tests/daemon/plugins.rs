@@ -392,7 +392,7 @@ fn the_default_data_runs_the_shipped_policy_plugins() {
     let mut control = daemon.connect();
     let plugins = listed(&mut control);
     let names: Vec<&str> = plugins.plugins.iter().map(|plugin| plugin.name.as_str()).collect();
-    assert_eq!(names, ["compaction", "helpers", "stalls", "wake"], "{plugins:?}");
+    assert_eq!(names, ["compaction", "conversation", "helpers", "stalls", "wake"], "{plugins:?}");
     for plugin in &plugins.plugins {
         assert_eq!(plugin.health(), proto::PluginHealth::Running, "{plugin:?}");
     }

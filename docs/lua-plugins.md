@@ -1229,6 +1229,7 @@ table below is the design and that output is the contract.
 | `muster.every(duration, fn())` | A repeating timer. |
 | `muster.action(name, spec, fn(ctx))` | A named action (section 14.1). |
 | `muster.command(name, spec)` | A CLI subcommand (section 14.2). |
+| `muster.group_defaults{ default, named }` | Policies for groups created on this daemon (section 11.8). |
 
 ### 11.2 Reading
 
@@ -1468,6 +1469,38 @@ The guarantee is at least once. A daemon that crashes after the agent took the l
 plugin unscheduled the key types the prompt again when the backstop fires: the memory of
 submissions does not survive a restart. We accept that: the other choice is a wake that can vanish,
 and a prompt typed twice is visible to the person where a wake that never came is not.
+
+### 11.8 Policies for new conversations
+
+Declare group defaults once during plugin initialization. Both `default` and `named` are optional.
+The named rules apply when `group new` or `join` creates a group with that name, ignoring ASCII
+case. A group an addressed post or a Muster notice creates uses the general default.
+
+```lua
+muster.group_defaults{
+  default = { delivery = "when-idle" },
+  named = { review = { delivery = "now", urgent = { "director", "@human" } } },
+}
+```
+
+Each policy takes the same fields as a policy file. An omitted field takes the daemon's default
+for that field. An empty list of recipients, roles or members is allowed. A misspelled field,
+invalid name, or duplicate group name in a declaration fails to load the plugin. Write names as
+the group's home sees them, including `name@machine` for a remote participant. Use `*` and
+`@human` as in a policy file.
+
+The most recently loaded provider in plugin order wins for each named rule and for the general
+default. A named rule takes precedence over the general default. An explicit `group new --policy`
+takes precedence over all declarations. Group creation uses the daemon's default before the first
+declaration is published or when no running plugin supplies a policy. A fresh remote daemon receives
+user plugins and settings when a window attaches. Declarations read root plugin settings during
+initialization. To update a declaration from changed settings, let the runtime reload the plugin.
+A plugin that listens for `config.changed` keeps the declaration it made when it loaded.
+
+The home daemon checks admission and the first post against the chosen policy before creating a
+group. It records the starting policy with the group, so a reload or restart of a plugin changes
+only the settings of future groups. To change a group that exists, use `group set`, `pause`, or
+`resume`. Replicas use the policy committed by the group's home.
 
 ## 12. The three UI slots
 
@@ -1802,6 +1835,7 @@ end)
 | Call | |
 |---|---|
 | `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane. |
+| `t.group_default([name])` | Reads the plugin's declared policy for that group or the general default. Returns nil when neither is declared. |
 | `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.session(pane, id, change)`, `t.turn(pane, {...})`, `t.orphan(pane, maker)` | Change a pane. |
 | `t.lifecycle(pane, {...})` | Change a helper's observed facts, update its lifecycle revision and deliver the observation. |
 | `t.post{...}`, `t.read(member, group, through)`, `t.holding(member, group, {...})`, `t.busy(participant, answer)`, `t.reach(in_reach)` | Change messaging. `t.read` part way moves a member's first unread message. |
@@ -2298,8 +2332,9 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
     plugin leaves orphans open. Rust still marks them, makes them eligible for attention and
     reopens helpers with their maker. The `stalls` plugin
     judges held-up groups on their homes and long dialogs on their panes' owners. Rust still owns
-    the read cursors, wake delivery and the one-notice-per-dialog guard. Group conversation
-    policy is the next port.
+    the read cursors, wake delivery and the one-notice-per-dialog guard. The `conversation`
+    plugin declares the starting policy for new groups. The group's home validates and commits
+    it before any post and applies it as a group policy.
 
 Steps 6 to 10 do not depend on each other.
 

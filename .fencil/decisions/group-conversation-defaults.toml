@@ -1,0 +1,19 @@
+id = "group-conversation-defaults"
+question = "Who selects the starting policy of a message group and where is that choice kept?"
+tags = ["messaging", "policy", "plugins", "durability"]
+paths = ["crates/muster-msg/src/policy.rs", "crates/muster-msg/src/service.rs", "crates/muster-msg/src/across.rs", "plugins/conversation"]
+
+[[revisions]]
+id = "vo2rr2oz"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Built-in and user Lua plugins declare initial conversation policies, for specific group names or as a general default. The home's most recent provider in load order supplies each rule. An explicit policy file takes precedence. Before a declaration is published or when no provider supplies one, the daemon uses its built-in default. The home enforces the chosen policy in Rust and records a Lua-selected non-default policy in the creation entry. A replica reads that policy from home history. Changing a declaration affects future groups.
+'''
+why = '''
+The normal message paths can work while plugins are starting or unavailable. A declaration supplies data and needs no synchronous call into Lua; the home checks the first post before creating the group. A separate SetPolicy entry after creation would add a visible change and could leave a durable group under more permissive rules if that second write failed. Storing the selected policy with creation gives recovery and replicas the same starting policy.
+'''
+review = "The port chose the declaration, startup fallback, and creation record while implementing the Lua policy split."

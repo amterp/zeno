@@ -1,0 +1,5 @@
+name = "conversation"
+version = "1.0.0"
+api = 1
+summary = "Sets the starting policy for new group conversations."
+impact = "New groups use the default from another provider or the daemon."

@@ -4,6 +4,9 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
 
 - `compaction` compacts an agent past `compact_at` and reminds it past `nudge_at`, its settings
   in `[plugins.compaction]` (`muster docs agents`).
+- `conversation` declares the starting policy for new groups. An explicit policy file takes
+  precedence, and a running plugin can supply its own general or named defaults with
+  `muster.group_defaults` (section 11.8 of `docs/lua-plugins.md`).
 - `helpers` tells a maker when its helper needs attention and closes orphaned helpers at rest.
   A disabled or failed plugin leaves orphaned helpers open.
 - `stalls` checks when a group is held up on a member and tells the person about long dialogs.
@@ -194,6 +197,7 @@ and what it was told cannot disagree.
 | `t.eq(got, want, [what])` | Fails unless the two are equal, tables compared by content. |
 | `t.pane{...}` | Opens a pane and returns it. Any field a plugin reads on a pane can be given; `id` and `callsign` are made up when left out. `t.pane{ machine = "devenv", owned = false }` is a pane on another machine. Giving a closed pane's `id` reopens it. |
 | `t.group{...}` | Makes a group. `members` may be pane callsigns. |
+| `t.group_default([name])` | Reads the plugin's declared policy for that name, falling back to its general default, or nil. |
 | `t.close(pane)`, `t.forget(pane)` | Close a pane, and end the time in which it can be reopened. |
 | `t.state(pane, to, [source])` | Change a pane's state. `source` defaults to `hook`. |
 | `t.facts(pane, {...})` | An agent's report: `context_used`, `model` and so on. |

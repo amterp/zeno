@@ -308,6 +308,15 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
+        "group_default",
+        lua.create_function(move |lua, name: Option<String>| {
+            let policy = with(lua, &this, |harness| Ok(harness.group_default(name.as_deref())))?;
+            json_to_lua(lua, &serde_json::to_value(policy).map_err(mlua::Error::external)?)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
         "group",
         lua.create_function(move |lua, spec: Value| {
             let spec = fields(lua, "t.group", &spec)?;

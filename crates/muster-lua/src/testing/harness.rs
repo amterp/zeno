@@ -268,6 +268,10 @@ impl Harness {
         Ok(pane)
     }
 
+    pub(super) fn group_default(&self, name: Option<&str>) -> Option<muster_msg::Policy> {
+        self.runtime.group_defaults().get(name).cloned()
+    }
+
     pub fn group(&mut self, given: &JsonMap) -> Result<Group, String> {
         let mut given = given.clone();
         if let Some(Json::Array(members)) = given.get_mut("members") {
