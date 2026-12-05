@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "dev-keeps-a-removed",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796432209873,
+  "creator": "Alexander Terp",
+  "description": "`./dev` copies `plugins/` into the assembled daemon data (`deps/ghostty/zig-out/muster-daemon-data/plugins/` and `.build/.../debug/muster-daemon-data/plugins/`) but never removes a plugin directory that is no longer in the tree. On 2026-12-04 a built-in `stalls` plugin from a batch that was taken back off main stayed in both, so every later daemon test ran it: `plugins::the_default_data_runs_the_shipped_policy_plugins` and `doorbell::a_disabled_helper_plugin_leaves_an_orphan_open_and_stops_notices` failed every time on a tree that had no `stalls`. The same goes for a renamed plugin, and for any worktree switching branches. Replace the plugins directory whole when assembling (or compare against the tree and remove extras), with a test that a plugin removed from `plugins/` is gone from the data after the next build.\n\nagent-approved: fixes a defect (the gate tests a daemon with plugins the tree does not have).",
+  "id": "a_3BenL9Ger",
+  "position": "b2d",
+  "provenance": "agent-approved",
+  "title": "./dev keeps a removed built-in plugin in the daemon data directory",
+  "type": "bug",
+  "updated_at_millis": 1796432209873,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796432209873}
+  ]
+}
