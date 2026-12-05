@@ -41,7 +41,7 @@ fn push(control: &mut Control, plugins: Vec<PushedPlugin>, settings: &Value) -> 
 
 pub(super) fn configure_policies(daemon: &Daemon, plugins: Value) {
     let mut control = daemon.connect();
-    let settings = Value::Object([("plugins".to_string(), plugins)].into());
+    let settings = Value::Object(std::iter::once(("plugins".to_string(), plugins)).collect());
     pushed(&mut control, Vec::new(), &settings);
 }
 
