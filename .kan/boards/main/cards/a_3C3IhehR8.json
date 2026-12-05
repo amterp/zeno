@@ -40,6 +40,12 @@
       "body": "Amended after the fourth design review of `docs/contracts.md` (2026-12-05): a `no_answer` ending carries `retry_at_ms` too, and a repeat after it asks how the last try stands (sections 4.5 and 5.4). `forget` frees a name at once and the runtime keeps the old use's binding until its cancel is acknowledged (4.4).",
       "author": "Alexander Terp",
       "created_at_millis": 1796498589381
+    },
+    {
+      "id": "c_3C9c3fYLd",
+      "body": "Amended after the rules of sections 4.4 to 4.6 were rewritten from a checked model (a_3C6j7sss3, 2026-12-05): section 5.4 now says: a repeat after `no_answer` submits the next try and the acting daemon's record decides, in place of first asking how the last try stands; an ending at step `then` is answered from the binding like `done`; `intent.ended` is delivered at most once, after the ending is written to the binding, and an ending missed across a restart is read with `pane:intent`; a refusal made at the call is not a try's ending; after a restart a cancelled try resends only its cancel; and `forget` keeps the old use's binding until its try has ended.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796505657792
     }
   ],
   "created_at_millis": 1796490614187,
@@ -53,7 +59,7 @@
   ],
   "title": "The Lua runtime keeps what is in flight, paces retries and remembers what is done: watches",
   "type": "enhancement",
-  "updated_at_millis": 1796498589381,
+  "updated_at_millis": 1796505657792,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490614187}
   ]

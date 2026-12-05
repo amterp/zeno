@@ -28,6 +28,12 @@
       "body": "Amended after the fourth design review of `docs/contracts.md` (2026-12-05): only the six verbs' requests take section 4's `operation`; requests with a request id of their own, `pane.new` among them, keep it, and `api.operation` and `api.cancel` know nothing of those. `api.operation` can answer the last ending of a try that did nothing, for 24 hours.",
       "author": "Alexander Terp",
       "created_at_millis": 1796498590461
+    },
+    {
+      "id": "c_3C9c3svBK",
+      "body": "Amended after the rules of sections 4.4 to 4.6 were rewritten from a checked model (a_3C6j7sss3, 2026-12-05): `api.operation` now answers two parts (section 6.1): `ending`, what the caller was told of the last try, from the binding, and `record`, what the acting daemon holds for the use with its try number. An ending the read finds for the try in flight is taken as any ending is.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796505657921
     }
   ],
   "created_at_millis": 1796493526287,
@@ -41,7 +47,7 @@
   ],
   "title": "The API offers programs the verbs: pane.type, msg.ring, api.cancel, api.operation, guards on close and post, and IntentEnded",
   "type": "feature",
-  "updated_at_millis": 1796498590462,
+  "updated_at_millis": 1796505657921,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796493526287}
   ]
