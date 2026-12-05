@@ -3513,12 +3513,18 @@ fn apply_config(path: &str) {
     }
 }
 
-/// What `config` tells each daemon, with the Lua plugins beside the file at `path`, which are
-/// read whenever the file is.
+/// The Muster home this app runs in, where packages are installed.
+fn muster_home() -> Option<std::path::PathBuf> {
+    muster_daemon_proto::install::muster_home(|name| std::env::var(name).ok())
+}
+
+/// What `config` tells each daemon, with the Lua plugins beside the file at `path` and those of
+/// the installed packages, which are read whenever the file is.
 fn daemon_settings(config: &config::Config, path: &str) -> DaemonSettings {
     let mut settings = DaemonSettings::from(config);
     if let Some(directory) = std::path::Path::new(path).parent() {
-        settings.plugin_code = muster_core::plugin_code::PluginCode::read(directory);
+        settings.plugin_code =
+            muster_core::plugin_code::PluginCode::read(directory, muster_home().as_deref());
         for unread in &settings.plugin_code.unread {
             log::warn(
                 "config.plugin_unread",
@@ -3535,7 +3541,8 @@ fn daemon_settings(config: &config::Config, path: &str) -> DaemonSettings {
 }
 
 /// Refuses a plugin setting nobody will read, when this app can see what is installed: the
-/// built-in plugins in its daemon's data, and the local ones beside the config file at `path`.
+/// built-in plugins in its daemon's data, the installed packages' plugins, and the local ones
+/// beside the config file at `path`.
 fn checked_plugin_settings(config: &config::Config, path: &str) -> Result<(), String> {
     let Some(builtin) = session::startup::daemon_data()
         .map(|data| data.join("plugins"))
@@ -3546,6 +3553,13 @@ fn checked_plugin_settings(config: &config::Config, path: &str) -> Result<(), St
     let local = std::path::Path::new(path).parent().map(|directory| directory.join("plugins"));
     let mut directories = vec![builtin.as_path()];
     directories.extend(local.as_deref());
+    let packages: Vec<std::path::PathBuf> = muster_home()
+        .map(|home| muster_core::packages::installed(&muster_core::packages::root(&home)))
+        .unwrap_or_default()
+        .iter()
+        .map(|package| package.kind(muster_core::packages::PLUGINS))
+        .collect();
+    directories.extend(packages.iter().map(std::path::PathBuf::as_path));
     let installed = muster_core::plugin_code::installed(&directories);
     config::check_plugin_settings(&config.panes.plugin_settings, &installed)
 }

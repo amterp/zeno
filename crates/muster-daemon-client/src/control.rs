@@ -348,8 +348,8 @@ impl Control {
         })))
     }
 
-    /// Replaces every plugin this app pushes to the daemon - the `init.lua` and the local
-    /// plugins beside the config file - and every plugin's settings (`docs/lua-plugins.md`,
+    /// Replaces every plugin this app pushes to the daemon - the packages' plugins, and the
+    /// `init.lua` and the local plugins beside the config file - and every plugin's settings (`docs/lua-plugins.md`,
     /// section 10.2). The daemon checks the files against the SHA-256 sent with each.
     pub fn set_plugins(
         &self,
@@ -363,12 +363,13 @@ impl Control {
             .iter()
             .map(|plugin| session_request::PushedPlugin {
                 source: match plugin.source {
+                    Source::Package => proto::PluginSourceKind::Package,
                     Source::Local => proto::PluginSourceKind::Local,
                     Source::User => proto::PluginSourceKind::User,
                 }
                 .into(),
                 name: plugin.name.clone(),
-                package: String::new(),
+                package: plugin.package.clone().unwrap_or_default(),
                 files: plugin
                     .files
                     .iter()

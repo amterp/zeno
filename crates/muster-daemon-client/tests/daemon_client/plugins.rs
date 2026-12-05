@@ -105,7 +105,7 @@ fn a_rule_in_init_lua_replaces_the_shipped_compaction_for_one_directorys_panes()
     std::fs::write(home.join("init.lua"), INIT_LUA).unwrap();
     let parsed = muster_core::config::parse(&text).expect("the config parses");
     let settings =
-        DaemonSettings { plugin_code: PluginCode::read(&home), ..DaemonSettings::from(&parsed) };
+        DaemonSettings { plugin_code: PluginCode::read(&home, None), ..DaemonSettings::from(&parsed) };
     let follower = follow(&daemon);
     follower.configure(&settings);
     until_some("the user's init.lua to run", || {
@@ -135,4 +135,49 @@ fn a_rule_in_init_lua_replaces_the_shipped_compaction_for_one_directorys_panes()
     let expected = [("compaction", "p2"), ("user", "p1")]
         .map(|(plugin, pane)| (plugin.to_string(), pane.to_string()));
     assert_eq!(asked, expected);
+}
+
+const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// Installs the package `name` under `home` as `muster package` does - its files in a version
+/// directory with its record, and a link named for it - holding one plugin, `plugin`.
+fn install_package(home: &Path, name: &str, plugin: &str) {
+    use muster_core::packages::{PLUGINS, RECORD, Record, root};
+    let version = root(home).join(".versions").join(name).join(COMMIT);
+    let directory = version.join(PLUGINS).join(plugin);
+    std::fs::create_dir_all(&directory).unwrap();
+    let manifest = format!("name = \"{plugin}\"\nversion = \"2.0.0\"\napi = 1\n");
+    std::fs::write(directory.join("plugin.toml"), manifest).unwrap();
+    std::fs::write(directory.join("init.lua"), "muster.store:set(\"loaded\", true)\n").unwrap();
+    let record = Record { name: name.into(), source: "src".into(), commit: COMMIT.into() };
+    std::fs::write(version.join(RECORD), record.to_toml()).unwrap();
+    std::os::unix::fs::symlink(&version, root(home).join(name)).unwrap();
+}
+
+/// A plugin an installed package holds is pushed with the rest, loads on the daemon, and is
+/// listed with the package and the commit it came from.
+#[test]
+fn a_package_plugin_is_pushed_and_listed_with_its_package_and_commit() {
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    let home = canonical(&daemon.root().join("app/.muster"));
+    install_package(&home, "widgets", "standup");
+    let settings = DaemonSettings {
+        plugin_code: PluginCode::read(&home, Some(&home)),
+        ..DaemonSettings::default()
+    };
+    let follower = follow(&daemon);
+    follower.configure(&settings);
+
+    let standup = until_some("the package's plugin to run", || {
+        let asked = control.ask(session(S::ListPlugins(ListPlugins {})));
+        let Some(proto::answer::Detail::Plugins(plugins)) = asked.answer.detail else {
+            return None;
+        };
+        plugins.plugins.into_iter().find(|plugin| {
+            plugin.name == "standup" && plugin.health() == proto::PluginHealth::Running
+        })
+    });
+    assert_eq!(standup.source(), proto::PluginSourceKind::Package);
+    assert_eq!(standup.package, "widgets@0123456789ab");
 }

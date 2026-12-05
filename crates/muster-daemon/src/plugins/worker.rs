@@ -751,6 +751,12 @@ impl Worker {
                 let replaced =
                     statuses[index + 1..].iter().any(|later| later.plugin == status.plugin);
                 let mut report = report(status, replaced);
+                if status.layer == Layer::Package
+                    && let Some(package) =
+                        self.pushed.as_ref().and_then(|push| push.package_of(status.plugin.as_str()))
+                {
+                    package.clone_into(&mut report.package);
+                }
                 if !replaced && matches!(status.health, Health::Ok | Health::Degraded) {
                     report.shadowed_commands = self.runtime.shadowed_commands(&status.plugin);
                 }
@@ -841,7 +847,6 @@ fn report(status: &PluginStatus, replaced: bool) -> proto::PluginReport {
         memory_bytes: status.memory_bytes as u64,
         shadows: status.shadows.map_or(proto::PluginSourceKind::Unspecified, source_kind).into(),
         store_bytes: status.store_bytes as u64,
-        // Which package a package plugin came from arrives with the plugin push.
         package: String::new(),
         disabled: status
             .disabled

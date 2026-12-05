@@ -34,6 +34,18 @@ pub(crate) struct Push {
     pub(crate) pushed_by: String,
 }
 
+impl Push {
+    /// The package and commit the package plugin `name` came from, as the app labelled it;
+    /// none for a plugin this push holds no package plugin of.
+    pub(crate) fn package_of(&self, name: &str) -> Option<&str> {
+        self.plugins
+            .iter()
+            .find(|plugin| plugin.layer == Layer::Package && plugin.name == name)
+            .map(|plugin| plugin.package.as_str())
+            .filter(|package| !package.is_empty())
+    }
+}
+
 /// One pushed plugin and its files' bytes, by path.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Plugin {

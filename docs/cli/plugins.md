@@ -6,17 +6,18 @@ in `[plugins.compaction]` (`muster docs agents`); `helpers` tells a maker when i
 attention and closes an orphaned helper after it comes to rest, and disabling it, or a failure that
 stops it, leaves orphaned helpers open; `wake` schedules prompts (`muster wake`). Your own plugins
 are the `init.lua` beside `config.toml`, which is the plugin named `user`, and each directory with a
-`plugin.toml` in the `plugins/` beside it, which replaces a built-in plugin of the same name. Muster
-sends them, with the `[plugins]` settings, to every daemon it attaches whenever it reads
-`config.toml`, and again when one of them is saved (`muster docs configuration`); a daemon keeps
-what it was sent last and runs it after a restart too. A plugin can listen, read panes and groups,
-keep a store and run timers, and ask the daemon to compact or clear a pane, type a line at an idle
-agent, close an orphaned helper, or post as Muster, and it hears how each ended in `intent.done`.
-Each of those calls returns the submission's id, which `intent.done` carries as `id`, or `nil` and
-the reason it was refused. A call whose `op` is still in flight for the same pane returns that
-submission's id and asks for nothing again. What it asks about a pane on another machine is carried
-to that machine's daemon, which checks its guards there. `docs/lua-plugins.md` in the repository is
-the design, and its section 11 is the whole Lua API.
+`plugin.toml` in the `plugins/` beside it, which replaces a built-in plugin of the same name. The
+plugins of the packages you installed (`muster docs packages`) are sent too, and a local plugin of
+the same name replaces one. Muster sends them, with the `[plugins]` settings, to every daemon it
+attaches whenever it reads `config.toml`, and again when one of them is saved (`muster docs
+configuration`); a daemon keeps what it was sent last and runs it after a restart too. A plugin can
+listen, read panes and groups, keep a store and run timers, and ask the daemon to compact or clear a
+pane, type a line at an idle agent, close an orphaned helper, or post as Muster, and it hears how
+each ended in `intent.done`. Each of those calls returns the submission's id, which `intent.done`
+carries as `id`, or `nil` and the reason it was refused. A call whose `op` is still in flight for
+the same pane returns that submission's id and asks for nothing again. What it asks about a pane on
+another machine is carried to that machine's daemon, which checks its guards there.
+`docs/lua-plugins.md` in the repository is the design, and its section 11 is the whole Lua API.
 
     muster plugin list
     muster plugin status compaction

@@ -1,7 +1,7 @@
 //! The Lua plugins an app pushes to every daemon it follows (`docs/lua-plugins.md`, section
-//! 10.2): the `init.lua` beside `config.toml`, which is the `user` plugin, and each plugin
-//! directory in the `plugins/` beside it. A daemon reads no file of the app's machine, so the app
-//! reads them and sends their bytes.
+//! 10.2): each plugin an installed package holds, each plugin directory in the `plugins/` beside
+//! `config.toml`, and the `init.lua` beside it, which is the `user` plugin. A daemon reads no file
+//! of the app's machine, so the app reads them and sends their bytes.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -19,15 +19,20 @@ pub struct PluginCode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plugin {
     pub source: Source,
-    /// `user` for the `init.lua`; a local plugin's directory name, which its `plugin.toml`
-    /// has to give too.
+    /// `user` for the `init.lua`; a local or package plugin's directory name, which its
+    /// `plugin.toml` has to give too.
     pub name: String,
+    /// For a package plugin, the package and its commit as every listing names them:
+    /// `widgets@0123456789ab`.
+    pub package: Option<String>,
     /// Each file by its path inside the plugin, with `/` between parts.
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
+    /// A directory in an installed package's `plugins/`.
+    Package,
     /// A directory in the `plugins/` beside `config.toml`.
     Local,
     /// The `init.lua` beside `config.toml`.
@@ -35,11 +40,25 @@ pub enum Source {
 }
 
 impl PluginCode {
-    /// The plugins beside the config file in `directory`.
-    pub fn read(directory: &Path) -> PluginCode {
+    /// The plugins beside the config file in `directory`, and those of the packages installed
+    /// under `muster_home`.
+    pub fn read(directory: &Path, muster_home: Option<&Path>) -> PluginCode {
         let mut code = PluginCode::default();
-        let local = directory.join("plugins");
-        if let Ok(entries) = std::fs::read_dir(&local) {
+        for found in muster_home.map(crate::packages::plugin_sources).unwrap_or_default() {
+            let label = found.package.label();
+            let name = found.directory.file_name().unwrap_or_default().to_string_lossy();
+            if let Some(first) = code.plugins.iter().find(|plugin| plugin.name == name) {
+                code.unread.push(format!(
+                    "the plugin `{name}` in the package {label} is not pushed: the package {} \
+                     has one of the same name, and a daemon runs one plugin of a name from \
+                     packages",
+                    first.package.as_deref().unwrap_or_default()
+                ));
+                continue;
+            }
+            code.read_plugin(&found.directory, Source::Package, Some(label));
+        }
+        if let Ok(entries) = std::fs::read_dir(directory.join("plugins")) {
             let mut directories: Vec<_> = entries
                 .flatten()
                 .map(|entry| entry.path())
@@ -47,15 +66,7 @@ impl PluginCode {
                 .collect();
             directories.sort();
             for plugin in directories {
-                let name = plugin.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                let mut files = BTreeMap::new();
-                match read_tree(&plugin, &plugin, &mut files) {
-                    Ok(()) => code.plugins.push(Plugin { source: Source::Local, name, files }),
-                    Err(error) => code.unread.push(format!(
-                        "the plugin in {} could not be read, so it is not pushed: {error}",
-                        plugin.display()
-                    )),
-                }
+                code.read_plugin(&plugin, Source::Local, None);
             }
         }
         let init = directory.join("init.lua");
@@ -63,6 +74,7 @@ impl PluginCode {
             Ok(bytes) => code.plugins.push(Plugin {
                 source: Source::User,
                 name: "user".to_string(),
+                package: None,
                 files: BTreeMap::from([("init.lua".to_string(), bytes)]),
             }),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -72,6 +84,19 @@ impl PluginCode {
             )),
         }
         code
+    }
+
+    /// Reads the plugin in `directory`, whole, or says why it could not.
+    fn read_plugin(&mut self, directory: &Path, source: Source, package: Option<String>) {
+        let name = directory.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let mut files = BTreeMap::new();
+        match read_tree(directory, directory, &mut files) {
+            Ok(()) => self.plugins.push(Plugin { source, name, package, files }),
+            Err(error) => self.unread.push(format!(
+                "the plugin in {} could not be read, so it is not pushed: {error}",
+                directory.display()
+            )),
+        }
     }
 }
 
@@ -95,8 +120,8 @@ pub fn declared(manifest: &str) -> Option<(String, BTreeMap<String, SettingSpec>
     Some((name, settings))
 }
 
-/// The plugins in each of `directories` - a daemon data directory's `plugins/`, the `plugins/`
-/// beside a config file - with the `user` plugin, which takes any key.
+/// The plugins in each of `directories` - a daemon data directory's `plugins/`, an installed
+/// package's, the `plugins/` beside a config file - with the `user` plugin, which takes any key.
 pub fn installed(directories: &[&Path]) -> Installed {
     let mut installed = Installed::from([("user".to_string(), None)]);
     for directory in directories {
@@ -156,7 +181,7 @@ mod tests {
         std::fs::create_dir_all(directory.join("plugins/notes")).unwrap();
         std::fs::write(directory.join("init.lua"), "-- mine\n").unwrap();
 
-        let code = PluginCode::read(&directory);
+        let code = PluginCode::read(&directory, None);
         assert_eq!(code.unread, Vec::<String>::new());
         let names: Vec<(&str, Source)> =
             code.plugins.iter().map(|plugin| (plugin.name.as_str(), plugin.source)).collect();
@@ -170,9 +195,36 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
+    /// A package's plugins come first, labelled with the package; a second package's plugin of
+    /// a name already read is left out and said, since a daemon would refuse the whole push.
+    #[test]
+    fn each_package_plugin_is_read_once_with_its_package() {
+        use crate::packages::{PLUGINS, RECORD, Record, root};
+        let home = std::env::temp_dir().join(format!("muster-code-pkg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for package in ["alpha", "beta"] {
+            let commit = "0123456789abcdef0123456789abcdef01234567";
+            let version = root(&home).join(".versions").join(package).join(commit);
+            let plugin = version.join(PLUGINS).join("standup");
+            std::fs::create_dir_all(&plugin).unwrap();
+            std::fs::write(plugin.join("plugin.toml"), "name = \"standup\"\n").unwrap();
+            let record = Record { name: package.into(), source: "src".into(), commit: commit.into() };
+            std::fs::write(version.join(RECORD), record.to_toml()).unwrap();
+            std::os::unix::fs::symlink(&version, root(&home).join(package)).unwrap();
+        }
+
+        let code = PluginCode::read(&home, Some(&home));
+        let read: Vec<(Source, Option<&str>)> =
+            code.plugins.iter().map(|plugin| (plugin.source, plugin.package.as_deref())).collect();
+        assert_eq!(read, [(Source::Package, Some("alpha@0123456789ab"))]);
+        assert_eq!(code.unread.len(), 1, "{:?}", code.unread);
+        assert!(code.unread[0].contains("beta@0123456789ab"), "{:?}", code.unread);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
     #[test]
     fn nothing_beside_the_config_pushes_nothing() {
-        let code = PluginCode::read(Path::new("/nonexistent/muster"));
+        let code = PluginCode::read(Path::new("/nonexistent/muster"), None);
         assert_eq!(code, PluginCode::default());
     }
 }
