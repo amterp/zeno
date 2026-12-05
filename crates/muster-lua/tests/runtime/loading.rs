@@ -1,6 +1,7 @@
 use muster_lua::host::{PluginId, PluginSettings, Settings};
 use muster_lua::loader::{Layer, PluginSource};
 use muster_lua::runtime::{Health, LoadOutcome, NotLoaded};
+use muster_msg::Delivery;
 use serde_json::json;
 
 use crate::bench::{Bench, plugin, plugin_in};
@@ -88,6 +89,46 @@ fn a_group_defaults_declaration_with_invalid_rules_fails_to_load() {
         let LoadOutcome::Failed { error } = &reports[0].outcome else { panic!("{reports:?}") };
         assert!(error.contains(reason), "{error}");
     }
+}
+
+#[test]
+fn group_defaults_follow_load_order_and_fall_back_when_a_provider_is_lost() {
+    let mut bench = Bench::new();
+    let builtin = plugin_in(
+        Layer::Builtin,
+        "conversation",
+        r#"muster.group_defaults{
+            default = { delivery = "when-idle" },
+            named = { audit = { urgent = {} }, Review = { urgent = {"maker"} } },
+        }"#,
+    );
+    bench.load(&[
+        builtin.clone(),
+        plugin(
+            "mine",
+            r#"muster.group_defaults{ default = {}, named = { review = { urgent = {} } } }"#,
+        ),
+    ]);
+    let defaults = bench.runtime.group_defaults();
+    assert_eq!(defaults.get(None).unwrap().delivery, Delivery::Now);
+    assert!(defaults.get(Some("REVIEW")).unwrap().urgent.is_empty());
+    assert!(defaults.get(Some("audit")).unwrap().urgent.is_empty());
+
+    let mine = PluginId::new("mine").unwrap();
+    let revision = bench.runtime.group_defaults_revision();
+    bench.runtime.disable(&mine);
+    assert_ne!(bench.runtime.group_defaults_revision(), revision);
+    let defaults = bench.runtime.group_defaults();
+    assert_eq!(defaults.get(None).unwrap().delivery, Delivery::WhenIdle);
+    assert_eq!(defaults.get(Some("review")).unwrap().urgent, ["maker"]);
+
+    bench.runtime.enable(&mine);
+    assert_eq!(bench.runtime.group_defaults().get(None).unwrap().delivery, Delivery::Now);
+    bench.load(&[
+        builtin,
+        plugin("mine", "muster.group_defaults{ default = {} }; error('broken plugin')"),
+    ]);
+    assert_eq!(bench.runtime.group_defaults().get(None).unwrap().delivery, Delivery::WhenIdle);
 }
 
 #[test]

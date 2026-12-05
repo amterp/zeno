@@ -253,6 +253,7 @@ muster = setmetatable_({
     return raw.command(name, data, runs)
   end,
 
+  group_defaults = raw.group_defaults,
   panes = panes,
   pane = pane,
   groups = function() return readonly(raw.groups(), "a group") end,

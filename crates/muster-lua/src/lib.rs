@@ -5,6 +5,7 @@ pub mod check;
 pub mod command;
 mod convert;
 pub mod duration;
+mod group_defaults;
 pub mod host;
 pub mod loader;
 mod plugin;

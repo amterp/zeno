@@ -27,7 +27,7 @@ pub use names::{
     is_machine, is_muster, pair_group, split_machine,
 };
 pub use operations::{OPERATION_RETENTION_MS, Repeat};
-pub use policy::{Delivery, Policy};
+pub use policy::{Delivery, GroupDefaults, Policy};
 pub use refusal::{Action, Refusal};
 pub use service::{
     Acked, Activity, AnsweredWait, Caller, Changed, Deleted, Draft, Forgot, GroupSummary, Holding,

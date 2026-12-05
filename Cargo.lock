@@ -888,6 +888,7 @@ dependencies = [
  "libc",
  "mlua",
  "muster-core",
+ "muster-msg",
  "serde",
  "serde_json",
  "toml",

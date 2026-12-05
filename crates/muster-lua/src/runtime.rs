@@ -8,6 +8,7 @@ use std::time::Duration;
 use mlua::chunk::ChunkMode;
 use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, Value};
 use muster_core::diagnostics::LogLevel;
+use muster_msg::GroupDefaults;
 
 use crate::PLUGIN_API;
 use crate::breaker::{self, Breaker};
@@ -297,6 +298,7 @@ pub struct Runtime {
     store: Box<dyn PluginStore>,
     slots: Vec<Slot>,
     action_revision: u64,
+    group_defaults_revision: u64,
     shadowed: Vec<LoadReport>,
     settings: Settings,
     quiesced: bool,
@@ -363,6 +365,7 @@ impl Runtime {
             store,
             slots: Vec::new(),
             action_revision: 0,
+            group_defaults_revision: 0,
             shadowed: Vec::new(),
             settings: Settings::default(),
             quiesced: false,
@@ -583,8 +586,14 @@ impl Runtime {
     fn unload(&mut self, index: usize) {
         let Some(mut loaded) = self.slots[index].loaded.take() else { return };
         self.env.host().remove_plugin_records(loaded.shared.id());
-        if !loaded.shared.state().actions.is_empty() {
-            self.action_revision += 1;
+        {
+            let state = loaded.shared.state();
+            if !state.actions.is_empty() {
+                self.action_revision += 1;
+            }
+            if state.group_defaults.is_some() {
+                self.group_defaults_revision += 1;
+            }
         }
         if !loaded.shared.state().kept.is_dirty() {
             return;
@@ -625,6 +634,9 @@ impl Runtime {
                 let state = loaded.shared.state();
                 if !state.actions.is_empty() {
                     self.action_revision += 1;
+                }
+                if state.group_defaults.is_some() {
+                    self.group_defaults_revision += 1;
                 }
                 let counts = LoadOutcome::Loaded {
                     listeners: state.listeners.len(),
@@ -1018,6 +1030,9 @@ impl Runtime {
                 state.actions.clear();
             }
             state.commands.clear();
+            if state.group_defaults.take().is_some() {
+                self.group_defaults_revision += 1;
+            }
             state.emitted.clear();
         }
         self.env.log(
@@ -1433,6 +1448,20 @@ impl Runtime {
 
     pub fn action_revision(&self) -> u64 {
         self.action_revision
+    }
+
+    pub fn group_defaults_revision(&self) -> u64 {
+        self.group_defaults_revision
+    }
+
+    pub fn group_defaults(&self) -> GroupDefaults {
+        let mut combined = GroupDefaults::default();
+        for loaded in self.running() {
+            if let Some(defaults) = &loaded.shared.state().group_defaults {
+                combined.overlay(defaults);
+            }
+        }
+        combined
     }
 
     pub fn actions(&self) -> Vec<ActionSpec> {

@@ -10,6 +10,7 @@ use mlua::{Function, HookTriggers, Lua, MultiValue, Table, Value, Variadic, VmSt
 use muster_core::diagnostics::LogLevel;
 use muster_core::diagnostics::poison;
 use muster_core::diagnostics::sink::RECORD_KEYS;
+use muster_msg::GroupDefaults;
 
 use crate::PLUGIN_API;
 use crate::breaker::Breaker;
@@ -233,6 +234,7 @@ pub(crate) struct State {
     pub(crate) tickers: Vec<Ticker>,
     pub(crate) actions: Vec<Action>,
     pub(crate) commands: Vec<Command>,
+    pub(crate) group_defaults: Option<GroupDefaults>,
     /// One breaker for the `after` timers armed at each place in the source, since each of
     /// them runs once and a chain that keeps failing must still stop.
     pub(crate) after_breakers: HashMap<String, Breaker>,
@@ -276,6 +278,7 @@ impl Shared {
             tickers: Vec::new(),
             actions: Vec::new(),
             commands: Vec::new(),
+            group_defaults: None,
             after_breakers: HashMap::new(),
             next_ticker: 0,
             kept,
@@ -1058,6 +1061,23 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 runs,
                 breaker: Breaker::default(),
             });
+            Ok(())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "group_defaults",
+        located(lua, move |_, value: Value| {
+            let what = "muster.group_defaults";
+            registering(&this, what)?;
+            let defaults = crate::group_defaults::parse(json_arg(what, &value)?)
+                .map_err(|error| wrong(format!("{what}: {error}")))?;
+            let mut state = this.state();
+            if state.group_defaults.is_some() {
+                return Err(wrong(format!("{what}: declare defaults once per plugin")));
+            }
+            state.group_defaults = Some(defaults);
             Ok(())
         })?,
     )?;

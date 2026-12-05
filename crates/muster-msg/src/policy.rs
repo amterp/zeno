@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::Refusal;
-use crate::names::{HUMAN, check_addressee, is_human};
+use crate::names::{HUMAN, check_addressee, check_group, is_human};
 
 /// A group's rules (MIP-4, section 8), enforced by the service, since a rule a prompt carries
 /// has faded by turn 40 (section 9). Names are participants' names, a member on another machine
@@ -53,6 +53,46 @@ impl Default for Policy {
             delivery: Delivery::Now,
             paused: false,
         }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GroupDefaults {
+    default: Option<Policy>,
+    named: BTreeMap<String, Policy>,
+}
+
+impl GroupDefaults {
+    pub fn new(default: Option<Policy>, named: BTreeMap<String, Policy>) -> Result<Self, String> {
+        let check = |policy: &Policy| {
+            policy.check().map_err(|error| match error {
+                Refusal::BadName { name } => format!("invalid participant `{name}`"),
+                other => other.code().to_string(),
+            })
+        };
+        if let Some(policy) = &default {
+            check(policy).map_err(|error| format!("default policy: {error}"))?;
+        }
+        let mut groups = BTreeMap::new();
+        for (name, policy) in named {
+            check_group(&name).map_err(|_| format!("invalid group name `{name}`"))?;
+            check(&policy).map_err(|error| format!("policy for `{name}`: {error}"))?;
+            if groups.insert(name.to_ascii_lowercase(), policy).is_some() {
+                return Err(format!("`{name}` is the same group name as another rule"));
+            }
+        }
+        Ok(Self { default, named: groups })
+    }
+
+    pub fn overlay(&mut self, later: &Self) {
+        if later.default.is_some() {
+            self.default.clone_from(&later.default);
+        }
+        self.named.extend(later.named.iter().map(|(name, policy)| (name.clone(), policy.clone())));
+    }
+
+    pub fn get(&self, name: Option<&str>) -> Option<&Policy> {
+        name.and_then(|name| self.named.get(&name.to_ascii_lowercase())).or(self.default.as_ref())
     }
 }
 
