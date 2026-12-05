@@ -35,6 +35,7 @@ struct Lifecycle {
     wait: Option<Wait>,
     wait_noticed: bool,
     wait_ran_out: Option<String>,
+    work_since_ms: Option<u64>,
     block_since_ms: Option<u64>,
     last_post_ms: Option<u64>,
     asked_since_post: bool,
@@ -190,6 +191,7 @@ impl Facts {
             pane.wait.clone_from(&facts.wait);
             pane.orphan.clone_from(&facts.orphan);
             pane.maker_busy = facts.can_hear;
+            pane.work_since_ms = facts.work_since_ms;
             pane.block_since_ms = facts.block_since_ms;
             pane.rest_since_ms = facts.rest.map(|rest| rest.since_ms);
             pane.last_post_ms = facts.last_post_ms;
@@ -289,6 +291,9 @@ fn lifecycle(
         }),
         wait_noticed: wait.is_some_and(|wait| wait.noticed),
         wait_ran_out: seen.and_then(|seen| seen.ran_out.clone()),
+        work_since_ms: seen
+            .filter(|_| activity == Activity::Working)
+            .and_then(|seen| seen.state_since_ms),
         block_since_ms: seen.and_then(|seen| seen.blocked_since_ms),
         last_post_ms,
         asked_since_post,

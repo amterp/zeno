@@ -73,7 +73,7 @@ local function stretch(pane, watch, now_ms)
         and not pane.asked_since_post then return end
     if not watch.at_work then
       watch.previous_work_ms = watch.worked_since_ms
-      watch.worked_since_ms = watch.dialog_since_ms or now_ms
+      watch.worked_since_ms = watch.dialog_since_ms or pane.work_since_ms or now_ms
       watch.turn = turn.serial
     end
     watch.at_work = true
