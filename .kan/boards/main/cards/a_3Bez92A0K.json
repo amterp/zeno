@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "helper-notices",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1796432663645,
+  "creator": "Alexander Terp",
+  "description": "Found 2026-12-04 by a reviewer of the stall-notice port. Helper notices decide whether a post came before or after a helper began work by comparing a post's timestamp, stamped by the group's home daemon, with the helper's work start, seen by the helper's own daemon. Across linked machines with clock skew, a home whose clock runs ahead can stamp a post as after work began, and the helper is told about a post it already had, or misses one. Pre-existing; the stall port's fixes can make it visible. Fix: order linked posts by their local acceptance on the member's daemon (a local receive time or sequence) rather than the home's wall clock, and test it with two daemons whose clocks disagree.\n\nagent-approved: fixes a defect.",
+  "id": "a_3Bez92A0K",
+  "position": "b3y",
+  "provenance": "agent-approved",
+  "title": "Helper notices compare times from two daemons' clocks",
+  "type": "bug",
+  "updated_at_millis": 1796432663645,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796432663645}
+  ]
+}
