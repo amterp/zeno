@@ -1265,7 +1265,9 @@ A pane has these fields, all read-only:
 | `id`, `callsign`, `name`, `title`, `directory`, `machine`, `owned` | As on the pane's record. |
 | `harness`, `session` | The agent's harness and session id, or nil. |
 | `state`, `state_source`, `since_ms` | `"working"`, `"blocked"`, `"idle"`, `"waiting"`, `"stuck"`, `"done"`, `"unknown"`, `"unreachable"`. |
-| `activity`, `work_since_ms`, `block_since_ms` | The state without `done` (section 6.1), since when the agent has worked without a break, and since when it has been blocked. The last two are nil when they do not apply, and they name one stretch of work or one block however the shown state moves meanwhile. |
+| `activity` | The state without `done` (section 6.1). |
+| `work_since_ms` | When the daemon saw a local helper enter `working`, or nil when the helper is in another state or its start time is unknown. |
+| `block_since_ms` | When the current dialog opened, or nil when the daemon has no time for it. |
 | `wait` | `reason`, `since_ms`, `ran_out`, or nil: a wait the agent declared. |
 | `orphan` | `maker`, `since_ms` and `called`, or nil. Set while the pane is a helper whose maker closed and nobody kept or adopted it. An orphan restored without a record of the close has `since_ms = 0` and no `called`. |
 | `context`, `rev` | The context generation (section 4.4) and the record's revision. |
