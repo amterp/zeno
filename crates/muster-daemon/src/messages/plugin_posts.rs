@@ -24,7 +24,7 @@ use muster_msg::{
 
 use super::notices::post_at_home_then;
 use super::presence::Panes;
-use super::{peer, ring, storing, storing_checked, words};
+use super::{Messages, peer, ring, storing, storing_checked, words};
 use muster_daemon_proto::version;
 
 use crate::compaction;
@@ -81,15 +81,22 @@ pub(crate) fn post(
     post: &Post<'_>,
     ended: Ended,
 ) -> Said {
+    let keyed_holding = post.expect_holding.as_ref().filter(|_| post.delivery_key.is_some());
+    let body = if keyed_holding.is_some() { "" } else { post.body };
+    let mut scope = format!("{:?}/{:?}/{:?}", post.group, post.to, post.delivery);
+    if let Some(holding) = keyed_holding {
+        use std::fmt::Write as _;
+        let _ = write!(scope, "/{:?}/{}", holding.member, holding.first);
+    }
     let said = MusterPost {
         body: post.body.to_string(),
         delivery: post.delivery,
         answers: post.options.to_vec(),
         via_plugin: Some(post.plugin.to_string()),
         operation: Some(with_key(
-            under(post.plugin, post.submission, post.body, post.options),
+            under(post.plugin, post.submission, body, post.options),
             post.delivery_key,
-            &format!("{:?}/{:?}/{:?}", post.group, post.to, post.delivery),
+            &scope,
         )),
     };
     if said.check().is_err() {
@@ -316,7 +323,8 @@ impl GuardedPost {
             let activity = seen.and_then(|seen| seen.activity).map(super::stalls::activity_word);
             if panes.exists(pane) == held.closed.is_some()
                 || activity != facts.activity.map(PaneActivity::as_str)
-                || seen.and_then(|seen| seen.state_since_ms) != facts.state_since_ms
+                || seen.and_then(|seen| seen.blocked_since_ms.or(seen.state_since_ms))
+                    != facts.state_since_ms
             {
                 return false;
             }
@@ -331,9 +339,10 @@ impl GuardedPost {
             return remote.is_none();
         }
         remote.is_some_and(|member| {
-            let observed =
-                held.pane_facts.as_ref().and_then(|pane| pane.activity).map(PaneActivity::as_str);
-            member.activity.map(super::stalls::activity_word) == observed
+            let Some(facts) = held.pane_facts.as_ref() else { return false };
+            member.activity.map(super::stalls::activity_word)
+                == facts.activity.map(PaneActivity::as_str)
+                && member.state_since_ms == facts.state_since_ms
                 && member.unread.iter().any(|unread| {
                     unread.group == self.group
                         && unread.first == guard.first
@@ -525,13 +534,19 @@ pub(crate) fn tell_person(
     tell: &TellPerson<'_>,
     ended: Ended,
 ) -> Said {
+    let (body, scope) = match (tell.delivery_key, tell.expect_holding) {
+        (Some(_), Some(guard)) => {
+            ("", format!("{:?}/{:?}/{:?}/{}", tell.about, guard.group, guard.member, guard.first))
+        }
+        _ => (tell.body, format!("{:?}/{:?}/{:?}", tell.about, tell.block, tell.orphaned_at_ms)),
+    };
     let said = MusterPost {
         answers: tell.options.to_vec(),
         via_plugin: Some(tell.plugin.to_string()),
         operation: Some(with_key(
-            under(tell.plugin, tell.submission, tell.body, tell.options),
+            under(tell.plugin, tell.submission, body, tell.options),
             tell.delivery_key,
-            &format!("{:?}/{:?}/{:?}", tell.about, tell.block, tell.orphaned_at_ms),
+            &scope,
         )),
         ..MusterPost::new(tell.body)
     };
@@ -550,28 +565,31 @@ pub(crate) fn tell_person(
             service.tell_alone_as_muster(HUMAN, &said, &panes, now_ms)
         });
     };
+    send_person_about(shared, carriers, tell, pane, &said, ended)
+}
+
+fn send_person_about(
+    shared: &Arc<Shared>,
+    carriers: &Carriers,
+    tell: &TellPerson<'_>,
+    pane: &str,
+    said: &MusterPost,
+    ended: Ended,
+) -> Said {
     let panes = Panes::of(shared);
-    if !tell.retry && (tell.expect_holding.is_some() || tell.unless_holding) {
-        let messages = shared.messages();
-        if tell.unless_holding && messages.service.holding().iter().any(|entry| entry.pane == pane)
-        {
-            return Said::Refused("holding");
-        }
-        if let Some(guard) = tell.expect_holding {
-            let home = messages.service.home_of(&guard.group);
-            let current = messages.holdings.local_matches(guard, home.as_deref());
-            if current.is_none_or(|held| held.pane.as_deref() != Some(pane))
-                || !messages.service.holding().iter().any(|entry| {
-                    entry.pane == pane
-                        && entry.group == guard.group
-                        && entry.name == guard.member
-                        && entry.first == guard.first
-                })
-            {
-                return Said::Refused("holding_changed");
-            }
-        }
+    let guarded = tell.expect_holding.is_some() || tell.unless_holding;
+    let cover = (tell.block.is_none() && tell.expect_holding.is_some())
+        .then(|| current_cover(shared, &panes, pane))
+        .flatten();
+    let mut rejected = guarded
+        .then(|| person_holding_changed(&shared.messages(), tell, pane, cover.as_ref()))
+        .flatten();
+    if let Some(why) = rejected
+        && !tell.retry
+    {
+        return Said::Refused(why);
     }
+    let mut marked = false;
     let called = if let Some(since_ms) = tell.orphaned_at_ms {
         let called = shared.messages().helper_facts.orphan_name(pane, since_ms, &panes);
         if called.is_none() {
@@ -579,17 +597,19 @@ pub(crate) fn tell_person(
         }
         called
     } else {
-        let checked = shared.lock().tell_person_about(pane, tell.block);
-        if let Err(refused) = checked
-            && !tell.retry
-        {
-            return Said::Refused(refused.word);
+        if rejected.is_none() {
+            match shared.lock().tell_person_about(pane, tell.block) {
+                Ok(()) => marked = tell.block.is_some(),
+                Err(refused) if !tell.retry => return Said::Refused(refused.word),
+                Err(refused) if guarded => rejected = Some(refused.word),
+                Err(_) => {}
+            }
         }
         panes.name_of(pane)
     };
     let untold = {
         let (shared, pane) = (Arc::downgrade(shared), pane.to_string());
-        let block = tell.block;
+        let block = tell.block.filter(|_| marked);
         move || {
             if let (Some(shared), Some(since_ms)) = (shared.upgrade(), block) {
                 shared.lock().person_not_told(&pane, since_ms);
@@ -600,23 +620,45 @@ pub(crate) fn tell_person(
         HUMAN,
         pane,
         called.as_deref(),
-        &said,
+        said,
         &panes,
     );
     let said = match routed {
-        Ok(Some(away)) => {
+        Ok(Some(mut away)) => {
+            if rejected.is_some()
+                && let muster_msg::Call::Muster { replay_only, .. } = &mut away.call
+            {
+                *replay_only = true;
+            }
             let ended: Ended = Box::new(move |answered| {
                 // A lost answer may or may not have told the person. The dialog is unmarked so
                 // that the plugin can tell them again: told twice rather than never told.
                 if answered != Answered::Posted {
                     untold();
                 }
+                let answered = match (answered, rejected) {
+                    (Answered::Refused(_), Some(why)) => Answered::Refused(why),
+                    (answered, _) => answered,
+                };
                 ended(answered);
             });
-            return posted_at_home(shared, away, &said, ended);
+            return posted_at_home(shared, away, said, ended);
         }
+        Ok(None) if guarded => person_post_here(
+            shared,
+            carriers,
+            &PersonPost {
+                tell,
+                pane,
+                said,
+                panes: &panes,
+                called: called.as_deref(),
+                cover: cover.as_ref(),
+                rejected,
+            },
+        ),
         Ok(None) => posted_here(shared, carriers, tell.plugin, &panes, |service, now_ms| {
-            service.tell_as_muster(HUMAN, pane, called.as_deref(), &said, &panes, now_ms)
+            service.tell_as_muster(HUMAN, pane, called.as_deref(), said, &panes, now_ms)
         }),
         Err(refusal) => refused(tell.plugin, &refusal),
     };
@@ -624,6 +666,98 @@ pub(crate) fn tell_person(
         untold();
     }
     said
+}
+
+fn current_cover(shared: &Shared, panes: &Panes, pane: &str) -> Option<super::prompt::Judged> {
+    let seen = panes.get(pane)?;
+    let prompt = super::prompt::look(&seen.io, seen.agent.as_str(), &shared.detecting, false);
+    match prompt {
+        super::prompt::AtPrompt::Not(super::prompt::Unseen::Covered(_), judged) => Some(judged),
+        _ => None,
+    }
+}
+
+fn person_holding_changed(
+    messages: &Messages,
+    tell: &TellPerson<'_>,
+    pane: &str,
+    cover: Option<&super::prompt::Judged>,
+) -> Option<&'static str> {
+    let entries = messages.service.holding();
+    if tell.unless_holding && entries.iter().any(|entry| entry.pane == pane) {
+        return Some("holding");
+    }
+    let guard = tell.expect_holding?;
+    let home = messages.service.home_of(&guard.group);
+    let current = messages.holdings.local_matches(guard, home.as_deref());
+    let matches = current.is_some_and(|held| {
+        held.pane.as_deref() == Some(pane)
+            && (tell.block.is_some()
+                || cover.is_some_and(|seen| {
+                    held.pane_facts
+                        .as_ref()
+                        .and_then(|facts| facts.prompt_diagnosis.as_ref())
+                        .is_some_and(|diagnosis| diagnosis.rule == seen.rule)
+                }))
+    });
+    (!matches
+        || !entries.iter().any(|entry| {
+            entry.pane == pane
+                && entry.group == guard.group
+                && entry.name == guard.member
+                && entry.first == guard.first
+        }))
+    .then_some("holding_changed")
+}
+
+struct PersonPost<'a> {
+    tell: &'a TellPerson<'a>,
+    pane: &'a str,
+    said: &'a MusterPost,
+    panes: &'a Panes,
+    called: Option<&'a str>,
+    cover: Option<&'a super::prompt::Judged>,
+    rejected: Option<&'static str>,
+}
+
+fn person_post_here(shared: &Arc<Shared>, carriers: &Carriers, post: &PersonPost<'_>) -> Said {
+    let stored = storing_checked(shared, post.panes, None, |messages| {
+        let now_ms = super::now_ms();
+        if let Some(saved) = messages
+            .service
+            .muster_post_saved(post.said, now_ms)
+            .map_err(|error| super::refused("", &error))?
+        {
+            return Ok(saved);
+        }
+        if let Some(why) = post
+            .rejected
+            .or_else(|| person_holding_changed(messages, post.tell, post.pane, post.cover))
+        {
+            return Err(super::refused_as("", why, why));
+        }
+        messages
+            .service
+            .tell_as_muster(HUMAN, post.pane, post.called, post.said, post.panes, now_ms)
+            .map_err(|error| super::refused("", &error))
+    });
+    match stored {
+        Ok((posted, _)) => {
+            log::info(
+                "msg.plugin.posted",
+                fields! { "plugin" => post.tell.plugin, "group" => posted.group, "seq" => posted.seq },
+            );
+            carriers.tell(shared, posted.tell);
+            Said::Done
+        }
+        Err(reply) => Said::Refused(match reply.reason.as_str() {
+            "holding" => "holding",
+            "holding_changed" => "holding_changed",
+            "already_told" => "already_told",
+            "block_changed" => "block_changed",
+            _ => "cannot",
+        }),
+    }
 }
 
 /// Wakes `member` for `group` once more, while the first message it has not read there is still

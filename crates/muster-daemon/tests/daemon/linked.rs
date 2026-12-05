@@ -1793,12 +1793,18 @@ fn a_stall_on_the_far_machine_is_told_in_a_group_kept_on_the_near_one() {
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     make(&mut far_control, create("p1", in_new_tab("t1")));
     far.run_agent("p1");
+    assert_eq!(join(&mut near_control, &named("integrator"), "integrator", "crew"), "crew");
+    join(&mut far_control, &named("local"), "local", "crew");
+    let mut far_log = following(&far);
     let mut near_log = following(&near);
     let _holding = link(&near, &far, &mut near_log, 1);
+    let linked = far_log.logged_until(r#""event":"msg.peer.linked""#, LINKING);
+    let linked = linked.iter().find(|line| line.line.contains("msg.peer.linked")).unwrap();
+    let linked: serde_json::Value = serde_json::from_str(&linked.line).unwrap();
+    let far_replica = format!("crew@{}", linked["machine"].as_str().unwrap());
 
-    assert_eq!(join(&mut near_control, &named("integrator"), "integrator", "crew"), "crew");
     let in_p1 = msg_request::Caller { pane: Some("p1".to_string()), ..Default::default() };
-    let asked = Asked::Join(msg_request::Join { name: None, group: Some("crew".to_string()) });
+    let asked = Asked::Join(msg_request::Join { name: None, group: Some(far_replica) });
     expect(&mut far_control, msg(&in_p1, asked), proto::Outcome::Done);
     expect(
         &mut near_control,

@@ -1421,6 +1421,11 @@ impl Messages {
         for member in members {
             if muster_msg::split_machine(&member.name).is_none() {
                 member.receives_at_work = Some(self.service.hooked(&member.name, now_ms(), panes));
+                member.state_since_ms = member
+                    .pane
+                    .as_deref()
+                    .and_then(|pane| panes.get(pane))
+                    .and_then(|seen| seen.blocked_since_ms.or(seen.state_since_ms));
             }
             member.unread = waiting
                 .iter()
@@ -3009,6 +3014,9 @@ pub(super) fn words(refusal: &Refusal) -> String {
             "the operation id {id:?} named another post in the last day; a retry asks exactly \
              what the first request asked, and a new post takes a new id. Nothing was posted"
         ),
+        Refusal::OperationNotFound => {
+            "the group has no saved post under that operation id".to_string()
+        }
         Refusal::PastNewest { group, through, newest } => format!(
             "{group} has no message #{through} yet: its newest is #{newest}, so nothing was \
              acknowledged"
@@ -3145,6 +3153,7 @@ pub(super) fn member_of(member: muster_msg::Member) -> msg_answer::Member {
         activity: activity_of(member.activity).into(),
         pane: member.pane,
         receives_at_work: member.receives_at_work,
+        state_since_ms: member.state_since_ms,
         unread: member
             .unread
             .into_iter()

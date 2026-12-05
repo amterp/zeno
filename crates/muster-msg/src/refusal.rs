@@ -199,6 +199,7 @@ pub enum Refusal {
     OperationReused {
         id: String,
     },
+    OperationNotFound,
     /// An acknowledgement named a number past the newest in its group, which nobody can have
     /// been shown.
     PastNewest {
@@ -255,6 +256,7 @@ impl Refusal {
             Refusal::NotAskedOf { .. } => "not_asked_of",
             Refusal::AlreadyAnswered { .. } => "already_answered",
             Refusal::OperationReused { .. } => "operation_reused",
+            Refusal::OperationNotFound => "operation_not_found",
             Refusal::PastNewest { .. } => "past_newest",
             Refusal::Store { .. } => "store",
         }

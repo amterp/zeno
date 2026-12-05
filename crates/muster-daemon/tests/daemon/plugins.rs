@@ -774,8 +774,9 @@ muster.on("msg.holding", function(ev)
     epoch = held.pane_facts.epoch, revision = held.pane_facts.revision })
 end)
 muster.on("msg.posted", function(ev)
-  if ev.body == "send the saved notice" then
-    muster.post{ group = "g", to = "director", body = "the old brief is still unread",
+  if ev.body == "send the saved notice" or ev.body == "retry with new wording" then
+    local body = ev.body == "send the saved notice" and "the old brief is still unread" or "a newer draft"
+    muster.post{ group = "g", to = "director", body = body,
       expect_holding = muster.store:get("guard"), delivery_key = "old", op = "guarded" }
   end
 end)
@@ -816,14 +817,23 @@ end)
         msg(&worker, Request::Read(Read { hook: Hook::AtWork as i32, ..Read::default() })),
         proto::Outcome::Done,
     );
-    expect(&mut control, fire(), proto::Outcome::Done);
+    expect(
+        &mut control,
+        post(&director, Some("control"), &[], "retry with new wording"),
+        proto::Outcome::Done,
+    );
     let receipt = usize::from(post_before_read);
     let saved = saved_when(&daemon, "fixture", "the old notice to end", |saved| {
         saved["global"]["receipts"][receipt].is_string()
     });
     let expected = if post_before_read { "done:" } else { "refused:holding_changed" };
     assert_eq!(saved["global"]["receipts"][receipt], expected);
-    assert_eq!(musters_in(&mut control, "g").len(), receipt);
+    let notices = musters_in(&mut control, "g");
+    if post_before_read {
+        assert_eq!(notices, ["the old brief is still unread [fixture]"]);
+    } else {
+        assert!(notices.is_empty(), "{notices:?}");
+    }
 }
 
 const HOLDINGS_MANIFEST: &str = "name = \"holdings\"\nversion = \"1.0.0\"\napi = 1\n";

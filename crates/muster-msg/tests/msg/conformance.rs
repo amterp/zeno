@@ -231,6 +231,7 @@ fn refused(refusal: &Refusal) -> String {
         }
         Refusal::Store { error } => error.clone(),
         Refusal::AddressedSelf
+        | Refusal::OperationNotFound
         | Refusal::NoGroup
         | Refusal::EmptyBody
         | Refusal::AnswerOffersAnswers => String::new(),

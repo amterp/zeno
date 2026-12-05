@@ -291,6 +291,7 @@ pub struct Member {
     pub name: String,
     pub liveness: Liveness,
     pub activity: Option<Activity>,
+    pub state_since_ms: Option<u64>,
     pub groups: Vec<String>,
     pub inbox: Option<String>,
     pub pane: Option<String>,
@@ -1849,6 +1850,7 @@ impl<S: Store> Messaging<S> {
                 Member {
                     groups: self.memberships(&name),
                     receives_at_work: None,
+                    state_since_ms: None,
                     inbox: participant
                         .and_then(|participant| participant.inbox.as_ref())
                         .map(|inbox| inbox.socket.clone()),

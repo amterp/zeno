@@ -52,9 +52,9 @@ pub(super) fn call_to(call: &Call) -> Called {
             })
         }
         Call::Since { group, after } => Called::Since(peer_call::Since { group, after }),
-        Call::Who { group } => Called::Who(peer_call::Who { group }),
+        Call::Who { group, replica } => Called::Who(peer_call::Who { group, replica }),
         Call::Whom { name } => Called::Whom(peer_call::Whom { name }),
-        Call::Muster { group, to, post, head } => Called::Muster(peer_call::Muster {
+        Call::Muster { group, to, post, head, replay_only } => Called::Muster(peer_call::Muster {
             group,
             to,
             body: post.body,
@@ -64,6 +64,7 @@ pub(super) fn call_to(call: &Call) -> Called {
             answers: post.answers,
             via_plugin: post.via_plugin,
             operation: post.operation.as_ref().map(operation_of),
+            replay_only,
         }),
     }
 }
@@ -94,7 +95,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
             operation: post.operation.map(operation_from).map(Box::new),
         },
         Called::Since(since) => Call::Since { group: since.group, after: since.after },
-        Called::Who(who) => Call::Who { group: who.group },
+        Called::Who(who) => Call::Who { group: who.group, replica: who.replica },
         Called::Whom(whom) => Call::Whom { name: whom.name },
         Called::Muster(muster) => Call::Muster {
             group: muster.group,
@@ -107,6 +108,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
                 operation: muster.operation.map(operation_from),
             },
             head: muster.head,
+            replay_only: muster.replay_only,
         },
         Called::Replicate(_) | Called::Carried(_) | Called::Forget(_) => return None,
     })
@@ -227,6 +229,7 @@ fn member_from(member: msg_answer::Member) -> Member {
         inbox: member.inbox.as_deref().map(plain),
         pane: member.pane.as_deref().map(plain),
         receives_at_work: member.receives_at_work,
+        state_since_ms: member.state_since_ms,
         unread: member
             .unread
             .into_iter()
@@ -416,6 +419,7 @@ pub(super) fn refusal_to(refusal: &Refusal) -> peer_reply::Refused {
         }
         Refusal::Store { error } => refused.existing = error,
         Refusal::AddressedSelf
+        | Refusal::OperationNotFound
         | Refusal::NoGroup
         | Refusal::EmptyBody
         | Refusal::AnswerOffersAnswers => {}
@@ -500,6 +504,7 @@ fn refusal_from(refused: peer_reply::Refused) -> Refusal {
             Refusal::AlreadyAnswered { group, question: count, by: name, answer: existing }
         }
         "operation_reused" => Refusal::OperationReused { id: existing },
+        "operation_not_found" => Refusal::OperationNotFound,
         "past_newest" => {
             Refusal::PastNewest { group, through: count, newest: existing.parse().unwrap_or(0) }
         }
@@ -687,6 +692,7 @@ mod tests {
                 }),
             },
             head: 3,
+            replay_only: true,
         };
         assert_eq!(call_from(call_to(&call)), Some(call));
     }

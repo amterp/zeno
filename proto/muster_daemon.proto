@@ -1809,6 +1809,8 @@ message MsgAnswer {
     repeated Unread unread = 7;
     // The member's tool hooks can take a message delivered at once.
     optional bool receives_at_work = 8;
+    // Since 1.20. When this daemon saw the current activity start.
+    optional uint64 state_since_ms = 9;
   }
 
   message Unread {
@@ -3962,6 +3964,8 @@ message PeerCall {
     optional MsgRequest.Operation operation = 8;
     // Since 1.20.
     bool when_idle = 9;
+    // Since 1.20. Return the saved answer only, without appending a message.
+    bool replay_only = 10;
   }
 
   message Forget {
@@ -4022,6 +4026,8 @@ message PeerCall {
   // The asked daemon's own members of the group, and what each is doing.
   message Who {
     string group = 1;
+    // Since 1.20. The group is kept by the asker, even if this machine has the same name.
+    bool replica = 2;
   }
 
   // The participant a name means on the asked machine, for an asker that has nobody by it.

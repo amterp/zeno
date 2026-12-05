@@ -1306,7 +1306,7 @@ submission's `id` and submits nothing. `muster.retry(ev)` sends again the submis
 `expect_session` is.
 
 `TellMaker` and `TellPerson` can set a `delivery_key` to identify one post through handoff.
-Use the same key and body when retrying the notice. The group's home remembers the post under
+Use the same key and body when retrying a notice without a holding guard. The group's home remembers the post under
 the plugin and sending machine for a day. The key is independent of the submission's `op`.
 `then_prompt` is `then` in the request; `then` is a Lua keyword. `expect_session` takes a session id,
 or `false` to require that the pane has no session; leaving it out sets no guard.
@@ -1314,11 +1314,16 @@ or `false` to require that the pane has no session; leaving it out sets no guard
 `muster.post` directed to one recipient in a group kept here accepts
 `expect_holding = { group, member, first, epoch, revision, stale }`. The post is refused with
 `holding_changed` when the cited holding has moved or the recipient has no message waiting.
-For a member on a reachable linked daemon, the home confirms the first unread with that daemon.
+For a member on a reachable linked daemon, the home confirms the first unread and the start of
+the member's current activity with that daemon.
 `unless_busy` holds the post until its recipient can hear it under the group's delivery policy.
-`delivery_key` makes a retry acknowledge a post the home already saved.
+`delivery_key` makes a retry acknowledge a post the home already saved. With `expect_holding`,
+the key names a notice for the same group, member, first unread and recipient. A retry can use
+a fresh explanation if the observed holding changed before the first post was saved.
 
-`muster.tell_person` with `expect_holding` checks the holding on the pane's daemon.
+`muster.tell_person` with `expect_holding` checks the holding on the pane's daemon, including
+whether a prompt that was covered still is. A retry for a changed dialog or holding may
+acknowledge a saved notice at the group's home.
 `unless_holding = true` refuses while the pane has a message waiting. These options are
 carried on the existing person notice request along with `delivery_key`.
 
@@ -2235,8 +2240,9 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    What members hold is worked out only while a plugin runs here or a linked machine that keeps a
    group with members here speaks `PLUGINS`. Besides section 6.2's reasons, an intent can be
    refused with `invalid`, for a line or post the daemon will not send, and `no_group`.
-   `pane.block_since_ms` is the date the pane began reading blocked, which a Return or Esc at the
-   dialog keeps. `busy` stays unknown, and `TellPerson`'s `key` is only logged until banners
+   `pane.block_since_ms` dates the pane's current dialog, which a Return or Esc at the dialog
+   keeps. If a resumed agent first appears blocked, the timer starts when the daemon observes it.
+   `busy` stays unknown, and `TellPerson`'s `key` is only logged until banners
    (step 9).
 4. **Settings and pushed code.** `[plugins]`, `[lua]`, scoped resolution, `SetPlugins`, the cache,
    `init.lua`, reload, `muster plugin set`, the version checks.

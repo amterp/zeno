@@ -653,6 +653,7 @@ fn a_stall_in_a_group_kept_on_another_machine_is_told_through_its_home() {
         to: vec!["stranger".to_string()],
         post: MusterPost::new(body),
         head: 0,
+        replay_only: false,
     };
     let refused = wire.send(Side::Devenv, &call);
     assert!(matches!(refused, Err(Refusal::AddresseeNotInGroup { .. })), "{refused:?}");
@@ -672,6 +673,7 @@ fn musters_notice_in_a_replica_holds_nobody_up() {
         to: vec!["p2dev".to_string()],
         post: MusterPost::new("a notice"),
         head: 0,
+        replay_only: false,
     };
     wire.send(Side::Devenv, &call).unwrap();
     let holding = wire.service(Side::Devenv).holding();
@@ -697,6 +699,7 @@ fn a_plugins_notice_asked_again_is_posted_once() {
             ..MusterPost::new("a notice")
         },
         head: 0,
+        replay_only: false,
     };
     let notices = |wire: &mut Wire| {
         let entries = wire.service(Side::Laptop).entries("review").unwrap();
@@ -705,8 +708,13 @@ fn a_plugins_notice_asked_again_is_posted_once() {
             .filter(|entry| matches!(&entry.what, What::Message { author, .. } if author == MUSTER))
             .count()
     };
+    let mut replay = call.clone();
+    let Call::Muster { replay_only, .. } = &mut replay else { unreachable!() };
+    *replay_only = true;
+    assert_eq!(wire.send(Side::Devenv, &replay), Err(Refusal::OperationNotFound));
+    assert_eq!(notices(&mut wire), 0);
     let Settled::Posted(first) = wire.send(Side::Devenv, &call).unwrap() else { panic!() };
-    let Settled::Posted(again) = wire.send(Side::Devenv, &call).unwrap() else { panic!() };
+    let Settled::Posted(again) = wire.send(Side::Devenv, &replay).unwrap() else { panic!() };
     assert_eq!((again.author.as_str(), again.seq), (MUSTER, first.seq));
     assert_eq!(notices(&mut wire), 1);
 
@@ -1823,6 +1831,7 @@ fn entries_from_a_home_with_names_no_participant_could_have_are_refused() {
         inbox: None,
         pane: None,
         receives_at_work: None,
+        state_since_ms: None,
         unread: Vec::new(),
     };
     assert_eq!(Reply::Members(vec![member("critic")]).check(), Ok(()));

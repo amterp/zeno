@@ -1031,10 +1031,10 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
         }
         messages.service.heard_callsigns(&link.peer, said);
         let mut answered = messages.service.answer(&link.peer, call.clone(), &panes, now_ms());
-        if let (Call::Who { group }, muster_msg::Reply::Members(members)) =
+        if let (Call::Who { group, replica }, muster_msg::Reply::Members(members)) =
             (&call, &mut answered.reply)
         {
-            let key = messages.service.asked_of(&link.peer, group);
+            let key = messages.service.asked_of(&link.peer, group, *replica);
             messages.unread(members, Some(&key), &panes);
         }
         let holding = messages.hold(&answered.wakes, &answered.answered, &panes);

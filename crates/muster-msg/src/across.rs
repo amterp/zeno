@@ -262,6 +262,8 @@ pub enum Call {
     /// The asked machine's own members of the group, and what each is doing.
     Who {
         group: String,
+        #[serde(default)]
+        replica: bool,
     },
     /// The participant a name means there: see [`Messaging::whom`].
     Whom {
@@ -276,6 +278,8 @@ pub enum Call {
         #[serde(flatten)]
         post: MusterPost,
         head: u64,
+        #[serde(default)]
+        replay_only: bool,
     },
 }
 
@@ -328,7 +332,7 @@ impl Call {
             | Call::Post { group, .. }
             | Call::Muster { group, .. }
             | Call::Since { group, .. }
-            | Call::Who { group } => group,
+            | Call::Who { group, .. } => group,
             Call::Whom { .. } => "",
         }
     }
@@ -924,6 +928,7 @@ impl<S: Store> Messaging<S> {
             to: to.to_vec(),
             post: post.clone(),
             head: self.head_of(key),
+            replay_only: false,
         };
         Ok(Some(Away { machine, call }))
     }
@@ -986,7 +991,7 @@ impl<S: Store> Messaging<S> {
                 .filter_map(|member| split_machine(member).map(|(_, machine)| machine.to_string()))
                 .collect(),
         };
-        let call = Call::Who { group: base(&key) };
+        let call = Call::Who { group: base(&key), replica: kept.home.is_none() };
         Ok(machines
             .into_iter()
             .filter(|machine| self.linked.contains(machine))
@@ -1506,7 +1511,9 @@ impl<S: Store> Messaging<S> {
             Call::Since { group, after } => {
                 self.since(&group, after).map_or_else(refused, Reply::Caught)
             }
-            Call::Who { group } => Reply::Members(self.members_here(peer, &group, presence)),
+            Call::Who { group, replica } => {
+                Reply::Members(self.members_here(peer, &group, replica, presence))
+            }
             Call::Whom { name } => self.whom(&name, presence).map_or_else(refused, Reply::Named),
             Call::Join { name, group, head, was } => self
                 .join_from(peer, &name, was.as_deref(), &group, head, now_ms, &mut answered)
@@ -1544,8 +1551,8 @@ impl<S: Store> Messaging<S> {
                 };
                 self.post_from(peer, post, presence, now_ms, &mut answered)
             }
-            Call::Muster { group, to, post, head } => {
-                let notice = Noticed { group, to, post, head };
+            Call::Muster { group, to, post, head, replay_only } => {
+                let notice = Noticed { group, to, post, head, replay_only };
                 self.muster_from(peer, notice, presence, now_ms, &mut answered)
             }
         };
@@ -1839,11 +1846,14 @@ impl<S: Store> Messaging<S> {
         now_ms: u64,
         answered: &mut Answered,
     ) -> Reply {
-        let Noticed { group, to, mut post, head } = notice;
+        let Noticed { group, to, mut post, head, replay_only } = notice;
         let refused = |refusal| Reply::Refused { refusal, caught: None };
         post.operation = plugin_operation(peer, &post);
         if let Some(repeated) = self.repeated_post(post.operation.as_ref(), now_ms) {
             return repeated;
+        }
+        if replay_only {
+            return refused(Refusal::OperationNotFound);
         }
         if !self.kept_here(&group) {
             return refused(Refusal::NoSuchGroup { group });
@@ -1871,8 +1881,14 @@ impl<S: Store> Messaging<S> {
 
     /// This machine's own members of `group` - kept here, or replicated from `peer` - with
     /// what each is doing.
-    fn members_here(&self, peer: &Peer, group: &str, presence: &dyn Presence) -> Vec<Member> {
-        let Ok(members) = self.who(Some(&self.asked_of(peer, group)), presence) else {
+    fn members_here(
+        &self,
+        peer: &Peer,
+        group: &str,
+        replica: bool,
+        presence: &dyn Presence,
+    ) -> Vec<Member> {
+        let Ok(members) = self.who(Some(&self.asked_of(peer, group, replica)), presence) else {
             return Vec::new();
         };
         members.into_iter().filter(|member| split_machine(&member.name).is_none()).collect()
@@ -1880,8 +1896,8 @@ impl<S: Store> Messaging<S> {
 
     /// The group `peer` means by `group` when it asks this machine about it: one kept here, or
     /// this machine's replica of one kept there.
-    pub fn asked_of(&self, peer: &Peer, group: &str) -> String {
-        if self.kept_here(group) { group.to_string() } else { peer.inward(group) }
+    pub fn asked_of(&self, peer: &Peer, group: &str, replica: bool) -> String {
+        if !replica && self.kept_here(group) { group.to_string() } else { peer.inward(group) }
     }
 
     // ------------------------------------------------------------------------------------------
@@ -1943,6 +1959,7 @@ pub fn heard(members: &mut [Member], machine: &str, heard: &[Member]) {
             Some(said) => {
                 member.liveness = said.liveness;
                 member.activity = said.activity;
+                member.state_since_ms = said.state_since_ms;
                 member.receives_at_work = said.receives_at_work;
                 member.pane.clone_from(&said.pane);
                 member.inbox.clone_from(&said.inbox);
@@ -1969,6 +1986,7 @@ struct Noticed {
     to: Vec<String>,
     post: MusterPost,
     head: u64,
+    replay_only: bool,
 }
 
 struct Forwarded {
