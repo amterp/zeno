@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
-use muster_lua::host::HoldingGuard;
+use muster_lua::host::{Activity as PaneActivity, HoldingGuard};
 use muster_msg::{
     Activity, Away, Delivery, HUMAN, Member, MusterPost, Operation, Posted, Presence, Refusal,
     Tell, split_machine,
@@ -315,7 +315,7 @@ impl GuardedPost {
             let seen = panes.get(pane);
             let activity = seen.and_then(|seen| seen.activity).map(super::stalls::activity_word);
             if panes.exists(pane) == held.closed.is_some()
-                || activity != facts.activity.map(|activity| activity.as_str())
+                || activity != facts.activity.map(PaneActivity::as_str)
                 || seen.and_then(|seen| seen.state_since_ms) != facts.state_since_ms
             {
                 return false;
@@ -331,11 +331,8 @@ impl GuardedPost {
             return remote.is_none();
         }
         remote.is_some_and(|member| {
-            let observed = held
-                .pane_facts
-                .as_ref()
-                .and_then(|pane| pane.activity)
-                .map(|activity| activity.as_str());
+            let observed =
+                held.pane_facts.as_ref().and_then(|pane| pane.activity).map(PaneActivity::as_str);
             member.activity.map(super::stalls::activity_word) == observed
                 && member.unread.iter().any(|unread| {
                     unread.group == self.group
@@ -563,7 +560,7 @@ pub(crate) fn tell_person(
         if let Some(guard) = tell.expect_holding {
             let home = messages.service.home_of(&guard.group);
             let current = messages.holdings.local_matches(guard, home.as_deref());
-            if !current.is_some_and(|held| held.pane.as_deref() == Some(pane))
+            if current.is_none_or(|held| held.pane.as_deref() != Some(pane))
                 || !messages.service.holding().iter().any(|entry| {
                     entry.pane == pane
                         && entry.group == guard.group

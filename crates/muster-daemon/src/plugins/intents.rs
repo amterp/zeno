@@ -19,8 +19,8 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto::{self as proto, pane_request};
 use muster_lua::host::{
-    Expect, Guards, Intent, Kind, Observation, OpKey, PluginId, Refused as Declined, Subject,
-    TypedAs, caps,
+    Expect, Guards, HoldingGuard, Intent, Kind, Observation, OpKey, PluginId, Refused as Declined,
+    Subject, TypedAs, caps,
 };
 
 use super::worker::ToWorker;
@@ -1077,7 +1077,7 @@ fn far_request(
     let msg = |request| api::request::Request::Msg(api::MsgRequest { request: Some(request) });
     let submission = Some(submission);
     let said = |text: &Option<String>| text.clone().unwrap_or_default();
-    let asked = match intent {
+    Some(match intent {
         Intent::Compact { pane: id, focus, then, guards } => FarRequest {
             name: "pane.compact",
             option: Some("pane.compact.submission"),
@@ -1154,15 +1154,7 @@ fn far_request(
                 options: options.clone(),
                 block_since_ms: *block,
                 submission,
-                expect_holding: expect_holding.as_ref().map(|guard| {
-                    api::tell_person::HoldingGuard {
-                        group: reaching.peer.outward(&guard.group),
-                        member: reaching.peer.outward(&guard.member),
-                        first: guard.first,
-                        revision: guard.revision,
-                        epoch: guard.epoch,
-                    }
-                }),
+                expect_holding: expect_holding.as_ref().map(|guard| far_holding(guard, reaching)),
                 unless_holding: *unless_holding,
                 delivery_key: delivery_key.clone(),
             })),
@@ -1180,8 +1172,17 @@ fn far_request(
             })),
         },
         Intent::Post { .. } | Intent::TellMaker { .. } => return None,
-    };
-    Some(asked)
+    })
+}
+
+fn far_holding(guard: &HoldingGuard, reaching: &Reaching) -> api::tell_person::HoldingGuard {
+    api::tell_person::HoldingGuard {
+        group: reaching.peer.outward(&guard.group),
+        member: reaching.peer.outward(&guard.member),
+        first: guard.first,
+        revision: guard.revision,
+        epoch: guard.epoch,
+    }
 }
 
 /// A plugin's guards as the API's request carries them, queued under `op`.
