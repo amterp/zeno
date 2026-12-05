@@ -7,21 +7,26 @@
     "shell"
   ],
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3C3TOyHSN",
+      "body": "Settled 2026-12-05 without a ruling from the owner on the substance. Asked about the 18 review cards that each ended with a question for him, he said: \"I think I only want to make high-level decisions. I'll generally defer to you if that's a clear right answer ... I would like to just get all these answered now so that they can be picked up and autonomously built\". The agent that filed the card chose the direction now in the description, after checking it against the Fencil decisions recorded at an owner level. Whoever builds it records the choice in Fencil at the level those words support: he delegated it and did not rule on it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796491025368
+    }
+  ],
   "created_at_millis": 1796490611656,
   "creator": "Alexander Terp",
-  "description": "Two trust decisions were made by building features, and no doc states them. A person deciding whether to add a package, or attach a shared machine, cannot find out what they are granting.\n\n**A package is code you run.** Its Lua types into agents' prompts as Muster, its helpers are executables, it is synced to every SSH machine the window attaches, and with `auto_update` a new commit runs without being read. `docs/cli/packages.md` describes fetching and pinning, and says \"Nothing in a package runs while it is checked\".\n\n**An attached SSH machine is fully trusted.** `muster pane send` from a remote pane reaches shells on the Mac, and `muster open` from any process on the machine opens any http or https URL in the Mac's browser (`Sources/MusterMac/MusterWindow.swift:1035-1060`).\n\nRead by a reviewer. Write both down in `docs/cli/limits.md`, `docs/cli/ssh.md` and `docs/cli/packages.md`.\n\n**Question for the owner:** add a setting `open_urls = \"allow\" | \"deny\"` beside `clipboard_write`, so a person can refuse URL opens from SSH machines?\n\n**Recommendation:** yes, defaulting to `allow`. The docs half needs no answer and can be written first.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "Two trust decisions were made by building features, and no doc states them. A person deciding whether to add a package, or attach a shared machine, cannot find out what they are granting.\n\n**A package is code you run.** Its Lua types into agents' prompts as Muster, its helpers are executables, it is synced to every SSH machine the window attaches, and with `auto_update` a new commit runs without being read. `docs/cli/packages.md` describes fetching and pinning, and says \"Nothing in a package runs while it is checked\".\n\n**An attached SSH machine is fully trusted.** `muster pane send` from a remote pane reaches shells on the Mac, and `muster open` from any process on the machine opens any http or https URL in the Mac's browser (`Sources/MusterMac/MusterWindow.swift:1035-1060`).\n\nRead by a reviewer. Write both down in `docs/cli/limits.md`, `docs/cli/ssh.md` and `docs/cli/packages.md`.\n\n**Direction**\n\nWrite both statements down in the three docs. Add a setting `open_urls = \"allow\" | \"deny\"` beside `clipboard_write`, defaulting to `allow`, so a person can refuse URL opens that come from SSH machines.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3IdZ3ud",
-  "labels": [
-    "blocked"
-  ],
   "position": "ZG",
-  "provenance": "endorsed",
+  "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "Docs say what a package and an attached SSH machine are trusted to do",
   "type": "docs",
-  "updated_at_millis": 1796490611656,
+  "updated_at_millis": 1796491025368,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490611656}
   ]

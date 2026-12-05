@@ -6,21 +6,26 @@
     "backend"
   ],
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3C3TSQYS7",
+      "body": "Settled 2026-12-05 without a ruling from the owner on the substance. Asked about the 18 review cards that each ended with a question for him, he said: \"I think I only want to make high-level decisions. I'll generally defer to you if that's a clear right answer ... I would like to just get all these answered now so that they can be picked up and autonomously built\". The agent that filed the card chose the direction now in the description, after checking it against the Fencil decisions recorded at an owner level. Whoever builds it records the choice in Fencil at the level those words support: he delegated it and did not rule on it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796491027502
+    }
+  ],
   "created_at_millis": 1796490624974,
   "creator": "Alexander Terp",
-  "description": "The API lets a program run a plugin's action, with gaps that make it hard to use correctly (`crates/muster-daemon/src/api/plugins.rs:259-340, 344-358`):\n\n- No request lists the actions; `ListPluginActions` exists only in the daemon protocol.\n- A run carries no operation id, so a client that retries after the 1-minute `UNKNOWN` answer may run the action twice.\n- An unknown action is refused with `UNSPECIFIED`.\n- `RunPluginCommand.pane` means the caller's pane when a program sends it and the target pane when a linked daemon does.\n\nRead by a reviewer.\n\n**Question for the owner:** is running plugin actions part of the API a program is promised, or only what linked daemons need?\n\n**Recommendation:** promise it: add a list request, an operation id with the same dedup as intents, a named refusal for an unknown action, and separate fields for the caller's pane and the target pane. Decide together with the card on daemon-to-daemon intents in the public API.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "The API lets a program run a plugin's action, with gaps that make it hard to use correctly (`crates/muster-daemon/src/api/plugins.rs:259-340, 344-358`):\n\n- No request lists the actions; `ListPluginActions` exists only in the daemon protocol.\n- A run carries no operation id, so a client that retries after the 1-minute `UNKNOWN` answer may run the action twice.\n- An unknown action is refused with `UNSPECIFIED`.\n- `RunPluginCommand.pane` means the caller's pane when a program sends it and the target pane when a linked daemon does.\n\nRead by a reviewer.\n\n**Direction**\n\nPromise it: the Fencil decision `lua-ui-and-cli-surfaces` (owner-decided) says a plugin's actions are callable from the API. Add a request that lists actions, an operation id with the same dedup as intents, a named refusal for an unknown action, and separate fields for the caller's pane and the target pane. Build it with the card on daemon-to-daemon intents in the public API, which decides where the linked daemon's form of this request lives.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3Iz34LG",
-  "labels": [
-    "blocked"
-  ],
   "position": "b4L",
-  "provenance": "endorsed",
+  "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "A program cannot list plugin actions over the API or safely retry one",
   "type": "enhancement",
-  "updated_at_millis": 1796490624974,
+  "updated_at_millis": 1796491027502,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490624974}
   ]

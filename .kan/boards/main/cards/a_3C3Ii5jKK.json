@@ -6,15 +6,20 @@
     "backend"
   ],
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3C3TMorav",
+      "body": "Settled 2026-12-05 without a ruling from the owner on the substance. Asked about the 18 review cards that each ended with a question for him, he said: \"I think I only want to make high-level decisions. I'll generally defer to you if that's a clear right answer ... I would like to just get all these answered now so that they can be picked up and autonomously built\". The agent that filed the card chose the direction now in the description, after checking it against the Fencil decisions recorded at an owner level. Whoever builds it records the choice in Fencil at the level those words support: he delegated it and did not rule on it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796491024023
+    }
+  ],
   "created_at_millis": 1796490614449,
   "creator": "Alexander Terp",
-  "description": "The nine Lua intents (compact, clear, type_when_ready, cancel, post, tell_maker, tell_person, wake_again, close_orphan) were each ported from one Rust feature, and each kept that feature's own way of saying \"only if the pane is still as I saw it\" and \"do not do this twice\". A plugin author has to learn them one by one, and two of the combinations fail across machines.\n\n**Guards.** Four of the nine take the shared `Guards`. The others have `expect_lifecycle_revision`, `expect_rest_since_ms`, `expect_first`, `expect_holding` / `unless_holding`, `unless_busy` and `block`. Lua's `block` is `block_since_ms` on the wire (a_3BTEkz7gO already notes that name).\n\n**Idempotency.** There are four keys: `op`, the submission `id`, `delivery_key`, and `key`, which is parsed and logged (`crates/muster-daemon/src/plugins/intents.rs:1331`) and otherwise ignored. `tell_person` builds its dedup key from whichever of `block`, `orphaned_at_ms`, `expect_holding` and `delivery_key` are set (`messages/plugin_posts.rs:512-577`, `intents.rs:1320-1347`).\n\n**Across machines.** A carried intent drops `key` and `orphaned_at_ms` (`api/intents.rs:137-139`), and a guarded `close_orphan` is refused (`api/intents.rs:109`, `plugins/intents.rs:1045`).\n\nRead by a reviewer and checked against the Lua the five built-in plugins use.\n\nThis is cheapest to change now, with five plugins and no outside authors, and before another feature is ported to Lua.\n\n**Question for the owner:** which vocabulary do the intents share?\n\n**Recommendation:** one table of named guards accepted by every intent, checked the same way at admission and before acting; dedup on (plugin, `delivery_key`), with the key chosen by the caller; delete `key`.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "The nine Lua intents (compact, clear, type_when_ready, cancel, post, tell_maker, tell_person, wake_again, close_orphan) were each ported from one Rust feature, and each kept that feature's own way of saying \"only if the pane is still as I saw it\" and \"do not do this twice\". A plugin author has to learn them one by one, and two of the combinations fail across machines.\n\n**Guards.** Four of the nine take the shared `Guards`. The others have `expect_lifecycle_revision`, `expect_rest_since_ms`, `expect_first`, `expect_holding` / `unless_holding`, `unless_busy` and `block`. Lua's `block` is `block_since_ms` on the wire (a_3BTEkz7gO already notes that name).\n\n**Idempotency.** There are four keys: `op`, the submission `id`, `delivery_key`, and `key`, which is parsed and logged (`crates/muster-daemon/src/plugins/intents.rs:1331`) and otherwise ignored. `tell_person` builds its dedup key from whichever of `block`, `orphaned_at_ms`, `expect_holding` and `delivery_key` are set (`messages/plugin_posts.rs:512-577`, `intents.rs:1320-1347`).\n\n**Across machines.** A carried intent drops `key` and `orphaned_at_ms` (`api/intents.rs:137-139`), and a guarded `close_orphan` is refused (`api/intents.rs:109`, `plugins/intents.rs:1045`).\n\nRead by a reviewer and checked against the Lua the five built-in plugins use.\n\nThis is cheapest to change now, with five plugins and no outside authors, and before another feature is ported to Lua.\n\n**Direction**\n\nOne table of named guards, accepted by every intent and checked the same way at admission and again before the daemon acts. Dedup on (plugin, `delivery_key`), with the key chosen by the caller. Delete `key`. A carried intent keeps every guard and its key on the other machine.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3Ii5jKK",
-  "labels": [
-    "blocked"
-  ],
   "position": "Z6",
-  "provenance": "endorsed",
+  "provenance": "approved",
   "related": [
     "a_3BTEkz7gO",
     "a_3C3IhehR8"
@@ -24,7 +29,7 @@
   ],
   "title": "Lua intents share one set of named guards and one idempotency key",
   "type": "enhancement",
-  "updated_at_millis": 1796490686498,
+  "updated_at_millis": 1796491024023,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490614449}
   ]

@@ -6,21 +6,26 @@
     "backend"
   ],
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3C3TS4H2L",
+      "body": "Settled 2026-12-05 without a ruling from the owner on the substance. Asked about the 18 review cards that each ended with a question for him, he said: \"I think I only want to make high-level decisions. I'll generally defer to you if that's a clear right answer ... I would like to just get all these answered now so that they can be picked up and autonomously built\". The agent that filed the card chose the direction now in the description, after checking it against the Fencil decisions recorded at an owner level. Whoever builds it records the choice in Fencil at the level those words support: he delegated it and did not rule on it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796491027280
+    }
+  ],
   "created_at_millis": 1796490624096,
   "creator": "Alexander Terp",
-  "description": "A plugin author who also reads the API, or anyone moving a rule from one to the other, meets these differences:\n\n- When the state began is `since_ms` in the API and in Lua, and `state_since_ms` in the daemon protocol and in Lua's holding record.\n- Lua's `rest_since_ms` and the API's `idle_since_ms` look like one field under two names and are different predicates.\n- An unreachable pane's source is `link` in Lua and `UNSPECIFIED` in the API (`linked.rs:474`).\n- Plugins cannot see `display_state`, `program_status`, `idle_since_ms` or `last_input_ms` (`crates/muster-daemon/src/plugins/world.rs:97-106`; `crates/muster-lua/src/host.rs:240-275`).\n- `StateSource` names both where the detector's state came from and where the displayed state came from, and `ProgramStatus.source` is always `OSC7501` (`crates/muster-daemon/src/api/panes.rs:117`).\n\nRead by a reviewer.\n\n**Question for the owner:** which names?\n\n**Recommendation:** one name per fact on all three (`state_since_ms`; `rest_since_ms` and `idle_since_ms` kept as two documented predicates, both visible on both); `link` as a real `StateSource` value in the API; plugins see every field the API publishes; split `StateSource` into a detector source and a display source.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "A plugin author who also reads the API, or anyone moving a rule from one to the other, meets these differences:\n\n- When the state began is `since_ms` in the API and in Lua, and `state_since_ms` in the daemon protocol and in Lua's holding record.\n- Lua's `rest_since_ms` and the API's `idle_since_ms` look like one field under two names and are different predicates.\n- An unreachable pane's source is `link` in Lua and `UNSPECIFIED` in the API (`linked.rs:474`).\n- Plugins cannot see `display_state`, `program_status`, `idle_since_ms` or `last_input_ms` (`crates/muster-daemon/src/plugins/world.rs:97-106`; `crates/muster-lua/src/host.rs:240-275`).\n- `StateSource` names both where the detector's state came from and where the displayed state came from, and `ProgramStatus.source` is always `OSC7501` (`crates/muster-daemon/src/api/panes.rs:117`).\n\nRead by a reviewer.\n\n**Direction**\n\n- One name per fact on all three: `state_since_ms`.\n- `rest_since_ms` and `idle_since_ms` stay two predicates, each documented and each visible in both the API and Lua.\n- `link` becomes a real `StateSource` value in the API.\n- Plugins see every pane field the API publishes.\n- `StateSource` splits into the detector's source and the displayed state's source.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3IxeU3o",
-  "labels": [
-    "blocked"
-  ],
   "position": "b4I",
-  "provenance": "endorsed",
+  "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "A pane's state fields have different names and meanings in the API, the daemon protocol and Lua",
   "type": "enhancement",
-  "updated_at_millis": 1796490624096,
+  "updated_at_millis": 1796491027280,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490624096}
   ]

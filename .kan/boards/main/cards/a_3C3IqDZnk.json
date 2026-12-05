@@ -6,21 +6,26 @@
     "backend"
   ],
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3C3TQ2DEy",
+      "body": "Settled 2026-12-05 without a ruling from the owner on the substance. Asked about the 18 review cards that each ended with a question for him, he said: \"I think I only want to make high-level decisions. I'll generally defer to you if that's a clear right answer ... I would like to just get all these answered now so that they can be picked up and autonomously built\". The agent that filed the card chose the direction now in the description, after checking it against the Fencil decisions recorded at an owner level. Whoever builds it records the choice in Fencil at the level those words support: he delegated it and did not rule on it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796491026026
+    }
+  ],
   "created_at_millis": 1796490619489,
   "creator": "Alexander Terp",
-  "description": "A person writing a harness directory meets the same key with different meanings in its two files:\n\n- `helpers` in `manifest.toml` lists the names the harness runs its own binary under. `[helpers]` in `adapter.toml` lists executables Muster runs. Neither is a helper pane. (`docs/cli/adapters.md:401` and `349`.)\n- `[session] wake` in `manifest.toml` is a command, and no shipped harness uses it (`docs/cli/harnesses.md:105`). `[inbox] wake` in `adapter.toml` is a line written to a socket. (`adapters.md:437` and `250`.)\n\nRead by a reviewer.\n\n**Question for the owner:** rename the manifest keys?\n\n**Recommendation:** rename the manifest's `helpers` to `own_processes`, and remove `[session] wake`.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "A person writing a harness directory meets the same key with different meanings in its two files:\n\n- `helpers` in `manifest.toml` lists the names the harness runs its own binary under. `[helpers]` in `adapter.toml` lists executables Muster runs. Neither is a helper pane. (`docs/cli/adapters.md:401` and `349`.)\n- `[session] wake` in `manifest.toml` is a command, and no shipped harness uses it (`docs/cli/harnesses.md:105`). `[inbox] wake` in `adapter.toml` is a line written to a socket. (`adapters.md:437` and `250`.)\n\nRead by a reviewer.\n\n**Direction**\n\nRename the manifest's `helpers` to `own_processes`, and remove `[session] wake`. Harness directories have not shipped in a release, so the old names are refused with a message naming the new key and nothing reads them.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3IqDZnk",
-  "labels": [
-    "blocked"
-  ],
   "position": "b42",
-  "provenance": "endorsed",
+  "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "helpers and wake each mean two unrelated things inside one harness directory",
   "type": "enhancement",
-  "updated_at_millis": 1796490619489,
+  "updated_at_millis": 1796491026026,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490619489}
   ]

@@ -6,21 +6,26 @@
     "backend"
   ],
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3C3TOcbgi",
+      "body": "Settled 2026-12-05 without a ruling from the owner on the substance. Asked about the 18 review cards that each ended with a question for him, he said: \"I think I only want to make high-level decisions. I'll generally defer to you if that's a clear right answer ... I would like to just get all these answered now so that they can be picked up and autonomously built\". The agent that filed the card chose the direction now in the description, after checking it against the Fencil decisions recorded at an owner level. Whoever builds it records the choice in Fencil at the level those words support: he delegated it and did not rule on it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796491025140
+    }
+  ],
   "created_at_millis": 1796490612453,
   "creator": "Alexander Terp",
-  "description": "Three verbs make a pane and each spells its placement differently:\n\n- `muster pane new --left|--right|--up|--down|--floating|--hidden`\n- `muster canvas open --left|...|--tab`\n- `muster msg open --placement left|right|up|down|tab`\n\n`muster pane move` adds `--tab REF` beside `--new-tab`. Only a terminal can be made floating. `msg open` cannot name the pane to split or the machine. (`crates/muster-cli/src/args.rs:917-991, 1480-1526, 1582-1612`; `messaging.rs:237-243`.)\n\nAn agent that learned one verb guesses wrong on the next. Read by a reviewer.\n\n**Question for the owner:** which spelling wins?\n\n**Recommendation:** one shared clap group, used by all three verbs and by `pane move`, with the flag spelling of `pane new` plus `--tab`, a pane to split, and a machine. A canvas or a conversation can then be floating or hidden for free.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "Three verbs make a pane and each spells its placement differently:\n\n- `muster pane new --left|--right|--up|--down|--floating|--hidden`\n- `muster canvas open --left|...|--tab`\n- `muster msg open --placement left|right|up|down|tab`\n\n`muster pane move` adds `--tab REF` beside `--new-tab`. Only a terminal can be made floating. `msg open` cannot name the pane to split or the machine. (`crates/muster-cli/src/args.rs:917-991, 1480-1526, 1582-1612`; `messaging.rs:237-243`.)\n\nAn agent that learned one verb guesses wrong on the next. Read by a reviewer.\n\n**Direction**\n\nOne shared clap group, used by `pane new`, `canvas open`, `msg open` and `pane move`: the flag spelling of `pane new`, plus `--tab`, a pane to split, and a daemon. A canvas or a conversation can then be made floating or hidden with no further work.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3IerVxc",
-  "labels": [
-    "blocked"
-  ],
   "position": "ZD",
-  "provenance": "endorsed",
+  "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "Where a new pane goes is spelled the same way on every verb that makes one",
   "type": "enhancement",
-  "updated_at_millis": 1796490612453,
+  "updated_at_millis": 1796491025140,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490612453}
   ]

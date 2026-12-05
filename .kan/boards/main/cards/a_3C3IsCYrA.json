@@ -6,15 +6,20 @@
     "backend"
   ],
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3C3TQszOC",
+      "body": "Settled 2026-12-05 without a ruling from the owner on the substance. Asked about the 18 review cards that each ended with a question for him, he said: \"I think I only want to make high-level decisions. I'll generally defer to you if that's a clear right answer ... I would like to just get all these answered now so that they can be picked up and autonomously built\". The agent that filed the card chose the direction now in the description, after checking it against the Fencil decisions recorded at an owner level. Whoever builds it records the choice in Fencil at the level those words support: he delegated it and did not rule on it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796491026542
+    }
+  ],
   "created_at_millis": 1796490620728,
   "creator": "Alexander Terp",
-  "description": "`extras/harnesses/codex/helpers/codex_plugin.py` (lines 117-141 and 172-196) decides whether Codex's copy of Muster's plugin is current by reading Codex's own cache directory and expecting a byte-identical copy there. Its `is_stale` treats any app bundle's `extras` path as an earlier Muster's, so two Muster bundles on one machine would each remove the other's marketplace registration. It took ten fix commits (c43cd5687 to a4c53cf42) to get this far, and a Codex release that moves its cache breaks it again.\n\nRead by a reviewer.\n\n**Question for the owner:** how much should the helper do without a person running it?\n\n**Recommendation:** run `marketplace remove` only from an install a person starts; register one stable path, so a new bundle needs no re-registration; delete the path heuristics.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. a_2khR92GPX asks a separate question about the Codex plugin's name.\n",
+  "description": "`extras/harnesses/codex/helpers/codex_plugin.py` (lines 117-141 and 172-196) decides whether Codex's copy of Muster's plugin is current by reading Codex's own cache directory and expecting a byte-identical copy there. Its `is_stale` treats any app bundle's `extras` path as an earlier Muster's, so two Muster bundles on one machine would each remove the other's marketplace registration. It took ten fix commits (c43cd5687 to a4c53cf42) to get this far, and a Codex release that moves its cache breaks it again.\n\nRead by a reviewer.\n\n**Direction**\n\nRun `marketplace remove` only from an install a person starts, which matches what the owner agreed for unattended refresh on a_3BNwjPcAV. Register one stable path, so a new bundle needs no re-registration. Delete the path heuristics.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. a_2khR92GPX asks a separate question about the Codex plugin's name.\n",
   "id": "a_3C3IsCYrA",
-  "labels": [
-    "blocked"
-  ],
   "position": "b46",
-  "provenance": "endorsed",
+  "provenance": "approved",
   "related": [
     "a_2khR92GPX"
   ],
@@ -23,7 +28,7 @@
   ],
   "title": "The Codex install helper reads Codex's private cache layout and removes marketplaces unattended",
   "type": "enhancement",
-  "updated_at_millis": 1796490687271,
+  "updated_at_millis": 1796491026542,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490620728}
   ]
