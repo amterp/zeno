@@ -147,6 +147,20 @@ t.case("a dialog answered at the idle prompt was no work", function()
   t.expect_no_intent()
 end)
 
+t.case("a post counts when the work observation is processed late", function()
+  local pane = helper()
+  local work_since_ms = t.now_ms()
+  t.advance("1s")
+  local last_post_ms = t.now_ms()
+  t.advance("1s")
+  state(pane, "working", {
+    work_since_ms = work_since_ms, turn = { serial = 1, typed_by = "someone" },
+  })
+  state(pane, "idle", { last_post_ms = last_post_ms })
+  t.advance("10s")
+  t.expect_no_intent()
+end)
+
 t.case("a helper waiting on its own working helpers has reported", function()
   local pane = helper()
   local child = t.pane{ maker = pane, harness = "codex" }
