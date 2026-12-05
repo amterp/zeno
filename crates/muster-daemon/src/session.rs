@@ -4927,6 +4927,7 @@ impl Session {
                     .collect();
                 let mut observed =
                     crate::plugins::plugin_pane(record, machine, hidden, helpers, compact_focus);
+                observed.block_since_ms = pane.dialog().map(|block| block.since_ms);
                 if !Self::closes_once_idle(pane) {
                     observed.orphan = None;
                 }
@@ -5121,6 +5122,15 @@ impl Session {
                 record.screen_unreadable = unreadable;
                 record.prompt_covered_by = prompt_covered_by;
                 date_state(shown, before_shown, record, &mut terminal.blocked_since_ms, again);
+                if record.agent_state() == proto::AgentState::Blocked
+                    && (terminal.block.is_none()
+                        || (!again && before.agent_state() != proto::AgentState::Blocked))
+                {
+                    terminal.block = Some(Block {
+                        since_ms: record.state_since_ms.unwrap_or_else(state_since::now_ms),
+                        person_told: false,
+                    });
+                }
                 sync_last_input(record, &terminal.io);
                 if record.screen_unreadable && !before.screen_unreadable {
                     unreadable_warning(&name, record.agent.as_deref());
@@ -6544,15 +6554,15 @@ impl Session {
             ));
         }
         let Some(since_ms) = block else { return Ok(()) };
-        let blocked = record.agent_state() == proto::AgentState::Blocked;
-        if !blocked || record.state_since_ms != Some(since_ms) {
+        let dialog = self.panes[index].dialog();
+        if dialog.is_none_or(|dialog| dialog.since_ms != since_ms) {
             return Err(Refused::said(
                 "block_changed",
                 format!("block_changed: pane {pane} is no longer at the dialog it reached then"),
             ));
         }
         let terminal = self.panes[index].body.terminal_mut().expect("request checked terminal");
-        if terminal.block.is_some_and(|told| told.since_ms == since_ms && told.person_told) {
+        if dialog.is_some_and(|dialog| dialog.person_told) {
             return Err(Refused::said(
                 "already_told",
                 format!("already_told: the person was told of pane {pane}'s dialog already"),
@@ -7224,7 +7234,7 @@ impl Session {
                         session_id: terminal.session_id.clone(),
                         maker_told: terminal.maker_told,
                         stalls_told: terminal.stalls_told.clone(),
-                        block: terminal.block,
+                        block: pane.dialog(),
                         delegations: self.delegations.export_pane(&pane.record.pane),
                     })
                 })
@@ -7432,16 +7442,8 @@ impl Session {
         let (by, at) = resuming.turn;
         terminal.io.resume_turn(by, at);
         terminal.stalls_told = resuming.stalls_told.to_vec();
-        // The old watch dated a dialog when it first saw it, after the pane entered the block.
-        terminal.block = resuming.block.and_then(|block| {
-            pane.record
-                .state_since_ms
-                .filter(|since_ms| {
-                    *since_ms <= block.since_ms
-                        && pane.record.agent_state() == proto::AgentState::Blocked
-                })
-                .map(|since_ms| Block { since_ms, person_told: block.person_told })
-        });
+        terminal.block = resumed_dialog(&pane.record, resuming.block);
+        terminal.blocked_since_ms = terminal.block.and(pane.record.state_since_ms);
         self.carried_stalls.extend_from_slice(resuming.stalls_told);
         self.delegations.adopt_pane(&name, resuming.delegations.to_vec(), pty::process_started);
         terminal.describe_session(&mut pane.record);
@@ -8698,6 +8700,19 @@ fn sync_last_input(record: &mut proto::Pane, io: &PaneIo) {
     {
         record.last_input_ms = Some(live);
     }
+}
+
+fn resumed_dialog(record: &proto::Pane, carried: Option<Block>) -> Option<Block> {
+    if record.agent_state() != proto::AgentState::Blocked {
+        return None;
+    }
+    let since_ms = record
+        .state_since_ms
+        .or(carried.map(|block| block.since_ms))
+        .unwrap_or_else(state_since::now_ms);
+    // The old watch dated a dialog after the pane entered the block.
+    let person_told = carried.is_some_and(|block| block.since_ms >= since_ms && block.person_told);
+    Some(Block { since_ms, person_told })
 }
 
 /// Dates the state `record` is in now, which was `shown` ([`state_since::dated`]). The dialog a

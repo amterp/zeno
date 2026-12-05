@@ -77,6 +77,29 @@ fn a_pane_comes_back_resuming_its_agents_session_with_its_flags() {
     assert!(!resumed.contains("opus") && !resumed.contains("high"), "{resumed}");
 }
 
+#[test]
+fn a_pane_met_at_a_dialog_after_restart_still_tells_the_person() {
+    let (mut daemon, mut control) = reported("--model opus", "s-blocked");
+    std::fs::write(daemon.root().join("home/fake-agent-resume-blocked"), "").unwrap();
+    let mut control = restarted(&mut daemon, &mut control);
+    daemon.until_agent("p1", proto::AgentState::Blocked);
+    let restored = snapshot(&mut control);
+    assert_eq!(record(&restored, "p1").state_since_ms, None, "the actual state age is unknown");
+
+    let mut logging = following(&daemon);
+    crate::pushed_plugins::configure_policies(
+        &daemon,
+        serde_json::json!({"stalls": {"long_block_after": "1s"}}),
+    );
+    logging.logged_until(
+        r#""event":"plugin.stalls.long_block_told""#,
+        std::time::Duration::from_secs(15),
+    );
+    let (messages, _) = crate::linked::read(&mut control, &proto::msg_request::Caller::default());
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(messages[0].contains("has been at a dialog"), "{messages:?}");
+}
+
 /// A word that could be a prompt or a flag's value carries none of the rest, rather than risk
 /// sending a prompt twice - but the model and effort go along all the same, since without them
 /// the session comes back on the settings' defaults.

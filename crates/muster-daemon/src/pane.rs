@@ -1167,8 +1167,7 @@ pub(crate) struct TerminalPane {
     /// The stalls of its agent whoever waits was told of, as the stall watch last said, for a
     /// handoff to carry.
     pub(crate) stalls_told: Vec<StallTold>,
-    /// The dialog it is at, as the maker watch or the long-block watch last said, for a handoff to
-    /// carry.
+    /// The last dialog observed, including the notice marker a handoff carries.
     pub(crate) block: Option<Block>,
     /// When the pane's agent last started reading blocked, kept once it reads otherwise, for
     /// the dialog a key left unchanged to go on from ([`crate::effects::Reported::Agent`]).
@@ -1281,6 +1280,13 @@ fn reap(pid: i32, pane: String, serial: u64, ended: Ended) -> io::Result<()> {
 }
 
 impl Pane {
+    pub(crate) fn dialog(&self) -> Option<Block> {
+        self.body
+            .terminal()?
+            .block
+            .filter(|_| self.record.agent_state() == proto::AgentState::Blocked)
+    }
+
     /// Starts watching `master`: a reader that feeds its output to `screen`, a writer for its
     /// input and, when the process is this daemon's child, a waiter that reaps it and says how
     /// it ended.

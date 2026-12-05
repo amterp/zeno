@@ -138,6 +138,14 @@ case "$1" in
     working) state=working ;;
     placeholder) placeholder=yes ;;
 esac
+if [ -f "$HOME/fake-agent-resume-blocked" ]; then
+    for arg do
+        if [ "$arg" = "--resume" ]; then
+            state=blocked
+            break
+        fi
+    done
+fi
 
 # The whole screen in one write, as an agent draws a frame: one read between the clear and the
 # state's line matches no rule, which reads idle, and a loaded machine found it there.

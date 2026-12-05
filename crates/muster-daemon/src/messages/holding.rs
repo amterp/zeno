@@ -593,7 +593,7 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
                     muster_msg::Activity::Waiting => Activity::Waiting,
                     muster_msg::Activity::Stuck => Activity::Stuck,
                 }),
-                state_since_ms: seen.and_then(|seen| seen.state_since_ms),
+                state_since_ms: seen.and_then(|seen| seen.blocked_since_ms.or(seen.state_since_ms)),
                 agent_starting: doorbell == Ringable::AgentToCome,
                 unread_input: seen
                     .and_then(|seen| seen.stopped.as_ref())

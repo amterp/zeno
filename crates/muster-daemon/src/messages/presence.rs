@@ -196,9 +196,7 @@ impl Panes {
                             .as_ref()
                             .map(|unread| (unread.program.clone(), unread.bytes)),
                         ran_out: terminal.ran_out.clone(),
-                        blocked_since_ms: record
-                            .state_since_ms
-                            .filter(|_| record.agent_state() == proto::AgentState::Blocked),
+                        blocked_since_ms: pane.dialog().map(|block| block.since_ms),
                         state_since_ms: record.state_since_ms,
                         idle_since_ms: record.idle_since_ms,
                         waiting: waits.get(&record.pane).cloned(),
