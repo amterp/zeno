@@ -172,6 +172,49 @@ fn a_disabled_plugin_stops_until_enabled_and_keeps_its_store() {
 }
 
 #[test]
+fn enabling_resyncs_the_newly_loaded_plugin_once() {
+    let init = r#"
+local count, found = 0, false
+muster.on("resync", function()
+  count = count + 1
+  found = muster.pane("unheard") ~= nil
+end)
+muster.on("pane.opened", function(ev)
+  if ev.pane == "probe" then muster.store:set("report", { count = count, found = found }) end
+end)
+"#;
+    let fixture: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", init)];
+    let observer: &[(&str, &str)] = &[("plugin.toml", PANES_MANIFEST), ("init.lua", init)];
+    let daemon = Daemon::start_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("fixture", fixture), ("panes", observer)],
+    );
+    let mut control = daemon.connect();
+    plugins(
+        &mut control,
+        S::DisablePlugin(DisablePlugin { name: "fixture".into(), all_user: false }),
+    );
+    make(&mut control, create("unheard", in_new_tab("t1")));
+
+    for _ in 0..2 {
+        plugins(&mut control, S::EnablePlugin(EnablePlugin { name: "fixture".into() }));
+    }
+    make(&mut control, create("probe", in_new_tab("t2")));
+
+    for (plugin, expected) in [("fixture", (1, true)), ("panes", (0, false))] {
+        let saved = saved_when(&daemon, plugin, "the plugin to save its report", |saved| {
+            saved["global"]["report"].is_object()
+        });
+        let report = &saved["global"]["report"];
+        assert_eq!(
+            (report["count"].as_u64().unwrap(), report["found"].as_bool().unwrap()),
+            expected,
+            "{plugin}"
+        );
+    }
+}
+
+#[test]
 fn a_status_names_one_plugin_and_forgetting_removes_only_a_gone_plugins_state() {
     let daemon = with_fixture();
     let mut control = daemon.connect();
