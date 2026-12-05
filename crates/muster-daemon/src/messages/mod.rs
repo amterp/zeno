@@ -132,9 +132,9 @@ use muster_daemon_proto as proto;
 use muster_daemon_proto::messaging::{self, GROUP, JOIN, LOG, READ, WHO};
 use muster_msg::{
     Action, Activity, AnsweredWait, Answering, Away, Caller, Change, Changed, Delivery, Draft,
-    Entry, Found, Inbox, LARGEST_BODY, LONGEST_ANSWER, LONGEST_GROUP, Liveness, MOST_ANSWERS,
-    Messaging, Operation, Page, Paged, Participant, Policy, Presence, Reach, Refusal, Repeat,
-    Ringable, Route, Settled, Tell, Via, Wake, What,
+    Entry, Found, GroupDefaults, Inbox, LARGEST_BODY, LONGEST_ANSWER, LONGEST_GROUP, Liveness,
+    MOST_ANSWERS, Messaging, Operation, Page, Paged, Participant, Policy, Presence, Reach, Refusal,
+    Repeat, Ringable, Route, Settled, Tell, Via, Wake, What,
 };
 use proto::answer::Detail;
 use proto::msg_answer::{self, Answer};
@@ -392,6 +392,10 @@ impl Messages {
     /// Tells the plugins what the messages change from here on.
     pub(crate) fn tell_plugins(&mut self, observer: crate::plugins::MessageObserver) {
         self.plugins = Some(observer);
+    }
+
+    pub(crate) fn set_group_defaults(&mut self, defaults: GroupDefaults) {
+        self.service.set_group_defaults(defaults);
     }
 
     /// Has the plugins take the messages as they stand now as what they know, once one listens.
@@ -3103,7 +3107,7 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
             via: via.clone(),
             via_plugin: via_plugin.clone(),
         }),
-        What::Created { by } => Said::Created(by.clone()),
+        What::Created { by, .. } => Said::Created(by.clone()),
         What::Joined { who } => Said::Joined(who.clone()),
         What::Left { who } => Said::Left(who.clone()),
         What::Changed { by, change, policy } => Said::Changed(msg_answer::entry::Changed {
@@ -3117,7 +3121,11 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
             .into(),
         }),
     };
-    msg_answer::Entry { seq: entry.seq, at_ms: entry.at_ms, what: Some(what) }
+    let initial_policy = match &entry.what {
+        What::Created { initial_policy, .. } => initial_policy.as_deref().map(policy_of),
+        _ => None,
+    };
+    msg_answer::Entry { seq: entry.seq, at_ms: entry.at_ms, what: Some(what), initial_policy }
 }
 
 pub(crate) fn notice_of(notice: &muster_msg::Notice) -> msg_answer::Notice {

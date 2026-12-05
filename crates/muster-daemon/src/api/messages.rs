@@ -421,7 +421,7 @@ fn entry_of(entry: &Entry, answered_by: Option<u64>, delivery: Delivery) -> api:
             recommended: recommended.clone().unwrap_or_default(),
             via_plugin: via_plugin.clone(),
         }),
-        What::Created { by } => Is::Made(api::Made { by: by.clone() }),
+        What::Created { by, .. } => Is::Made(api::Made { by: by.clone() }),
         What::Joined { who } => Is::Joined(api::Joined { who: who.clone() }),
         What::Left { who } => Is::Left(api::Left { who: who.clone() }),
         What::Changed { by, change, policy } => Is::Changed(api::Changed {

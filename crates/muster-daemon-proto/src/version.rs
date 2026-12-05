@@ -66,6 +66,9 @@ pub const HOOK_READS: u32 = 20;
 /// A group's `delivery` in its policy, and a post's `when_idle` (MIP-4, section 8).
 pub const DELIVERY: u32 = 20;
 
+/// The first minor that reads the starting policy from a group's creation entry.
+pub const GROUP_INITIAL_POLICY: u32 = 20;
+
 /// The first minor whose reports can attach live transcript provenance.
 pub const SESSION_TRANSCRIPTS: u32 = 19;
 

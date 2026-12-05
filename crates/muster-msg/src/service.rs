@@ -8,9 +8,9 @@ use crate::names::{
 };
 use crate::operations::{Operations, Repeat};
 use crate::{
-    Action, Answering, Change, Delivery, Entry, GroupRecord, HUMAN, LARGEST_BODY, LONGEST_ANSWER,
-    Log, MOST_ANSWERS, MUSTER, OperationId, Policy, Refusal, Saved, Store, What, default_name,
-    pair_group,
+    Action, Answering, Change, Delivery, Entry, GroupDefaults, GroupRecord, HUMAN, LARGEST_BODY,
+    LONGEST_ANSWER, Log, MOST_ANSWERS, MUSTER, OperationId, Policy, Refusal, Saved, Store, What,
+    default_name, pair_group,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -696,6 +696,7 @@ pub struct Messaging<S: Store> {
     pub(crate) participants: BTreeMap<String, Participant>,
     /// Groups kept here by name, and replicas of groups kept elsewhere as `name@machine`.
     pub(crate) groups: BTreeMap<String, Group>,
+    group_defaults: GroupDefaults,
     pub(crate) waiters: BTreeMap<String, Waiter>,
     /// When each pane's hooks last read at a tool call, in the host's milliseconds, whether or
     /// not its agent takes part yet. Not kept: a host that starts has seen nobody's hooks run.
@@ -761,6 +762,10 @@ impl<S: Store> Messaging<S> {
             let mut paused: Option<bool> = None;
             for entry in &log {
                 match &entry.what {
+                    What::Created { initial_policy: Some(policy), .. } => {
+                        set = Some((**policy).clone());
+                        paused = Some(policy.paused);
+                    }
                     What::Joined { who } => {
                         members.insert(who.clone());
                     }
@@ -832,6 +837,7 @@ impl<S: Store> Messaging<S> {
             store,
             participants,
             groups,
+            group_defaults: GroupDefaults::default(),
             waiters: BTreeMap::new(),
             fetching_ms: BTreeMap::new(),
             told_nothing: BTreeMap::new(),
@@ -851,6 +857,10 @@ impl<S: Store> Messaging<S> {
         };
         messaging.kept = messaging.snapshot();
         messaging
+    }
+
+    pub fn set_group_defaults(&mut self, defaults: GroupDefaults) {
+        self.group_defaults = defaults;
     }
 
     pub fn store(&self) -> &S {
@@ -949,7 +959,7 @@ impl<S: Store> Messaging<S> {
             }
         }
         let (name, took_over) = match name {
-            None => self.identify_reporting(caller, presence)?,
+            None => self.identify_reporting(caller, presence, group)?,
             Some(name) => (name.to_string(), self.become_named(caller, name, presence)?),
         };
         let mut created = false;
@@ -961,7 +971,8 @@ impl<S: Store> Messaging<S> {
             {
                 self.permitted(group, &name, Action::Join)?;
             }
-            created = self.ensure_group(group, &name, now_ms)?;
+            let initial = self.group_defaults.get(Some(group)).cloned();
+            created = self.ensure_group(group, &name, initial, now_ms)?;
             let after = self.groups[group].head();
             self.add_member(group, &name, now_ms)?;
             let tell = self.tell(group, after, None);
@@ -983,12 +994,23 @@ impl<S: Store> Messaging<S> {
         group: &str,
         presence: &dyn Presence,
     ) -> Result<(), Refusal> {
-        let Some(existing) = self.groups.get(group) else { return Ok(()) };
+        let Some(existing) = self.groups.get(group) else {
+            return self.may_join_new(group, name);
+        };
         let addressed = self.addressed(caller, presence);
         let folded = self.made_by_address(&addressed, presence);
         let member = existing.members.contains(name)
             || folded.is_some_and(|pane| existing.members.contains(&pane));
         if member { Ok(()) } else { self.permitted(group, name, Action::Join) }
+    }
+
+    fn may_join_new(&self, group: &str, name: &str) -> Result<(), Refusal> {
+        if !self.groups.contains_key(group)
+            && let Some(policy) = self.group_defaults.get(Some(group))
+        {
+            policy.member(group, name, Action::Join)?;
+        }
+        Ok(())
     }
 
     /// Makes the caller the participant `name`, as `join --name` does, saying whether it took
@@ -1151,7 +1173,8 @@ impl<S: Store> Messaging<S> {
             let group = self.pair_name(&everyone)?;
             return Err(Refusal::NoSuchQuestion { group, question: answering.question });
         }
-        let group = self.resolve_group(&author, &addressees, group.as_deref(), now_ms)?;
+        let group =
+            self.resolve_group(&author, &addressees, group.as_deref(), draft.delivery, now_ms)?;
         self.here(&group)?;
         let cursor = self.cursor(&author, &group);
         let content = Content {
@@ -1183,23 +1206,10 @@ impl<S: Store> Messaging<S> {
         presence: &dyn Presence,
         now_ms: u64,
     ) -> Result<Posted, Refusal> {
-        let policy = &self.groups[group].policy;
-        let delivery = content.delivery.unwrap_or(policy.delivery);
-        if delivery != policy.delivery && !policy.urges(author) {
-            return Err(Refusal::NotUrgent {
-                group: group.to_string(),
-                urgent: policy.urgent.clone(),
-            });
-        }
+        let delivery =
+            self.groups[group].policy.delivery_for(group, author, &addressees, content.delivery)?;
         // Stored as what reached its recipients at once, whichever way that was decided.
         let urgent = delivery == Delivery::Now;
-        if let Some(addressee) = addressees.iter().find(|name| !policy.allows(author, name)) {
-            return Err(Refusal::NotAllowed {
-                addressee: addressee.clone(),
-                group: group.to_string(),
-                allowed: policy.allowed(author),
-            });
-        }
         // The guard keeps a model from acting on context that has gone stale. A person is not a
         // model, and reads in a window the daemon cannot see, so a person's post is held to no
         // cursor (MIP-4, section 4) - on any machine.
@@ -1396,7 +1406,8 @@ impl<S: Store> Messaging<S> {
             group
         } else {
             let group = self.pair_name(&[&to])?;
-            self.ensure_group(&group, MUSTER, now_ms)?;
+            let initial = self.group_defaults.get(None).cloned();
+            self.ensure_group(&group, MUSTER, initial, now_ms)?;
             self.add_member(&group, &to, now_ms)?;
             group
         };
@@ -1503,7 +1514,8 @@ impl<S: Store> Messaging<S> {
             return Ok(group);
         }
         let group = self.pair_name(&[one, other])?;
-        self.ensure_group(&group, MUSTER, now_ms)?;
+        let initial = self.group_defaults.get(None).cloned();
+        self.ensure_group(&group, MUSTER, initial, now_ms)?;
         self.add_member(&group, one, now_ms)?;
         self.add_member(&group, other, now_ms)?;
         Ok(group)
@@ -1939,15 +1951,11 @@ impl<S: Store> Messaging<S> {
         let by = self.identify(caller, presence)?;
         // Its maker is its only member, so a policy that gives the maker no say would leave a
         // group nobody in it can add to, leave or change.
-        if let Some(policy) = policy.as_ref().filter(|policy| !policy.permits(&by)) {
-            return Err(Refusal::NotPermitted {
-                name: by,
-                group: group.to_string(),
-                action: Action::Make,
-                permitted: policy.membership.clone(),
-            });
+        let initial = policy.is_none().then(|| self.group_defaults.get(Some(group))).flatten();
+        if let Some(effective) = policy.as_ref().or(initial) {
+            effective.member(group, &by, Action::Make)?;
         }
-        self.ensure_group(group, &by, now_ms)?;
+        self.ensure_group(group, &by, initial.cloned(), now_ms)?;
         self.add_member(group, &by, now_ms)?;
         let mut seq = None;
         if let Some(policy) = policy.filter(|policy| *policy != Policy::default()) {
@@ -2285,16 +2293,7 @@ impl<S: Store> Messaging<S> {
 
     /// Refuses `name` an action its group's `membership` does not give it.
     pub(crate) fn permitted(&self, group: &str, name: &str, action: Action) -> Result<(), Refusal> {
-        let policy = &self.group(group)?.policy;
-        if policy.permits(name) {
-            return Ok(());
-        }
-        Err(Refusal::NotPermitted {
-            name: name.to_string(),
-            group: group.to_string(),
-            action,
-            permitted: policy.membership.clone(),
-        })
+        self.group(group)?.policy.member(group, name, action)
     }
 
     /// `name` is not in `group`, saying who may add it when the group's policy does not let it
@@ -2775,7 +2774,7 @@ impl<S: Store> Messaging<S> {
         caller: &Caller,
         presence: &dyn Presence,
     ) -> Result<String, Refusal> {
-        let (name, _) = self.identify_reporting(caller, presence)?;
+        let (name, _) = self.identify_reporting(caller, presence, None)?;
         Ok(name)
     }
 
@@ -2845,21 +2844,28 @@ impl<S: Store> Messaging<S> {
         &mut self,
         caller: &Caller,
         presence: &dyn Presence,
+        joining: Option<&str>,
     ) -> Result<(String, bool), Refusal> {
         if let Some(name) = &caller.elsewhere {
             return Err(Refusal::NotAParticipant { name: Some(name.clone()) });
         }
         let caller = &self.addressed(caller, presence);
+        let check_joining = |service: &Self, name: &str| match joining {
+            Some(group) => service.may_join_new(group, name),
+            None => Ok(()),
+        };
         if let Some(name) = &caller.as_name {
             check_participant(name)?;
             if name == HUMAN {
                 self.human_here(presence)?;
             }
             self.may_become(name, caller, presence)?;
+            check_joining(self, name)?;
             self.adopt(name, caller);
             return Ok((name.clone(), false));
         }
         if let Some(name) = self.lookup(caller) {
+            check_joining(self, &name)?;
             if name == HUMAN {
                 self.human_here(presence)?;
                 self.participants.entry(name.clone()).or_insert_with(|| Participant::named(HUMAN));
@@ -2872,6 +2878,7 @@ impl<S: Store> Messaging<S> {
         // the pane is called, so `pane new --name` names it here too. A pane's id is never
         // reused, so whoever held this name before was this pane's.
         if let Some(pane) = &caller.pane {
+            check_joining(self, pane)?;
             self.adopt(pane, caller);
             if let Some(participant) = self.participants.get_mut(pane) {
                 participant.called = presence.name_of(pane).or(participant.called.take());
@@ -2880,6 +2887,7 @@ impl<S: Store> Messaging<S> {
         }
         let base = default_name(caller.directory.as_deref());
         let name = self.free_name(&base, presence);
+        check_joining(self, &name)?;
         let took_over = self.participants.contains_key(&name);
         self.adopt(&name, caller);
         Ok((name, took_over))
@@ -3141,8 +3149,14 @@ impl<S: Store> Messaging<S> {
         Ok(vec![group])
     }
 
-    /// Creates the group with the default policy if it does not exist, saying whether it did.
-    fn ensure_group(&mut self, name: &str, by: &str, now_ms: u64) -> Result<bool, Refusal> {
+    /// Creates the group if it does not exist, saying whether it did.
+    fn ensure_group(
+        &mut self,
+        name: &str,
+        by: &str,
+        initial: Option<Policy>,
+        now_ms: u64,
+    ) -> Result<bool, Refusal> {
         if self.groups.contains_key(name) {
             return Ok(false);
         }
@@ -3163,15 +3177,15 @@ impl<S: Store> Messaging<S> {
             }
             after = self.retired.remove(&old).unwrap_or(0);
         }
-        let group = Group {
-            policy: Policy::default(),
-            members: BTreeSet::new(),
-            log: Vec::new(),
-            home: None,
-            after,
+        let (policy, initial_policy) = match initial {
+            Some(policy) if policy != Policy::default() => (policy.clone(), Some(Box::new(policy))),
+            Some(policy) => (policy, None),
+            None => (Policy::default(), None),
         };
+        let group = Group { policy, members: BTreeSet::new(), log: Vec::new(), home: None, after };
         self.groups.insert(name.to_string(), group);
-        if let Err(refusal) = self.append(name, What::Created { by: by.to_string() }, now_ms) {
+        let created = What::Created { by: by.to_string(), initial_policy };
+        if let Err(refusal) = self.append(name, created, now_ms) {
             if let Some(unmade) = self.groups.remove(name)
                 && unmade.after > 0
             {
@@ -3270,6 +3284,7 @@ impl<S: Store> Messaging<S> {
         author: &str,
         addressees: &[String],
         group: Option<&str>,
+        delivery: Option<Delivery>,
         now_ms: u64,
     ) -> Result<String, Refusal> {
         if let Some(group) = group {
@@ -3289,7 +3304,21 @@ impl<S: Store> Messaging<S> {
                 let mut everyone: Vec<&str> = vec![author];
                 everyone.extend(addressees.iter().map(String::as_str));
                 let group = self.pair_name(&everyone)?;
-                self.ensure_group(&group, author, now_ms)?;
+                let initial = match self.groups.get(&group) {
+                    Some(kept) => {
+                        kept.policy.delivery_for(&group, author, addressees, delivery)?;
+                        None
+                    }
+                    None => {
+                        let initial = self.group_defaults.get(None);
+                        if let Some(policy) = initial {
+                            policy.member(&group, author, Action::Make)?;
+                            policy.delivery_for(&group, author, addressees, delivery)?;
+                        }
+                        initial.cloned()
+                    }
+                };
+                self.ensure_group(&group, author, initial, now_ms)?;
                 for name in everyone {
                     self.add_member(&group, name, now_ms)?;
                 }

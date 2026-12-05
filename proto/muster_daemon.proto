@@ -1743,6 +1743,8 @@ message MsgAnswer {
     uint64 seq = 1;
     // Milliseconds since the Unix epoch.
     uint64 at_ms = 2;
+    // Since 1.20. The policy chosen when this created entry was written.
+    optional MsgRequest.Policy initial_policy = 3;
     oneof what {
       Message message = 10;
       // Who created the group, joined it or left it.

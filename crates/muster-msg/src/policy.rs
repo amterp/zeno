@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Refusal;
 use crate::names::{HUMAN, check_addressee, check_group, is_human};
+use crate::{Action, Refusal};
 
 /// A group's rules (MIP-4, section 8), enforced by the service, since a rule a prompt carries
 /// has faded by turn 40 (section 9). Names are participants' names, a member on another machine
@@ -97,6 +97,42 @@ impl GroupDefaults {
 }
 
 impl Policy {
+    pub(crate) fn member(&self, group: &str, name: &str, action: Action) -> Result<(), Refusal> {
+        if self.permits(name) {
+            return Ok(());
+        }
+        Err(Refusal::NotPermitted {
+            name: name.to_string(),
+            group: group.to_string(),
+            action,
+            permitted: self.membership.clone(),
+        })
+    }
+
+    pub(crate) fn delivery_for(
+        &self,
+        group: &str,
+        author: &str,
+        addressees: &[String],
+        requested: Option<Delivery>,
+    ) -> Result<Delivery, Refusal> {
+        let delivery = requested.unwrap_or(self.delivery);
+        if delivery != self.delivery && !self.urges(author) {
+            return Err(Refusal::NotUrgent {
+                group: group.to_string(),
+                urgent: self.urgent.clone(),
+            });
+        }
+        if let Some(addressee) = addressees.iter().find(|name| !self.allows(author, name)) {
+            return Err(Refusal::NotAllowed {
+                addressee: addressee.clone(),
+                group: group.to_string(),
+                allowed: self.allowed(author),
+            });
+        }
+        Ok(delivery)
+    }
+
     /// Whether an unaddressed post by `author` wakes `member`. Never the author itself.
     pub(crate) fn rings(&self, author: &str, member: &str) -> bool {
         let (author, member) = (role(author), role(member));

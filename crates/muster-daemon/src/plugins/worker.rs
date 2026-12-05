@@ -115,6 +115,7 @@ struct Worker {
     runtime: Runtime,
     cause: Arc<std::sync::Mutex<Option<crate::api::Cause>>>,
     action_revision: u64,
+    group_defaults_revision: u64,
     feed: Arc<Feed>,
     shared: Weak<Shared>,
     builtin: PathBuf,
@@ -181,6 +182,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         runtime,
         cause,
         action_revision: 0,
+        group_defaults_revision: 0,
         feed,
         shared,
         builtin,
@@ -204,7 +206,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     }
     worker.pushed = worker.last_pushed();
     worker.load();
-    worker.publish_actions();
+    worker.publish();
     let now_ms = crate::state_since::now_ms();
     worker.runtime.deliver(
         Observation::new(Kind::DaemonStarted, Subject::None, now_ms).with("how", how.as_str()),
@@ -409,7 +411,7 @@ impl Worker {
             self.deliver_queued(receiver);
             if self.phase == Phase::Serving {
                 sleep = self.maintain();
-                self.publish_actions();
+                self.publish();
             }
         }
     }
@@ -569,7 +571,7 @@ impl Worker {
             ToWorker::Wake => {}
             ToWorker::Ask { asked, reply } => {
                 let answer = self.answer(asked);
-                self.publish_actions();
+                self.publish();
                 let _ = reply.send(answer);
             }
             ToWorker::CommandTarget { argv, caller_pane, reply } => {
@@ -753,15 +755,22 @@ impl Worker {
         }
     }
 
-    fn publish_actions(&mut self) {
-        let revision = self.runtime.action_revision();
-        if self.action_revision == revision {
+    fn publish(&mut self) {
+        let actions = self.runtime.action_revision();
+        let defaults = self.runtime.group_defaults_revision();
+        if self.action_revision == actions && self.group_defaults_revision == defaults {
             return;
         }
-        self.action_revision = revision;
-        if let Some(shared) = self.shared.upgrade() {
+        let Some(shared) = self.shared.upgrade() else { return };
+        if self.action_revision != actions {
+            self.action_revision = actions;
             let actions = self.actions();
             shared.lock().set_plugin_actions(actions);
+        }
+        if self.group_defaults_revision != defaults {
+            self.group_defaults_revision = defaults;
+            let defaults = self.runtime.group_defaults();
+            shared.messages().set_group_defaults(defaults);
         }
     }
 

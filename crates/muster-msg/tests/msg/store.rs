@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use muster_msg::{
-    Activity, Caller, HUMAN, Inbox, Memory, Messaging, Participant, Policy, Presence, Refusal,
-    Saved, Via, What,
+    Activity, Caller, Delivery, GroupDefaults, HUMAN, Inbox, Memory, Messaging, Participant,
+    Policy, Presence, Refusal, Saved, Via, What,
 };
 
 struct Everyone;
@@ -159,6 +159,51 @@ fn a_policy_and_a_pause_the_saved_state_missed_are_read_back_from_the_log() {
 }
 
 #[test]
+fn a_lua_policy_is_durable_with_the_first_entry_and_restored_from_it() {
+    let mut service = Messaging::new(Memory::default());
+    let initial = Policy { paused: true, delivery: Delivery::WhenIdle, ..Policy::default() };
+    service.set_group_defaults(GroupDefaults::new(Some(initial.clone()), BTreeMap::new()).unwrap());
+    service.store_mut().failing = true;
+    let caller = session("a");
+    assert!(matches!(
+        service.group_new(&caller, "g", None, &Everyone, 1),
+        Err(Refusal::Store { .. })
+    ));
+    assert_eq!(service.policy("g"), None);
+    assert!(service.store().logs().is_empty());
+
+    service.store_mut().failing = false;
+    service.group_new(&caller, "g", None, &Everyone, 2).unwrap();
+    let logs = service.store().logs();
+    assert!(matches!(
+        &logs["g"].entries[0].what,
+        What::Created { initial_policy: Some(policy), .. } if **policy == initial
+    ));
+    let mut restored = Messaging::restore(Memory::default(), Saved::default(), logs);
+    assert_eq!(restored.policy("g"), Some(&initial));
+    restored.resume(&caller, "g", &Everyone, 3).unwrap();
+    assert_eq!(restored.policy("g"), Some(&Policy { paused: false, ..initial }));
+}
+
+#[test]
+fn a_join_refused_by_a_new_groups_policy_preserves_the_callers_name() {
+    let mut service = Messaging::new(Memory::default());
+    let caller = session("worker");
+    service.join(&caller, Some("worker"), Some("team"), &Everyone, 1).unwrap();
+    let restricted = Policy { membership: vec!["director".into()], ..Policy::default() };
+    service.set_group_defaults(
+        GroupDefaults::new(None, BTreeMap::from([("Council".into(), restricted)])).unwrap(),
+    );
+
+    for name in [Some("rename"), None] {
+        let refused = service.join(&caller, name, Some("council"), &Everyone, 2);
+        assert!(matches!(refused, Err(Refusal::NotPermitted { .. })));
+        assert_eq!(service.policy("council"), None);
+        assert_eq!(service.read(&caller, None, &Everyone).unwrap().name, "worker");
+    }
+}
+
+#[test]
 fn a_post_the_store_could_not_keep_is_refused_and_not_in_the_log() {
     let mut service = Messaging::new(Memory::default());
     service.join(&session("a"), Some("a"), Some("g"), &Everyone, 1).unwrap();
@@ -284,7 +329,11 @@ fn a_pane_means_whoever_holds_it_over_a_participant_named_after_it() {
     let logs = BTreeMap::from([(
         "g".to_string(),
         muster_msg::Log::from(vec![
-            muster_msg::Entry { seq: 1, at_ms: 0, what: What::Created { by: "p1".to_string() } },
+            muster_msg::Entry {
+                seq: 1,
+                at_ms: 0,
+                what: What::Created { by: "p1".to_string(), initial_policy: None },
+            },
             joined(2, "p1"),
             joined(3, "a"),
         ]),

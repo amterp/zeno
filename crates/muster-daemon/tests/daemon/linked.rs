@@ -522,6 +522,63 @@ fn post_outcomes_distinguish_a_new_peer_an_old_peer_and_a_cut_link() {
 }
 
 #[test]
+fn an_older_link_joins_with_the_home_daemons_lua_group_policy() {
+    let files: &[(&str, &str)] = &[
+        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = 1\n"),
+        (
+            "init.lua",
+            r#"muster.group_defaults{
+                named = { review = { delivery = "when-idle", urgent = {"critic@far"} } },
+            }"#,
+        ),
+    ];
+    let near =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("conversation", files)]);
+    let far = daemon();
+    let relay = muster_harness::Relay::start(
+        far.root(),
+        far.socket_path(),
+        std::sync::Arc::new(OldPostOutcomes),
+    );
+    let _holding = link_at(&near, relay.socket_path(), &mut following(&near), 1);
+    let (builder, critic) = (named("builder"), named("critic"));
+    let mut home = near.connect();
+    expect(
+        &mut home,
+        session(proto::session_request::Request::ListPlugins(
+            proto::session_request::ListPlugins {},
+        )),
+        proto::Outcome::Done,
+    );
+    join(&mut home, &builder, "builder", "review");
+    let mut replica = far.connect();
+    assert_eq!(join(&mut replica, &critic, "critic", "review"), "review@lap");
+    let groups = expect(
+        &mut replica,
+        msg(&critic, Asked::Groups(msg_request::Groups {})),
+        proto::Outcome::Done,
+    );
+    let Some(Answer::Groups(groups)) = &msg_answer(&groups).answer else { panic!("{groups:?}") };
+    let group = groups.groups.iter().find(|group| group.name == "review@lap").unwrap();
+    assert_eq!(group.members, ["builder@lap", "critic"]);
+    let policy = group.policy.as_ref().unwrap();
+    assert_eq!(policy.when_idle, Some(true));
+    assert_eq!(policy.urgent.as_ref().unwrap().names, ["critic"]);
+    let log = expect(
+        &mut replica,
+        msg(
+            &critic,
+            Asked::Log(msg_request::Log { group: "review@lap".into(), ..Default::default() }),
+        ),
+        proto::Outcome::Done,
+    );
+    let Some(Answer::Entries(log)) = &msg_answer(&log).answer else { panic!("{log:?}") };
+    let created = &log.groups[0].entries[0];
+    assert!(matches!(created.what, Some(msg_answer::entry::What::Created(_))));
+    assert!(created.initial_policy.is_none());
+}
+
+#[test]
 fn overlapping_replication_returns_one_outcome_for_the_new_post() {
     let (near, far) = (daemon(), daemon());
     let relay = muster_harness::Relay::start(

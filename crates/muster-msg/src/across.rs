@@ -115,7 +115,10 @@ impl Peer {
                 operation,
                 via_plugin,
             },
-            What::Created { by } => What::Created { by: self.inward(&by) },
+            What::Created { by, initial_policy } => What::Created {
+                by: self.inward(&by),
+                initial_policy: initial_policy.map(|policy| Box::new(self.policy(*policy))),
+            },
             What::Joined { who } => What::Joined { who: self.inward(&who) },
             What::Left { who } => What::Left { who: self.inward(&who) },
             What::Changed { by, change, policy } => What::Changed {
@@ -376,6 +379,21 @@ pub struct Caught {
 pub const CAUGHT_BYTES: usize = 8 << 20;
 
 impl Caught {
+    /// A pre-1.20 replica starts with the policy the batch reports. Give it the creation on
+    /// its own so it uses that policy before any later changes.
+    pub fn take_initial_page(&mut self) -> Option<Caught> {
+        let first = self.entries.first_mut()?;
+        let What::Created { initial_policy, .. } = &mut first.what else { return None };
+        let initial = initial_policy.take()?;
+        if self.entries.len() == 1 {
+            self.policy = *initial;
+            return None;
+        }
+        let remaining = self.entries.split_off(1);
+        let entries = std::mem::replace(&mut self.entries, remaining);
+        Some(Caught { group: self.group.clone(), policy: *initial, entries, more: true })
+    }
+
     /// Every participant its entries name, as the home writes them.
     pub fn names(&self) -> BTreeSet<&str> {
         let mut names = BTreeSet::new();
@@ -385,7 +403,7 @@ impl Caught {
                     names.insert(author.as_str());
                     names.extend(to.iter().map(String::as_str));
                 }
-                What::Created { by } | What::Changed { by, .. } => {
+                What::Created { by, .. } | What::Changed { by, .. } => {
                     names.insert(by.as_str());
                 }
                 What::Joined { who } | What::Left { who } => {
@@ -410,7 +428,13 @@ impl Caught {
                     writer(author)?;
                     to.iter().try_for_each(|name| check_addressee(name))?;
                 }
-                What::Created { by } | What::Changed { by, .. } => writer(by)?,
+                What::Created { by, initial_policy } => {
+                    writer(by)?;
+                    if let Some(policy) = initial_policy {
+                        policy.check()?;
+                    }
+                }
+                What::Changed { by, .. } => writer(by)?,
                 What::Joined { who } | What::Left { who } => check_addressee(who)?,
             }
         }
@@ -453,6 +477,20 @@ pub enum Reply {
 }
 
 impl Reply {
+    pub fn for_older_peer(&mut self) {
+        let caught = match self {
+            Reply::Joined { caught, .. }
+            | Reply::Left { caught }
+            | Reply::Caught(caught)
+            | Reply::Posted { caught, .. }
+            | Reply::Refused { caught: Some(caught), .. } => caught,
+            _ => return,
+        };
+        if let Some(initial) = caught.take_initial_page() {
+            *caught = initial;
+        }
+    }
+
     /// Every participant the reply names, as the machine answering writes them.
     pub fn names(&self) -> BTreeSet<&str> {
         match self {
@@ -1210,15 +1248,20 @@ impl<S: Store> Messaging<S> {
         let group = self.groups.entry(key.clone()).or_insert_with(|| Group::replica(&peer.name));
         let head = group.head();
         let earlier = reached_before(self.lately_reached.get(&key), head, &caught.entries);
+        if caught.entries.last().is_some_and(|entry| entry.seq < head) {
+            return Ok(Applied {
+                reached: earlier,
+                more: more.then_some(head),
+                ..Applied::default()
+            });
+        }
         let fresh: Vec<Entry> =
             caught.entries.into_iter().filter(|entry| entry.seq > head).collect();
         if fresh.first().is_some_and(|first| !follows(head, first)) {
             return Err(head);
         }
-        // A batch carries the policy at its end, and the log records that a policy was set but
-        // not which. So a message rings under the replica's previous policy until the batch sets
-        // a new one, and under the final policy after; a replica that held nothing has no
-        // previous policy. Pauses are exact, since each pause and resume is an entry.
+        // The replica starts from its previous policy, or the batch's policy if it has none.
+        // A recorded creation or change can set the policy for the following messages exactly.
         let policy = peer.policy(caught.policy);
         let mut ringing = if head > 0 { group.policy.clone() } else { policy.clone() };
         let mut paused = paused_before(&fresh, policy.paused);
@@ -1249,9 +1292,13 @@ impl<S: Store> Messaging<S> {
             match &entry.what {
                 // The group this replica held was deleted and another made under its name while
                 // this machine was out of reach: what it held was the old group's.
-                What::Created { .. } if !group.log.is_empty() => {
+                What::Created { initial_policy, .. } => {
                     group.log.clear();
                     group.members.clear();
+                    if let Some(initial_policy) = initial_policy {
+                        ringing = (**initial_policy).clone();
+                        paused = initial_policy.paused;
+                    }
                 }
                 What::Joined { who } => {
                     group.members.insert(who.clone());
@@ -1703,7 +1750,17 @@ impl<S: Store> Messaging<S> {
             bytes += size;
             entries.push(entry.clone());
         }
-        Ok(Caught { group: group.to_string(), policy: kept.policy.clone(), entries, more })
+        let policy = if more
+            && let Some(Entry { what: What::Created { initial_policy: Some(initial), .. }, .. }) =
+                kept.log.first()
+        {
+            let last = entries.last().expect("a nonempty page").seq;
+            let end = kept.log.partition_point(|entry| entry.seq <= last);
+            policy_at(initial, &kept.log[..end])
+        } else {
+            kept.policy.clone()
+        };
+        Ok(Caught { group: group.to_string(), policy, entries, more })
     }
 
     /// A join from `peer`, which with `was` puts `name` in the place of that member of the
@@ -2057,6 +2114,19 @@ fn paused_before(entries: &[Entry], after: bool) -> bool {
         _ => None,
     });
     first.unwrap_or(after)
+}
+
+fn policy_at(initial: &Policy, entries: &[Entry]) -> Policy {
+    let changed = entries.iter().rev().find_map(|entry| match &entry.what {
+        What::Changed { change: Change::SetPolicy, policy, .. } => policy.as_deref(),
+        _ => None,
+    });
+    let paused = entries.iter().rev().find_map(|entry| match entry.what {
+        What::Changed { change: Change::Paused, .. } => Some(true),
+        What::Changed { change: Change::Resumed, .. } => Some(false),
+        _ => None,
+    });
+    Policy { paused: paused.unwrap_or(initial.paused), ..changed.unwrap_or(initial).clone() }
 }
 
 /// Keeps only the last of `wakes` that tells the windows what waits for the human: it holds the

@@ -280,7 +280,7 @@ fn entry(entry: &muster_msg::Entry) -> String {
             };
             format!("#{} {author}{to}{urgent}{answering}: {body}{answers}", entry.seq)
         }
-        What::Created { by } => format!("#{} created by {by}", entry.seq),
+        What::Created { by, .. } => format!("#{} created by {by}", entry.seq),
         What::Joined { who } => format!("#{} {who} joined", entry.seq),
         What::Left { who } => format!("#{} {who} left", entry.seq),
         What::Changed { by, change, .. } => {

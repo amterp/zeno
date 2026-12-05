@@ -53,6 +53,8 @@ pub enum What {
     },
     Created {
         by: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        initial_policy: Option<Box<Policy>>,
     },
     Joined {
         who: String,
@@ -120,7 +122,7 @@ impl Entry {
     pub(crate) fn subject(&self) -> Option<&str> {
         match &self.what {
             What::Message { .. } => None,
-            What::Created { by } | What::Changed { by, .. } => Some(by),
+            What::Created { by, .. } | What::Changed { by, .. } => Some(by),
             What::Joined { who } | What::Left { who } => Some(who),
         }
     }

@@ -6,9 +6,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 use muster_msg::{
-    Action, Answering, Call, Caller, Caught, Delivery, Draft, Entry, Found, HUMAN, Inbox, Joined,
-    Liveness, MUSTER, Member, Memory, Messaging, MusterPost, Operation, Participant, Peer, Policy,
-    Posted, Presence, Reach, Refusal, Reply, Route, Settled, Tell, Unread, Via, Wake, What,
+    Action, Answering, Call, Caller, Caught, Delivery, Draft, Entry, Found, GroupDefaults, HUMAN,
+    Inbox, Joined, Liveness, MUSTER, Member, Memory, Messaging, MusterPost, Operation, Participant,
+    Peer, Policy, Posted, Presence, Reach, Refusal, Reply, Route, Settled, Tell, Unread, Via, Wake,
+    What,
 };
 
 #[derive(Default)]
@@ -2342,6 +2343,87 @@ fn a_message_before_a_new_ring_set_in_one_batch_rings_under_the_old() {
 
     let applied = catch_up(&mut wire, head);
     assert_eq!(applied.reached, [("critic".to_string(), Reach::Woken)]);
+}
+
+#[test]
+fn a_replica_reads_lua_group_defaults_before_a_later_policy_change() {
+    for (older, paged) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut wire = Wire::new();
+        let builder = session("builder");
+        let critic = session("critic");
+        let initial = Policy {
+            delivery: Delivery::WhenIdle,
+            ring: BTreeMap::from([("*".to_string(), vec!["critic@devenv".to_string()])]),
+            ..Policy::default()
+        };
+        wire.laptop.set_group_defaults(
+            GroupDefaults::new(None, BTreeMap::from([("Review".to_string(), initial.clone())]))
+                .unwrap(),
+        );
+        let local = Policy { ring: BTreeMap::new(), ..Policy::default() };
+        wire.devenv
+            .set_group_defaults(GroupDefaults::new(Some(local.clone()), BTreeMap::new()).unwrap());
+        wire.join(Side::Laptop, &builder, Some("builder"), "review");
+        wire.join(Side::Devenv, &critic, Some("critic"), "review");
+        assert_eq!(wire.devenv.policy("review@lap").unwrap().ring["*"], ["critic"]);
+
+        wire.losing = true;
+        let body = if paged {
+            "x".repeat(muster_msg::LARGEST_BODY - 1024)
+        } else {
+            "before the change".to_string()
+        };
+        for _ in 0..(if paged { 9 } else { 1 }) {
+            wire.post(Side::Laptop, &builder, None, &[], &body).unwrap();
+        }
+        let now = wire.tick();
+        let (laptop, sessions) = wire.split(Side::Laptop);
+        laptop.group_set(&builder, "review", local.clone(), sessions, now).unwrap();
+        wire.post(Side::Laptop, &builder, None, &[], "after the change").unwrap();
+
+        let mut replica = Messaging::new(Memory::default());
+        replica.join(&critic, Some("critic"), None, &wire.sessions, now).unwrap();
+        let mut after = 0;
+        let mut reached = Vec::new();
+        let mut old_page = None;
+        loop {
+            let caught = wire.laptop.since("review", after).unwrap();
+            if after == 0 {
+                assert_eq!(caught.more, paged);
+                assert_eq!(caught.policy, if paged { &initial } else { &local }.clone());
+            }
+            let mut reply = Reply::Caught(caught);
+            if older {
+                reply.for_older_peer();
+            }
+            let Reply::Caught(caught) = reply else { unreachable!() };
+            if older && after == 0 {
+                assert_eq!(caught.entries.len(), 1);
+                assert!(matches!(
+                    caught.entries[0].what,
+                    What::Created { initial_policy: None, .. }
+                ));
+            }
+            if caught.more && old_page.is_none() {
+                old_page = Some(caught.clone());
+            }
+            let applied = replica.apply(&Side::Devenv.peer(), caught, &wire.sessions, now).unwrap();
+            reached.extend(applied.reached);
+            let Some(next) = applied.more else { break };
+            assert!(next > after);
+            after = next;
+        }
+        assert!(!reached.is_empty(), "the initial ring set reached the critic");
+        assert_eq!(replica.policy("review@lap"), Some(&local));
+        if let Some(late) = old_page {
+            replica.apply(&Side::Devenv.peer(), late, &wire.sessions, now).unwrap();
+            assert_eq!(
+                replica.policy("review@lap"),
+                Some(&local),
+                "a late page rewound the policy"
+            );
+        }
+    }
 }
 
 /// A message between two new ring sets in one batch is rung under the first, the one it was

@@ -1812,7 +1812,8 @@ mod tests {
             via: Some("lookout".to_string()),
             ..Default::default()
         };
-        let entry = msg_answer::Entry { seq: 3, at_ms: 0, what: Some(What::Message(message)) };
+        let entry =
+            msg_answer::Entry { seq: 3, what: Some(What::Message(message)), ..Default::default() };
         let entries = msg_answer::Entries {
             groups: vec![msg_answer::GroupEntries {
                 group: "review".to_string(),
@@ -1840,7 +1841,8 @@ mod tests {
             via_plugin: Some("compaction".to_string()),
             ..Default::default()
         };
-        let entry = msg_answer::Entry { seq: 3, at_ms: 0, what: Some(What::Message(message)) };
+        let entry =
+            msg_answer::Entry { seq: 3, what: Some(What::Message(message)), ..Default::default() };
         let entries = msg_answer::Entries {
             groups: vec![msg_answer::GroupEntries {
                 group: "builder".to_string(),
@@ -1868,7 +1870,7 @@ mod tests {
             urgent: false,
             ..Default::default()
         };
-        let entry = |seq, what| msg_answer::Entry { seq, at_ms: 0, what: Some(what) };
+        let entry = |seq, what| msg_answer::Entry { seq, what: Some(what), ..Default::default() };
         let entries = msg_answer::Entries {
             groups: vec![msg_answer::GroupEntries {
                 group: "review".to_string(),
@@ -1967,8 +1969,8 @@ mod tests {
                 group: "integrator+otter".to_string(),
                 entries: vec![msg_answer::Entry {
                     seq: 4,
-                    at_ms: 0,
                     what: Some(What::Message(message)),
+                    ..Default::default()
                 }],
                 behind: None,
                 earlier: false,
@@ -2005,8 +2007,8 @@ mod tests {
                 group: "review".to_string(),
                 entries: vec![msg_answer::Entry {
                     seq: 4,
-                    at_ms: 0,
                     what: Some(What::Message(message)),
+                    ..Default::default()
                 }],
                 behind: None,
                 earlier: false,
@@ -2037,8 +2039,11 @@ mod tests {
             answering: Some(msg_request::Answering { question: 4, answer: "Skip it".to_string() }),
             ..Default::default()
         };
-        let entry =
-            |seq, message| msg_answer::Entry { seq, at_ms: 0, what: Some(What::Message(message)) };
+        let entry = |seq, message| msg_answer::Entry {
+            seq,
+            what: Some(What::Message(message)),
+            ..Default::default()
+        };
         let entries = msg_answer::Entries {
             groups: vec![msg_answer::GroupEntries {
                 group: "review".to_string(),
@@ -2075,8 +2080,8 @@ mod tests {
                 group: "review".to_string(),
                 entries: vec![msg_answer::Entry {
                     seq: 41,
-                    at_ms: 0,
                     what: Some(What::Joined("critic".to_string())),
+                    ..Default::default()
                 }],
                 earlier: true,
                 ..Default::default()

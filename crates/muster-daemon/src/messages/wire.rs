@@ -148,7 +148,10 @@ fn entry_from(entry: msg_answer::Entry) -> Option<Entry> {
             operation: None,
             via_plugin: message.via_plugin,
         },
-        Said::Created(by) => What::Created { by },
+        Said::Created(by) => What::Created {
+            by,
+            initial_policy: entry.initial_policy.map(|policy| Box::new(policy_from(policy))),
+        },
         Said::Joined(who) => What::Joined { who },
         Said::Left(who) => What::Left { who },
         Said::Changed(changed) => {

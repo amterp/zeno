@@ -947,43 +947,53 @@ pub(crate) fn tell(shared: &Shared, tells: &[Tell]) -> Vec<msg_answer::Reached> 
             reached.extend(unreached(true));
             continue;
         };
-        let Ok(caught) = shared.messages().service.since(&tell.group, tell.after) else {
+        let Ok(mut caught) = shared.messages().service.since(&tell.group, tell.after) else {
             continue;
         };
-        let called = callsigns(shared, caught.names());
-        match link.call(Called::Replicate(wire::caught_to(&caught)), called, CALLING) {
-            Ok((Replied::Applied(applied), said)) => {
-                shared.messages().service.heard_callsigns(&link.peer, said);
-                reached.extend(applied.reached.into_iter().map(|reached| msg_answer::Reached {
-                    name: link.peer.inward(&reached.name),
-                    ..reached
-                }));
-            }
-            Ok((other, _)) => log::warn(
-                "msg.peer.call_failed",
-                fields! {
-                    "machine" => tell.machine,
-                    "group" => tell.group,
-                    "error" => format!("a replicate was answered with {other:?}"),
-                    "impact" => "that machine's members of the group were not told of the entry \
-                                 until its link comes up again",
-                    "check" => "whether both daemons are the same build; this is a bug if so",
-                },
-            ),
-            Err(error) => {
-                log::warn(
-                    "msg.peer.call_failed",
-                    fields! {
-                        "machine" => tell.machine,
-                        "group" => tell.group,
-                        "error" => error,
-                        "impact" => "that machine's members of the group see the entry when \
-                                     its link comes up again, and are not woken for it until \
-                                     then",
-                        "check" => "whether the link to that machine dropped",
-                    },
-                );
-                reached.extend(unreached(matches!(error, Failed::Unsent(_))));
+        let initial = if link.speaks.minor < proto::version::GROUP_INITIAL_POLICY {
+            caught.take_initial_page()
+        } else {
+            None
+        };
+        for page in initial.into_iter().chain(std::iter::once(caught)) {
+            let called = callsigns(shared, page.names());
+            match link.call(Called::Replicate(wire::caught_to(&page)), called, CALLING) {
+                Ok((Replied::Applied(applied), said)) => {
+                    shared.messages().service.heard_callsigns(&link.peer, said);
+                    reached.extend(applied.reached.into_iter().map(|reached| {
+                        msg_answer::Reached { name: link.peer.inward(&reached.name), ..reached }
+                    }));
+                }
+                Ok((other, _)) => {
+                    log::warn(
+                        "msg.peer.call_failed",
+                        fields! {
+                            "machine" => tell.machine,
+                            "group" => tell.group,
+                            "error" => format!("a replicate was answered with {other:?}"),
+                            "impact" => "that machine's members of the group were not told of the entry \
+                                         until its link comes up again",
+                            "check" => "whether both daemons are the same build; this is a bug if so",
+                        },
+                    );
+                    break;
+                }
+                Err(error) => {
+                    log::warn(
+                        "msg.peer.call_failed",
+                        fields! {
+                            "machine" => tell.machine,
+                            "group" => tell.group,
+                            "error" => error,
+                            "impact" => "that machine's members of the group see the entry when \
+                                         its link comes up again, and are not woken for it until \
+                                         then",
+                            "check" => "whether the link to that machine dropped",
+                        },
+                    );
+                    reached.extend(unreached(matches!(error, Failed::Unsent(_))));
+                    break;
+                }
             }
         }
     }
@@ -1031,6 +1041,9 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
         }
         messages.service.heard_callsigns(&link.peer, said);
         let mut answered = messages.service.answer(&link.peer, call.clone(), &panes, now_ms());
+        if link.speaks.minor < proto::version::GROUP_INITIAL_POLICY {
+            answered.reply.for_older_peer();
+        }
         if let (Call::Who { group, replica }, muster_msg::Reply::Members(members)) =
             (&call, &mut answered.reply)
         {
@@ -1179,7 +1192,14 @@ fn replicated(
                 messages.let_go(&applied.ended);
                 let holding = messages.hold(&applied.wakes, &applied.answered, &panes);
                 drop(messages);
-                (applied.reached, super::ring(shared, holding))
+                let mut reached = applied.reached;
+                let mut rang = super::ring(shared, holding);
+                if let Some(next) = applied.more {
+                    let (rest, more_rang) = fetch(shared, link, &group, next);
+                    reached.extend(rest);
+                    rang.add(more_rang);
+                }
+                (reached, rang)
             }
             Err(head) => {
                 drop(messages);
