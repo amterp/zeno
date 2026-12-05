@@ -136,6 +136,109 @@ fn log_of(group: &str) -> Service {
 }
 
 #[test]
+fn lua_group_defaults_apply_only_to_new_groups_without_an_explicit_policy() {
+    let files: &[(&str, &str)] = &[
+        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = 1\n"),
+        (
+            "init.lua",
+            r#"muster.group_defaults{
+                default = { delivery = "when-idle" },
+                named = { Review = { urgent = {"owner"} } },
+            }"#,
+        ),
+    ];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("conversation", files)]);
+    let mut control = daemon.connect();
+    expect(
+        &mut control,
+        session(session_request::Request::ListPlugins(session_request::ListPlugins {})),
+        proto::Outcome::Done,
+    );
+    let creator = named("owner");
+    let make_group = |group: &str, policy| {
+        msg(&creator, Asked::GroupNew(msg_request::GroupNew { group: group.into(), policy }))
+    };
+    expect(&mut control, make_group("review", None), proto::Outcome::Done);
+    expect(&mut control, make_group("ordinary", None), proto::Outcome::Done);
+    let explicit = msg_request::Policy {
+        membership: vec!["*".into()],
+        when_idle: Some(false),
+        ..Default::default()
+    };
+    expect(&mut control, make_group("explicit", Some(explicit)), proto::Outcome::Done);
+
+    expect(
+        &mut control,
+        session(session_request::Request::DisablePlugin(session_request::DisablePlugin {
+            name: "conversation".into(),
+            all_user: false,
+        })),
+        proto::Outcome::Done,
+    );
+    expect(&mut control, make_group("after", None), proto::Outcome::Done);
+    let groups = expect(
+        &mut control,
+        msg(&creator, Asked::Groups(msg_request::Groups {})),
+        proto::Outcome::Done,
+    );
+    let Some(Answer::Groups(groups)) = &msg_answer(&groups).answer else { panic!("{groups:?}") };
+    let policy = |name| {
+        groups.groups.iter().find(|group| group.name == name).unwrap().policy.as_ref().unwrap()
+    };
+    assert_eq!(policy("review").urgent.as_ref().unwrap().names, ["owner"]);
+    assert_eq!(policy("ordinary").when_idle, Some(true));
+    assert_eq!(policy("explicit").when_idle, Some(false));
+    assert_eq!(policy("after").when_idle, Some(false));
+}
+
+#[test]
+fn a_post_refused_by_lua_group_defaults_does_not_make_the_group() {
+    let files: &[(&str, &str)] = &[
+        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = 1\n"),
+        ("init.lua", "muster.group_defaults{ default = { allow = {} } }"),
+    ];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("conversation", files)]);
+    let mut control = daemon.connect();
+    expect(
+        &mut control,
+        session(session_request::Request::ListPlugins(session_request::ListPlugins {})),
+        proto::Outcome::Done,
+    );
+    let (sender, recipient) = (named("sender"), named("recipient"));
+    for (caller, name) in [(&sender, "sender"), (&recipient, "recipient")] {
+        expect(
+            &mut control,
+            msg(caller, Asked::Join(msg_request::Join { name: Some(name.into()), group: None })),
+            proto::Outcome::Done,
+        );
+    }
+    let refused = expect(
+        &mut control,
+        msg(
+            &sender,
+            Asked::Post(msg_request::Post {
+                to: vec!["recipient".into()],
+                body: "read my change".into(),
+                ..Default::default()
+            }),
+        ),
+        proto::Outcome::Refused,
+    );
+    assert_eq!(msg_answer(&refused).refusal, "not_allowed");
+    let refused = expect(&mut control, log_of("recipient+sender"), proto::Outcome::Refused);
+    assert_eq!(msg_answer(&refused).refusal, "no_such_group");
+    let groups = expect(
+        &mut control,
+        msg(&sender, Asked::Groups(msg_request::Groups {})),
+        proto::Outcome::Done,
+    );
+    let Some(Answer::Groups(groups)) = &msg_answer(&groups).answer else { panic!("{groups:?}") };
+    assert!(groups.groups.is_empty(), "{groups:?}");
+}
+
+#[test]
 fn a_post_wakes_the_other_session_through_its_inbox_with_one_line() {
     let daemon = daemon();
     let mut control = daemon.connect();
