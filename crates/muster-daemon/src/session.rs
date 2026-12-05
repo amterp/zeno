@@ -7432,10 +7432,14 @@ impl Session {
         let (by, at) = resuming.turn;
         terminal.io.resume_turn(by, at);
         terminal.stalls_told = resuming.stalls_told.to_vec();
+        // The old watch dated a dialog when it first saw it, after the pane entered the block.
         terminal.block = resuming.block.and_then(|block| {
             pane.record
                 .state_since_ms
-                .filter(|_| pane.record.agent_state() == proto::AgentState::Blocked)
+                .filter(|since_ms| {
+                    *since_ms <= block.since_ms
+                        && pane.record.agent_state() == proto::AgentState::Blocked
+                })
                 .map(|since_ms| Block { since_ms, person_told: block.person_told })
         });
         self.carried_stalls.extend_from_slice(resuming.stalls_told);

@@ -2394,6 +2394,29 @@ fn a_pane_at_a_dialog_for_hours_is_told_to_the_person_once() {
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new(), "told twice");
 }
 
+#[test]
+fn a_new_dialog_begun_before_handoff_still_tells_the_person() {
+    let quick = || json!({"stalls": {"long_block_after": "1s"}});
+    let mut agent = Agent::with_policies(quick());
+    let mut logging = following(&agent.daemon);
+    let told = r#""event":"plugin.stalls.long_block_told""#;
+    agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
+    logging.logged_until(told, Duration::from_secs(20));
+    assert_eq!(agent.reading(msg_request::Caller::default()).len(), 1);
+
+    configure_policies(&agent.daemon, json!({"stalls": {"long_block_after": "2h"}}));
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
+    let answer = agent.daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    agent.control = agent.daemon.connect();
+
+    let mut logging = following(&agent.daemon);
+    configure_policies(&agent.daemon, quick());
+    logging.logged_until(told, Duration::from_secs(10));
+    assert_eq!(agent.reading(msg_request::Caller::default()).len(), 1, "the new dialog was told");
+}
+
 /// A quiet pane promises no notice when it blocks, and its long dialog is not told either.
 #[test]
 fn a_quiet_pane_at_a_dialog_for_hours_is_not_told() {
