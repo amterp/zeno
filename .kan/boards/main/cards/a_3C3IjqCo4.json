@@ -3,6 +3,20 @@
   "alias": "put-the-71-decisions",
   "alias_explicit": false,
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3C4XELUlr",
+      "body": "The contracts design (a_3C3gtMFax) added seven decisions and revised six, all at level `none` but `contracts-stay-0x`, which the owner ruled on. Three are marked for his review: `shared-verbs`, `lua-records-are-api-records` and `plugin-runtime-paces-intents`. Reading those three confirms or overturns the whole design; the other new ones follow from them.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796493555810
+    },
+    {
+      "id": "c_3C5dmbwDf",
+      "body": "After its design review the contracts design (a_3C3gtMFax) revised eleven of its records to match the rewritten `docs/contracts.md`. The three marked for the owner are unchanged in which they are: `shared-verbs`, `lua-records-are-api-records` and `plugin-runtime-paces-intents`.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796496190979
+    }
+  ],
   "created_at_millis": 1796490615537,
   "creator": "Alexander Terp",
   "description": "71 Fencil records wait for the owner in `fencil review`. Of the 75 decisions recorded on 2026-12-03 and 12-04, 65 are at level `none`, meaning an agent chose and nobody ruled. Several say \"Overnight design decision for morning review\". Some of them fix formats that other people's files and programs will depend on once 0.31 ships: `adapter-inbox`, the `package-*` and `plugin-*` records, and `events-json-schema-contract`.\n\nPut the public-format decisions to the owner first, with `fencil review` or `fencil ask`, before 0.31 is released. Group the rest by subject so he can rule on several at once. Where the 2026-12-05 review's cards propose changing one of these formats (tag `review-2026-12-05`), say so beside the decision, so he does not confirm a format a card is about to change.\n\nCounts are from `fencil` on 2026-12-05.\n",
@@ -18,7 +32,7 @@
   ],
   "title": "Put the 71 decisions waiting in fencil review to the owner, public formats first",
   "type": "chore",
-  "updated_at_millis": 1796490687664,
+  "updated_at_millis": 1796496190979,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490615537}
   ]

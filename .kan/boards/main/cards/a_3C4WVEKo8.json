@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "later-pass-over-file",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "uncommitted",
+  "created_at_millis": 1796493527921,
+  "creator": "Alexander Terp",
+  "description": "`docs/contracts.md` covers the Lua API, the API for programs and `muster events --json`, and left file formats and the CLI's grammar for a later pass. Its section 10 lists what it noticed on the way:\n\n- A group's policy file and `muster msg group --json` spell delivery `\"when-idle\"`; the shared word is `when_idle`.\n- `muster msg post` takes `--now` and `--when-idle` as two flags that exclude each other, where the field is one `delivery`.\n- Typing when an agent's prompt is ready (`pane.type`) needs a CLI spelling: `muster pane send --when-ready`, or a verb of its own.\n- `muster msg ring` and `muster pane cancel` do not exist and need their grammar.\n- `plugin.toml`'s `api` becomes a version string, and a package that replaces a built-in plugin has to say so (`replaces`, a_3C3ImrlwQ).\n\nNot approved to build: each line is a grammar or format choice nobody has made. Recommended: decide them in one pass with the harness directory, package manifest and `plugin.toml` formats, as the brief for the contracts design proposed.\n",
+  "id": "a_3C4WVEKo8",
+  "position": "b06",
+  "provenance": "ai-proposed",
+  "tags": [
+    "contracts"
+  ],
+  "title": "Later pass over file formats and CLI grammar: what the contracts design noticed",
+  "type": "chore",
+  "updated_at_millis": 1796493527921,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796493527921}
+  ]
+}

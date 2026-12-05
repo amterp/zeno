@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "plugin-records-and",
+  "alias": "plugin-records",
   "alias_explicit": false,
   "area": [
     "backend"
@@ -9,9 +9,23 @@
     "a_3C3gtMFax"
   ],
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3C4XDE2jV",
+      "body": "Rewritten 2026-12-05 against `docs/contracts.md`, the design card a_3C3gtMFax asked for. The description now says which sections this card builds, when it is done and where it sits in the order. The decisions behind it are in Fencil at level `none` unless the description says otherwise; the owner ruled only that both contracts stay 0.x (`contracts-stay-0x`).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796493555122
+    },
+    {
+      "id": "c_3C5dguVVR",
+      "body": "Updated after the design review of `docs/contracts.md`: the value message has an `integer` of its own, because one with only a double cannot keep the whole numbers the Lua API promises to keep; and `pane:emit` is added so an event can say which pane it is about.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796496187449
+    }
+  ],
   "created_at_millis": 1796490625241,
   "creator": "Alexander Terp",
-  "description": "A consumer of what plugins publish has to special-case each message (`proto/muster_api.proto:973-996`; `crates/muster-cli/src/events.rs:452-458, 473-494`):\n\n- `PluginRecord` has `source`; `PluginRecordRemoved` and `PluginEvent` do not, so a consumer cannot tell which plugin layer removed a record or sent an event.\n- A record does not say whether it is durable.\n- In `muster events --json` a record's value is JSON inside a string, to be parsed a second time.\n- `pane` is a string in `pane_closed` and an object in `pane_appeared` and `pane_changed`.\n\nRead by a reviewer.\n\nGive the three plugin messages the same identifying fields, add a durable flag, emit the value as JSON, and make `pane` one shape. None of this has shipped in a release.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "**Builds** `docs/contracts.md`, section 3.6, 5.8 and the plugin lines of 6.2 and 7.\n\n- `PluginRecord`, `PluginRecordRemoved` and `PluginEvent` each carry `source`, `plugin`, `namespace`, `pane` (optional) and a time: `set_at_ms` on a record, `at_ms` on a removal and an event.\n- `value` replaces the string `json`. It is a message the schema defines itself: one of `null`, `bool`, `integer` (signed 64-bit), `number` (a double), `string`, `list` or `object`. An integer stays apart from a float through the store, the API and Lua, and `muster events --json` prints it with every digit.\n- A record says `durable`. The Lua option `persist` becomes `durable`.\n- `pane:emit(namespace, name, value)` publishes an event about a pane. An event reaches another plugin with its payload under `value`.\n- `pane:decorate(key, { kind, text, tone, progress_percent })` takes the record a reader gets.\n\n`pane` being a string in `pane_closed` and a record elsewhere stays: a closing names the pane, and section 3.1's first rule covers it.\n\n**Done when** `muster events --json` prints a record whose value is an object without a second parse; a removal and an event both show `source`; a record holding 2^53 + 1 reads back as that integer from the store, the API and `events --json`, and `1.0` reads back as a float.\n\n**Order** one of the naming cards; any order among them. Fencil: `plugin-record-values-json`.\n\n**What the review found**\n\nA consumer of what plugins publish has to special-case each message (`proto/muster_api.proto:973-996`; `crates/muster-cli/src/events.rs:452-458, 473-494`):\n\n- `PluginRecord` has `source`; `PluginRecordRemoved` and `PluginEvent` do not, so a consumer cannot tell which plugin layer removed a record or sent an event.\n- A record does not say whether it is durable.\n- In `muster events --json` a record's value is JSON inside a string, to be parsed a second time.\n- `pane` is a string in `pane_closed` and an object in `pane_appeared` and `pane_changed`.\n\nRead by a reviewer.\n\nGive the three plugin messages the same identifying fields, add a durable flag, emit the value as JSON, and make `pane` one shape. None of this has shipped in a release.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Its direction then is replaced by the design above.\n",
   "id": "a_3C3IzUCs0",
   "labels": [
     "ai-lo"
@@ -21,9 +35,9 @@
   "tags": [
     "review-2026-12-05"
   ],
-  "title": "Plugin records and events have uneven shapes in the API and in events --json",
+  "title": "Plugin records, removals and events carry the same fields, and a value keeps its integers",
   "type": "enhancement",
-  "updated_at_millis": 1796491546641,
+  "updated_at_millis": 1796496187449,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490625241}
   ]

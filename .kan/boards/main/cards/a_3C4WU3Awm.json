@@ -1,0 +1,44 @@
+{
+  "_v": 4,
+  "alias": "the-daemon-protocol",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocked_by": [
+    "a_3C3gtMFax",
+    "a_3C3IxDkcV",
+    "a_3C3IxeU3o",
+    "a_3C3IojIQa"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3C5dlLlgV",
+      "body": "Updated after the design review of `docs/contracts.md`: `pending` cannot reuse `pending_compaction`'s number, since it changes from one enum value to a list and an older linked daemon would misread it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796496190198
+    },
+    {
+      "id": "c_3C65sCpl9",
+      "body": "Amended after the second design review of `docs/contracts.md`: a change of meaning needs a new field number as a change of shape does, which adds `state_since_ms`.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796497270767
+    }
+  ],
+  "created_at_millis": 1796493527192,
+  "creator": "Alexander Terp",
+  "description": "**Builds** `docs/contracts.md`, section 3, section 6.5 and item 6 of section 9.\n\nRename fields of `proto/muster_daemon.proto` that hold a fact section 3 names: `cwd` to `directory`, `agent` to `harness`, `session_id` to `session`, `label` to `name`, `label_from_session` to `name_from_session`, `MsgAnswer.Group.name` to `group`. Field numbers stay, so nothing changes on the wire and a newer daemon still takes over an older one's panes.\n\nA field that changes its shape or its meaning gets a new number, because two linked daemons can be different builds: `pending`, a list, is a new field, and `pending_compaction`, one enum value, is retired and its number reserved. `state_since_ms` is a new field for the same reason: it dates the published state, which `since_ms` did not.\n\n**Done when** the renames compile through the daemon, the client and the CLI; the handoff tests pass unchanged; a daemon of the build before, linked to this one, reads its panes' pending compaction as absent and not as a wrong value.\n\n**Order** after the naming cards, so each name is settled in the API first.\n",
+  "id": "a_3C4WU3Awm",
+  "position": "b4V",
+  "provenance": "approved",
+  "tags": [
+    "contracts"
+  ],
+  "title": "The daemon protocol uses the contracts design's names for the same facts",
+  "type": "chore",
+  "updated_at_millis": 1796497270767,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796493527192}
+  ]
+}

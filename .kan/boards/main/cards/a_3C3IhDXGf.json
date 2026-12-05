@@ -1,12 +1,13 @@
 {
   "_v": 4,
-  "alias": "the-public-api",
+  "alias": "what-one-daemon-asks",
   "alias_explicit": false,
   "area": [
     "backend"
   ],
   "blocked_by": [
-    "a_3C3gtMFax"
+    "a_3C3gtMFax",
+    "a_3C3Ii5jKK"
   ],
   "column": "backlog-hi",
   "comments": [
@@ -15,11 +16,29 @@
       "body": "Settled 2026-12-05 without a ruling from the owner on the substance. Asked about the 18 review cards that each ended with a question for him, he said: \"I think I only want to make high-level decisions. I'll generally defer to you if that's a clear right answer ... I would like to just get all these answered now so that they can be picked up and autonomously built\". The agent that filed the card chose the direction now in the description, after checking it against the Fencil decisions recorded at an owner level. Whoever builds it records the choice in Fencil at the level those words support: he delegated it and did not rule on it.",
       "author": "Alexander Terp",
       "created_at_millis": 1796491024479
+    },
+    {
+      "id": "c_3C4XBY1qf",
+      "body": "Rewritten 2026-12-05 against `docs/contracts.md`, the design card a_3C3gtMFax asked for. The description now says which sections this card builds, when it is done and where it sits in the order. The decisions behind it are in Fencil at level `none` unless the description says otherwise; the owner ruled only that both contracts stay 0.x (`contracts-stay-0x`).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796493554084
+    },
+    {
+      "id": "c_3C5deVRaS",
+      "body": "Rewritten after the design review of `docs/contracts.md`. The first draft said linked daemons are the same build, which is false: a running daemon is adopted as it is. So the envelope and the pane feed are now gated on the daemon protocol's version, a verb for an older daemon is refused `peer_too_old` and never sent without its guard, and mixed-version tests are part of done. The card also corrects what is refused today: `plugin.run_action` is already carried, without its caller.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796496185955
+    },
+    {
+      "id": "c_3C65nsLhW",
+      "body": "Amended after the second design review of `docs/contracts.md`: the feed carries shared groups as well as panes and gets a wire check an API floor bump cannot loosen; a daemon built before the feed is shown as `too_old` and gets no second feed; and the envelope carries the Lua-only holding guard.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796497268087
     }
   ],
   "created_at_millis": 1796490613915,
   "creator": "Alexander Terp",
-  "description": "`proto/muster_api.proto` is the API of MIP-10, meant to become stable for other people's programs. It now also carries what one daemon sends another to have a plugin's intent carried out on the pane's own machine: `TellPerson.HoldingGuard{first, revision, epoch}`, `block_since_ms`, `delivery_key`, `Submission.plugin`, `WakeAgain`, `TypeWhenReady` and `CloseOrphan` (`proto/muster_api.proto:698-708, 1349-1386`).\n\nA program cannot use these fields: no API reply gives it the revision, the holding state or the epoch they must carry, and `epoch` here is not the subscription's epoch of the same name. Once the API is declared stable they can no longer change, though only daemons use them and their shape follows the Lua runtime's internals.\n\nThe schema was verified by reading; that no reply supplies the values was read by a reviewer.\n\n**Direction**\n\nDaemon-to-daemon plugin intents leave the part of the API that programs are promised. Prefer frames of the daemon protocol, if linked daemons can carry them there. Otherwise keep them in the API's schema under a `peer.*` namespace that the stability promise names as excluded and that `Features` does not advertise to programs. The builder takes whichever is the smaller change and records why.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "**Builds** `docs/contracts.md`, sections 4.6 and 6.5.\n\n- A daemon carries a verb to another as the same request a program would send, in an envelope that says which plugin on which daemon asked, who called an action and from which window, and where to push the ending. The envelope and the pushed ending are defined in `proto/muster_daemon.proto` and versioned with it.\n- **Linked daemons can be different builds**: a daemon that is already running is adopted as it is, and replaced only when a newer app takes over its panes. A daemon sends the envelope only to a daemon whose protocol minor has it, and refuses the verb `peer_too_old` otherwise. It never sends an older form that would leave out a guard or the operation. The envelope also carries the holding a plugin expects, which no public request has.\n- **The feed of panes and shared groups between daemons** moves from an API subscription inside the link, which answers to the API's version rule, to the daemon protocol's. It still carries the API's `Pane`, group and entry messages, and those get a wire check of their own: each stays wire-compatible with every daemon protocol minor this daemon still links to, whatever the API's minors do. A field that changes shape or meaning gets a new number.\n- **A daemon built before this feed** gets no second feed, since Muster keeps no compatibility paths before version one. Its machine is shown as `too_old`, a new state of `machine.changed`: none of its panes or groups cross the link, and no verb is sent to it, until a newer app takes its panes over.\n- `Submission`, `IntentOutcome`, `IntentStep`, `TellPerson`, `TellPerson.HoldingGuard`, `pane.close_orphan`, `msg.tell_person` and the linked-daemon form of `plugin.run_command` leave `proto/muster_api.proto`.\n- All six verbs and cancel are carried with every field, every guard and their operation. Refused at the asked daemon today, and carried after this card: a guarded post whose group is kept elsewhere, a post to a far maker, and a guarded close. `plugin.run_action` is carried today and now keeps its `caller`, `caller_pane`, `interactive` and window.\n- The sender resends under the same operation when a link returns, always to the daemon it first sent to and under the first deadline, and the caller hears one ending. At the deadline an intent never sent ends `gave_up` with `unreachable`, and one sent and not answered ends `unknown` with `no_answer`.\n- A test fails when a message in `muster_api.proto` is reachable from no request, answer or event.\n\n**Done when** the reachability test passes; the devenv tier runs each verb from a plugin on one machine against a pane on the other with a guard that holds and one that fails; a link dropped mid-intent produces one `intent.ended`; an answer lost after the far daemon acted ends `unknown` with `no_answer`, and a repeat reads `done` with `already` and acts once; mixed-version tests run an older and a newer daemon that both have the feed against each other in both directions, an adopted daemon included: panes and shared groups appear on both sides across a breaking API minor, and a guarded close the older one cannot check is refused `peer_too_old` and closes nothing; a daemon built before the feed is shown as `too_old` and is sent nothing; a restart of the asked daemon between sending and the answer still sends the repeat to the same daemon.\n\n**Order** after a_3C3Ii5jKK, which gives the verbs their operation and guards. Fencil: `shared-verbs`, `carried-intent-completions-pushed`.\n\n**What the review found**\n\n`proto/muster_api.proto` is the API of MIP-10, meant to become stable for other people's programs. It now also carries what one daemon sends another to have a plugin's intent carried out on the pane's own machine: `TellPerson.HoldingGuard{first, revision, epoch}`, `block_since_ms`, `delivery_key`, `Submission.plugin`, `WakeAgain`, `TypeWhenReady` and `CloseOrphan` (`proto/muster_api.proto:698-708, 1349-1386`).\n\nA program cannot use these fields: no API reply gives it the revision, the holding state or the epoch they must carry, and `epoch` here is not the subscription's epoch of the same name. Once the API is declared stable they can no longer change, though only daemons use them and their shape follows the Lua runtime's internals.\n\nThe schema was verified by reading; that no reply supplies the values was read by a reviewer.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Its direction then is replaced by the design above.\n",
   "id": "a_3C3IhDXGf",
   "position": "Z8",
   "provenance": "approved",
@@ -30,9 +49,9 @@
   "tags": [
     "review-2026-12-05"
   ],
-  "title": "The public API carries the plugin intents one daemon sends another",
+  "title": "What one daemon asks of another is versioned with the daemon protocol, and every verb is carried or refused",
   "type": "enhancement",
-  "updated_at_millis": 1796491544800,
+  "updated_at_millis": 1796497268087,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490613915}
   ]

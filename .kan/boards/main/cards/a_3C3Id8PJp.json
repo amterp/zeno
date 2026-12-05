@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "muster-docs-ships-a",
+  "alias": "muster-docs-plugins",
   "alias_explicit": false,
   "area": [
     "backend"
@@ -9,18 +9,32 @@
     "a_3C3gtMFax"
   ],
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3C4XAzjTy",
+      "body": "Rewritten 2026-12-05 against `docs/contracts.md`, the design card a_3C3gtMFax asked for. The description now says which sections this card builds, when it is done and where it sits in the order. The decisions behind it are in Fencil at level `none` unless the description says otherwise; the owner ruled only that both contracts stay 0.x (`contracts-stay-0x`).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796493553735
+    },
+    {
+      "id": "c_3C5diMrXO",
+      "body": "Updated after the design review of `docs/contracts.md`: the table marks the names that are Lua's own so the schema test can skip them, and a fourth test loads the three plugins of section 8, so the design's proof is run and not only read.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796496188348
+    }
+  ],
   "created_at_millis": 1796490611377,
   "creator": "Alexander Terp",
-  "description": "A plugin author has no reference for the Lua API. `muster docs plugins` points at section 11 of `docs/lua-plugins.md` in the repository, which is a design document, is not in the binary, and describes things that are not built. Section 16 of that document says a reference is \"generated from the Rust table\"; no generator exists.\n\nRead by a reviewer.\n\nBuild the generator and ship its output as a `muster docs` topic, so the reference describes the version a person is running: every function, its arguments and returns, every event kind with its fields, every intent with its guards and outcomes. A gate check that the generated page is current keeps it from going stale.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "**Builds** `docs/contracts.md`, section 5.14.\n\nOne table in `crates/muster-lua` lists every function, every field of every record and event, and every option of every verb, each with the Lua API version it came in. `muster docs plugins` prints its reference from that table.\n\nFour tests: every name the runtime registers is in the table and the reverse; every pane, group, entry and post field in the table is a field of `proto/muster_api.proto`, apart from those the table marks as Lua's own (`owned` and the methods); the table still reads the copy the last release shipped unless the Lua API's version was raised; and the three plugins of section 8 load against the table's names and pass their tests, `compaction` and `helpers` as the built-ins they are and `budget` as a fixture.\n\n**Done when** `muster docs plugins` prints the reference from the table, the four tests run in the gate, and `docs/cli/plugins.md` holds no hand-written list the table also holds.\n\n**Order** start now, with the API as built (0.1). The second test begins passing for panes once the card that makes Lua records the API's is built, and the fourth once the built-in plugins are ported (a_3C4WTJfjE); until then each lists its known exceptions.\n\n**What the review found**\n\nA plugin author has no reference for the Lua API. `muster docs plugins` points at section 11 of `docs/lua-plugins.md` in the repository, which is a design document, is not in the binary, and describes things that are not built. Section 16 of that document says a reference is \"generated from the Rust table\"; no generator exists.\n\nRead by a reviewer.\n\nBuild the generator and ship its output as a `muster docs` topic, so the reference describes the version a person is running: every function, its arguments and returns, every event kind with its fields, every intent with its guards and outcomes. A gate check that the generated page is current keeps it from going stale.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Its direction then is replaced by the design above.\n",
   "id": "a_3C3Id8PJp",
   "position": "ZH",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
-  "title": "muster docs ships a Lua API reference generated from the runtime's own table",
+  "title": "muster docs plugins prints a Lua API reference generated from one table, held by four tests",
   "type": "feature",
-  "updated_at_millis": 1796491545417,
+  "updated_at_millis": 1796496188348,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490611377}
   ]

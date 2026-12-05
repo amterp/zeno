@@ -6,6 +6,14 @@
     "backend"
   ],
   "column": "next",
+  "comments": [
+    {
+      "id": "c_3C4XEiF6m",
+      "body": "`docs/contracts.md`, section 5.1, adds one thing for the plugin case: a plugin that replaces another of the same name gets a store of its own (a_3BTEkz7gO), so a replacement no longer reads the built-in plugin's saved state. Telling the person about the replacement is still this card's.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796493556041
+    }
+  ],
   "created_at_millis": 1796490617408,
   "creator": "Alexander Terp",
   "description": "A package that ships a harness directory named `claude` replaces Muster's own Claude Code adapter: its installer, its helpers and its `[inbox]` wake line, which Claude Code takes as the person's next turn. `muster package add` and `update` print nothing about the replacement. A person who added a package for a theme or one plugin has no way to learn that it also changed how messages reach their agents.\n\n**Evidence**\n\n- Layers rank Package (2) over Shipped (0): `crates/muster-detect/src/manifests.rs:54-63`.\n- The adapters loop keeps the last usable candidate: `manifests.rs:914-930`. Verified by reading.\n- `crates/muster-cli/src/package.rs` prints no line about an id it replaces. Read by a reviewer.\n\nThe same question applies in two more places, neither checked beyond a reading: a package's Lua plugin named `compaction`, `stalls`, `helpers`, `wake` or `conversation` replaces the built-in of that name, and a plugin command can take a bare verb such as `muster wake` (`crates/muster-daemon/src/plugins/runtime.rs:1482-1495`).\n\n**Direction**\n\nA package may add ids freely. Replacing an id that a lower layer already provides needs the person to say so in config, for example `[packages.x] replaces = [\"claude\"]`; without it, refuse to load the replacement and name it in `muster package list`, `muster harness list` and `muster plugin list`. Record the rule in Fencil for the owner's review. a_3BTEkz7gO covers a different question about same-named plugins (whether the replacement inherits the old one's stored state).\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
@@ -22,7 +30,7 @@
   ],
   "title": "A package can replace a shipped harness's adapter, a built-in plugin or a bare CLI verb without anyone being told",
   "type": "bug",
-  "updated_at_millis": 1796490686102,
+  "updated_at_millis": 1796493556041,
   "history": [
     {"field":"column","value":"next","at":1796490617408}
   ]

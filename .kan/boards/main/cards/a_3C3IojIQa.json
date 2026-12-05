@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "urgent-means-four",
+  "alias": "posts-and-groups",
   "alias_explicit": false,
   "area": [
     "backend"
@@ -15,20 +15,38 @@
       "body": "Settled 2026-12-05 without a ruling from the owner on the substance. Asked about the 18 review cards that each ended with a question for him, he said: \"I think I only want to make high-level decisions. I'll generally defer to you if that's a clear right answer ... I would like to just get all these answered now so that they can be picked up and autonomously built\". The agent that filed the card chose the direction now in the description, after checking it against the Fencil decisions recorded at an owner level. Whoever builds it records the choice in Fencil at the level those words support: he delegated it and did not rule on it.",
       "author": "Alexander Terp",
       "created_at_millis": 1796491025591
+    },
+    {
+      "id": "c_3C4XCIZGN",
+      "body": "Rewritten 2026-12-05 against `docs/contracts.md`, the design card a_3C3gtMFax asked for. The description now says which sections this card builds, when it is done and where it sits in the order. The decisions behind it are in Fencil at level `none` unless the description says otherwise; the owner ruled only that both contracts stay 0.x (`contracts-stay-0x`).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796493554542
+    },
+    {
+      "id": "c_3C5dgL3tu",
+      "body": "Updated after the design review of `docs/contracts.md`: a kept post carries `override`, decided when it is kept, where the first draft left a reader to compare the post with whatever the policy is now; and the entry's shape and the policy's other fields are stated.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796496187099
+    },
+    {
+      "id": "c_3C65pSSQz",
+      "body": "Amended after the second design review of `docs/contracts.md`: a post kept before the change has neither `delivery` nor `override`, since no log says what the policy was then.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796497269063
     }
   ],
   "created_at_millis": 1796490618571,
   "creator": "Alexander Terp",
-  "description": "`--urgent` was replaced by `--now` and `--when-idle`, but the word `urgent` stayed behind in four places with four meanings:\n\n- The policy key `urgent` lists who may post against the group's `delivery`, in either direction (`crates/muster-msg/src/policy.rs:21-24`).\n- The daemon protocol's `Post.urgent` means `--now` (`proto/muster_daemon.proto:1378`).\n- `Notice.urgent` is a count (`crates/muster-msg/src/service.rs:1803`).\n- The API's `Post.urgent` is set only in groups that deliver when idle (`proto/muster_api.proto:1600-1606`).\n\nAround it: `when_idle` is a bool on the wire where TOML and Lua say `delivery`; refusals are named `not_urgent` and `urgent_unsupported`; Lua has `msg.posted.urgent`.\n\nThe policy list also gates the polite direction. In a group that delivers now with `urgent = [\"director\"]`, a member's `--when-idle` is refused (`policy.rs:118-123`; `docs/cli/msg.md:174`), though waiting for idle interrupts nobody.\n\nRead by a reviewer.\n\n**Direction**\n\nA `Delivery` enum on both wires and in Lua, replacing `urgent` and `when_idle`. Rename the policy key to `may_override`. Gate only `--now` in a group that delivers when idle; `--when-idle` is always allowed. Rename the refusals to match.\n\nThis overrules the Fencil decision `message-delivery-names` (level `none`), which kept `urgent` so that a released API client's field kept working. Muster is before version one and keeps no such field; record a new revision when this is built.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "**Builds** `docs/contracts.md`, section 3.4.\n\n- `Delivery` (`now`, `when_idle`, unspecified for the group's) on `NewPost`, `Post` and `Policy`, in the API, the daemon protocol and Lua, replacing `urgent` and the boolean `when_idle`.\n- A kept post's `delivery` is the mode its group's home gave it when it kept the post, and `override` is true when that went against the group's policy at that moment. Both are decided once, so a later change of policy relabels no old post, and a post kept before its home recorded them has neither. Neither says when a recipient got it.\n- `Policy.may_override`, optional, absent for anyone, replacing `Policy.urgent`. Only `now` in a group that delivers `when_idle` is gated by it. `ring`, `allow` and `membership` keep their names.\n- `options` replaces `answers` on a post; the one picked is `answer`.\n- `Group.name` becomes `group`; `paused` is on the group in both schemas.\n- The API's log keeps its shape: a list of `Entry`, each with `number`, `at_ms` and one of `post`, `made`, `joined`, `left` or `changed`. Lua reads that shape, so `number`, `author`, `place` and `group` replace `seq`, `from`, `through` and `id`, and a post's text is `entry.post.body`.\n- The refusal for posting against a group's delivery is `policy`.\n- The CLI keeps `--now` and `--when-idle`. The policy file's `\"when-idle\"` waits for the pass over file formats.\n\n**Done when** no schema, Lua name or JSON key says `urgent`; a test posts `now` into a `when_idle` group as a member in and out of `may_override`; a test changes a group's policy and reads an older post's `delivery` and `override` unchanged.\n\n**Order** one of the naming cards; any order among them. Fencil: `message-delivery-names`.\n\n**What the review found**\n\n`--urgent` was replaced by `--now` and `--when-idle`, but the word `urgent` stayed behind in four places with four meanings:\n\n- The policy key `urgent` lists who may post against the group's `delivery`, in either direction (`crates/muster-msg/src/policy.rs:21-24`).\n- The daemon protocol's `Post.urgent` means `--now` (`proto/muster_daemon.proto:1378`).\n- `Notice.urgent` is a count (`crates/muster-msg/src/service.rs:1803`).\n- The API's `Post.urgent` is set only in groups that deliver when idle (`proto/muster_api.proto:1600-1606`).\n\nAround it: `when_idle` is a bool on the wire where TOML and Lua say `delivery`; refusals are named `not_urgent` and `urgent_unsupported`; Lua has `msg.posted.urgent`.\n\nThe policy list also gates the polite direction. In a group that delivers now with `urgent = [\"director\"]`, a member's `--when-idle` is refused (`policy.rs:118-123`; `docs/cli/msg.md:174`), though waiting for idle interrupts nobody.\n\nRead by a reviewer.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Its direction then is replaced by the design above.\n",
   "id": "a_3C3IojIQa",
   "position": "b3z",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
-  "title": "urgent means four different things across the policy key, the two wires and Lua",
+  "title": "Posts and groups take one set of names: delivery, may_override, options, group",
   "type": "enhancement",
-  "updated_at_millis": 1796491545616,
+  "updated_at_millis": 1796497269063,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490618571}
   ]

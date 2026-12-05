@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "fields-added-for-0",
+  "alias": "rename-state-since",
   "alias_explicit": false,
   "area": [
     "backend"
@@ -9,9 +9,23 @@
     "a_3C3gtMFax"
   ],
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3C4XCTxc1",
+      "body": "Rewritten 2026-12-05 against `docs/contracts.md`, the design card a_3C3gtMFax asked for. The description now says which sections this card builds, when it is done and where it sits in the order. The decisions behind it are in Fencil at level `none` unless the description says otherwise; the owner ruled only that both contracts stay 0.x (`contracts-stay-0x`).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796493554655
+    },
+    {
+      "id": "c_3C65mjDap",
+      "body": "Amended after the second design review of `docs/contracts.md`: `state_since_ms` takes a new field number, since its meaning changes and a linked daemon of another build must not read one as the other.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796497267376
+    }
+  ],
   "created_at_millis": 1796490623828,
   "creator": "Alexander Terp",
-  "description": "None of these has shipped in a release, so renaming them now breaks nobody:\n\n- `last_input_ms` is a point in time, not a length of time: `last_input_at_ms`.\n- `Pane.context` and the guard `expect_context` are a generation counter, and sit beside `context_used` and `context_tokens`: `context_generation`.\n- `muster window --json` has `since` and `unread_input.since` as float seconds since the epoch, beside fields ending `_ms` (`crates/muster-cli/src/render.rs:1612-1620, 1730-1760`; `docs/cli/window.md:236-240, 265, 294`): `since_ms`.\n\nRead by a reviewer. Rename in the schema, the JSON outputs, Lua and the docs together.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "**Builds** `docs/contracts.md`, section 3.1 (rules 3 and 7) and the rows of 3.2 they name.\n\n- `Pane.since_ms` to `state_since_ms`, under a new field number since it will date the published state (a_3C3IxeU3o), `Pane.last_input_ms` to `last_input_at_ms`, `Pane.context` to `context_generation`, in the API, the daemon protocol, Lua and both JSON outputs. `Presence.last_input_ms` to `last_input_at_ms` too.\n- `muster window --json`: `state_since_ms` and `unread_input.since_ms` in milliseconds replace the float-second `since` fields.\n- `context_used` keeps its name (rule 7), documented as a percent.\n\n**Done when** no `since`, `since_ms`, `last_input_ms` or bare `context` field remains on a pane in any schema or JSON output, and `docs/cli/window.md` and `docs/cli/api.md` use the new names.\n\n**Order** one of the naming cards; first among them is cheapest, since the others add fields under these rules.\n\n**What the review found**\n\nNone of these has shipped in a release, so renaming them now breaks nobody:\n\n- `last_input_ms` is a point in time, not a length of time: `last_input_at_ms`.\n- `Pane.context` and the guard `expect_context` are a generation counter, and sit beside `context_used` and `context_tokens`: `context_generation`.\n- `muster window --json` has `since` and `unread_input.since` as float seconds since the epoch, beside fields ending `_ms` (`crates/muster-cli/src/render.rs:1612-1620, 1730-1760`; `docs/cli/window.md:236-240, 265, 294`): `since_ms`.\n\nRead by a reviewer. Rename in the schema, the JSON outputs, Lua and the docs together.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Its direction then is replaced by the design above.\n",
   "id": "a_3C3IxDkcV",
   "labels": [
     "ai-lo"
@@ -21,9 +35,9 @@
   "tags": [
     "review-2026-12-05"
   ],
-  "title": "Fields added for 0.31 are missing their unit or say the wrong thing: last_input_ms, context, since",
+  "title": "Rename state_since_ms, last_input_at_ms and context_generation everywhere, and take seconds out of window --json",
   "type": "enhancement",
-  "updated_at_millis": 1796491545809,
+  "updated_at_millis": 1796497267376,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490623828}
   ]

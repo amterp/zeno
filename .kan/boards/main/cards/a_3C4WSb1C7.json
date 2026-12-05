@@ -1,0 +1,42 @@
+{
+  "_v": 4,
+  "alias": "the-api-offers",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocked_by": [
+    "a_3C3gtMFax",
+    "a_3C3IhDXGf"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3C5dka2sB",
+      "body": "Updated after the design review of `docs/contracts.md`: a queued verb's answer says how the operation stands, `api.operation` lets a client that missed the ending event ask, cancel is `api.cancel` since an operation is not always about a pane, and `msg.ring` from a program takes no holding guard.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796496189725
+    },
+    {
+      "id": "c_3C65rRv8L",
+      "body": "Amended after the second design review of `docs/contracts.md`: `api.operation` and `api.cancel` say what they take and which daemon answers them.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796497270295
+    }
+  ],
+  "created_at_millis": 1796493526287,
+  "creator": "Alexander Terp",
+  "description": "**Builds** `docs/contracts.md`, sections 6.1 and 6.2.\n\n- `pane.type` (today's `pane.type_when_ready`, promised to programs), `msg.ring` (today's `msg.wake_again`, without its guard: a program cannot read a holding), `api.cancel`, and `api.operation`, which reads how an operation stands without submitting anything. Both take `operation` and are asked of the daemon the verb was sent to, which asks the daemon that acts when the work was carried. A program's operations belong to its name and the daemon it asked.\n- `pane.compact`, `pane.clear`, `pane.close` and `msg.post` take `operation`, `expect`, `unless` and, where they queue, `give_up_after_ms`. `pane.close` takes `with_maker`; `msg.post` takes `between` and `about`. `expect` is a message with one `optional` field for each field of 4.3 and a list, `absent`, of the fields expected absent.\n- A queued verb is answered once queued, with `standing` and the `submission` number its ending will carry, as 6.1's table says: DONE when taken up now, ALREADY_SO for a repeat of work in flight or done, UNKNOWN, or REFUSED.\n- `IntentEnded` on `TOPIC_PANES` says how it ended: `pane`, `verb`, `operation`, `submission`, `client`, `outcome`, `reason`, `guard`, `step`.\n- `muster events --json` prints it as `intent_ended`, with the message under `intent`.\n\n**Done when** a client test queues a compaction under an operation, repeats it and reads ALREADY_SO with `standing` `queued`, cancels it, reads `IntentEnded` with `cancelled`, and then reads `none` from `api.operation`; a client that never subscribed reads a finished compaction's `done` from `api.operation`; `docs/cli/api.md` lists the requests.\n\n**Order** after a_3C3IhDXGf. The CLI verbs `muster msg ring`, `muster pane cancel` and typing when ready need their grammar first; the card for the later pass over the CLI holds that.\n",
+  "id": "a_3C4WSb1C7",
+  "position": "b2h",
+  "provenance": "approved",
+  "tags": [
+    "contracts"
+  ],
+  "title": "The API offers programs the verbs: pane.type, msg.ring, api.cancel, api.operation, guards on close and post, and IntentEnded",
+  "type": "feature",
+  "updated_at_millis": 1796497270295,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796493526287}
+  ]
+}

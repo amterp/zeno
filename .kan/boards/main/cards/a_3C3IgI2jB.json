@@ -1,14 +1,38 @@
 {
   "_v": 4,
-  "alias": "the-compatibility",
+  "alias": "a-golden-file-holds",
   "alias_explicit": false,
   "area": [
     "testing"
   ],
+  "blocked_by": [
+    "a_3C3IzUCs0",
+    "a_3C3gtMFax"
+  ],
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3C4XE9NGn",
+      "body": "Confirmed, and stated in `docs/contracts.md`, section 7. Build it before the naming cards (a_3C3IxDkcV, a_3C3IxeU3o, a_3C3IgkXUr, a_3C3IojIQa, a_3C3IzUCs0) if it is cheap to: each of them renames fields on purpose and raises the API's minor, which is the case the check has to let through.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796493555691
+    },
+    {
+      "id": "c_3C5dlqxum",
+      "body": "Rewritten after the design review of `docs/contracts.md`. The card's premise was partly wrong: the baseline's descriptor comparison already makes a renamed field, enum value or oneof raise the API's minor. The gap is the envelope and the printing rule, which no descriptor shows, so the card now builds a golden file for the stream.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796496190506
+    },
+    {
+      "id": "c_3C65qfaf6",
+      "body": "Amended after the second design review of `docs/contracts.md`: the golden file is held to a shipped copy of itself, so editing the file alone cannot hide a change within one minor.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796497269814
+    }
+  ],
   "created_at_millis": 1796490613344,
   "creator": "Alexander Terp",
-  "description": "`muster events --json` takes its keys from the API schema's field names and enum value names (`crates/muster-cli/src/events.rs:575-655`), and `docs/cli/api.md:534-537` promises those names are stable from 1.0. The check that guards the schema, `crates/muster-baseline`, compares numbers and types only: it allows a rename and ignores which `oneof` a field belongs to (`crates/muster-baseline/src/lib.rs:10-12`). Moving `canvas = 19` into the `body` oneof during this work passed unflagged, and that changed the JSON a consumer reads.\n\nVerified by reading.\n\n**Fix**\n\nFor messages reachable from `Event` and `Snapshot`, also check field names, enum value names and oneof membership against the baseline.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "**Builds** `docs/contracts.md`, section 7.\n\n- A recorded stream, checked in: a snapshot, one of every event and the `ended` line, covering an absent field, an unset oneof, an unknown enum value, an integer past 2^53, an empty array and an array holding `null`. A test prints the same messages and compares.\n- The file is held as the schema is: a copy as the last release shipped is kept beside it, and the file may differ from that copy only when the API's minor is above the copy's. A change to the envelope the CLI writes around each message, or to the reflection rule, shows in no descriptor, so without the file it could share a minor with the old stream.\n- Reflection prints a oneof as a key with the oneof's name holding the name of the arm that is set, beside the arm, and `null` when none is set. Today only the arm prints. (a_3C3IgkXUr renames the pane's oneof; this card makes the rule general.)\n- `epoch` is drawn from the whole unsigned 64-bit range and prints with every digit; `docs/cli/api.md` tells a reader not to parse it as a double.\n\nThe descriptor comparison in `crates/muster-baseline` stays as it is.\n\n**Done when** the test runs in the gate, and fails when the envelope gains a key, when a oneof's printing changes, and when the golden file changes without the API's minor.\n\n**Order** after a_3C3IzUCs0, which changes how a plugin's value prints, so the file is recorded once.\n\n**What the review found, and what was wrong in it**\n\n`muster events --json` takes its keys from the API schema's field names and enum value names (`crates/muster-cli/src/events.rs:575-655`). The 2026-12-05 review said the check that guards the schema compares numbers and types only, so a rename passes unflagged. That is half the picture: `breaks` in `crates/muster-baseline/src/lib.rs` checks wire compatibility and does allow a rename, but `same_schema` compares the whole descriptors, names and oneofs included, and `version_rule` fails any difference that does not raise the minor. So a rename already costs a minor. What nothing checks is the part of the stream that is not in the schema: the envelope keys and the printing rule.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work, and corrected by the design review of `docs/contracts.md`.\n",
   "id": "a_3C3IgI2jB",
   "labels": [
     "ai-lo"
@@ -18,9 +42,9 @@
   "tags": [
     "review-2026-12-05"
   ],
-  "title": "The compatibility check lets a field be renamed, though events --json promises stable names",
+  "title": "A golden file holds the muster events --json stream, and a oneof prints its name",
   "type": "chore",
-  "updated_at_millis": 1796490613344,
+  "updated_at_millis": 1796497269814,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490613344}
   ]

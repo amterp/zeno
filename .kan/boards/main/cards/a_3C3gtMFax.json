@@ -5,12 +5,21 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3C6FUsx4D",
+      "body": "**Written.** `docs/contracts.md` is the design: the names the Lua plugin API, the API for programs, `muster events --json`, the daemon protocol and `muster window --json` share (section 3), six verbs with one set of guards, operations and endings for plugins, programs and the CLI (section 4), the Lua API (5), the API and events stream (6 and 7), three plugins written against it (8), and every difference from today's tree (9). `docs/lua-plugins.md` keeps the runtime's design, and its sections on the API now point at the new file. Eight decisions are new in Fencil and six revised. The 15 cards this one blocked are rewritten to build named sections, seven cards are new, and two are closed because another card builds what they asked for. No production code changed, and nothing was built or run.\n\n**Reviewed.** One Codex reviewer read the design against the tree three times and returned 18, 17 and 6 findings. Its verdict was \"not ready\" each time. I accepted every finding and fixed it in the spec, the cards and Fencil; three of the second round's I accepted in part, declining a read path for a daemon built before the new daemon-to-daemon feed, a settings revision in the sample `budget` plugin, and importing the old plugins' markers. The six fixes to the last round were not reviewed again. Most findings were places where a listing in section 8 lost something `compaction` or `helpers` does today, so the card that ports them (a_3C4WTJfjE) keeps today's plugin tests as the judge.\n\n**For the owner to check.**\n\n1. `shared-verbs`: six verbs replace the nine Lua intents, and `close_orphan`, `tell_maker`, `tell_person` and `wake_again` go.\n2. `lua-records-are-api-records`: a Lua pane, group, entry and post are the API's records, and a pane says its activity as numbered episodes (section 3.2).\n3. `plugin-runtime-paces-intents` and `plugin-submission-ids`: a plugin is written as a watch, and an `operation` kept by two daemons makes a repeat safe (sections 4.4, 5.4, 5.5).\n4. `plugin-ports-import-no-old-markers`, which you have not ruled on: the first upgrade to a ported plugin can repeat one notice for an episode still live, and the tests that import an older daemon's markers go. `lua-agent-plugins` says a port never weakens tests; I read this as a test adapting to a behavior that changes, and you may read it otherwise.\n5. `carried-intent-completions-pushed`, also yours to rule on: a daemon built before the new feed is shown as `too_old` and shares no panes or groups with a newer one until a takeover replaces it.\n6. Section 8's behavior changes: three in `compaction` (8.1) and three in `helpers` (8.2).\n\n`fencil review` lists the records. a_3C4WVEKo8 holds what the design noticed about file formats and CLI grammar, which were out of scope.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796497640708,
+      "updated_at_millis": 1796497646124
+    }
+  ],
   "created_at_millis": 1796491544006,
   "creator": "Alexander Terp",
   "description": "Muster's contracts for other people's code were built feature by feature on 2026-12-03 and 12-04, and nobody designed them as a whole. The 2026-12-05 review found the result: a Lua API shaped by the three Rust features it was ported from, four idempotency keys, guards spelled differently per intent, a public API that carries daemon-to-daemon traffic, and one fact (a pane's state, its kind, how a post is delivered) named differently in Lua, the API, the daemon protocol and the JSON outputs. `docs/lua-plugins.md` was written before the build and no longer matches it. About 65 Fencil decisions on these formats were chosen by whichever agent was building.\n\nThe review's cards fix these one finding at a time. Built separately by different agents, they would produce a second round of the same drift, so one author settles the contract first. The owner, 2026-12-05, on \"All the stuff that really we need to get right and ideally we don't need to change long term, the public API and stuff like that\": \"do it\".\n\n**Scope**\n\n- The Lua plugin API, version 1: events, intents, guards, idempotency, timers, settings, the store, the UI slots, records and events a plugin publishes, actions and commands, and the rule for versioning it.\n- The public API (`proto/muster_api.proto`) and `muster events --json`: what a program is promised and from which version, what is daemon-to-daemon only, the pane kind, the state fields, `Features`.\n- The vocabulary those share with the daemon protocol and `muster window --json`: one name per fact.\n\nOut of scope, for a later and smaller pass: the file formats (harness directory, package manifest, `plugin.toml`) and the CLI's grammar, except where they use the shared vocabulary.\n\n**What it produces**\n\n1. A spec in `docs/` that is the contract: every function, event, intent, field and name, with what is promised and from when, and a list of what changes from what is built today.\n2. Fencil records for the choices, with the few one-way questions put to the owner through `fencil ask`. Decisions recorded at an owner level are constraints.\n3. The cards that wait on this one, rewritten so each builds a named part of the spec; new cards for what is missing; superseded cards closed with a comment.\n4. A review of the spec by an agent of the other model family before the owner reads it.\n\nNo production code changes under this card. The proof that the Lua API is right is on paper: the built-in plugins, and one plugin a third party would write, expressed in it with less hand-written bookkeeping than today.\n\nThe cards blocked by this one are released when it is done.\n",
   "id": "a_3C3gtMFax",
-  "position": "Zr",
+  "position": "Zg",
   "provenance": "approved",
   "related": [
     "a_3C3IfIKSo",
@@ -24,9 +33,10 @@
   ],
   "title": "Design the plugin and API contract as one spec: Lua API v1, the public API's promise, events --json and the names they share",
   "type": "chore",
-  "updated_at_millis": 1796491616131,
+  "updated_at_millis": 1796497646124,
   "history": [
     {"field":"column","value":"next","at":1796491544006},
-    {"field":"column","value":"in-progress","at":1796491616131}
+    {"field":"column","value":"in-progress","at":1796491616131},
+    {"field":"column","value":"review","at":1796497640901}
   ]
 }
