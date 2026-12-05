@@ -142,6 +142,8 @@ if [ -f "$HOME/fake-agent-resume-blocked" ]; then
     for arg do
         if [ "$arg" = "--resume" ]; then
             state=blocked
+            stty igncr
+            heedless=yes
             break
         fi
     done

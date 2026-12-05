@@ -8732,8 +8732,8 @@ fn date_state(
     if record.agent_state() != proto::AgentState::Blocked {
         return;
     }
-    if again && let Some(since) = *blocked_since_ms {
-        record.state_since_ms = Some(since);
+    if again {
+        record.state_since_ms = *blocked_since_ms;
     }
     *blocked_since_ms = record.state_since_ms;
 }

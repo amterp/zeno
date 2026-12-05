@@ -98,6 +98,20 @@ fn a_pane_met_at_a_dialog_after_restart_still_tells_the_person() {
     let (messages, _) = crate::linked::read(&mut control, &proto::msg_request::Caller::default());
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert!(messages[0].contains("has been at a dialog"), "{messages:?}");
+
+    daemon.type_into("p1", "");
+    daemon.until_agent("p1", proto::AgentState::Working);
+    daemon.until_agent("p1", proto::AgentState::Blocked);
+    let same = snapshot(&mut control);
+    assert_eq!(record(&same, "p1").state_since_ms, None, "the same dialog is still undated");
+
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    daemon.until_agent("p1", proto::AgentState::Blocked);
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    let (again, _) =
+        crate::linked::read(&mut daemon.connect(), &proto::msg_request::Caller::default());
+    assert!(again.is_empty(), "told the person of the same dialog again: {again:?}");
 }
 
 /// A word that could be a prompt or a flag's value carries none of the rest, rather than risk
