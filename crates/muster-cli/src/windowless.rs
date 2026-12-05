@@ -1622,13 +1622,8 @@ fn adapter_of(pane: &daemon_proto::Pane) -> Adapter {
 
 /// What a machine is called when no window has named it: its host name.
 fn this_machine() -> String {
-    let mut name = [0u8; 256];
-    // SAFETY: the buffer is valid for its length, and gethostname writes at most that many
-    // bytes into it.
-    let named = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } == 0;
-    let end = name.iter().position(|byte| *byte == 0).unwrap_or(name.len());
-    let host = String::from_utf8_lossy(&name[..end]).into_owned();
-    if named && !host.is_empty() { host } else { "this-machine".to_string() }
+    let host = muster_core::host::name();
+    if host.is_empty() { "this-machine".to_string() } else { host }
 }
 
 /// Every tab and pane the daemon holds, in the shape of a window's answer.

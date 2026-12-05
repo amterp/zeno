@@ -1951,6 +1951,9 @@ message Plugins {
   string builtin = 3;
   // DisablePlugin with all_user is in force.
   bool user_disabled = 4;
+  // Since 1.20. Who sent the push that runs, as the pusher named itself in SetPlugins: "Muster
+  // 0.31.0 on studio". Empty when nothing was pushed.
+  string pushed_by = 5;
 }
 
 enum PluginSourceKind {

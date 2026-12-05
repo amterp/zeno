@@ -384,7 +384,7 @@ impl Control {
         self.ask(session(session_request::Request::SetPlugins(session_request::SetPlugins {
             plugins,
             settings_json: settings_json.to_string(),
-            pushed_by: format!("Muster {}", env!("CARGO_PKG_VERSION")),
+            pushed_by: pusher(),
         })))
     }
 
@@ -591,6 +591,16 @@ fn read_messages(
     }
     log::info("daemon.control.ended", fields! { "why" => why });
     deliver(Delivered::Ended(why), requests);
+}
+
+/// Who a push came from, for `muster plugin status`: two apps pushing to one daemon are usually on
+/// two machines, so the machine is named as well as the version.
+fn pusher() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    match muster_core::host::name() {
+        host if host.is_empty() => format!("Muster {version}"),
+        host => format!("Muster {version} on {host}"),
+    }
 }
 
 #[cfg(test)]

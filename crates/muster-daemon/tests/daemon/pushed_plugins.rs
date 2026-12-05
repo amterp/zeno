@@ -78,6 +78,7 @@ fn a_pushed_init_lua_runs_after_the_built_in_plugins_and_is_listed_as_the_users(
     assert_eq!(user.source(), proto::PluginSourceKind::User);
     assert_eq!(user.health(), proto::PluginHealth::Running, "{plugins:?}");
     assert_eq!(report(&plugins, "compaction").health(), proto::PluginHealth::Running);
+    assert_eq!(listed(&mut control).pushed_by, "a test", "the list says who sent what runs");
     loads(&daemon, 1);
 }
 

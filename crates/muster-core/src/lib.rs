@@ -24,6 +24,7 @@ pub mod floating;
 pub mod focus_history;
 pub mod font;
 pub mod harnesses;
+pub mod host;
 pub mod helpers;
 pub mod input;
 pub mod intent;

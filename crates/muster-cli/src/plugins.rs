@@ -130,6 +130,8 @@ fn request_of(task: &PluginTask) -> daemon_proto::session_request::Request {
 struct Answered {
     target: Target,
     reports: Result<Vec<daemon_proto::PluginReport>, Trouble>,
+    /// Who sent the plugins it runs, when it said; empty when nothing was pushed to it.
+    pushed_by: String,
 }
 
 fn of_daemons(
@@ -142,8 +144,16 @@ fn of_daemons(
     let answers: Vec<Answered> = targets(environment)?
         .into_iter()
         .map(|target| {
-            let reports = ask(&target, request.clone()).and_then(|answer| reports_in(task, answer));
-            Answered { target, reports }
+            let answer = ask(&target, request.clone());
+            let pushed_by = match &answer {
+                Ok(daemon_proto::Answer {
+                    detail: Some(daemon_proto::answer::Detail::Plugins(plugins)),
+                    ..
+                }) => plugins.pushed_by.clone(),
+                _ => String::new(),
+            };
+            let reports = answer.and_then(|answer| reports_in(task, answer));
+            Answered { target, reports, pushed_by }
         })
         .collect();
     // A plugin named is on some daemons and not others; nowhere at all is the failure.
@@ -267,7 +277,10 @@ fn said(task: &PluginTask, answers: &[Answered]) -> String {
                     lines.push(format!("{indent}{}", listed(report, width)));
                 }
             }
-            PluginTask::Status(_) => {
+            PluginTask::Status(name) => {
+                if name.is_none() && !answered.pushed_by.is_empty() {
+                    lines.push(format!("{indent}Pushed by {}.", answered.pushed_by));
+                }
                 if reports.is_empty() {
                     lines.push(format!("{indent}No plugins."));
                 }
@@ -341,6 +354,7 @@ fn detailed(report: &daemon_proto::PluginReport) -> Vec<String> {
 
 fn said_json(task: &PluginTask, answers: &[Answered]) -> Value {
     let mut plugins = Vec::new();
+    let mut pushes = Vec::new();
     let mut failed = Vec::new();
     for answered in answers {
         let (machine, socket) =
@@ -348,13 +362,18 @@ fn said_json(task: &PluginTask, answers: &[Answered]) -> Value {
         match &answered.reports {
             Ok(reports) => {
                 plugins.extend(reports.iter().map(|report| report_json(report, machine, &socket)));
+                if !answered.pushed_by.is_empty() {
+                    pushes.push(json!({
+                        "machine": machine, "daemon": socket, "pushed_by": answered.pushed_by,
+                    }));
+                }
             }
             Err(trouble) => failed.push(json!({
                 "machine": machine, "daemon": socket, "error": trouble.detail(),
             })),
         }
     }
-    let mut document = json!({ "plugins": plugins, "failed": failed });
+    let mut document = json!({ "plugins": plugins, "pushes": pushes, "failed": failed });
     if let PluginTask::Forget(name) = task {
         document = json!({ "forgot": name, "failed": failed });
     }
@@ -514,5 +533,26 @@ mod tests {
         report.package.clear();
         let line = anstream::adapter::strip_str(&listed(&report, 7)).to_string();
         assert_eq!(line, "greeter  1.0.0 · from a package · running");
+    }
+
+    /// `status` with no plugin named says who pushed what runs, so a person with two machines
+    /// pushing to one daemon can tell whose config it is running.
+    #[test]
+    fn status_names_who_pushed_the_plugins() {
+        let answered = |pushed_by: &str| Answered {
+            target: Target { machine: "devenv".into(), socket: "/s".into() },
+            reports: Ok(Vec::new()),
+            pushed_by: pushed_by.into(),
+        };
+        let pushed = [answered("Muster 0.31.0 on studio")];
+        let text = anstream::adapter::strip_str(&said(&PluginTask::Status(None), &pushed)).to_string();
+        assert_eq!(text, "Pushed by Muster 0.31.0 on studio.\nNo plugins.");
+        let named = said(&PluginTask::Status(Some("compaction".into())), &pushed);
+        assert!(!named.contains("Pushed by"), "{named}");
+        let json = said_json(&PluginTask::Status(None), &pushed);
+        assert_eq!(json["pushes"][0]["pushed_by"], "Muster 0.31.0 on studio");
+        assert_eq!(json["pushes"][0]["machine"], "devenv");
+        let nothing = said_json(&PluginTask::Status(None), &[answered("")]);
+        assert_eq!(nothing["pushes"], json!([]));
     }
 }

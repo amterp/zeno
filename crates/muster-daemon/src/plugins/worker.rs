@@ -742,6 +742,7 @@ impl Worker {
             plugins: self.reports(),
             builtin: self.builtin.display().to_string(),
             user_disabled: self.user_disabled,
+            pushed_by: self.pushed.as_ref().map(|push| push.pushed_by.clone()).unwrap_or_default(),
         };
         Reply { detail: Some(Box::new(proto::answer::Detail::Plugins(plugins))), ..Reply::done() }
     }
