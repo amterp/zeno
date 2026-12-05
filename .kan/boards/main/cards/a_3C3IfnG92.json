@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "a-program-s-api",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796490613037,
+  "creator": "Alexander Terp",
+  "description": "When a program submits an intent over the API, the daemon keys it by the client name the program gave in `Hello`, and requires that name to fit the grammar of a plugin id (`crates/muster-daemon/src/api/intents.rs:196-215`). The schema says only that the name \"must not be empty\". Two things follow:\n\n- A client with an ordinary name is refused with no hint in the schema. `extras/api-client-go`'s own name would be.\n- Two runs of one program share a key. A client that restarts and numbers its submissions from 1 again within 10 minutes is answered with the earlier run's outcome, and its new intent is not carried out.\n\nVerified by reading.\n\n**Fix**\n\nKey submissions by an id the daemon issues per connection, or require a random id from the client. Either document the grammar in the schema or derive a valid id from any name.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IfnG92",
+  "position": "ZB",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "A program's API submissions are keyed by its Hello client name, which must fit the plugin-id grammar",
+  "type": "bug",
+  "updated_at_millis": 1796490613037,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796490613037}
+  ]
+}

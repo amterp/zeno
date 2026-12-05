@@ -1,0 +1,30 @@
+{
+  "_v": 4,
+  "alias": "a-group-s-default",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocked_by": [
+    "a_3C3IlYj5o"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796490612186,
+  "creator": "Alexander Terp",
+  "description": "`muster.group_defaults` lets a Lua plugin declare the policy new groups start with. Its one user, `plugins/conversation/init.lua`, restates `Policy::default()`. As a mechanism it has gaps a config key would not:\n\n- Until a plugin publishes a declaration, and on a new SSH daemon until a window attaches and pushes plugins, groups are made with the daemon's own default.\n- When two plugins declare defaults, the later load replaces the earlier one's whole policy.\n- `muster msg group new --policy` still creates the group and then appends a `set_policy` entry (`crates/muster-msg/src/service.rs:1949-1958`). The Fencil decision `group-conversation-defaults` (level `none`) rejects that two-write path; `docs/lua-plugins.md:1492-1497` describes it.\n\nRead by a reviewer. A default policy is a setting with one answer per group name, which is what `config.toml` is for.\n\n**Question for the owner:** replace `muster.group_defaults` with config keys?\n\n**Recommendation:** `[msg.groups.default]` and `[msg.groups.\u003cname\u003e]` in `config.toml`, pushed to daemons with the other settings; one creation entry in the log, for `--policy` too; remove `muster.group_defaults`.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Build after the card on a group's starting policy being stored in full.\n",
+  "id": "a_3C3IeRHVS",
+  "labels": [
+    "blocked"
+  ],
+  "position": "ZE",
+  "provenance": "endorsed",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "A group's default policy is set in config.toml, not by muster.group_defaults in a plugin",
+  "type": "enhancement",
+  "updated_at_millis": 1796490685894,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796490612186}
+  ]
+}

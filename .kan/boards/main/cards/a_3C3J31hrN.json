@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "saving-a-theme-file",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490627427,
+  "creator": "Alexander Terp",
+  "description": "`config.toml` and plugin files are watched, and a save takes effect at once. A file in `~/.muster/themes/` is not: after saving one, a person has to run Reload to see it (`docs/configuration.md:480-481`). Someone tuning a theme does this once per color.\n\nRead by a reviewer.\n\nWatch `~/.muster/themes/` as the plugin directory is watched, and reload when the active theme's file changes.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3J31hrN",
+  "labels": [
+    "ai-hi"
+  ],
+  "position": "b4U",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "Saving a theme file takes effect without a manual Reload",
+  "type": "enhancement",
+  "updated_at_millis": 1796490627427,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490627427}
+  ]
+}

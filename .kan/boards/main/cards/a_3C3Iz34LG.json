@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "a-program-cannot",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490624974,
+  "creator": "Alexander Terp",
+  "description": "The API lets a program run a plugin's action, with gaps that make it hard to use correctly (`crates/muster-daemon/src/api/plugins.rs:259-340, 344-358`):\n\n- No request lists the actions; `ListPluginActions` exists only in the daemon protocol.\n- A run carries no operation id, so a client that retries after the 1-minute `UNKNOWN` answer may run the action twice.\n- An unknown action is refused with `UNSPECIFIED`.\n- `RunPluginCommand.pane` means the caller's pane when a program sends it and the target pane when a linked daemon does.\n\nRead by a reviewer.\n\n**Question for the owner:** is running plugin actions part of the API a program is promised, or only what linked daemons need?\n\n**Recommendation:** promise it: add a list request, an operation id with the same dedup as intents, a named refusal for an unknown action, and separate fields for the caller's pane and the target pane. Decide together with the card on daemon-to-daemon intents in the public API.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3Iz34LG",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b4L",
+  "provenance": "endorsed",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "A program cannot list plugin actions over the API or safely retry one",
+  "type": "enhancement",
+  "updated_at_millis": 1796490624974,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490624974}
+  ]
+}

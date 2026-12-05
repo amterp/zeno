@@ -1,0 +1,31 @@
+{
+  "_v": 4,
+  "alias": "the-public-api",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796490613915,
+  "creator": "Alexander Terp",
+  "description": "`proto/muster_api.proto` is the API of MIP-10, meant to become stable for other people's programs. It now also carries what one daemon sends another to have a plugin's intent carried out on the pane's own machine: `TellPerson.HoldingGuard{first, revision, epoch}`, `block_since_ms`, `delivery_key`, `Submission.plugin`, `WakeAgain`, `TypeWhenReady` and `CloseOrphan` (`proto/muster_api.proto:698-708, 1349-1386`).\n\nA program cannot use these fields: no API reply gives it the revision, the holding state or the epoch they must carry, and `epoch` here is not the subscription's epoch of the same name. Once the API is declared stable they can no longer change, though only daemons use them and their shape follows the Lua runtime's internals.\n\nThe schema was verified by reading; that no reply supplies the values was read by a reviewer.\n\n**Question for the owner:** do daemon-to-daemon plugin intents stay on the public API?\n\n**Recommendation:** move them to frames of the daemon protocol, which makes no promise to outside programs. If they must stay on the API, put them under a `peer.*` namespace that the stability promise names as excluded.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IhDXGf",
+  "labels": [
+    "blocked"
+  ],
+  "position": "Z8",
+  "provenance": "endorsed",
+  "related": [
+    "a_3C3Iz34LG",
+    "a_3C3IgkXUr"
+  ],
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "The public API carries the plugin intents one daemon sends another",
+  "type": "enhancement",
+  "updated_at_millis": 1796490686688,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796490613915}
+  ]
+}

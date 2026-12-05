@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "decide-whether-a",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490619205,
+  "creator": "Alexander Terp",
+  "description": "A command run in a pane proves which pane it is in two ways: Muster walks its process ancestry to a pane, or the command presents `MUSTER_PANE_TOKEN`, added so a detached worker that has left the pane's process tree can still act as the pane (`docs/cli/limits.md:585-600`; `crates/muster-daemon/src/control.rs:784-798`). The review found no stated rule for which of the two wins.\n\nThe token is an environment variable, so every child of the pane inherits it unless a harness strips it, as OpenCode's plugin does (`extras/harnesses/opencode` `muster.js:184`). Any process an agent starts can then act as that agent.\n\nRead by a reviewer.\n\n**Question for the owner:** token first for every verb, or process ancestry first with the token as the exception?\n\n**Recommendation:** process ancestry first. The token is accepted only when the walk finds no pane, and only for the verbs a detached worker needs. Decide before more is built on the token.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IpiuSk",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b41",
+  "provenance": "endorsed",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "Decide whether a pane's identity comes from its token first or from its process first",
+  "type": "chore",
+  "updated_at_millis": 1796490619205,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490619205}
+  ]
+}

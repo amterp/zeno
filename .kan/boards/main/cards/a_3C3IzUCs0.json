@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "plugin-records-and",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490625241,
+  "creator": "Alexander Terp",
+  "description": "A consumer of what plugins publish has to special-case each message (`proto/muster_api.proto:973-996`; `crates/muster-cli/src/events.rs:452-458, 473-494`):\n\n- `PluginRecord` has `source`; `PluginRecordRemoved` and `PluginEvent` do not, so a consumer cannot tell which plugin layer removed a record or sent an event.\n- A record does not say whether it is durable.\n- In `muster events --json` a record's value is JSON inside a string, to be parsed a second time.\n- `pane` is a string in `pane_closed` and an object in `pane_appeared` and `pane_changed`.\n\nRead by a reviewer.\n\nGive the three plugin messages the same identifying fields, add a durable flag, emit the value as JSON, and make `pane` one shape. None of this has shipped in a release.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IzUCs0",
+  "labels": [
+    "ai-lo"
+  ],
+  "position": "b4M",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "Plugin records and events have uneven shapes in the API and in events --json",
+  "type": "enhancement",
+  "updated_at_millis": 1796490625241,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490625241}
+  ]
+}

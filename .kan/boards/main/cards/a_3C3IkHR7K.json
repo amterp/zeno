@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "docs-describe-lua-ui",
+  "alias_explicit": false,
+  "column": "next",
+  "created_at_millis": 1796490615804,
+  "creator": "Alexander Terp",
+  "description": "These passages contradict the code as of 2026-12-05. Each is wrong in a way that misleads a plugin author or a person reading `muster docs`.\n\n`docs/lua-plugins.md`:\n\n- Line 6 says \"Nothing in it is built yet\". Most of it is.\n- Section 11 (\"plus the ui table\"), 11.4 and 12.1-12.2 describe `ui.banner`, `ui.pick` and `ui.input`. No `ui` table exists; `store.rs:42-44` reserves banners that nothing writes. Mark the three as not built, and list them in section 20.2. a_3BTEkz7gO decides whether `ui.banner` survives beside `muster.tell_person`.\n- Section 7.2, lines 817 and 832: the memory cap does not bound a slow pattern match, and an old load's completions are not discarded (see the cards on the plugin worker and on the `op` counter).\n- Section 6.1, lines 615-651, says OSC 7501 decides `state` and that \"nothing emits osc7501\". As built it sets only the display state (`crates/muster-daemon/src/session.rs:5120`).\n\nElsewhere:\n\n- `docs/cli/packages.md:85-87` says daemons run no package plugins. They have since 27a7ce77a.\n- `docs/cli/plugins.md:276-277` says records and decorations reach no client and that busy answers unknown. All three are built.\n- `docs/architecture.md` says \"The daemon ships `compaction` and `helpers`\". It ships five: `compaction`, `helpers`, `stalls`, `wake`, `conversation`.\n- `docs/cli/adapters.md:297-301` and the Fencil decision `harness-directory-precedence` leave out the package layer.\n- `AGENTS.md`, \"Configuring\", never mentions `resume.toml`, which the daemon reads itself.\n- `docs/configuration.md:531-533`: the paragraph on tab and pane colors sits under \"### Packages\".\n- `crates/muster-cli/src/args.rs:258-262`: the comment names only five verbs that work without a window.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. The `lua-plugins.md` items were verified by reading; the rest were read by reviewers.\n",
+  "id": "a_3C3IkHR7K",
+  "labels": [
+    "ai-hi"
+  ],
+  "position": "Zr",
+  "provenance": "approved",
+  "related": [
+    "a_3C3IlzYBL",
+    "a_3C3IiWT9Q",
+    "a_3BTEkz7gO"
+  ],
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "Docs describe Lua UI that is not built and say built things are missing",
+  "type": "docs",
+  "updated_at_millis": 1796490686301,
+  "history": [
+    {"field":"column","value":"next","at":1796490615804}
+  ]
+}

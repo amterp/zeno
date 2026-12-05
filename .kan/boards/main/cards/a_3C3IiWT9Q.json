@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "reloading-a-plugin",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796490614716,
+  "creator": "Alexander Terp",
+  "description": "An intent submitted without an `op` gets an automatic one, `#1`, `#2` and so on, counted from the start of each load (`crates/muster-lua/src/plugin.rs:1193-1197`). The daemon's table of in-flight intents is keyed by plugin, pane and op, and it outlives a reload (`crates/muster-daemon/src/plugins/intents.rs:371-374`; `runtime.rs:399-403, 586-605, 889-893`). So after a person saves a plugin, its first call with no `op` can match the previous load's `#1`: the call returns that old intent's id and does nothing. The old intent's completion is then delivered to the new load, where `docs/lua-plugins.md` (section 7.2, lines 830-832) says it is discarded.\n\nRead by a reviewer in the cited code; not reproduced.\n\n**Fix**\n\nPut a load generation in every automatic op and on every submission, so an old load's work can neither match a new call nor complete into the new load. A test: submit with no `op`, reload before it completes, submit again.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IiWT9Q",
+  "position": "Z5",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "Reloading a plugin restarts its automatic op numbers while the daemon still holds the old load's",
+  "type": "bug",
+  "updated_at_millis": 1796490614716,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796490614716}
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "a-package-source",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "created_at_millis": 1796490617142,
+  "creator": "Alexander Terp",
+  "description": "`[packages]` in `config.toml` takes a `source`, and Muster passes it to git as a positional argument with no `--` before it. A source of `--upload-pack=\u003ccommand\u003e` is read by git as an option, and git runs the command. It is reached by `muster package fetch`, `update` and `update --auto`, so a config file copied from somewhere else, or a package entry pasted from a README, runs a command at the next launch update.\n\n**Evidence**\n\n- `fetch_branch` and `ensure_commit` pass the source positionally: `crates/muster-cli/src/package/git.rs:59,79`.\n- `is_url` accepts the string: `crates/muster-cli/src/package.rs:580-588`.\n- Reproduced during the review against a scratch bare repository with git arguments in the same order: the marker file the injected command writes was created.\n\n**Fix**\n\nRefuse a source that starts with `-`, and pass `--` before the source in every git call. Add a test for both.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3ImQfex",
+  "labels": [
+    "ai-hi"
+  ],
+  "position": "Zm",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "A package source starting with --upload-pack= makes git run a command",
+  "type": "bug",
+  "updated_at_millis": 1796490617142,
+  "history": [
+    {"field":"column","value":"next","at":1796490617142}
+  ]
+}

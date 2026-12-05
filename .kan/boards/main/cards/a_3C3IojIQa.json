@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "urgent-means-four",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490618571,
+  "creator": "Alexander Terp",
+  "description": "`--urgent` was replaced by `--now` and `--when-idle`, but the word `urgent` stayed behind in four places with four meanings:\n\n- The policy key `urgent` lists who may post against the group's `delivery`, in either direction (`crates/muster-msg/src/policy.rs:21-24`).\n- The daemon protocol's `Post.urgent` means `--now` (`proto/muster_daemon.proto:1378`).\n- `Notice.urgent` is a count (`crates/muster-msg/src/service.rs:1803`).\n- The API's `Post.urgent` is set only in groups that deliver when idle (`proto/muster_api.proto:1600-1606`).\n\nAround it: `when_idle` is a bool on the wire where TOML and Lua say `delivery`; refusals are named `not_urgent` and `urgent_unsupported`; Lua has `msg.posted.urgent`.\n\nThe policy list also gates the polite direction. In a group that delivers now with `urgent = [\"director\"]`, a member's `--when-idle` is refused (`policy.rs:118-123`; `docs/cli/msg.md:174`), though waiting for idle interrupts nobody.\n\nRead by a reviewer.\n\n**Question for the owner:** rename, and stop gating `--when-idle`?\n\n**Recommendation:** a `Delivery` enum on every wire and in Lua; rename the policy key to `may_override`; gate only `--now` in a group that delivers when idle.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IojIQa",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b3z",
+  "provenance": "endorsed",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "urgent means four different things across the policy key, the two wires and Lua",
+  "type": "enhancement",
+  "updated_at_millis": 1796490618571,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490618571}
+  ]
+}

@@ -2,17 +2,26 @@
   "_v": 4,
   "alias": "unattended-adapter",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3C3KY4P3I",
+      "body": "Instance from the 2026-12-05 review of the 12-03/12-04 work, verified by reading.\n\nWith `refresh_adapters_at_launch = true`, a launch runs the `differs` helper, and then the refresh, of every loaded adapter that has a refresh helper. That includes adapters from packages and from synced directories, for harnesses nobody installed on this machine: `refreshable()` is `installable()` (`crates/muster-cli/src/harness.rs:357-361`), and `check()` runs the helper (`crates/muster-cli/src/harness/helpers.rs:202`). The package update and the refresh start on separate threads with no order between them (`crates/muster-seam/src/handler.rs:3505-3513`). With a package's `auto_update`, a new commit's helpers run before anyone has read them. `docs/cli/packages.md` says \"Nothing in a package runs while it is checked\".\n\nWhat this adds to the card's direction:\n\n- At launch, refresh only the ids that have a record of adapter copies from an install a person ran on this machine.\n- Never run a package's or a synced directory's helper unattended.\n- Finish the package update before the refresh starts.\n- Have `muster package update` list the helpers a new commit added or changed.\n\nMoved to `next`: packages are new in 0.31, so it is the first release in which a third party's helper can run this way. Related: a_3C3ImrlwQ (a package replacing a shipped harness's adapter).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796490685047
+    }
+  ],
   "created_at_millis": 1796392055119,
   "creator": "Alexander Terp",
   "description": "Refreshing adapters at app launch can run any effective adapter's refresh helper, including one that arrived later by SSH sync or shadows another, once a global switch is on. Grant unattended refresh per adapter and per source directory instead, so permission for one executable never carries over to a different, newly synced or shadowing one; explicit `muster harness install` and refresh keep using the selected directory. State together, in docs/cli/harnesses.md, what loading, a dry run, a manual run and launch refresh each permit (a helper-based `--dry-run` runs the helper and trusts it to honor the flag), and fix Fencil harness-adapter-helpers and adapter-refresh-at-launch, whose answer and rationale disagree.\n\nOwner agreed 2026-12-04 (\"I think I agree with number four\"). From the design review, review B's helper-permission P2.",
   "id": "a_3BNwjPcAV",
-  "position": "b2M",
+  "position": "ZkV",
   "provenance": "approved",
   "title": "Unattended adapter refresh at launch is granted per adapter and source, not globally",
   "type": "feature",
-  "updated_at_millis": 1796392055119,
+  "updated_at_millis": 1796490685246,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796392055119}
+    {"field":"column","value":"backlog-hi","at":1796392055119},
+    {"field":"column","value":"next","at":1796490685246}
   ]
 }

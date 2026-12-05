@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "a-pane-s-state",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490624096,
+  "creator": "Alexander Terp",
+  "description": "A plugin author who also reads the API, or anyone moving a rule from one to the other, meets these differences:\n\n- When the state began is `since_ms` in the API and in Lua, and `state_since_ms` in the daemon protocol and in Lua's holding record.\n- Lua's `rest_since_ms` and the API's `idle_since_ms` look like one field under two names and are different predicates.\n- An unreachable pane's source is `link` in Lua and `UNSPECIFIED` in the API (`linked.rs:474`).\n- Plugins cannot see `display_state`, `program_status`, `idle_since_ms` or `last_input_ms` (`crates/muster-daemon/src/plugins/world.rs:97-106`; `crates/muster-lua/src/host.rs:240-275`).\n- `StateSource` names both where the detector's state came from and where the displayed state came from, and `ProgramStatus.source` is always `OSC7501` (`crates/muster-daemon/src/api/panes.rs:117`).\n\nRead by a reviewer.\n\n**Question for the owner:** which names?\n\n**Recommendation:** one name per fact on all three (`state_since_ms`; `rest_since_ms` and `idle_since_ms` kept as two documented predicates, both visible on both); `link` as a real `StateSource` value in the API; plugins see every field the API publishes; split `StateSource` into a detector source and a display source.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IxeU3o",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b4I",
+  "provenance": "endorsed",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "A pane's state fields have different names and meanings in the API, the daemon protocol and Lua",
+  "type": "enhancement",
+  "updated_at_millis": 1796490624096,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490624096}
+  ]
+}

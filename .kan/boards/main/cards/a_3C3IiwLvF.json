@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "muster-on-accepts",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796490614980,
+  "creator": "Alexander Terp",
+  "description": "A plugin can register a listener for `pane.turn`, `pane.wait`, `pane.rest`, `pane.orphaned`, `link.changed` or `banner.answered`, and `muster plugin test` will deliver those events to it, so its tests pass. No daemon constructs any of the six, so in a running Muster the listener never fires and nothing says why.\n\n**Evidence**\n\n- `muster.on` accepts them: `crates/muster-lua/src/host.rs:584-611`.\n- The test library sends them: `testing/harness.rs:470, 518, 687`.\n- `crates/muster-daemon/src` has no `Kind::PaneTurn`, `Kind::PaneWait`, `Kind::PaneRest`, `Kind::PaneOrphaned`, `Kind::LinkChanged` or `Kind::BannerAnswered`; `Kind::PaneLifecycle` is constructed (`observe.rs:19-26`). Verified with `rg` on the variant names.\n\n**Fix**\n\nFor each kind, either send it or stop accepting it, and remove from the doc what is not sent. Add a test that every kind `muster.on` accepts has a producer in the daemon.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IiwLvF",
+  "position": "Z4",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "muster.on accepts six event kinds that no daemon ever sends",
+  "type": "bug",
+  "updated_at_millis": 1796490614980,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796490614980}
+  ]
+}

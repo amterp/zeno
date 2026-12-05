@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "a-pane-says-what",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796490613622,
+  "creator": "Alexander Terp",
+  "description": "A pane is now a terminal, a canvas or a conversation, and \"absent body means terminal\" is the rule a reader applies (`crates/muster-daemon/src/api/panes.rs:83`: `None | Terminal =\u003e Terminal`; `crates/muster-cli/src/render.rs:1672`). An API client built today therefore draws a fourth kind of pane, whenever one is added, as a terminal: it types into it and waits on output that never comes.\n\nThe same fact also has four shapes:\n\n- a `oneof` in the API and in the daemon protocol;\n- two independent optional fields in the seam's `RosterPane` (`proto/muster.proto:3900, 3909`), which allow both or neither;\n- a string `kind` in `muster window --json`;\n- a `terminal: {}` key in `muster events --json`.\n\nThe Fencil decision `pane-body` covers the first two only. Verified by reading.\n\n**Question for the owner:** change the rule before the API is stable?\n\n**Recommendation:** an explicit kind on every interface whose unspecified value means \"a kind this reader does not know\", never terminal; a `oneof` in the seam; `kind` as the one name in both JSON outputs.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IgkXUr",
+  "labels": [
+    "blocked"
+  ],
+  "position": "Z9",
+  "provenance": "endorsed",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "A pane says what kind it is explicitly, in one shape, on every interface",
+  "type": "enhancement",
+  "updated_at_millis": 1796490613622,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796490613622}
+  ]
+}

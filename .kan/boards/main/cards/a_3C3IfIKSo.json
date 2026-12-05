@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "muster-action-and",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796490612722,
+  "creator": "Alexander Terp",
+  "description": "AGENTS.md promises that every action runs through one path shared by the GUI, the CLI and the API. Actions now have three catalogs:\n\n- The omni bar offers every menu action and every attached daemon's Lua actions (`Sources/MusterMac/OmniBar.swift:60-122`).\n- `muster action list` and `run` reach one daemon's Lua actions and cannot run a built-in action (`crates/muster-cli/src/plugins.rs:470-505`).\n- The keymap spells a Lua action a third way, `action:\u003cid\u003e`.\n\nAn agent cannot run from the CLI what a person runs from ⌘K. And picking another daemon's action in the omni bar drops the focused pane from the request (`MusterWindow.swift:1496-1498`).\n\nRead by a reviewer.\n\n**Question for the owner:** one catalog, and where does it live?\n\n**Recommendation:** one catalog in the core, with built-ins as `core.\u003cbinding\u003e` and Lua actions as `\u003cplugin\u003e.\u003cid\u003e`, each entry carrying its daemon. `muster action list` and `run` ask the window, and fall back to the daemon when no window is open. The keymap uses the catalog's names, without the `action:` prefix.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IfIKSo",
+  "labels": [
+    "blocked"
+  ],
+  "position": "ZC",
+  "provenance": "endorsed",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "muster action and the omni bar list the same actions, under the same names",
+  "type": "enhancement",
+  "updated_at_millis": 1796490612722,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796490612722}
+  ]
+}

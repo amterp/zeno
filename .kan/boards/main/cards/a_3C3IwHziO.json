@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "a-forward-made-by",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490623259,
+  "creator": "Alexander Terp",
+  "description": "`muster forward open` makes a port forward and opens its URL. The forward stays after the pane that asked for it closes, and stays when the open itself fails, so forwards accumulate (`crates/muster-cli/src/forward.rs:83-135`; `docs/cli/ssh.md:73-75`). Run from a pane on an SSH machine, the command prints the Mac-local URL, which that machine cannot use.\n\nRead by a reviewer.\n\n**Direction**\n\nTie a forward made by `forward open` to the lifetime of the pane that made it, and remove it when the open fails. Have the window open the URL as part of the request, so nothing depends on the remote command printing a usable address.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IwHziO",
+  "position": "b4F",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "A forward made by forward open is never removed, and from a remote pane it prints a URL for the Mac",
+  "type": "bug",
+  "updated_at_millis": 1796490623259,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490623259}
+  ]
+}

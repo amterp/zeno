@@ -6,6 +6,14 @@
     "testing"
   ],
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3C3KYbUHr",
+      "body": "Failed in CI on 2026-12-05, on a GitHub macOS runner: gate run 47541201207 (b6e3ec0f0), `stream::a_burst_reaches_a_surface_that_keeps_up_whole` at `crates/muster-daemon-client/tests/daemon_client/stream.rs:152`:\n\n    the surface was held up past the grace in every run: the machine is too busy to judge\n\nThe same run also failed the OSC 7501 pane wait test, which has its own card.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796490685370
+    }
+  ],
   "created_at_millis": 1793645979345,
   "creator": "Alexander Terp",
   "description": "Seen 2026-11-02 once in a full gate on the Mac mini at load 57 (other agents' builds on 6 performance cores), on branch member-read-places, and it passed run alone straight after. stream::a_burst_reaches_a_surface_that_keeps_up_whole in crates/muster-daemon-client/tests/daemon_client/stream.rs:152 panicked with \"the surface was held up past the grace in every run: the machine is too busy to judge\". The test refuses to pass when it cannot judge, which is right, but it then fails the whole gate for load alone. Decide whether it belongs in the gate at all under contention, or whether it should wait for the machine to calm, or measure the hold-up against the PTY's own baseline in the same run.",
@@ -13,7 +21,7 @@
   "position": "b1Z",
   "title": "🎲 A burst reaching a surface that keeps up fails the gate under heavy load",
   "type": "bug",
-  "updated_at_millis": 1793645979345,
+  "updated_at_millis": 1796490685370,
   "history": [
     {"field":"column","value":"backlog-hi","at":1793645979345}
   ]

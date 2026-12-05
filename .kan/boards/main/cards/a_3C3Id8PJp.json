@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "muster-docs-ships-a",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796490611377,
+  "creator": "Alexander Terp",
+  "description": "A plugin author has no reference for the Lua API. `muster docs plugins` points at section 11 of `docs/lua-plugins.md` in the repository, which is a design document, is not in the binary, and describes things that are not built. Section 16 of that document says a reference is \"generated from the Rust table\"; no generator exists.\n\nRead by a reviewer.\n\nBuild the generator and ship its output as a `muster docs` topic, so the reference describes the version a person is running: every function, its arguments and returns, every event kind with its fields, every intent with its guards and outcomes. A gate check that the generated page is current keeps it from going stale.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3Id8PJp",
+  "position": "ZH",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "muster docs ships a Lua API reference generated from the runtime's own table",
+  "type": "feature",
+  "updated_at_millis": 1796490611377,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796490611377}
+  ]
+}

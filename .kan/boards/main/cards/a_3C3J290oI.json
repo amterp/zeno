@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "a-carried-plugin",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490626886,
+  "creator": "Alexander Terp",
+  "description": "`docs/cli/plugins.md:261-266` says an intent carried to another machine carries its submission id \"so it runs once\". The receiving daemon remembers submissions in memory for 10 minutes (`crates/muster-daemon/src/plugins/intents.rs:1115-1173`). A retry that arrives after that daemon restarted, or after a longer outage, runs the intent again: a second notice to the person, a second wake.\n\nAlso, `type_when_ready`, `close_orphan`, `tell_person` and `wake_again` are carried with `option: None`, so nothing checks that the receiving daemon's version understands them.\n\nRead by a reviewer.\n\n**Fix**\n\nState the real guarantee in the doc. Decide whether to persist remembered submissions across a restart or to leave it documented. Add the option check to the four intents.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. a_3BTElPjrQ adds daemon tests for retries on these same paths.\n",
+  "id": "a_3C3J290oI",
+  "position": "b4S",
+  "provenance": "approved",
+  "related": [
+    "a_3BTElPjrQ"
+  ],
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "A carried plugin intent can run twice after a restart, where the doc says it runs once",
+  "type": "bug",
+  "updated_at_millis": 1796490687084,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490626886}
+  ]
+}

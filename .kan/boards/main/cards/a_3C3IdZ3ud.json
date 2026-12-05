@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "docs-say-what-a",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796490611656,
+  "creator": "Alexander Terp",
+  "description": "Two trust decisions were made by building features, and no doc states them. A person deciding whether to add a package, or attach a shared machine, cannot find out what they are granting.\n\n**A package is code you run.** Its Lua types into agents' prompts as Muster, its helpers are executables, it is synced to every SSH machine the window attaches, and with `auto_update` a new commit runs without being read. `docs/cli/packages.md` describes fetching and pinning, and says \"Nothing in a package runs while it is checked\".\n\n**An attached SSH machine is fully trusted.** `muster pane send` from a remote pane reaches shells on the Mac, and `muster open` from any process on the machine opens any http or https URL in the Mac's browser (`Sources/MusterMac/MusterWindow.swift:1035-1060`).\n\nRead by a reviewer. Write both down in `docs/cli/limits.md`, `docs/cli/ssh.md` and `docs/cli/packages.md`.\n\n**Question for the owner:** add a setting `open_urls = \"allow\" | \"deny\"` beside `clipboard_write`, so a person can refuse URL opens from SSH machines?\n\n**Recommendation:** yes, defaulting to `allow`. The docs half needs no answer and can be written first.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IdZ3ud",
+  "labels": [
+    "blocked"
+  ],
+  "position": "ZG",
+  "provenance": "endorsed",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "Docs say what a package and an attached SSH machine are trusted to do",
+  "type": "docs",
+  "updated_at_millis": 1796490611656,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796490611656}
+  ]
+}

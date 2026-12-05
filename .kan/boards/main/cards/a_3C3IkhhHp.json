@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "the-0-31-0-release",
+  "alias_explicit": false,
+  "column": "next",
+  "created_at_millis": 1796490616068,
+  "creator": "Alexander Terp",
+  "description": "`packaging/release-notes/0.31.0.md` is written and misses changes a person upgrading will meet on the first day:\n\n- ⌘K now opens the omni bar, and `clear_screen` moved to ⌘⇧K. This breaks a habit, so it belongs under Changed, in bold.\n- Packages: `muster package` and `[packages]`.\n- `muster forward`, `muster cp`, `muster open` and `muster forward open`.\n- `BROWSER=muster-open` in panes on SSH machines.\n- `muster theme list`.\n\nCompare the notes against `git log 6a93a194c^..HEAD --format=%s` for `feat` commits before the release is cut; this list came from a reviewer reading both, and may not be complete.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IkhhHp",
+  "labels": [
+    "ai-hi"
+  ],
+  "position": "Zq",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "The 0.31.0 release notes leave out the ⌘K change, packages, forwards, cp and open",
+  "type": "docs",
+  "updated_at_millis": 1796490616068,
+  "history": [
+    {"field":"column","value":"next","at":1796490616068}
+  ]
+}

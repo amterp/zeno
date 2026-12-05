@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "muster-window-json-still",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490622124,
+  "creator": "Alexander Terp",
+  "description": "0.31 refuses `compact_nudge_at` in `config.toml`; the setting is `nudge_at` under `[plugins.compaction]`. `muster window --json` still emits `compact_at` and `compact_nudge_at` for each pane (`crates/muster-cli/src/render.rs:88`; `docs/cli/window.md:286`), so a script reads one name and writes another.\n\nVerified by reading.\n\nRename the JSON keys to match the config's. A wider option, if another plugin's per-pane settings are wanted in the same output: a `plugin_settings` object per pane giving each setting's value and where it came from.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IuLHuI",
+  "labels": [
+    "ai-hi"
+  ],
+  "position": "b4B",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "muster window --json still calls the nudge threshold compact_nudge_at, the name config refuses",
+  "type": "enhancement",
+  "updated_at_millis": 1796490622124,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490622124}
+  ]
+}

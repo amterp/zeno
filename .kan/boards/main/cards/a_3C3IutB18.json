@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "leave-means-giving",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490622390,
+  "creator": "Alexander Terp",
+  "description": "`muster msg leave` gives up membership of a group. `muster msg close` closes a conversation pane, sends a request named `LeaveConversation` to do it, and the keymap action for the same thing is `leave_conversation`. A person binding a key reads `leave_conversation` as leaving the group. `msg close` also cannot name the pane to close (`crates/muster-cli/src/args.rs:1888-1890`; `messaging.rs:108-112, 245-247`).\n\nRead by a reviewer.\n\n**Question for the owner:** which word?\n\n**Recommendation:** rename the action and the request to `close_conversation`; give `msg close` a pane argument, or fold it into `muster pane close`, which already closes any pane.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IutB18",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b4C",
+  "provenance": "endorsed",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "leave means giving up membership in msg leave and closing a pane in leave_conversation",
+  "type": "enhancement",
+  "updated_at_millis": 1796490622390,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490622390}
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "plugin-settings",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490620041,
+  "creator": "Alexander Terp",
+  "description": "A plugin setting can be given per harness, as `[harness.claude] plugins.compaction.nudge_at = 55`. The lookup matches the pane's harness id exactly (`crates/muster-daemon/src/plugins/settings.rs:172, 189`), so a harness written as a variant of `claude` with `extends`, or reached through an alias, gets none of `claude`'s settings and falls back to the root value.\n\nRead by a reviewer.\n\n**Fix**\n\nResolve in this order: the variant's own table, then each harness it extends, nearest first, then the root. Say so in `docs/cli/adapters.md`.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3Ir6Ugs",
+  "position": "b44",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "Plugin settings under [harness.\u003cid\u003e] do not reach a variant or an alias of that harness",
+  "type": "bug",
+  "updated_at_millis": 1796490620041,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490620041}
+  ]
+}

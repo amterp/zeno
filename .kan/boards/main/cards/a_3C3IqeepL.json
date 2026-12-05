@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "two-packages",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490619758,
+  "creator": "Alexander Terp",
+  "description": "When two installed packages both provide a thing of one name, the outcome depends on what the thing is:\n\n- A harness: the later package wins and nothing says so (`crates/muster-detect/src/manifests.rs:979`).\n- A plugin: the first wins, and the other is reported as not pushed (`crates/muster-core` `plugin_code.rs:50-57`).\n- A theme: the name is ambiguous and the path decides (`themes.rs:20-23`).\n\nRead by a reviewer.\n\n**Fix**\n\nOne rule: `muster package add` refuses a package whose harness, plugin or theme name collides with another package's, and names both.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Related to the card on a package replacing a shipped harness.\n",
+  "id": "a_3C3IqeepL",
+  "position": "b43",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "Two packages offering the same name are resolved three different ways",
+  "type": "bug",
+  "updated_at_millis": 1796490619758,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490619758}
+  ]
+}

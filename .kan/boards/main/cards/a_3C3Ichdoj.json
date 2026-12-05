@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "last-input-ms-sends",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796490611113,
+  "creator": "Alexander Terp",
+  "description": "A pane's record now carries `last_input_ms`, and a change to it is published like any other change. While a person types in a pane, every API subscriber, every linked daemon and every `muster events --json` consumer receives that pane's full record about once a second. A dashboard, or a phone's server on a metered link, pays for it, and anyone subscribed can tell when and in which pane the person is typing.\n\n**Evidence**\n\n- The field: `crates/muster-daemon/src/pane.rs:262`.\n- The path: `apply_input_report` to `emit_volatile` to `tell_api`, `crates/muster-daemon/src/session.rs:4990-4998, 2239-2241`.\n- The rate: `INPUT_REPORT_COOLDOWN_MS = 1000`.\n\nRead by a reviewer.\n\n**Direction**\n\nLeave `last_input_ms` out of what counts as a change worth publishing, so a reader gets its current value with the next real change or a snapshot. If a consumer needs it live, give it a coarse event of its own.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3Ichdoj",
+  "position": "ZI",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "last_input_ms sends every subscriber a full Pane record about once a second while a person types",
+  "type": "bug",
+  "updated_at_millis": 1796490611113,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796490611113}
+  ]
+}

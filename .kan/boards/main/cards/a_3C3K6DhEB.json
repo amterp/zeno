@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "lua-plugins-get-the",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796490667856,
+  "creator": "Alexander Terp",
+  "description": "The Fencil decision `lua-ui-and-cli-surfaces` (owner-decided) gives a Lua plugin three ways to reach the person: omni bar prompts (`ui.pick`, `ui.input`), Muster's banner (`ui.banner`), and keyed pane decorations. Decorations are built. The runtime has no `ui` table at all, so a plugin cannot ask the person to choose something or type something, and an action that needs an argument cannot get one. `docs/lua-plugins.md` sections 11.4 and 12.1-12.2 describe all three as if they existed; `store.rs:42-44` reserves banners that nothing writes.\n\nThe omni bar the prompts were waiting for now exists (⌘K), so `ui.pick` and `ui.input` can be built on it. Build those two first.\n\n`ui.banner` waits on a_3BTEkz7gO, which asks whether it and `muster.tell_person` are one verb, and whether a prompt raised by a pane on an SSH machine is shown in the origin window. The steps of the Lua plugins card (a_3B65IZ4md) do not include any of the three.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Verified by reading: no `ui` table is registered in `crates/muster-lua`.\n",
+  "id": "a_3C3K6DhEB",
+  "position": "ZIV",
+  "provenance": "approved",
+  "related": [
+    "a_3BTEkz7gO"
+  ],
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "Lua plugins get the omni bar prompts the owner decided on: ui.pick and ui.input, and a ruling on ui.banner",
+  "type": "feature",
+  "updated_at_millis": 1796490687464,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796490667856}
+  ]
+}

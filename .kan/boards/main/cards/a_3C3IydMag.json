@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "the-api-s-features",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490624706,
+  "creator": "Alexander Terp",
+  "description": "A client asks the API's `Features` reply which fields a daemon fills in, so it can tell \"zero\" from \"this daemon is too old to say\". Three things undo that:\n\n- The list is not checked against the schema. The header comment names 3 entries, the daemon sends 11 (`crates/muster-daemon/src/api/mod.rs:44-140`; `proto/muster_api.proto:48-60`), and nothing fails when a new field is left out.\n- `pane.guards` is listed under `requests`, though it is an option on requests.\n- `Policy.when_idle` is a plain bool, so a 0.7 daemon's missing value reads as \"deliver at once\". `NewPost`'s default delivery changed meaning in e60e2f1d2 with no change on the wire.\n\nRead by a reviewer.\n\n**Fix**\n\nMake `when_idle` optional. Move `pane.guards` to the options list. Add a test that every field added to the schema since the baseline appears in `Features.fields`.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IydMag",
+  "position": "b4K",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "The API's Features.fields list is not enforced, and Policy.when_idle cannot say it is absent",
+  "type": "chore",
+  "updated_at_millis": 1796490624706,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490624706}
+  ]
+}

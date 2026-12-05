@@ -1,0 +1,30 @@
+{
+  "_v": 4,
+  "alias": "pane-wait-until-follows",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490624439,
+  "creator": "Alexander Terp",
+  "description": "`docs/cli/agents.md:82-88` says `muster pane wait --until` takes \"the words muster window prints\". On a plain pane it follows the displayed state, which OSC 7501 can set; on an agent pane it follows the detector's state (`crates/muster-seam` `windowless.rs:2194-2202`). With `trust_osc_7501` on, an agent pane can show `error` in `muster window` while `--until error` never fires.\n\nRead by a reviewer. The failing gate test (see the card on the gate) exercises this same split.\n\n**Question for the owner:** which state does `--until` follow?\n\n**Recommendation:** `--until` follows `state` on every pane, as the detector decides it, and a separate explicit form waits on the displayed state. Fix the doc's sentence either way.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3Iy45Pr",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b4J",
+  "provenance": "endorsed",
+  "related": [
+    "a_3C3IoFipx"
+  ],
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "pane wait --until follows the displayed state on plain panes and the detector's state on agent panes",
+  "type": "enhancement",
+  "updated_at_millis": 1796490686886,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490624439}
+  ]
+}

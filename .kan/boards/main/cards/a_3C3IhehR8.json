@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "the-lua-runtime-owns",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796490614187,
+  "creator": "Alexander Terp",
+  "description": "Each built-in plugin carries the same bookkeeping, written differently each time, and one copy already has a bug. A third-party author will have to write it again.\n\n**What is written by hand**\n\n- Whether an intent is still in flight: `compaction` keeps `asking` and `nudging`, `helpers` keeps `pending`, `wake` keeps `in_flight`, and each resets them on `daemon.started` and `pane.opened`.\n- Retrying an intent that ended `lost`: written three ways. In `compaction`, `return muster.retry(ev)` leaves `asking` set when the retry is declined, so the plugin goes on treating that pane as being asked.\n- Running the judgment again at the earliest time something falls due: `helpers` and `stalls` each have their own.\n\n**Shapes that make it harder**\n\n- `muster.every` returns a bare integer and `muster.after` a handle.\n- Durations are strings only, so plugins build one from two timestamps: `(due_ms - now_ms) .. \"ms\"` (`plugins/helpers/init.lua:334`, `plugins/stalls/init.lua:303`, `plugins/wake/init.lua:150`).\n- `pane:cancel(op)` takes its op positionally.\n- `delivery = \"when-idle\"` is kebab-case in an API whose names use underscores (`tell_person`, `expect_holding`).\n- The pane an intent is about is named `to`, `about`, `member` or `self`, depending on the intent.\n\nRead by a reviewer and checked against the five plugins' Lua.\n\n**Question for the owner:** should the runtime take these over, and with which names?\n\n**Recommendation:** `pane:in_flight(op)` answered by the runtime; `muster.every` returns a handle; `muster.at(ms, fn)` beside `muster.after`; a `retry_lost` option on an intent; one helper that runs a function again at the earliest of several due times and folds repeated requests into one. Then delete the hand-written copies from the five plugins.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IhehR8",
+  "labels": [
+    "blocked"
+  ],
+  "position": "Z7",
+  "provenance": "endorsed",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "The Lua runtime owns in-flight tracking, retry on lost and re-judging at a due time, which every built-in plugin writes by hand",
+  "type": "enhancement",
+  "updated_at_millis": 1796490614187,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796490614187}
+  ]
+}

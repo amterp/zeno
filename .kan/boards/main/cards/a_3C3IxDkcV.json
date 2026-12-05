@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "fields-added-for-0",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490623828,
+  "creator": "Alexander Terp",
+  "description": "None of these has shipped in a release, so renaming them now breaks nobody:\n\n- `last_input_ms` is a point in time, not a length of time: `last_input_at_ms`.\n- `Pane.context` and the guard `expect_context` are a generation counter, and sit beside `context_used` and `context_tokens`: `context_generation`.\n- `muster window --json` has `since` and `unread_input.since` as float seconds since the epoch, beside fields ending `_ms` (`crates/muster-cli/src/render.rs:1612-1620, 1730-1760`; `docs/cli/window.md:236-240, 265, 294`): `since_ms`.\n\nRead by a reviewer. Rename in the schema, the JSON outputs, Lua and the docs together.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IxDkcV",
+  "labels": [
+    "ai-lo"
+  ],
+  "position": "b4H",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "Fields added for 0.31 are missing their unit or say the wrong thing: last_input_ms, context, since",
+  "type": "enhancement",
+  "updated_at_millis": 1796490623828,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490623828}
+  ]
+}

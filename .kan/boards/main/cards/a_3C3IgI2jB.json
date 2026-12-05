@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "the-compatibility",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796490613344,
+  "creator": "Alexander Terp",
+  "description": "`muster events --json` takes its keys from the API schema's field names and enum value names (`crates/muster-cli/src/events.rs:575-655`), and `docs/cli/api.md:534-537` promises those names are stable from 1.0. The check that guards the schema, `crates/muster-baseline`, compares numbers and types only: it allows a rename and ignores which `oneof` a field belongs to (`crates/muster-baseline/src/lib.rs:10-12`). Moving `canvas = 19` into the `body` oneof during this work passed unflagged, and that changed the JSON a consumer reads.\n\nVerified by reading.\n\n**Fix**\n\nFor messages reachable from `Event` and `Snapshot`, also check field names, enum value names and oneof membership against the baseline.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IgI2jB",
+  "labels": [
+    "ai-lo"
+  ],
+  "position": "ZA",
+  "provenance": "approved",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "The compatibility check lets a field be renamed, though events --json promises stable names",
+  "type": "chore",
+  "updated_at_millis": 1796490613344,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796490613344}
+  ]
+}

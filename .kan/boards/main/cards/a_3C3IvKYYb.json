@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "cli-verbs-name-their",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796490622655,
+  "creator": "Alexander Terp",
+  "description": "How a verb takes its target depends on which verb it is, so an agent has to check `--help` each time:\n\n- Panes: 13 pane verbs take a bare `REF`; the float verbs, `rename`, `color`, `compact`, `send` and `capture` take `--pane` only.\n- Tabs: `tab focus` and `tab color` take the tab positionally, the other tab verbs take `--tab`.\n- Machines: `--daemon ID` on some verbs, a positional `MACHINE` on others, a `MACHINE:` prefix in `cp`, and both \"machine\" and \"daemon\" as JSON keys.\n- Bringing a pane back has four verbs: `restore`, `show`, `reopen`, `reattach`.\n\n(`crates/muster-cli/src/args.rs:889-911, 993-1035, 1772-1834`; `forward.rs:20-40`; `copy.rs:64-68`.) Read by a reviewer.\n\n**Question for the owner:** which form wins for each?\n\n**Recommendation:** a bare `REF` on every pane and tab verb; one of \"daemon\" or \"machine\" everywhere a person types or reads it; fold the float verbs into `pane float [...]` and `pane tile`.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "id": "a_3C3IvKYYb",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b4D",
+  "provenance": "endorsed",
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "CLI verbs name their target pane, tab and machine in different ways",
+  "type": "enhancement",
+  "updated_at_millis": 1796490622655,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796490622655}
+  ]
+}
