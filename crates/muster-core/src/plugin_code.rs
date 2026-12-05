@@ -71,12 +71,16 @@ impl PluginCode {
         }
         let init = directory.join("init.lua");
         match std::fs::read(&init) {
-            Ok(bytes) => code.plugins.push(Plugin {
-                source: Source::User,
-                name: "user".to_string(),
-                package: None,
-                files: BTreeMap::from([("init.lua".to_string(), bytes)]),
-            }),
+            Ok(bytes) => {
+                let mut files = BTreeMap::from([("init.lua".to_string(), bytes)]);
+                code.read_beside_init(directory, &mut files);
+                code.plugins.push(Plugin {
+                    source: Source::User,
+                    name: "user".to_string(),
+                    package: None,
+                    files,
+                });
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => code.unread.push(format!(
                 "{} could not be read, so no user plugin is pushed: {error}",
@@ -84,6 +88,23 @@ impl PluginCode {
             )),
         }
         code
+    }
+
+    /// The other `.lua` files beside `init.lua`, which it can `require` by name. Only those
+    /// directly beside it: the directory can be Muster's home, whose folders hold no plugin code.
+    fn read_beside_init(&mut self, directory: &Path, files: &mut BTreeMap<String, Vec<u8>>) {
+        for path in lua_beside_init(directory) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            match std::fs::read(&path) {
+                Ok(bytes) => {
+                    files.insert(name, bytes);
+                }
+                Err(error) => self.unread.push(format!(
+                    "{} could not be read, so `init.lua` cannot `require` it: {error}",
+                    path.display()
+                )),
+            }
+        }
     }
 
     /// Reads the plugin in `directory`, whole, or says why it could not.
@@ -138,6 +159,23 @@ pub fn installed(directories: &[&Path]) -> Installed {
     installed
 }
 
+/// The `.lua` files beside the `init.lua` in `directory`, other than it, in name order. A hidden
+/// file is an editor's or a tool's, so none is.
+pub fn lua_beside_init(directory: &Path) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = std::fs::read_dir(directory) else { return Vec::new() };
+    let mut found: Vec<_> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .map(|entry| entry.path())
+        .filter(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            !name.starts_with('.') && name != "init.lua" && name.ends_with(".lua")
+        })
+        .collect();
+    found.sort();
+    found
+}
+
 /// Every file under `directory`, by its path from `root`. Hidden files and directories, an
 /// editor's swap file among them, are left out.
 fn read_tree(
@@ -180,6 +218,10 @@ mod tests {
         std::fs::write(tidy.join(".init.lua.swp"), "x").unwrap();
         std::fs::create_dir_all(directory.join("plugins/notes")).unwrap();
         std::fs::write(directory.join("init.lua"), "-- mine\n").unwrap();
+        std::fs::write(directory.join("helpers.lua"), "return {}\n").unwrap();
+        std::fs::write(directory.join(".scratch.lua"), "x").unwrap();
+        std::fs::create_dir_all(directory.join("logs")).unwrap();
+        std::fs::write(directory.join("logs/old.lua"), "x").unwrap();
 
         let code = PluginCode::read(&directory, None);
         assert_eq!(code.unread, Vec::<String>::new());
@@ -192,6 +234,8 @@ mod tests {
         );
         let paths: Vec<&str> = code.plugins[0].files.keys().map(String::as_str).collect();
         assert_eq!(paths, ["init.lua", "lib/util.lua", "plugin.toml"]);
+        let user: Vec<&str> = code.plugins[1].files.keys().map(String::as_str).collect();
+        assert_eq!(user, ["helpers.lua", "init.lua"], "only the .lua directly beside it, not hidden");
         std::fs::remove_dir_all(directory).unwrap();
     }
 

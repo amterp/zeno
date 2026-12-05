@@ -311,3 +311,16 @@ fn the_pushed_memory_budget_stops_a_plugin_past_it_and_a_raised_one_lets_it_run(
     let plugins = pushed(&mut control, vec![init_lua(THREE_MIB)], &roomy);
     assert_eq!(report(&plugins, "user").health(), proto::PluginHealth::Running, "{plugins:?}");
 }
+
+/// A file pushed beside `init.lua` is the user plugin's too, so `init.lua` can `require` it.
+#[test]
+fn an_init_lua_requires_a_file_pushed_beside_it() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let mut user = init_lua(r#"require("counting").count()"#);
+    let counting = format!("return {{ count = function() {COUNTING} end }}");
+    user.files.push(file("counting.lua", &counting));
+    let plugins = pushed(&mut control, vec![user], &Value::Null);
+    assert_eq!(report(&plugins, "user").health(), proto::PluginHealth::Running, "{plugins:?}");
+    loads(&daemon, 1);
+}

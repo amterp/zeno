@@ -1,7 +1,7 @@
 import Foundation
 
-/// Notices that the config file, the `init.lua` beside it or a plugin in the `plugins/` beside
-/// it was saved, and asks for them to be read again.
+/// Notices that the config file, the `init.lua` or another `.lua` file beside it, or a plugin in
+/// the `plugins/` beside it was saved, and asks for them to be read again.
 ///
 /// A trigger rather than a second path: what it does is dispatch the same `reload_config` action
 /// the menu item and a chord dispatch, so there is one place a reload happens and one place to
@@ -81,15 +81,20 @@ public final class ConfigWatcher {
     return source
   }
 
-  /// Watches the files as they are now, `plugins/`, and each plugin in it: its directory, which
-  /// sees an editor's save by rename, and its `init.lua` and `plugin.toml`, written in place by
-  /// others. One not there yet is watched once its directory says it has arrived. A file deeper
-  /// in a plugin, written in place, is pushed by `muster reload`.
+  /// Watches the files as they are now: the config file, `init.lua` and the other `.lua` files
+  /// beside it, `plugins/`, and each plugin in it - its directory, which sees an editor's save by
+  /// rename, and its `init.lua` and `plugin.toml`, written in place by others. One not there yet
+  /// is watched once its directory says it has arrived. A file deeper in a plugin, written in
+  /// place, is pushed by `muster reload`.
   private func watchFiles() {
     for source in fileSources { source.cancel() }
     let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
     let plugins = directory.appendingPathComponent("plugins")
     var files = [path, directory.appendingPathComponent("init.lua").path]
+    let beside = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    for name in beside where name.hasSuffix(".lua") && !name.hasPrefix(".") && name != "init.lua" {
+      files.append(directory.appendingPathComponent(name).path)
+    }
     var directories = [plugins.path]
     let names = (try? FileManager.default.contentsOfDirectory(atPath: plugins.path)) ?? []
     for name in names where !name.hasPrefix(".") {

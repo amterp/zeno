@@ -5,10 +5,11 @@ three: `compaction` compacts an agent past `compact_at` and reminds it past `nud
 in `[plugins.compaction]` (`muster docs agents`); `helpers` tells a maker when its helper needs
 attention and closes an orphaned helper after it comes to rest, and disabling it, or a failure that
 stops it, leaves orphaned helpers open; `wake` schedules prompts (`muster wake`). Your own plugins
-are the `init.lua` beside `config.toml`, which is the plugin named `user`, and each directory with a
-`plugin.toml` in the `plugins/` beside it, which replaces a built-in plugin of the same name. The
-plugins of the packages you installed (`muster docs packages`) are sent too, and a local plugin of
-the same name replaces one. Muster sends them, with the `[plugins]` settings, to every daemon it
+are the `init.lua` beside `config.toml`, which is the plugin named `user` and can `require` any
+other `.lua` file beside it by its name (`require("helpers")` for `helpers.lua`), and each directory
+with a `plugin.toml` in the `plugins/` beside it, which replaces a built-in plugin of the same name.
+The plugins of the packages you installed (`muster docs packages`) are sent too, and a local plugin
+of the same name replaces one. Muster sends them, with the `[plugins]` settings, to every daemon it
 attaches whenever it reads `config.toml`, and again when one of them is saved (`muster docs
 configuration`); a daemon keeps what it was sent last and runs it after a restart too. A plugin can
 listen, read panes and groups, keep a store and run timers, and ask the daemon to compact or clear a
@@ -263,7 +264,6 @@ changes after that is not caught. A retry of one that ended `lost` is not checke
 events were dropped: what `muster.panes()`, `muster.groups()` and `muster.holding()` return is
 current, but a dropped `msg.posted` and its body are gone.
 
-Not built yet: records and decorations reach no client, there are no banners or prompts,
-`muster.busy` answers `"unknown"`, a pane has no settings of its own, and an `init.lua` cannot
-`require` a file beside it. A post naming no group,
-or a guarded post, to a pane on another machine ends `refused` with `unreachable`.
+Not built yet: records and decorations reach no client, there are no banners or prompts, and
+`muster.busy` answers `"unknown"`. A post naming no group, or a guarded post, to a pane on another
+machine ends `refused` with `unreachable`.

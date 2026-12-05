@@ -719,19 +719,19 @@ path = "~/src/muster"
 plugins.compaction.enabled = false   # init.lua compacts these panes its own way
 ```
 
-`enabled = false` at the root, in `[plugins.<name>]`, keeps the plugin from loading anywhere;
-inside a block it turns the plugin off for that block's panes. `init.lua` is the plugin named
-`user`, so `[plugins.user]` holds its settings and takes any key. A plugin directory in the
-`plugins/` beside this file, holding a `plugin.toml`, is pushed too, and replaces a built-in plugin
-of the same name. Muster sends all of it to every daemon it attaches when it reads this file, and
-again when this file, `init.lua` or a plugin is saved, though a file in a folder of a plugin's own
-that an editor writes in place waits for `muster reload`. A daemon keeps the last push, so one that
+`enabled = false` at the root, in `[plugins.<name>]`, keeps the plugin from loading anywhere; inside
+a block it turns the plugin off for that block's panes. `init.lua` is the plugin named `user`, so
+`[plugins.user]` holds its settings and takes any key, and it can `require` any other `.lua` file
+beside this file by its name, which is pushed with it. A plugin directory in the `plugins/` beside
+this file, holding a `plugin.toml`, is pushed too, and replaces a built-in plugin of the same name.
+Muster sends all of it to every daemon it attaches when it reads this file, and again when this
+file, a `.lua` file beside it or a plugin is saved, though a file in a folder of a plugin's own that
+an editor writes in place waits for `muster reload`. A daemon keeps the last push, so one that
 restarts with no window attached runs it. A daemon from before Muster 0.31 is sent none, so it
-compacts no agent; `muster window` says so of its machine. A key the plugin's `plugin.toml` does
-not declare, a value not of the type it declares, or a table for a plugin that is not installed,
-refuses the file as any key nobody reads does. `muster-daemon --no-scripts`, or
-`MUSTER_NO_SCRIPTS=1` in its environment, runs the built-in plugins only, for an `init.lua` that
-broke.
+compacts no agent; `muster window` says so of its machine. A key the plugin's `plugin.toml` does not
+declare, a value not of the type it declares, or a table for a plugin that is not installed, refuses
+the file as any key nobody reads does. `muster-daemon --no-scripts`, or `MUSTER_NO_SCRIPTS=1` in its
+environment, runs the built-in plugins only, for an `init.lua` that broke.
 
 The built-in `helpers` plugin waits 10 seconds before it tells a maker about a blocked, stuck or
 unreported helper. It tells the maker about a declared wait after 10 minutes. A blocked helper
