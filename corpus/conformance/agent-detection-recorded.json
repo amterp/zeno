@@ -1,7 +1,7 @@
 {
   "concept": "detection.recordedScreens",
   "source": "recorded",
-  "regenerate": "python3 tools/detection-capture.py [--harness H] [--size COLUMNSxROWS] [--only PHASES] <dir> && cargo run -q -p muster-detect --example render_capture -- <dir> (prints the cases; scrub before committing) Codex 0.173.0's empty and half-typed composers were saved with `muster pane capture` after asking for the word ready in a 100-column, 30-row pane. The directory and displayed clock are generic.",
+  "regenerate": "python3 tools/detection-capture.py [--harness H] [--size COLUMNSxROWS] [--only PHASES] <dir> && cargo run -q -p muster-detect --example render_capture -- <dir> (prints the cases; scrub before committing) Codex 0.173.0's empty and half-typed composers were saved with `muster pane capture` after asking for the word ready in a 100-column, 30-row pane. The directory and displayed clock are generic. Codex 0.174.0's were recorded with this script's codex draft and turn phases in /tmp/capture, at 100x30 and at 40x24, where the footer wraps as it does in a narrow helper pane; the clock after the turn is generic. The 40-column fresh prompt is left out: Codex's title still spun when it was taken.",
   "why": "herdr's own tests hold screens its authors typed; these are screens a real agent painted, at a named version, read the way the daemon will read them: the raw bytes Claude Code wrote to a 100x30 pseudo-terminal (or the size a case names), rendered by muster-vt, with the title from the terminal and progress from the OSC 9 scanner. Each case's expected state is what the agent was doing when the screen was taken - known from the script driving it - never this engine's verdict; a menu opened from the prompt is instead a screen to wait out, which leaves the state as it was, so a case failing after a manifest re-sync or a new agent version is the regression it exists to catch. Codex 0.154.0's screens were recorded the same way, read-only and asking before commands, with the same scrubbing. Codex 0.160.0's screens before a session starts were recorded with its home in the capture directory and a model provider nothing listens at, so they reached no account; the update dialog's newer version is one Codex was told of, not a release. Codex 0.167.0's lists opened from its composer were recorded the same way, which /new's question of where the new conversation runs needs no turn to show. Its compaction screens were recorded logged in, with one short turn and a `/compact` on gpt-6.1-terra at low effort, and the capture folder written /tmp/capture (corpus/codex-0.167.0/compact-and-resume.txt). Claude Code 2.1.299's were recorded with one short turn on Haiku; the last ends on a Bash command longer than the pane, whose row, cut off with an ellipsis, read as the spinner until the spinner's timerless pattern was narrowed to words. The first recording caught one: Claude Code 2.1.283 animates its title with half-circles, which herdr v0.8.0's bundled claude manifest read as idle. The capture directory's path (it held the recording machine's user name) is scrubbed to /tmp/capture, in the 2.1.288 plan cases too, where the recording machine's own statusline drew it, and in the menus the MCP servers' names, a home directory, an imported memory file's path and a hook's command are made generic; no rule reads them. Claude Code 2.1.299's screens before a first session were recorded with its config in the capture directory and no credentials: the API key it was asked about is not one, with a base URL nothing listens at, so they reached no account. Claude Code 2.1.302's feedback-draft box is the exception: it was read back from a live pane with `muster pane read` rather than recorded, so its case's screen is that read's text, typed as drawn, and the read may have cut off the rows under the prompt (corpus/claude-code-2.1.302/feedback-draft.txt). Claude Code 2.1.302's background-shell screens were read back from a live pane the same way, by the session itself from a background shell (corpus/claude-code-2.1.302/background-shells.txt). Claude Code 2.1.301's tip box was read back from a live pane the same way, from a session of another project, so everything that named it is replaced and only the frame is as drawn (corpus/claude-code-2.1.301/tip-box.txt).",
   "cases": [
     {
@@ -1129,6 +1129,125 @@
       },
       "name": "codex 0.173.0: draft composer after a turn",
       "why": "The half-typed message stays in the composer and holds a wake."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "codex",
+        "columns": 100,
+        "progress": "",
+        "rows": 30,
+        "screen": "\n  >_ OpenAI Codex (v0.174.0)\n     /private/tmp/capture\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────\n› Ask Codex to do anything\n────────────────────────────────────────────────────────────────────────────────────────────────────\n  GPT-6.1 Terra low · /private/tmp/capture\n  ← for agents · ? for shortcuts                                           ⚠ 1 warning · f2 to view\n",
+        "title": "capture",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────\n›\n────────────────────────────────────────────────────────────────────────────────────────────────────\n  GPT-6.1 Terra low · /private/tmp/capture\n  ← for agents · ? for shortcuts                                           ⚠ 1 warning · f2 to view"
+      },
+      "name": "codex 0.174.0: idle at a fresh prompt",
+      "why": "0.174 rules the composer off above its footer, with no blank line between; the rule and the footer below it are not typed."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": "half typed"
+      },
+      "given": {
+        "agent": "codex",
+        "columns": 100,
+        "progress": "",
+        "rows": 30,
+        "screen": "\n  >_ OpenAI Codex (v0.174.0)\n     /private/tmp/capture\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────\n› half typed\n────────────────────────────────────────────────────────────────────────────────────────────────────\n  GPT-6.1 Terra low · /private/tmp/capture\n                                                                           ⚠ 1 warning · f2 to view\n",
+        "title": "capture",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────\n› half typed\n────────────────────────────────────────────────────────────────────────────────────────────────────\n  GPT-6.1 Terra low · /private/tmp/capture\n                                                                           ⚠ 1 warning · f2 to view"
+      },
+      "name": "codex 0.174.0: a draft at the prompt",
+      "why": "Words typed into the ruled composer and not sent: a draft that holds a wake."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": "second paragraph"
+      },
+      "given": {
+        "agent": "codex",
+        "columns": 100,
+        "progress": "",
+        "rows": 30,
+        "screen": "\n  >_ OpenAI Codex (v0.174.0)\n     /private/tmp/capture\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────\n›\n\n  second paragraph\n────────────────────────────────────────────────────────────────────────────────────────────────────\n  GPT-6.1 Terra low · /private/tmp/capture\n                                                                           ⚠ 1 warning · f2 to view\n",
+        "title": "capture",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────\n›\n\n  second paragraph\n────────────────────────────────────────────────────────────────────────────────────────────────────\n  GPT-6.1 Terra low · /private/tmp/capture\n                                                                           ⚠ 1 warning · f2 to view"
+      },
+      "name": "codex 0.174.0: a draft opening with a blank line",
+      "why": "A pasted draft whose first line is empty ends at the composer's lower rule, not at its own blank line."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "codex",
+        "columns": 100,
+        "progress": "",
+        "rows": 30,
+        "screen": "\n  >_ OpenAI Codex (v0.174.0)\n     /private/tmp/capture\n\n\n› Reply with the single word hi.\n\n\n• hi\n\n  Worked for 2s • 00:00\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────\n› Ask Codex to do anything\n────────────────────────────────────────────────────────────────────────────────────────────────────\n  GPT-6.1 Terra low · /private/tmp/capture · Reply hi\n  ← for agents · ? for shortcuts                                           ⚠ 1 warning · f2 to view\n",
+        "title": "Reply hi | capture",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n  Reply with the single word hi.\n\n\n  hi\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────\n›\n────────────────────────────────────────────────────────────────────────────────────────────────────\n  GPT-6.1 Terra low · /private/tmp/capture · Reply hi\n  ← for agents · ? for shortcuts                                           ⚠ 1 warning · f2 to view"
+      },
+      "name": "codex 0.174.0: idle after a turn",
+      "why": "After a turn the composer is empty again; the turn's name in the footer is not typed."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": "half typed"
+      },
+      "given": {
+        "agent": "codex",
+        "columns": 40,
+        "progress": "",
+        "rows": 24,
+        "screen": "\n  >_ OpenAI Codex (v0.174.0)\n     /private/tmp/capture\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────\n› half typed\n────────────────────────────────────────\n  GPT-6.1 Terra low · /private/tmp/\n  capture\n               ⚠ 1 warning · f2 to view\n",
+        "title": "capture",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────\n› half typed\n────────────────────────────────────────\n  GPT-6.1 Terra low · /private/tmp/\n  capture\n               ⚠ 1 warning · f2 to view"
+      },
+      "name": "codex 0.174.0: a draft at the prompt, a 40-column pane whose footer wraps",
+      "why": "Words typed into the ruled composer and not sent: a draft that holds a wake."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": "second paragraph"
+      },
+      "given": {
+        "agent": "codex",
+        "columns": 40,
+        "progress": "",
+        "rows": 24,
+        "screen": "\n  >_ OpenAI Codex (v0.174.0)\n     /private/tmp/capture\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────\n›\n\n  second paragraph\n────────────────────────────────────────\n  GPT-6.1 Terra low · /private/tmp/\n  capture\n               ⚠ 1 warning · f2 to view\n",
+        "title": "capture",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────\n›\n\n  second paragraph\n────────────────────────────────────────\n  GPT-6.1 Terra low · /private/tmp/\n  capture\n               ⚠ 1 warning · f2 to view"
+      },
+      "name": "codex 0.174.0: a draft opening with a blank line, a 40-column pane whose footer wraps",
+      "why": "A pasted draft whose first line is empty ends at the composer's lower rule, not at its own blank line."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "codex",
+        "columns": 40,
+        "progress": "",
+        "rows": 24,
+        "screen": "\n  >_ OpenAI Codex (v0.174.0)\n     /private/tmp/capture\n\n\n› Reply with the single word hi.\n\n\n• hi\n\n  Worked for 1s • 00:00\n\n\n\n\n\n\n\n────────────────────────────────────────\n› Ask Codex to do anything\n────────────────────────────────────────\n  GPT-6.1 Terra low · /private/tmp/\n  capture · Reply hi\n  ← for agents ⚠ 1 warning · f2 to view\n",
+        "title": "Reply hi | capture",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n  Reply with the single word hi.\n\n\n  hi\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────\n›\n────────────────────────────────────────\n  GPT-6.1 Terra low · /private/tmp/\n  capture · Reply hi\n  ← for agents ⚠ 1 warning · f2 to view"
+      },
+      "name": "codex 0.174.0: idle after a turn, a 40-column pane whose footer wraps",
+      "why": "After a turn the composer is empty again; the turn's name in the footer is not typed."
     }
   ]
 }

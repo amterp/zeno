@@ -1,7 +1,7 @@
 id = "codex"
-version = "2026.11.21.1"
+version = "2026.12.05.1"
 min_engine_version = 21
-updated_at = "2026-11-21T00:00:00Z"
+updated_at = "2026-12-05T00:00:00Z"
 
 # Stop runs before Codex accepts commands again; its working spinner covers the remaining hooks.
 defer_idle_while_working = true
@@ -13,7 +13,8 @@ defer_idle_while_working = true
 helpers = ["codex-linux-sandbox", "codex-execve-wrapper", "codex-code-mode-host"]
 
 # A result marker after the last composer marker makes it stale. The last blank before
-# the footer ends the composer even when a multiline draft has blank lines of its own.
+# the footer ends the composer even when a multiline draft has blank lines of its own. Codex
+# 0.174 draws a rule under the composer in place of that blank, which ends it the same way.
 [[rows]]
 id = "last_prompt"
 regex = '^›(?: |$)'
@@ -30,7 +31,7 @@ start = { row = "current_prompt" }
 
 [[rows]]
 id = "gap"
-regex = '^\s*$'
+regex = '^(?:\s*|─+)$'
 start = { row = "current_prompt" }
 end = { row = "footer" }
 
