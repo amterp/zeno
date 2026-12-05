@@ -13,7 +13,7 @@ use muster_lua::host::{
     Kind, Machine, Observation, PluginId, PluginStore, Settings, Subject, SystemClock,
 };
 use muster_lua::loader::{Layer, Manifest, PluginSource};
-use muster_lua::runtime::{Health, PluginStatus};
+use muster_lua::runtime::{Health, LoadOutcome, PluginStatus};
 use muster_lua::{Limits, Runtime};
 
 use super::host::DaemonHost;
@@ -431,7 +431,7 @@ impl Worker {
             return Some(RESTORING_POLL);
         }
         if let Some(dropped) = self.owed_resync.take() {
-            self.resync(dropped);
+            self.resync(dropped, None);
         }
         if Instant::now() >= self.sweep_at {
             if let Some(shared) = self.shared.upgrade() {
@@ -468,7 +468,7 @@ impl Worker {
         if self.restoring() {
             self.owed_resync = Some(self.owed_resync.unwrap_or(0) + dropped);
         } else {
-            self.resync(dropped);
+            self.resync(dropped, None);
         }
     }
 
@@ -528,7 +528,7 @@ impl Worker {
         }
     }
 
-    fn resync(&mut self, dropped: u64) {
+    fn resync(&mut self, dropped: u64, plugin: Option<&PluginId>) {
         if dropped > 0 {
             log::warn(
                 "plugin.resync",
@@ -543,9 +543,12 @@ impl Worker {
             );
         }
         let now_ms = crate::state_since::now_ms();
-        self.runtime.deliver(
-            Observation::new(Kind::Resync, Subject::None, now_ms).with("dropped", dropped),
-        );
+        let observation =
+            Observation::new(Kind::Resync, Subject::None, now_ms).with("dropped", dropped);
+        self.runtime.deliver(match plugin {
+            Some(plugin) => observation.only_for(plugin),
+            None => observation,
+        });
     }
 
     fn handle(&mut self, message: ToWorker) {
@@ -583,7 +586,7 @@ impl Worker {
                     for done in std::mem::take(&mut self.held) {
                         self.runtime.deliver(done);
                     }
-                    self.resync(0);
+                    self.resync(0, None);
                 }
             }
             ToWorker::Completed(done) => match self.phase {
@@ -678,10 +681,21 @@ impl Worker {
                     Ok(id) => id,
                     Err(refused) => return refused,
                 };
-                if self.runtime.enable(&id).is_none() {
+                let was_loaded = self.runtime.is_loaded(&id);
+                let Some(report) = self.runtime.enable(&id) else {
                     return no_plugin(&name);
-                }
+                };
                 self.listened();
+                if !was_loaded
+                    && matches!(report.outcome, LoadOutcome::Loaded { .. })
+                    && self.phase == Phase::Serving
+                {
+                    if self.restoring() {
+                        self.owed_resync.get_or_insert(0);
+                    } else {
+                        self.resync(0, Some(&id));
+                    }
+                }
                 self.plugins()
             }
             Asked::Push(set) => self.push(*set),

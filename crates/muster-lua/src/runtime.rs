@@ -484,6 +484,10 @@ impl Runtime {
         users.into_iter().map(|index| self.turn_off(index)).collect()
     }
 
+    pub fn is_loaded(&self, plugin: &PluginId) -> bool {
+        self.slots.iter().any(|slot| slot.source.id() == plugin && slot.loaded.is_some())
+    }
+
     /// Turns a plugin back on and loads it. None when no plugin has the name.
     pub fn enable(&mut self, plugin: &PluginId) -> Option<LoadReport> {
         let index = self.slots.iter().position(|slot| slot.source.id() == plugin)?;

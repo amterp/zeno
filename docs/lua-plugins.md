@@ -605,7 +605,7 @@ pub struct Observation {
 | `link.changed` | machine | `machine`, `up` | A link to another machine came up or went down. |
 | `intent.done` | pane or none | `op`, `id`, `intent`, `step`, `outcome`, `reason`; `session` and `context` are the pane's when the intent was submitted | An intent this plugin submitted finished (section 6.2). Delivered to that plugin only. |
 | `timer` | pane or none | `key`, `data`, `late_ms`, `attempt` | A durable timer is due (section 8.3). Delivered to its plugin only. |
-| `resync` | none | `dropped` | Observations were lost (section 4.4). Delivered to every plugin. |
+| `resync` | none | `dropped` | Read the current snapshot after missed observations or when enabled. The latter has `dropped = 0`. |
 | `banner.answered` | none | `key`, `picked`, `text` | The person answered a banner this plugin raised. Delivered to that plugin only. |
 | `config.changed` | none | | The plugin's resolved settings changed. A reload follows unless the plugin registered for this. |
 | `daemon.started` | none | `how` | Once, after load: `fresh`, `restored` (after a restart) or `handoff`. |
