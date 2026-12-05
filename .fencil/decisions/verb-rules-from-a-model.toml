@@ -1,0 +1,14 @@
+id = "verb-rules-from-a-model"
+question = "How are the rules for repeating, cancelling and ending a verb across two machines kept correct?"
+tags = ["contracts", "verification", "daemon"]
+paths = ["docs/models", "docs/contracts.md"]
+
+[[revisions]]
+id = "eaofxr9d"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "They are written from a Quint model, docs/models/verbs.qnt, which has a switch for each rule and the six properties of docs/contracts.md, section 4.4, as invariants. A change to those rules is made in the model first and checked with TLC through `quint verify`, then made in the prose. The model is checked by hand with the commands in docs/models/README.md. It is not part of `./dev`: putting Quint, Node and Java in the gate is the owner's choice, and the question has been put to him."
+why = "Four reviews of sections 4.3 to 4.6 as prose each found new defects, the last one nine, several in the fixes of the review before, so more reading was not converging. A checker visits every order of a lost, late or repeated message and a restart, which a reader does not. Rejected: narrowing the first build to one machine and refusing guarded verbs for a linked pane, which would take away something Muster does today."

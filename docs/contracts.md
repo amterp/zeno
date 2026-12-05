@@ -549,78 +549,182 @@ another pane for a pane verb, another `group`, `between` or `to` for a post, or 
 `member` for a ring. No other field is compared: a repeat with a new `body` or new guards is the
 same work.
 
-Two daemons keep a record of an operation. Each writes its record before the step the record covers
-and keeps it through a restart and a handoff:
+The rest of this section, with 4.5 and 4.6, is written from a model that a checker runs:
+`docs/models/verbs.qnt`. The model has a caller that calls, repeats, cancels and forgets, the two
+daemons below, a link between them that drops, delays and repeats messages, a restart of either
+daemon, and records that expire. It follows which try may act, which ending each try gets, and
+what a restart, a lost message or a forgotten record does to either, and the checker holds it to
+the six properties at the end of this section. It does not hold a verb's fields, its target or its
+deadline as values, and it has no answer of `queued` or `started` and no `already` mark, so what
+this section says about those is prose alone. `docs/models/README.md` lists what the model leaves
+out.
 
-- **The daemon that was asked** is a plugin's own daemon, or the one a program connected to. Before
-  it sends anything, it binds the name to its verb, its target, the daemon that will act and the
-  deadline. For a plugin the binding is in the plugin's store. From it the daemon refuses
-  `operation_reused`, sends every repeat to the same daemon, and answers `api.operation` and
-  `api.cancel`.
-- **The daemon that acts** records how the work stands, and that record decides what a repeat does:
+**A use and its tries.** A *use* of a name begins with the first call under it. It ends when the
+caller forgets the name (5.4) or its time runs out (below). A *try* is one attempt within a use. A
+use's tries are numbered from 1, and the next begins only when the caller calls again after the
+last one ended in a way that allows another (4.5). At most one try of a use ever acts.
 
-| The record says | A repeat |
-|---|---|
-| nothing, or only a last ending that did nothing: the operation is new, or its last try changed nothing | is carried out, with the repeat's own fields |
-| `queued`: taken up and waiting its turn | does nothing more, and is answered `queued` |
-| `started`: the daemon has begun to act | does nothing more, and is answered `started` |
-| `done` | does nothing, and is answered `done`, marked `already` |
-| it ended after its first line was taken: a compact or clear whose `then_prompt` was not typed | does nothing, and is answered that ending |
-| `unknown`: the daemon restarted between starting and finishing, or gave up with the line left in the prompt | does nothing, and is answered `unknown` |
+A call can be refused before any try begins: `invalid`, `operation_reused`, `peer_too_old` (4.6),
+and a plugin's `rate_limited` and `queue_full` (5.13). Such a refusal is of the call. It has no try
+number and ends no try, so it says nothing about the use's earlier tries: after a try that ended
+`unknown`, the use may still act.
 
-A repeat is answered from the record alone. Its guards are not checked again and its fields are
-not compared, so a repeat of a `done` whose guards would now fail is still answered `done`.
+Two daemons keep a record of a use, and each keeps its own through a restart and a handoff. When
+one daemon is both, it keeps both records and follows the same rules.
 
-When the daemon that acts restarts or hands off, what it had queued is gone (3.2). A record still
-`queued` then ends `gave_up` with the reason `restarted`, which did nothing, and a record `started`
-becomes `unknown`.
+**The daemon that was asked** is a plugin's own daemon, or the one a program connected to. It
+keeps the *binding*: the name, its verb and target, the daemon that will act, an id for the use
+that no other use has, the current try's number and deadline, and how that try stands: not sent,
+sent, cancel wanted, or ended with the ending the caller was told. For a plugin the binding is in
+the plugin's store. Its rules:
 
-An ending that did nothing does not stand in the way of a new try: `refused`, `gave_up`,
-`cancelled` or `superseded` before anything was typed. A repeat after one is carried out. The
-daemon that acts still keeps it for 24 hours as the operation's last ending, so `api.operation`
-and a plugin's `pane:intent` can say how the last try ended to a caller that missed it. Every
-other ending is remembered for 24 hours, by the daemon that carried the verb out, and answers
-every repeat. For a post, the group's home keeps the operation in the post's own log entry, as
-today.
+1. It writes before it acts on what it wrote: the binding before it sends anything, "sent" before
+   it sends a try, a cancel before it sends that, and an ending before it tells the caller. It
+   handles the calls, cancels and endings of one caller's operation one at a time, whatever
+   connections they come over, so two calls at once cannot begin two uses.
+2. It refuses `operation_reused` from the binding, and sends every try and cancel of a use to the
+   daemon the binding names, under the use's id.
+3. It resends an unanswered try each time a link returns, under the same number and the same
+   deadline. Once the caller has cancelled a try, it resends only the cancel, and a try it had not
+   sent by then is never sent.
+4. It takes an ending from the daemon that acts only when the ending carries the number of the try
+   it is waiting on. It tells the caller each try's ending at most once.
+5. A call while a try is in flight is answered from the binding and sends nothing. So is a call
+   after an ending that says the use acted or may have: `done`, `unknown` with `interrupted`, and
+   every ending at step `then` (4.5). A call after any other ending begins the next try: the next
+   number, a new deadline and the call's own fields.
+6. It ends a try without hearing from the daemon that acts in three cases only. A try it has not
+   sent ends `cancelled` when the caller cancels, and `gave_up` with `unreachable` at its deadline. A
+   try it has sent ends `unknown` with `no_answer` at its deadline.
+7. The first two of those also need the daemon that acts to owe it no answer under this use. That
+   daemon owes one from the moment any try of the use is sent until it has said how the use stands.
+   While it owes one, work from an earlier try may still be queued there. So a cancel is sent on
+   even when the current try was not, and the deadline ends the try `unknown` with `no_answer`.
 
-A caller that wants at least once, where it accepts a second copy over none, answers `unknown`
-with a new operation. The `wake` plugin does (`docs/lua-plugins.md`, section 11.7).
+**The daemon that acts** keeps one *record* for each use: the highest try number it has seen under
+the use's id, the latest deadline it has seen, and how the use stands, which is `queued`,
+`started` or an ending. `started` names its step. The daemon writes `started` at step `line` before
+its first write to the pane. For a verb with a `then_prompt` it writes step `then` when it sees
+the first line take effect, and that the prompt is begun before it types any of it. What it does
+with a try depends on the try's number and on the record:
 
-The Lua runtime also remembers each remembered ending of a plugin's own operations, in the
-plugin's store, for 24 hours and for as long after that as the pane the verb was about is not
-forgotten. So a plugin says something once for a dialog by naming the operation for the dialog.
-However long the dialog stays up, a repeat does nothing:
+| The try's number is | The record stands at | The daemon that acts |
+|---|---|---|
+| lower than the record's | anything | does nothing |
+| the record's | anything | answers from the record |
+| higher, or there is no record | nothing, or an ending that did nothing | takes the try up with its own fields: it checks the guards (4.3), then queues the try or ends it `refused`. A try whose deadline has passed is not taken up: it ends `gave_up` with the reason `late` |
+| higher | `queued` or `started` | gives the record the new number and answers `queued` or `started`. The work goes on with the fields and the deadline it was taken up with, and its ending is told under the new number |
+| higher | `done`, `unknown`, or an ending at step `then` | gives the record the new number and answers that ending, a `done` marked `already` |
+
+The rows are tried in this order, so a deadline that has passed matters only to a try that would
+start work, and never changes an answer from the record. An answer from the record checks no guard
+and compares no field, so a repeat of a `done` whose guards would now fail is still answered
+`done`.
+
+An ending that did nothing is `refused`, `gave_up`, `cancelled` or `superseded` at step `line`, or
+of a verb with one step. The record keeps it, with its number, as the use's last ending. That is
+what makes a late copy of the same try do nothing. It does not stand in the way of the next try.
+An ending at step `then` is not one of these: the first line took effect, so it is kept as `done`
+is and no later try acts.
+
+When the daemon that acts restarts or hands off, what it had queued is gone (3.2). A record at
+`queued` then ends `gave_up` with the reason `restarted`. A record at `started` ends `unknown` with
+`interrupted` at its step, and one whose `then_prompt` was waiting and not begun ends `gave_up`
+with `restarted` at step `then`.
+
+**Cancel** takes back what a use has queued and not typed. It takes back nothing already typed and
+erases no record. Cancel is not an intent: it has no operation and no ending of its own, so it can
+no longer report `done` for work it did not find. The try it was aimed at ends once, as that try
+really ended. A caller cancels only its own operations, and a cancel that finds no try in flight
+does nothing and costs nothing against any limit.
+
+The daemon that was asked ends a try `cancelled` by itself only under rules 6 and 7. Otherwise it
+sends a cancel that carries the try's number and deadline, and the try stays in flight to its
+caller until an ending comes or its deadline passes. What the daemon that acts does with a cancel:
+
+| The cancel's number is | The record stands at | The daemon that acts |
+|---|---|---|
+| lower than the record's | anything | does nothing |
+| the record's | an ending that did nothing | answers that ending |
+| the record's or higher | `queued` | drops the queued work. The record becomes that number, `cancelled` |
+| higher, or there is no record | nothing, or an ending that did nothing | the record becomes that number, `cancelled` |
+| the record's or higher | `started` at step `then`, with the prompt not begun | drops the prompt. The record becomes that number, `cancelled` at step `then` |
+| the record's or higher | `started` otherwise | gives the record the number. The try ends as it really ends, and that ending is told |
+| the record's or higher | `done`, `unknown`, or an ending at step `then` | gives the record the number and answers that ending |
+
+So a cancel that overtakes its own try leaves `cancelled` on the record, and the try, arriving
+late, is answered `cancelled`. A cancel for an earlier try cannot withdraw a later one.
+
+**`forget`** (5.4) is a cancel for the try the use has in flight, and it frees the name at once:
+the next call under the name begins a new use, with a new id, which the daemon that acts takes for
+a different operation. The old use keeps its binding until its try has ended, so its cancel is
+still carried and its ending is still written. A caller that wants to act again after an ending
+that rule 5 answers from the binding forgets the name, or uses a new one.
+
+**How long a use lasts.** A record cannot be kept for good, and forgetting one that says the use
+acted would let a later try act again. Three rules prevent that:
+
+- The daemon that acts keeps a use's record until 48 hours after the latest deadline it has seen
+  under the use, in a try or a cancel.
+- While the daemon that acts owes an answer (rule 7), the daemon that was asked gives no try of
+  the use a deadline later than 24 hours after the deadline of the first try the answer is owed
+  for. A call that comes after those 24 hours ends the use and begins a new one.
+- A message that would start work after its deadline starts none (`late`, above).
+
+So when the daemon that acts forgets a record, every message sent under that use is past its
+deadline, by a day to spare for clocks that differ, and nothing more is sent under it. The cost is
+stated plainly: a caller that hears nothing from another machine for a day, and then calls again,
+begins a new use, which acts even if the old one had acted unseen. Its tries in between all ended
+`unknown`.
+
+The daemon that was asked keeps a binding for 24 hours after its last try ended. The Lua runtime
+keeps a plugin's bindings in the plugin's store for that long and for as long after as the pane
+the verb was about is not forgotten. So a plugin says something once for a dialog by naming the
+operation for the dialog. However long the dialog stays up, a repeat does nothing:
 
     ui.banner{ operation = "blocked:" .. pane.pane .. ":" .. pane.block.number,
                about = pane.pane, body = ... }
 
 A plugin keeps at most 64 remembered operations for each pane and 2048 in all. Past either, the
-oldest is forgotten and `muster plugin status` says so.
+oldest is forgotten and `muster plugin status` says so. For a post, the group's home keeps the
+record in the post's own log entry, as today.
 
-A Lua call that names no `operation` gets one no other call will ever have, so no later call
-repeats it. Both daemons still record it under that id as they record any other, so one call
-resent across a lost link is carried out once. Today's `#1`, `#2` names, which restart at a reload
-and collide with what is still in flight, are gone.
+A Lua call that names no `operation` gets a name no other call will ever have, so no later call
+repeats it. It is a use like any other to both daemons, so one call resent across a lost link acts
+once. Today's `#1`, `#2` names, which restart at a reload and collide with what is still in flight,
+are gone.
 
-**Cancel** takes back whatever an operation has queued and not typed, which ends that work
-`cancelled`, at step `then` when its first line was already taken. It takes back nothing already
-typed and erases no record: a cancelled operation that did nothing may be asked again like any
-other, and one that did something stays remembered. A cancel that finds nothing does nothing and
-costs nothing against any limit. Cancel is not an intent: it has no operation of its own and no
-ending of its own, so it can no longer report `done` for work it did not find. A caller cancels only
-its own operations.
+A caller that wants at least once, where it accepts a second copy over none, answers `unknown`
+with a new operation. The `wake` plugin does (`docs/lua-plugins.md`, section 11.7).
 
-A cancel for work on another machine has two cases. Work the daemon that was asked has not sent
-yet is retired there, and is never sent. For a try already sent, that daemon stops resending it and
-sends the cancel instead, again each time a link returns, until the daemon that acts acknowledges
-it. The daemon that acts marks the try withdrawn, so a late copy of the try does nothing. Until it
-answers, the try is still in flight to its caller. It then ends `cancelled` if it was withdrawn
-before it acted, and as it really ended if not. With no answer by the try's deadline it ends
-`unknown` with `no_answer`. `forget` frees the name at once for a new use, and the runtime keeps the
-old use's binding until its cancel is acknowledged.
+**What these rules hold.** In every order of events the model can reach:
 
-A caller that wants to act again after an ending that is remembered names a new operation. A plugin
-does that with `forget` (5.4).
+1. A use acts at most once. The daemon that acts writes a use's first line, or appends its post,
+   at most once, and types its `then_prompt` at most once and only after that line.
+2. A try ends at most once for its caller.
+3. `done`, and any ending at step `then`, is said only of a use whose first line was written.
+4. Once an ending that did nothing is said of a try, nothing acts under that try's number or a
+   lower one. The use acts later only under a higher number, which exists only if the caller
+   called again. A cancel answered `cancelled` at step `line` is this case: the cancelled try
+   never acts.
+5. Once the caller is told an ending that rule 5 answers from the binding, that try is the use's
+   last. So no repeat is ever answered with anything else.
+6. A pane verb's first line is written only while its `expect` holds at the daemon that acts. This
+   is the check before a write of 4.3. It says nothing of `unless`, which is checked only when a try
+   is taken up, of a `then_prompt`, or of a post, whose guards narrow a race and do not close it
+   (4.3).
+
+`unknown` promises nothing about whether the use acted. Every try's ending is written, since its
+deadline ends it if nothing else does (rule 6), but the checker does not check that, and telling
+the caller can be lost at a restart (5.4).
+
+The model has a switch for rule 1, for rule 6's limit on ending a sent try `cancelled`, for rule 7,
+for the number comparisons in the two tables, for each kind of ending the record keeps, for writing
+`started` first, for the guard check before a write, for the order the first two rules of how long
+a use lasts give, in which the daemon that acts forgets a use only when it owes no answer or nothing
+more is sent under it, and for the third of those rules. With any one switched off, the checker
+finds a counterexample to the properties (`docs/models/README.md`).
+The tests of these rules, on one machine and across two, hold the six properties.
 
 ### 4.5 How a verb ends
 
@@ -630,7 +734,7 @@ A verb ends once, in one of these ways:
 |---|---|---|
 | `done` | it happened. `already` is true when it had happened before under this operation | DONE, ALREADY_SO |
 | `refused` | it did not happen, and `reason` says why in one word | REFUSED |
-| `gave_up` | it waited until `give_up_after` and never acted | `IntentEnded` (6.2) for a queued verb, REFUSED for any other |
+| `gave_up` | it was taken up or waiting to be sent, and was given up before it acted. `reason` says why: its deadline passed, the daemon restarted, or the machine could not be reached | `IntentEnded` (6.2) for a queued verb, REFUSED for any other |
 | `cancelled` | its caller took it back | `IntentEnded` |
 | `superseded` | a person's or a program's request replaced it | `IntentEnded` |
 | `unknown` | it may have happened | UNKNOWN |
@@ -643,31 +747,26 @@ ends `unknown` with `interrupted`, whatever stopped the daemon: a guard, a chang
 deadline or a restart. So a `then_prompt` never typed ends `refused` at step `then`, and one left
 in the prompt ends `unknown` at step `then`.
 
-A verb that was sent to another machine and not answered also ends `unknown`.
+A try that was sent to another machine and not answered also ends `unknown`.
 `unknown` has two reasons, and they differ in what a repeat does:
 
 | Reason | Who is unsure | A repeat |
 |---|---|---|
-| `no_answer` | the daemon that sent it: the other machine did not answer by the deadline | asks that machine again under the same operation, and is answered from its record (4.4) |
-| `interrupted` | the daemon that acts: it restarted partway, or left the line in the prompt | is answered `unknown`. Only a new operation tries again, which a plugin gets with `forget` (5.4) |
+| `no_answer` | the daemon that was asked: no ending came by the deadline | begins the next try, which is sent. The record at the daemon that acts decides: the try is carried out when the use's last try did nothing or never arrived, and is otherwise answered from the record (4.4) |
+| `interrupted` | the daemon that acts: it restarted partway, or left the line in the prompt | is answered `unknown` from the binding, and nothing is sent. Only a new use tries again, which a plugin gets with `forget` (5.4) |
 
-`give_up_after` defaults to ten minutes for every verb, and sets a try's deadline when the try is
-first submitted. A try is one attempt at an operation, with an id the daemon that was asked gives
-it. That daemon resends an unanswered try when a link returns, under the same id and deadline, and
-the daemon that acts takes up a try it has no record of only before that deadline.
-
-A caller's repeat after `unknown` with `no_answer` is not a resend. The daemon that was asked
-first asks the daemon that acts how the last try stands. With a record of it there, the repeat is
-answered from the record. With none, that try never arrived: the repeat then begins a new try,
-with a new id and a new deadline, and the old one is marked withdrawn as a cancelled try is (4.4).
-For a plugin this happens no sooner than `retry_at_ms`, which a `no_answer` ending carries like
-any ending that did nothing (5.4).
+`give_up_after` defaults to ten minutes for every verb, and sets a try's deadline when the try
+begins. A resend is the same try: the same number and the same deadline. A repeat by the caller
+after an ending is the next try: the next number and a new deadline. For a plugin, a repeat after
+`no_answer` is sent no sooner than `retry_at_ms`, which a `no_answer` ending carries like any
+ending that did nothing (5.4).
 
 `lost` is gone. Today it means the link to another machine dropped, and each plugin answers it
-with `muster.retry`. Now the daemon that holds the intent sends it again under the same operation
-when the link returns, always to the daemon it was first sent to, and the caller hears one ending.
-At the deadline, an intent that was never sent ends `gave_up` with the reason `unreachable`, and
-one that was sent and not answered ends `unknown` with `no_answer`.
+with `muster.retry`. Now the daemon that was asked resends the try when the link returns, always
+to the daemon the use is bound to, and the caller hears one ending. At the deadline a try that was
+never sent ends `gave_up` with the reason `unreachable`, unless the daemon that acts still owes an
+answer for an earlier try (4.4, rule 7), and a try that was sent and not answered ends `unknown`
+with `no_answer`.
 
 Reasons a verb can end with:
 
@@ -693,6 +792,7 @@ Reasons a verb can end with:
 | `not_ready` | `gave_up` | compact, clear, type | the prompt never became ready |
 | `unreachable` | `gave_up` | all | the machine could not be reached, and nothing was sent |
 | `restarted` | `gave_up` | compact, clear, type | the daemon restarted or handed off while the verb was queued |
+| `late` | `gave_up` | all | the try reached the daemon that acts after its deadline, and would have started work (4.4) |
 | `no_answer`, `interrupted` | `unknown` | all | above |
 
 `session_changed`, `context_changed`, `pane_changed`, `not_at_rest`, `not_orphan`,
@@ -702,11 +802,14 @@ its own, or a repeat that operations now answer as `done`, `already`.
 
 ### 4.6 Other machines
 
-A verb about a pane on a linked machine is carried to the daemon that runs it, with every field,
-guard and its operation, and its ending comes back. This holds for all six verbs and for cancel,
-from a plugin and from a program alike. Today a post with guards whose group is kept elsewhere, a
-`tell_maker` from a far helper, and a `close_orphan` with its guard are refused at the daemon that
-was asked. `plugin.run_action` is carried today, but arrives without who called it (5.11).
+A verb about a pane on a linked machine is carried to the daemon that runs it, with every field and
+guard, the use's id, the try's number and its deadline, and its ending comes back under that number
+(4.4). A cancel carries the same id, number and deadline. This holds for all six verbs and for
+cancel, from a plugin and from a program alike. The daemon that was asked never acts on such a pane
+and checks none of its guards, and the daemon that acts never hears the operation's name, only the
+use's id. Today a post with guards whose group is kept elsewhere, a `tell_maker` from a far helper,
+and a `close_orphan` with its guard are refused at the daemon that was asked. `plugin.run_action` is
+carried today, but arrives without who called it (5.11).
 
 Two linked daemons can be different builds: a daemon that is already running is adopted as it is,
 and replaced only when a newer app takes over its panes. So:
@@ -855,21 +958,22 @@ Calling a verb again under the same operation is how a plugin says "this should 
 runtime decides what that takes:
 
 - In flight: nothing is submitted, and the same intent comes back.
-- Remembered (4.4): nothing is submitted, and the intent comes back as it ended, with `already`
-  for a `done`.
-- Ended `unknown` with `no_answer`: the daemon that acts is asked how the try stands, not before
-  `retry_at_ms`, and its answer decides between the recorded ending and a new try (4.5).
-- Ended in a way that did nothing: it is submitted again with the call's own fields, but not before
-  `retry_at_ms`, which every such ending and every `no_answer` carries. That is the ending plus
-  `retry_after`. Left out,
-  `retry_after` is five seconds and doubles with each ending in a row up to five minutes; given, it
-  is used as it is. `retry_after = false` never submits again under that operation, and the runtime
-  remembers that as it remembers a `done`. Two endings allow a repeat whatever `retry_after` says,
-  since neither is about the work: `cancelled`, at once, and `refused` for `rate_limited`, a minute
-  later, which is that limit's window.
+- Ended `done`, `unknown` with `interrupted`, or at step `then`: nothing is submitted, and the
+  intent comes back as it ended, from the binding (4.4, rule 5), with `already` for a `done`.
+- Ended `unknown` with `no_answer`: the next try is submitted, not before `retry_at_ms`, and the
+  record at the daemon that acts decides whether it acts or is answered from the record (4.5).
+- Ended in a way that did nothing: the next try is submitted with the call's own fields, but not
+  before `retry_at_ms`, which every such ending and every `no_answer` carries. That is the ending
+  plus `retry_after`. Left out, `retry_after` is five seconds and doubles with each ending in a row
+  up to five minutes; given, it is used as it is. `retry_after = false` never submits again under
+  that operation, and the runtime remembers that as it remembers a `done`. Two endings allow a
+  repeat whatever `retry_after` says, since neither is about the work: `cancelled`, at once, and
+  `refused` for `rate_limited`, a minute later, which is that limit's window.
 
 So an operation is submitted at most once in each `retry_after`, however often it is called and
-however it was refused, a refusal made at the call included.
+however it was refused, a refusal made at the call included. A refusal made at the call is not a
+try's ending (4.4): it says this call was not taken, and what the use's earlier tries did is as
+their own endings said.
 
 The runtime never calls a verb for the plugin. A retry happens when the plugin calls the verb
 again, which a watch does (5.5). Outside a watch nothing repeats: an action or a listener that
@@ -880,25 +984,32 @@ wants another try hears `intent.ended` and calls again at the ending's `retry_at
 anything, or nil when nothing is known under that name. `pane:expect(...)` builds an `expect` table
 (4.3).
 
-`pane:forget(operation)` and `muster.forget(operation)` end the plugin's use of a name: they cancel
-what the operation has queued, and the runtime forgets what it remembered under the name. The next
-call under that name is a new operation to every daemon, because the runtime sends each use of a
-name under an id of its own making, kept in the plugin's store with the operation's binding (4.4).
+`pane:forget(operation)` and `muster.forget(operation)` end the plugin's use of a name (4.4): they
+cancel the try the use has in flight, and the name is free at once. The next call under that name
+begins a new use, which is a new operation to every daemon, because the runtime sends each use
+under an id of its own making, kept in the binding. The old use's try still ends, as
+`intent.ended` says, and its binding is kept until then. After that the old use's ending can no
+longer be read by name.
 So a plugin says something once for each crossing of a threshold by calling the verb while past it
 and `forget` while under it, and a post already kept under the earlier use is never taken for the
 new one. `cancel` alone withdraws work and forgets nothing.
 
-**`intent.ended`** is delivered once for each try that ends, with the intent's fields on the
-event. A compact with a `then_prompt` ends once, after the prompt or at the step that failed. A
-plugin that only repeats its calls from a watch needs no listener for it. The listener is for
-logging, and for the plugin that submits once from an action.
+**`intent.ended`** is delivered at most once for each try that ends, with the intent's fields on the
+event. The runtime writes the ending to the binding first (4.4, rule 1). If the daemon restarts
+between that write and the listener, the event is not delivered again: the ending is in the binding,
+where `pane:intent` reads it and a repeated call returns it. A compact with a `then_prompt` ends
+once, after the prompt or at the step that failed. A plugin that only repeats its calls from a watch
+needs no listener for it. The listener is for logging, and for the plugin that submits once from an
+action.
 
 `muster.retry` is gone, and with it the re-delivery of an ending that was already heard.
 
-After a restart or a handoff the runtime holds no intent in flight, but each operation's binding is
-still in the plugin's store. A plugin's watches run again at load and call the same verbs under the
-same operations, the runtime sends each to the daemon it was bound to, and the record kept there
-(4.4) decides which still have work to do. A plugin keeps no flag for what it has in flight and
+A restart or a handoff loses nothing the runtime needs: each use's binding is in the plugin's
+store, with its try's number, its deadline and whether it was sent or has ended (4.4, rule 1). A
+plugin's watches run again at load and call the same verbs under the same operations. A try that
+had not ended is still in flight: the runtime resends it under its number to the daemon it was
+bound to, or only its cancel if the plugin had cancelled it, and the record kept there answers. A
+try whose ending was written is not told again. A plugin keeps no flag for what it has in flight and
 resets nothing on `daemon.started`.
 
 ### 5.5 Watches
@@ -1146,7 +1257,7 @@ reference from that table, and four tests hold it:
 | Request | Since | Changes |
 |---|---|---|
 | `api.subscribe`, `api.read_pane` | today | |
-| `api.operation` | new | takes `operation` and reads how it stands without submitting anything: `none`, `queued`, `started`, `done`, `unknown`, or the ending it is remembered with (4.4). It is asked of the daemon the verb was sent to, which asks the daemon that acts when the work was carried, and answers `unknown` with `no_answer` when that daemon does not answer |
+| `api.operation` | new | takes `operation` and reads how it stands without submitting anything: `none`, `queued`, `started`, `done`, `unknown`, or the ending it is remembered with (4.4). It is asked of the daemon the verb was sent to, and its answer has two parts. `ending` is what the caller was told of the last try, from the binding, and is absent while that try is in flight. `record` is what the daemon that acts holds for the use, with its try number, and is absent when that daemon cannot be asked. A caller that missed an ending, or was told `unknown` with `no_answer`, reads how the work really stands from `record`. The read begins no try. When it finds the ending of the try in flight, the daemon that was asked takes that ending as rule 4 of 4.4 takes any, so `ending` and a later repeat cannot disagree |
 | `api.cancel` | new | takes `operation`, and is asked of the same daemon (4.4) |
 | `pane.new`, `pane.reopen`, `pane.new_canvas`, `pane.write_canvas`, `pane.read_canvas`, `pane.restart`, `pane.send` | today | |
 | `pane.compact`, `pane.clear` | today | take `operation`, `expect`, `unless`, `give_up_after_ms` (section 4). `Guards` is rewritten to match 4.3 |
@@ -1242,9 +1353,12 @@ program that runs as several instances at once gives each a name of its own, suc
 
 A daemon carries a verb to another daemon as the same request a program would send, inside an
 envelope that adds what only a daemon may say: which plugin on which daemon asked, who called an
-action and from which window, and where to send the ending. The envelope, the ending sent back and
-anything else only a daemon sends are defined in `proto/muster_daemon.proto` and are no part of
-this contract.
+action and from which window, where to send the ending, and for a verb the use's id, the try's
+number and its deadline (4.4). The request inside the envelope leaves out the public `operation`
+field, since the name stays with the daemon that was asked. A cancel is a message of its own with
+the same id, number and deadline, and an ending sent back carries the id and the number. The
+envelope, the ending sent back and anything else only a daemon sends are defined in
+`proto/muster_daemon.proto` and are no part of this contract.
 
 Linked daemons can be different builds (4.6), so:
 
@@ -1744,16 +1858,17 @@ Each line is a change to the tree. The card that builds it cites the section.
 8. One guard vocabulary, `expect` and `unless`, with a table of which verb takes which guard, who
    checks it and when. No guard is dropped on the way to another machine.
 9. One `operation` in place of `op`, the submission id, `delivery_key` and `key`. Its name belongs
-   to the caller alone. The daemon that was asked binds it to its target before sending, the
-   daemon that acts records how it stands, both through a restart, and a repeat is answered from
-   that record.
+   to the caller alone. The daemon that was asked binds each use of it to its target before
+   sending and numbers the use's tries, the daemon that acts keeps one record for the use, both
+   through a restart, and a repeat is answered from that record. A checker runs these rules as a
+   model, `docs/models/verbs.qnt`.
 10. Six verbs in place of nine intents; `pane.close` takes guards and `with_maker`, which checks
     rest itself; `msg.ring` and `pane.type` are public requests and CLI verbs; cancel is a request
     of its own. A person's or program's compaction or clear replaces any queued one, as today, and
     a plugin's never does.
 11. One ending for each try, `intent.ended`; `gave_up` only for work that did nothing; `unknown`
-    with `no_answer` or `interrupted`; `lost` and `muster.retry` gone; the daemon resends across a
-    lost link, to the daemon it first sent to, under one deadline.
+    with `no_answer` or `interrupted`; `lost` and `muster.retry` gone; the daemon resends a try
+    across a lost link, to the daemon its use is bound to, under the try's number and deadline.
 12. Every verb is carried to the machine that runs its pane, with who called it, or refused
     `peer_too_old`. A daemon built before the daemon-to-daemon feed is shown as `too_old` and
     shares no panes or groups until it is replaced.
