@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "warn-when-a-muster",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3C5g80yPM",
+      "body": "Agent-approved because this fixes a defect in upgrade guidance for live Claude Code sessions. The card covers the warning and recovery steps for the shipped move.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796496281129
+    }
+  ],
+  "created_at_millis": 1796496273308,
+  "creator": "Alexander Terp",
+  "description": "After an in-place upgrade to Muster `0.30.2-dev`, a Claude Code session that started before\nthe upgrade tried to load `muster@muster` from the removed `Contents/Resources/extras/claude-code`\ndirectory. Claude Code printed `SessionStart:compact hook failed` and `Plugin directory does not\nexist` twice after idle compaction. Compaction itself completed.\n\n`b94fd8ed5` moved the marketplace to `extras/harnesses/claude` and its plugin to `plugin/`.\nThe marketplace registration already pointed to the new directory and the plugin was enabled when\nthe old session printed the error. Updating the registration alone leaves running sessions with\nthe path they loaded before the upgrade.\n\nTell users upgrading from the old layout that they need to resume affected Claude Code sessions in\nfresh processes. Cover the recovery steps for both a marketplace still registered at the old path\nand one already reinstalled from the current bundle. Verify the guidance against a live session\nthat spans the upgrade.",
+  "id": "a_3C5fvHLAA",
+  "position": "b2j",
+  "provenance": "agent-approved",
+  "tags": [
+    "tool=muster"
+  ],
+  "title": "Warn when a Muster upgrade breaks live Claude Code hooks",
+  "type": "bug",
+  "updated_at_millis": 1796496281129,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796496273308}
+  ]
+}
