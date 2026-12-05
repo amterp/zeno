@@ -281,6 +281,12 @@ impl Worker {
             shared.lock().set_plugin_manifests(manifests);
         }
         let settings = self.settings();
+        let limits = self.pushed.as_ref().map(|push| push.settings.limits()).unwrap_or_default();
+        if limits != self.runtime.limits() {
+            // A Lua state's memory limit is set as it is made, so every plugin loads again.
+            self.runtime.set_limits(limits);
+            self.loaded.clear();
+        }
         if sources == self.loaded {
             self.runtime.configure(&settings);
         } else {

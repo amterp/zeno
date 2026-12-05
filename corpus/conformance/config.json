@@ -1050,7 +1050,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, name_sessions, harness, directory, plugins, resume_agents, reopen_closed_minutes, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, packages."
+        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, packages."
       }
     },
     {
@@ -1532,6 +1532,52 @@
         "panes": [
           "plugin_settings={\"plugins\":{\"compaction\":{\"compact_at\":85,\"nudge_at\":60}}}"
         ]
+      }
+    },
+    {
+      "name": "[lua] sets the budgets every plugin runs under",
+      "why": "A plugin that keeps a large table or runs a long handler needs more than the defaults, and the budgets are the daemon's to enforce, so they travel with the plugin settings.",
+      "given": {
+        "file": [
+          "[lua]",
+          "memory_mib = 64",
+          "handler_instructions = 50000000"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "panes": [
+          "plugin_settings={\"lua\":{\"handler_instructions\":50000000,\"memory_mib\":64}}"
+        ]
+      }
+    },
+    {
+      "name": "a [lua] budget out of its range is refused",
+      "why": "A budget of zero would stop every plugin, and one past a GiB would let a single plugin take the daemon's memory.",
+      "given": {
+        "file": [
+          "[lua]",
+          "memory_mib = 0"
+        ]
+      },
+      "expect": {
+        "refused": "`memory_mib` in the config file's [lua] is 0, and it has to be a whole number from 1 to 1024: the memory each plugin's Lua may hold, in MiB. None of the file was applied."
+      }
+    },
+    {
+      "name": "[lua] takes only the budgets",
+      "why": "An unknown key there is a typo of a budget, which would otherwise leave the default in place unnoticed.",
+      "given": {
+        "file": [
+          "[lua]",
+          "memory = 64"
+        ]
+      },
+      "expect": {
+        "refused": "the config file's [lua] has a key called \"memory\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: memory_mib, handler_instructions."
       }
     },
     {

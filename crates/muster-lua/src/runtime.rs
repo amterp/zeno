@@ -375,6 +375,17 @@ impl Runtime {
         }
     }
 
+    /// Replaces the budgets every plugin runs under. Instruction budgets apply from the next
+    /// handler; the memory limit only to a plugin loaded after, so a caller that changes it
+    /// loads every plugin again.
+    pub fn set_limits(&mut self, limits: Limits) {
+        self.env.set_limits(limits);
+    }
+
+    pub fn limits(&self) -> Limits {
+        self.env.limits()
+    }
+
     /// Sends every record the runtime writes to a list a test reads, instead of the run log.
     pub fn capture_log(&mut self) -> Captured {
         self.env.capture()
@@ -749,7 +760,7 @@ impl Runtime {
         }
 
         let others_bytes = self.others_bytes(usize::MAX);
-        shared.begin(Phase::Loading, self.env.limits.init_instructions, others_bytes);
+        shared.begin(Phase::Loading, self.env.limits().init_instructions, others_bytes);
         let init = source.files.get("init.lua").map(String::as_str).unwrap_or_default();
         let ran = lua.load(init).set_name("@init.lua").set_mode(ChunkMode::Text).exec();
         let (spent, out_of_memory) = {
@@ -986,7 +997,7 @@ impl Runtime {
     }
 
     fn stop_for_memory(&mut self, index: usize) {
-        let limit = self.env.limits.memory_bytes;
+        let limit = self.env.limits().memory_bytes;
         let slot = &mut self.slots[index];
         let Some(loaded) = &mut slot.loaded else { return };
         if loaded.stopped.is_some() {
@@ -1036,7 +1047,7 @@ impl Runtime {
             return Err("the plugin is not loaded".to_string());
         };
         let shared = Arc::clone(&loaded.shared);
-        shared.begin(Phase::Handling, self.env.limits.handler_instructions, others_bytes);
+        shared.begin(Phase::Handling, self.env.limits().handler_instructions, others_bytes);
         let started = self.env.clock.monotonic();
         let result = func.call::<MultiValue>(args);
         let now = self.env.clock.monotonic();
@@ -1058,20 +1069,20 @@ impl Runtime {
             self.stop_for_memory(index);
             return Err("not enough memory".to_string());
         }
-        let late = now.saturating_sub(started) > self.env.limits.handler_wall;
+        let late = now.saturating_sub(started) > self.env.limits().handler_wall;
         let failure = match (&result, spent, late) {
             (_, Some(plugin::Spent::Instructions), _) => Some((
                 "instructions",
                 format!(
                     "it ran past its budget of {} instructions",
-                    self.env.limits.handler_instructions
+                    self.env.limits().handler_instructions
                 ),
             )),
             (_, Some(plugin::Spent::Wall), _) | (Ok(_), None, true) => Some((
                 "wall",
                 format!(
                     "it ran past its budget of {} ms",
-                    self.env.limits.handler_wall.as_millis()
+                    self.env.limits().handler_wall.as_millis()
                 ),
             )),
             (Err(error), None, _) => Some(("error", describe(error))),

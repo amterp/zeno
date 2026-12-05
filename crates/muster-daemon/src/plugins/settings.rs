@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use muster_core::compaction::Source;
 use muster_daemon_proto as proto;
+use muster_lua::Limits;
 use muster_lua::host::{JsonMap, Settings};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -31,6 +32,18 @@ pub(crate) struct Pushed {
     harness: BTreeMap<String, Tables>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     directory: Vec<Directory>,
+    /// `[lua]`: the budgets every plugin runs under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lua: Option<Lua>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lua {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    memory_mib: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    handler_instructions: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -71,6 +84,22 @@ impl Pushed {
             ));
         }
         Ok(pushed)
+    }
+
+    /// The budgets every plugin runs under: the defaults, with what `[lua]` set in their place.
+    /// Each is held to the range the config file's reader allows, since another client could
+    /// send anything.
+    pub(crate) fn limits(&self) -> Limits {
+        let mut limits = Limits::default();
+        let lua = self.lua.unwrap_or_default();
+        if let Some(mib) = lua.memory_mib {
+            let bytes = mib.clamp(1, 1024).saturating_mul(1024 * 1024);
+            limits.memory_bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
+        }
+        if let Some(instructions) = lua.handler_instructions {
+            limits.handler_instructions = instructions.clamp(1_000_000, 1_000_000_000);
+        }
+        limits
     }
 
     pub(crate) fn to_json(&self) -> Json {
@@ -281,6 +310,19 @@ mod tests {
         assert!(!tidy.panes.contains_key("p3"), "nothing differs from the root");
         assert_eq!(tidy.panes["p4"]["after"], Json::from("1m"), "the pane's own beats them all");
         assert_eq!(tidy.panes["p4"]["loud"], Json::from(false), "and passes on what it omits");
+    }
+
+    #[test]
+    fn lua_sets_the_budgets_and_leaves_the_rest_at_their_defaults() {
+        let pushed =
+            Pushed::parse(r#"{ "lua": { "memory_mib": 4, "handler_instructions": 2000000 } }"#)
+                .unwrap();
+        let limits = pushed.limits();
+        assert_eq!(limits.memory_bytes, 4 * 1024 * 1024);
+        assert_eq!(limits.handler_instructions, 2_000_000);
+        assert_eq!(limits.init_instructions, Limits::default().init_instructions);
+        assert_eq!(Pushed::default().limits(), Limits::default());
+        assert!(Pushed::parse(r#"{ "lua": { "memory": 4 } }"#).is_err(), "an unknown budget");
     }
 
     #[test]

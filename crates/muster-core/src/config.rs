@@ -589,7 +589,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 28] = [
+const ROOT_KEYS: [&str; 29] = [
     "theme",
     "chrome",
     "daemon",
@@ -607,6 +607,7 @@ const ROOT_KEYS: [&str; 28] = [
     "harness",
     "directory",
     "plugins",
+    "lua",
     "resume_agents",
     "reopen_closed_minutes",
     "human_name",
@@ -995,6 +996,9 @@ fn directory_path(path: &str) -> &str {
 /// here: a table for each plugin, under a plugin's name.
 fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
     let mut placed = serde_json::Map::new();
+    if let Some(lua) = read_lua(root)? {
+        placed.insert("lua".to_string(), lua);
+    }
     if let Some(tables) = plugin_tables(root, "the config file")? {
         placed.insert("plugins".to_string(), tables);
     }
@@ -1027,6 +1031,47 @@ fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
         return Ok(String::new());
     }
     Ok(serde_json::Value::Object(placed).to_string())
+}
+
+/// The keys `[lua]` may carry: the budgets every Lua plugin runs under.
+const LUA_KEYS: [&str; 2] = ["memory_mib", "handler_instructions"];
+
+/// `[lua]`, as the JSON its daemon reads (`docs/lua-plugins.md`, section 13): each budget given,
+/// in its range. None when the file has no `[lua]`.
+fn read_lua(root: &toml::Table) -> Result<Option<serde_json::Value>, String> {
+    let Some(value) = root.get("lua") else { return Ok(None) };
+    let where_ = "the config file's [lua]";
+    let block = value.as_table().ok_or_else(|| {
+        format!(
+            "`lua` in the config file is {}, and it has to be a table - `[lua]` with its budgets \
+             under it. None of the file was applied. Known keys there: {}.",
+            described(value),
+            LUA_KEYS.join(", ")
+        )
+    })?;
+    known_keys(block.keys(), &LUA_KEYS, where_)?;
+    let mut lua = serde_json::Map::new();
+    for (key, low, high, what) in [
+        ("memory_mib", 1, 1024, "the memory each plugin's Lua may hold, in MiB"),
+        (
+            "handler_instructions",
+            1_000_000,
+            1_000_000_000,
+            "how many Lua instructions one handler may run before it is stopped",
+        ),
+    ] {
+        let Some(value) = block.get(key) else { continue };
+        let number =
+            value.as_integer().filter(|number| (low..=high).contains(number)).ok_or_else(|| {
+                format!(
+                    "`{key}` in {where_} is {}, and it has to be a whole number from {low} to \
+                     {high}: {what}. None of the file was applied.",
+                    written(value)
+                )
+            })?;
+        lua.insert(key.to_string(), serde_json::Value::from(number));
+    }
+    Ok(Some(serde_json::Value::Object(lua)))
 }
 
 /// Refuses a plugin setting nobody will read: a plugin that is not in `installed`, or a key its

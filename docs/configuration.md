@@ -739,6 +739,19 @@ gets a notice to the person after 30 minutes if the dialog still holds. An orpha
 after 10 seconds at rest. Disabling the plugin stops these notices and leaves orphaned helpers
 open. `muster plugin status helpers` reports its state.
 
+`[lua]` sets the budgets every plugin runs under, on every daemon it is pushed to:
+
+```toml
+[lua]
+memory_mib = 16                # the memory one plugin's Lua may hold, 1 to 1024; 16 if omitted
+handler_instructions = 10000000  # Lua instructions one handler may run, 1,000,000 to 1,000,000,000
+```
+
+A plugin past `memory_mib` is stopped, and one handler past `handler_instructions` is interrupted
+and counted as a failure (`muster docs plugins`). Both are for every plugin at once, not one of
+them: a plugin that needs more than the default is worth hearing about. A change to either loads
+every plugin again, with its store.
+
 `resume_agents` decides what a pane comes back as after its daemon restarts - an upgrade it could
 not hand over, a crash, a reboot. A pane always comes back, in its tab and its directory; with
 this on, a pane whose agent had reported its session comes back running that session again, as
@@ -956,7 +969,7 @@ drawn when it is unreachable or holds no panes, carries the same swatch.
 Reload Configuration asks for the same thing when you would rather say so yourself - the
 watcher dispatches that action rather than being a second way in. Colours, fonts, the cursor,
 the keymap, `[text]`, `option_as_alt`, `resize_step`, `scroll_multiplier`, `hide_pointer_while_typing`, `clipboard_write`,
-`[notifications]`, `sync_harnesses`, `name_sessions`, `[plugins]`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
+`[notifications]`, `sync_harnesses`, `name_sessions`, `[plugins]`, `[lua]`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
 reaches panes opened afterwards, because that is as far as the renderer takes it. `[shell]` and `scrollback_bytes`
 reach panes opened afterwards too, and for the same shape of reason: the daemon takes both when
 it builds a pane, so a pane you are already typing in keeps what it was made with. `refresh_adapters_at_launch` is read

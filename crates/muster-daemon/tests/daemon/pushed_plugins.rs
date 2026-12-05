@@ -290,3 +290,24 @@ fn disabling_every_user_plugin_brings_back_the_built_in_compaction() {
     assert_eq!(running.source(), proto::PluginSourceKind::Builtin, "{plugins:?}");
     assert_eq!(running.health(), proto::PluginHealth::Running, "{plugins:?}");
 }
+
+/// Holds about 3 MiB for as long as it runs.
+const THREE_MIB: &str = r#"held = string.rep("x", 3 * 1024 * 1024)"#;
+
+/// `[lua]`'s memory budget stops a plugin that holds more, and the same code loads again once the
+/// budget is raised, without a change to its files.
+#[test]
+fn the_pushed_memory_budget_stops_a_plugin_past_it_and_a_raised_one_lets_it_run() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let tight = serde_json::json!({ "lua": { "memory_mib": 2 } });
+    let plugins = pushed(&mut control, vec![init_lua(THREE_MIB)], &tight);
+    let user = report(&plugins, "user");
+    assert_eq!(user.health(), proto::PluginHealth::Failed, "{plugins:?}");
+    assert!(user.problem.contains("memory"), "{}", user.problem);
+    assert_eq!(report(&plugins, "compaction").health(), proto::PluginHealth::Running);
+
+    let roomy = serde_json::json!({ "lua": { "memory_mib": 8 } });
+    let plugins = pushed(&mut control, vec![init_lua(THREE_MIB)], &roomy);
+    assert_eq!(report(&plugins, "user").health(), proto::PluginHealth::Running, "{plugins:?}");
+}

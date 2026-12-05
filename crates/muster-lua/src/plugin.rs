@@ -71,13 +71,23 @@ pub type Captured = Arc<Mutex<Vec<Logged>>>;
 pub(crate) struct Env {
     host: Mutex<Box<dyn Host>>,
     pub(crate) clock: Arc<dyn Clock>,
-    pub(crate) limits: Limits,
+    limits: Mutex<Limits>,
     captured: Mutex<Option<Captured>>,
 }
 
 impl Env {
     pub(crate) fn new(host: Box<dyn Host>, clock: Arc<dyn Clock>, limits: Limits) -> Env {
-        Env { host: Mutex::new(host), clock, limits, captured: Mutex::new(None) }
+        Env { host: Mutex::new(host), clock, limits: Mutex::new(limits), captured: Mutex::new(None) }
+    }
+
+    /// The budgets as they stand. A state's memory limit is set as it is made, so a change to it
+    /// reaches a plugin only when the plugin loads again.
+    pub(crate) fn limits(&self) -> Limits {
+        poison::lock(&self.limits, "plugin.limits").clone()
+    }
+
+    pub(crate) fn set_limits(&self, limits: Limits) {
+        *poison::lock(&self.limits, "plugin.limits") = limits;
     }
 
     pub(crate) fn host(&self) -> MutexGuard<'_, Box<dyn Host>> {
@@ -275,7 +285,7 @@ impl Shared {
                 limit: 0,
                 used: 0,
                 started: Duration::ZERO,
-                wall: env.limits.handler_wall,
+                wall: env.limits().handler_wall,
                 spent: None,
             },
             out_of_memory: false,
@@ -739,7 +749,7 @@ where
 
 /// Makes the plugin's state: the sandbox, the instruction hook, and `muster`.
 pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
-    let lua = sandbox::new_state(shared.env.limits.memory_bytes)?;
+    let lua = sandbox::new_state(shared.env.limits().memory_bytes)?;
     lua.globals().set("os", sandbox::os_table(&lua, &shared.env.clock)?)?;
 
     let hooked = Arc::clone(shared);
@@ -918,10 +928,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             opts.done()?;
             let mut state = this.state();
-            if state.listeners.len() >= this.env.limits.listeners {
+            if state.listeners.len() >= this.env.limits().listeners {
                 return Err(wrong(format!(
                     "muster.on: a plugin may register {} listeners",
-                    this.env.limits.listeners
+                    this.env.limits().listeners
                 )));
             }
             state.listeners.push(listener);
@@ -947,10 +957,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 let at = caller(lua);
                 let now = this.env.clock.monotonic();
                 let mut state = this.state();
-                if state.tickers.len() >= this.env.limits.timers {
+                if state.tickers.len() >= this.env.limits().timers {
                     return Err(wrong(format!(
                         "{what}: a plugin may hold {} timers at once",
-                        this.env.limits.timers
+                        this.env.limits().timers
                     )));
                 }
                 state.next_ticker += 1;
@@ -988,10 +998,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             if state.actions.iter().any(|action| action.spec.name == name) {
                 return Err(wrong(format!("muster.action: `{name}` is registered twice")));
             }
-            if state.actions.len() >= this.env.limits.actions {
+            if state.actions.len() >= this.env.limits().actions {
                 return Err(wrong(format!(
                     "muster.action: a plugin may register {} actions",
-                    this.env.limits.actions
+                    this.env.limits().actions
                 )));
             }
             state.actions.push(Action { spec, at: caller(lua), func, breaker: Breaker::default() });
@@ -1017,10 +1027,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             if state.commands.iter().any(|command| command.spec.name == name) {
                 return Err(wrong(format!("muster.command: `{name}` is registered twice")));
             }
-            if state.commands.len() >= this.env.limits.commands {
+            if state.commands.len() >= this.env.limits().commands {
                 return Err(wrong(format!(
                     "muster.command: a plugin may register {} commands",
-                    this.env.limits.commands
+                    this.env.limits().commands
                 )));
             }
             state.commands.push(Command {
