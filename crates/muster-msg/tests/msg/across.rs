@@ -2456,10 +2456,14 @@ fn a_replica_of_a_recreated_group_drops_the_previous_lua_policy() {
     );
     assert!(matches!(joined.reply, Reply::Joined { .. }));
     wire.post(Side::Laptop, &builder, None, &[], "after recreating the group").unwrap();
+    let now = wire.tick();
+    let (home, sessions) = wire.split(Side::Laptop);
+    let later = Policy { ring: BTreeMap::new(), ..Policy::default() };
+    home.group_set(&builder, "review", later.clone(), sessions, now).unwrap();
 
     let applied = catch_up(&mut wire, head);
     assert_eq!(applied.reached, [("critic".to_string(), Reach::Woken)]);
-    assert_eq!(wire.devenv.policy("review@lap"), Some(&Policy::default()));
+    assert_eq!(wire.devenv.policy("review@lap"), Some(&later));
 }
 
 /// A message between two new ring sets in one batch is rung under the first, the one it was
