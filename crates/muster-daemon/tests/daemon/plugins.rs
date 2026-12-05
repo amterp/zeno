@@ -349,7 +349,7 @@ fn the_default_data_runs_the_shipped_policy_plugins() {
     let mut control = daemon.connect();
     let plugins = listed(&mut control);
     let names: Vec<&str> = plugins.plugins.iter().map(|plugin| plugin.name.as_str()).collect();
-    assert_eq!(names, ["compaction", "helpers", "wake"], "{plugins:?}");
+    assert_eq!(names, ["compaction", "helpers", "stalls", "wake"], "{plugins:?}");
     for plugin in &plugins.plugins {
         assert_eq!(plugin.health(), proto::PluginHealth::Running, "{plugin:?}");
     }
@@ -750,6 +750,80 @@ fn a_guarded_post_to_a_member_joined_under_its_own_name_is_about_its_pane() {
     assert_eq!(global["member"], "p1", "{saved}");
     assert_eq!(global["posted"], "id", "{saved}");
     assert_eq!(global["done"], "p1", "{saved}");
+}
+
+#[test]
+fn a_hook_read_refuses_a_notice_using_the_previous_holding() {
+    guarded_notice_after_hook_read(false);
+}
+
+#[test]
+fn a_saved_notice_can_be_acknowledged_after_a_hook_read_moves_its_guard() {
+    guarded_notice_after_hook_read(true);
+}
+
+fn guarded_notice_after_hook_read(post_before_read: bool) {
+    use crate::linked::{join, msg, named, post};
+    use proto::msg_request::{Caller, Read, Request, read::Hook};
+
+    let init = r#"
+muster.on("msg.holding", function(ev)
+  local held = ev.holding
+  if ev.member ~= "worker" or not held or not held.pane_facts or muster.store:get("guard") then return end
+  muster.store:set("guard", { group = held.group, member = held.member, first = held.first,
+    epoch = held.pane_facts.epoch, revision = held.pane_facts.revision })
+end)
+muster.on("msg.posted", function(ev)
+  if ev.body == "send the saved notice" then
+    muster.post{ group = "g", to = "director", body = "the old brief is still unread",
+      expect_holding = muster.store:get("guard"), delivery_key = "old", op = "guarded" }
+  end
+end)
+muster.on("intent.done", function(ev)
+  local receipts = muster.store:get("receipts") or {}
+  receipts[#receipts + 1] = ev.outcome .. ":" .. (ev.reason or "")
+  muster.store:set("receipts", receipts)
+end)
+"#;
+    let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", init)];
+    let daemon = Daemon::start_detecting_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("fixture", files)],
+    );
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    let worker = Caller { pane: Some("p1".into()), ..Caller::default() };
+    let director = named("director");
+    join(&mut control, &director, "director", "g");
+    join(&mut control, &director, "director", "control");
+    join(&mut control, &worker, "worker", "g");
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    expect(&mut control, post(&director, Some("g"), &["worker"], "a brief"), proto::Outcome::Done);
+    saved_when(&daemon, "fixture", "the original holding", |saved| {
+        saved["global"]["guard"].is_object()
+    });
+    let fire = || post(&director, Some("control"), &[], "send the saved notice");
+    if post_before_read {
+        expect(&mut control, fire(), proto::Outcome::Done);
+        let saved = saved_when(&daemon, "fixture", "the first receipt", |saved| {
+            saved["global"]["receipts"][0].is_string()
+        });
+        assert_eq!(saved["global"]["receipts"][0], "done:");
+    }
+    expect(
+        &mut control,
+        msg(&worker, Request::Read(Read { hook: Hook::AtWork as i32, ..Read::default() })),
+        proto::Outcome::Done,
+    );
+    expect(&mut control, fire(), proto::Outcome::Done);
+    let receipt = usize::from(post_before_read);
+    let saved = saved_when(&daemon, "fixture", "the old notice to end", |saved| {
+        saved["global"]["receipts"][receipt].is_string()
+    });
+    let expected = if post_before_read { "done:" } else { "refused:holding_changed" };
+    assert_eq!(saved["global"]["receipts"][receipt], expected);
+    assert_eq!(musters_in(&mut control, "g").len(), receipt);
 }
 
 const HOLDINGS_MANIFEST: &str = "name = \"holdings\"\nversion = \"1.0.0\"\napi = 1\n";

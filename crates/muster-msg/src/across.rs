@@ -1943,6 +1943,7 @@ pub fn heard(members: &mut [Member], machine: &str, heard: &[Member]) {
             Some(said) => {
                 member.liveness = said.liveness;
                 member.activity = said.activity;
+                member.receives_at_work = said.receives_at_work;
                 member.pane.clone_from(&said.pane);
                 member.inbox.clone_from(&said.inbox);
                 member.unread.clone_from(&said.unread);

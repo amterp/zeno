@@ -13,6 +13,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Weak};
 
+use muster_core::diagnostics::log;
+use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_daemon_proto::version;
 use muster_lua::host::{
@@ -27,12 +29,12 @@ use proto::member_holding::{
 use proto::peer_frame::Frame;
 use proto::{MemberHolding, MemberHoldingsEnd};
 
-use super::Messages;
 use super::doorbell::Held;
 use super::makers::{self, Makers};
 use super::peer::Link;
 use super::presence::Panes;
 use super::prompt::Unseen;
+use super::{Messages, StallTold, words};
 use crate::session::Shared;
 
 /// A (group, member) whose entry changed, and the entry, or nothing once it holds nothing.
@@ -92,6 +94,7 @@ impl Waking {
 pub(super) struct Holdings {
     here: BTreeMap<Key, Holding>,
     revision: u64,
+    carried: Vec<StallTold>,
     sent_epochs: HashMap<String, u64>,
     /// By machine, as this daemon calls it.
     from: BTreeMap<String, FromMachine>,
@@ -165,6 +168,23 @@ impl Holdings {
                 before.and_then(|held| held.pane_facts.as_ref()).map(|pane| pane.revision);
             if let Some(pane) = &mut entry.pane_facts {
                 pane.revision = revision.unwrap_or(0);
+                if let Some(prior) = before
+                    .filter(|before| before.first == entry.first)
+                    .and_then(|before| before.pane_facts.as_ref())
+                {
+                    pane.previously_told = prior.previously_told;
+                    pane.previously_escalated = prior.previously_escalated;
+                }
+                self.carried.retain(|carried| {
+                    if carried.group != entry.group || carried.name != entry.member {
+                        return true;
+                    }
+                    if carried.first == entry.first {
+                        pane.previously_told = true;
+                        pane.previously_escalated |= carried.escalated;
+                    }
+                    false
+                });
             }
             if before != Some(entry)
                 && let Some(pane) = &mut entry.pane_facts
@@ -451,6 +471,7 @@ fn read_pane(peer: &Peer, epoch: u64, pane: &PaneFacts) -> HoldingPane {
             title_shape: diagnosis.title_shape.clone(),
         }),
         drawn_ms_ago: None,
+        held_kind: None,
         previously_told: pane.previously_told,
         previously_escalated: pane.previously_escalated,
         epoch,
@@ -464,6 +485,7 @@ fn read(peer: &Peer, frame: &MemberHolding) -> Holding {
         member: peer.inward(&frame.member),
         pane: Some(frame.pane.clone()).filter(|pane| !pane.is_empty()),
         group: peer.inward(&frame.group),
+        member_callsign: None,
         first: frame.first,
         first_at_ms: frame.first_at_ms,
         authors: frame.authors.iter().map(|author| peer.inward(author)).collect(),
@@ -495,6 +517,49 @@ fn read(peer: &Peer, frame: &MemberHolding) -> Holding {
         }),
         pane_facts: frame.pane_facts.as_ref().map(|pane| read_pane(peer, frame.epoch, pane)),
         stale: false,
+    }
+}
+
+/// Records pane closes regardless of which plugins read the resulting facts.
+pub(super) fn record_pane_closes(shared: &Shared) {
+    if shared.messages().handing_over {
+        return;
+    }
+    let closes = shared.lock().take_closes();
+    if closes.is_empty() {
+        return;
+    }
+    let mut messages = shared.messages();
+    if messages.handing_over {
+        drop(messages);
+        shared.lock().requeue_closes(closes);
+        return;
+    }
+    record_closes(&mut messages, closes);
+}
+
+/// Records each of `closes` with the participants in its pane, where it outlives this daemon.
+fn record_closes(messages: &mut Messages, closes: Vec<crate::session::Close>) {
+    for close in closes {
+        let saved = messages.service.pane_closed(&close.pane, close.by.as_deref(), close.at_ms);
+        if let Err(refusal) = saved {
+            log::warn(
+                "msg.pane_closed.unsaved",
+                fields! {
+                    "pane" => close.pane,
+                    "error" => words(&refusal),
+                    "impact" => "a message left unread in this pane may be told as a stall to \
+                                 whoever closed it, or after the daemon restarts",
+                    "check" => "the messaging store's directory under the daemon's data \
+                                directory: whether it is writable and the disk has room",
+                },
+            );
+            continue;
+        }
+        log::info(
+            "msg.pane.closed",
+            fields! { "pane" => close.pane, "by" => close.by.unwrap_or_default() },
+        );
     }
 }
 
@@ -546,6 +611,7 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
                     }),
                     _ => None,
                 },
+                held_kind: waking.held.as_ref().map(|held| held.word().to_string()),
                 makers,
                 ..HoldingPane::default()
             };
@@ -559,6 +625,7 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
                 member: holding.name,
                 pane: Some(holding.pane),
                 group: holding.group,
+                member_callsign: None,
                 first: holding.first,
                 first_at_ms: holding.first_at_ms,
                 authors: holding.authors,
@@ -577,18 +644,20 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
 /// each change, and each machine keeping a group with members here what changed there.
 pub(super) fn look(shared: &Arc<Shared>, makers: &Makers, telling: &mut Telling) {
     let plugins = shared.plugins.any_running();
-    let links = shared.peers.speaking(version::PLUGINS);
+    let links = shared.peers.speaking(version::GROUP_HOME_STALLS);
     if !plugins && links.is_empty() {
         shared.messages().holdings.here.clear();
         *telling = Telling { epochs: std::mem::take(&mut telling.epochs), ..Telling::default() };
         return;
     }
     let panes = Panes::of(shared);
+    let carried = shared.lock().take_carried_stalls();
     let homed = {
         let mut messages = shared.messages();
         if messages.handing_over {
             return;
         }
+        messages.holdings.carried.extend(carried);
         let mut now = here(&messages, &panes, makers);
         messages.holdings.stamp(&mut now);
         let mut homed: HashMap<String, BTreeMap<Key, Holding>> = HashMap::new();
@@ -609,7 +678,7 @@ pub(super) fn look(shared: &Arc<Shared>, makers: &Makers, telling: &mut Telling)
 /// Whether anything reads what members here hold: a plugin here, or a linked machine whose
 /// daemon runs plugins. Takes the links' lock, so never called with the messages' held.
 pub(super) fn wanted(shared: &Shared) -> bool {
-    shared.plugins.any_running() || !shared.peers.speaking(version::PLUGINS).is_empty()
+    shared.plugins.any_running() || !shared.peers.speaking(version::GROUP_HOME_STALLS).is_empty()
 }
 
 /// Takes in an entry, or the end of a replacement, that the machine at the other end of `peer`

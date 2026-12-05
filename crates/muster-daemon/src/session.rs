@@ -217,7 +217,6 @@ impl Shared {
                     orphans: Vec::new(),
                     reopens: Vec::new(),
                     carried_stalls: Vec::new(),
-                    carried_blocks: BTreeMap::new(),
                     prompt_reports: Vec::new(),
                     detecting,
                     app_manifests: Vec::new(),
@@ -406,7 +405,7 @@ impl Places {
 /// left deferred, once the lock is released.
 pub(crate) struct Locked<'a> {
     session: Option<MutexGuard<'a, Session>>,
-    /// Woken once the lock is let go when a maker closed with helpers to tell the person of.
+    /// Woken after changes to panes that the doorbell needs to record or act on.
     doorbell: &'a Doorbell,
 }
 
@@ -428,12 +427,14 @@ impl Drop for Locked<'_> {
     fn drop(&mut self) {
         let Some(mut session) = self.session.take() else { return };
         let deferred = std::mem::take(&mut session.deferred);
-        let orphaned = !session.orphans.is_empty() || !session.reopens.is_empty();
+        let wake_doorbell = !session.orphans.is_empty()
+            || !session.reopens.is_empty()
+            || !session.closes.is_empty();
         drop(session);
         for work in deferred {
             work.run();
         }
-        if orphaned {
+        if wake_doorbell {
             self.doorbell.nudge();
         }
     }
@@ -499,9 +500,8 @@ pub(crate) struct Session {
     /// after it ([`Session::take_reopens`]).
     reopens: Vec<String>,
     /// The stalls and dialogs the daemon that handed these panes over had told of, for the
-    /// doorbell's thread to take ([`Session::take_carried_watches`]).
+    /// doorbell's thread to take ([`Session::take_carried_stalls`]).
     carried_stalls: Vec<StallTold>,
-    carried_blocks: BTreeMap<String, Block>,
     /// What panes' harnesses said about their prompts, in the order they said it, for the
     /// doorbell's thread to match with the wakes it typed ([`Session::take_prompt_reports`]).
     prompt_reports: Vec<PromptReport>,
@@ -5363,31 +5363,14 @@ impl Session {
         Ok(())
     }
 
-    /// What the daemon that handed these panes over had told of stalls, and the dialog each pane
-    /// was at, since this was last asked.
-    pub(crate) fn take_carried_watches(&mut self) -> (Vec<StallTold>, BTreeMap<String, Block>) {
-        (std::mem::take(&mut self.carried_stalls), std::mem::take(&mut self.carried_blocks))
+    /// Stalls an earlier daemon told the posters about, for exactly the same unread message.
+    pub(crate) fn take_carried_stalls(&mut self) -> Vec<StallTold> {
+        std::mem::take(&mut self.carried_stalls)
     }
 
     /// What panes' harnesses said about their prompts since this was last asked.
     pub(crate) fn take_prompt_reports(&mut self) -> Vec<PromptReport> {
         std::mem::take(&mut self.prompt_reports)
-    }
-
-    /// Keeps the stalls of each pane's agent whoever waits was told of, for a handoff to carry.
-    pub(crate) fn set_stalls_told(&mut self, told: &BTreeMap<String, Vec<StallTold>>) {
-        for pane in &mut self.panes {
-            if let Some(terminal) = pane.body.terminal_mut() {
-                terminal.stalls_told = told.get(&pane.record.pane).cloned().unwrap_or_default();
-            }
-        }
-    }
-
-    /// Keeps `pane`'s dialog, or that it is at none, for a handoff to carry.
-    pub(crate) fn set_block(&mut self, pane: &str, block: Option<Block>) {
-        if let Some(terminal) = self.terminal_mut(pane) {
-            terminal.block = block;
-        }
     }
 
     fn resize(&mut self, resize: &pane_request::Resize) -> Reply {
@@ -7449,11 +7432,13 @@ impl Session {
         let (by, at) = resuming.turn;
         terminal.io.resume_turn(by, at);
         terminal.stalls_told = resuming.stalls_told.to_vec();
-        terminal.block = resuming.block;
+        terminal.block = resuming.block.and_then(|block| {
+            pane.record
+                .state_since_ms
+                .filter(|_| pane.record.agent_state() == proto::AgentState::Blocked)
+                .map(|since_ms| Block { since_ms, person_told: block.person_told })
+        });
         self.carried_stalls.extend_from_slice(resuming.stalls_told);
-        if let Some(block) = resuming.block {
-            self.carried_blocks.insert(name.clone(), block);
-        }
         self.delegations.adopt_pane(&name, resuming.delegations.to_vec(), pty::process_started);
         terminal.describe_session(&mut pane.record);
         self.panes.push(pane);

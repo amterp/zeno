@@ -1,0 +1,362 @@
+local t = require("muster.test")
+
+local function setup(options)
+  options = options or {}
+  t.config{ after = "2s", worked_after = "8s", escalate_after = "8s", long_block_after = "20s" }
+  local pane = t.pane{ callsign = "otter", owned = options.remote ~= true }
+  local group = t.group{
+    members = { "otter", "director", "critic" },
+    owned = options.replica ~= true,
+    id = options.group,
+  }
+  return pane, group
+end
+
+local function held(pane, group, changes, facts)
+  local entry = { pane = pane, first = 4, authors = { "director" }, woken = true }
+  entry.pane_facts = { activity = "idle", revision = 1, epoch = pane.owned and 0 or 30 }
+  for key, value in pairs(changes or {}) do entry[key] = value end
+  for key, value in pairs(facts or {}) do entry.pane_facts[key] = value end
+  if entry.pane_facts.activity == "gone" then entry.pane_facts.activity = nil end
+  t.holding(pane, group, entry)
+end
+
+local function poster(group, to)
+  return t.expect_intent{ intent = "post", group = group.id, to = { to or "director" }, unless_busy = true }
+end
+
+local function finish(intent, outcome, reason)
+  t.finish(intent.op, outcome or "done", reason)
+end
+
+t.case("an idle stall waits two seconds and says once what held the message", function()
+  local pane, group = setup()
+  held(pane, group)
+  t.advance("1999ms")
+  t.expect_no_intent()
+  t.advance("1ms")
+  local said = poster(group)
+  assert(said.body:find("it was rung, and has neither read it nor gone to work", 1, true))
+  finish(said)
+  t.advance("30s")
+  t.expect_no_intent()
+end)
+
+t.case("a long group name fits the durable store and keeps its completed notice", function()
+  local pane, group = setup{ group = string.rep("group", 45) }
+  held(pane, group)
+  t.advance("2s")
+  finish(poster(group))
+  t.handoff()
+  t.advance("2s")
+  t.expect_no_intent()
+end)
+
+t.case("a busy poster hears about an unchanged stall once free", function()
+  local pane, group = setup()
+  held(pane, group)
+  t.advance("2s")
+  local owed = poster(group)
+  finish(owed, "refused", "recipient_busy")
+  t.advance("4999ms")
+  t.expect_no_intent()
+  t.advance("1ms")
+  local retried = poster(group)
+  t.eq(retried.delivery_key, owed.delivery_key)
+  finish(retried)
+end)
+
+for _, resolution in ipairs{ "read", "worked", "left while working" } do
+  t.case("a busy poster is not told about work that " .. resolution, function()
+    local pane, group = setup()
+    local work = resolution == "left while working"
+    held(pane, group, nil, { activity = work and "working" or "idle" })
+    t.advance(work and "8s" or "2s")
+    finish(poster(group), "refused", "recipient_busy")
+    if resolution == "worked" then
+      held(pane, group, nil, { activity = "working" })
+    else
+      t.holding(pane, group, false)
+    end
+    t.advance("5s")
+    t.expect_no_intent()
+  end)
+end
+
+t.case("free and busy posters can hear separately", function()
+  local pane, group = setup()
+  held(pane, group, { authors = { "critic", "director" } })
+  t.advance("2s")
+  local free, busy = poster(group, "critic"), poster(group)
+  finish(free)
+  finish(busy, "refused", "recipient_busy")
+  t.advance("5s")
+  finish(poster(group))
+  t.advance("5s")
+  t.expect_no_intent()
+end)
+
+t.case("a busy poster is still owed its notice after handoff", function()
+  local pane, group = setup()
+  held(pane, group)
+  t.advance("2s")
+  finish(poster(group), "refused", "recipient_busy")
+  t.handoff()
+  t.advance("2s")
+  finish(poster(group))
+end)
+
+t.case("a lost poster notice retries the exact body and key after handoff", function()
+  local pane, group = setup()
+  held(pane, group)
+  t.advance("2s")
+  local first = poster(group)
+  t.handoff()
+  t.advance("2s")
+  local repeat_post = poster(group)
+  t.eq(repeat_post.body, first.body)
+  t.eq(repeat_post.delivery_key, first.delivery_key)
+end)
+
+t.case("a completed poster notice is kept after handoff", function()
+  local pane, group = setup()
+  held(pane, group)
+  t.advance("2s")
+  finish(poster(group))
+  t.handoff()
+  t.advance("30s")
+  t.expect_no_intent()
+end)
+
+t.case("a notice carried from the old judge counts only for its first unread", function()
+  local pane, group = setup()
+  held(pane, group, nil, { previously_told = true })
+  t.advance("2s")
+  t.expect_no_intent()
+  held(pane, group, { first = 5 })
+  t.advance("2s")
+  assert(poster(group).body:find("#5", 1, true))
+end)
+
+t.case("a wake that never reached the pane is retried once before telling", function()
+  local pane, group = setup()
+  held(pane, group, { woken = false })
+  t.advance("2s")
+  finish(t.expect_intent{ intent = "wake_again", member = "otter", group = group.id, expect_first = 4 })
+  t.advance("1999ms")
+  t.expect_no_intent()
+  t.advance("1ms")
+  finish(poster(group))
+  t.advance("30s")
+  t.expect_no_intent()
+end)
+
+t.case("a re-wake in flight across a handoff is not asked for twice", function()
+  local pane, group = setup()
+  held(pane, group, { woken = false })
+  t.advance("2s")
+  t.expect_intent{ intent = "wake_again", member = "otter" }
+  t.handoff()
+  t.advance("2s")
+  finish(poster(group))
+  t.expect_no_intent()
+end)
+
+t.case("a pending wake or a prompt that cannot ring skips the re-wake", function()
+  local pane, group = setup()
+  held(pane, group, { woken = false, wake = "held" })
+  t.advance("2s")
+  finish(poster(group))
+  held(pane, group, { first = 5, woken = false, can_ring = false })
+  t.advance("2s")
+  finish(poster(group))
+end)
+
+t.case("an arriving agent is left alone and gets two seconds when it arrives", function()
+  local pane, group = setup()
+  held(pane, group, nil, { activity = "gone", agent_starting = true })
+  t.advance("30s")
+  t.expect_no_intent()
+  held(pane, group)
+  t.advance("2s")
+  finish(poster(group))
+end)
+
+t.case("a turn started before the deadline resets the idle clock", function()
+  local pane, group = setup()
+  held(pane, group)
+  t.advance("1s")
+  held(pane, group, nil, { activity = "working" })
+  t.advance("1s")
+  held(pane, group)
+  t.advance("1999ms")
+  t.expect_no_intent()
+  t.advance("1ms")
+  finish(poster(group))
+end)
+
+t.case("a turn without reading does not repeat a notice", function()
+  local pane, group = setup()
+  held(pane, group)
+  t.advance("2s")
+  finish(poster(group))
+  held(pane, group, nil, { activity = "working" })
+  t.advance("3s")
+  held(pane, group)
+  t.advance("30s")
+  t.expect_no_intent()
+end)
+
+t.case("a partial read starts a separate episode", function()
+  local pane, group = setup()
+  held(pane, group)
+  t.advance("2s")
+  finish(poster(group))
+  held(pane, group, { first = 5 })
+  t.advance("1999ms")
+  t.expect_no_intent()
+  t.advance("1ms")
+  assert(poster(group).body:find("#5", 1, true))
+end)
+
+t.case("a hook read at work stops the work clock", function()
+  local pane, group = setup()
+  held(pane, group, nil, { activity = "working" })
+  t.advance("7s")
+  t.holding(pane, group, false)
+  t.advance("1s")
+  t.expect_no_intent()
+end)
+
+t.case("a skipped long-work notice is replaced once the member settles idle", function()
+  local pane, group = setup()
+  held(pane, group, nil, { activity = "working" })
+  t.advance("8s")
+  finish(poster(group), "refused", "recipient_busy")
+  held(pane, group)
+  t.advance("2s")
+  local said = poster(group)
+  assert(not said.body:find("without a break", 1, true))
+end)
+
+t.case("continuous work is reported once and explains an unsent wake", function()
+  local pane, group = setup()
+  held(pane, group, { wake = "unsent" }, { activity = "working" })
+  t.advance("7999ms")
+  t.expect_no_intent()
+  t.advance("1ms")
+  local said = poster(group)
+  assert(said.body:find("without a break", 1, true))
+  assert(said.body:find("--key Enter --confirm", 1, true))
+  finish(said)
+  t.advance("30s")
+  t.expect_no_intent()
+end)
+
+t.case("a break in work restarts the long-work clock", function()
+  local pane, group = setup()
+  held(pane, group, nil, { activity = "working" })
+  t.advance("7s")
+  held(pane, group)
+  held(pane, group, nil, { activity = "working" })
+  t.advance("7999ms")
+  t.expect_no_intent()
+  t.advance("1ms")
+  finish(poster(group))
+end)
+
+t.case("a restart starts the clocks from its own start", function()
+  local pane, group = setup()
+  held(pane, group)
+  t.advance("1s")
+  t.restart()
+  t.advance("1999ms")
+  t.expect_no_intent()
+  t.advance("1ms")
+  finish(poster(group))
+end)
+
+t.case("the maker and the member are not told about their own stall", function()
+  local pane, group = setup()
+  held(pane, group, { authors = { "director", "otter", "@muster" } }, {
+    activity = "blocked", makers = { "director" },
+  })
+  t.advance("30s")
+  t.expect_no_intent()
+end)
+
+t.case("the notice identifies a stopped program and names the pane", function()
+  local pane, group = setup()
+  held(pane, group, nil, { activity = "stuck", unread_input = { program = "codex", bytes = 2817 } })
+  t.advance("2s")
+  local said = poster(group)
+  assert(said.body:find("codex, has stopped reading its input and left 2817 bytes", 1, true))
+  assert(said.body:find("--pane otter", 1, true))
+end)
+
+t.case("the notice explains a covered prompt and the zoom hiding it", function()
+  local pane, group = setup()
+  local zoomed = t.pane{ callsign = "maple" }
+  held(pane, group, { wake = "held", held_reason = "a menu covers its prompt", prompt = "covered" }, {
+    zoomed_on = zoomed.id,
+  })
+  t.advance("2s")
+  local said = poster(group)
+  assert(said.body:find("a menu covers its prompt", 1, true))
+  assert(said.body:find("its tab is zoomed on maple", 1, true))
+end)
+
+t.case("a close by one waiting poster still tells the others", function()
+  local pane, group = setup()
+  held(pane, group, {
+    authors = { "director", "critic" }, closed = { by = "director", at_ms = t.now_ms() },
+  }, { activity = "gone" })
+  t.advance("2s")
+  finish(poster(group, "critic"))
+  t.expect_no_intent()
+end)
+
+t.case("a close first seen after the retention period is not a stall", function()
+  local pane, group = setup()
+  local at_ms = t.now_ms()
+  t.advance("1h")
+  t.advance("1s")
+  held(pane, group, { closed = { by = "@human", at_ms = at_ms } }, { activity = "gone" })
+  t.advance("30s")
+  t.expect_no_intent()
+end)
+
+t.case("only the group's home judges a linked member", function()
+  local pane, group = setup{ remote = true }
+  held(pane, group)
+  t.advance("2s")
+  local said = poster(group)
+  t.eq(said.expect_holding.epoch, 30)
+  t.eq(said.expect_holding.revision, 1)
+end)
+
+t.case("the home cannot judge an older member daemon's incomplete holding facts", function()
+  local pane, group = setup{ remote = true }
+  t.holding(pane, group, { pane = pane, first = 4, authors = { "director" }, woken = true })
+  t.advance("30s")
+  t.expect_no_intent()
+end)
+
+t.case("the member daemon does not judge a group's replica", function()
+  local pane, group = setup{ replica = true }
+  held(pane, group)
+  t.advance("30s")
+  t.expect_no_intent()
+end)
+
+t.case("a stale view says only that the remote member is unreachable", function()
+  local pane, group = setup{ remote = true }
+  held(pane, group, { stale = true, woken = false }, { activity = "blocked" })
+  t.advance("2s")
+  local said = poster(group)
+  t.eq(said.expect_holding.stale, true)
+  assert(said.body:find("its machine cannot be reached", 1, true))
+  finish(said)
+  t.advance("30s")
+  t.expect_no_intent()
+end)

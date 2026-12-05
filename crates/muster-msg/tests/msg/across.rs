@@ -1822,6 +1822,7 @@ fn entries_from_a_home_with_names_no_participant_could_have_are_refused() {
         groups: Vec::new(),
         inbox: None,
         pane: None,
+        receives_at_work: None,
         unread: Vec::new(),
     };
     assert_eq!(Reply::Members(vec![member("critic")]).check(), Ok(()));

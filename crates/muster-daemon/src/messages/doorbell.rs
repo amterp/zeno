@@ -58,7 +58,6 @@ use super::presence::{Panes, Seen};
 use super::prompt::{self, AtPrompt, Judged, Unseen};
 use super::ready_lines::{self, Readying};
 use super::renames::{self, Typing};
-use super::stalls::{self, Stalls};
 use super::waits::{self, Waits};
 use super::{Messages, notice_of};
 use crate::session::{PromptReport, Shared};
@@ -1252,7 +1251,6 @@ fn run(shared: &Weak<Shared>) {
     let mut before: HashMap<String, Option<Activity>> = HashMap::new();
     let mut lines = Lines::default();
     let mut moving = Moving::new();
-    let mut stalls = Stalls::new(Instant::now());
     let mut makers = Makers::default();
     let mut waits = Waits::new();
     let mut telling = super::holding::Telling::default();
@@ -1265,11 +1263,7 @@ fn run(shared: &Weak<Shared>) {
         // counts its carried message read.
         read_accepted(&shared);
         sleep = look(&shared, &mut before, &mut lines, &mut moving);
-        // On its own clock rather than the doorbell's: a stall is a group nothing moves, which
-        // is exactly when nothing would wake the doorbell to look.
-        let (stalls_told, blocks) = shared.lock().take_carried_watches();
-        stalls.carry(stalls_told, &blocks);
-        sleep = sleep.min(stalls::look(&shared, &mut stalls, &makers));
+        super::holding::record_pane_closes(&shared);
         // On every wake rather than a clock of its own: every change in an agent wakes it.
         sleep = sleep.min(makers::look(&shared, &mut makers));
         // After the makers look, which says whose maker would hear of a stall.

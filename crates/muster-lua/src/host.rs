@@ -460,6 +460,7 @@ pub struct Holding {
     pub member: String,
     pub pane: Option<String>,
     pub group: String,
+    pub member_callsign: Option<String>,
     /// The sequence number of the first message it has not read.
     pub first: u64,
     pub first_at_ms: u64,
@@ -482,6 +483,7 @@ impl Default for Holding {
             member: String::new(),
             pane: None,
             group: String::new(),
+            member_callsign: None,
             first: 0,
             first_at_ms: 0,
             authors: Vec::new(),
@@ -518,6 +520,8 @@ pub struct HoldingPane {
     pub prompt_diagnosis: Option<PromptDiagnosis>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drawn_ms_ago: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held_kind: Option<String>,
     pub previously_told: bool,
     pub previously_escalated: bool,
     pub epoch: u64,

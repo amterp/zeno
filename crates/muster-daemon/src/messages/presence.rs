@@ -46,8 +46,6 @@ pub(crate) struct Seen {
     pub(crate) ran_out: Option<String>,
     pub(crate) waiting: Option<super::makers::Waiting>,
     pub(crate) maker_told: Option<super::makers::Need>,
-    /// Whether the pane was made quiet, which promises no notice of it.
-    pub(crate) quiet: bool,
     /// When its agent started reading blocked, while it does: a dialog a key left unchanged
     /// keeps the time it first drew at.
     pub(crate) blocked_since_ms: Option<u64>,
@@ -198,7 +196,6 @@ impl Panes {
                             .as_ref()
                             .map(|unread| (unread.program.clone(), unread.bytes)),
                         ran_out: terminal.ran_out.clone(),
-                        quiet: record.quiet,
                         blocked_since_ms: record
                             .state_since_ms
                             .filter(|_| record.agent_state() == proto::AgentState::Blocked),

@@ -73,6 +73,9 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 delivery: Some(Delivery::WhenIdle),
                 alone: false,
                 options: vec![],
+                expect_holding: None,
+                delivery_key: None,
+                unless_busy: false,
                 guards: any(),
             },
             Intent::Post {
@@ -83,6 +86,9 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 delivery: None,
                 alone: true,
                 options: vec!["yes".into(), "no".into()],
+                expect_holding: None,
+                delivery_key: None,
+                unless_busy: false,
                 guards: any(),
             },
             Intent::TellPerson {
@@ -93,6 +99,8 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 block: Some(77),
                 orphaned_at_ms: None,
                 delivery_key: None,
+                expect_holding: None,
+                unless_holding: false,
             },
             Intent::WakeAgain { member: "otter".into(), group: "g1".into(), expect_first: 12 },
         ],

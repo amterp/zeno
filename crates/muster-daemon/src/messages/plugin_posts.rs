@@ -257,7 +257,7 @@ impl GuardedPost {
                     messages.holdings.expected(guard).ok_or_else(|| reject("holding_changed"))?;
                 if !held.authors.contains(&self.recipient)
                     || !service.waits_on(&self.group, &guard.member, guard.first)
-                    || !self.still_unread(held, guard, service, remote)
+                    || !self.still_unread(held, guard, service, &panes, remote)
                 {
                     return Err(reject("holding_changed"));
                 }
@@ -306,9 +306,20 @@ impl GuardedPost {
         held: &muster_lua::host::Holding,
         guard: &HoldingGuard,
         service: &muster_msg::Messaging<super::store::Files>,
+        panes: &Panes,
         remote: Option<&Member>,
     ) -> bool {
         if split_machine(&guard.member).is_none() {
+            let Some(pane) = held.pane.as_deref() else { return false };
+            let Some(facts) = held.pane_facts.as_ref() else { return false };
+            let seen = panes.get(pane);
+            let activity = seen.and_then(|seen| seen.activity).map(super::stalls::activity_word);
+            if panes.exists(pane) == held.closed.is_some()
+                || activity != facts.activity.map(|activity| activity.as_str())
+                || seen.and_then(|seen| seen.state_since_ms) != facts.state_since_ms
+            {
+                return false;
+            }
             return service.holding().iter().any(|entry| {
                 entry.group == self.group
                     && entry.name == guard.member

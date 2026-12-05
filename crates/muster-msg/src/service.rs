@@ -2606,7 +2606,7 @@ impl<S: Store> Messaging<S> {
 
     /// The callsign a participant named after its pane is shown by: `otter` for one here, and
     /// `otter@devenv` for one on another machine.
-    fn callsign_of(&self, name: &str) -> Option<&str> {
+    pub fn callsign_of(&self, name: &str) -> Option<&str> {
         match self.participants.get(name) {
             Some(known) if known.pane.as_deref() == Some(name) => known.called.as_deref(),
             Some(_) => None,

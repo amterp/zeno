@@ -39,6 +39,11 @@ fn push(control: &mut Control, plugins: Vec<PushedPlugin>, settings: &Value) -> 
     control.ask(session(S::SetPlugins(set))).answer
 }
 
+pub(super) fn configure_policies(daemon: &Daemon, plugins: Value) {
+    let mut control = daemon.connect();
+    pushed(&mut control, Vec::new(), &serde_json::json!({ "plugins": plugins }));
+}
+
 fn pushed(control: &mut Control, plugins: Vec<PushedPlugin>, settings: &Value) -> proto::Plugins {
     let answer = push(control, plugins, settings);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);

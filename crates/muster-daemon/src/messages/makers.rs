@@ -11,7 +11,6 @@ use muster_daemon_proto as proto;
 use muster_lua::host::{Busy as Hearing, Kind};
 use muster_msg::{Activity, Messaging};
 
-use super::busy::Busy;
 use super::now_ms;
 use super::presence::Panes;
 use super::store::Files;
@@ -56,7 +55,6 @@ impl Need {
 pub(crate) struct Makers {
     there: HashMap<String, String>,
     asked_ms: HashMap<String, u64>,
-    pub(crate) busy: Busy,
 }
 
 impl Makers {
@@ -77,9 +75,7 @@ impl Makers {
         }
         match self.there.get(maker) {
             Some(name) if service.group_told_in(name, helper).is_none() => Hearing::Free,
-            Some(name) if !self.busy.busy(name) => Hearing::Free,
-            Some(_) => Hearing::Busy,
-            None => Hearing::Unknown,
+            _ => Hearing::Unknown,
         }
     }
 }

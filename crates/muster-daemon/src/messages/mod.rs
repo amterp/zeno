@@ -12,7 +12,6 @@ mod compacts;
 mod doorbell;
 mod helper_facts;
 mod holding;
-mod long_blocks;
 mod makers;
 mod notices;
 pub(crate) mod peer;
@@ -98,7 +97,14 @@ pub(crate) fn plugin_busy(shared: &Shared, participant: &str) -> muster_lua::hos
 }
 
 pub(crate) fn plugin_holdings(shared: &Shared) -> Vec<muster_lua::host::Holding> {
-    let mut holdings = shared.messages().plugin_holdings();
+    let mut holdings = {
+        let messages = shared.messages();
+        let mut holdings = messages.plugin_holdings();
+        for held in &mut holdings {
+            held.member_callsign = messages.service.callsign_of(&held.member).map(str::to_string);
+        }
+        holdings
+    };
     if holdings.iter().any(|held| held.pane_facts.as_ref().is_some_and(|facts| facts.epoch == 0)) {
         let panes = Panes::of(shared);
         for held in &mut holdings {

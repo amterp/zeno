@@ -6,6 +6,7 @@ use std::time::Duration;
 use crate::context_changes::run_report_hook;
 use crate::detection::claude_code_hook;
 use crate::persistence::{record, stop, until_restored};
+use crate::pushed_plugins::configure_policies;
 use crate::resume::reported;
 use crate::support::*;
 use proto::{pane_request, session_request, tab_request};
@@ -368,10 +369,12 @@ fn a_helper_reopened_before_its_maker_asks_for_the_person_until_its_maker_is_bac
 
 /// A daemon whose helpers close a second after they come to rest, agent or none.
 fn daemon_closing_helpers_quickly() -> Daemon {
-    daemon_with(&[
-        ("MUSTER_DAEMON_HELPER_SETTLE_MS", "1000"),
-        ("MUSTER_DAEMON_AGENT_TO_COME_MS", "1000"),
-    ])
+    let daemon = daemon_with(&[("MUSTER_DAEMON_AGENT_TO_COME_MS", "1000")]);
+    configure_policies(
+        &daemon,
+        serde_json::json!({"helpers": {"settle": "1s", "escalate_after": "3m"}}),
+    );
+    daemon
 }
 
 fn quiet_helper(control: &mut Control, pane: &str, maker: &str, tab: &str) {

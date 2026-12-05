@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use prost::Message;
 
+use crate::pushed_plugins::configure_policies;
 use crate::support::*;
 use proto::msg_answer::{self, Answer};
 use proto::msg_request::{self, Request as Asked};
@@ -1460,7 +1461,11 @@ pub(crate) fn in_pane(pane: &str) -> msg_request::Caller {
 #[test]
 fn a_helper_tells_its_maker_on_the_linked_machine() {
     let near = Daemon::start_detecting();
-    let far = Daemon::start_detecting_with(&[("MUSTER_DAEMON_HELPER_SETTLE_MS", "1000")]);
+    let far = Daemon::start_detecting();
+    configure_policies(
+        &far,
+        serde_json::json!({"helpers": {"settle": "1s", "escalate_after": "3m"}}),
+    );
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     make(&mut near_control, create("p1", in_new_tab("t1")));
     near.run_agent("p1");
@@ -1496,7 +1501,11 @@ fn a_helper_tells_its_maker_on_the_linked_machine() {
 #[test]
 fn a_helpers_notice_goes_in_the_group_it_shares_with_its_maker_on_the_linked_machine() {
     let near = Daemon::start_detecting();
-    let far = Daemon::start_detecting_with(&[("MUSTER_DAEMON_HELPER_SETTLE_MS", "1000")]);
+    let far = Daemon::start_detecting();
+    configure_policies(
+        &far,
+        serde_json::json!({"helpers": {"settle": "1s", "escalate_after": "3m"}}),
+    );
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     make(&mut near_control, create("p1", in_new_tab("t1")));
     near.run_agent("p1");
@@ -1528,7 +1537,11 @@ fn a_helpers_notice_goes_in_the_group_it_shares_with_its_maker_on_the_linked_mac
 
 #[test]
 fn a_helper_handoff_retries_a_notice_whose_home_saved_it_but_did_not_answer() {
-    let mut near = Daemon::start_detecting_with(&[("MUSTER_DAEMON_HELPER_SETTLE_MS", "1000")]);
+    let mut near = Daemon::start_detecting();
+    configure_policies(
+        &near,
+        serde_json::json!({"helpers": {"settle": "1s", "escalate_after": "3m"}}),
+    );
     let far = Daemon::start_detecting();
     let (held, waiting) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel();
@@ -1569,7 +1582,11 @@ fn a_helper_handoff_retries_a_notice_whose_home_saved_it_but_did_not_answer() {
 
 #[test]
 fn a_helper_checks_its_remote_maker_only_when_a_notice_is_due() {
-    let near = Daemon::start_detecting_with(&[("MUSTER_DAEMON_HELPER_SETTLE_MS", "1000")]);
+    let near = Daemon::start_detecting();
+    configure_policies(
+        &near,
+        serde_json::json!({"helpers": {"settle": "1s", "escalate_after": "3m"}}),
+    );
     let far = Daemon::start_detecting();
     let (asked, calls) = std::sync::mpsc::channel();
     let relay = muster_harness::Relay::start(
@@ -1603,7 +1620,11 @@ fn a_helper_checks_its_remote_maker_only_when_a_notice_is_due() {
 #[test]
 fn a_helper_waits_for_its_busy_maker_on_the_linked_machine_and_tells_only_what_still_holds() {
     let near = Daemon::start_detecting();
-    let far = Daemon::start_detecting_with(&[("MUSTER_DAEMON_HELPER_SETTLE_MS", "1000")]);
+    let far = Daemon::start_detecting();
+    configure_policies(
+        &far,
+        serde_json::json!({"helpers": {"settle": "1s", "escalate_after": "3m"}}),
+    );
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     make(&mut near_control, create("p1", in_new_tab("t1")));
     near.run_agent("p1");
@@ -1762,12 +1783,13 @@ fn a_maker_closing_on_the_linked_machine_reaches_the_person_once_linked() {
 }
 
 /// A member on the far machine that holds up a group kept on the near one is told of where the
-/// group is kept: the far daemon, which sees the member's pane, has the near one post Muster's
-/// notice, and whoever waits there reads it, with the member named as the near machine names it.
+/// group is kept. The far daemon supplies the member's facts, and the near daemon posts a notice
+/// naming the far member as the group does.
 #[test]
 fn a_stall_on_the_far_machine_is_told_in_a_group_kept_on_the_near_one() {
     let near = daemon();
-    let far = Daemon::start_detecting_with(&[("MUSTER_DAEMON_STALL_MS", "12000")]);
+    let far = Daemon::start_detecting();
+    configure_policies(&near, serde_json::json!({"stalls": {"after": "12s"}}));
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     make(&mut far_control, create("p1", in_new_tab("t1")));
     far.run_agent("p1");
@@ -1778,19 +1800,108 @@ fn a_stall_on_the_far_machine_is_told_in_a_group_kept_on_the_near_one() {
     let in_p1 = msg_request::Caller { pane: Some("p1".to_string()), ..Default::default() };
     let asked = Asked::Join(msg_request::Join { name: None, group: Some("crew".to_string()) });
     expect(&mut far_control, msg(&in_p1, asked), proto::Outcome::Done);
-    let mut far_log = following(&far);
     expect(
         &mut near_control,
         post(&named("integrator"), Some("crew"), &[], "a brief"),
         proto::Outcome::Done,
     );
 
-    far_log.logged_until(r#""event":"msg.group.told""#, Duration::from_mins(1));
+    near_log.logged_until(r#""event":"plugin.stalls.told""#, Duration::from_mins(1));
     let (messages, _) = read(&mut near_control, &named("integrator"));
     assert_eq!(messages.len(), 1, "{messages:?}");
     let told = &messages[0];
     assert!(told.starts_with("crew @muster: "), "{told}");
     assert!(told.contains("@far (p1@far) has not read #4, from integrator,"), "{told}");
+}
+
+fn a_remote_poster_with_live_hooks(wait_for_idle: bool) {
+    let near = Daemon::start_detecting();
+    let far = Daemon::start_detecting();
+    configure_policies(&near, serde_json::json!({"stalls": {"after": "500ms"}}));
+    let (mut home, mut author) = (near.connect(), far.connect());
+    make(&mut home, create("p1", in_new_tab("t1")));
+    make(&mut author, create("p2", in_new_tab("t2")));
+    near.run_agent("p1");
+    far.run_agent("p2");
+    let participant =
+        |pane: &str| msg_request::Caller { pane: Some(pane.into()), ..Default::default() };
+    let (worker, poster) = (participant("p1"), participant("p2"));
+    join(&mut home, &worker, "worker", "crew");
+    let names = |names: &[&str]| msg_request::Names {
+        names: names.iter().map(|name| (*name).to_string()).collect(),
+    };
+    let policy = msg_request::Policy {
+        ring: [("*".into(), names(&["*", "@human"]))].into(),
+        allow: [("*".into(), names(&["*"]))].into(),
+        membership: vec!["*".into()],
+        when_idle: Some(wait_for_idle),
+        ..Default::default()
+    };
+    expect(
+        &mut home,
+        msg(
+            &worker,
+            Asked::GroupSet(msg_request::GroupSet { group: "crew".into(), policy: Some(policy) }),
+        ),
+        proto::Outcome::Done,
+    );
+    let mut logging = following(&near);
+    let _link = link(&near, &far, &mut logging, 1);
+    let replica = join(&mut author, &poster, "poster", "crew");
+    near.set_agent_state("p1", proto::AgentState::Blocked);
+    far.set_agent_state("p2", proto::AgentState::Working);
+    let tool_read = || {
+        Asked::Read(msg_request::Read {
+            group: Some(replica.clone()),
+            hook: msg_request::read::Hook::AtWork as i32,
+            ..Default::default()
+        })
+    };
+    expect(&mut author, msg(&poster, tool_read()), proto::Outcome::Done);
+    expect(
+        &mut author,
+        post(&poster, Some(&replica), &["worker"], "a brief"),
+        proto::Outcome::Done,
+    );
+
+    if wait_for_idle {
+        let held = r#""event":"plugin.stalls.held""#;
+        let lines = logging.logged_until(held, LINKING);
+        assert!(lines.iter().any(|line| line.line.contains(held)), "no notice was held");
+        assert!(!lines.iter().any(|line| line.line.contains("plugin.stalls.told")), "told at work");
+        far.set_agent_state("p2", proto::AgentState::Idle);
+    }
+    let told = r#""event":"plugin.stalls.told""#;
+    let lines = logging.logged_until(told, LINKING);
+    assert!(lines.iter().any(|line| line.line.contains(told)), "no notice was posted");
+    if wait_for_idle {
+        until_some("the linked poster's idle notice", || {
+            let (read, _) = read(&mut author, &poster);
+            read.iter()
+                .any(|line| line.contains("@muster") && line.contains("has not read"))
+                .then_some(())
+        });
+    } else {
+        until_some("the notice handed to the linked poster's at-work hook", || {
+            let answered = expect(&mut author, msg(&poster, tool_read()), proto::Outcome::Done);
+            let Some(Answer::Entries(entries)) = &msg_answer(&answered).answer else {
+                panic!("{answered:?}")
+            };
+            entries.groups.iter().any(|group| group.entries.iter().any(|entry| {
+                matches!(&entry.what, Some(msg_answer::entry::What::Message(post)) if muster_msg::is_muster(&post.author))
+            })).then_some(())
+        });
+    }
+}
+
+#[test]
+fn a_stall_notice_reaches_a_remote_poster_through_its_work_hook() {
+    a_remote_poster_with_live_hooks(false);
+}
+
+#[test]
+fn a_stall_notice_waits_for_a_remote_poster_in_a_when_idle_group() {
+    a_remote_poster_with_live_hooks(true);
 }
 
 /// An agent on the far machine that names itself while the link is down takes its pane's place
