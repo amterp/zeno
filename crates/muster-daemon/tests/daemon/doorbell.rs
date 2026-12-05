@@ -859,6 +859,85 @@ fn at_work_with_a_post_left_to_its_hooks() -> Agent {
     agent
 }
 
+#[test]
+fn lua_group_defaults_choose_which_posts_a_working_agents_hook_reads() {
+    let files: &[(&str, &str)] = &[
+        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = 1\n"),
+        (
+            "init.lua",
+            r#"muster.group_defaults{
+                default = { delivery = "when-idle" },
+                named = { immediate = { delivery = "now" } },
+            }"#,
+        ),
+    ];
+    let daemon = Daemon::start_detecting_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("conversation", files)],
+    );
+    let mut control = daemon.connect();
+    expect(
+        &mut control,
+        session(proto::session_request::Request::ListPlugins(
+            proto::session_request::ListPlugins {},
+        )),
+        proto::Outcome::Done,
+    );
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    let sender = msg_request::Caller { as_name: Some("sender".into()), ..Default::default() };
+    let from_sender = |request| {
+        Service::Msg(proto::MsgRequest { caller: Some(sender.clone()), request: Some(request) })
+    };
+    let at_work = || {
+        from_the_pane(Asked::Read(msg_request::Read {
+            hook: msg_request::read::Hook::AtWork as i32,
+            ..Default::default()
+        }))
+    };
+    expect(&mut control, at_work(), proto::Outcome::Done);
+    for group in ["after-work", "immediate"] {
+        let join = |name: &str| {
+            Asked::Join(msg_request::Join { name: Some(name.into()), group: Some(group.into()) })
+        };
+        expect(&mut control, from_sender(join("sender")), proto::Outcome::Done);
+        expect(&mut control, from_the_pane(join("worker")), proto::Outcome::Done);
+        expect(
+            &mut control,
+            from_sender(Asked::Post(msg_request::Post {
+                group: Some(group.into()),
+                to: vec!["worker".into()],
+                body: group.into(),
+                ..Default::default()
+            })),
+            proto::Outcome::Done,
+        );
+    }
+
+    let read = expect(&mut control, at_work(), proto::Outcome::Done);
+    let Some(proto::answer::Detail::Msg(proto::MsgAnswer {
+        answer: Some(Answer::Entries(entries)),
+        ..
+    })) = &read.answer.detail
+    else {
+        panic!("{read:?}")
+    };
+    let posts: Vec<&str> = entries
+        .groups
+        .iter()
+        .flat_map(|group| &group.entries)
+        .filter_map(|entry| match &entry.what {
+            Some(msg_answer::entry::What::Message(message)) => Some(message.body.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(posts, ["immediate"]);
+    daemon.set_agent_state("p1", proto::AgentState::Idle);
+    let mut agent = Agent { daemon, control };
+    assert_eq!(agent.read_in_its_pane(), ["sender: after-work"]);
+}
+
 /// What the hooks did not hand over at work waits for the agent to go idle, and nothing told the
 /// agent of it before, so it is rung as new rather than as still unread.
 #[test]

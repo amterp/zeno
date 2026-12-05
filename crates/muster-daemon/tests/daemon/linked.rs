@@ -552,24 +552,22 @@ fn an_older_link_joins_with_the_home_daemons_lua_group_policy() {
     );
     join(&mut home, &builder, "builder", "review");
     let mut replica = far.connect();
-    assert_eq!(join(&mut replica, &critic, "critic", "review"), "review@lap");
+    let name = join(&mut replica, &critic, "critic", "review");
+    let peer = name.strip_prefix("review@").expect("review is kept on the other machine");
     let groups = expect(
         &mut replica,
         msg(&critic, Asked::Groups(msg_request::Groups {})),
         proto::Outcome::Done,
     );
     let Some(Answer::Groups(groups)) = &msg_answer(&groups).answer else { panic!("{groups:?}") };
-    let group = groups.groups.iter().find(|group| group.name == "review@lap").unwrap();
-    assert_eq!(group.members, ["builder@lap", "critic"]);
+    let group = groups.groups.iter().find(|group| group.name == name).unwrap();
+    assert_eq!(group.members, [format!("builder@{peer}"), "critic".to_string()]);
     let policy = group.policy.as_ref().unwrap();
     assert_eq!(policy.when_idle, Some(true));
     assert_eq!(policy.urgent.as_ref().unwrap().names, ["critic"]);
     let log = expect(
         &mut replica,
-        msg(
-            &critic,
-            Asked::Log(msg_request::Log { group: "review@lap".into(), ..Default::default() }),
-        ),
+        msg(&critic, Asked::Log(msg_request::Log { group: name, ..Default::default() })),
         proto::Outcome::Done,
     );
     let Some(Answer::Entries(log)) = &msg_answer(&log).answer else { panic!("{log:?}") };
