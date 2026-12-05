@@ -2,6 +2,9 @@
   "_v": 4,
   "alias": "lua-plugin-api",
   "alias_explicit": false,
+  "blocked_by": [
+    "a_3C3gtMFax"
+  ],
   "column": "backlog-hi",
   "comments": [
     {
@@ -19,7 +22,7 @@
   "provenance": "ai-proposed",
   "title": "Lua plugin API before the first author release: version rule, same-named plugins, JSON round-trip, one banner verb",
   "type": "chore",
-  "updated_at_millis": 1796490685503,
+  "updated_at_millis": 1796491547044,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796404664406}
   ]

@@ -5,6 +5,9 @@
   "area": [
     "backend"
   ],
+  "blocked_by": [
+    "a_3C3gtMFax"
+  ],
   "column": "backlog-hi",
   "created_at_millis": 1796490614980,
   "creator": "Alexander Terp",
@@ -17,7 +20,7 @@
   ],
   "title": "muster.on accepts six event kinds that no daemon ever sends",
   "type": "bug",
-  "updated_at_millis": 1796490614980,
+  "updated_at_millis": 1796491544206,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490614980}
   ]

@@ -5,6 +5,9 @@
   "area": [
     "backend"
   ],
+  "blocked_by": [
+    "a_3C3gtMFax"
+  ],
   "column": "backlog-lo",
   "created_at_millis": 1796490625241,
   "creator": "Alexander Terp",
@@ -20,7 +23,7 @@
   ],
   "title": "Plugin records and events have uneven shapes in the API and in events --json",
   "type": "enhancement",
-  "updated_at_millis": 1796490625241,
+  "updated_at_millis": 1796491546641,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490625241}
   ]

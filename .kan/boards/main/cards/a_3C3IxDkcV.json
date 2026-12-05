@@ -5,6 +5,9 @@
   "area": [
     "backend"
   ],
+  "blocked_by": [
+    "a_3C3gtMFax"
+  ],
   "column": "backlog-lo",
   "created_at_millis": 1796490623828,
   "creator": "Alexander Terp",
@@ -20,7 +23,7 @@
   ],
   "title": "Fields added for 0.31 are missing their unit or say the wrong thing: last_input_ms, context, since",
   "type": "enhancement",
-  "updated_at_millis": 1796490623828,
+  "updated_at_millis": 1796491545809,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490623828}
   ]

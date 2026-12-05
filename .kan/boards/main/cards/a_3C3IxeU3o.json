@@ -5,6 +5,9 @@
   "area": [
     "backend"
   ],
+  "blocked_by": [
+    "a_3C3gtMFax"
+  ],
   "column": "backlog-lo",
   "comments": [
     {
@@ -25,7 +28,7 @@
   ],
   "title": "A pane's state fields have different names and meanings in the API, the daemon protocol and Lua",
   "type": "enhancement",
-  "updated_at_millis": 1796491027280,
+  "updated_at_millis": 1796491546007,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490624096}
   ]

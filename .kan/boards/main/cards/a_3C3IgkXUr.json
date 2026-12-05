@@ -6,6 +6,9 @@
     "backend",
     "shell"
   ],
+  "blocked_by": [
+    "a_3C3gtMFax"
+  ],
   "column": "backlog-hi",
   "comments": [
     {
@@ -26,7 +29,7 @@
   ],
   "title": "A pane says what kind it is explicitly, in one shape, on every interface",
   "type": "enhancement",
-  "updated_at_millis": 1796491024697,
+  "updated_at_millis": 1796491544996,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490613622}
   ]

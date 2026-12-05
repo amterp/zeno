@@ -6,6 +6,9 @@
     "backend",
     "shell"
   ],
+  "blocked_by": [
+    "a_3C3gtMFax"
+  ],
   "column": "backlog-hi",
   "created_at_millis": 1796490667856,
   "creator": "Alexander Terp",
@@ -21,7 +24,7 @@
   ],
   "title": "Lua plugins get the omni bar prompts the owner decided on: ui.pick and ui.input, and a ruling on ui.banner",
   "type": "feature",
-  "updated_at_millis": 1796490687464,
+  "updated_at_millis": 1796491546843,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490667856}
   ]

@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "design-the-plugin",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "in-progress",
+  "created_at_millis": 1796491544006,
+  "creator": "Alexander Terp",
+  "description": "Muster's contracts for other people's code were built feature by feature on 2026-12-03 and 12-04, and nobody designed them as a whole. The 2026-12-05 review found the result: a Lua API shaped by the three Rust features it was ported from, four idempotency keys, guards spelled differently per intent, a public API that carries daemon-to-daemon traffic, and one fact (a pane's state, its kind, how a post is delivered) named differently in Lua, the API, the daemon protocol and the JSON outputs. `docs/lua-plugins.md` was written before the build and no longer matches it. About 65 Fencil decisions on these formats were chosen by whichever agent was building.\n\nThe review's cards fix these one finding at a time. Built separately by different agents, they would produce a second round of the same drift, so one author settles the contract first. The owner, 2026-12-05, on \"All the stuff that really we need to get right and ideally we don't need to change long term, the public API and stuff like that\": \"do it\".\n\n**Scope**\n\n- The Lua plugin API, version 1: events, intents, guards, idempotency, timers, settings, the store, the UI slots, records and events a plugin publishes, actions and commands, and the rule for versioning it.\n- The public API (`proto/muster_api.proto`) and `muster events --json`: what a program is promised and from which version, what is daemon-to-daemon only, the pane kind, the state fields, `Features`.\n- The vocabulary those share with the daemon protocol and `muster window --json`: one name per fact.\n\nOut of scope, for a later and smaller pass: the file formats (harness directory, package manifest, `plugin.toml`) and the CLI's grammar, except where they use the shared vocabulary.\n\n**What it produces**\n\n1. A spec in `docs/` that is the contract: every function, event, intent, field and name, with what is promised and from when, and a list of what changes from what is built today.\n2. Fencil records for the choices, with the few one-way questions put to the owner through `fencil ask`. Decisions recorded at an owner level are constraints.\n3. The cards that wait on this one, rewritten so each builds a named part of the spec; new cards for what is missing; superseded cards closed with a comment.\n4. A review of the spec by an agent of the other model family before the owner reads it.\n\nNo production code changes under this card. The proof that the Lua API is right is on paper: the built-in plugins, and one plugin a third party would write, expressed in it with less hand-written bookkeeping than today.\n\nThe cards blocked by this one are released when it is done.\n",
+  "id": "a_3C3gtMFax",
+  "position": "Zr",
+  "provenance": "approved",
+  "related": [
+    "a_3C3IfIKSo",
+    "a_3C3IeRHVS",
+    "a_3C3IiWT9Q",
+    "a_3C3IgI2jB",
+    "a_3C3IjqCo4"
+  ],
+  "tags": [
+    "review-2026-12-05"
+  ],
+  "title": "Design the plugin and API contract as one spec: Lua API v1, the public API's promise, events --json and the names they share",
+  "type": "chore",
+  "updated_at_millis": 1796491616131,
+  "history": [
+    {"field":"column","value":"next","at":1796491544006},
+    {"field":"column","value":"in-progress","at":1796491616131}
+  ]
+}
