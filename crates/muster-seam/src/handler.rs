@@ -3765,7 +3765,10 @@ fn reload_config() -> Response {
     // one. Announced here rather than left to the next publish, so the agent list is right
     // when the save returns rather than whenever a daemon next says something.
     session::announce_rosters();
-    Response::ok()
+    match session::daemons_without_plugins() {
+        older if older.is_empty() => Response::ok(),
+        older => Response::noted(older.join("\n")),
+    }
 }
 
 fn write(record: proto::LogRecord) -> Response {

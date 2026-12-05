@@ -753,6 +753,12 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
     /// for after to be drawn none of them. A backend with no callsigns has nothing to do.
     fn callsigns_elsewhere(&self, _held: Vec<String>) {}
 
+    /// Whether the backend runs Lua plugins, compaction among them; `None` while that is not
+    /// known, as before it has connected.
+    fn runs_plugins(&self) -> Option<bool> {
+        None
+    }
+
     /// What this channel is talking to, for the log.
     fn description(&self) -> &str;
 }

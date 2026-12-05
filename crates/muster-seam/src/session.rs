@@ -5647,6 +5647,44 @@ pub(crate) fn daemon_health() -> Vec<DaemonHealth> {
 
 /// What a machine's line in `muster window` says beside its health: why it is not connected, or
 /// for a connected one, what its last restart cost.
+/// What to tell a person about a daemon that runs no plugins, since it then compacts no agent and
+/// nothing else would say why. `subject` names the daemon.
+fn too_old_for_plugins(runs_plugins: Option<bool>, subject: &str) -> Option<String> {
+    (runs_plugins == Some(false)).then(|| {
+        format!(
+            "{subject} is older than Lua plugins, so it runs none of them, compaction included. \
+             Update Muster on its machine and restart its daemon, and it runs them."
+        )
+    })
+}
+
+/// A sentence for each followed daemon too old to run plugins, for whoever just reloaded the
+/// config file: the plugins and settings it holds reach none of them.
+pub(crate) fn daemons_without_plugins() -> Vec<String> {
+    let session = poison::lock(&SESSION, "session");
+    session
+        .backends
+        .values()
+        .filter_map(|backend| {
+            let description = backend.channel.description();
+            let mut subject = description.to_string();
+            if let Some(first) = subject.get_mut(..1) {
+                first.make_ascii_uppercase();
+            }
+            too_old_for_plugins(backend.channel.runs_plugins(), &subject)
+        })
+        .collect()
+}
+
+/// `detail` with `more` after it, when there is more.
+fn joined(detail: &str, more: Option<String>) -> String {
+    match more {
+        Some(more) if detail.is_empty() => more,
+        Some(more) => format!("{detail} {more}"),
+        None => detail.to_string(),
+    }
+}
+
 fn machine_detail(mirror: &Mirror) -> String {
     match (mirror.health_detail(), mirror.last_restart()) {
         ("", Some(restart)) => restart.summary(),
@@ -5714,7 +5752,10 @@ pub(crate) fn window(window: WindowId, layout: bool) -> WindowNow {
             socket_path: backend.socket_path.clone(),
             started: backend.started,
             health: mirror.health(),
-            detail: machine_detail(&mirror),
+            detail: joined(
+                &machine_detail(&mirror),
+                too_old_for_plugins(backend.channel.runs_plugins(), "Its daemon"),
+            ),
             directories,
             panes,
         });
@@ -8906,6 +8947,20 @@ fn typeable(daemon: &DaemonId, pane: &PaneId) {
 
 #[cfg(test)]
 mod tests {
+
+    /// Only a daemon known to be too old is said to be: one not yet connected may run plugins.
+    #[test]
+    fn a_daemon_too_old_for_plugins_is_said_to_be_after_what_else_is_said() {
+        assert_eq!(too_old_for_plugins(None, "Its daemon"), None);
+        assert_eq!(too_old_for_plugins(Some(true), "Its daemon"), None);
+        let said = too_old_for_plugins(Some(false), "Its daemon").unwrap();
+        assert!(said.starts_with("Its daemon is older than Lua plugins"), "{said}");
+        assert!(said.contains("compaction included"), "{said}");
+        assert_eq!(joined("", Some("b".into())), "b");
+        assert_eq!(joined("a.", Some("b".into())), "a. b");
+        assert_eq!(joined("a.", None), "a.");
+    }
+
     use super::*;
 
     #[test]

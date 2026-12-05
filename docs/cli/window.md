@@ -574,7 +574,8 @@ attached has none yet, and with nothing attached at all the plain answer says so
   A `connected` daemon that restarted while this window was attached says so in `detail` -
   `restarted: 3 panes started again, 1 lost, 2 agents stopped` - because every process in its
   panes is new, though nothing about the connection is wrong. The window's problem list says the
-  same in full, naming the panes and agents.
+  same in full, naming the panes and agents. A daemon from before Muster 0.31 says in `detail`
+  that it runs no Lua plugins, so it compacts no agent, and `muster reload` says the same of it.
 - `host` is where it runs, empty for this machine.
 - `socket` is the path this window reaches it on. Over SSH that is the near end of the forward
   rather than the path over there, because it is the one you could dial from here.

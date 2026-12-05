@@ -879,6 +879,12 @@ impl BackendChannel for DaemonBackend {
         .map(|_| ())
     }
 
+    fn runs_plugins(&self) -> Option<bool> {
+        let control = self.connection.control()?;
+        let minor = control.welcome().protocol.as_ref()?.minor;
+        Some(minor >= muster_daemon_proto::version::PLUGINS)
+    }
+
     fn description(&self) -> &str {
         &self.description
     }
