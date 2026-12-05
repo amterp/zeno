@@ -400,14 +400,13 @@ of names under `woke`, `deferred`, `already_woken`, `waiting`, `gone`, `no_agent
 `reading` or `agent`, and what held a ring under `held`.
 
 **A group held up on a member is said so, once.** When a message by somebody else has waited
-unread for 2 minutes on an agent in a pane that is not working, its daemon records the stall in
-its log (`msg.group.stalled`, with every member and what each is doing, how long since the
-agent's screen last changed, and, when a wake was held because its prompt was not on its screen,
-the rule that read the screen and the screen's and title's shape without their text). A daemon
-counts those 2 minutes from its own start at the earliest, and not while the agent in a new
-pane is still starting, so agents resuming after a restart are not held up. If the agent's last
-wake never landed, it is woken once more. Otherwise, or if that does not move it either, whoever posted
-what waits is told why, in the group, by `@muster`:
+unread for 2 minutes on an agent in a pane that is not working, the group's home daemon
+records the stall in `plugin.stalls.stalled`. The log names every member and what each is doing.
+For a pane on that daemon it also says how long since its screen last changed. A wake held by
+the screen records the detection rule and the screen and title shapes, with their text masked.
+The watch gives new agents time to start and starts its clock at the daemon's start at the
+earliest. If the last wake never landed, it tries the wake once more. Otherwise, or if the
+member still does not read, `@muster` tells the posters why in the group.
 
     @muster: otter (p2w3r07bsd) has not read #4, from director, 2 minutes after it was posted: its program, codex, has stopped reading its input and left 2817 bytes unread, so nothing reaches it until somebody interrupts it; `muster pane restart --pane otter` ends it and resumes its session. Muster says this once; `muster window` shows its pane.
 
@@ -434,12 +433,13 @@ wait hears why no answer is coming. One that is at work, at a dialog or stuck, a
 not fetch messages mid-turn, would read it only once it is free, so it is told then, and only if
 the member still has not read the message and is still doing what the notice says. A member that
 reads it, goes to work or leaves meanwhile has moved, and nothing is posted: the run log says so
-(`msg.group.untold_settled`). A poster on another machine is told the same way, as its machine
-says it is doing. `@muster` is never a member and cannot be addressed, and what
-it posts never counts as a stall itself. In a group kept on another machine, the daemon that sees
-the member asks the group's machine to post it there, naming the member as that machine does
-(`otter@devenv`); when that machine cannot be asked, or its daemon is older than this one, the
-stall is in the log alone. Members waiting on each other with everything read
+(`plugin.stalls.untold_settled`). The group's policy decides whether the notice is delivered
+at once, and a busy poster whose hooks cannot take it waits until free. The home asks linked
+machines what their members are doing when a notice is due. If the member's daemon disconnects,
+the home can say it lost contact and name the last confirmed unread message. When a group is
+kept on an older daemon and the member's daemon has upgraded, that member has no stall watch
+until its group's home upgrades. `@muster` is reserved, and its posts never start a stall.
+Members waiting on each other with everything read
 are not watched, since that is also what a finished group looks like. A newer daemon taking the panes
 over, as every upgrade does, is handed what was told and says none of it again while the same
 message is the first unread. Nor is a pane an agent closed
@@ -465,8 +465,8 @@ is waiting on holds no group up, so the stall rule never sees it, and the blocke
 only once. So a pane that has sat at a dialog for two hours with no message waiting on it is told
 to you from `@muster`, with the command that brings it forward, once for each time it blocks. Not
 a helper, whose maker hears of it and then you, nor a quiet pane, nor a pane the stall rule
-above already told you of. There is no setting: two hours is longer than anyone at the window leaves a dialog they can
-see.
+above already told you of. The `stalls` plugin owns both timers. `muster docs configuration`
+lists its settings. Disabling the plugin stops its notices and re-wakes.
 
 **A helper that needs somebody tells its maker, once.** When a helper (`muster docs agents`, "An
 agent's helpers") becomes blocked, becomes stuck, or goes idle without having posted since it last

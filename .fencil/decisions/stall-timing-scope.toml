@@ -1,0 +1,24 @@
+id = "stall-timing-scope"
+question = "Which daemon's settings control group stalls and long-dialog notices?"
+tags = ["lua", "plugins", "messaging"]
+paths = ["plugins/stalls/**", "docs/configuration.md", "docs/lua-plugins.md"]
+
+[[revisions]]
+id = "70hqjijg"
+date = 2026-12-04
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The group's home reads the root settings in plugins.stalls for its group's stall timings.
+The pane owner resolves long_block_after per pane. Root enabled disables both watches on
+that daemon. Scoped enabled disables the pane's long-dialog watch. An unread message can
+still hold up its group on the home daemon.
+'''
+why = '''
+The group home owns a stall even when the pane lives elsewhere. Its clock and thresholds
+remain available during a link interruption. The pane owner already resolves settings for
+its own panes and can separately check a dialog that has no unread messages waiting.
+'''
+review = "Overnight design decision for morning review"

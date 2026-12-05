@@ -754,6 +754,22 @@ and counted as a failure (`muster docs plugins`). Both are for every plugin at o
 them: a plugin that needs more than the default is worth hearing about. A change to either loads
 every plugin again, with its store.
 
+The built-in `stalls` plugin reads these durations at the root, under `[plugins.stalls]`. The
+group's home uses them for every member, including members on linked daemons.
+
+| Key | Default | When it applies |
+|---|---|---|
+| `after` | `"2m"` | Before checking an agent with an unread message, and after a second wake before telling the posters. |
+| `worked_after` | `"30m"` | Before telling the posters an agent has worked continuously while their message waited. |
+| `escalate_after` | `"30m"` | Before telling the person about a stall they can free. |
+| `closed_within` | `"1h"` | How recently a pane must have closed to begin a stall notice about it. |
+
+`long_block_after` defaults to `"2h"` and resolves per pane on the pane's daemon. It measures how
+long a dialog can stand before the person hears about it when no message is waiting on the pane.
+`enabled = false` under `[plugins.stalls]` stops both watches on the daemon. In a harness or
+directory block it stops that pane's long-dialog watch. A group can still be held up by an unread
+message on that pane. `muster plugin status stalls` reports the plugin's state.
+
 `resume_agents` decides what a pane comes back as after its daemon restarts - an upgrade it could
 not hand over, a crash, a reboot. A pane always comes back, in its tab and its directory; with
 this on, a pane whose agent had reported its session comes back running that session again, as

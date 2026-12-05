@@ -78,16 +78,11 @@ hit this race more often than a person does. Section 6.2 gives the request its c
 
 ### 1.3 Stall notices
 
-`daemon/messages/stalls.rs`, with `long_blocks.rs`.
-
-| | |
-|---|---|
-| **Reads** | For each member something waits on: what it is holding unread (`Service::holding`: the oldest message that would wake it, who wrote it, whether it was woken for it), its `Activity`, whether its doorbell can ring, whether a wake is pending, rung or left unsent, its pane's size and when it last drew, unread input, its maker, the group's home machine, and whether whoever waits is busy. Pane closes and who closed them. Whether the person can be reached. For long blocks: whether the pane is quiet or a helper. |
-| **Triggered by** | Every doorbell pass, but it returns early until its own `due`. A handoff arriving. A pane closing. |
-| **Times** | `STALL_AFTER` 2 min. `WORKED_AFTER` 15, so 30 min for "worked without a break" and for escalating to the person. `GONE_FOR` 1 h for a closed pane. A poll of a quarter of `STALL_AFTER`, clamped to 250 ms and 30 s. `LONG_BLOCK` 2 h. |
-| **Remembers** | `Stalls` and an `Episode` per (member, group): the first unread message, since when, a `Stage` (`Watching`, `WokenAgain`, `Told`), what is pending for a busy recipient, whether it escalated. In memory, restarting from the daemon's start time. `stalls_told` and `block` cross a handoff. Pane-close records persist in the messaging store. |
-| **Does** | Wakes the member once more (`Service::wake_again`, which rings through the doorbell). Tells whoever waits, as `@muster`, at the group's home. Escalates to the person. Records pane closes. Writes `msg.group.stalled`, `.moving`, `.untold_settled`. |
-| **Safe because** | Only members that something waits on are judged, and Muster's own messages never count. Work restarts the clock. One wake, then one tell, per stall. It never tells the member itself, and leaves a blocked or stuck helper to the helper watch. A notice for a busy recipient is held, and dropped if the stall ends. Escalation needs a dialog or a covered prompt, a non-helper, no human among the authors, the person in reach, and 30 min. |
+The built-in `stalls` plugin judges unread groups and long dialogs. Group watches run on each
+group's home and long-dialog watches run on each pane's owner (section 9). Rust supplies wake,
+activity and read facts, records pane closes, guards the actions and answers `muster msg who`.
+The plugin keeps each member's episode under its first unread message and logs
+`plugin.stalls.stalled`, `.moving` and `.untold_settled`.
 
 ### 1.4 The doorbell
 
@@ -1071,8 +1066,9 @@ with the plugin named in its `Cause`, and the owner applies every guard. If the 
 intent is `refused` with `unreachable`. If it was sent and no answer came, it is `lost`
 (section 4.5).
 
-**One owner per built-in plugin.** Each runs `local` listeners only, so exactly one daemon acts on
-each subject:
+**One owner per subject.** A built-in plugin checks ownership before acting. For example,
+`stalls` observes every holding so the long-dialog watch knows when a local pane has an unread
+message in a group kept elsewhere.
 
 | Plugin | Subject | Which daemon acts |
 |---|---|---|
@@ -1081,10 +1077,8 @@ each subject:
 | `helpers` | A helper pane | The helper's daemon, which is where `makers::look` runs today. It posts to a maker elsewhere through the message router, and asks whether that maker is busy through `Busy`. |
 | `wake` | A pane | The pane's own daemon. `muster wake --pane` naming a pane elsewhere is forwarded to it (section 14.1), so the timer lives where the pane does. |
 
-This changes one thing from today: `stalls::look` runs on every daemon for the members it holds and
-posts to the group's home. After the port only the home daemon judges. A daemon never takes over a
-group whose home it cannot reach, so a group whose home is unreachable gets no stall notices until
-it is back, which is also when a notice could next be delivered.
+Only the group's home judges a group stall. A daemon that cannot reach that home resumes
+following its group watches when the link returns.
 
 **What a group's home knows about a member elsewhere.** A stall is judged from facts only the
 member's own daemon has: whether a wake for it is pending, rung, left unsent or held and why,
@@ -1097,17 +1091,17 @@ members'.
 
 When a link comes up, the member's daemon sends a whole replacement: every entry it has, each
 marked with an `epoch` it raises per link, then `MemberHoldingsEnd` with that epoch and the count.
-On the end marker the home drops every entry from that machine that is not of the epoch. A member
-that read everything or left while the link was down therefore disappears, and a daemon with
-nothing to report sends only the end marker. A replacement cut short by another disconnect has no
-end marker and replaces nothing.
+The home publishes the replacement only when the end marker matches its epoch and count. The
+member disappears from the watch if it read everything or left while the link was down. A partial
+snapshot leaves the last confirmed facts stale. Deltas within a completed epoch apply as they
+arrive.
 
 While the link is down the home keeps the last values with `stale = true`. Its plugin then tells
 whoever waits that the member's machine cannot be reached, and does not judge the member on old
 facts.
 
 One pair of versions is left without a stall judge: a member on a daemon that has the `stalls`
-plugin, in a group whose home daemon is older than `PLUGINS`. The old home judges only its own
+plugin, in a group whose home daemon is older than `GROUP_HOME_STALLS` (1.20). The old home judges only its own
 members, and the new daemon no longer judges for another's group. We accept the gap. An app
 upgrades every daemon it attaches to by handoff, so the pair lasts only where a handoff was
 refused, and `muster window` already says which machine's daemon is older.
@@ -1257,6 +1251,13 @@ be in another session. What the event says changed is in `ev`, with `ev.session`
 | `muster.api_version` | The plugin API version. |
 | `muster.plugin` | `name`, `version`, `source`. |
 
+A holding's `pane_facts` is present when the member's daemon can supply it. It includes
+`activity`, `state_since_ms`, `agent_starting`, maker names, unread input, grid and zoom details,
+and the detection rule and shapes when they explain a held wake. The daemon assigns a
+`revision` when those facts change. The pair of `epoch` and `revision` identifies the observation
+across reconnects. A holding about a local pane can include a live sample of `drawn_ms_ago`.
+Screen redraws do not advance the revision or go out as holding updates.
+
 A pane has these fields, all read-only:
 
 | Field | |
@@ -1309,6 +1310,17 @@ Use the same key and body when retrying the notice. The group's home remembers t
 the plugin and sending machine for a day. The key is independent of the submission's `op`.
 `then_prompt` is `then` in the request; `then` is a Lua keyword. `expect_session` takes a session id,
 or `false` to require that the pane has no session; leaving it out sets no guard.
+
+`muster.post` directed to one recipient in a group kept here accepts
+`expect_holding = { group, member, first, epoch, revision, stale }`. The post is refused with
+`holding_changed` when the cited holding has moved or the recipient has no message waiting.
+For a member on a reachable linked daemon, the home confirms the first unread with that daemon.
+`unless_busy` holds the post until its recipient can hear it under the group's delivery policy.
+`delivery_key` makes a retry acknowledge a post the home already saved.
+
+`muster.tell_person` with `expect_holding` checks the holding on the pane's daemon.
+`unless_holding = true` refuses while the pane has a message waiting. These options are
+carried on the existing person notice request along with `delivery_key`.
 
 ### 11.4 State, timers, publishing
 
@@ -2273,8 +2285,10 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
     The `helpers` plugin judges helper notices and orphan timing on the helper's daemon.
     Rust supplies current facts and checks each action before it runs. A disabled or broken
     plugin leaves orphans open. Rust still marks them, makes them eligible for attention and
-    reopens helpers with their maker. The stall judge still runs in Rust and shares the facts
-    for looking up a maker and learning whether it can hear a notice.
+    reopens helpers with their maker. The `stalls` plugin
+    judges held-up groups on their homes and long dialogs on their panes' owners. Rust still owns
+    the read cursors, wake delivery and the one-notice-per-dialog guard. Group conversation
+    policy is the next port.
 
 Steps 6 to 10 do not depend on each other.
 

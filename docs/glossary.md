@@ -140,8 +140,8 @@ One name per concept; docs and code use these terms. Alphabetical.
   ways, as far as the harness allows (MIP-5, section 10).
 - **shell** - the per-OS native layer: windows, chrome, key capture, surfaces. Owns nothing.
 - **stall** - a group held up on a member: a message by somebody else has waited unread for 2 minutes on an agent in a
-  pane that is not working. Its daemon records it as `msg.group.stalled`, and wakes the member again or has `@muster`
-  tell the posters why, once (MIP-4, section 16).
+  pane that is not working. The group's home logs `plugin.stalls.stalled`, then re-wakes the member or has
+  `@muster` tell the posters why, once (MIP-4, section 16).
 - **surface** - one libghostty terminal view rendering one pane channel; disposable.
 - **tab** - a named set of panes a window shows together. Muster's own unit, and the one thing here that is not a
   daemon's: a tab holding panes on one machine is one backend tab and comes back after a daemon restart like

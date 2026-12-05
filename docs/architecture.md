@@ -1316,8 +1316,8 @@ only from the daemon on its own machine, and the guard never holds the human's p
 
 **A stuck agent is not rung, and a group held up on a member is said so, once.** A wake for an agent whose program
 has stopped reading waits until it reads, and a ring it stopped before taking ends rather than being counted woken.
-Each daemon also watches its own members in panes: a message by somebody else that has waited unread for 2 minutes
-on an agent that is not working holds the group up. The daemon records the group as it stood (`msg.group.stalled`),
+The `stalls` plugin runs the group watch on the group's home. A message that has waited unread for 2 minutes on an
+agent that is not working holds up its group. The home records the group as it stood (`plugin.stalls.stalled`),
 then wakes the member once more if its last wake never landed, and otherwise tells whoever posted what waits why,
 once, in a message from `@muster`. That name is reserved like `@human`, is never addressed, and its messages never
 count toward a stall, so nothing rings in a loop. Members waiting on each other with everything read are not
