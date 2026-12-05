@@ -7,6 +7,7 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
 - `helpers` tells a maker when its helper needs attention and closes orphaned helpers at rest.
   A disabled or failed plugin leaves orphaned helpers open.
 - `stalls` checks when a group is held up on a member and tells the person about long dialogs.
+  `muster docs configuration` lists its timing settings.
 - `wake` schedules prompts through `muster wake`.
 
 Your own plugins are the `init.lua` beside `config.toml`, which is the plugin named `user` and can
