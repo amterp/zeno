@@ -759,8 +759,10 @@ impl Worker {
                     statuses[index + 1..].iter().any(|later| later.plugin == status.plugin);
                 let mut report = report(status, replaced);
                 if status.layer == Layer::Package
-                    && let Some(package) =
-                        self.pushed.as_ref().and_then(|push| push.package_of(status.plugin.as_str()))
+                    && let Some(package) = self
+                        .pushed
+                        .as_ref()
+                        .and_then(|push| push.package_of(status.plugin.as_str()))
                 {
                     package.clone_into(&mut report.package);
                 }

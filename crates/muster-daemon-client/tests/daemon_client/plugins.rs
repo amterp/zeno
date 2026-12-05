@@ -104,8 +104,10 @@ fn a_rule_in_init_lua_replaces_the_shipped_compaction_for_one_directorys_panes()
     std::fs::write(home.join("config.toml"), &text).unwrap();
     std::fs::write(home.join("init.lua"), INIT_LUA).unwrap();
     let parsed = muster_core::config::parse(&text).expect("the config parses");
-    let settings =
-        DaemonSettings { plugin_code: PluginCode::read(&home, None), ..DaemonSettings::from(&parsed) };
+    let settings = DaemonSettings {
+        plugin_code: PluginCode::read(&home, None),
+        ..DaemonSettings::from(&parsed)
+    };
     let follower = follow(&daemon);
     follower.configure(&settings);
     until_some("the user's init.lua to run", || {

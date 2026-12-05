@@ -30,8 +30,8 @@ use muster_proto::{
     HideTab, LeaveConversation, MarkUnread, MoveTab, OpenCanvas, PaneCompaction, QuietPane,
     ReadCanvas, ReadClosedPanes, ReadDaemons, ReadPane, ReadWindow, ReattachPane, ReloadConfig,
     RemoveFromTab, RenamePane, RenameTab, ReopenPane, Request, ResizePane, RestartAgent,
-    SendToPane, SetPaneColor, SetPanePluginSettings, SetTabColor, ShowConversation, ShowHelpers, ShowPane, SplitPane,
-    ToggleSidebar, UpgradeMuster, WatchPanes, WriteCanvas, ZoomPane, request,
+    SendToPane, SetPaneColor, SetPanePluginSettings, SetTabColor, ShowConversation, ShowHelpers,
+    ShowPane, SplitPane, ToggleSidebar, UpgradeMuster, WatchPanes, WriteCanvas, ZoomPane, request,
 };
 
 use crate::{docs, environment};

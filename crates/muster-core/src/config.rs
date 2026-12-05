@@ -1117,9 +1117,8 @@ pub fn check_plugin_settings(
                 ));
             };
             if !(spec.optional && value == "none") {
-                spec.check(key, value).map_err(|why| {
-                    format!("{why}, in {where_}. None of the file was applied.")
-                })?;
+                spec.check(key, value)
+                    .map_err(|why| format!("{why}, in {where_}. None of the file was applied."))?;
             }
         }
     }

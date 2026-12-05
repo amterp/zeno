@@ -77,7 +77,12 @@ pub(crate) struct Env {
 
 impl Env {
     pub(crate) fn new(host: Box<dyn Host>, clock: Arc<dyn Clock>, limits: Limits) -> Env {
-        Env { host: Mutex::new(host), clock, limits: Mutex::new(limits), captured: Mutex::new(None) }
+        Env {
+            host: Mutex::new(host),
+            clock,
+            limits: Mutex::new(limits),
+            captured: Mutex::new(None),
+        }
     }
 
     /// The budgets as they stand. A state's memory limit is set as it is made, so a change to it

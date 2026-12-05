@@ -332,4 +332,5 @@ mod tests {
             ..Default::default()
         }));
         assert!(!sets);
-    }}
+    }
+}

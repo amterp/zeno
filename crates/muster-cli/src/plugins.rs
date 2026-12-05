@@ -545,7 +545,8 @@ mod tests {
             pushed_by: pushed_by.into(),
         };
         let pushed = [answered("Muster 0.31.0 on studio")];
-        let text = anstream::adapter::strip_str(&said(&PluginTask::Status(None), &pushed)).to_string();
+        let text =
+            anstream::adapter::strip_str(&said(&PluginTask::Status(None), &pushed)).to_string();
         assert_eq!(text, "Pushed by Muster 0.31.0 on studio.\nNo plugins.");
         let named = said(&PluginTask::Status(Some("compaction".into())), &pushed);
         assert!(!named.contains("Pushed by"), "{named}");

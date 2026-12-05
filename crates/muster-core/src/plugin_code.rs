@@ -235,7 +235,11 @@ mod tests {
         let paths: Vec<&str> = code.plugins[0].files.keys().map(String::as_str).collect();
         assert_eq!(paths, ["init.lua", "lib/util.lua", "plugin.toml"]);
         let user: Vec<&str> = code.plugins[1].files.keys().map(String::as_str).collect();
-        assert_eq!(user, ["helpers.lua", "init.lua"], "only the .lua directly beside it, not hidden");
+        assert_eq!(
+            user,
+            ["helpers.lua", "init.lua"],
+            "only the .lua directly beside it, not hidden"
+        );
         std::fs::remove_dir_all(directory).unwrap();
     }
 
@@ -252,7 +256,8 @@ mod tests {
             let plugin = version.join(PLUGINS).join("standup");
             std::fs::create_dir_all(&plugin).unwrap();
             std::fs::write(plugin.join("plugin.toml"), "name = \"standup\"\n").unwrap();
-            let record = Record { name: package.into(), source: "src".into(), commit: commit.into() };
+            let record =
+                Record { name: package.into(), source: "src".into(), commit: commit.into() };
             std::fs::write(version.join(RECORD), record.to_toml()).unwrap();
             std::os::unix::fs::symlink(&version, root(&home).join(package)).unwrap();
         }

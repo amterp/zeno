@@ -211,8 +211,6 @@ impl Manifest {
     }
 }
 
-
-
 /// A plugin ready to load: its manifest and the text of every Lua file in it.
 ///
 /// The files are held, not their paths, so that the runtime never reads a disk: a daemon loads
