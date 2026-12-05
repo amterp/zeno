@@ -9,6 +9,12 @@
       "body": "From the contracts design (docs/contracts.md, card a_3C3gtMFax): the Lua plugin API that 0.31 ships is the one that design replaces. A plugin declares `api = 1` today, and the design refuses that integer in favor of a version string, removes the nine intent calls and renames most pane fields. The 0.31.0 notes should tell anybody writing a plugin against this release that the Lua API will change in a later minor, and point at docs/contracts.md for where it is going.",
       "author": "Alexander Terp",
       "created_at_millis": 1796497836702
+    },
+    {
+      "id": "c_3C6RNhamY",
+      "body": "The owner, 2026-12-05: \"i dont plan on making any new releases until after all of this new stuff /revamp is implemented and built fully\". So my comment above is moot: 0.31 ships the designed Lua API, and no released version has the one in the tree today. The omissions this card lists can still be added now, but the notes need a last pass when the contracts design (a_3C3gtMFax and the cards it blocks) is built, to describe the plugin API as it then is.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796498097536
     }
   ],
   "created_at_millis": 1796490616068,
@@ -25,7 +31,7 @@
   ],
   "title": "The 0.31.0 release notes leave out the ⌘K change, packages, forwards, cp and open",
   "type": "docs",
-  "updated_at_millis": 1796497836702,
+  "updated_at_millis": 1796498097536,
   "history": [
     {"field":"column","value":"next","at":1796490616068}
   ]
