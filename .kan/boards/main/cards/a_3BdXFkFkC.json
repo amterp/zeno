@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "codex-0-174-at-a",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796429208205,
+  "creator": "Alexander Terp",
+  "description": "Seen 2026-12-04 by a worker driving a Codex review pane: on a newly started Codex 0.174.0 at an empty prompt, Muster marked the pane as holding a draft and held two wakes behind it. `muster pane send` reported the composer's separator and status line (the model name, 'GPT-6.2-Sol high') as typed text; `--append --enter` got through. The Codex manifest's composer rule reads 0.174's empty composer as non-empty. Corpus captures of 0.173's empty and half-typed composers landed today (test(detect): Record Codex 0.173's composer after a turn); capture 0.174's empty composer with `muster pane capture`, add it, fix the rule, and replay both versions with `muster pane detect --manifest`.\n\nagent-approved: fixes a defect (wakes held forever at an idle Codex).",
+  "id": "a_3BdXFkFkC",
+  "position": "b2c",
+  "provenance": "agent-approved",
+  "title": "Codex 0.174 at a blank prompt is read as holding a draft, so wakes wait",
+  "type": "bug",
+  "updated_at_millis": 1796429208205,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796429208205}
+  ]
+}
