@@ -2,18 +2,19 @@
   "_v": 4,
   "alias": "stall-notices-and",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "done",
   "created_at_millis": 1796419042670,
   "creator": "Alexander Terp",
   "description": "Second policy port (a_3B7OSzarP), after helpers, per plan-3f.md section 2. Same rules as the helper port.\n\nagent-approved: follows from the owner's direction on a_3B7OSzarP.",
   "id": "a_3BZGnke2l",
   "parent": "a_3B7OSzarP",
-  "position": "b2Y",
+  "position": "Yrz",
   "provenance": "agent-approved",
   "title": "Stall notices and long blocks run as a built-in Lua plugin",
   "type": "chore",
-  "updated_at_millis": 1796419042670,
+  "updated_at_millis": 1796433782604,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796419042670}
+    {"field":"column","value":"backlog-hi","at":1796419042670},
+    {"field":"column","value":"done","at":1796433782604}
   ]
 }
