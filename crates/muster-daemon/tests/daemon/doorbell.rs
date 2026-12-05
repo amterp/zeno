@@ -2415,7 +2415,7 @@ fn a_quiet_pane_at_a_dialog_for_hours_is_not_told() {
 #[test]
 fn a_helper_closed_with_only_its_makers_message_unread_is_no_stall() {
     let mut agent =
-        a_maker_with_idle_helpers_and(json!({"after": "2s"}), &[("p2", "p1"), ("p3", "p1")]);
+        a_maker_with_idle_helpers_and(&json!({"after": "2s"}), &[("p2", "p1"), ("p3", "p1")]);
     let mut logging = following(&agent.daemon);
     post_from_pane(&mut agent.control, "p1", "p2", "Thanks, that is everything.");
     agent.posting_as("critic", "p3", "one more question", false);
@@ -2516,10 +2516,10 @@ fn a_pane_closed_long_before_a_handoff_is_no_stall() {
 /// A daemon whose helper watch settles in a second, with the fake agent idle in pane `p1` and in
 /// each of `helpers`, quiet helpers each in a hidden tab of its own: `(helper, maker)`.
 fn a_maker_with_idle_helpers(helpers: &[(&str, &str)]) -> Agent {
-    a_maker_with_idle_helpers_and(json!({}), helpers)
+    a_maker_with_idle_helpers_and(&json!({}), helpers)
 }
 
-fn a_maker_with_idle_helpers_and(stalls: Value, helpers: &[(&str, &str)]) -> Agent {
+fn a_maker_with_idle_helpers_and(stalls: &Value, helpers: &[(&str, &str)]) -> Agent {
     let mut agent = Agent::with_policies(json!({
         "helpers": {"settle": "1s", "escalate_after": "3m"},
         "stalls": stalls

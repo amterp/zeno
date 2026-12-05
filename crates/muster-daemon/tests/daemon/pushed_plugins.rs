@@ -41,7 +41,8 @@ fn push(control: &mut Control, plugins: Vec<PushedPlugin>, settings: &Value) -> 
 
 pub(super) fn configure_policies(daemon: &Daemon, plugins: Value) {
     let mut control = daemon.connect();
-    pushed(&mut control, Vec::new(), &serde_json::json!({ "plugins": plugins }));
+    let settings = Value::Object([("plugins".to_string(), plugins)].into());
+    pushed(&mut control, Vec::new(), &settings);
 }
 
 fn pushed(control: &mut Control, plugins: Vec<PushedPlugin>, settings: &Value) -> proto::Plugins {
