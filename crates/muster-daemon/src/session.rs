@@ -3217,7 +3217,8 @@ impl Session {
     ) -> Result<(), Reply> {
         let pty::Started { master, child, resume_token, pending_resume } = started;
         record.body = Some(proto::pane::Body::Terminal(proto::Terminal {}));
-        let (effective, withheld) = applying(&self.pushed_plugin_settings, &record);
+        let own = self.usable_own(&record).0;
+        let (effective, withheld) = applying(&self.pushed_plugin_settings, &record, &own);
         record.compaction = Some(thresholds::applied(&effective, withheld));
         let name = record.pane.clone();
         let cwd = PathBuf::from(&record.cwd);
@@ -4829,9 +4830,43 @@ impl Session {
     /// Every plugin's settings for every pane: what an app pushed, resolved for each pane's
     /// own settings, harness and directory.
     pub(crate) fn plugin_settings(&self) -> muster_lua::host::Settings {
-        self.pushed_plugin_settings.resolve(
-            self.panes.iter().map(|pane| crate::plugins::PluginSettingsPane::of(&pane.record)),
-        )
+        let owns: Vec<HashMap<String, String>> =
+            self.panes.iter().map(|pane| self.usable_own(&pane.record).0).collect();
+        self.pushed_plugin_settings.resolve(self.panes.iter().zip(&owns).map(|(pane, own)| {
+            crate::plugins::PluginSettingsPane {
+                own,
+                ..crate::plugins::PluginSettingsPane::of(&pane.record)
+            }
+        }))
+    }
+
+    /// A pane's own plugin settings that the plugin now running takes, and each it does not,
+    /// with why. One kept when another plugin of that name ran, or before an update renamed its
+    /// key, would otherwise fail the plugin for every pane; it is kept on the record, so a plugin
+    /// that declares it again takes it again.
+    fn usable_own(&self, record: &proto::Pane) -> (HashMap<String, String>, Vec<UnusedSetting>) {
+        let mut usable = HashMap::new();
+        let mut unusable = Vec::new();
+        for (plugin, json) in &record.plugin_settings {
+            let Some(manifest) = self.plugin_manifests.get(plugin) else {
+                usable.insert(plugin.clone(), json.clone());
+                continue;
+            };
+            let Ok(serde_json::Value::Object(mut table)) = serde_json::from_str(json) else {
+                continue;
+            };
+            table.retain(|key, value| match manifest.check_setting(key, value) {
+                Ok(()) => true,
+                Err(why) => {
+                    unusable.push((plugin.clone(), key.clone(), why));
+                    false
+                }
+            });
+            if !table.is_empty() {
+                usable.insert(plugin.clone(), serde_json::Value::Object(table).to_string());
+            }
+        }
+        (usable, unusable)
     }
 
     /// Takes the plugin settings an app pushed. The worker loads with them next, so it is not
@@ -6059,14 +6094,36 @@ impl Session {
         &mut self,
         manifests: BTreeMap<String, muster_lua::loader::Manifest>,
     ) {
+        if self.plugin_manifests == manifests {
+            return;
+        }
         self.plugin_manifests = manifests;
+        for index in 0..self.panes.len() {
+            for (plugin, key, why) in self.usable_own(&self.panes[index].record).1 {
+                log::warn(
+                    "plugin.pane_setting.unused",
+                    fields! {
+                        "pane" => self.panes[index].record.pane.clone(),
+                        "plugin" => plugin,
+                        "key" => key,
+                        "why" => why,
+                        "impact" => "the plugin runs as if this pane did not set the key; the \
+                                     value is kept, and taken again by a plugin that declares it",
+                        "check" => "whether a local plugin or a package replaced the one the \
+                                    setting was made for; `muster plugin set --unset` drops it",
+                    },
+                );
+            }
+            self.refresh_compaction(index);
+        }
     }
 
     /// Works out again which thresholds apply to pane `index`: after the pushed settings, its
     /// own, its agent or its directory changed, and on each report of its context.
     fn refresh_compaction(&mut self, index: usize) {
+        let own = self.usable_own(&self.panes[index].record).0;
         let (effective, withheld) =
-            applying(&self.pushed_plugin_settings, &self.panes[index].record);
+            applying(&self.pushed_plugin_settings, &self.panes[index].record, &own);
         let pane = &mut self.panes[index];
         // Only a terminal holds an agent to compact.
         if pane.body.terminal().is_none() {
@@ -7936,8 +7993,12 @@ fn split_child(child: Option<&proto::Node>) -> Result<&proto::Node, String> {
 fn applying(
     placed: &crate::plugins::PlacedPluginSettings,
     record: &proto::Pane,
+    own: &HashMap<String, String>,
 ) -> (muster_core::compaction::Effective, Option<Withheld>) {
-    let pane = crate::plugins::PluginSettingsPane::of(record);
+    let pane = crate::plugins::PluginSettingsPane {
+        own,
+        ..crate::plugins::PluginSettingsPane::of(record)
+    };
     let resolve = |key: &str| match placed.resolve_key(crate::plugins::COMPACTION, key, pane) {
         Some((value, source)) => Resolved { percent: whole_percent(&value), source },
         None => Resolved { percent: None, source: Source::Unset },
@@ -7953,14 +8014,19 @@ fn applying(
 
 /// A threshold's value as the percent it sets, or none for `"none"` and anything the plugin
 /// would refuse.
+/// A pane's own plugin setting the plugin running does not take: the plugin, the key, and why.
+type UnusedSetting = (String, String, String);
+
 fn whole_percent(value: &serde_json::Value) -> Option<u8> {
-    let percent = value.as_f64().filter(|percent| (1.0..=100.0).contains(percent))?;
+    // Rounded before the range is checked, as the `compaction` plugin reads it, so the two agree
+    // on 0.6 and on 0.
+    let percent = value.as_f64()?.round();
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "between 1 and 100"
     )]
-    Some(percent.round() as u8)
+    (1.0..=100.0).contains(&percent).then_some(percent as u8)
 }
 
 /// `path` as this machine names it, with its symbolic links followed. A directory that does not

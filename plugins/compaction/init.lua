@@ -12,8 +12,13 @@
 -- flight is about one context too: the answer can arrive after its pane closed, where it cannot
 -- reach the pane's store, and the pane can come back with that store.
 
+-- A threshold is a whole percent from 1 to 100, rounded as the daemon rounds the one it shows
+-- (`muster pane compaction`); under 1 is off, since a threshold of 0 would compact every context
+-- as soon as it reported.
 local function percent(value)
-  if type(value) == "number" then return value end
+  if type(value) ~= "number" then return nil end
+  local whole = math.floor(value + 0.5)
+  if whole >= 1 then return math.min(whole, 100) end
 end
 
 local function nudge_body(used, nudge_at, compact_at, takes_focus)

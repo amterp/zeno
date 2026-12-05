@@ -933,7 +933,7 @@ muster.on("config.changed", record)
 muster.on("pane.opened", record)
 "#;
 
-fn set_for_pane(
+pub(crate) fn set_for_pane(
     control: &mut Control,
     pane_id: &str,
     plugin: &str,

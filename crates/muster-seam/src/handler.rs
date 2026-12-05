@@ -3551,15 +3551,18 @@ fn checked_plugin_settings(config: &config::Config, path: &str) -> Result<(), St
         return Ok(());
     };
     let local = std::path::Path::new(path).parent().map(|directory| directory.join("plugins"));
-    let mut directories = vec![builtin.as_path()];
-    directories.extend(local.as_deref());
     let packages: Vec<std::path::PathBuf> = muster_home()
         .map(|home| muster_core::packages::installed(&muster_core::packages::root(&home)))
         .unwrap_or_default()
         .iter()
         .map(|package| package.kind(muster_core::packages::PLUGINS))
         .collect();
-    directories.extend(packages.iter().map(std::path::PathBuf::as_path));
+    // In the order the daemon layers them, a later one replacing an earlier one of the same name:
+    // built-in, then packages, then local. Packages go in reverse, because the push keeps the
+    // first package's plugin of a name.
+    let mut directories = vec![builtin.as_path()];
+    directories.extend(packages.iter().rev().map(std::path::PathBuf::as_path));
+    directories.extend(local.as_deref());
     let installed = muster_core::plugin_code::installed(&directories);
     config::check_plugin_settings(&config.panes.plugin_settings, &installed)
 }

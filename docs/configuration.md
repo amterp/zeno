@@ -666,7 +666,8 @@ change, so lowering one under a context already reported acts at once rather tha
 next report.
 
 Both keys can be set for one harness and for one directory, as any plugin's settings can, and a
-value is a percent or `"none"`, which turns the key off there:
+value is a percent, rounded to a whole one, or `"none"`, which turns the key off there, as a
+percent under 1 does:
 
 ```toml
 [plugins.compaction]

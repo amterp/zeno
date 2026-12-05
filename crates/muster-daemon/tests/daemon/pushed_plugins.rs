@@ -325,3 +325,23 @@ fn an_init_lua_requires_a_file_pushed_beside_it() {
     assert_eq!(report(&plugins, "user").health(), proto::PluginHealth::Running, "{plugins:?}");
     loads(&daemon, 1);
 }
+
+/// A pane's own setting kept for the built-in `compaction`, which a local `compaction` that
+/// replaces it does not declare, is left out for that plugin rather than failing it for every
+/// pane; the record keeps it.
+#[test]
+fn a_panes_own_setting_the_replacing_plugin_does_not_declare_leaves_it_running() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let set =
+        crate::plugins::set_for_pane(&mut control, "p1", "compaction", &[("nudge_at", "60")], &[]);
+    assert_eq!(set.outcome(), proto::Outcome::Done, "{}", set.answer.reason);
+
+    let plugins = pushed(&mut control, vec![my_compaction()], &my_setting());
+    let running = report(&plugins, "compaction");
+    assert_eq!(running.source(), proto::PluginSourceKind::Local, "{plugins:?}");
+    assert_eq!(running.health(), proto::PluginHealth::Running, "{plugins:?}");
+    let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1").unwrap();
+    assert_eq!(p1.plugin_settings["compaction"], r#"{"nudge_at":60}"#, "the record keeps it");
+}

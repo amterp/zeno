@@ -143,6 +143,7 @@ pub fn declared(manifest: &str) -> Option<(String, BTreeMap<String, SettingSpec>
 
 /// The plugins in each of `directories` - a daemon data directory's `plugins/`, an installed
 /// package's, the `plugins/` beside a config file - with the `user` plugin, which takes any key.
+/// A plugin in a later directory replaces one of the same name in an earlier one.
 pub fn installed(directories: &[&Path]) -> Installed {
     let mut installed = Installed::from([("user".to_string(), None)]);
     for directory in directories {

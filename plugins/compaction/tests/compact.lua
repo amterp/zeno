@@ -28,6 +28,16 @@ t.case("compacts once per crossing", function()
   t.expect_intent{ intent = "compact", pane = otter, op = "threshold" }
 end)
 
+t.case("a threshold under 1 is off, and a fraction is rounded as the daemon shows it", function()
+  t.config{ compact_at = 0 }
+  local otter = agent()
+  t.facts(otter, { context_used = 5 })
+  t.expect_no_intent()
+  t.config{ compact_at = 80.4 }
+  t.facts(otter, { context_used = 80 })
+  t.expect_intent{ intent = "compact", pane = otter, op = "threshold" }
+end)
+
 t.case("asking again while the compaction is in flight asks nothing", function()
   t.config{ compact_at = 80 }
   local otter = agent()
