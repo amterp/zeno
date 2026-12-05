@@ -386,7 +386,16 @@ impl Caught {
         let recreated = first.seq > 1;
         let What::Created { initial_policy, .. } = &mut first.what else { return None };
         let initial = initial_policy.take()?;
-        if !recreated && self.policy == *initial {
+        let policy_set_before_post = self
+            .entries
+            .iter()
+            .find_map(|entry| match &entry.what {
+                What::Changed { change: Change::SetPolicy, policy: Some(_), .. } => Some(true),
+                What::Message { .. } => Some(false),
+                _ => None,
+            })
+            .unwrap_or(false);
+        if (!recreated && self.policy == *initial) || policy_set_before_post {
             return None;
         }
         let end = self
@@ -1332,6 +1341,9 @@ impl<S: Store> Messaging<S> {
                 }
                 What::Changed { change: Change::SetPolicy, policy, .. } => {
                     ringing = policy.as_deref().unwrap_or(&group.policy).clone();
+                    if let Some(policy) = policy {
+                        paused = policy.paused;
+                    }
                 }
                 _ => {}
             }
@@ -1766,13 +1778,14 @@ impl<S: Store> Messaging<S> {
             bytes += size;
             entries.push(entry.clone());
         }
-        let policy = if more
-            && let Some(Entry { what: What::Created { initial_policy: Some(initial), .. }, .. }) =
-                kept.log.first()
+        if let Some(Entry { what: What::Created { initial_policy, .. }, .. }) = entries.first_mut()
         {
+            initial_policy.get_or_insert_with(|| Box::new(Policy::default()));
+        }
+        let policy = if more {
             let last = entries.last().expect("a nonempty page").seq;
             let end = kept.log.partition_point(|entry| entry.seq <= last);
-            policy_at(initial, &kept.log[..end])
+            policy_at(&kept.log[..end], &kept.policy)
         } else {
             kept.policy.clone()
         };
@@ -2132,17 +2145,25 @@ fn paused_before(entries: &[Entry], after: bool) -> bool {
     first.unwrap_or(after)
 }
 
-fn policy_at(initial: &Policy, entries: &[Entry]) -> Policy {
-    let changed = entries.iter().rev().find_map(|entry| match &entry.what {
-        What::Changed { change: Change::SetPolicy, policy, .. } => policy.as_deref(),
-        _ => None,
-    });
-    let paused = entries.iter().rev().find_map(|entry| match entry.what {
-        What::Changed { change: Change::Paused, .. } => Some(true),
-        What::Changed { change: Change::Resumed, .. } => Some(false),
-        _ => None,
-    });
-    Policy { paused: paused.unwrap_or(initial.paused), ..changed.unwrap_or(initial).clone() }
+fn policy_at(entries: &[Entry], fallback: &Policy) -> Policy {
+    let mut policy = Policy::default();
+    for entry in entries {
+        match &entry.what {
+            What::Created { initial_policy: Some(initial), .. } => {
+                policy = (**initial).clone();
+            }
+            What::Changed { change: Change::SetPolicy, policy: Some(set), .. } => {
+                policy = (**set).clone();
+            }
+            What::Changed { change: Change::SetPolicy, policy: None, .. } => {
+                policy = fallback.clone();
+            }
+            What::Changed { change: Change::Paused, .. } => policy.paused = true,
+            What::Changed { change: Change::Resumed, .. } => policy.paused = false,
+            _ => {}
+        }
+    }
+    policy
 }
 
 /// Keeps only the last of `wakes` that tells the windows what waits for the human: it holds the
