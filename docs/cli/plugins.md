@@ -26,7 +26,8 @@ and it hears how each ended in `intent.done`. Each of those calls returns the su
 `intent.done` carries as `id`, or `nil` and the reason it was refused. A call whose `op` is still in
 flight for the same pane returns that submission's id and asks for nothing again. What it asks about
 a pane on another machine is carried to that machine's daemon, which checks its guards there.
-`docs/lua-plugins.md` in the repository is the design, and its section 11 is the whole Lua API.
+`docs/contracts.md` in the repository is the design the Lua API is being changed to, and
+`docs/lua-plugins.md` the design of the runtime underneath it.
 
     muster plugin list
     muster plugin status compaction

@@ -1,0 +1,15 @@
+id = "plugin-ports-import-no-old-markers"
+question = "When a built-in plugin is ported to the contracts design, are the markers the old plugin saved about notices already sent carried into the new operation records?"
+tags = ["lua", "plugins", "upgrade"]
+paths = ["docs/contracts.md", "plugins"]
+
+[[revisions]]
+id = "ygrf5oc5"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "No. `nudged`, the `told_` keys, `maker_told`, `wait_noticed` and `previously_told` are not imported. On the first takeover by the release that ports a plugin, a notice already sent for an episode still live can be sent once more, and the release notes say so. The tests of importing an older daemon's markers go with the markers. A handoff between two daemons that both have the port repeats nothing, and the handoff tests hold that (docs/contracts.md, section 8)."
+why = "An import path would be code and a hidden API kept only for one upgrade, and Muster keeps no compatibility paths before version one. The cost is at most one repeated notice for each live episode, once. `lua-agent-plugins` lets a port's tests adapt where behavior genuinely changes, with the reason given, which this is. Rejected: a runtime call that marks an operation done without doing it, which every plugin could then misuse."
+review = "Lets the first upgrade repeat a notice an agent or the person already got, and removes the tests that import an older daemon's markers."

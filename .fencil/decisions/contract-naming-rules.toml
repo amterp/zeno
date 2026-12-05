@@ -1,0 +1,35 @@
+id = "contract-naming-rules"
+question = "What rules name a fact where Lua, the API, the daemon protocol and the CLI's JSON all carry it?"
+tags = ["api", "lua", "cli", "naming"]
+paths = ["docs/contracts.md", "proto/muster_api.proto", "proto/muster_daemon.proto", "crates/muster-cli/src/render.rs"]
+
+[[revisions]]
+id = "kn0xj6rh"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Six rules (docs/contracts.md, section 3.1). An identifier is named for the kind of thing, on its
+own record too: `pane`, `group`, `daemon`. A fact that can be absent is absent, never an empty
+string or zero. A point in time ends `_at_ms` or `_since_ms`, and no field holds seconds. An
+enum's value is a lowercase word with underscores. Choices offered are `options` and the one
+picked is `answer`. An existing name is not changed only to add a unit: it changes when it
+misleads, when two interfaces name one fact differently, or when one name means two things.'''
+why = '''
+The 2026-12-05 review found `since`, `since_ms` and `state_since_ms` for one fact, `urgent` with
+four meanings, and `""` and 0 standing for "none" beside real optionals. The sixth rule follows the
+owner's standing practice on unit names, which is why `context_used` keeps its name.'''
+
+[[revisions]]
+id = "t8zq3g0c"
+base = "kn0xj6rh"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Seven rules (docs/contracts.md, section 3.1). An identifier is named for the kind of thing, on its own record too: `pane`, `group`, `daemon`. A fact that can be absent is absent, never an empty string or zero. A point in time ends `_at_ms` or `_since_ms`, and no field holds seconds. An episode, one stretch of something being so for a pane, is a record with a `number` that says which episode it is and is never reused, and a `since_ms` that says how old it is at least. An enum's value is a lowercase word with underscores. Choices offered are `options` and the one picked is `answer`. An existing name is not changed only to add a unit: it changes when it misleads, when two interfaces name one fact differently, or when one name means two things."
+why = "The 2026-12-05 review found `since`, `since_ms` and `state_since_ms` for one fact, `urgent` with four meanings, and `\"\"` and 0 standing for \"none\" beside real optionals. The rule on units follows the owner's standing practice, which is why `context_used` keeps its name. Episodes have numbers because a date cannot identify one: two can begin in a millisecond, and the daemon does not always see one begin."
+change = "After the design review: a rule for episodes, so guards and operation names compare numbers and dates are only for age."

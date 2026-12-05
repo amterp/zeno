@@ -13,3 +13,46 @@ reversibility = "two-way"
 answer = "`muster msg post --now` and `--when-idle`, which conflict. A group's policy key is `delivery = \"now\" | \"when-idle\"`, default `now`. The existing policy key `urgent` keeps its name and now lists who may post against `delivery`, either way; its refusal stays `not_urgent`. The wire keeps `Post.urgent` meaning \"now\" and adds `when_idle` beside it in both the daemon protocol (1.20) and the API (0.8), so a released API client's `urgent` keeps working."
 why = "message-urgency-default left the names to the build. \"now\" and \"when-idle\" say what happens to the recipient rather than how important the post is, which is what the flag decides now that most posts interrupt. Keeping `urgent` as the policy key avoids a rename in every saved policy file and in the API baseline; the cost is a key whose name no longer matches the flags. Alternatives weighed: `--urgent`/`--later` (urgency names importance, not timing) and a `delivery = \"interrupt\"` value (reads as a threat to the agent's work)."
 review = "Chosen while building, without the owner: the names --now, --when-idle and delivery, and keeping the policy key urgent under its old name."
+
+[[revisions]]
+id = "5qqvle4v"
+base = "e2zbre34"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A post asks for a `delivery` of `now` or `when_idle`, or leaves it out for the group's. A kept
+post says the `delivery` it got. A group's policy has `delivery`, default `now`, and
+`may_override`, who may post against it, absent for anyone. `urgent` and the boolean `when_idle`
+leave the API, the daemon protocol and Lua. The CLI keeps `--now` and `--when-idle`. The policy
+file's spelling `"when-idle"` is left for the pass over file formats.'''
+why = '''
+A post in a deliver-at-once group read `urgent: true` to a plugin and `urgent: false` to an API
+client, and an empty `Policy.urgent` could not say whether nobody or anybody may override.'''
+change = "`urgent` meant four things across the daemon, the API, Lua and the policy. One `delivery` word replaces the two booleans and the policy key is renamed (docs/contracts.md, section 3.4)."
+
+[[revisions]]
+id = "wt3e6hxk"
+base = "5qqvle4v"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A post asks for a `delivery` of `now` or `when_idle`, or leaves it out for the group's. A kept post says the `delivery` its group's home gave it when it kept the post, and `override`, whether that went against the group's policy at that moment. A group's policy has `delivery`, default `now`, and `may_override`, who may post against it, absent for anyone. `urgent` and the boolean `when_idle` leave the API, the daemon protocol and Lua. The CLI keeps `--now` and `--when-idle`. The policy file's spelling `\"when-idle\"` is left for the pass over file formats."
+why = "A post in a deliver-at-once group read `urgent: true` to a plugin and `urgent: false` to an API client, and an empty `Policy.urgent` could not say whether nobody or anybody may override. Comparing a kept post with the policy in force when it is read mislabels old posts after the policy changes, so the override is decided once, when the post is kept."
+change = "After the design review: a kept post carries `override`, decided when it is kept, instead of leaving a reader to compare it with today's policy."
+
+[[revisions]]
+id = "2sjgl3x3"
+base = "wt3e6hxk"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A post asks for a `delivery` of `now` or `when_idle`, or leaves it out for the group's. A kept post says the `delivery` its group's home gave it when it kept the post, and `override`, whether that went against the group's policy at that moment. A post kept before its home recorded the two has neither. A group's policy has `delivery`, default `now`, and `may_override`, who may post against it, absent for anyone. `urgent` and the boolean `when_idle` leave the API, the daemon protocol and Lua. The CLI keeps `--now` and `--when-idle`. The policy file's spelling `\"when-idle\"` is left for the pass over file formats."
+why = "A post in a deliver-at-once group read `urgent: true` to a plugin and `urgent: false` to an API client, and an empty `Policy.urgent` could not say whether nobody or anybody may override. Comparing a kept post with the policy in force when it is read mislabels old posts after the policy changes, so the override is decided once, when the post is kept, and an old log that never saved its policy cannot supply it."
+change = "After the second design review: an old post without a recorded policy has no `delivery` or `override`, in place of a guess."

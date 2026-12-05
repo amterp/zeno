@@ -52,3 +52,63 @@ answer = "A plugin's call returns at once and never blocks. A separate thread ca
 why = "A plugin runs on a copy of the daemon's state a queue behind the truth, so an action has to be checked against the state as it is when it runs. Keeping intents off the Lua thread means Lua never waits on the session lock, the typist or another machine: a request to a machine that has stopped answering can wait until its link gives up, and on the Lua thread that would stop every listener and timer. Remembering outcomes at the daemon that ran an operation lets a plugin retry after a lost answer without acting twice. Cancel is needed because turning a compaction threshold off must take back a compaction not yet typed, which the Rust does today. Rejected: a blocking call that returns the outcome, and coroutine await (harder budgets, reload and tests; it can be added later over the same intents)."
 change = "Carrying intents to another machine was built with steps pushed back as they end (carried-intent-completions-pushed), so no carried request waits on its outcome; the why no longer says one waits a minute."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "ws5tbcml"
+base = "5z89k0qe"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A verb is still submitted without blocking the handler and carried out later by the daemon that
+runs its pane. Every verb takes the same two guards: `expect`, the values of named pane fields the
+caller saw (`session`, `harness`, `context_generation`, `state`, `state_since_ms`, `idle_since_ms`,
+`block_since_ms`, `maker`, `orphan`, and `holding`), and `unless`, a list of `pending`,
+`recipient_working` and `holding`. The daemon checks them when it takes the verb up and again when
+it acts, and a failure ends the verb `refused` with the reason `guard` and the guard's name. An
+intent ends once, as `intent.ended`, with `done`, `refused`, `gave_up`, `cancelled`, `superseded`
+or `unknown`. A call always returns an intent, never `nil` and a reason.'''
+why = '''
+Each intent had guards of its own (`expect_rest_since_ms`, `expect_lifecycle_revision`,
+`expect_first`, `block`), some dropped when carried to another machine, and each failure had a
+reason word of its own. Two endings for a compact with a follow-up prompt, and re-delivery by
+`muster.retry`, made handlers run twice.'''
+change = "The guards become one vocabulary on every verb and each intent ends once (docs/contracts.md, sections 4.3, 4.5 and 5.4; shared-verbs, plugin-runtime-paces-intents)."
+
+[[revisions]]
+id = "ncemu40v"
+base = "ws5tbcml"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A verb is still submitted without blocking the handler and carried out later by the daemon that runs its pane. Guards are one vocabulary: `expect`, the values of named pane fields the caller saw (`session`, `harness`, `maker`, `state`, `context_generation`, an episode's number, or a holding), and `unless`, a list of `pending`, `out_of_reach` and `holding`. A table says which verb takes which guard and who checks it. `expect` is checked when the verb is taken up and again when the daemon acts; `unless` only when it is taken up. For a verb on one pane the check is exact. A post's guards are each checked by the daemon that owns the fact, before the append, and narrow a race without closing it. A try ends once, as `intent.ended`, with `done`, `refused`, `gave_up`, `cancelled`, `superseded` or `unknown`; `gave_up` is said only of work that did nothing, and `unknown` says whether a repeat can ask again (`no_answer`) or not (`interrupted`). A call always returns an intent."
+why = "Each intent had guards of its own (`expect_rest_since_ms`, `expect_lifecycle_revision`, `expect_first`, `block`), some refused when carried to another machine, and each failure had a reason word of its own. Two endings for a compact with a follow-up prompt, and re-delivery by `muster.retry`, made handlers run twice. A post can depend on three daemons, so promising an exact check for it would promise what no one daemon can do."
+change = "After the design review: which verb takes which guard and who checks it is stated, a queued verb no longer fails its own `pending` guard, a follow-up prompt is bound to the context its compaction made, and the endings separate work that did nothing from work that may have happened (docs/contracts.md, sections 4.3 and 4.5)."
+
+[[revisions]]
+id = "n5y7eazg"
+base = "ncemu40v"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A verb is still submitted without blocking the handler and carried out later by the daemon that runs its pane. Guards are one vocabulary: `expect`, the values of named pane fields the caller saw (`session`, `harness`, `maker`, `state`, `context_generation`, an episode by its number or by every field read, or a holding), and `unless`, a list of `pending`, `out_of_reach` and `holding`. A table says which verb takes which guard and who checks it. `expect` is checked when the verb is taken up and again before each write to the pane; `unless` only when it is taken up. For a verb on one pane the check is exact. A post's guards are each checked by the daemon that owns the fact, before the append, and narrow a race without closing it. A stale holding passes a post's guard only while the home's copy is still stale, and never a ring's. A try ends once, as `intent.ended`, with `done`, `refused`, `gave_up`, `cancelled`, `superseded` or `unknown`; `step` `then` on any of them means a compact's first line took effect and its prompt did not follow; `unknown` says whether a repeat can ask again (`no_answer`) or not (`interrupted`). A call always returns an intent."
+why = "Each intent had guards of its own (`expect_rest_since_ms`, `expect_lifecycle_revision`, `expect_first`, `block`), some refused when carried to another machine, and each failure had a reason word of its own. Two endings for a compact with a follow-up prompt, and re-delivery by `muster.retry`, made handlers run twice. A post can depend on three daemons, so promising an exact check for it would promise what no one daemon can do. A guard on an episode's number alone would pass after the helper reported or its wait ran out, which the old lifecycle revision caught."
+change = "After the second design review: an episode guard can carry every field read, a stale holding has a rule of its own so the stalls plugin can still say a machine is unreachable, and a partial ending is named by its step."
+
+[[revisions]]
+id = "h3aapkbp"
+base = "n5y7eazg"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A verb is still submitted without blocking the handler and carried out later by the daemon that runs its pane. Guards are one vocabulary: `expect`, the values of named pane fields the caller saw (`session`, `harness`, `maker`, `state`, `compacting_itself`, `context_generation`, an episode by its number or by every field read, or a holding), and `unless`, a list of `pending`, `out_of_reach` and `holding`. A table says which verb takes which guard and who checks it. `expect` is checked when the verb is taken up and again before each write to the pane; `unless` only when it is taken up. A guard that fails ends the verb `refused`, except when it fails before a Return is pressed again for a line already in the prompt, which ends `unknown` because the line may yet be taken. For a verb on one pane the check is exact. A post's guards are each checked by the daemon that owns the fact, before the append, and narrow a race without closing it. A stale holding passes a post's guard only while the home's copy is still stale, and never a ring's. A try ends once, as `intent.ended`, with `done`, `refused`, `gave_up`, `cancelled`, `superseded` or `unknown`; `step` `then` on any of them means a compact's first line took effect and its prompt did not follow; `unknown` says whether a repeat can ask again (`no_answer`) or only a new operation can (`interrupted`). A call always returns an intent."
+why = "Each intent had guards of its own (`expect_rest_since_ms`, `expect_lifecycle_revision`, `expect_first`, `block`), some refused when carried to another machine, and each failure had a reason word of its own. Two endings for a compact with a follow-up prompt, and re-delivery by `muster.retry`, made handlers run twice. A post can depend on three daemons, so promising an exact check for it would promise what no one daemon can do. A guard on an episode's number alone would pass after the helper reported or its wait ran out, which the old lifecycle revision caught."
+change = "After the last design check: `compacting_itself` is a guard, and a guard that fails with a line already left in the prompt ends `unknown`."

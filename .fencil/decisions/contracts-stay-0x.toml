@@ -1,0 +1,22 @@
+id = "contracts-stay-0x"
+question = "Do the Lua plugin API and the API for programs become 1.0, with a promise not to break, once the contracts design in docs/contracts.md is built?"
+tags = ["api", "lua", "plugins", "versioning"]
+paths = ["docs/contracts.md", "proto/muster_api.proto"]
+
+[[revisions]]
+id = "a9uvv02w"
+date = 2026-12-05
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "No. Both stay 0.x, where a minor may break what was written against the one before it and the release notes say so."
+why = '''
+The owner expects both to keep changing after the design is built. Declaring 1.0 would make each
+later change cost other people's code, or a second major.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-05
+  quote = "No, I don't think we need to make this ... 1.0 API. Honestly, it's probably going to continue evolving a little bit from here. So let's just keep it on 0.x"
+  note = "Asked, alone, whether the Lua API and the public API should each be declared 1.0 in the release where the contracts design is fully built, while Muster itself stays 0.x. The agent had recommended yes."

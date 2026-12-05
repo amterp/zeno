@@ -13,3 +13,47 @@ reversibility = "two-way"
 answer = "The far daemon answers the API request with what ended at once: a refusal, done, or that a step is pending. Each step that ends later is pushed back over the link as the peer frame IntentEnded (submission, step, outcome, reason). The far daemon keeps every submission's outcome by the machine it came from and the id for 10 minutes after it ends. If the last link to that machine ends while a submission waits on it, the plugin's daemon ends it lost, and a retry is answered from the far daemon's memory."
 why = "A carried compaction, clear or typed line ends only when the agent takes it, which can be many minutes away, and answers on one API link come in order, so holding the answer until then would hold every later request on the link. Rejected: holding the answer up to a minute (most compactions outlast it), and having the plugin's daemon ask again every few seconds under the same submission (no new frame, but traffic and latency for every waiting intent)."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "0bd24rv0"
+base = "we3hqcek"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The far daemon is sent the same request a program would send, in an envelope that says which
+plugin on which daemon asked. It answers with what ended at once, and pushes an ending that comes
+later back over the link. The sender resends under the same operation when a link returns, so the
+plugin hears one ending. The envelope and the pushed ending are defined in the daemon protocol
+and are no part of the public API.'''
+why = '''
+Pushing still beats polling a far daemon for a compaction that may take minutes. The messages
+left the public schema because a program is promised none of them, and linked daemons are the same
+build, so they need no version of their own.'''
+change = "The request, its envelope and the pushed ending move out of `proto/muster_api.proto` into the daemon protocol (shared-verbs; docs/contracts.md, section 6.5)."
+
+[[revisions]]
+id = "ikv4xa6j"
+base = "0bd24rv0"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The far daemon is sent the same request a program would send, in an envelope that says which plugin on which daemon asked, and who called an action from which window. It answers with what ended at once, and pushes an ending that comes later back over the link. The sender resends under the same operation when a link returns, always to the daemon it first sent to and under the first deadline, so the plugin hears one ending. The envelope, the pushed ending and the feed of panes between daemons are defined in the daemon protocol and versioned with it. A daemon sends the envelope only to a daemon whose protocol minor has it and refuses the verb `peer_too_old` otherwise."
+why = "Pushing still beats polling a far daemon for a compaction that may take minutes. The messages left the public schema because a program is promised none of them. Linked daemons can be different builds, since a running daemon is adopted as it is, so the messages need the daemon protocol's version, and a verb must never be sent in an older form that leaves out its guard."
+change = "After the design review: linked daemons are not assumed to be the same build. The envelope and the pane feed are gated on the daemon protocol's version, and a breaking API minor no longer cuts off linked panes."
+
+[[revisions]]
+id = "ws7x5wzz"
+base = "ikv4xa6j"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The far daemon is sent the same request a program would send, in an envelope that says which plugin on which daemon asked, who called an action from which window, and any holding the plugin expects. It answers with what ended at once, and pushes an ending that comes later back over the link. The sender resends under the same operation when a link returns, always to the daemon it first sent to and under the first deadline. The envelope, the pushed ending and the feed of panes and shared groups between daemons are defined in the daemon protocol and versioned with it, and the API messages the feed carries get a wire check that an API floor bump cannot loosen. A daemon sends the envelope only to a daemon whose protocol minor has it and refuses the verb `peer_too_old` otherwise. A daemon built before the feed gets no second feed: its machine is shown as `too_old` and shares nothing until it is replaced."
+why = "Pushing still beats polling a far daemon for a compaction that may take minutes. The messages left the public schema because a program is promised none of them. Linked daemons can be different builds, since a running daemon is adopted as it is, so the messages need the daemon protocol's version, and a verb must never be sent in an older form that leaves out its guard. No read path is kept for a daemon older than the feed because Muster keeps no compatibility paths before version one, and a takeover replaces such a daemon."
+change = "After the second design review: the feed covers shared groups, its messages get their own wire check, and the first mixed pair is said plainly to share nothing."

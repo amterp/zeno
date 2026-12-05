@@ -13,3 +13,30 @@ reversibility = "two-way"
 answer = "As one JSON value in a string field, with the plugin's id, a namespace, a key and an optional pane as typed fields beside it."
 why = "A client in any language already has a JSON parser, and the value's shape is the plugin's business, not the schema's. Rejected: a typed protobuf value message of our own, or google.protobuf.Struct, which add schema and client code and still cannot describe a particular record's fields. The cost is that the API schema says nothing about what a record holds."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "92wxl7nl"
+base = "zsj7l6xj"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "As one JSON value in a field named `value`, typed as a JSON value message the API's schema defines itself, with the source daemon, the plugin's id, a namespace, a key, an optional pane and a time as typed fields beside it on a record, on its removal and on an event."
+why = '''
+A string holding JSON made every reader of `muster events --json` parse twice, and the three
+messages disagreed about which carried a source and a time. The schema defines the value message
+itself because it imports nothing.'''
+change = "The value becomes structured JSON in the schema instead of a string holding JSON, so `muster events --json` prints it as JSON (docs/contracts.md, section 3.6)."
+
+[[revisions]]
+id = "6i42yxqu"
+base = "92wxl7nl"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "As one value in a field named `value`, typed as a message the API's schema defines itself: null, bool, integer (signed 64-bit), number (double), string, list or object. The source daemon, the plugin's id, a namespace, a key, an optional pane and a time are typed fields beside it on a record, on its removal and on an event. A plugin's event reaches another plugin with its payload under `value`, not spread over the event."
+why = "A string holding JSON made every reader of `muster events --json` parse twice, and the three messages disagreed about which carried a source and a time. The schema defines the value message itself because it imports nothing, and it has an integer of its own because a value with only a double cannot keep a whole number apart from a float, which the Lua API promises."
+change = "After the design review: the value message has a separate integer, and a plugin event's payload no longer shares keys with the event's own fields."

@@ -241,7 +241,7 @@ was refused, NOT_FOUND for `no_pane`, and UNAVAILABLE when the daemon stopped or
 before carrying it out. A pending step is learned by asking again under the same submission,
 which is answered from memory and never carried out twice. The memory lasts 10 minutes after the
 intent ends and does not survive a restart. What `done` means for each is the plugin's
-(`docs/lua-plugins.md`, section 6.2): the agent took the line, the pane closed, or the wake was
+(`docs/contracts.md`, section 4.1): the agent took the line, the pane closed, or the wake was
 queued. A request about a pane on another machine is not carried there, and is answered NOT_FOUND.
 
 ### plugin.run_action

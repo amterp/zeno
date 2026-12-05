@@ -1,0 +1,44 @@
+id = "shared-verbs"
+question = "Do a plugin, a program and a person at the CLI act on panes and conversations through one set of verbs, or does each interface have its own?"
+tags = ["api", "lua", "plugins", "cli", "daemon"]
+paths = ["docs/contracts.md", "proto/muster_api.proto", "crates/muster-lua/src/host.rs"]
+
+[[revisions]]
+id = "z90hvzok"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+One set: compact, clear, type, close, post and ring, plus cancel. Each has the same fields, the
+same guards (`expect`, `unless`), the same `operation` and the same words for how it ended in Lua,
+in `proto/muster_api.proto` and at the CLI (docs/contracts.md, section 4). `type_when_ready`
+becomes type, `close_orphan` becomes close with a guard, `tell_maker` becomes a post to the maker,
+`tell_person` becomes `ui.banner`, which is a post to the person, and `wake_again` becomes ring.
+Every verb is carried to the machine that runs its pane. What one daemon sends another to do that
+is the same request in an envelope defined in the daemon protocol, and the public schema holds
+none of it. A program learns how a queued verb ended from an `IntentEnded` event on the panes
+topic.'''
+why = '''
+The nine intents were shaped by the three Rust features they were ported from. They carried four
+different idempotency keys and a guard set of their own each, some were refused across machines
+where others were carried, and their daemon-to-daemon forms (`Submission`, `TellPerson.HoldingGuard`)
+sat in the schema programs generate clients from. `lua-agent-plugins` says plugins use user-facing
+primitives, so the verbs a plugin has should be the ones a person and a program have. Rejected:
+keeping the Lua intents and only renaming their fields, which leaves two vocabularies to keep in
+step by hand.'''
+review = "Reduces nine Lua intents to six verbs shared with the API and the CLI, makes pane.type, msg.ring and pane.cancel public requests, and moves daemon-to-daemon messages out of the public schema."
+
+[[revisions]]
+id = "1ayk3hmu"
+base = "z90hvzok"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "One set: compact, clear, type, close, post and ring, plus cancel. Each has the same fields, the same guards (`expect`, `unless`), the same `operation` and the same words for how it ended in Lua, in `proto/muster_api.proto` and at the CLI (docs/contracts.md, section 4). `type_when_ready` becomes type, `close_orphan` becomes close with `with_maker` and a guard, `tell_maker` becomes a post to the maker in the conversation `between` names, `tell_person` becomes `ui.banner`, which is a post to the person, and `wake_again` becomes ring. Every verb is carried to the machine that runs its pane, or refused `peer_too_old` when that daemon is too old to check it. What one daemon sends another is the same request in an envelope defined in the daemon protocol, and the public schema holds none of it. A program learns how a queued verb ended from an `IntentEnded` event on the panes topic, or by asking `api.operation`."
+why = "The nine intents were shaped by the three Rust features they were ported from. They carried four different idempotency keys and a guard set of their own each, some were refused across machines where others were carried, and their daemon-to-daemon forms (`Submission`, `TellPerson.HoldingGuard`) sat in the schema programs generate clients from. `lua-agent-plugins` says plugins use user-facing primitives, so the verbs a plugin has should be the ones a person and a program have. Rejected: keeping the Lua intents and only renaming their fields, which leaves two vocabularies to keep in step by hand."
+change = "After the design review: close keeps the mark that a helper closed with its maker (`with_maker`), a post names its conversation with `between`, a verb for an older daemon is refused instead of sent without its guards, and a program can read an operation's standing without a subscription."
+review = "Reduces nine Lua intents to six verbs shared with the API and the CLI, makes pane.type, msg.ring, api.cancel and api.operation public requests, and moves daemon-to-daemon messages out of the public schema."

@@ -1,0 +1,54 @@
+id = "plugin-runtime-paces-intents"
+question = "Who keeps track of what a plugin has asked for and not heard back about, retries it, and remembers that it was done?"
+tags = ["lua", "plugins", "daemon"]
+paths = ["docs/contracts.md", "crates/muster-lua/src/runtime.rs", "crates/muster-daemon/src/plugins/intents.rs"]
+
+[[revisions]]
+id = "ebr6hfbv"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The runtime. A plugin calls a verb again under the same `operation` for as long as it should
+happen. The runtime submits nothing while that operation is in flight, answers `done` from memory,
+paces a repeat after any other ending by `retry_after`, and resends across a lost link. A `done`
+is remembered in the plugin's store until the pane it is about is forgotten. `muster.watch` and
+`muster.watch_panes` run a function when an event it names arrives, at load, after a resync, when
+one of its intents ends or may be retried, and when it asked with `muster.again`. Each intent ends
+once, as `intent.ended`. `muster.retry`, the `lost` outcome and `daemon.started` resets go
+(docs/contracts.md, sections 5.4 and 5.5).'''
+why = '''
+Each built-in plugin carried the same bookkeeping by hand: a flag for what it had asked, a table of
+submissions, a retry timer, a store key for what it had already said and a reset on restart. In
+`helpers` that was about 150 of 400 lines, and each copy had its own bugs. Rejected: a helper
+library in Lua over today's intents, which cannot see what the daemon holds in flight or carry an
+operation's memory across a reload.'''
+review = "Changes how every built-in plugin is written: watches replace judge_all, the pending tables, retry timers and told flags."
+
+[[revisions]]
+id = "0bligz8h"
+base = "ebr6hfbv"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The runtime, with the daemon that acts. A plugin calls a verb again under the same `operation` for as long as it should happen, and cancels the operation when it should not. The runtime submits nothing while that operation is in flight, answers a remembered ending from memory, paces a repeat after an ending that did nothing by `retry_after`, and resends across a lost link. The daemon that carries the verb out keeps a durable record of each operation, so a repeat after a restart is answered from what happened. `muster.watch` and `muster.watch_panes` run a function at load, when a pane opens or starts to match, on the events it names, after a resync, when one of its intents ends or may be retried, and when it asked with `muster.again`. Each try ends once, as `intent.ended`. `muster.retry`, the `lost` outcome and `daemon.started` resets go (docs/contracts.md, sections 4.4, 5.4 and 5.5)."
+why = "Each built-in plugin carried the same bookkeeping by hand: a flag for what it had asked, a table of submissions, a retry timer, a store key for what it had already said and a reset on restart. In `helpers` that was about 150 of 400 lines, and each copy had its own bugs. Rejected: a helper library in Lua over today's intents, which cannot see what the daemon holds in flight or carry an operation's memory across a reload."
+change = "After the design review: the record of an operation is kept by the daemon that acts and survives a restart, cancel forgets what was remembered so a plugin can say an episode is over, and the watch's triggers are a fixed list that includes a pane opening."
+review = "Changes how every built-in plugin is written: watches replace judge_all, the pending tables, retry timers and told flags."
+
+[[revisions]]
+id = "dtaqw2oo"
+base = "0bligz8h"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The runtime, with the two daemons' records. A plugin calls a verb again under the same `operation` for as long as it should happen, cancels it to withdraw it, and calls `forget` when the episode is over and the name should act again next time. The runtime submits nothing while that operation is in flight, answers a remembered ending from memory, paces a repeat after an ending that did nothing by `retry_after`, and resends across a lost link. Each operation's binding is in the plugin's store, so after a restart a repeat goes to the same daemon and is answered from what happened there. `muster.watch` and `muster.watch_panes` run a function at load, when a pane opens or starts to match, on the events it names, after a resync, when one of its intents ends or may be retried, and when it asked with `muster.again`, which can name a time, a pane or a filter of panes. Each try ends once, as `intent.ended`. `muster.retry`, the `lost` outcome and `daemon.started` resets go (docs/contracts.md, sections 4.4, 5.4 and 5.5)."
+why = "Each built-in plugin carried the same bookkeeping by hand: a flag for what it had asked, a table of submissions, a retry timer, a store key for what it had already said and a reset on restart. In `helpers` that was about 150 of 400 lines, and each copy had its own bugs. Rejected: a helper library in Lua over today's intents, which cannot see what the daemon holds in flight or carry an operation's memory across a reload."
+change = "After the second design review: `forget` replaces a cancel that forgot, since withdrawing a nudge and ending its episode are different acts in the compaction plugin, and a watch can depend on a set of panes."
+review = "Changes how every built-in plugin is written: watches replace judge_all, the pending tables, retry timers and told flags."

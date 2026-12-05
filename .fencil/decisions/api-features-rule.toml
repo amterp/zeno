@@ -1,0 +1,45 @@
+id = "api-features-rule"
+question = "When does a field of the API earn an entry in Features, and what checks it?"
+tags = ["api", "versioning"]
+paths = ["docs/contracts.md", "proto/muster_api.proto"]
+
+[[revisions]]
+id = "qokl3jww"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Every request field that came in a later minor than its request is in `Features.options`, and
+every answer or event field that came in a later minor than its message is covered by an entry in
+`Features.fields`. `proto/muster_api.features.toml` maps each such field to its entry, and a test
+fails when a field is missing from that file or an entry is not advertised.'''
+why = '''
+The rule since 0.7 had exceptions a reader had to judge, such as fields "self-describing when
+present", and nothing checked it, so whether a client could tell an older daemon from unset data
+depended on who added the field.'''
+
+[[revisions]]
+id = "ivu6knsc"
+base = "qokl3jww"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Every request field that came in a later minor than its request is in `Features.options`, and every answer or event field that came in a later minor than its message is covered by an entry in `Features.fields`. `proto/muster_api.features.toml` lists each such field with the minor it came in and its entry, and keeps the line until the oldest minor served reaches that minor. A test fails when a field new since the baseline is missing from the file, when the file names a field or entry that does not exist, and when a line is older than the oldest minor served."
+why = "The rule since 0.7 had exceptions a reader had to judge, such as fields \"self-describing when present\", and nothing checked it, so whether a client could tell an older daemon from unset data depended on who added the field. A check against the baseline alone stops covering a field when the baseline moves at the next release, which is why the file records the minor."
+change = "After the design review: the file records each field's minor and outlives a baseline promotion."
+
+[[revisions]]
+id = "wqlpuy3d"
+base = "ivu6knsc"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Every request field that came in a later minor than its request is in `Features.options`, and every answer or event field that came in a later minor than its message is covered by an entry in `Features.fields`. `proto/muster_api.features.toml` lists each such field with the minor it came in and its entry. A field needs its line while its minor is above the oldest minor served. A copy of the file as the last release shipped is kept, and a test fails when a field new since the baseline has no line (unless this minor is itself the oldest served), when a line of the shipped copy that is still needed is gone, when the file names a field or entry that does not exist, and when a line is older than the oldest minor served."
+why = "The rule since 0.7 had exceptions a reader had to judge, such as fields \"self-describing when present\", and nothing checked it, so whether a client could tell an older daemon from unset data depended on who added the field. A check against the schema's baseline alone stops covering a field when the baseline moves, and without the exception a field added in the minor the floor moves to could satisfy no rule."
+change = "After the second design review: a shipped copy of the file keeps a needed line from being dropped, and the conditions no longer contradict each other at a floor bump."

@@ -1710,7 +1710,8 @@ new token and passes the approved arguments to the program without evaluating th
 Muster separates two extension mechanisms that answer two different questions (Fencil: `harness-catalog`,
 `lua-agent-plugins`, `lua-runtime-placement-and-scope`, `lua-ui-and-cli-surfaces`, `config-toml-and-init-lua`,
 `package-fetching-and-pinning`). [`lua-plugins.md`](lua-plugins.md) is the design the plugin runtime is built from:
-its crates, the Lua API, the wire formats and the test harness.
+its crates, the wire formats and the test harness. [`contracts.md`](contracts.md) is the design of what outside code
+is written against: the Lua API, the API for programs, `muster events --json`, and the names they share.
 
 - **A harness directory teaches Muster about a program running inside a pane.** Each one - bundled (Claude Code,
   Codex, Antigravity, OpenCode) and user-supplied alike - holds `manifest.toml`, an optional

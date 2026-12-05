@@ -1,0 +1,40 @@
+id = "lua-records-are-api-records"
+question = "Does a Lua plugin read pane, group and post records of its own shape, or the records the API publishes?"
+tags = ["api", "lua", "plugins"]
+paths = ["docs/contracts.md", "crates/muster-lua/src/host.rs", "proto/muster_api.proto"]
+
+[[revisions]]
+id = "a4vczysw"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The API's. A Lua pane is the API's `Pane` converted by the reflection `muster events --json` uses,
+plus `owned` and its methods, and a pane on a linked machine is the record its own daemon
+published. Groups, posts and plugin publications follow the same rule. A fact a plugin needs that
+the API lacked joins `Pane` for every pane (`block_since_ms`, `turn`, `pending`, `can`, `orphan`).
+A field that was a second view of another, or that one built-in plugin's Rust half computed for
+it, goes (`activity`, `wait`, `work_since_ms`, `rest_since_ms`, `maker_busy`, `last_post_ms`,
+`asked_since_post`, `rev`, the lifecycle facts). docs/contracts.md, section 3, has every name and
+six rules for naming one.'''
+why = '''
+The same fact had up to five names across Lua, the API, the daemon protocol and the two JSON
+outputs, and nine Lua fields read as real values while nothing filled them outside helper panes. A
+test that every field in the Lua reference is a field of the schema keeps the two from drifting.
+Rejected: a hand-kept Lua struct with a naming rule, which is what drifted.'''
+review = "Removes about fifteen Lua-only pane fields, adds block_since_ms, turn, pending, can and orphan to the API's Pane for every pane, and renames several fields in the API and in window JSON."
+
+[[revisions]]
+id = "jfisrlqy"
+base = "a4vczysw"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The API's. A Lua pane is the API's `Pane` converted by the reflection `muster events --json` uses, plus `owned` and its methods, and a pane on a linked machine is the record its own daemon published. Groups, log entries, posts and plugin publications follow the same rule. What a plugin needs to know about a pane's activity joins `Pane` for every pane as episodes, each a record with a `number` for identity and a `since_ms` for age: `turn`, `work`, `rest`, `block`, `wait`, `unread_input` and `orphan`, with `in_reach`, `pending` and `can` beside them. A field that was a second view of another goes (`activity`, `maker_busy`, `rev`, the lifecycle facts), and the numbers the daemon computed for the `helpers` plugin alone are replaced by those episodes. A holding stays Lua's own record, with the delivery facts its member's daemon knows. docs/contracts.md, section 3, has every name and seven rules for naming one."
+why = "The same fact had up to five names across Lua, the API, the daemon protocol and the two JSON outputs, and nine Lua fields read as real values while nothing filled them outside helper panes. A test that every field in the Lua reference is a field of the schema keeps the two from drifting. Rejected: a hand-kept Lua struct with a naming rule, which is what drifted. Rejected after review: leaving a plugin to derive a stretch of work or a rest from dates and its own store, which cannot see message provenance, cannot survive two episodes in one millisecond, and lost behavior the `helpers` tests hold."
+change = "After the design review: dates gave way to numbered episodes, `work`, `wait` and `in_reach` join `Pane`, and the holding record keeps its delivery facts instead of pointing at the pane for them."
+review = "Removes about fifteen Lua-only pane fields, adds the episodes turn, work, rest, block, wait and orphan and the fields in_reach, pending and can to the API's Pane for every pane, and renames several fields in the API and in window JSON."

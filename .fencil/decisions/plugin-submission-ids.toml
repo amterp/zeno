@@ -44,3 +44,48 @@ group log being updated in one transaction.
 '''
 change = "Let a plugin name a notice's delivery independently of its transient submission."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "6pzam7a7"
+base = "ipx9t5dk"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A verb is made safe to repeat by its `operation`, the caller's name for one piece of work, under
+the API's rule for operation ids: a repeat of one in flight does nothing, a repeat of one that
+ended done is answered done and marked `already`, any other ending but `unknown` is forgotten and
+may be asked again, and the same name on different work is refused `operation_reused`. The daemon
+that carries a verb out remembers a done for 24 hours by the caller's name, which for a plugin is
+its name and the daemon it runs on; a post's operation stays in the post's log entry. A submission
+keeps a number, `id`, only to tell two submissions of one operation apart in `intent.ended`.'''
+why = '''
+Four keys with four lifetimes (in-flight only, ten minutes, 24 hours, ignored) meant a plugin
+could not say "once" in one way, and a carried intent could run twice after ten minutes.'''
+change = "One `operation` replaces the submission id, Lua's `op`, `delivery_key` and tell_person's ignored `key` as what makes a repeat safe (docs/contracts.md, section 4.4; shared-verbs)."
+
+[[revisions]]
+id = "4n0sndij"
+base = "6pzam7a7"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A verb is made safe to repeat by its `operation`, the caller's name for one piece of work. The name belongs to the caller and to nothing else: a plugin that means once for each pane puts the pane in the name, and a name used for another verb or destination is refused `operation_reused`. The daemon that carries a verb out keeps a durable record of each operation, written before it acts: queued, started, done, unknown, or ended after its first line was taken. A repeat is answered from that record without checking guards again. An ending that did nothing is forgotten and may be asked again. The record is kept 24 hours, a post's in its log entry, and the Lua runtime keeps a plugin's own for as long as the pane is not forgotten. A try keeps a number, `submission`, to tell two tries of one operation apart in its ending."
+why = "Four keys with four lifetimes (in-flight only, ten minutes, 24 hours, ignored) meant a plugin could not say \"once\" in one way, and a carried intent could run twice after ten minutes. A record held only in memory, or only by the sender, lets a restart or a lost answer repeat work that already took effect."
+change = "After the design review: the name is scoped to the caller alone, the record is durable and held by the daemon that acts, and an ending that took partial effect is remembered instead of retried (docs/contracts.md, section 4.4)."
+
+[[revisions]]
+id = "5oyjwxgp"
+base = "4n0sndij"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A verb is made safe to repeat by its `operation`, the caller's name for one piece of work. The name belongs to the caller and to nothing else: a program's name with the daemon it asked, or a plugin's identity with its daemon. A name used for another verb or destination is refused `operation_reused`. Two daemons keep a durable record. The daemon that was asked binds the name to its verb, target, acting daemon and deadline before it sends anything, so a repeat always goes to the same daemon. The daemon that acts records how the work stands before it acts (queued, started, done, unknown, or ended after its first line was taken) and answers a repeat from that record without checking guards again. An ending that did nothing is forgotten and may be asked again. Cancel withdraws queued work and erases no record. A plugin that wants a name again calls `forget`, after which the runtime sends the name under a new id, so the next use is a new operation to every daemon. A try keeps a number, `submission`."
+why = "Four keys with four lifetimes (in-flight only, ten minutes, 24 hours, ignored) meant a plugin could not say \"once\" in one way, and a carried intent could run twice after ten minutes. A record held only by the daemon that acts cannot refuse a name reused at another daemon, and the sender loses where it sent a request when it restarts. A cancel that erased records would free a name whose effect may already have happened, and cannot erase a post's entry in its group's log."
+change = "After the second design review: the daemon that was asked keeps a binding too, cancel no longer forgets, and `forget` gives a plugin a fresh operation under an old name."

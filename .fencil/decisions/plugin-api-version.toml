@@ -13,3 +13,23 @@ reversibility = "two-way"
 answer = "A plugin API version, one integer starting at 1, exposed as muster.api_version and declared by a plugin as api = N in plugin.toml (the lowest it runs on). It is separate from the daemon protocol version and the MIP-10 API version. A daemon whose plugin API is lower than a plugin's does not load that plugin, says why in muster plugin status and raises the plugin banner; other plugins load."
 why = "The daemon protocol and the Lua API change for different reasons: adding a Lua function changes no wire message, and most protocol changes add no Lua function, so tying a plugin to the protocol minor would refuse plugins that would run. An integer suffices because the API only gains things within a major line of Muster. The whole plugin is refused, not the missing function, because a plugin that half works is harder to notice than one that says it is off."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "wjc7war1"
+base = "ml8a4ih8"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A major and a minor, as the API for programs has, declared by a plugin as a string, `api = "0.2"`
+in plugin.toml: the lowest version it runs on. Every change to the Lua API raises the minor, and
+while it is 0.x a minor may break plugins. The daemon loads a plugin whose version is between the
+oldest it still serves and its own, and otherwise reports `needs_api` with both. The API as built
+on 2026-12-05 is 0.1. It stays separate from the daemon protocol's version and the public API's.'''
+why = '''
+One rule for both contracts, and a daemon that knows the oldest version it still serves can refuse
+a plugin written before a breaking change instead of loading it into errors. A string because a
+TOML number reads 0.10 as 0.1.'''
+change = "The version takes the public API's form and rule, after the owner ruled that both contracts stay 0.x (contracts-stay-0x). An integer that only rises cannot say that a change broke plugins."
