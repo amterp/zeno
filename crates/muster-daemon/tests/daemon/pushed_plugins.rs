@@ -245,13 +245,13 @@ fn my_compaction() -> PushedPlugin {
     }
 }
 
-/// A plugin of the built-in one's name replaces it, and loads with its own settings: the
-/// thresholds the daemon hands the built-in `compaction` are not declared by another.
+/// A plugin of the built-in one's name replaces it, and loads with its own settings and no
+/// others: the daemon adds no threshold of the built-in one's to what was pushed for it.
 #[test]
 fn a_local_plugin_named_compaction_replaces_the_built_in_one() {
     let daemon = daemon();
     let mut control = daemon.connect();
-    let plugins = pushed(&mut control, vec![my_compaction()], &Value::Null);
+    let plugins = pushed(&mut control, vec![my_compaction()], &my_setting());
     let running = report(&plugins, "compaction");
     assert_eq!(running.source(), proto::PluginSourceKind::Local, "{plugins:?}");
     assert_eq!(running.health(), proto::PluginHealth::Running, "{plugins:?}");

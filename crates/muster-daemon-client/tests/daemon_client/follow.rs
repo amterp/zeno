@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use muster_core::compaction::{Rules, Setting, Thresholds};
 use muster_core::config::{ClipboardWrite, Cursor, CursorStyle, Shell, ShellMode};
 use muster_core::daemon_settings::DaemonSettings;
 use muster_core::input::NotSent;
@@ -283,10 +282,6 @@ fn settings_reach_the_daemon() {
         cursor: Cursor { style: Some(CursorStyle::Bar), blink: Some(false) },
         clipboard_write: ClipboardWrite::Deny,
         name_sessions: false,
-        compaction: Rules {
-            root: Thresholds { compact_at: Some(Setting::At(80)), nudge_at: None },
-            ..Rules::default()
-        },
         human_name: Some("Alex".to_string()),
         shell: Shell {
             mode: ShellMode::Login,
@@ -307,7 +302,6 @@ fn settings_reach_the_daemon() {
             && settings.cursor.is_some()
             && settings.clipboard_write.is_some()
             && settings.name_sessions.is_some()
-            && settings.compaction_rules.is_some()
             && settings.human_name.is_some()
             && settings.shell.is_some();
         arrived.then_some(settings)
@@ -316,12 +310,6 @@ fn settings_reach_the_daemon() {
     assert_eq!((cursor.style(), cursor.blink), (proto::CursorStyle::Bar, Some(false)));
     assert_eq!(held.clipboard_write, Some(false), "a program is told it may not copy");
     assert_eq!(held.name_sessions, Some(false), "a pane's name is kept out of its agent's session");
-    let root = held.compaction_rules.and_then(|rules| rules.root).unwrap_or_default();
-    assert_eq!(
-        root.compact_at.and_then(|at| at.percent),
-        Some(80),
-        "an agent is compacted past 80% of its context"
-    );
     assert_eq!(held.human_name.as_deref(), Some("Alex"), "messages call the human by its name");
     let shell = held.shell.expect("the shell was sent");
     assert_eq!(shell.mode(), proto::ShellMode::Login);

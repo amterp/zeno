@@ -34,10 +34,9 @@ use muster_lua::host::{Kind, Observation, PluginId, Wanted};
 pub(crate) use intents::StepEnded;
 pub(crate) use intents::{Intents, Origin, Progress, Step as IntentStep, Subjected, Taken};
 pub(crate) use observe::{MessageObserver, PaneObserver};
-pub(crate) use settings::compaction as compaction_settings;
 pub(crate) use settings::{
-    PaneAt as PluginSettingsPane, Placed as PlacedPluginSettings, Pushed as PushedPluginSettings,
-    with_compaction,
+    COMPACTION, PaneAt as PluginSettingsPane, Placed as PlacedPluginSettings,
+    Pushed as PushedPluginSettings,
 };
 pub(crate) use world::{group as plugin_group, mirrored as mirrored_pane, pane as plugin_pane};
 

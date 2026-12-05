@@ -3129,7 +3129,6 @@ pub(crate) fn submit_from(
             | BackendIntent::CompactPane { .. }
             | BackendIntent::ClearPane { .. }
             | BackendIntent::MarkUnread { .. }
-            | BackendIntent::SetPaneCompaction { .. }
             | BackendIntent::SetPanePluginSettings { .. }
             | BackendIntent::RestartAgent { .. }
             | BackendIntent::RenameTab { .. }

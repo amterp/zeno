@@ -691,31 +691,24 @@ message SetPanePluginSettings {
   repeated string unset = 5;
 }
 
-// Sets the compaction thresholds a pane has for itself: how full, in percent, its agent's context
-// gets before its daemon tells it to compact itself, and before its daemon compacts it. They beat
-// the config file's for that pane, and its daemon keeps them for as long as the pane lasts. With
-// nothing to set it changes nothing and is answered with the PaneThresholds applying to the pane.
+// Asks which compaction thresholds apply to a pane, answered with PaneThresholds. Changes
+// nothing: `muster pane compaction` sets a pane's own as SetPanePluginSettings for the
+// `compaction` plugin.
 message PaneCompaction {
   string daemon_id = 1;
 
   // Empty means the pane the keyboard is on.
   string pane_id = 2;
 
-  // A whole percent from 1 to 100. Absent leaves the pane's nudge as it is.
-  optional uint32 nudge_at = 3;
-  // No nudge for this pane, whatever the config file says. Not with `nudge_at`.
-  bool no_nudge = 4;
-  // A whole percent from 1 to 100. Absent leaves the pane's compaction as it is.
-  optional uint32 compact_at = 5;
-  // No compaction unasked for this pane, whatever the config file says. Not with `compact_at`.
-  bool no_compact = 6;
-  // Forgets what the pane has for itself, so the config file decides again. Alone.
-  bool clear = 7;
+  // The pane's own thresholds, which SetPanePluginSettings sets now.
+  reserved 3 to 7;
+  reserved "nudge_at", "no_nudge", "compact_at", "no_compact", "clear";
 }
 
-// The compaction thresholds applying to one pane, as its daemon worked them out from the pane's
-// own, the config file's `[[directory]]` and `[harness.<name>]` blocks, and its root keys. Both
-// absent for a pane whose daemon applies one percent to every pane and says nothing of it.
+// The compaction thresholds applying to one pane: the `compaction` plugin's `compact_at` and
+// `nudge_at` as its daemon resolved them from the pane's own settings, the config file's
+// `[[directory]]` and `[harness.<name>]` blocks, and `[plugins.compaction]`. Both absent for a
+// pane whose daemon says nothing of it.
 message PaneThresholds {
   PaneThreshold compact_at = 1;
   PaneThreshold compact_nudge_at = 2;

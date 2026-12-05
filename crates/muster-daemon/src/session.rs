@@ -28,7 +28,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, RwLockWriteGuard, Weak};
 
 use muster_core::color::parse_color;
-use muster_core::compaction::{Placed, Rules, Setting, Thresholds, Withheld};
+use muster_core::compaction::{Resolved, Source, Withheld};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::helpers::MakerHearing;
@@ -234,7 +234,6 @@ impl Shared {
                     inherited,
                     home,
                     resume_policy,
-                    placed_rules: None,
                     pushed_plugin_settings: crate::plugins::PlacedPluginSettings::default(),
                     plugin_placements: HashMap::new(),
                     plugin_manifests: BTreeMap::new(),
@@ -542,9 +541,6 @@ pub(crate) struct Session {
     resume_policy: program_resume::Policy,
     /// Where a pane starts when nothing says where.
     home: PathBuf,
-    /// The compaction rules in force as [`Session::placed_rules`] last worked them out, with
-    /// the settings they were worked out from.
-    placed_rules: Option<PlacedRules>,
     /// The plugin settings an app last pushed, with their directories placed on this machine.
     pushed_plugin_settings: crate::plugins::PlacedPluginSettings,
     /// The harness and directory each pane's plugin settings were last worked out for, while
@@ -1216,7 +1212,6 @@ fn saved_pane(pane: &Pane) -> persist::Pane {
         maker: pane.record.maker.clone(),
         maker_closed: pane.record.maker_closed,
         quiet_before_orphaned: pane.quiet_before_orphaned,
-        compaction: pane.record.own_compaction,
         plugin_settings: persist::plugin_settings(&pane.record.plugin_settings),
         kept_after_maker_closed: pane.kept_after_maker_closed,
         hidden_from: pane.hidden_from.clone(),
@@ -1740,10 +1735,6 @@ impl Session {
                 S::SetResumeAgents(set) => self.set_resume_agents(set.resume),
                 S::SetReopenClosed(set) => self.set_reopen_closed(set.minutes),
                 S::SetHumanName(set) => self.set_human_name(set.name),
-                S::SetCompactAt(set) => self.set_compact_at(set.percent),
-                S::SetCompactionRules(set) => {
-                    self.set_compaction_rules(&set.rules.unwrap_or_default())
-                }
                 S::SetCallsignsElsewhere(set) => {
                     self.callsigns_elsewhere = set.callsigns;
                     Reply::done()
@@ -1832,7 +1823,6 @@ impl Session {
             P::Clear(clear) => self.clear(&clear),
             P::Unseen(unseen) => self.unseen(&unseen.pane),
             P::Quiet(quiet) => self.quiet(&quiet),
-            P::SetCompaction(set) => self.set_compaction(&set),
             P::SetPluginSettings(set) => self.set_plugin_settings(&set),
             P::MakerClosed(closed) => self.maker_closed(&closed),
             P::Restart(restart) => match self.restart(&restart) {
@@ -3084,7 +3074,6 @@ impl Session {
             // In its state before it closed, which this run of the agent did not see begin.
             record.state_since_ms = None;
         }
-        record.own_compaction = saved.compaction;
         record.plugin_settings = persist::plugin_settings_record(&saved.plugin_settings);
         record.context = saved.context + 1;
         if let Err(reply) = self.open(record.clone(), grid, process, program) {
@@ -3228,7 +3217,7 @@ impl Session {
     ) -> Result<(), Reply> {
         let pty::Started { master, child, resume_token, pending_resume } = started;
         record.body = Some(proto::pane::Body::Terminal(proto::Terminal {}));
-        let (effective, withheld) = applying(&self.placed_rules(), &record);
+        let (effective, withheld) = applying(&self.pushed_plugin_settings, &record);
         record.compaction = Some(thresholds::applied(&effective, withheld));
         let name = record.pane.clone();
         let cwd = PathBuf::from(&record.cwd);
@@ -4838,19 +4827,10 @@ impl Session {
     }
 
     /// Every plugin's settings for every pane: what an app pushed, resolved for each pane's
-    /// harness and directory, with the compaction thresholds this daemon applies laid over it
-    /// when the `compaction` that runs is the built-in one.
-    pub(crate) fn plugin_settings(&self, builtin_compaction: bool) -> muster_lua::host::Settings {
-        let records = || self.panes.iter().map(|pane| &pane.record);
-        let pushed = self
-            .pushed_plugin_settings
-            .resolve(records().map(crate::plugins::PluginSettingsPane::of));
-        if !builtin_compaction {
-            return pushed;
-        }
-        crate::plugins::with_compaction(
-            pushed,
-            crate::plugins::compaction_settings(compaction_rules(&self.settings).root, records()),
+    /// own settings, harness and directory.
+    pub(crate) fn plugin_settings(&self) -> muster_lua::host::Settings {
+        self.pushed_plugin_settings.resolve(
+            self.panes.iter().map(|pane| crate::plugins::PluginSettingsPane::of(&pane.record)),
         )
     }
 
@@ -4862,6 +4842,9 @@ impl Session {
     ) {
         self.pushed_plugin_settings = pushed.placed(&self.home, physical);
         self.plugin_placements.clear();
+        for index in 0..self.panes.len() {
+            self.refresh_compaction(index);
+        }
     }
 
     /// Tells the plugins their settings may have changed when a pane opened, or moved to
@@ -6003,77 +5986,6 @@ impl Session {
         self.settings_changed()
     }
 
-    /// One percent every agent is compacted at, from a client that knows no other rule, or
-    /// none: it replaces every compaction rule held.
-    fn set_compact_at(&mut self, percent: Option<f32>) -> Reply {
-        if let Some(percent) = percent
-            && !(percent > 0.0 && percent <= 100.0)
-        {
-            return Reply::refused(format!(
-                "compact_at is {percent}, and a context is above 0 and at most 100 percent full"
-            ));
-        }
-        let root = Thresholds { compact_at: percent.map(whole_percent), nudge_at: None };
-        self.replace_compaction_rules(&Rules { root, ..Rules::default() })
-    }
-
-    fn set_compaction_rules(&mut self, rules: &proto::CompactionRules) -> Reply {
-        match thresholds::read_rules(rules) {
-            Ok(rules) => self.replace_compaction_rules(&rules),
-            Err(why) => Reply::refused(why),
-        }
-    }
-
-    /// Puts `rules` in place of the ones held and applies them to every pane, which takes back
-    /// each compaction a threshold asked for that no longer would.
-    fn replace_compaction_rules(&mut self, rules: &Rules) -> Reply {
-        if compaction_rules(&self.settings) == *rules {
-            return Reply::already();
-        }
-        self.settings.compact_at = None;
-        self.settings.compaction_rules =
-            (*rules != Rules::default()).then(|| thresholds::rules(rules));
-        let placed = self.placed_rules();
-        for index in 0..self.panes.len() {
-            self.refresh_compaction_under(&placed, index);
-        }
-        self.plugins.settings_changed();
-        self.settings_changed()
-    }
-
-    /// Sets the thresholds pane `set.pane` has for itself, which beat every rule.
-    fn set_compaction(&mut self, set: &pane_request::SetCompaction) -> Reply {
-        let index = match self.terminal_index(&set.pane) {
-            Ok(index) => index,
-            Err(refused) => return refused,
-        };
-        let held = self.panes[index].record.own_compaction;
-        let mut own = if set.clear { Thresholds::default() } else { own_thresholds(held.as_ref()) };
-        for (said, kept) in
-            [(&set.compact_at, &mut own.compact_at), (&set.nudge_at, &mut own.nudge_at)]
-        {
-            match said.as_ref().map(thresholds::read_threshold) {
-                None => {}
-                Some(Ok(setting)) => *kept = Some(setting),
-                Some(Err(percent)) => {
-                    return Reply::refused(format!(
-                        "{percent} is not a threshold: it is a whole percent from 1 to 100"
-                    ));
-                }
-            }
-        }
-        let own = (!own.is_empty()).then(|| thresholds::thresholds(&own));
-        if own == held {
-            return Reply::already();
-        }
-        self.panes[index].record.own_compaction = own;
-        let record = self.panes[index].record.clone();
-        self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
-        self.refresh_compaction(index);
-        self.persister.changed();
-        Reply::done()
-    }
-
     /// Sets or removes the settings a plugin has for one pane alone, each checked against the
     /// plugin's `plugin.toml` before any is kept.
     fn set_plugin_settings(&mut self, set: &pane_request::SetPluginSettings) -> Reply {
@@ -6135,6 +6047,9 @@ impl Session {
         let record = record.clone();
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         self.plugins.settings_changed();
+        if set.plugin == crate::plugins::COMPACTION {
+            self.refresh_compaction(index);
+        }
         self.persister.changed();
         Reply::done()
     }
@@ -6147,43 +6062,17 @@ impl Session {
         self.plugin_manifests = manifests;
     }
 
-    /// Works out again which thresholds apply to pane `index`: after the rules, its own
-    /// thresholds, its agent or its directory changed, and on each report of its context.
+    /// Works out again which thresholds apply to pane `index`: after the pushed settings, its
+    /// own, its agent or its directory changed, and on each report of its context.
     fn refresh_compaction(&mut self, index: usize) {
-        let rules = self.placed_rules();
-        self.refresh_compaction_under(&rules, index);
-    }
-
-    /// The compaction rules in force, with their directories as this machine names them. Worked
-    /// out again only when the settings' rules have changed, since it asks the filesystem where
-    /// each directory really is and this is read on every report of a context.
-    fn placed_rules(&mut self) -> Arc<Placed> {
-        let (rules, compact_at) = (&self.settings.compaction_rules, self.settings.compact_at);
-        match &self.placed_rules {
-            Some(held) if held.rules == *rules && held.compact_at == compact_at => {
-                Arc::clone(&held.placed)
-            }
-            _ => {
-                let placed =
-                    Arc::new(compaction_rules(&self.settings).placed(&self.home, physical));
-                self.placed_rules = Some(PlacedRules {
-                    rules: rules.clone(),
-                    compact_at,
-                    placed: Arc::clone(&placed),
-                });
-                placed
-            }
-        }
-    }
-
-    fn refresh_compaction_under(&mut self, rules: &Placed, index: usize) {
+        let (effective, withheld) =
+            applying(&self.pushed_plugin_settings, &self.panes[index].record);
         let pane = &mut self.panes[index];
         // Only a terminal holds an agent to compact.
         if pane.body.terminal().is_none() {
             return;
         }
         let record = &mut pane.record;
-        let (effective, withheld) = applying(rules, record);
         let applied = Some(thresholds::applied(&effective, withheld));
         if record.compaction != applied {
             if let Some(why) = withheld {
@@ -6828,9 +6717,8 @@ impl Session {
         for record in changed {
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
-        let rules = self.placed_rules();
         for index in 0..self.panes.len() {
-            self.refresh_compaction_under(&rules, index);
+            self.refresh_compaction(index);
         }
     }
 
@@ -7105,7 +6993,6 @@ impl Session {
             quiet: saved.quiet,
             maker: saved.maker,
             maker_closed: saved.maker_closed,
-            own_compaction: saved.compaction,
             plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
             // Whatever agent comes back starts a context no plugin has judged.
             context: saved.context + 1,
@@ -8044,38 +7931,36 @@ fn split_child(child: Option<&proto::Node>) -> Result<&proto::Node, String> {
     child.ok_or_else(|| "a split is missing a child".to_string())
 }
 
-/// The compaction rules as [`Session::placed_rules`] last worked them out, with the two settings
-/// they were worked out from.
-struct PlacedRules {
-    rules: Option<proto::CompactionRules>,
-    compact_at: Option<f32>,
-    placed: Arc<Placed>,
-}
-
-/// The compaction rules `settings` holds. A state written before there were rules holds one
-/// percent for every agent, which is those rules' root.
-fn compaction_rules(settings: &proto::Settings) -> Rules {
-    match (&settings.compaction_rules, settings.compact_at) {
-        // Refused before it was kept, so it reads.
-        (Some(rules), _) => thresholds::read_rules(rules).unwrap_or_default(),
-        (None, Some(percent)) => Rules {
-            root: Thresholds { compact_at: Some(whole_percent(percent)), nudge_at: None },
-            ..Rules::default()
-        },
-        (None, None) => Rules::default(),
-    }
-}
-
-/// The thresholds `rules` give the pane `record` describes, and why its nudge is withheld.
+/// The thresholds the `compaction` plugin's settings give the pane `record` describes, and why
+/// its nudge is withheld. Each is a percent, or `"none"` for off.
 fn applying(
-    rules: &Placed,
+    placed: &crate::plugins::PlacedPluginSettings,
     record: &proto::Pane,
 ) -> (muster_core::compaction::Effective, Option<Withheld>) {
-    let own = own_thresholds(record.own_compaction.as_ref());
-    let effective = rules.resolve(&own, record.agent.as_deref(), Path::new(&record.cwd));
+    let pane = crate::plugins::PluginSettingsPane::of(record);
+    let resolve = |key: &str| match placed.resolve_key(crate::plugins::COMPACTION, key, pane) {
+        Some((value, source)) => Resolved { percent: whole_percent(&value), source },
+        None => Resolved { percent: None, source: Source::Unset },
+    };
+    let effective = muster_core::compaction::Effective {
+        compact_at: resolve("compact_at"),
+        nudge_at: resolve("nudge_at"),
+    };
     // A pane with no agent has nobody to nudge, which is not its harness's doing.
     let withheld = effective.nudge_withheld(record.agent.is_none() || record.agent_compacts);
     (effective, withheld)
+}
+
+/// A threshold's value as the percent it sets, or none for `"none"` and anything the plugin
+/// would refuse.
+fn whole_percent(value: &serde_json::Value) -> Option<u8> {
+    let percent = value.as_f64().filter(|percent| (1.0..=100.0).contains(percent))?;
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "between 1 and 100"
+    )]
+    Some(percent.round() as u8)
 }
 
 /// `path` as this machine names it, with its symbolic links followed. A directory that does not
@@ -8098,22 +7983,6 @@ fn physical(path: PathBuf) -> PathBuf {
         Some(real) => missing.iter().rev().fold(real, |path, name| path.join(name)),
         None => path,
     }
-}
-
-/// A percent a client sent as a fraction, as the whole percent the rules hold.
-fn whole_percent(percent: f32) -> Setting {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "clamped to a percent first"
-    )]
-    Setting::At(percent.round().clamp(1.0, 100.0) as u8)
-}
-
-/// The thresholds a pane's record says it has for itself.
-fn own_thresholds(own: Option<&proto::CompactionThresholds>) -> Thresholds {
-    // Refused before they were kept, so they read.
-    thresholds::read_thresholds(own).unwrap_or_default()
 }
 
 /// Whether `agent` can be compacted from its prompt, by the manifests in use.

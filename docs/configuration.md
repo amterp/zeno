@@ -22,8 +22,6 @@ scroll_multiplier = 1.5        # scales what the trackpad or wheel reported
 hide_pointer_while_typing = true  # until the mouse moves; off by default, as in Ghostty
 clipboard_write = "deny"       # allow (the default) | deny: may a program set the clipboard
 name_sessions = false          # the default true: naming a pane names its agent's session
-compact_at = 80                # compact an agent once its context is this full; omit for never
-compact_nudge_at = 60          # tell an agent to compact itself once its context is this full
 resume_agents = false          # the default true: a restart brings an agent back in its session
 reopen_closed_minutes = 10     # the default 60: how long a closed pane can be reopened; 0 for never
 human_name = "Alex"            # what messages call you beside @human; omit for your login name
@@ -634,6 +632,17 @@ renames the pane, since nothing is typed for that. A pane's callsign
 its own name until a person names the pane. The daemon is the one that types, so it is handed the
 answer as a setting, as `scrollback_bytes` is below.
 
+**Compaction is the `compaction` plugin, and `[plugins.compaction]` holds its two thresholds.**
+The plugin is Lua that ships with the daemon (`plugins/compaction/`, `muster docs plugins`): it
+reads the thresholds that apply to each pane and decides when to compact and when to nudge, and
+the daemon types what it asks for.
+
+```toml
+[plugins.compaction]
+nudge_at = 60                  # tell an agent to compact itself once its context is this full
+compact_at = 85                # compact an agent once its context is this full
+```
+
 `compact_at` is how full, in percent, an agent's context gets before Muster compacts it unasked,
 by typing the harness's compact command at its prompt once it is idle and the prompt is empty, as
 `muster pane compact` does (`muster docs agents`). Once per crossing: an agent compacted at 85%
@@ -642,72 +651,67 @@ line and crossed it again. It acts on the context the harness's adapter reports,
 harness reports none is never compacted by it. Off unless the file says so, because it types into
 somebody's agent unasked.
 
-`compact_nudge_at` is how full an agent's context gets before Muster tells it to compact itself,
-in a message from `@muster` that says how full the context is and gives the command, `muster pane
+`nudge_at` is how full an agent's context gets before Muster tells it to compact itself, in a
+message from `@muster` that says how full the context is and gives the command, `muster pane
 compact <what to keep> --then <prompt to carry on>`, without `<what to keep>` for a harness whose
-compaction takes none, as Codex's does. An agent chooses a better moment and a better
-summary than a threshold does, and agents forget to compact even when their own instructions tell
-them to, so the two keys work together: the nudge at a lower percent, `compact_at` above it for
-the agent that ignored the nudge. Once per crossing, like `compact_at`. No nudge is sent while a
-compaction `compact_at` asked for is waiting to be typed, to an agent whose harness gives Muster
-no compact command (today OpenCode), or when the nudge's percent is not
-below the `compact_at` that applies to the same pane, since it would arrive with the compaction.
-`muster pane compaction` says which of these holds for a pane.
+compaction takes none, as Codex's does. An agent chooses a better moment and a better summary than
+a threshold does, and agents forget to compact even when their own instructions tell them to, so
+the two keys work together: the nudge at a lower percent, `compact_at` above it for the agent
+that ignored the nudge. Once per crossing, like `compact_at`. No nudge is sent while a compaction
+`compact_at` asked for is waiting to be typed, to an agent whose harness gives Muster no compact
+command (today OpenCode), or when the nudge's percent is not below the `compact_at` that applies
+to the same pane, since it would arrive with the compaction. `muster pane compaction` says which
+of these holds for a pane. The plugin judges a pane again whenever the thresholds that apply to it
+change, so lowering one under a context already reported acts at once rather than at the agent's
+next report.
 
-Neither key is acted on by the daemon's own code. The built-in `compaction` plugin, Lua that ships
-with the daemon (`plugins/compaction/`, `muster docs plugins`), reads the two thresholds that apply
-to each pane as its settings and decides when to compact and when to nudge; the daemon types what
-it asks for. It judges a pane again whenever the thresholds that apply to it change, so lowering
-one under a context already reported acts at once rather than at the agent's next report.
-
-Both keys can be set for one harness and for one directory, and a value is a whole percent from 1
-to 100 or `"none"`, which turns the key off there:
+Both keys can be set for one harness and for one directory, as any plugin's settings can, and a
+value is a percent or `"none"`, which turns the key off there:
 
 ```toml
-compact_nudge_at = 60
+[plugins.compaction]
+nudge_at = 60
 compact_at = 85
 
 [harness.claude]               # by the name Muster detects a harness under: claude, codex, ...
-compact_nudge_at = 55
+plugins.compaction.nudge_at = 55
 
 [harness.codex]
-compact_nudge_at = "none"
-compact_at = "none"
+plugins.compaction.nudge_at = "none"
+plugins.compaction.compact_at = "none"
 
 [[directory]]
 path = "~/src/muster"          # absolute, or under ~
-compact_nudge_at = 50
+plugins.compaction.nudge_at = 50
 ```
 
-For each pane, and for each key on its own, the most specific place that sets the key decides it:
+Before Muster 0.31 the two were root keys called `compact_at` and `compact_nudge_at`, and the same
+keys inside `[harness.<name>]` and `[[directory]]`. A file that still has them is refused, saying
+what to write instead.
 
-1. the pane itself, set with `muster pane compaction` (`muster docs agents`);
+**`[plugins.<name>]` holds a Lua plugin's settings, and the `init.lua` beside this file is a
+plugin of your own** (`muster docs plugins`). Each table takes the keys its plugin's `plugin.toml`
+declares, with a value of the type it declares, and every plugin takes `enabled`.
+`plugins.<name>.<key>` inside a `[harness.<name>]` or a `[[directory]]` sets a key for that
+harness's or that directory's panes. For each pane, and for each key on its own, the most specific
+place that sets the key decides it:
+
+1. the pane itself, set with `muster plugin set` (`muster docs plugins`), or for compaction with
+   `muster pane compaction` (`muster docs agents`);
 2. each `[[directory]]` whose `path` is the pane's directory or holds it, longest path first;
-3. the `[harness.<name>]` table of the pane's agent;
-4. the root key.
+3. the `[harness.<name>]` block of the pane's agent;
+4. `[plugins.<name>]`;
+5. the default the plugin's `plugin.toml` gives.
 
 A place that leaves a key out passes the question down the list, so the `~/src/muster` block above
 changes the nudge there and leaves `compact_at` to the harness and the root. `"none"` answers it:
 a Codex agent above is neither nudged nor compacted, in any directory that does not say otherwise.
 A directory holds a pane by whole path components, so `~/src/muster` does not hold
 `~/src/muster-4`, and `~` is the home of whoever runs the pane's daemon, which on an SSH machine
-is that machine's. Two blocks with the same `path` are refused.
-
-Tables for harnesses and a list of blocks for directories, because each is a subject with several
-answers; a directory is a block with a `path` rather than a table named for it, as `[[daemon]]`
-is, because a path would have to be quoted to be a TOML key.
-
-The daemon is the one that types and posts, so it is handed these rules as a setting, as
-`name_sessions` is, and every daemon this window attaches gets them. A daemon from before Muster
-0.25 takes only one percent for every agent. It is sent the root `compact_at` when no harness or
-directory says anything about `compact_at`, and nothing otherwise, so it compacts no agent the
-file exempts; it sends no nudges. `muster pane compaction` says so for a pane on such a daemon.
-
-**`[plugins.<name>]` holds a Lua plugin's settings, and the `init.lua` beside this file is a
-plugin of your own** (`muster docs plugins`). Each table takes the keys its plugin's `plugin.toml`
-declares, and every plugin takes `enabled`. `plugins.<name>.<key>` inside a `[harness.<name>]` or
-a `[[directory]]` sets a key for that harness's or that directory's panes, decided for each key on
-its own as the compaction keys are, though no pane sets one of its own yet:
+is that machine's. Two blocks with the same `path` are refused. Blocks for harnesses and a list of
+blocks for directories, because each is a subject with several answers; a directory is a block
+with a `path` rather than a table named for it, as `[[daemon]]` is, because a path would have to
+be quoted to be a TOML key.
 
 ```toml
 [[directory]]
@@ -722,9 +726,10 @@ inside a block it turns the plugin off for that block's panes. `init.lua` is the
 of the same name. Muster sends all of it to every daemon it attaches when it reads this file, and
 again when this file, `init.lua` or a plugin is saved, though a file in a folder of a plugin's own
 that an editor writes in place waits for `muster reload`. A daemon keeps the last push, so one that
-restarts with no window attached runs it. A daemon from before Muster 0.31 is sent none. A key
-the plugin's `plugin.toml` does not declare, or a table for a plugin that is not installed, refuses
-the file as any key nobody reads does. `muster-daemon --no-scripts`, or
+restarts with no window attached runs it. A daemon from before Muster 0.31 is sent none, so it
+compacts no agent; `muster window` says so of its machine. A key the plugin's `plugin.toml` does
+not declare, a value not of the type it declares, or a table for a plugin that is not installed,
+refuses the file as any key nobody reads does. `muster-daemon --no-scripts`, or
 `MUSTER_NO_SCRIPTS=1` in its environment, runs the built-in plugins only, for an `init.lua` that
 broke.
 
@@ -951,7 +956,7 @@ drawn when it is unreachable or holds no panes, carries the same swatch.
 Reload Configuration asks for the same thing when you would rather say so yourself - the
 watcher dispatches that action rather than being a second way in. Colours, fonts, the cursor,
 the keymap, `[text]`, `option_as_alt`, `resize_step`, `scroll_multiplier`, `hide_pointer_while_typing`, `clipboard_write`,
-`[notifications]`, `sync_harnesses`, `name_sessions`, `compact_at`, `compact_nudge_at`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
+`[notifications]`, `sync_harnesses`, `name_sessions`, `[plugins]`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
 reaches panes opened afterwards, because that is as far as the renderer takes it. `[shell]` and `scrollback_bytes`
 reach panes opened afterwards too, and for the same shape of reason: the daemon takes both when
 it builds a pane, so a pane you are already typing in keeps what it was made with. `refresh_adapters_at_launch` is read

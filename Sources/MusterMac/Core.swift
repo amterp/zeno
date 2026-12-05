@@ -2132,6 +2132,7 @@ public enum Core {
     case .hideHelpers: return "hide_helpers"
     case .quietPane: return "quiet_pane"
     case .paneCompaction: return "pane_compaction"
+    case .setPanePluginSettings: return "set_pane_plugin_settings"
     case .removeFromTab: return "remove_from_tab"
     case .renameTab: return "rename_tab"
     case .closeTab: return "close_tab"

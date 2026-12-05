@@ -284,7 +284,8 @@ One entry per pane every followed daemon holds, on screen or not.
   `follow_up`, the prompt either was asked to carry on with, once it has run. `null` while neither waits. What it waits for follows
   from `state` and `facts.subagents`.
 - `compact_at`, `compact_nudge_at` - the percent of its context at which the pane's agent is
-  compacted unasked, and at which it is told to compact itself (`muster docs agents`):
+  compacted unasked, and at which it is told to compact itself: the `compaction` plugin's
+  `compact_at` and `nudge_at` as they apply to the pane (`muster docs agents`):
   `{"percent", "source", "from"}`. `percent` is `null` when it is off. `source` is what decided
   it, `pane`, `directory`, `harness`, `root`, or `unset` when nothing sets it, and `from` is the
   directory's path or the harness's name for those two sources. `compact_nudge_at` also has

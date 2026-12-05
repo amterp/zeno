@@ -6,6 +6,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use serde_json::{Map, Value as Json, json};
+
 use crate::support::*;
 
 /// Long enough for a compaction the daemon would type to have been typed: past the quiet period
@@ -42,35 +44,72 @@ impl Pane {
         self.control.ask(pane(proto::pane_request::Request::Compact(compact)))
     }
 
+    /// Pushes `compact_at` for every agent, or no thresholds at all, as an app pushes
+    /// `[plugins.compaction]`.
     fn compact_at(&mut self, percent: Option<f32>) {
-        let set = proto::session_request::Request::SetCompactAt(proto::SetCompactAt { percent });
-        expect(&mut self.control, session(set), proto::Outcome::Done);
+        let root = percent.map(|percent| json!(percent.round()));
+        self.rules(Rules { root: thresholds(root, None), ..Rules::default() });
     }
 
-    fn rules(&mut self, rules: proto::CompactionRules) {
-        let set = proto::session_request::Request::SetCompactionRules(proto::SetCompactionRules {
-            rules: Some(rules),
-        });
-        expect(&mut self.control, session(set), proto::Outcome::Done);
+    /// Pushes the `compaction` plugin's settings placed as `config.toml` places them.
+    fn rules(&mut self, rules: Rules) {
+        let table = |thresholds: Option<Map<String, Json>>| json!({ "compaction": thresholds });
+        let mut placed = Map::new();
+        if let Some(root) = rules.root {
+            placed.insert("plugins".to_string(), table(Some(root)));
+        }
+        if !rules.harnesses.is_empty() {
+            let harnesses = rules
+                .harnesses
+                .into_iter()
+                .map(|harness| (harness.name, table(harness.thresholds)))
+                .collect();
+            placed.insert("harness".to_string(), Json::Object(harnesses));
+        }
+        let directories: Vec<Json> = rules
+            .directories
+            .into_iter()
+            .map(|block| json!({ "path": block.path, "plugins": table(block.thresholds) }))
+            .collect();
+        if !directories.is_empty() {
+            placed.insert("directory".to_string(), Json::Array(directories));
+        }
+        let push = proto::session_request::SetPlugins {
+            settings_json: Json::Object(placed).to_string(),
+            ..Default::default()
+        };
+        let asked = self.control.ask(session(proto::session_request::Request::SetPlugins(push)));
+        assert!(
+            matches!(asked.outcome(), proto::Outcome::Done | proto::Outcome::AlreadySo),
+            "the thresholds were refused: {}",
+            asked.answer.reason
+        );
     }
 
-    /// Sets `p1`'s own thresholds, each left as it is when none.
-    fn own(
-        &mut self,
-        compact_at: Option<proto::CompactionThreshold>,
-        nudge_at: Option<proto::CompactionThreshold>,
-    ) {
-        let set = proto::pane_request::SetCompaction {
+    /// Sets `p1`'s own thresholds, each left as it is when none, as `muster pane compaction`
+    /// does.
+    fn own(&mut self, compact_at: Option<Json>, nudge_at: Option<Json>) {
+        let set_json = [("compact_at", compact_at), ("nudge_at", nudge_at)]
+            .into_iter()
+            .filter_map(|(key, value)| Some((key.to_string(), value?.to_string())))
+            .collect();
+        let set = proto::pane_request::SetPluginSettings {
             pane: "p1".to_string(),
-            compact_at,
-            nudge_at,
-            clear: false,
+            plugin: "compaction".to_string(),
+            set_json,
+            unset: Vec::new(),
         };
         expect(
             &mut self.control,
-            pane(proto::pane_request::Request::SetCompaction(set)),
+            pane(proto::pane_request::Request::SetPluginSettings(set)),
             proto::Outcome::Done,
         );
+    }
+
+    /// `p1`'s own `compaction` settings, as its record holds them.
+    fn own_thresholds(&mut self) -> Option<Json> {
+        let own = self.record().plugin_settings.remove("compaction")?;
+        Some(serde_json::from_str(&own).expect("a pane's own settings are JSON"))
     }
 
     fn record(&mut self) -> proto::Pane {
@@ -304,22 +343,45 @@ fn a_compaction_is_refused_where_nothing_could_type_it() {
 
 /// A threshold set to `percent`, as a place that sets one says it.
 #[expect(clippy::unnecessary_wraps, reason = "reads as the field it fills, which is optional")]
-fn at(percent: u32) -> Option<proto::CompactionThreshold> {
-    Some(proto::CompactionThreshold { percent: Some(percent) })
+fn at(percent: u32) -> Option<Json> {
+    Some(json!(percent))
 }
 
 /// A threshold turned off, which is not one left unset.
 #[expect(clippy::unnecessary_wraps, reason = "reads as the field it fills, which is optional")]
-fn off() -> Option<proto::CompactionThreshold> {
-    Some(proto::CompactionThreshold { percent: None })
+fn off() -> Option<Json> {
+    Some(json!("none"))
 }
 
+/// The thresholds one place sets, as the `compaction` plugin's table there.
 #[expect(clippy::unnecessary_wraps, reason = "reads as the field it fills, which is optional")]
-fn thresholds(
-    compact_at: Option<proto::CompactionThreshold>,
-    nudge_at: Option<proto::CompactionThreshold>,
-) -> Option<proto::CompactionThresholds> {
-    Some(proto::CompactionThresholds { compact_at, nudge_at })
+fn thresholds(compact_at: Option<Json>, nudge_at: Option<Json>) -> Option<Map<String, Json>> {
+    Some(
+        [("compact_at", compact_at), ("nudge_at", nudge_at)]
+            .into_iter()
+            .filter_map(|(key, value)| Some((key.to_string(), value?)))
+            .collect(),
+    )
+}
+
+/// The `compaction` plugin's settings wherever `config.toml` can set them.
+#[derive(Clone, Default)]
+struct Rules {
+    root: Option<Map<String, Json>>,
+    harnesses: Vec<Harness>,
+    directories: Vec<Directory>,
+}
+
+#[derive(Clone)]
+struct Harness {
+    name: String,
+    thresholds: Option<Map<String, Json>>,
+}
+
+#[derive(Clone)]
+struct Directory {
+    path: String,
+    thresholds: Option<Map<String, Json>>,
 }
 
 /// The most specific place that sets a threshold decides it: the pane, then the directory it is
@@ -332,16 +394,13 @@ fn a_pane_is_compacted_at_the_most_specific_threshold_set_for_it() {
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     let unset = (None, Source::Unset);
     let root = thresholds(at(85), None);
-    let claude_exempt = proto::CompactionHarness {
-        name: "claude".to_string(),
-        thresholds: thresholds(off(), None),
-    };
+    let claude_exempt = Harness { name: "claude".to_string(), thresholds: thresholds(off(), None) };
 
-    p1.rules(proto::CompactionRules { root, ..Default::default() });
+    p1.rules(Rules { root: root.clone(), ..Default::default() });
     assert_eq!(p1.applied(), [(Some(85), Source::Root), unset]);
 
-    p1.rules(proto::CompactionRules {
-        root,
+    p1.rules(Rules {
+        root: root.clone(),
         harnesses: vec![claude_exempt.clone()],
         ..Default::default()
     });
@@ -357,10 +416,10 @@ fn a_pane_is_compacted_at_the_most_specific_threshold_set_for_it() {
     let here = p1.record().cwd;
     let around = std::path::Path::new(&here).parent().unwrap().display().to_string();
     let directories = vec![
-        proto::CompactionDirectory { path: around, thresholds: thresholds(at(90), None) },
-        proto::CompactionDirectory { path: here, thresholds: thresholds(at(50), None) },
+        Directory { path: around, thresholds: thresholds(at(90), None) },
+        Directory { path: here, thresholds: thresholds(at(50), None) },
     ];
-    p1.rules(proto::CompactionRules { root, harnesses: vec![claude_exempt], directories });
+    p1.rules(Rules { root, harnesses: vec![claude_exempt], directories });
     assert_eq!(p1.applied(), [(Some(50), Source::Directory), unset], "the longest directory");
     p1.reports(60.0);
     p1.until_pending(proto::PendingCompaction::Queued);
@@ -377,18 +436,19 @@ fn a_pane_is_compacted_at_the_most_specific_threshold_set_for_it() {
     p1.reports(75.0);
     p1.until_pending(proto::PendingCompaction::Queued);
 
-    let clear = proto::pane_request::SetCompaction {
+    let clear = proto::pane_request::SetPluginSettings {
         pane: "p1".to_string(),
-        clear: true,
+        plugin: "compaction".to_string(),
+        unset: vec!["compact_at".to_string(), "nudge_at".to_string()],
         ..Default::default()
     };
     expect(
         &mut p1.control,
-        pane(proto::pane_request::Request::SetCompaction(clear)),
+        pane(proto::pane_request::Request::SetPluginSettings(clear)),
         proto::Outcome::Done,
     );
     assert_eq!(p1.applied(), [(Some(50), Source::Directory), unset], "the rules decide again");
-    assert_eq!(p1.record().own_compaction, None);
+    assert_eq!(p1.own_thresholds(), None);
 }
 
 /// A pane's own thresholds last as long as the pane does: a daemon that restarted, one that took
@@ -400,24 +460,24 @@ fn a_panes_own_thresholds_survive_a_restart_a_handoff_and_a_reopen() {
     let mut p1 = Pane::with_an_agent();
     make(&mut p1.control, create("p2", beside("p1", proto::Side::Down)));
     p1.own(off(), at(70));
-    let own = thresholds(off(), at(70));
+    let own = Some(json!({ "compact_at": "none", "nudge_at": 70 }));
     until_saved(&p1.daemon, "nudge_at");
 
     stop(&mut p1.daemon, &mut p1.control);
     p1.daemon.restart();
     p1.control = p1.daemon.connect();
     until_restored(&mut p1.control, 2);
-    assert_eq!(p1.record().own_compaction, own, "restarted");
+    assert_eq!(p1.own_thresholds(), own, "restarted");
     assert_eq!(p1.applied(), [(None, Source::Pane), (Some(70), Source::Pane)], "and applied");
 
     let answer = p1.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     p1.control = p1.daemon.connect();
-    assert_eq!(p1.record().own_compaction, own, "handed over");
+    assert_eq!(p1.own_thresholds(), own, "handed over");
 
     crate::reopen::close(&mut p1.control, "p1");
     crate::reopen::reopened(&mut p1.control, "p1", "t9");
-    assert_eq!(p1.record().own_compaction, own, "reopened");
+    assert_eq!(p1.own_thresholds(), own, "reopened");
 }
 
 /// Past `nudge_at` the agent is posted a message from `@muster`, once each time its context
@@ -425,7 +485,7 @@ fn a_panes_own_thresholds_survive_a_restart_a_handoff_and_a_reopen() {
 #[test]
 fn past_nudge_at_an_agent_is_told_to_compact_itself_once_per_crossing() {
     let mut p1 = Pane::with_an_agent();
-    p1.rules(proto::CompactionRules { root: thresholds(at(85), at(60)), ..Default::default() });
+    p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     p1.reports(50.0);
     p1.reports(62.0);
     p1.until_nudged(1);
@@ -444,7 +504,7 @@ fn past_nudge_at_an_agent_is_told_to_compact_itself_once_per_crossing() {
 #[test]
 fn a_nudged_agent_is_not_nudged_again_after_a_handoff() {
     let mut p1 = Pane::with_an_agent();
-    p1.rules(proto::CompactionRules { root: thresholds(at(85), at(60)), ..Default::default() });
+    p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     p1.reports(62.0);
     p1.until_posted(1);
     p1.settled();
@@ -455,15 +515,15 @@ fn a_nudged_agent_is_not_nudged_again_after_a_handoff() {
     // A change of threshold has the plugin judge the pane again on the 62% it last heard. A
     // report would do as well, but the successor refuses one from a test that itself runs
     // under an agent, as coming from outside the pane's own agent.
-    p1.rules(proto::CompactionRules { root: thresholds(at(85), at(59)), ..Default::default() });
+    p1.rules(Rules { root: thresholds(at(85), at(59)), ..Default::default() });
     p1.settled();
     std::thread::sleep(WOULD_HAVE_TYPED);
     assert_eq!(p1.nudges_posted(), 1, "nudged again after the handoff");
 
     // Raised past the context and lowered again: a crossing of its own, nudged.
-    p1.rules(proto::CompactionRules { root: thresholds(at(85), at(70)), ..Default::default() });
+    p1.rules(Rules { root: thresholds(at(85), at(70)), ..Default::default() });
     p1.settled();
-    p1.rules(proto::CompactionRules { root: thresholds(at(85), at(60)), ..Default::default() });
+    p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     p1.until_posted(2);
 }
 
@@ -473,7 +533,7 @@ fn a_nudged_agent_is_not_nudged_again_after_a_handoff() {
 fn an_agent_nudged_before_a_restart_is_nudged_again_after_it() {
     use crate::persistence::{stop, until_restored};
     let mut p1 = Pane::with_an_agent();
-    p1.rules(proto::CompactionRules { root: thresholds(at(85), at(60)), ..Default::default() });
+    p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     p1.reports(62.0);
     p1.until_posted(1);
     p1.settled();
@@ -511,7 +571,7 @@ fn a_persons_clear_outranks_a_threshold_compaction_not_yet_typed() {
 fn an_agent_about_to_be_compacted_is_not_nudged() {
     let mut p1 = Pane::with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
-    p1.rules(proto::CompactionRules { root: thresholds(at(85), at(60)), ..Default::default() });
+    p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     p1.reports(90.0);
     p1.until_pending(proto::PendingCompaction::Queued);
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
@@ -526,7 +586,7 @@ fn an_agent_about_to_be_compacted_is_not_nudged() {
 #[test]
 fn a_nudge_that_would_do_no_good_is_withheld_and_the_record_says_why() {
     let mut p1 = Pane::with_an_agent();
-    p1.rules(proto::CompactionRules { root: thresholds(at(85), at(60)), ..Default::default() });
+    p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     assert_eq!(p1.withheld(), proto::NudgeWithheld::None);
 
     p1.own(None, at(85));
@@ -568,30 +628,20 @@ fn a_change_of_threshold_leaves_a_compaction_somebody_asked_for() {
     assert!(p1.queued());
 }
 
-/// A client that knows only one percent for every agent replaces whatever rules were held.
+/// A pane's own threshold is checked against the `compaction` plugin before it is kept, so one
+/// no context can reach is refused.
 #[test]
-fn one_percent_for_every_agent_replaces_the_rules() {
-    use proto::ThresholdSource as Source;
+fn a_panes_own_threshold_that_is_no_percent_is_refused() {
     let mut p1 = Pane::with_an_agent();
-    p1.rules(proto::CompactionRules {
-        root: thresholds(at(85), at(60)),
-        harnesses: vec![proto::CompactionHarness {
-            name: "claude".to_string(),
-            thresholds: thresholds(off(), None),
-        }],
-        ..Default::default()
-    });
-    p1.compact_at(Some(80.0));
-    assert_eq!(p1.applied(), [(Some(80), Source::Root), (None, Source::Unset)]);
-
-    let refused = p1.control.ask(pane(proto::pane_request::Request::SetCompaction(
-        proto::pane_request::SetCompaction {
-            pane: "p1".to_string(),
-            nudge_at: at(101),
-            ..Default::default()
-        },
-    )));
+    let set = proto::pane_request::SetPluginSettings {
+        pane: "p1".to_string(),
+        plugin: "compaction".to_string(),
+        set_json: [("nudge_at".to_string(), "101".to_string())].into(),
+        unset: Vec::new(),
+    };
+    let refused = p1.control.ask(pane(proto::pane_request::Request::SetPluginSettings(set)));
     assert_eq!(refused.outcome(), proto::Outcome::Refused, "101 is no percent of a context");
+    assert_eq!(p1.own_thresholds(), None);
 }
 
 #[test]

@@ -451,7 +451,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::CompactPane(compact) => compact_pane(window, &compact),
         request::Payload::ClearAgent(clear) => clear_agent(window, &clear),
         request::Payload::MarkUnread(mark) => mark_unread(window, &mark),
-        request::Payload::PaneCompaction(set) => pane_compaction(window, &set),
+        request::Payload::PaneCompaction(set) => pane_thresholds(window, &set),
         request::Payload::SetPanePluginSettings(set) => set_pane_plugin_settings(window, set),
         request::Payload::RestartAgent(restart) => restart_agent(window, restart),
         request::Payload::ReopenPane(reopen) => reopen_pane(window, &reopen),
@@ -1009,48 +1009,6 @@ fn set_pane_plugin_settings(window: WindowId, set: proto::SetPanePluginSettings)
         set_json: set.set_json.into_iter().collect(),
         unset: set.unset,
     };
-    placed(submit(window, &target.daemon, &intent, Keyboard::StaysPut), &target)
-}
-
-/// Sets the compaction thresholds a pane has for itself, or with nothing to set says which
-/// apply to it. Neither is looking at the pane, so the keyboard stays where it is.
-fn pane_compaction(window: WindowId, set: &proto::PaneCompaction) -> Response {
-    use muster_core::compaction::Setting;
-    let sets = set.clear
-        || set.no_nudge
-        || set.no_compact
-        || set.nudge_at.is_some()
-        || set.compact_at.is_some();
-    if !sets {
-        return pane_thresholds(window, set);
-    }
-    let setting = |percent: Option<u32>, off: bool| match (percent, off) {
-        (None, false) => Ok(None),
-        (None, true) => Ok(Some(Setting::Off)),
-        (Some(percent), _) => u8::try_from(percent)
-            .ok()
-            .filter(|percent| (1..=100).contains(percent))
-            .map(|percent| Some(Setting::At(percent)))
-            .ok_or_else(|| {
-                Box::new(Response::failure(format!(
-                    "{percent} is not a threshold, so nothing was changed. It is a whole \
-                     percent from 1 to 100: how full the agent's context gets."
-                )))
-            }),
-    };
-    let (nudge_at, compact_at) =
-        match (setting(set.nudge_at, set.no_nudge), setting(set.compact_at, set.no_compact)) {
-            (Ok(nudge_at), Ok(compact_at)) => (nudge_at, compact_at),
-            (Err(refusal), _) | (_, Err(refusal)) => return *refusal,
-        };
-    let target = match terminal_target(window, &set.daemon_id, &set.pane_id) {
-        Ok(target) => target,
-        Err(refusal) => return *refusal,
-    };
-    let Some(pane) = target.pane.clone() else {
-        return nothing_to_act_on(window, &target.daemon);
-    };
-    let intent = BackendIntent::SetPaneCompaction { pane, compact_at, nudge_at, clear: set.clear };
     placed(submit(window, &target.daemon, &intent, Keyboard::StaysPut), &target)
 }
 

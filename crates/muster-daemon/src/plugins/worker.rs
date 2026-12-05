@@ -280,7 +280,7 @@ impl Worker {
                 .collect();
             shared.lock().set_plugin_manifests(manifests);
         }
-        let settings = self.settings_for(&sources);
+        let settings = self.settings();
         if sources == self.loaded {
             self.runtime.configure(&settings);
         } else {
@@ -343,33 +343,17 @@ impl Worker {
         self.plugins()
     }
 
-    /// Every plugin's settings, for a runtime that loads `sources`. The daemon's compaction
-    /// thresholds are for the built-in `compaction` only: a plugin of the same name that replaces
-    /// it declares settings of its own.
-    fn settings_for(&self, sources: &[PluginSource]) -> Settings {
-        let runs_compaction = sources
-            .iter()
-            .filter(|source| source.id().as_str() == super::settings::COMPACTION)
-            .max_by_key(|source| source.layer);
-        let builtin_compaction =
-            runs_compaction.is_some_and(|source| source.layer == Layer::Builtin);
-        let mut settings = self
-            .shared
-            .upgrade()
-            .map(|shared| shared.lock().plugin_settings(builtin_compaction))
-            .unwrap_or_default();
+    /// Every plugin's settings, as the session resolves them for each pane.
+    fn settings(&self) -> Settings {
+        let mut settings =
+            self.shared.upgrade().map(|shared| shared.lock().plugin_settings()).unwrap_or_default();
         // The settings pushed for a plugin left out are its own, which the built-in one of the
-        // same name may not declare; only `enabled`, and the daemon's own thresholds, are for both.
+        // same name may not declare; only `enabled` is for both.
         for name in &self.left_out {
             let Some(plugin) = settings.plugins.get_mut(name) else { continue };
-            let kept = |key: &String| {
-                key == "enabled"
-                    || (name == super::settings::COMPACTION
-                        && (key == "compact_at" || key == "nudge_at"))
-            };
-            plugin.root.retain(|key, _| kept(key));
+            plugin.root.retain(|key, _| key == "enabled");
             for table in plugin.panes.values_mut() {
-                table.retain(|key, _| kept(key));
+                table.retain(|key, _| key == "enabled");
             }
         }
         settings
@@ -379,7 +363,7 @@ impl Worker {
     /// tells each plugin whose settings did `config.changed`.
     fn reconfigure(&mut self) {
         if self.feed.take_settings_stale() {
-            let settings = self.settings_for(&self.loaded);
+            let settings = self.settings();
             self.runtime.configure(&settings);
         }
     }

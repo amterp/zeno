@@ -872,8 +872,8 @@ muster.on("config.changed", function()
 end)
 "#;
 
-/// The thresholds a pane resolves to reach the plugin that decides compaction as its settings,
-/// each pane's own, and a change of them is told as `config.changed`.
+/// The thresholds `[plugins.compaction]` sets reach the plugin that decides compaction as its
+/// settings, each pane's own beats them, and a change of them is told as `config.changed`.
 #[test]
 fn a_panes_compaction_thresholds_reach_the_compaction_plugin_as_its_settings() {
     let files: &[(&str, &str)] =
@@ -887,27 +887,24 @@ fn a_panes_compaction_thresholds_reach_the_compaction_plugin_as_its_settings() {
     make(&mut control, create("p2", in_new_tab("t2")));
     daemon.run_agent("p1");
 
-    let threshold = |percent| Some(proto::CompactionThreshold { percent });
-    let rules = proto::CompactionRules {
-        root: Some(proto::CompactionThresholds {
-            compact_at: threshold(Some(85)),
-            nudge_at: threshold(Some(60)),
-        }),
+    let push = proto::session_request::SetPlugins {
+        settings_json: r#"{ "plugins": { "compaction": { "compact_at": 85, "nudge_at": 60 } } }"#
+            .to_string(),
         ..Default::default()
     };
-    let set = S::SetCompactionRules(proto::SetCompactionRules { rules: Some(rules) });
-    expect(&mut control, session(set), proto::Outcome::Done);
+    expect(&mut control, session(S::SetPlugins(push)), proto::Outcome::Done);
     saved_when(&daemon, "compaction", "p2 to read the root's thresholds", |state| {
         state["global"]["p2"] == "85/60"
     });
 
-    let own = pane_request::SetCompaction {
-        pane: "p1".to_string(),
-        compact_at: threshold(None),
-        nudge_at: threshold(Some(70)),
-        clear: false,
-    };
-    expect(&mut control, pane(pane_request::Request::SetCompaction(own)), proto::Outcome::Done);
+    let own = set_for_pane(
+        &mut control,
+        "p1",
+        "compaction",
+        &[("compact_at", "\"none\""), ("nudge_at", "70")],
+        &[],
+    );
+    assert_eq!(own.outcome(), proto::Outcome::Done, "{}", own.answer.reason);
     let state = saved_when(&daemon, "compaction", "p1 to read its own thresholds", |state| {
         state["global"]["p1"] == "off/70"
     });

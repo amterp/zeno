@@ -101,17 +101,10 @@ impl program_status::Kind {
 /// often, so a run log that counted as a change would disarm a numbered chord in every build
 /// anybody was watching.
 pub fn only_reads(payload: &request::Payload) -> bool {
-    // With nothing to set it asks which thresholds apply, and changes nothing.
-    if let request::Payload::PaneCompaction(set) = payload {
-        return !(set.clear
-            || set.no_nudge
-            || set.no_compact
-            || set.nudge_at.is_some()
-            || set.compact_at.is_some());
-    }
     matches!(
         payload,
         request::Payload::LogRecord(_)
+            | request::Payload::PaneCompaction(_)
             | request::Payload::ReadBindings(_)
             | request::Payload::ReadWindow(_)
             | request::Payload::ReadAppearance(_)
@@ -325,14 +318,18 @@ impl Response {
 mod tests {
     use super::*;
 
-    /// `pane compaction` asks with nothing to set and changes with anything to set, and only
-    /// the first may be answered without disturbing what a person is in the middle of.
+    /// `pane compaction` only asks, and setting a pane's own thresholds changes something.
     #[test]
-    fn pane_compaction_only_reads_while_it_sets_nothing() {
-        let asks = |set: PaneCompaction| only_reads(&request::Payload::PaneCompaction(set));
-        assert!(asks(PaneCompaction { pane_id: "otter".to_string(), ..Default::default() }));
-        assert!(!asks(PaneCompaction { nudge_at: Some(55), ..Default::default() }));
-        assert!(!asks(PaneCompaction { no_compact: true, ..Default::default() }));
-        assert!(!asks(PaneCompaction { clear: true, ..Default::default() }));
-    }
-}
+    fn pane_compaction_only_reads_and_setting_a_plugin_setting_changes() {
+        let asks = only_reads(&request::Payload::PaneCompaction(PaneCompaction {
+            pane_id: "otter".to_string(),
+            ..Default::default()
+        }));
+        assert!(asks);
+        let sets = only_reads(&request::Payload::SetPanePluginSettings(SetPanePluginSettings {
+            plugin: "compaction".to_string(),
+            unset: vec!["nudge_at".to_string()],
+            ..Default::default()
+        }));
+        assert!(!sets);
+    }}

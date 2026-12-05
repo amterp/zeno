@@ -42,3 +42,43 @@ knows a pane's directory, agent and context together.'''
   date = 2026-11-09
   quote = "all yes"
   note = "Answering three proposals put together: the nudge is a message the agent reads rather than text typed at its prompt; `compact_at` stays as the forced compaction and both fire; build it that night."
+
+[[revisions]]
+id = "7h6a9byx"
+base = "43viwpwo"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Two thresholds, each a percent of an agent's context or "none": `compact_at`, past which the
+built-in `compaction` plugin has the pane's daemon compact the agent, and `nudge_at`, past which it
+posts the agent a message from `@muster` telling it to compact itself. Both fire, each once per
+crossing. They are the plugin's settings: `[plugins.compaction]` sets them for every agent,
+`plugins.compaction.<key>` inside `[harness.<name>]` and `[[directory]]` blocks sets them for a
+harness or a directory, and `muster plugin set [--pane <ref>] compaction.<key> <value>`, or its
+short form `muster pane compaction [--pane <ref>] [--nudge-at <pct> | --no-nudge] [--compact-at
+<pct> | --no-compact] [--clear]`, sets a pane's own, which its daemon keeps for as long as the pane
+lasts; with no flag `pane compaction` prints what applies and what set it. For each key on its own
+the most specific place wins: the pane, then each directory holding the pane's directory (longest
+path first, by whole path components), then the harness, then `[plugins.compaction]`. The daemon
+resolves this, as it resolves every plugin's settings, and publishes each pane's two thresholds
+with their sources on its record (`muster window --json`: `compact_at`, `compact_nudge_at`). A
+nudge is withheld when its percent is not below the pane's `compact_at`, and from an agent whose
+harness has no compact command. The old root keys `compact_at` and `compact_nudge_at` are refused
+with a message naming the new spelling; there is no alias.
+'''
+why = '''
+The owner asked for defaults by directory, by harness and globally, for a nudge because agents
+forget to compact themselves, and for an agent to be able to set it for itself or its helpers. He
+agreed that the nudge is a message, that both thresholds fire, and to build it. Compaction then
+moved into a Lua plugin, and a plugin's settings already resolve per pane by the same precedence,
+so the thresholds became that plugin's settings rather than keys of their own: one resolver, one
+per-pane request, and a local plugin named `compaction` loads with its own settings. The key
+names, the table and block shapes, "none", the precedence, the verbs and their flags, and
+resolving in the daemon were chosen during the work and no owner has ruled on them. The daemon
+resolves because it alone knows a pane's directory, agent and context together.
+'''
+change = "The thresholds became the built-in `compaction` plugin's settings when compaction moved into Lua: the config keys moved under `[plugins.compaction]`, the daemon's own compaction rules and their requests went, and `muster pane compaction` became a short form of a pane's own plugin setting."
+review = "The key move, the rename of `compact_nudge_at` to `nudge_at`, and keeping no alias were chosen during the work, following the Lua plugins design (docs/lua-plugins.md section 13); no owner has ruled on them."

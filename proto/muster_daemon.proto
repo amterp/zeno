@@ -170,8 +170,6 @@ message SessionRequest {
     // Since 1.3.
     SetHumanName set_human_name = 15;
     // Since 1.3.
-    SetCompactAt set_compact_at = 16;
-    // Since 1.3.
     SetResumeAgents set_resume_agents = 17;
     // Since 1.9.
     ReportPresence report_presence = 18;
@@ -179,8 +177,6 @@ message SessionRequest {
     Shown shown = 19;
     // Since 1.10.
     SetReopenClosed set_reopen_closed = 20;
-    // Since 1.14.
-    SetCompactionRules set_compaction_rules = 21;
     // Since 1.16.
     SetCallsignsElsewhere set_callsigns_elsewhere = 22;
     // Since 1.20. The app's full SSH configuration. An empty list clears the stored links.
@@ -220,6 +216,10 @@ message SessionRequest {
     // Since 1.20. Parses and runs a command on its owning daemon's plugin worker.
     RunPluginCommand run_plugin_command = 41;
   }
+  // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
+  // (`SetPlugins.settings_json`).
+  reserved 16, 21;
+  reserved "set_compact_at", "set_compaction_rules";
 
   // Answered with Plugins.
   message ListPlugins {}
@@ -422,8 +422,6 @@ message PaneRequest {
     Reopen reopen = 15;
     // Since 1.11. Answered with ImageStored; never writes the pane's input itself.
     StoreImage store_image = 16;
-    // Since 1.14.
-    SetCompaction set_compaction = 17;
     // Since 1.16.
     Send send = 18;
     // Since 1.16.
@@ -453,6 +451,10 @@ message PaneRequest {
     // Since 1.20.
     SetPluginSettings set_plugin_settings = 31;
   }
+  // A pane's own compaction thresholds until 1.20, which made them its own settings of the
+  // `compaction` plugin (`SetPluginSettings`).
+  reserved 17;
+  reserved "set_compaction";
 
   // Sets or removes settings a plugin has for one pane alone, which beat every place in the
   // pushed settings (`SetPlugins.settings_json`) for as long as the pane lasts: across a restart,
@@ -591,9 +593,7 @@ message PaneRequest {
     bool enter = 4;
   }
 
-  // Sets one pane's own compaction thresholds, which beat every rule (`SetCompactionRules`)
-  // for as long as the pane lasts: across a restart, a handoff to a daemon that knows them, and
-  // a reopening. ALREADY_SO when nothing changes.
+  // No longer sent or read since 1.20; kept because a published schema declared it.
   message SetCompaction {
     string pane = 1;
     // Absent: left as it is.
@@ -1092,21 +1092,12 @@ message SetReopenClosed {
   uint32 minutes = 1;
 }
 
-// How full an agent's context gets before the daemon compacts it, as a Compact for its pane
-// would, once each time a report crosses it. Absent: never. It replaces every compaction rule
-// the daemon holds with this one percent for every agent, which is all a client that sends it
-// knows to say; a client that knows `SetCompactionRules` sends that instead.
+// No longer sent or read since 1.20; kept, with the messages below, because a published schema
+// declared them. Compaction's thresholds are the `compaction` plugin's settings.
 message SetCompactAt {
   optional float percent = 1;
 }
 
-// Every compaction rule the daemon applies, replacing the ones it held. For each pane and each
-// threshold the most specific place that sets it decides: the pane itself
-// (`PaneRequest.SetCompaction`), then each directory holding the pane's directory, longest path
-// first, then its agent's harness, then `root`. Past its `compact_at` an agent is compacted as
-// by `SetCompactAt`; past its `nudge_at` it is posted a message from `@muster` telling it to
-// compact itself, once each time a report crosses it. ALREADY_SO when nothing changes. Since
-// 1.14.
 message SetCompactionRules {
   CompactionRules rules = 1;
 }
@@ -2798,11 +2789,12 @@ message Pane {
   // Since 1.12. `label` was taken from the agent's session (`Report.session_name`) rather than
   // given to the pane. False while it has no label.
   bool label_from_session = 28;
-  // Since 1.14. The thresholds set for this pane itself (`PaneRequest.SetCompaction`). Absent:
-  // none.
-  CompactionThresholds own_compaction = 29;
-  // Since 1.14. The thresholds that apply to this pane now, and what set each. Absent from a
-  // daemon that applies one percent to every pane.
+  // A pane's own compaction thresholds until 1.20: `plugin_settings` holds them since.
+  reserved 29;
+  reserved "own_compaction";
+  // Since 1.14. The thresholds that apply to this pane now, and what set each: the `compaction`
+  // plugin's `compact_at` and `nudge_at` as they resolve for the pane. Absent from a daemon
+  // that applies one percent to every pane.
   AppliedCompaction compaction = 30;
   // Since 1.16. The pane's agent can be cleared (`PaneRequest.Clear`): its manifest, as this
   // daemon holds it, says how. False for a pane running no agent, and from a daemon that does not
@@ -3206,16 +3198,14 @@ message Settings {
   optional bool name_sessions = 7;
   // Since 1.3. Absent: the human is shown by the address alone.
   optional string human_name = 8;
-  // Since 1.3. Absent: no agent is compacted unasked. Not written since 1.14, which keeps
-  // `compaction_rules`; read from a state an older daemon wrote, as that rule set's root.
-  optional float compact_at = 9;
+  // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings.
+  reserved 9, 12;
+  reserved "compact_at", "compaction_rules";
   // Since 1.3. Absent: agents are resumed.
   optional bool resume_agents = 10;
   // Since 1.10. How long a closed pane can be reopened, in minutes. 0 remembers none. Absent:
   // 60. A change applies to panes closed after it.
   optional uint32 reopen_closed_minutes = 11;
-  // Since 1.14. Absent: no agent is compacted or nudged unasked.
-  CompactionRules compaction_rules = 12;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -97,10 +97,8 @@ fn pane_thresholds(thresholds: &muster_proto::PaneThresholds, json: bool) -> Str
     let (Some(compact_at), Some(nudge_at)) =
         (thresholds.compact_at.as_ref(), thresholds.compact_nudge_at.as_ref())
     else {
-        return "this pane's daemon is from before Muster 0.25 and says nothing of thresholds: it \
-                applies the config file's root `compact_at` to every agent, when no harness or \
-                directory sets one, and sends no nudges. Update Muster on its machine to set \
-                them by harness, directory and pane."
+        return "this pane's daemon is from before Muster 0.25 and says nothing of thresholds. \
+                Update Muster on its machine to set them by harness, directory and pane."
             .to_string();
     };
     let line = |verb: &str, threshold: &muster_proto::PaneThreshold| {
@@ -112,7 +110,7 @@ fn pane_thresholds(thresholds: &muster_proto::PaneThresholds, json: bool) -> Str
             "pane" => "set for this pane".to_string(),
             "directory" => format!("from the config file's [[directory]] {}", threshold.from),
             "harness" => format!("from the config file's [harness.{}]", threshold.from),
-            "root" => "from the config file's root".to_string(),
+            "root" => "from the config file's [plugins.compaction]".to_string(),
             _ => "nothing sets it".to_string(),
         };
         format!("{at}, {from}")
@@ -2809,7 +2807,7 @@ mod tests {
         };
         assert_eq!(
             pane_thresholds(&thresholds, false),
-            "compact at 85%, from the config file's root\n\
+            "compact at 85%, from the config file's [plugins.compaction]\n\
              nudge at 90%, from the config file's [[directory]] ~/src/muster; never sent, \
              because this pane is compacted at 85%, which is not above it"
         );

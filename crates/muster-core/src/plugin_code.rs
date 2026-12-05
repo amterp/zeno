@@ -6,6 +6,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::plugin_setting::SettingSpec;
+
 /// Every plugin read, by where it came from.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PluginCode {
@@ -75,15 +77,20 @@ impl PluginCode {
 
 /// The plugins installed where a config file can name them, and the settings each declares;
 /// none for a plugin that takes any key, as the `user` plugin does.
-pub type Installed = BTreeMap<String, Option<std::collections::BTreeSet<String>>>;
+pub type Installed = BTreeMap<String, Option<BTreeMap<String, SettingSpec>>>;
 
-/// The name a `plugin.toml` gives and the settings it declares, or None when it cannot be read.
-pub fn declared(manifest: &str) -> Option<(String, std::collections::BTreeSet<String>)> {
+/// The name a `plugin.toml` gives and the settings it declares, or None when it cannot be read. A
+/// setting whose declaration does not read is left out, so a value for it is refused as one the
+/// plugin does not declare, as the plugin itself would refuse it.
+pub fn declared(manifest: &str) -> Option<(String, BTreeMap<String, SettingSpec>)> {
     let table: toml::Table = manifest.parse().ok()?;
     let name = table.get("name")?.as_str()?.to_string();
     let settings = match table.get("settings") {
-        Some(toml::Value::Table(settings)) => settings.keys().cloned().collect(),
-        _ => std::collections::BTreeSet::new(),
+        Some(toml::Value::Table(settings)) => settings
+            .iter()
+            .filter_map(|(key, spec)| Some((key.clone(), SettingSpec::parse(key, spec).ok()?)))
+            .collect(),
+        _ => BTreeMap::new(),
     };
     Some((name, settings))
 }

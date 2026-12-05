@@ -95,11 +95,6 @@ pub const KEEPS_CALLSIGNS_ELSEWHERE: u32 = 16;
 /// and does every carried request as the human, so an agent's is not carried to it.
 pub const AGENTS_CARRIED: u32 = 15;
 
-/// The first minor whose daemon takes compaction rules by harness and directory, a threshold
-/// that nudges, and thresholds set for one pane. An older one takes a single percent for every
-/// agent (`SetCompactAt`) and knows none of the rest, so a client asks first.
-pub const SCOPED_COMPACTION: u32 = 14;
-
 pub const MESSAGING_CHANGED: u32 = 13;
 
 /// The first minor whose daemon ends a declared wait on a message from its named sender.

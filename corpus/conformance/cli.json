@@ -1149,7 +1149,7 @@
     },
     {
       "name": "an agent sets when it is told to compact, for itself",
-      "why": "An agent that knows its task runs long sets its own line, and names nothing: the pane is the one it runs in. One flag changes one threshold, so the other stays as the config file or an earlier command left it.",
+      "why": "An agent that knows its task runs long sets its own line, and names nothing: the pane is the one it runs in. One flag changes one threshold, so the other stays as the config file or an earlier command left it. It is the `compaction` plugin's own setting for the pane, as `plugin set` gives one.",
       "given": {
         "argv": [
           "pane",
@@ -1160,15 +1160,18 @@
       },
       "expect": {
         "request": {
-          "pane_compaction": {
-            "nudge_at": 55
+          "set_pane_plugin_settings": {
+            "plugin": "compaction",
+            "set_json": {
+              "nudge_at": "55"
+            }
           }
         }
       }
     },
     {
       "name": "a maker sets a helper's thresholds, and can turn one off",
-      "why": "A maker sets its helpers' lines by callsign. Off is a flag of its own rather than a percent, since no percent means never.",
+      "why": "A maker sets its helpers' lines by callsign. Off is a flag of its own rather than a percent, since no percent means never, and it is sent as the plugin's word for off.",
       "given": {
         "argv": [
           "pane",
@@ -1182,10 +1185,13 @@
       },
       "expect": {
         "request": {
-          "pane_compaction": {
+          "set_pane_plugin_settings": {
             "pane_id": "otter",
-            "compact_at": 70,
-            "no_nudge": true
+            "plugin": "compaction",
+            "set_json": {
+              "compact_at": "70",
+              "nudge_at": "\"none\""
+            }
           }
         }
       }
@@ -1204,9 +1210,13 @@
       },
       "expect": {
         "request": {
-          "pane_compaction": {
+          "set_pane_plugin_settings": {
             "pane_id": "otter",
-            "clear": true
+            "plugin": "compaction",
+            "unset": [
+              "compact_at",
+              "nudge_at"
+            ]
           }
         }
       }

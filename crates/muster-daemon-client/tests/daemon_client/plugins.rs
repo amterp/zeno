@@ -28,7 +28,8 @@ end)
 /// The rule runs for the panes under `work`, and the shipped compaction for those under `other`.
 fn config(work: &Path, other: &Path) -> String {
     format!(
-        "compact_at = 80\n\n[[directory]]\npath = \"{}\"\nplugins.compaction.enabled = false\n\n\
+        "[plugins.compaction]\ncompact_at = 80\n\n[[directory]]\npath = \"{}\"\n\
+         plugins.compaction.enabled = false\n\n\
          [[directory]]\npath = \"{}\"\nplugins.user.enabled = false\n",
         work.display(),
         other.display()

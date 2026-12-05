@@ -15,7 +15,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
-use muster_core::compaction::Rules;
 use muster_core::daemon_settings::DaemonSettings;
 use muster_core::diagnostics::{log, monotonic_now};
 use muster_core::fields;
@@ -753,9 +752,7 @@ fn send_settings(
         sent.push(control.set_resume_agents(settings.resume_agents));
     }
     let minor = control.welcome().protocol.unwrap_or_default().minor;
-    // Before the compaction rules, which have the compaction plugin judge every pane: a save that
-    // sets a threshold and turns the plugin off for some panes must reach it with both. An older
-    // daemon runs no plugin, and would refuse the push every time.
+    // An older daemon runs no plugin, and would refuse the push every time.
     if minor >= muster_daemon_proto::version::PLUGINS
         && previous.is_none_or(|previous| {
             previous.plugin_settings != settings.plugin_settings
@@ -763,12 +760,6 @@ fn send_settings(
         })
     {
         sent.push(control.set_plugins(&settings.plugin_code, &settings.plugin_settings));
-    }
-    if previous.is_none_or(|previous| previous.compaction != settings.compaction) {
-        sent.push(match compaction_for(minor, &settings.compaction) {
-            Compaction::Rules => control.set_compaction_rules(&settings.compaction),
-            Compaction::EveryAgent(percent) => control.set_compact_at(percent.map(f32::from)),
-        });
     }
     if previous.is_none_or(|previous| previous.human_name != settings.human_name) {
         sent.push(control.set_human_name(human_name(settings)));
@@ -782,26 +773,6 @@ fn send_settings(
         sent.push(control.set_reopen_closed(settings.reopen_closed_minutes));
     }
     sent
-}
-
-/// What a daemon is sent of the compaction rules.
-#[derive(Debug, PartialEq, Eq)]
-enum Compaction {
-    /// The rules themselves.
-    Rules,
-    /// One percent every agent is compacted at, or none, for a daemon too old to take rules.
-    EveryAgent(Option<u8>),
-}
-
-/// What a daemon speaking protocol minor `minor` is sent of `rules`. One too old to take them is
-/// sent the root's percent only when that is all the rules say of compacting, because sent
-/// otherwise it would compact the agents a harness or a directory exempts.
-fn compaction_for(minor: u32, rules: &Rules) -> Compaction {
-    if minor >= muster_daemon_proto::version::SCOPED_COMPACTION {
-        Compaction::Rules
-    } else {
-        Compaction::EveryAgent(rules.compact_at_everywhere())
-    }
 }
 
 /// What messages call the human: the file's name for them, or else the login name of whoever
@@ -857,33 +828,6 @@ mod tests {
     use super::*;
     use muster_harness::requests::{create, in_new_tab, make, read_text, until_text};
     use muster_harness::{Daemon, until};
-
-    /// A daemon older than the compaction rules takes one percent for every agent, and is
-    /// sent the root's only while no harness or directory says otherwise of compacting.
-    #[test]
-    fn an_older_daemon_is_sent_one_percent_only_when_that_is_the_whole_policy() {
-        use muster_core::compaction::{Directory, Setting, Thresholds};
-        let since = muster_daemon_proto::version::SCOPED_COMPACTION;
-        let compact_at = |setting| Thresholds { compact_at: Some(setting), nudge_at: None };
-        let mut rules = Rules { root: compact_at(Setting::At(85)), ..Rules::default() };
-        rules.root.nudge_at = Some(Setting::At(60));
-
-        assert_eq!(compaction_for(since, &rules), Compaction::Rules);
-        assert_eq!(
-            compaction_for(since - 1, &rules),
-            Compaction::EveryAgent(Some(85)),
-            "the nudge is dropped"
-        );
-
-        rules
-            .directories
-            .push(Directory { path: "~/src/quiet".to_string(), scope: compact_at(Setting::Off) });
-        assert_eq!(
-            compaction_for(since - 1, &rules),
-            Compaction::EveryAgent(None),
-            "85 for every agent would compact the ones in ~/src/quiet"
-        );
-    }
 
     /// The daemon closes an input connection it cannot read and expects the client to open
     /// another; until one opens, every pane on the daemon ignores the keyboard.

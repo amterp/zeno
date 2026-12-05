@@ -307,10 +307,6 @@ pub(crate) struct Pane {
     /// when its maker is reopened. Absent while its maker has not closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) quiet_before_orphaned: Option<bool>,
-    /// The compaction thresholds set for this pane itself (`proto::Pane::own_compaction`): each
-    /// absent when the pane leaves it to the rules, and holding no percent when it is off.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) compaction: Option<proto::CompactionThresholds>,
     /// The settings plugins have for this pane alone (`proto::Pane::plugin_settings`), each
     /// plugin's keys by its name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -348,7 +344,9 @@ pub(crate) fn plugin_settings_record(
 ) -> std::collections::HashMap<String, String> {
     saved
         .iter()
-        .map(|(plugin, table)| (plugin.clone(), serde_json::Value::Object(table.clone()).to_string()))
+        .map(|(plugin, table)| {
+            (plugin.clone(), serde_json::Value::Object(table.clone()).to_string())
+        })
         .collect()
 }
 
@@ -1146,7 +1144,6 @@ mod tests {
             maker: None,
             maker_closed: false,
             quiet_before_orphaned: None,
-            compaction: None,
             plugin_settings: BTreeMap::new(),
             kept_after_maker_closed: false,
             hidden_from: None,
@@ -1357,7 +1354,8 @@ mod tests {
         ("state-v1-scroll-multiplier.json", &["scroll_multiplier"]),
         ("state-v1-name-sessions.json", &["name_sessions"]),
         ("state-v1-human-name.json", &["human_name"]),
-        ("state-v1-compact-at.json", &["compact_at"]),
+        // No setting since compaction's thresholds became the `compaction` plugin's settings.
+        ("state-v1-compact-at.json", &[]),
         // Also the first to hold a pane's resume.
         ("state-v1-resume-agents.json", &["resume_agents"]),
         // No setting: the first to hold a hidden tab and a quiet pane.
@@ -1374,8 +1372,9 @@ mod tests {
         // Also the first to hold closed panes a reopen can bring back, and a helper's quiet from
         // before its maker closed.
         ("state-v2-reopen-closed.json", &["reopen_closed_minutes"]),
-        // Also the first to hold a pane's own compaction thresholds.
-        ("state-v2-compaction.json", &["compaction_rules"]),
+        // No setting since compaction's thresholds became the `compaction` plugin's settings,
+        // and a pane's own its plugin settings.
+        ("state-v2-compaction.json", &[]),
         ("state-v3-canvas.json", &[]),
         ("state-v4-conversation.json", &[]),
         ("state-v5-floating.json", &[]),
@@ -1411,7 +1410,6 @@ mod tests {
             maker: None,
             maker_closed: false,
             quiet_before_orphaned: None,
-            compaction: None,
             plugin_settings: BTreeMap::new(),
             kept_after_maker_closed: false,
             hidden_from: None,
@@ -1525,9 +1523,24 @@ mod tests {
                 _ => assert_eq!(held, read, "{at} reads back differently"),
             }
         }
+        /// What no daemon reads any more, deliberately: compaction's thresholds, which became
+        /// the `compaction` plugin's settings, and a pane's own, which its plugin settings
+        /// replaced. A file that holds them still loads, without them.
+        const DROPPED: [&str; 3] = ["compact_at", "compaction_rules", "compaction"];
+        fn without_dropped(value: &mut serde_json::Value) {
+            match value {
+                serde_json::Value::Object(map) => {
+                    map.retain(|key, _| !DROPPED.contains(&key.as_str()));
+                    map.values_mut().for_each(without_dropped);
+                }
+                serde_json::Value::Array(items) => items.iter_mut().for_each(without_dropped),
+                _ => {}
+            }
+        }
         for (name, _) in FIXTURES {
             let bytes = std::fs::read(fixture(name)).unwrap();
-            let held: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let mut held: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            without_dropped(&mut held);
             let Loaded::State(state) = load(&fixture(name)) else { panic!("{name} does not load") };
             within(&held, &serde_json::to_value(state).unwrap(), name);
         }

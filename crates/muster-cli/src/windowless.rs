@@ -197,8 +197,8 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
             respond(show_pane(&socket, pane)?)
         }
         Some(request::Payload::PaneCompaction(set)) => {
-            let pane = named(&set.pane_id, "read or changed")?;
-            respond(pane_compaction(&socket, pane, set)?)
+            let pane = named(&set.pane_id, "read")?;
+            respond(pane_compaction(&socket, pane)?)
         }
         Some(request::Payload::SetPanePluginSettings(set)) => {
             let pane = named(&set.pane_id, "changed")?;
@@ -999,45 +999,13 @@ fn helpers_hidden(socket: &Path, maker: &str, hidden: bool) -> Result<Response, 
     Ok(ok())
 }
 
-/// Sets the compaction thresholds a pane has for itself, or with nothing to set says which apply
-/// to it, as the window's `pane compaction` does.
-fn pane_compaction(
-    socket: &Path,
-    pane: &str,
-    set: &muster_proto::PaneCompaction,
-) -> Result<Response, Trouble> {
-    let sets = set.clear
-        || set.no_nudge
-        || set.no_compact
-        || set.nudge_at.is_some()
-        || set.compact_at.is_some();
-    if !sets {
-        let Some(held) = snapshot(socket)?.panes.into_iter().find(|held| held.pane == pane) else {
-            return Ok(not_held(socket, pane, "read"));
-        };
-        let thresholds = pane_thresholds(&held).unwrap_or_default();
-        return Ok(Response { payload: Some(response::Payload::PaneThresholds(thresholds)) });
-    }
-    let threshold = |percent: Option<u32>, off: bool| {
-        (percent.is_some() || off).then_some(daemon_proto::CompactionThreshold { percent })
+/// Says which compaction thresholds apply to a pane, as the window's `pane compaction` does.
+fn pane_compaction(socket: &Path, pane: &str) -> Result<Response, Trouble> {
+    let Some(held) = snapshot(socket)?.panes.into_iter().find(|held| held.pane == pane) else {
+        return Ok(not_held(socket, pane, "read"));
     };
-    let answer = asked_of_one_since(
-        socket,
-        pane_service(daemon_proto::pane_request::Request::SetCompaction(
-            daemon_proto::pane_request::SetCompaction {
-                pane: pane.to_string(),
-                compact_at: threshold(set.compact_at, set.no_compact),
-                nudge_at: threshold(set.nudge_at, set.no_nudge),
-                clear: set.clear,
-            },
-        )),
-        daemon_proto::version::SCOPED_COMPACTION,
-        "set compaction thresholds for one pane",
-    )?;
-    Ok(match answer.outcome() {
-        daemon_proto::Outcome::NotThere => not_held(socket, pane, "changed"),
-        _ => changed(answer),
-    })
+    let thresholds = pane_thresholds(&held).unwrap_or_default();
+    Ok(Response { payload: Some(response::Payload::PaneThresholds(thresholds)) })
 }
 
 /// Sets or removes settings a plugin has for one pane alone, as the window's `plugin set` does.

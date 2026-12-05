@@ -108,12 +108,10 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::ReadGrids(_)) => "session.read_grids",
             Some(session_request::Request::SetNameSessions(_)) => "session.set_name_sessions",
             Some(session_request::Request::SetHumanName(_)) => "session.set_human_name",
-            Some(session_request::Request::SetCompactAt(_)) => "session.set_compact_at",
             Some(session_request::Request::SetResumeAgents(_)) => "session.set_resume_agents",
             Some(session_request::Request::ReportPresence(_)) => "session.report_presence",
             Some(session_request::Request::Shown(_)) => "session.shown",
             Some(session_request::Request::SetReopenClosed(_)) => "session.set_reopen_closed",
-            Some(session_request::Request::SetCompactionRules(_)) => "session.set_compaction_rules",
             Some(session_request::Request::SetCallsignsElsewhere(_)) => {
                 "session.set_callsigns_elsewhere"
             }
@@ -183,7 +181,6 @@ fn pane_service_name(request: Option<&pane_request::Request>) -> &'static str {
         Some(pane_request::Request::Seen(_)) => "pane.seen",
         Some(pane_request::Request::Compact(_)) => "pane.compact",
         Some(pane_request::Request::Quiet(_)) => "pane.quiet",
-        Some(pane_request::Request::SetCompaction(_)) => "pane.set_compaction",
         Some(pane_request::Request::MakerClosed(_)) => "pane.maker_closed",
         Some(pane_request::Request::Restart(_)) => "pane.restart",
         Some(pane_request::Request::StoreImage(_)) => "pane.store_image",

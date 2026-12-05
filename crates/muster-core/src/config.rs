@@ -29,7 +29,7 @@ use crate::input::{
 };
 
 use crate::attention::Notifications;
-use crate::compaction::{Directory, Rules, Setting, Thresholds, is_directory_path};
+use crate::compaction::is_directory_path;
 use crate::composition::{Daemon, DaemonId, Endpoint};
 
 mod resume;
@@ -440,13 +440,6 @@ pub struct Panes {
     /// in its harness renames the pane either way, since that types nothing.
     pub name_sessions: bool,
 
-    /// `compact_at` and `compact_nudge_at`, at the root, in `[harness.<name>]` and in
-    /// `[[directory]]`: how full, in percent, an agent's context gets before its daemon compacts
-    /// it unasked, by typing the harness's compact command at its idle, empty prompt (MIP-5,
-    /// section 10), and before its daemon tells it to compact itself. Empty, the default, does
-    /// neither.
-    pub compaction: Rules,
-
     /// Whether a pane whose agent reported its session starts that session again when a daemon
     /// restart or a reboot brings the pane back, with the arguments the agent was running with.
     /// On unless the file says `false`, which brings such a pane back as a shell.
@@ -470,7 +463,6 @@ impl Default for Panes {
             shell: Shell::default(),
             clipboard_write: ClipboardWrite::default(),
             name_sessions: true,
-            compaction: Rules::default(),
             resume_agents: true,
             reopen_closed_minutes: 60,
             plugin_settings: String::new(),
@@ -597,7 +589,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 30] = [
+const ROOT_KEYS: [&str; 28] = [
     "theme",
     "chrome",
     "daemon",
@@ -612,8 +604,6 @@ const ROOT_KEYS: [&str; 30] = [
     "scrollback_bytes",
     "clipboard_write",
     "name_sessions",
-    "compact_at",
-    "compact_nudge_at",
     "harness",
     "directory",
     "plugins",
@@ -631,10 +621,10 @@ const ROOT_KEYS: [&str; 30] = [
 ];
 
 /// The keys a `[harness.<name>]` block may carry.
-const HARNESS_KEYS: [&str; 3] = ["compact_at", "compact_nudge_at", "plugins"];
+const HARNESS_KEYS: [&str; 1] = ["plugins"];
 
 /// The keys a `[[directory]]` block may carry.
-const DIRECTORY_KEYS: [&str; 4] = ["path", "compact_at", "compact_nudge_at", "plugins"];
+const DIRECTORY_KEYS: [&str; 2] = ["path", "plugins"];
 
 /// The keys `[font]` may carry.
 const FONT_KEYS: [&str; 2] = ["family", "size"];
@@ -707,6 +697,7 @@ pub fn parse_with_theme(
              `resume.toml` under `[[rules]]`."
             .to_string());
     }
+    moved_compaction_keys(root, "the config file", Placement::Root)?;
     known_keys(root.keys(), &ROOT_KEYS, "the config file")?;
 
     let mut daemons: Vec<Daemon> = Vec::new();
@@ -874,7 +865,7 @@ fn read_panes(root: &toml::Table) -> Result<Panes, String> {
             })?;
     }
 
-    panes.compaction = read_compaction(root)?;
+    check_harness_and_directory_blocks(root)?;
     panes.plugin_settings = read_plugin_settings(root)?;
 
     if let Some(value) = root.get("clipboard_write") {
@@ -907,11 +898,36 @@ fn read_panes(root: &toml::Table) -> Result<Panes, String> {
     Ok(panes)
 }
 
-/// `compact_at` and `compact_nudge_at` wherever the file sets them: at the root, under
-/// `[harness.<name>]` and in each `[[directory]]`.
-fn read_compaction(root: &toml::Table) -> Result<Rules, String> {
-    let mut rules = Rules { root: read_thresholds(root, "the config file")?, ..Rules::default() };
+/// Where a block that once held compaction's thresholds is, which decides how they are
+/// written now.
+#[derive(Clone, Copy)]
+enum Placement {
+    Root,
+    Scoped,
+}
 
+/// Refuses `compact_at` and `compact_nudge_at`, which moved into the `compaction` plugin's
+/// settings, saying exactly what to write instead.
+fn moved_compaction_keys(block: &toml::Table, where_: &str, at: Placement) -> Result<(), String> {
+    for (old, new) in [("compact_at", "compact_at"), ("compact_nudge_at", "nudge_at")] {
+        if !block.contains_key(old) {
+            continue;
+        }
+        let instead = match at {
+            Placement::Root => format!("`{new}` under `[plugins.compaction]`"),
+            Placement::Scoped => format!("`plugins.compaction.{new}`"),
+        };
+        return Err(format!(
+            "`{old}` in {where_} has moved: compaction is the `compaction` plugin now, so write \
+             it as {instead}, with the same value. None of the file was applied."
+        ));
+    }
+    Ok(())
+}
+
+/// Checks each `[harness.<name>]` and `[[directory]]` block: its shape, its keys, and a
+/// directory's path, which [`read_plugin_settings`] relies on.
+fn check_harness_and_directory_blocks(root: &toml::Table) -> Result<(), String> {
     if let Some(value) = root.get("harness") {
         let harnesses = value.as_table().ok_or_else(|| {
             format!(
@@ -932,13 +948,15 @@ fn read_compaction(root: &toml::Table) -> Result<Rules, String> {
                     HARNESS_KEYS.join(", ")
                 )
             })?;
+            moved_compaction_keys(block, &where_, Placement::Scoped)?;
             known_keys(block.keys(), &HARNESS_KEYS, &where_)?;
-            rules.harnesses.insert(name.clone(), read_thresholds(block, &where_)?);
         }
     }
 
+    let mut paths: Vec<String> = Vec::new();
     for (index, block) in directory_blocks(root)?.iter().enumerate() {
         let where_ = format!("the {} `[[directory]]` block", ordinal(index));
+        moved_compaction_keys(block, &where_, Placement::Scoped)?;
         known_keys(block.keys(), &DIRECTORY_KEYS, &where_)?;
         let path = string(block, "path", &where_)?.ok_or_else(|| {
             format!(
@@ -953,18 +971,23 @@ fn read_compaction(root: &toml::Table) -> Result<Rules, String> {
                  pane's directory is compared with it whole. None of the file was applied."
             ));
         }
-        let trimmed = path.trim_end_matches('/');
-        let path = if trimmed.is_empty() { "/" } else { trimmed }.to_string();
-        if rules.directories.iter().any(|held| held.path == path) {
+        let path = directory_path(&path).to_string();
+        if paths.contains(&path) {
             return Err(format!(
                 "two `[[directory]]` blocks have the `path` {path:?}, so which one's settings \
                  apply there would depend on their order. None of the file was applied. Put \
                  that directory's settings in one block."
             ));
         }
-        rules.directories.push(Directory { path, scope: read_thresholds(block, &where_)? });
+        paths.push(path);
     }
-    Ok(rules)
+    Ok(())
+}
+
+/// A `[[directory]]` path less any trailing slash, which names the same directory.
+fn directory_path(path: &str) -> &str {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() { "/" } else { trimmed }
 }
 
 /// Every plugin's settings wherever the file sets them, as [`Panes::plugin_settings`] holds
@@ -993,11 +1016,9 @@ fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
     for (index, block) in directory_blocks(root)?.iter().enumerate() {
         let where_ = format!("the {} `[[directory]]` block", ordinal(index));
         let Some(tables) = plugin_tables(block, &where_)? else { continue };
-        // `read_compaction` has checked the path.
+        // `check_harness_and_directory_blocks` has checked the path.
         let path = string(block, "path", &where_)?.unwrap_or_default();
-        let trimmed = path.trim_end_matches('/');
-        let path = if trimmed.is_empty() { "/" } else { trimmed };
-        directories.push(serde_json::json!({ "path": path, "plugins": tables }));
+        directories.push(serde_json::json!({ "path": directory_path(&path), "plugins": tables }));
     }
     if !directories.is_empty() {
         placed.insert("directory".to_string(), serde_json::Value::Array(directories));
@@ -1039,10 +1060,9 @@ pub fn check_plugin_settings(
                 }
                 continue;
             }
-            if let Some(declared) = declared
-                && !declared.contains(key)
-            {
-                let mut known: Vec<&str> = declared.iter().map(String::as_str).collect();
+            let Some(declared) = declared else { continue };
+            let Some(spec) = declared.get(key) else {
+                let mut known: Vec<&str> = declared.keys().map(String::as_str).collect();
                 known.push("enabled");
                 return Err(format!(
                     "{where_} has a key called {key:?}, which the plugin does not declare. None \
@@ -1050,6 +1070,11 @@ pub fn check_plugin_settings(
                      misspelling of one somebody meant. Known keys here: {}.",
                     known.join(", ")
                 ));
+            };
+            if !(spec.optional && value == "none") {
+                spec.check(key, value).map_err(|why| {
+                    format!("{why}, in {where_}. None of the file was applied.")
+                })?;
             }
         }
     }
@@ -1147,41 +1172,6 @@ fn directory_blocks(root: &toml::Table) -> Result<Vec<toml::Table>, String> {
         .iter()
         .map(|entry| entry.as_table().cloned().ok_or_else(not_blocks))
         .collect()
-}
-
-/// `compact_at` and `compact_nudge_at` as one block sets them.
-fn read_thresholds(block: &toml::Table, where_: &str) -> Result<Thresholds, String> {
-    let read = |key: &str, what: &str| {
-        let Some(value) = block.get(key) else { return Ok(None) };
-        let setting = match value {
-            Value::String(none) if none == "none" => Some(Setting::Off),
-            Value::Integer(percent) => u8::try_from(*percent)
-                .ok()
-                .filter(|percent| (1..=100).contains(percent))
-                .map(Setting::At),
-            _ => None,
-        };
-        let found = match value {
-            Value::String(text) => format!("{text:?}"),
-            other => written(other),
-        };
-        setting.map(Some).ok_or_else(|| {
-            format!(
-                "`{key}` in {where_} is {found}, and it has to be a whole percent from 1 to 100, \
-                 or \"none\": {what}. None of the file was applied."
-            )
-        })
-    };
-    Ok(Thresholds {
-        compact_at: read(
-            "compact_at",
-            "how full an agent's context gets before Muster compacts it",
-        )?,
-        nudge_at: read(
-            "compact_nudge_at",
-            "how full an agent's context gets before Muster tells it to compact itself",
-        )?,
-    })
 }
 
 fn read_shell(block: Option<&toml::Table>) -> Result<Shell, String> {

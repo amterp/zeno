@@ -1591,21 +1591,22 @@ there is no `plugin.toml` to check it against.
 
 **Resolving.** Each key resolves on its own, most specific first: the pane's own value, then each
 `[[directory]]` holding the pane's directory (longest path first), then `[harness.<name>]`, then
-`[plugins.<name>]`, then the default in `plugin.toml`. This is `Placed::resolve` in
-`muster-core/src/compaction.rs`, made generic over a key and a value, and it stays in Rust: it is
-the rule `compaction-thresholds-scoping` records, applied to every plugin. `pane:config()` returns
-the result, and `muster.config` the root table.
+`[plugins.<name>]`, then the default in `plugin.toml`. This is `Placed` in the daemon's
+`plugins/settings.rs`, and it stays in Rust: it is the rule `compaction-thresholds-scoping`
+records, applied to every plugin. `pane:config()` returns the result, and `muster.config` the root
+table.
 
 **A pane's own value.** `muster plugin set --pane otter compaction.compact_at 90` sets it, and
-`--unset` removes it. The daemon keeps it on the pane's record for as long as the pane lasts, as it
-keeps `own_compaction` today.
+`--unset` removes it. The daemon checks it against the plugin's `plugin.toml` and keeps it on the
+pane's record (`Pane.plugin_settings`) for as long as the pane lasts.
 
 **Compaction's existing keys.** `compact_at` and `compact_nudge_at` at the root, in
 `[harness.<name>]` and in `[[directory]]` are replaced by `plugins.compaction.compact_at` and
 `plugins.compaction.nudge_at` in the same three places. Muster is before 1.0 and keeps no alias.
-`muster pane compaction` stays as a core verb and becomes a short form of `muster plugin set`. This
-revises `compaction-thresholds-scoping` (level `none`), and the compaction port records the
-revision when it makes the change.
+`muster pane compaction` stays as a core verb and is a short form of `muster plugin set`. This
+revises `compaction-thresholds-scoping` (level `none`). The daemon still publishes what each
+pane's two thresholds come to and where each was set (`Pane.compaction`), which `muster window`
+and `muster pane compaction` show; it reads them from the plugin's resolved settings.
 
 **The timing constants.** Each port turns its feature's constants into settings with today's values
 as defaults: `plugins.helpers.settle = "10s"`, `plugins.stalls.after = "2m"`, and so on. The
@@ -2246,11 +2247,10 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    `init.lua`.
 5. **The compaction port** (`a_3B7OSXCYB`). Needs 1 to 4 and the pane facts card.
    **Built** before step 4, as `plugins/compaction/`, which `./dev` copies into the data directory
-   as section 10.1 says. It differs from the sections above in these ways. The plugin's settings
-   are not `[plugins.compaction]`: the daemon hands it the `compact_at` and `compact_nudge_at` it
-   already resolves for each pane, as `compact_at` and `nudge_at`, with `"none"` for off, and reads
-   them again whenever a pane's applied thresholds change (`plugins/settings.rs`). Section 13's
-   key move replaces that. `pane.can` gains `compact_focus`,
+   as section 10.1 says. Its settings were at first the thresholds the daemon resolved from its
+   own compaction rules; section 13's key move then made them `[plugins.compaction]`, and the
+   rules, `SetCompactAt` and `SetCompactionRules`, went. It differs from the sections above in
+   these ways. `pane.can` gains `compact_focus`,
    whether the compact line takes what to keep, which the nudge's wording needs. The decision is
    made on the plugins thread after the report is answered rather than inside it, and a change of
    threshold is judged at once rather than at the agent's next report. `nudged` crosses a

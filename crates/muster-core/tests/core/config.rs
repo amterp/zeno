@@ -7,7 +7,6 @@
 use crate::support::backend::describe_daemon;
 use conformance::Conformance;
 use muster_core::attention::Notifications;
-use muster_core::compaction::{Setting, Thresholds};
 use muster_core::config::{self, GivenUp, TakenBy};
 use muster_core::input::{Action, Bindings, Chord, Modifiers};
 use serde_json::{Value, json};
@@ -148,24 +147,6 @@ fn panes(panes: &config::Panes) -> Vec<String> {
     }
     if !panes.resume_agents {
         set.push("resume_agents=false".to_string());
-    }
-    let mut thresholds = |place: String, scope: &Thresholds| {
-        for (key, setting) in
-            [("compact_at", scope.compact_at), ("compact_nudge_at", scope.nudge_at)]
-        {
-            match setting {
-                Some(Setting::At(percent)) => set.push(format!("{place}{key}={percent}")),
-                Some(Setting::Off) => set.push(format!("{place}{key}=none")),
-                None => {}
-            }
-        }
-    };
-    thresholds(String::new(), &panes.compaction.root);
-    for (name, scope) in &panes.compaction.harnesses {
-        thresholds(format!("harness.{name}."), scope);
-    }
-    for block in &panes.compaction.directories {
-        thresholds(format!("directory[{}].", block.path), &block.scope);
     }
     if !panes.plugin_settings.is_empty() {
         set.push(format!("plugin_settings={}", panes.plugin_settings));
@@ -483,4 +464,12 @@ fn a_plugin_setting_nobody_reads_is_refused() {
     assert!(missing.as_ref().is_err_and(|why| why.contains("not installed")), "{missing:?}");
     let enabled = check("[harness.claude]\nplugins.compaction.enabled = \"no\"\n");
     assert!(enabled.as_ref().is_err_and(|why| why.contains("true or false")), "{enabled:?}");
+    assert_eq!(check("[plugins.compaction]\ncompact_at = \"none\"\n"), Ok(()), "off");
+    for wrong in ["101", "\"80%\""] {
+        let refused = check(&format!("[plugins.compaction]\ncompact_at = {wrong}\n"));
+        assert!(
+            refused.as_ref().is_err_and(|why| why.contains("a number from 0 to 100, or \"none\"")),
+            "{wrong}: {refused:?}"
+        );
+    }
 }

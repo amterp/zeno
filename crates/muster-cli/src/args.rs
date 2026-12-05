@@ -1111,7 +1111,8 @@ enum Doing {
     /// Set how full a pane's agent's context gets before it is told to compact itself and before
     /// Muster compacts it, or with no flag say what applies to the pane
     //
-    // A pane's own thresholds beat the config file's, and its daemon keeps them while the pane
+    // A short form of `muster plugin set` for the `compaction` plugin's `compact_at` and
+    // `nudge_at`: a pane's own beat the config file's, and its daemon keeps them while the pane
     // lasts. Each flag changes one and leaves the other.
     Compaction {
         /// The pane to set them for, or the one this is running in
@@ -2302,15 +2303,38 @@ fn pane(
             }))
         }
         Doing::Compaction { pane, nudge_at, no_nudge, compact_at, no_compact, clear, .. } => {
-            send(request::Payload::PaneCompaction(PaneCompaction {
-                pane_id: pane_ref(pane.as_ref(), environment),
-                nudge_at: *nudge_at,
-                no_nudge: *no_nudge,
-                compact_at: *compact_at,
-                no_compact: *no_compact,
-                clear: *clear,
-                ..PaneCompaction::default()
-            }))
+            let pane_id = pane_ref(pane.as_ref(), environment);
+            let threshold = |percent: Option<u32>, off: bool| match (percent, off) {
+                (Some(percent), _) => Some(percent.to_string()),
+                (None, true) => Some("\"none\"".to_string()),
+                (None, false) => None,
+            };
+            let set_json: HashMap<String, String> = [
+                ("compact_at", threshold(*compact_at, *no_compact)),
+                ("nudge_at", threshold(*nudge_at, *no_nudge)),
+            ]
+            .into_iter()
+            .filter_map(|(key, json)| Some((key.to_string(), json?)))
+            .collect();
+            let unset: Vec<String> = if *clear {
+                vec!["compact_at".to_string(), "nudge_at".to_string()]
+            } else {
+                Vec::new()
+            };
+            if set_json.is_empty() && unset.is_empty() {
+                send(request::Payload::PaneCompaction(PaneCompaction {
+                    pane_id,
+                    ..PaneCompaction::default()
+                }))
+            } else {
+                send(request::Payload::SetPanePluginSettings(SetPanePluginSettings {
+                    pane_id,
+                    plugin: "compaction".to_string(),
+                    set_json,
+                    unset,
+                    ..SetPanePluginSettings::default()
+                }))
+            }
         }
         Doing::Quiet { pane, off, .. } => send(request::Payload::QuietPane(QuietPane {
             pane_id: pane_ref(pane.as_ref(), environment),

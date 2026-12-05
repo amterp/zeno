@@ -2,8 +2,7 @@
 //!
 //! An app pushes the `[plugins]` settings as `config.toml` places them ([`Pushed`]), and each key
 //! resolves on its own for a pane: what the pane has for itself (`Pane.plugin_settings`), then
-//! the longest `[[directory]]` holding its directory, then its harness, then the root. The `compaction` plugin's thresholds are not pushed that way yet:
-//! they come from what this daemon already applies to each pane (`record.compaction`).
+//! the longest `[[directory]]` holding its directory, then its harness, then the root.
 //!
 //! A pane's table is laid over the root's, so a threshold off for one pane and set at the root is
 //! said as `"none"`, which is how an optional setting is turned off (`Manifest::settle`).
@@ -11,9 +10,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use muster_core::compaction::{Setting, Thresholds};
+use muster_core::compaction::Source;
 use muster_daemon_proto as proto;
-use muster_lua::host::{JsonMap, PluginSettings, Settings};
+use muster_lua::host::{JsonMap, Settings};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
@@ -111,12 +110,49 @@ impl Placed {
         for (name, root) in &self.pushed.plugins {
             settings.plugins.entry(name.clone()).or_default().root.clone_from(root);
         }
+        if cfg!(debug_assertions) {
+            debug_helper_timings(&mut settings);
+        }
         for pane in panes {
             for (name, table) in self.for_pane(pane.harness, pane.cwd, &own_tables(pane.own)) {
                 settings.plugins.entry(name).or_default().panes.insert(pane.id.to_string(), table);
             }
         }
         settings
+    }
+
+    /// What `key` of `plugin` comes to for `pane`, and where it was set: the pane's own setting,
+    /// then the longest `[[directory]]` holding its directory that sets it, then its harness's
+    /// block, then `[plugins.<name>]`. None when nothing sets it, which leaves the plugin's
+    /// default.
+    pub(crate) fn resolve_key(
+        &self,
+        plugin: &str,
+        key: &str,
+        pane: PaneAt<'_>,
+    ) -> Option<(Json, Source)> {
+        let in_table = |tables: &Tables| tables.get(plugin)?.get(key).cloned();
+        if let Some(value) = in_table(&own_tables(pane.own)) {
+            return Some((value, Source::Pane));
+        }
+        let mut holding: Vec<(&PathBuf, &Directory)> = self
+            .paths
+            .iter()
+            .zip(&self.pushed.directory)
+            .filter(|(path, _)| pane.cwd.starts_with(path))
+            .collect();
+        holding.sort_by_key(|(path, _)| std::cmp::Reverse(path.components().count()));
+        for (_, block) in holding {
+            if let Some(value) = in_table(&block.plugins) {
+                return Some((value, Source::Directory(block.path.clone())));
+            }
+        }
+        if let Some(harness) = pane.harness
+            && let Some(value) = self.pushed.harness.get(harness).and_then(in_table)
+        {
+            return Some((value, Source::Harness(harness.to_string())));
+        }
+        Some((in_table(&self.pushed.plugins)?, Source::Root))
     }
 
     /// The keys that resolve differently for a pane running `harness` in `cwd` with `own`
@@ -145,6 +181,30 @@ impl Placed {
         }
         lay(own);
         tables
+    }
+}
+
+/// The helpers plugin's timings from `MUSTER_DAEMON_HELPER_SETTLE_MS` and
+/// `MUSTER_DAEMON_HELPER_WAIT_MS`, for the daemon tests that cannot wait minutes for a notice.
+/// Debug builds only, and never over a timing that was pushed.
+fn debug_helper_timings(settings: &mut Settings) {
+    let helpers = &mut settings.plugins.entry("helpers".to_string()).or_default().root;
+    for (name, variable) in [
+        ("settle", "MUSTER_DAEMON_HELPER_SETTLE_MS"),
+        ("wait_after", "MUSTER_DAEMON_HELPER_WAIT_MS"),
+    ] {
+        let Some(ms) =
+            std::env::var(variable).ok().and_then(|value| value.trim().parse::<u64>().ok())
+        else {
+            continue;
+        };
+        helpers.entry(name.to_string()).or_insert_with(|| Json::from(format!("{ms}ms")));
+        if name == "settle" {
+            let escalate_ms = ms.saturating_mul(180);
+            helpers
+                .entry("escalate_after".to_string())
+                .or_insert_with(|| Json::from(format!("{escalate_ms}ms")));
+        }
     }
 }
 
@@ -177,112 +237,13 @@ fn own_tables(own: &HashMap<String, String>) -> Tables {
         .collect()
 }
 
-/// `settings` with the `compaction` plugin's thresholds from `compaction` laid over it: the
-/// thresholds come from the daemon's own rules, and every other key, `enabled` among them, from
-/// the push.
-pub(crate) fn with_compaction(mut settings: Settings, compaction: Settings) -> Settings {
-    for (name, from) in compaction.plugins {
-        let into = settings.plugins.entry(name).or_default();
-        into.root.extend(from.root);
-        for (pane, table) in from.panes {
-            into.panes.entry(pane).or_default().extend(table);
-        }
-    }
-    settings
-}
-
-/// The id the shipped compaction plugin is known by.
+/// The id of the shipped compaction plugin, whose thresholds the daemon publishes on each
+/// pane's record (`Pane.compaction`).
 pub(crate) const COMPACTION: &str = "compaction";
-
-/// The settings `root` and the thresholds applied to each pane in `panes` give the plugin.
-pub(crate) fn compaction<'a>(
-    root: Thresholds,
-    panes: impl IntoIterator<Item = &'a proto::Pane>,
-) -> Settings {
-    let table = |compact_at: Option<u32>, nudge_at: Option<u32>| {
-        JsonMap::from_iter([
-            ("compact_at".to_string(), percent(compact_at)),
-            ("nudge_at".to_string(), percent(nudge_at)),
-        ])
-    };
-    let setting = |setting: Setting| match setting {
-        Setting::At(percent) => Some(u32::from(percent)),
-        Setting::Off => None,
-    };
-    let root_table = table(root.compact_at.and_then(setting), root.nudge_at.and_then(setting));
-    let panes = panes
-        .into_iter()
-        .filter_map(|record| {
-            let applied = record.compaction.as_ref()?;
-            let threshold = |threshold: &Option<proto::AppliedThreshold>| {
-                threshold.as_ref().and_then(|threshold| threshold.percent)
-            };
-            Some((
-                record.pane.clone(),
-                table(threshold(&applied.compact_at), threshold(&applied.nudge_at)),
-            ))
-        })
-        .collect();
-    let mut settings = Settings::default();
-    settings.plugins.insert(COMPACTION.to_string(), PluginSettings { root: root_table, panes });
-    if cfg!(debug_assertions) {
-        let mut helpers = PluginSettings::default();
-        for (name, variable) in [
-            ("settle", "MUSTER_DAEMON_HELPER_SETTLE_MS"),
-            ("wait_after", "MUSTER_DAEMON_HELPER_WAIT_MS"),
-        ] {
-            if let Some(ms) =
-                std::env::var(variable).ok().and_then(|value| value.trim().parse::<u64>().ok())
-            {
-                helpers.root.insert(name.to_string(), Json::from(format!("{ms}ms")));
-                if name == "settle" {
-                    let escalate_ms = ms.saturating_mul(180);
-                    helpers.root.insert(
-                        "escalate_after".to_string(),
-                        Json::from(format!("{escalate_ms}ms")),
-                    );
-                }
-            }
-        }
-        settings.plugins.insert("helpers".to_string(), helpers);
-    }
-    settings
-}
-
-fn percent(percent: Option<u32>) -> Json {
-    percent.map_or_else(|| Json::from("none"), Json::from)
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn pane(id: &str, compact_at: Option<u32>, nudge_at: Option<u32>) -> proto::Pane {
-        let threshold = |percent| Some(proto::AppliedThreshold { percent, ..Default::default() });
-        proto::Pane {
-            pane: id.to_string(),
-            compaction: Some(proto::AppliedCompaction {
-                compact_at: threshold(compact_at),
-                nudge_at: threshold(nudge_at),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn each_pane_gets_the_thresholds_applied_to_it_and_none_for_off() {
-        let root = Thresholds { compact_at: Some(Setting::At(85)), nudge_at: None };
-        let records = [pane("p1", Some(50), None), pane("p2", None, Some(60))];
-        let settings = compaction(root, &records);
-        let compaction = &settings.plugins[COMPACTION];
-        assert_eq!(compaction.root["compact_at"], Json::from(85));
-        assert_eq!(compaction.root["nudge_at"], Json::from("none"));
-        assert_eq!(compaction.panes["p1"]["compact_at"], Json::from(50));
-        assert_eq!(compaction.panes["p1"]["nudge_at"], Json::from("none"));
-        assert_eq!(compaction.panes["p2"]["compact_at"], Json::from("none"), "off beats the root");
-        assert_eq!(compaction.panes["p2"]["nudge_at"], Json::from(60));
-    }
 
     fn pushed(json: &str) -> Placed {
         Pushed::parse(json).unwrap().placed(Path::new("/Users/somebody"), |path| path)
@@ -331,23 +292,42 @@ mod tests {
     }
 
     #[test]
-    fn the_daemons_thresholds_join_the_pushed_compaction_settings() {
+    fn one_key_resolves_with_where_it_was_set() {
         let placed = pushed(
-            r#"{ "directory": [{ "path": "/w", "plugins": { "compaction": { "enabled": false } } }] }"#,
+            r#"{
+                "plugins": { "compaction": { "compact_at": 85, "nudge_at": 60 } },
+                "harness": { "codex": { "compaction": { "compact_at": "none" } } },
+                "directory": [
+                    { "path": "~/src", "plugins": { "compaction": { "nudge_at": 70 } } },
+                    { "path": "~/src/muster", "plugins": { "compaction": { "nudge_at": 50 } } },
+                    { "path": "~/src/mu", "plugins": { "compaction": { "nudge_at": 10 } } }
+                ]
+            }"#,
         );
-        let mut record = pane("p1", Some(50), None);
-        record.cwd = "/w".to_string();
-        let resolved = placed.resolve([PaneAt::of(&record)]);
-        let settings = with_compaction(resolved, compaction(Thresholds::default(), [&record]));
-        let p1 = &settings.plugins[COMPACTION].panes["p1"];
-        assert_eq!(p1["enabled"], Json::from(false));
-        assert_eq!(p1["compact_at"], Json::from(50));
-    }
+        let none = HashMap::new();
+        let mine = HashMap::from([("compaction".to_string(), r#"{"compact_at":90}"#.to_string())]);
+        let deep = Path::new("/Users/somebody/src/muster/crates");
+        let at = |harness, own| PaneAt { id: "p1", harness, cwd: deep, own };
+        let key = |pane, key| placed.resolve_key("compaction", key, pane);
 
-    #[test]
-    fn a_pane_with_no_thresholds_applied_reads_the_root() {
-        let shell = proto::Pane { pane: "p3".to_string(), ..Default::default() };
-        let settings = compaction(Thresholds::default(), [&shell]);
-        assert!(settings.plugins[COMPACTION].panes.is_empty());
+        assert_eq!(
+            key(at(Some("codex"), &none), "nudge_at"),
+            Some((Json::from(50), Source::Directory("~/src/muster".to_string()))),
+            "the longest directory wins, compared by whole components"
+        );
+        assert_eq!(
+            key(at(Some("codex"), &none), "compact_at"),
+            Some((Json::from("none"), Source::Harness("codex".to_string()))),
+            "off is said where it is set, and beats the root"
+        );
+        assert_eq!(
+            key(at(Some("claude"), &none), "compact_at"),
+            Some((Json::from(85), Source::Root))
+        );
+        assert_eq!(
+            key(at(Some("codex"), &mine), "compact_at"),
+            Some((Json::from(90), Source::Pane))
+        );
+        assert_eq!(key(at(None, &none), "enabled"), None, "nothing sets it");
     }
 }
