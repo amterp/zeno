@@ -1820,12 +1820,13 @@ fn a_group_held_up_on_an_agent_that_stopped_reading_is_told_why_once() {
     assert_eq!(agent.read_as("integrator"), Vec::<String>::new(), "told twice");
 }
 
-/// A pane at a dialog that a message has waited on for half an hour is told to the person, once:
-/// the poster heard at two minutes, and is often an idle agent that cannot answer the dialog.
+/// The long-block deadline passes while a message waits at the dialog. Only the group watch
+/// tells the person, after its own escalation deadline.
 #[test]
 fn a_pane_at_a_dialog_a_message_waited_on_for_half_an_hour_is_told_to_the_person() {
-    let mut agent =
-        Agent::with_policies(json!({"stalls": {"after": "1s", "escalate_after": "15s"}}));
+    let mut agent = Agent::with_policies(json!({
+        "stalls": {"after": "1s", "escalate_after": "15s", "long_block_after": "3s"}
+    }));
     let mut logging = following(&agent.daemon);
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
     agent.post("p1", "a brief");
