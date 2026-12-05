@@ -1,0 +1,20 @@
+id = "model-checks-outside-the-gate"
+question = "Does the gate run the model checks under docs/models?"
+tags = ["verification", "gate"]
+paths = ["docs/models", "dev"]
+
+[[revisions]]
+id = "b89aegne"
+date = 2026-12-05
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "No. Neither `./dev` nor CI runs a model check, and no flag of `./dev` adds one. Checking a model under docs/models/ is a rare and deliberate step, run by hand with the commands in docs/models/README.md when the rules the model states change."
+why = "A model check in the gate would put Quint, Node and Java in every contributor's and CI's toolchain for a check that matters only when sections 4.4 to 4.6 of docs/contracts.md change, and the instance of two uses takes 57 minutes."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-05
+  quote = "Definitely not automatically part of the gate, very rare and deliberate"
+  note = "The owner was asked one question: should `./dev` check the Quint model of the cross-machine verb rules, which would put Quint, Node and Java in the gate. The recommendation put to him was to keep it a hand check documented in the README."
