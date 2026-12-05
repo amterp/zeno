@@ -16,7 +16,9 @@ fn detect(manifests: &Manifests, given: &Value, include_prompt: bool) -> Result<
     let detection = manifests.detect(Some(&agent), input);
     let prompt = include_prompt.then(|| {
         let typed = given["typed"].as_str().unwrap_or(input.screen);
-        prompt_value(manifests.prompt(&agent, input, typed))
+        // As the daemon reads it before a ring: an agent at work's prompt takes an urgent one.
+        let read = manifests.prompt(&agent, input, typed);
+        prompt_value(read.or_else(|| manifests.prompt_at_work(&agent, input, typed)))
     });
     Ok(fields([
         ("state", Some(json!(detection.state.as_str()))),
