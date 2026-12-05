@@ -379,17 +379,29 @@ pub struct Caught {
 pub const CAUGHT_BYTES: usize = 8 << 20;
 
 impl Caught {
-    /// A pre-1.20 replica starts with the policy the batch reports. Give it the creation on
-    /// its own so it uses that policy before any later changes.
+    /// A pre-1.20 replica starts with the policy the batch reports. Give it a first page with
+    /// the creation policy if it needs one before it can read the rest.
     pub fn take_initial_page(&mut self) -> Option<Caught> {
         let first = self.entries.first_mut()?;
+        let recreated = first.seq > 1;
         let What::Created { initial_policy, .. } = &mut first.what else { return None };
         let initial = initial_policy.take()?;
-        if self.entries.len() == 1 {
+        if !recreated && self.policy == *initial {
+            return None;
+        }
+        let end = self
+            .entries
+            .iter()
+            .position(|entry| {
+                matches!(entry.what, What::Changed { .. })
+                    || (recreated && matches!(entry.what, What::Message { .. }))
+            })
+            .unwrap_or(self.entries.len());
+        if end == self.entries.len() {
             self.policy = *initial;
             return None;
         }
-        let remaining = self.entries.split_off(1);
+        let remaining = self.entries.split_off(end);
         let entries = std::mem::replace(&mut self.entries, remaining);
         Some(Caught { group: self.group.clone(), policy: *initial, entries, more: true })
     }
@@ -1295,8 +1307,8 @@ impl<S: Store> Messaging<S> {
                 What::Created { initial_policy, .. } => {
                     group.log.clear();
                     group.members.clear();
+                    ringing.clone_from(initial_policy.as_deref().unwrap_or(&group.policy));
                     if let Some(initial_policy) = initial_policy {
-                        ringing = (**initial_policy).clone();
                         paused = initial_policy.paused;
                     }
                 }

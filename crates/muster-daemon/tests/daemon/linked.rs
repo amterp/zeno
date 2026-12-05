@@ -552,7 +552,20 @@ fn an_older_link_joins_with_the_home_daemons_lua_group_policy() {
     );
     join(&mut home, &builder, "builder", "review");
     let mut replica = far.connect();
-    let name = join(&mut replica, &critic, "critic", "review");
+    let joined = expect(
+        &mut replica,
+        msg(
+            &critic,
+            Asked::Join(msg_request::Join {
+                name: Some("critic".into()),
+                group: Some("review".into()),
+            }),
+        ),
+        proto::Outcome::Done,
+    );
+    let Some(Answer::Joined(joined)) = &msg_answer(&joined).answer else { panic!("{joined:?}") };
+    let name = joined.group.clone().unwrap();
+    assert!(joined.groups.contains(&name));
     let peer = name.strip_prefix("review@").expect("review is kept on the other machine");
     let groups = expect(
         &mut replica,

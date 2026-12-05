@@ -2398,11 +2398,16 @@ fn a_replica_reads_lua_group_defaults_before_a_later_policy_change() {
             }
             let Reply::Caught(caught) = reply else { unreachable!() };
             if older && after == 0 {
-                assert_eq!(caught.entries.len(), 1);
                 assert!(matches!(
                     caught.entries[0].what,
                     What::Created { initial_policy: None, .. }
                 ));
+                assert!(
+                    caught.entries.iter().any(|entry| matches!(entry.what, What::Joined { .. }))
+                );
+                assert!(
+                    caught.entries.iter().all(|entry| !matches!(entry.what, What::Changed { .. }))
+                );
             }
             if caught.more && old_page.is_none() {
                 old_page = Some(caught.clone());
@@ -2424,6 +2429,37 @@ fn a_replica_reads_lua_group_defaults_before_a_later_policy_change() {
             );
         }
     }
+}
+
+#[test]
+fn a_replica_of_a_recreated_group_drops_the_previous_lua_policy() {
+    let mut wire = Wire::new();
+    let (builder, critic) = (session("builder"), session("critic"));
+    let quiet = Policy { ring: BTreeMap::new(), ..Policy::default() };
+    wire.laptop.set_group_defaults(GroupDefaults::new(Some(quiet), BTreeMap::new()).unwrap());
+    wire.join(Side::Laptop, &builder, Some("builder"), "review");
+    wire.join(Side::Devenv, &critic, Some("critic"), "review");
+    let head = wire.devenv.log("review@lap", 0).unwrap().last().unwrap().seq;
+    assert!(wire.devenv.policy("review@lap").unwrap().ring.is_empty());
+    wire.losing = true;
+
+    let now = wire.tick();
+    let (home, sessions) = wire.split(Side::Laptop);
+    home.group_delete(&builder, "review", sessions).unwrap();
+    home.set_group_defaults(GroupDefaults::default());
+    home.group_new(&builder, "review", None, sessions, now).unwrap();
+    let joined = home.answer(
+        &Side::Laptop.peer(),
+        Call::Join { name: "critic".into(), group: "review".into(), head, was: None },
+        sessions,
+        now,
+    );
+    assert!(matches!(joined.reply, Reply::Joined { .. }));
+    wire.post(Side::Laptop, &builder, None, &[], "after recreating the group").unwrap();
+
+    let applied = catch_up(&mut wire, head);
+    assert_eq!(applied.reached, [("critic".to_string(), Reach::Woken)]);
+    assert_eq!(wire.devenv.policy("review@lap"), Some(&Policy::default()));
 }
 
 /// A message between two new ring sets in one batch is rung under the first, the one it was

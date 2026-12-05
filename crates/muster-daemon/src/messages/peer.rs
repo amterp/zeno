@@ -1192,14 +1192,16 @@ fn replicated(
                 messages.let_go(&applied.ended);
                 let holding = messages.hold(&applied.wakes, &applied.answered, &panes);
                 drop(messages);
-                let mut reached = applied.reached;
-                let mut rang = super::ring(shared, holding);
+                let rang = super::ring(shared, holding);
                 if let Some(next) = applied.more {
-                    let (rest, more_rang) = fetch(shared, link, &group, next);
-                    reached.extend(rest);
-                    rang.add(more_rang);
+                    let (shared, link) = (Arc::clone(shared), Arc::clone(link));
+                    let _ = std::thread::Builder::new().name("peer-refetch".to_string()).spawn(
+                        move || {
+                            let _ = fetch(&shared, &link, &group, next);
+                        },
+                    );
                 }
-                (reached, rang)
+                (applied.reached, rang)
             }
             Err(head) => {
                 drop(messages);
