@@ -40,8 +40,10 @@ plugin lacks, which `lua-agent-plugins` requires.
 
 ## 2. Versions
 
-Both contracts stay 0.x. A version is a major and a minor, written `0.9`, and every change to a
-contract raises its minor.
+Both contracts stay 0.x. A version is a major and a minor, written `0.9`. A release that changes a
+contract raises its minor once, however many changes it carries: the first change after a release
+raises it, and the changes that follow before the next release share that minor. So a minor says
+what a release shipped, and two builds of main between releases can share a minor and differ.
 
 - **While a contract is 0.x, a minor may break what was written against the one before.** The
   release notes say when one does.
@@ -54,18 +56,20 @@ contract raises its minor.
 - A plugin says the lowest version it runs on, as `api = "0.2"` in `plugin.toml`. The daemon loads
   it when that version is between the oldest it serves and its own, and otherwise reports
   `needs_api` with both versions. `api` is a string, because a TOML number would read `0.10` as
-  `0.1`. The integer `api = 1` that plugins declare today is refused with a message naming the
-  string to write instead. The person's own `init.lua` has no `plugin.toml`, declares nothing and
-  runs against the daemon's version.
-- The Lua API in the tree calls itself `1`. This document counts that as 0.1, a label given
-  afterward, and the first change that builds part of this document makes it 0.2.
+  `0.1`, and a number is refused with a message naming the string to write. The person's own
+  `init.lua` has no `plugin.toml`, declares nothing and runs against the daemon's version.
+- The Lua API in the tree calls itself `1`, and no release has shipped it. The owner plans no
+  release until this whole design is built, so the first Lua API a release ships is this one, as
+  0.2, and the API for programs takes one minor for all of it. Today's Lua API counts as 0.1, a
+  label given afterward. The first change that builds part of this document makes the tree 0.2 and
+  changes the built-in plugins' `api = 1` to match.
 
 Each contract has a file that says what the last release shipped, and a test that fails when the
 tree changes the contract without raising its version: `muster_api.v0.baseline.proto` for the API,
 which exists, and the reference table of 5.14 for the Lua API, which is new.
 
-Each name below is in the contract from the minor that builds it. The schema's comment on a field
-or request, and the Lua reference's `since` column, record that minor.
+Each name below is in the contract from the minor of the release that first ships it. The schema's
+comment on a field or request, and the Lua reference's `since` column, record that minor.
 
 ## 3. Names
 
@@ -164,13 +168,13 @@ handoff, number included.
 | Fact | Decided by the daemon that runs the pane, from | Present | Kept | Lua event |
 |---|---|---|---|---|
 | `state`, `state_since_ms` | detection, with `stuck`, `waiting` and `done` applied on top. `state_since_ms` dates the value published, where today it dates the detector's state before `waiting` and `done` | always | yes | `pane.state` |
-| `in_reach` | true unless the agent is `working`, `blocked` or `stuck` and no hook of its harness is reading messages for it at that moment | when the pane has an agent | computed | `pane.state` |
+| `in_reach` | true unless the agent is `working`, `blocked` or `stuck` and its harness's hook is not live (below) | when the pane has an agent | computed | `pane.state` |
 | `turn` | what was typed into the pane and what detection saw, with or without a harness that reports its prompts | from an agent's first turn | yes | `pane.turn` |
 | `work` | `turn` and the pane's conversations | from the first turn somebody asked for | yes | `pane.turn` |
 | `rest` | `state` being `idle` or `done`, with no agent starting or being restarted in the pane. In a pane with no agent, its shell having been up past the startup grace with nothing in the foreground | while that holds | yes | `pane.state` |
 | `block` | the terminal's dialog | while a dialog blocks the pane | yes | `pane.state` |
 | `wait` | the agent's declared wait, or a screen rule | while it waits, and after a wait ran out until the next turn | yes | `pane.state` |
-| `unread_input` | the pane's input queue | while its program reads nothing | no | `pane.unread_input` |
+| `unread_input` | the pane's input queue | while its program reads nothing. A pane with an agent is `stuck` exactly while it has this; a pane with no agent can have it and is never `stuck` | no | `pane.unread_input` |
 | `orphan` | learning that the maker closed, from its own record, the maker's daemon, or the app | until the pane closes or its maker is reopened | yes | `pane.maker` |
 | `compacting_itself` | the harness's report that its agent began compacting, or an agent-reported fact named `compacting` | from that report until the context generation next changes | no | `pane.session` |
 | `pending` | the compaction slot and the queue of lines waiting for a ready prompt | always, empty for none | no: what was queued is gone | `pane.changed` |
@@ -204,7 +208,11 @@ Notes on single rows:
   follows a post asking the agent something since it last posted: a post that is not marked
   `no_reply`, is not Muster's own and is not the agent's. A turn begun by a chore, the first one
   included, or by a later wake for nothing new belongs to the stretch before it, if there is one.
-  A turn first seen at a dialog counts from when the dialog appeared.
+  A post begins at most one stretch: the daemon marks it, by its group and entry number, when a
+  turn it woke the pane for begins a stretch, and a later wake or ring for that same post belongs
+  to the stretch it began. A line typed with the type verb is not somebody typing: with
+  `turn_by = "message"` its turn begins a stretch only when one of the posts it wakes the pane for
+  does. A turn first seen at a dialog counts from when the dialog appeared.
   `reported` is true once the agent has posted since the stretch began. The pane's daemon decides
   both from what it did itself, in the order it did it: the posts it woke the pane for and the posts
   it took from the pane, wherever their groups are kept. A correction to `turn.by` corrects `work`
@@ -224,16 +232,23 @@ Notes on single rows:
 - **`orphan`** is present while the pane's maker is closed. `maker` keeps the closed maker's id,
   `since_ms` is when it closed, and `maker_closing` says which closing of that maker this is, a
   number the maker never reuses, so every helper orphaned by one closing carries the same one.
-  Reopening the maker ends the episode, and a later closing begins another. An orphan closes once at
-  rest unless a person took it over, which sets `kept` and publishes the change, where today it
-  publishes nothing.
+  Reopening the maker ends the episode, and a later closing begins another. The maker's daemon
+  gives the closing its number, and every notice of the closing carries it, the app's to another
+  daemon included. A helper's daemon that learns of the reopening late, after a lost link returns,
+  ends the episode then and reopens a helper it closed `with_maker` under that closing, as a
+  reopening on one daemon does today. An orphan closes once at rest unless a person took it over,
+  which sets `kept` and publishes the change, where today it publishes nothing.
 - **`in_reach`** is today's rule for whether a maker can hear its helper, said for every pane: an
-  agent at work hears a post only while a hook of its harness is reading messages for it. It changes
-  when a hook starts or stops reading, with or without a change of `state`, and `pane.state` fires
-  for it.
+  agent at work hears a post only while its harness's hook is live, which means the hook last read
+  messages for it within the message service's live interval, five minutes today. A post between
+  two tool calls is heard. `in_reach` changes with `state`, with a hook's first read, and when the
+  interval runs out with no new read, and `pane.state` fires for each.
 - **`compacting_itself`** is true from when the pane's harness reports that its agent began
   compacting its own context, as Claude Code's hook does, or the agent reports a fact named
-  `compacting`, until the context generation next changes.
+  `compacting`. It clears at the first of three things: the context generation changes, the harness
+  reports that the compaction ended, or the pane next comes to rest in the same generation, which
+  covers a compaction that was abandoned and a report that never came. `pane.session` fires when
+  it is set and when it clears.
 - **`can.type`** says the harness's prompt can be read, so a line can wait for it. Whether the
   prompt is ready now is checked when the line is typed.
 - **`context_generation`** rises whenever the pane's agent begins with a context it did not have:
@@ -479,18 +494,22 @@ When a guard is checked:
   and the generation by then. The daemon takes the first change of context it sees after it typed
   the line, or while it was typing it, to be the line's own, as it does today. No harness says which
   line a new context came from, so a person who clears the context by hand at that moment gets the
-  prompt. From then on the prompt is typed only while `context_generation` stays at that value, and
-  otherwise the verb ends `refused` at step `then`.
+  prompt. From then on the prompt is typed only while `context_generation` stays at that value.
+  Otherwise the verb ends at step `then`: `refused` when none of the prompt was typed, and
+  `unknown` when its text is already in the prompt (4.5).
 
 For compact, clear, type, close and ring, one daemon owns every fact the guards read and checks
 them under the lock it acts with, so the check is exact. A post can depend on three daemons: the
 one that runs the `about` pane, the one that runs a recipient, and the group's home, which appends
 the post. For a post:
 
-- The home checks `holding` as it appends, against its copy of the holding. A caller that read a
-  `stale` holding, to say that a member's machine cannot be reached, passes only while the home's
-  copy is still stale. A ring never passes on a stale one. That check is exact for what the home
-  knows.
+- `holding` is checked by the home of the group the holding is in, against its copy. When the post
+  is appended at that same home, the check is made as it appends, and is exact for what the home
+  knows. When the post goes to another group's home, as a banner about a stalled group does, the
+  holding's home checks before the post is sent on, like the guards below. A daemon asked to check
+  a holding it has no copy of refuses with the guard `holding`. A caller that read a `stale`
+  holding, to say that a member's machine cannot be reached, passes only while the checked copy is
+  still stale. A ring never passes on a stale one.
 - Every other guard is checked once, by the daemon that owns the fact, after the post is taken up
   and before it is sent to the home. The post goes ahead only if each passed.
 - A fact checked that way can change between its check and the append. So a guard on a post
@@ -542,7 +561,7 @@ and keeps it through a restart and a handoff:
 
 | The record says | A repeat |
 |---|---|
-| nothing: the operation is new, or its last try ended having done nothing | is carried out, with the repeat's own fields |
+| nothing, or only a last ending that did nothing: the operation is new, or its last try changed nothing | is carried out, with the repeat's own fields |
 | `queued`: taken up and waiting its turn | does nothing more, and is answered `queued` |
 | `started`: the daemon has begun to act | does nothing more, and is answered `started` |
 | `done` | does nothing, and is answered `done`, marked `already` |
@@ -553,12 +572,15 @@ A repeat is answered from the record alone. Its guards are not checked again and
 not compared, so a repeat of a `done` whose guards would now fail is still answered `done`.
 
 When the daemon that acts restarts or hands off, what it had queued is gone (3.2). A record still
-`queued` then ends `gave_up` with the reason `restarted`, which did nothing and is forgotten, and
-a record `started` becomes `unknown`.
+`queued` then ends `gave_up` with the reason `restarted`, which did nothing, and a record `started`
+becomes `unknown`.
 
-An ending that did nothing is forgotten: `refused`, `gave_up`, `cancelled` or `superseded` before
-anything was typed. Every other ending is remembered, by the daemon that carried the verb out,
-for 24 hours. For a post, the group's home keeps the operation in the post's own log entry, as
+An ending that did nothing does not stand in the way of a new try: `refused`, `gave_up`,
+`cancelled` or `superseded` before anything was typed. A repeat after one is carried out. The
+daemon that acts still keeps it for 24 hours as the operation's last ending, so `api.operation`
+and a plugin's `pane:intent` can say how the last try ended to a caller that missed it. Every
+other ending is remembered for 24 hours, by the daemon that carried the verb out, and answers
+every repeat. For a post, the group's home keeps the operation in the post's own log entry, as
 today.
 
 A caller that wants at least once, where it accepts a second copy over none, answers `unknown`
@@ -575,9 +597,10 @@ However long the dialog stays up, a repeat does nothing:
 A plugin keeps at most 64 remembered operations for each pane and 2048 in all. Past either, the
 oldest is forgotten and `muster plugin status` says so.
 
-A Lua call that names no `operation` gets one no other call will ever have, so nothing is
-remembered for it and nothing dedupes it. Today's `#1`, `#2` names, which restart at a reload and
-collide with what is still in flight, are gone.
+A Lua call that names no `operation` gets one no other call will ever have, so no later call
+repeats it. Both daemons still record it under that id as they record any other, so one call
+resent across a lost link is carried out once. Today's `#1`, `#2` names, which restart at a reload
+and collide with what is still in flight, are gone.
 
 **Cancel** takes back whatever an operation has queued and not typed, which ends that work
 `cancelled`, at step `then` when its first line was already taken. It takes back nothing already
@@ -586,6 +609,15 @@ other, and one that did something stays remembered. A cancel that finds nothing 
 costs nothing against any limit. Cancel is not an intent: it has no operation of its own and no
 ending of its own, so it can no longer report `done` for work it did not find. A caller cancels only
 its own operations.
+
+A cancel for work on another machine has two cases. Work the daemon that was asked has not sent
+yet is retired there, and is never sent. For a try already sent, that daemon stops resending it and
+sends the cancel instead, again each time a link returns, until the daemon that acts acknowledges
+it. The daemon that acts marks the try withdrawn, so a late copy of the try does nothing. Until it
+answers, the try is still in flight to its caller. It then ends `cancelled` if it was withdrawn
+before it acted, and as it really ended if not. With no answer by the try's deadline it ends
+`unknown` with `no_answer`. `forget` frees the name at once for a new use, and the runtime keeps the
+old use's binding until its cancel is acknowledged.
 
 A caller that wants to act again after an ending that is remembered names a new operation. A plugin
 does that with `forget` (5.4).
@@ -603,13 +635,15 @@ A verb ends once, in one of these ways:
 | `superseded` | a person's or a program's request replaced it | `IntentEnded` |
 | `unknown` | it may have happened | UNKNOWN |
 
-`step` says how far a compact or clear got when it did not end `done`: `line` when its first line
-was never taken, `then` when the line was taken and the `then_prompt` was not typed. With `step`
-`then` the outcome is about the prompt alone: the first line took effect, and `refused`, `gave_up`,
-`cancelled` or `superseded` says why the prompt was never typed.
+`step` names the step the outcome is about, for a compact or clear that did not end `done`: `line`
+is its first line, and `then` is its `then_prompt`. With `step` `then` the first line took effect.
+The two steps follow one rule. `refused`, `gave_up`, `cancelled` and `superseded` are said of a step
+only while it has written nothing. Once a step's text is in the prompt and may yet be taken, it
+ends `unknown` with `interrupted`, whatever stopped the daemon: a guard, a changed generation, the
+deadline or a restart. So a `then_prompt` never typed ends `refused` at step `then`, and one left
+in the prompt ends `unknown` at step `then`.
 
-`gave_up` is only ever said of a step known to have done nothing. A verb whose line was typed and
-left in the prompt, or that was sent to another machine and not answered, ends `unknown`.
+A verb that was sent to another machine and not answered also ends `unknown`.
 `unknown` has two reasons, and they differ in what a repeat does:
 
 | Reason | Who is unsure | A repeat |
@@ -617,9 +651,17 @@ left in the prompt, or that was sent to another machine and not answered, ends `
 | `no_answer` | the daemon that sent it: the other machine did not answer by the deadline | asks that machine again under the same operation, and is answered from its record (4.4) |
 | `interrupted` | the daemon that acts: it restarted partway, or left the line in the prompt | is answered `unknown`. Only a new operation tries again, which a plugin gets with `forget` (5.4) |
 
-`give_up_after` defaults to ten minutes for every verb. It sets one deadline when the verb is
-first submitted, and a resend to another machine carries that same deadline. A new try after an
-ending gets a new one.
+`give_up_after` defaults to ten minutes for every verb, and sets a try's deadline when the try is
+first submitted. A try is one attempt at an operation, with an id the daemon that was asked gives
+it. That daemon resends an unanswered try when a link returns, under the same id and deadline, and
+the daemon that acts takes up a try it has no record of only before that deadline.
+
+A caller's repeat after `unknown` with `no_answer` is not a resend. The daemon that was asked
+first asks the daemon that acts how the last try stands. With a record of it there, the repeat is
+answered from the record. With none, that try never arrived: the repeat then begins a new try,
+with a new id and a new deadline, and the old one is marked withdrawn as a cancelled try is (4.4).
+For a plugin this happens no sooner than `retry_at_ms`, which a `no_answer` ending carries like
+any ending that did nothing (5.4).
 
 `lost` is gone. Today it means the link to another machine dropped, and each plugin answers it
 with `muster.retry`. Now the daemon that holds the intent sends it again under the same operation
@@ -673,9 +715,13 @@ and replaced only when a newer app takes over its panes. So:
   protocol minor has it (6.5).
 - A verb for a daemon older than that is refused `peer_too_old` by the daemon that was asked. It
   is never sent in an older form that would leave out a guard or the operation.
+- Having the envelope is not enough: a decoder that ignores a guard it does not know would act
+  unguarded. The daemon protocol's schema records the minor each field and enum value came in, and
+  the daemon that was asked refuses `peer_too_old` when the request sets one, nested in `expect`
+  included, that is newer than the peer's minor.
 - An older daemon's panes and groups are still shown, without the fields it does not send, from the
   first build that has the feed of 6.5. A daemon older than that is shown as `too_old` until it is
-  replaced.
+  replaced (Fencil: `linked-daemons-older-than-the-feed`).
 
 ## 5. The Lua API
 
@@ -701,8 +747,9 @@ except through `muster`. The sandbox keeps `os.time`, `os.date` and `os.clock`. 
 ### 5.2 Events
 
 `muster.on(kind, opts, fn)` registers a listener, and `opts` may be left out. `kind` is one kind,
-a list of kinds, or a prefix ending in `.*`. A kind no daemon sends is an error at load, so a
-listener can no longer wait forever on `pane.turn` as it can today.
+a list of kinds, or a prefix ending in `.*`. A built-in kind no daemon sends is an error at load,
+so a listener can no longer wait forever on `pane.turn` as it can today. A kind under `plugin.` is
+checked only for its form, since the plugin that emits it may load later or not have emitted yet.
 
 Every event table has `kind` and `at_ms`. An event about a pane has `pane`, its id. An event about
 a group has `group`. An event's own fields never reuse those four names. Nothing else is on every
@@ -717,7 +764,7 @@ event: `owned`, `session`, `context` and `rev` are gone, and a handler reads the
 | `pane.changed` | any field of a pane's record changes, except `title` and `last_input_at_ms` | `changed`: the names of the top-level fields that changed |
 | `pane.state` | `state`, `state_source`, `in_reach`, `rest`, `block` or `wait` changes | `from`, `to`, `from_source`, `source` |
 | `pane.facts` | a fact changes | `changed`: the facts' names |
-| `pane.session` | `session`, `context_generation` or `compacting_itself` changes | `from`, `to`, `change`: `new`, `cleared` or `compacted` |
+| `pane.session` | `session`, `context_generation` or `compacting_itself` changes | `from` and `to`, the session ids, equal when the session stayed; `change`: `new`, `cleared` or `compacted`, absent when only `compacting_itself` changed |
 | `pane.harness` | `harness` or `can` changes | `from`, `to` |
 | `pane.moved` | `directory` changes | `from`, `to` |
 | `pane.unread_input` | `unread_input` appears, changes or clears | |
@@ -754,7 +801,8 @@ carries the entry where it carried `seq`, `from`, `to` and `body` flat, and `msg
 `opts` narrows a listener: `pane` (an id or callsign), `harness`, `group`, and `scope`. `scope =
 "local"`, the default, hears events about panes this daemon runs and groups it keeps. `scope =
 "all"` also hears them about panes and groups on linked machines, where today it hears no pane
-event from them.
+event from them. `intent.ended` and `banner.answered` are about the plugin's own calls, so they
+reach its listeners whatever `scope` says and wherever the pane or group is.
 
 The runtime delivers events in batches. Everything one report from a pane changed is one batch,
 and each record a linked daemon publishes is one. Within a batch every listener runs before any
@@ -762,7 +810,8 @@ watch (5.5), and every read a handler makes sees the records as they stand after
 
 Where a plugin is turned off for a pane (`enabled = false` in that pane's settings), the runtime
 delivers it no event about that pane and no watch runs for it, and it cancels whatever the plugin
-has queued for that pane that has not started.
+has queued for that pane that has not started. Two kinds are held and delivered when the plugin is
+turned on again: `intent.ended` for what had already started, and `banner.answered` (5.9).
 
 ### 5.3 Reading
 
@@ -808,9 +857,11 @@ runtime decides what that takes:
 - In flight: nothing is submitted, and the same intent comes back.
 - Remembered (4.4): nothing is submitted, and the intent comes back as it ended, with `already`
   for a `done`.
-- Ended `unknown` with `no_answer`: the daemon that acts is asked again, not before `retry_at_ms`.
+- Ended `unknown` with `no_answer`: the daemon that acts is asked how the try stands, not before
+  `retry_at_ms`, and its answer decides between the recorded ending and a new try (4.5).
 - Ended in a way that did nothing: it is submitted again with the call's own fields, but not before
-  `retry_at_ms`, which every such ending carries. That is the ending plus `retry_after`. Left out,
+  `retry_at_ms`, which every such ending and every `no_answer` carries. That is the ending plus
+  `retry_after`. Left out,
   `retry_after` is five seconds and doubles with each ending in a row up to five minutes; given, it
   is used as it is. `retry_after = false` never submits again under that operation, and the runtime
   remembers that as it remembers a `done`. Two endings allow a repeat whatever `retry_after` says,
@@ -950,8 +1001,12 @@ Muster's banner, and decorations on a pane (5.8). The first two are in the `ui` 
 **`ui.banner{ body, about, options, operation, ... }`** tells the person something in Muster's
 banner. It is the post verb addressed to the person, so it takes every field, guard and operation
 rule of section 4 and returns an intent. `about` names the pane it concerns, which the banner
-leads to. With no `group`, a banner about a pane is posted in the conversation between the person
-and that pane, chosen as 4.2 says, as today.
+leads to and the pane its guards read, and it decides nothing else when a conversation is named.
+The conversation is the `group` when one is given, otherwise the one `between` names, otherwise the
+one between the person and the `about` pane, chosen as 4.2 says, as today. `between`, here and in
+any post, may name a pane that has closed, on this machine or a linked one, for as long as its
+daemon has not forgotten it. That is how a notice about a closed maker's helpers reaches the
+maker's conversation.
 
 When the person answers, the plugin hears `banner.answered` with `operation`, `pane` and the
 `data` the banner was raised with, and either `answer`, the option picked, or `reply`, the text
@@ -995,8 +1050,12 @@ and `membership`, with `paused` for a group that starts paused.
 - The daemon's own fallback and the built-in `conversation` plugin's declaration are one value, so
   a group made before any plugin has loaded starts as one made after.
 - Declarations from several plugins merge field by field, a later layer's field replacing an
-  earlier one's. A field given as an empty list replaces, and a field left out does not. Today the
-  later plugin replaces the earlier one's whole policy.
+  earlier one's, and within one layer the plugin later in name order replacing the earlier. A field
+  given as an empty list replaces, and a field left out does not. Today the later plugin replaces
+  the earlier one's whole policy.
+- A named group starts with the merged `default`, with the fields of its merged named rule laid
+  over it. So a rule that gives only `delivery` keeps the default's `may_override`. Today a named
+  rule is a whole policy and takes nothing from the default.
 - A plugin may call it at load and from a `config.changed` listener, and its last call replaces
   its earlier one. So a changed setting reaches the next group without a reload, which today it
   does not.
@@ -1096,12 +1155,18 @@ reference from that table, and four tests hold it:
 | `msg.history`, `msg.ack` | today | |
 | `msg.post` | today | `delivery` replaces `urgent` and `when_idle`; `options` replaces `answers`; takes `between`, `about`, `expect`, `unless` |
 | `msg.ring` | new | `msg.wake_again` under the verb's name, without its guard (4.3) |
-| `plugin.run_action` | today | takes `operation`; `pane` is the pane acted on and `caller_pane` the caller's; an unknown action is refused `NO_ACTION`, and one that needs a window `NEEDS_WINDOW` |
+| `plugin.run_action` | today | `pane` is the pane acted on and `caller_pane` the caller's; an unknown action is refused `NO_ACTION`, and one that needs a window `NEEDS_WINDOW` |
 | `plugin.list_actions` | new | the catalog of 5.11: each action's id, title, arguments, whether it takes a pane and whether it needs a window |
 | `plugin.run_command` | today | `pane` and `caller_pane` as for `run_action` |
 
 In a schema, `expect` is a message with one `optional` field for each field of 4.3 and a list,
 `absent`, of the fields expected absent.
+
+Section 4's `operation` is taken by the six verbs' requests and by nothing else. An action or a
+command takes none: the verbs its handler calls carry their own, and a program that lost an
+action's answer has no way to ask for it again. The requests marked today that already carry a
+request id of their own, `pane.new` among them, keep it, and `api.operation` and `api.cancel` know
+nothing of those ids.
 
 A queued verb, which is compact, clear or type, is answered as soon as it is queued or refused,
 and the answer carries `standing` and the `submission` number its ending will carry:
@@ -1219,9 +1284,23 @@ today's:
 
 | Line | Keys |
 |---|---|
-| snapshot | `type` (`snapshot`), `api`, `daemon_api`, `epoch`, `through`, `sources`, `panes`, `plugin_records` |
-| an event | `type` (the event's name in snake case), `epoch`, `number`, `source`, and the event's message under one key: `pane`, `status`, `removed_source`, `record`, `event` or `intent` |
+| snapshot | `type` (`snapshot`), `api`, `daemon_api`, `epoch`, `through`, `sources`, `panes`, and `plugin_records` when the subscription includes plugins, which `muster events` always asks for |
+| an event | `type` (the event's name in snake case), `epoch`, `number`, `source`, and one more key, which the table below gives |
 | the end | `type` (`ended`), the fields of the API's `Ended`, and `resubscribe` |
+
+The key an event adds, and what is under it:
+
+| `type` | Key | Holds |
+|---|---|---|
+| `pane_appeared`, `pane_changed` | `pane` | the event's `pane` field, a whole `Pane` |
+| `pane_closed` | `pane` | the event's `pane` field, the pane's id alone |
+| `source_changed` | `status` | the event's `status` field |
+| `machine_removed` | `removed_source` | the event's `source` field, renamed because the envelope has a `source` |
+| `plugin_record_set`, `plugin_record_removed` | `record` | the event's whole message |
+| `plugin_event` | `event` | the event's whole message |
+| `intent_ended` | `intent` | the event's whole message, `IntentEnded` (6.2) |
+
+These are today's keys, with `intent_ended` added. A new event says its key in this table.
 
 A message prints by one mechanical rule:
 
@@ -1266,10 +1345,10 @@ is named below.
 One thing is not carried over: what today's plugins saved about notices already sent, which is
 `nudged`, the `told_` keys, `maker_told`, `wait_noticed` and `previously_told`. On the first
 takeover by the release that ports a plugin, a notice already sent for an episode that is still live
-can be sent once more. Muster is before version one and keeps no import path for the old keys, and
-the release notes say so. The tests of importing an older daemon's markers go with the markers. A
-handoff between two daemons that both have the port repeats nothing, since each operation's record
-goes with the store, and the handoff tests hold that.
+can be sent once more. Muster is before version one and keeps no import path for the old keys
+(Fencil: `plugin-ports-import-no-old-markers`), and the release notes say so. The tests of importing
+an older daemon's markers go with the markers. A handoff between two daemons that both have the port
+repeats nothing, since each operation's record goes with the store, and the handoff tests hold that.
 
 ### 8.1 `compaction`
 
@@ -1395,9 +1474,6 @@ the person which orphans are still running.
       if unread then
         return { kind = "stuck", episode = unread.number, guard = { "unread_input" },
                  since_ms = unread.since_ms, from_ms = unread.since_ms }
-      elseif pane.state == "stuck" then
-        return { kind = "stuck", episode = pane.state_since_ms, guard = { "state" },
-                 since_ms = pane.state_since_ms, from_ms = pane.state_since_ms }
       elseif block then
         return { kind = "blocked", episode = block.number, guard = { "block" },
                  since_ms = block.since_ms, from_ms = block.since_ms }
@@ -1556,6 +1632,9 @@ the cost on the pane, publishes it for a dashboard, and lets the person change o
 from the omni bar.
 
     -- plugin.toml:  name = "budget", api = "0.2"
+    -- The limit is compared when an answer is heard, in the handler that acts on it. The close
+    -- it then submits is guarded by the session alone, so a limit changed in the moment between
+    -- the answer and the close does not stop it.
     --   [settings.limit_usd]  type = "number", default = 20
 
     local STOP = "Stop it"
@@ -1696,8 +1775,8 @@ Each line is a change to the tree. The card that builds it cites the section.
     store, operations and banners; arrays survive JSON and `muster.null` holds a place in one;
     `muster.at` is new and `muster.every` returns a timer; `durable`; decorations take `kind` and
     `text`; `pane:emit`; an action or command says when it is `interactive`.
-    `muster.group_defaults` merges field by field, may be called again, and shares one default
-    with the daemon.
+    `muster.group_defaults` merges field by field, lays a named rule over the default, may be
+    called again, and shares one default with the daemon.
 18. Calls that change shape or go: `muster.holding` takes a filter table; `muster.cancel` takes an
     operation; `muster.busy`, `muster.retry`, `muster.tell_person` and the nine intent calls are
     gone; an action carried to another machine keeps its caller.

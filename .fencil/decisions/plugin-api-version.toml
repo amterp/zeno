@@ -33,3 +33,18 @@ One rule for both contracts, and a daemon that knows the oldest version it still
 a plugin written before a breaking change instead of loading it into errors. A string because a
 TOML number reads 0.10 as 0.1.'''
 change = "The version takes the public API's form and rule, after the owner ruled that both contracts stay 0.x (contracts-stay-0x). An integer that only rises cannot say that a change broke plugins."
+
+[[revisions]]
+id = "1ob3hwap"
+base = "wjc7war1"
+date = 2026-12-05
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A major and a minor, as the API for programs has, declared by a plugin as a string, `api = \"0.2\"` in plugin.toml: the lowest version it runs on. A release that changes the Lua API raises the minor once, however many changes it carries: the first change after a release raises it and the rest share it, so a minor says what a release shipped. While it is 0.x a minor may break plugins. The daemon loads a plugin whose version is between the oldest it still serves and its own, and otherwise reports `needs_api` with both. The API as built on 2026-12-05 is 0.1. It stays separate from the daemon protocol's version and the public API's."
+why = '''
+One rule for both contracts, and a daemon that knows the oldest version it still serves can refuse
+a plugin written before a breaking change instead of loading it into errors. A string because a
+TOML number reads 0.10 as 0.1.'''
+change = "Says how often the minor rises: once for each release that changes the API, which is what the test against the last release's copy checks. The earlier wording read as once for each change."
