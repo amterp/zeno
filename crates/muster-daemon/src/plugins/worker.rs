@@ -535,8 +535,11 @@ impl Worker {
     }
 
     fn resync(&mut self, dropped: u64, plugin: Option<&PluginId>) {
-        if plugin.is_none() {
-            self.enabled_during_restore.clear();
+        match plugin {
+            Some(plugin) => {
+                self.enabled_during_restore.remove(plugin);
+            }
+            None => self.enabled_during_restore.clear(),
         }
         self.reconfigure();
         if dropped > 0 {
