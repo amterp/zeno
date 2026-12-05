@@ -22,6 +22,12 @@
       "body": "Amended after the second design review of `docs/contracts.md`: `api.operation` and `api.cancel` say what they take and which daemon answers them.",
       "author": "Alexander Terp",
       "created_at_millis": 1796497270295
+    },
+    {
+      "id": "c_3C6eCk968",
+      "body": "Amended after the fourth design review of `docs/contracts.md` (2026-12-05): only the six verbs' requests take section 4's `operation`; requests with a request id of their own, `pane.new` among them, keep it, and `api.operation` and `api.cancel` know nothing of those. `api.operation` can answer the last ending of a try that did nothing, for 24 hours.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796498590461
     }
   ],
   "created_at_millis": 1796493526287,
@@ -35,7 +41,7 @@
   ],
   "title": "The API offers programs the verbs: pane.type, msg.ring, api.cancel, api.operation, guards on close and post, and IntentEnded",
   "type": "feature",
-  "updated_at_millis": 1796497270295,
+  "updated_at_millis": 1796498590462,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796493526287}
   ]

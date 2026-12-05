@@ -28,6 +28,12 @@
       "body": "Amended after the second design review of `docs/contracts.md`: the golden file is held to a shipped copy of itself, so editing the file alone cannot hide a change within one minor.",
       "author": "Alexander Terp",
       "created_at_millis": 1796497269814
+    },
+    {
+      "id": "c_3C6eCTFIh",
+      "body": "Amended after the fourth design review of `docs/contracts.md` (2026-12-05): section 7 now has a table of the one key each event adds to its line and what it holds: `pane_changed` holds a whole pane under `pane`, `pane_closed` the id alone, `machine_removed` its source under `removed_source`, and `intent_ended` its message under `intent`. The golden file is recorded to that table.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796498590295
     }
   ],
   "created_at_millis": 1796490613344,
@@ -44,7 +50,7 @@
   ],
   "title": "A golden file holds the muster events --json stream, and a oneof prints its name",
   "type": "chore",
-  "updated_at_millis": 1796497269814,
+  "updated_at_millis": 1796498590295,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490613344}
   ]

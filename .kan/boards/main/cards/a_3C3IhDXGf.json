@@ -34,6 +34,12 @@
       "body": "Amended after the second design review of `docs/contracts.md`: the feed carries shared groups as well as panes and gets a wire check an API floor bump cannot loosen; a daemon built before the feed is shown as `too_old` and gets no second feed; and the envelope carries the Lua-only holding guard.",
       "author": "Alexander Terp",
       "created_at_millis": 1796497268087
+    },
+    {
+      "id": "c_3C6eAZSgI",
+      "body": "Amended after the fourth design review of `docs/contracts.md` (2026-12-05): the daemon that was asked refuses `peer_too_old` when a request sets any field or enum value, nested in `expect` included, newer than the peer's protocol minor (section 4.6), so the daemon protocol's schema records the minor of each. A cancel for a try already sent is sent to the acting daemon until acknowledged, and a withdrawn try's late copy does nothing (4.4). The mixed-version test for a guarded close uses two daemons that both have the envelope and the verb.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796498589119
     }
   ],
   "created_at_millis": 1796490613915,
@@ -51,7 +57,7 @@
   ],
   "title": "What one daemon asks of another is versioned with the daemon protocol, and every verb is carried or refused",
   "type": "enhancement",
-  "updated_at_millis": 1796497268087,
+  "updated_at_millis": 1796498589119,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490613915}
   ]

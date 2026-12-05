@@ -27,6 +27,12 @@
       "body": "One more amendment from the design review of `docs/contracts.md`, section 5.10: a plugin may call `muster.group_defaults` at load and again from a `config.changed` listener, and its last call replaces its earlier one, so a changed setting reaches the next group without a reload. In a merge, a field given as an empty list replaces and a field left out does not. A policy's fields are `delivery`, `may_override`, `ring`, `allow` and `membership`, with `paused` for a group that starts paused.",
       "author": "Alexander Terp",
       "created_at_millis": 1796496190625
+    },
+    {
+      "id": "c_3C6eBmfeQ",
+      "body": "Amended after the fourth design review of `docs/contracts.md` (2026-12-05): section 5.10 adds two rules: within one layer the plugin later in name order wins a field, and a named group starts with the merged `default` with its named rule's fields laid over it, where today a named rule is a whole policy.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796498589867
     }
   ],
   "created_at_millis": 1796490612186,
@@ -40,7 +46,7 @@
   ],
   "title": "muster.group_defaults: one default shared with the daemon, declarations merged per key, one creation entry, and a config setting",
   "type": "bug",
-  "updated_at_millis": 1796496190625,
+  "updated_at_millis": 1796498589867,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490612186}
   ]
