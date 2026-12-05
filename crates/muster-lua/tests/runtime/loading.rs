@@ -106,7 +106,7 @@ fn group_defaults_follow_load_order_and_fall_back_when_a_provider_is_lost() {
         builtin.clone(),
         plugin(
             "mine",
-            r#"muster.group_defaults{ default = {}, named = { review = { urgent = {} } } }"#,
+            "muster.group_defaults{ default = {}, named = { review = { urgent = {} } } }",
         ),
     ]);
     let defaults = bench.runtime.group_defaults();

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use muster_msg::{GroupDefaults, Policy};
 use serde::Deserialize;
 
-use crate::host::Json;
+use crate::host::{Json, JsonMap};
 
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
@@ -54,7 +54,7 @@ fn policy(value: Json) -> Result<Policy, String> {
 }
 
 fn empty_list(value: &mut Json) {
-    if value.as_object().is_some_and(|fields| fields.is_empty()) {
+    if value.as_object().is_some_and(JsonMap::is_empty) {
         *value = Json::Array(Vec::new());
     }
 }

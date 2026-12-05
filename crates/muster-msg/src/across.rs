@@ -478,13 +478,13 @@ pub enum Reply {
 
 impl Reply {
     pub fn for_older_peer(&mut self) {
-        let caught = match self {
-            Reply::Joined { caught, .. }
-            | Reply::Left { caught }
-            | Reply::Caught(caught)
-            | Reply::Posted { caught, .. }
-            | Reply::Refused { caught: Some(caught), .. } => caught,
-            _ => return,
+        let (Reply::Joined { caught, .. }
+        | Reply::Left { caught }
+        | Reply::Caught(caught)
+        | Reply::Posted { caught, .. }
+        | Reply::Refused { caught: Some(caught), .. }) = self
+        else {
+            return;
         };
         if let Some(initial) = caught.take_initial_page() {
             *caught = initial;
@@ -1346,23 +1346,27 @@ impl<S: Store> Messaging<S> {
         }
         self.tell_the_human_if_changed(&key, human_left, ring_before.as_ref(), &mut posted);
         keep_last_human_wake(&mut posted.wakes);
-        self.unanswered.remove(&key);
-        let more = more.then(|| self.groups[&key].head());
+        Ok(self.finish_page(&key, posted, more))
+    }
+
+    fn finish_page(&mut self, key: &str, posted: Posted, more: bool) -> Applied {
+        self.unanswered.remove(key);
+        let more = more.then(|| self.groups[key].head());
         // Only once the batch reaches the home's head: until then a member may yet rejoin in a
         // later page, and one joining now may not have reached its Joined entry.
-        let ended = if more.is_none() { self.let_go_of(&key) } else { Vec::new() };
+        let ended = if more.is_none() { self.let_go_of(key) } else { Vec::new() };
         let unsaved = match self.save() {
             Err(Refusal::Store { error }) => Some(error),
             _ => None,
         };
-        Ok(Applied {
+        Applied {
             reached: posted.reached,
             wakes: posted.wakes,
             answered: posted.answered,
             ended,
             unsaved,
             more,
-        })
+        }
     }
 
     /// What the windows show for the human may be stale after a batch: nothing waits once it

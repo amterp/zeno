@@ -666,6 +666,30 @@ pub(crate) struct Group {
 }
 
 impl Group {
+    fn restore(mut policy: Policy, log: Vec<Entry>, after: u64) -> Group {
+        let mut members = BTreeSet::new();
+        for entry in &log {
+            match &entry.what {
+                What::Created { initial_policy: Some(initial), .. } => {
+                    policy = (**initial).clone();
+                }
+                What::Joined { who } => {
+                    members.insert(who.clone());
+                }
+                What::Left { who } => {
+                    members.remove(who);
+                }
+                What::Changed { change: Change::SetPolicy, policy: Some(set), .. } => {
+                    policy = Policy { paused: policy.paused, ..(**set).clone() };
+                }
+                What::Changed { change: Change::Paused, .. } => policy.paused = true,
+                What::Changed { change: Change::Resumed, .. } => policy.paused = false,
+                _ => {}
+            }
+        }
+        Group { policy, members, log, home: None, after }
+    }
+
     /// A replica of a group kept on `machine` that holds nothing yet, until its home sends it.
     pub(crate) fn replica(machine: &str) -> Group {
         Group {
@@ -757,37 +781,8 @@ impl<S: Store> Messaging<S> {
                 retired.insert(name, after);
                 continue;
             }
-            let mut members = BTreeSet::new();
-            let mut set: Option<Policy> = None;
-            let mut paused: Option<bool> = None;
-            for entry in &log {
-                match &entry.what {
-                    What::Created { initial_policy: Some(policy), .. } => {
-                        set = Some((**policy).clone());
-                        paused = Some(policy.paused);
-                    }
-                    What::Joined { who } => {
-                        members.insert(who.clone());
-                    }
-                    What::Left { who } => {
-                        members.remove(who);
-                    }
-                    What::Changed { change: Change::SetPolicy, policy: Some(policy), .. } => {
-                        set = Some((**policy).clone());
-                    }
-                    What::Changed { change: Change::Paused, .. } => paused = Some(true),
-                    What::Changed { change: Change::Resumed, .. } => paused = Some(false),
-                    _ => {}
-                }
-            }
-            let mut policy = policies.remove(&name).unwrap_or_default();
-            if let Some(set) = set {
-                policy = Policy { paused: policy.paused, ..set };
-            }
-            if let Some(paused) = paused {
-                policy.paused = paused;
-            }
-            groups.insert(name, Group { policy, members, log, home: None, after });
+            let saved = policies.remove(&name).unwrap_or_default();
+            groups.insert(name, Group::restore(saved, log, after));
         }
         // A cursor past its log's head is what a log that lost entries leaves; the next entry
         // would take a number the reader has already passed. A replica's log is not kept, so its
@@ -3304,19 +3299,16 @@ impl<S: Store> Messaging<S> {
                 let mut everyone: Vec<&str> = vec![author];
                 everyone.extend(addressees.iter().map(String::as_str));
                 let group = self.pair_name(&everyone)?;
-                let initial = match self.groups.get(&group) {
-                    Some(kept) => {
-                        kept.policy.delivery_for(&group, author, addressees, delivery)?;
-                        None
+                let initial = if let Some(kept) = self.groups.get(&group) {
+                    kept.policy.delivery_for(&group, author, addressees, delivery)?;
+                    None
+                } else {
+                    let initial = self.group_defaults.get(None);
+                    if let Some(policy) = initial {
+                        policy.member(&group, author, Action::Make)?;
+                        policy.delivery_for(&group, author, addressees, delivery)?;
                     }
-                    None => {
-                        let initial = self.group_defaults.get(None);
-                        if let Some(policy) = initial {
-                            policy.member(&group, author, Action::Make)?;
-                            policy.delivery_for(&group, author, addressees, delivery)?;
-                        }
-                        initial.cloned()
-                    }
+                    initial.cloned()
                 };
                 self.ensure_group(&group, author, initial, now_ms)?;
                 for name in everyone {
