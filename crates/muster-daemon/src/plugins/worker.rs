@@ -676,28 +676,10 @@ impl Worker {
                 self.feed.set_wanted(self.runtime.wanted());
                 self.plugins()
             }
-            Asked::Enable(name) => {
-                let id = match named(&name) {
-                    Ok(id) => id,
-                    Err(refused) => return refused,
-                };
-                let was_loaded = self.runtime.is_loaded(&id);
-                let Some(report) = self.runtime.enable(&id) else {
-                    return no_plugin(&name);
-                };
-                self.listened();
-                if !was_loaded
-                    && matches!(report.outcome, LoadOutcome::Loaded { .. })
-                    && self.phase == Phase::Serving
-                {
-                    if self.restoring() {
-                        self.owed_resync.get_or_insert(0);
-                    } else {
-                        self.resync(0, Some(&id));
-                    }
-                }
-                self.plugins()
-            }
+            Asked::Enable(name) => match named(&name) {
+                Ok(id) => self.enable(&id),
+                Err(refused) => refused,
+            },
             Asked::Push(set) => self.push(*set),
             Asked::Forget(name) => {
                 let id = match named(&name) {
@@ -717,6 +699,25 @@ impl Worker {
                 }
             }
         }
+    }
+
+    fn enable(&mut self, id: &PluginId) -> Reply {
+        let was_loaded = self.runtime.is_loaded(id);
+        let Some(report) = self.runtime.enable(id) else {
+            return no_plugin(id.as_str());
+        };
+        self.listened();
+        if !was_loaded
+            && matches!(report.outcome, LoadOutcome::Loaded { .. })
+            && self.phase == Phase::Serving
+        {
+            if self.restoring() {
+                self.owed_resync.get_or_insert(0);
+            } else {
+                self.resync(0, Some(id));
+            }
+        }
+        self.plugins()
     }
 
     fn run_command(&mut self, asked: super::commands::Invocation) -> Reply {
