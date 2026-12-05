@@ -18,6 +18,12 @@
       "body": "Done 2026-12-05, commit feeee3504. **What the model covers.** `docs/models/verbs.qnt` (Quint, checked with TLC) has one caller that calls, repeats, cancels and forgets; the daemon that was asked with its binding; the daemon that acts with one record for each use; a link that drops, delays, reorders and repeats; a restart of either daemon; a deadline that passes at any moment on each daemon separately; a verb of one step or two; an `expect` guard that changes at any moment; and records that expire. Six properties, stated at the end of section 4.4: a use acts at most once; a try ends at most once for its caller; `done` and any ending at step `then` is said only of a use whose first line was written; after an ending that did nothing, nothing acts under that try's number or a lower one; after `done`, `unknown` with `interrupted` or an ending at step `then`, that try is the use's last; and a pane verb's first line is written only while `expect` holds. **Bounds.** Every reachable state visited, no violation: 2 uses of 2 tries (69,801,346 states, 57 minutes), 1 use of 3 tries (295,986), 1 use of 2 tries (14,866). Each of the ten rules has an instance with the rule off and the checker finds a counterexample in every one; every witness state is reached. Not in the model: clocks as values (the 24 and 48 hours are assumed as an order), liveness, a verb's fields and targets, the answers `queued`, `started` and `already`, and guards other than `expect`; the README lists all of it. **What was cut.** Two rules of the fourth review: asking how the last try stands before a new try, and a separate withdrawn mark. Numbered tries and one record for each use do both. **What was added.** The asked daemon ends a try by itself only while it is owed no answer; a cancel carries its try's number and deadline; the two expiry rules; refusals at the call begin no try; `api.operation` answers `ending` and `record`. Section 4.3 did not contradict the rewrite and is unchanged. **Review.** One round, Codex gpt-6.2-sol at xhigh: 16 findings, 15 accepted (one in part), and one simpler protocol declined (making `no_answer` final, which drops the repeat that replaces `lost` and `muster.retry`). The fixes were checked by TLC and not read again by a reviewer. a_3C3Ii5jKK and a_3C3IhDXGf cite the six properties. **Question for the owner:** should `./dev` check this model? It would put Quint (npm), Node and Java in the gate. The two-use instance takes 57 minutes, so a gate check would be the smaller two instances plus the ten rule-off instances, about a minute in all. My recommendation: not in the gate; keep it a hand check that the README documents, run when sections 4.4 to 4.6 change.",
       "author": "Alexander Terp",
       "created_at_millis": 1796513811594
+    },
+    {
+      "id": "c_3CD68jCbf",
+      "body": "The owner answered the gate question on 2026-12-05: \"Definitely not automatically part of the gate, very rare and deliberate\". Recorded as Fencil `model-checks-outside-the-gate`. The model stays a hand check, run with the README's commands when sections 4.4 to 4.6 change. Nothing in the committed docs needs changing: the README and section 4.4 already say it is not part of `./dev`.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796513963970
     }
   ],
   "created_at_millis": 1796498779733,
@@ -34,7 +40,7 @@
   ],
   "title": "Model how a verb is repeated, cancelled and ended across two machines, and rewrite contracts.md 4.3 to 4.6 from the model",
   "type": "chore",
-  "updated_at_millis": 1796513811814,
+  "updated_at_millis": 1796513963970,
   "history": [
     {"field":"column","value":"in-progress","at":1796498779733},
     {"field":"column","value":"review","at":1796513811814}
