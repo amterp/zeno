@@ -1,0 +1,25 @@
+id = "linked-daemons-older-than-the-feed"
+question = "Does a daemon keep a second way to read the panes and groups of a linked daemon built before the daemon-to-daemon feed of docs/contracts.md, section 6.5?"
+tags = ["daemon", "linked", "upgrade"]
+paths = ["docs/contracts.md", "proto/muster_daemon.proto"]
+
+[[revisions]]
+id = "25rkeqnj"
+date = 2026-12-05
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "No. A linked daemon built before the feed is shown as `too_old`: none of its panes or groups cross the link in either direction, and no verb is sent to it, until a newer app takes its panes over, which replaces it."
+why = '''
+A second read path would be code kept for one upgrade, and Muster keeps no compatibility paths
+before version one. A takeover is what an upgrade does anyway, so the state lasts only until the
+newer app replaces the older daemon. This is one clause of `carried-intent-completions-pushed`,
+recorded alone because it is the part the owner ruled on; the rest of that decision is an agent's
+choice.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-05
+  quote = "agreed on 1 and 2"
+  note = "Question 2 of two numbered questions put to him separately: a daemon built before the new daemon-to-daemon feed would show as too_old and share no panes or groups with a newer one until a takeover replaces it, where the alternative is keeping a second read path for old daemons. He was told the recommendation is to accept too_old."
