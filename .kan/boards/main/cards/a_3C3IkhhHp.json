@@ -3,6 +3,14 @@
   "alias": "the-0-31-0-release",
   "alias_explicit": false,
   "column": "next",
+  "comments": [
+    {
+      "id": "c_3C6Kb0LMp",
+      "body": "From the contracts design (docs/contracts.md, card a_3C3gtMFax): the Lua plugin API that 0.31 ships is the one that design replaces. A plugin declares `api = 1` today, and the design refuses that integer in favor of a version string, removes the nine intent calls and renames most pane fields. The 0.31.0 notes should tell anybody writing a plugin against this release that the Lua API will change in a later minor, and point at docs/contracts.md for where it is going.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796497836702
+    }
+  ],
   "created_at_millis": 1796490616068,
   "creator": "Alexander Terp",
   "description": "`packaging/release-notes/0.31.0.md` is written and misses changes a person upgrading will meet on the first day:\n\n- ⌘K now opens the omni bar, and `clear_screen` moved to ⌘⇧K. This breaks a habit, so it belongs under Changed, in bold.\n- Packages: `muster package` and `[packages]`.\n- `muster forward`, `muster cp`, `muster open` and `muster forward open`.\n- `BROWSER=muster-open` in panes on SSH machines.\n- `muster theme list`.\n\nCompare the notes against `git log 6a93a194c^..HEAD --format=%s` for `feat` commits before the release is cut; this list came from a reviewer reading both, and may not be complete.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
@@ -17,7 +25,7 @@
   ],
   "title": "The 0.31.0 release notes leave out the ⌘K change, packages, forwards, cp and open",
   "type": "docs",
-  "updated_at_millis": 1796490616068,
+  "updated_at_millis": 1796497836702,
   "history": [
     {"field":"column","value":"next","at":1796490616068}
   ]
