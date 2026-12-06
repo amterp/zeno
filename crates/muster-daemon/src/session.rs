@@ -53,7 +53,8 @@ use crate::detect::{self, Detecting, Loaded};
 use crate::effects::{self, Report, Reported, Reports};
 use crate::facts;
 use crate::messages::{
-    Block, Declared, Dispatched, Doorbell, Messages, Over, Peers, StallTold, agent_to_come,
+    Block, BlockNotice, BlockNoticeClaim, Declared, Dispatched, Doorbell, Messages, Over, Peers,
+    StallTold, agent_to_come,
 };
 use crate::operations::{Operations, Record};
 use crate::pane::{Ended, Pane, PaneBody, PaneIo, Process, TerminalPane, Turns, TypedBy, Watching};
@@ -5472,9 +5473,10 @@ impl Session {
                         || (!again && before.agent_state() != proto::AgentState::Blocked))
                 {
                     pane.episodes.block(record, true, new_dialog, state_since::now_ms());
-                    terminal.block = record
-                        .block
-                        .map(|block| Block { since_ms: block.since_ms, person_told: false });
+                    terminal.block = record.block.map(|block| Block {
+                        since_ms: block.since_ms,
+                        notice: BlockNotice::Unsent,
+                    });
                 }
                 if record.screen_unreadable && !before.screen_unreadable {
                     unreadable_warning(&name, record.harness.as_deref());
@@ -7119,14 +7121,13 @@ impl Session {
         Some(close_facts(&self.panes[self.pane_index(pane)?].record))
     }
 
-    /// Takes a plugin's notice to the person about `pane` as told, when it may be: not about a
-    /// quiet pane unless that is a helper, and with `block`, only while the pane is still at the
-    /// dialog it reached then and nobody has told the person of that dialog yet.
-    pub(crate) fn tell_person_about(
+    /// Claims a dialog's notice until the post answers. A quiet pane interrupts the person only
+    /// when it is a helper.
+    pub(crate) fn claim_person_notice(
         &mut self,
         pane: &str,
         block: Option<u64>,
-    ) -> Result<Option<u64>, Refused> {
+    ) -> Result<Option<BlockNoticeClaim>, Refused> {
         let index = self.terminal_index(pane).map_err(|reply| Refused::of("no_pane", reply))?;
         let record = &self.panes[index].record;
         if record.quiet && record.maker.is_none() {
@@ -7143,25 +7144,37 @@ impl Session {
                 format!("block_changed: pane {pane} is no longer at the dialog it reached then"),
             ));
         };
+        let pane_serial = self.panes[index].serial;
         let terminal = self.panes[index].body.terminal_mut().expect("request checked terminal");
-        if dialog.person_told {
-            return Err(Refused::said(
+        match dialog.notice {
+            BlockNotice::Posted => Err(Refused::said(
                 "already_told",
                 format!("already_told: the person was told of pane {pane}'s dialog already"),
-            ));
+            )),
+            BlockNotice::Pending(_) => Err(Refused::said(
+                "busy",
+                format!("busy: pane {pane}'s dialog notice is waiting for its group's home"),
+            )),
+            BlockNotice::Unsent => {
+                let claim = BlockNoticeClaim { pane_serial, block_number: number };
+                terminal.block = Some(Block { notice: BlockNotice::Pending(claim), ..dialog });
+                Ok(Some(claim))
+            }
         }
-        terminal.block = Some(Block { since_ms: dialog.since_ms, person_told: true });
-        Ok(Some(dialog.since_ms))
     }
 
-    /// A notice [`Self::tell_person_about`] took as told for the dialog `pane` reached at
-    /// `since_ms` was not posted after all.
-    pub(crate) fn person_not_told(&mut self, pane: &str, since_ms: u64) {
+    /// Records the answer to the post that claimed this dialog.
+    pub(crate) fn finish_person_notice(
+        &mut self,
+        pane: &str,
+        claim: BlockNoticeClaim,
+        posted: bool,
+    ) {
         if let Some(terminal) = self.terminal_mut(pane)
             && let Some(block) = &mut terminal.block
-            && block.since_ms == since_ms
+            && block.notice == BlockNotice::Pending(claim)
         {
-            block.person_told = false;
+            block.notice = if posted { BlockNotice::Posted } else { BlockNotice::Unsent };
         }
     }
 
@@ -9550,8 +9563,10 @@ fn resumed_dialog(record: &proto::Pane, carried: Option<Block>) -> Option<Block>
         .or(carried.map(|block| block.since_ms))
         .or(record.state_since_ms)
         .unwrap_or_else(state_since::now_ms);
-    let person_told = carried.is_some_and(|block| block.since_ms == since_ms && block.person_told);
-    Some(Block { since_ms, person_told })
+    let posted = carried
+        .is_some_and(|block| block.since_ms == since_ms && block.notice == BlockNotice::Posted);
+    let notice = if posted { BlockNotice::Posted } else { BlockNotice::Unsent };
+    Some(Block { since_ms, notice })
 }
 
 /// A key that leaves the same dialog open keeps its original date for notification timing.
@@ -10540,6 +10555,33 @@ mod tests {
             local_float_revision: 0,
         });
         slave
+    }
+
+    #[test]
+    fn a_dialog_reply_cannot_settle_a_new_pane_with_the_same_id() {
+        let dir = scratch("dialog-notice");
+        let (shared, _events) = session(&dir.join("daemon.state.json"));
+        let mut session = shared.lock();
+        let open_at_dialog = |session: &mut Session, tab| {
+            let slave = adopt_test_pane(session, "p1", tab);
+            let pane = session.panes.last_mut().unwrap();
+            pane.record.agent_state = proto::AgentState::Blocked.into();
+            pane.episodes.block(&mut pane.record, true, true, 1_000);
+            pane.body.terminal_mut().unwrap().block =
+                Some(Block { since_ms: 1_000, notice: BlockNotice::Unsent });
+            assert_eq!(pane.record.block.unwrap().number, 1);
+            slave
+        };
+        let _first_pane = open_at_dialog(&mut session, "t1");
+        let first = session.claim_person_notice("p1", Some(1)).unwrap().unwrap();
+        session.remove("p1", proto::CloseReason::Requested, None);
+        let _next_pane = open_at_dialog(&mut session, "t2");
+        let next = session.claim_person_notice("p1", Some(1)).unwrap().unwrap();
+
+        session.finish_person_notice("p1", first, true);
+        assert_eq!(session.claim_person_notice("p1", Some(1)).unwrap_err().word, "busy");
+        session.finish_person_notice("p1", next, false);
+        assert!(session.claim_person_notice("p1", Some(1)).unwrap().is_some());
     }
 
     #[test]

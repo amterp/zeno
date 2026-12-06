@@ -1065,31 +1065,28 @@ Replaced by [`contracts.md`](contracts.md), section 8.1.
 
 ### 11.7 The wake plugin's delivery contract
 
-This is the contract on today's primitives. [`contracts.md`](contracts.md), section 4.4, says how
-the plugin keeps it on the new ones: it answers an `unknown` ending with a new operation.
-
-`muster wake --in 20m --prompt "..."` schedules a prompt to be typed into a pane later. The
-primitives give it this contract, and the wake card builds to it:
+`muster wake --in 20m --prompt "..."` schedules a prompt to be typed into a pane later.
+The wake stays on disk until it finishes, is cancelled, or its pane is forgotten.
 
 | Moment | What happens |
 |---|---|
 | The command runs | It stores a timer with a stable pane ID and sequence as its key. The command prints the ID and resolved time after saving. |
-| The timer is due | The handler saves a durable backstop and asks `pane:type` with the timer's operation key. Readiness has a 30-minute budget once the wake has its turn. |
-| Another line is waiting, or a restored pane has yet to report its agent | The wake retries while its readiness budget lasts. On the same pane, the earliest due wake tries first. |
-| Delivery ends | `done` and `cancelled` remove the wake. A terminal refusal or timeout also tells the person why. |
-| A delivery's outcome is not known | A try nobody answered (`no_answer`) is called again under the same operation. One cut off partway (`interrupted`) is called again under a new name, since that operation is never tried again. If the saved backstop fires after a restart, it calls the wake again. |
-| The pane closes | The timer waits for reopen. `pane.forgotten` drops it. |
+| The timer is due | The timer wakes the pane's watch. The watch gives the earliest due wake 30 minutes to reach a ready prompt, starting when it gets its turn. It calls `pane:type` under the wake's operation name. |
+| Another line is waiting, or a restored pane has yet to report its agent | The runtime normally spaces retries 30 seconds apart while the readiness budget lasts. A try already in flight may still finish after the deadline, so the watch waits for its outcome. |
+| Delivery ends | `done` and `cancelled` remove the wake. A terminal refusal or timeout also tells the person why in Muster's banner. |
+| Delivery is unanswered | The watch repeats `no_answer` under the same operation so it can recover a late answer. If a try ended `interrupted`, the watch forgets that use and starts a new one under the wake's name. An unknown outcome at the end of the readiness budget gets a fresh budget. |
+| The pane closes | A delivery that finishes after the pane closes still counts. Otherwise the wake waits for reopen, when its readiness budget starts over. It also starts over when a new daemon instance restores the pane. `pane.forgotten` drops the wake. |
 | The harness session changes | The wake follows the pane. `--same-session` guards it against the session ID captured when it was scheduled. |
-| A person cancels the wake | The timer is removed. If a line may be in flight, the plugin cancels its operation with `pane:cancel`. A line already dispatched may still reach the agent. |
+| A person cancels the wake | The watch has no further delivery to make once the timer is removed. If a line may be in flight, the plugin requests cancellation. A line already dispatched may still reach the agent. |
 
 A pending record shows the earliest wake's time, whether delivery is waiting, and the number
 of wakes for the pane. The badge is rebuilt from the timers after load. Neither includes text
 the agent will receive.
 
-The guarantee is at least once. A daemon that crashes after the agent took the line and before the
-plugin unscheduled the key types the prompt again when the backstop fires: the memory of
-submissions does not survive a restart. We accept that: the other choice is a wake that can vanish,
-and a prompt typed twice is visible to the person where a wake that never came is not.
+An accepted wake uses at-least-once delivery when the outcome is ambiguous. A remembered
+`done` survives restart and removes the wake without typing it again. If an interrupted try
+typed the line and the daemon could not record the outcome, a new use can type it twice.
+See section 4.4 of [the verb contracts](contracts.md#44-operations).
 
 ### 11.8 Policies for new conversations
 

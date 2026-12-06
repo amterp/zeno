@@ -21,11 +21,12 @@ pub(super) struct Unposted {
     pub(super) why: String,
     /// The home was asked and its answer never came: it may have posted the notice all the same.
     pub(super) lost: bool,
+    pub(super) operation_not_found: bool,
 }
 
 impl Unposted {
     fn because(why: String) -> Self {
-        Self { why, lost: false }
+        Self { why, lost: false, operation_not_found: false }
     }
 }
 
@@ -72,6 +73,7 @@ pub(super) fn post_at_home_then(
             Err(refusal) => Err(Unposted {
                 why: words(&refusal),
                 lost: matches!(refusal, muster_msg::Refusal::Unanswered { .. }),
+                operation_not_found: matches!(refusal, muster_msg::Refusal::OperationNotFound),
             }),
         };
         if let Some(settled) = poison::lock(&settled, "daemon.msg.notice").take() {

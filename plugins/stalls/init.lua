@@ -1,40 +1,7 @@
 local notice = require("notice")
 
-local episodes, blocks, pending = {}, {}, {}
+local episodes = {}
 local started_ms = muster.now_ms()
-local timer, due_ms
-local retry_ms = 5000
-local judge_all
-
-local function schedule(at_ms)
-  if not due_ms or at_ms < due_ms then due_ms = at_ms end
-end
-
-local function duration(value)
-  return muster.duration_ms(value)
-end
-
-local function saved_key(held)
-  local identity = held.group .. "/" .. held.member
-  local direct = "holding/" .. identity
-  if #direct <= 128 then return direct, identity end
-  local hash = 0xcbf29ce484222325
-  for index = 1, #identity do
-    hash = (hash ~ identity:byte(index)) * 0x100000001b3
-  end
-  local stem = string.format("long-holding/%016x/", hash)
-  local index = 1
-  while true do
-    local key = stem .. index
-    local kept = episodes[key] and episodes[key].saved or muster.store:get(key)
-    if not kept or kept.identity == identity then return key, identity end
-    index = index + 1
-  end
-end
-
-local function save(episode)
-  muster.store:set(episode.key, episode.saved)
-end
 
 local function is_human(name)
   return name == "@human" or string.sub(name, 1, 7) == "@human@"
@@ -55,8 +22,7 @@ local function closed_by(held, name)
   return false
 end
 
-local function who_waits(held)
-  local state, pane = notice.member_state(held)
+local function who_waits(held, state, pane)
   local let_maker_hear = state == "blocked" or state == "stuck" or (pane and pane.unread_input)
   local names = {}
   for _, author in ipairs(held.authors) do
@@ -68,238 +34,193 @@ local function who_waits(held)
   return names
 end
 
-local function guard(held)
-  return {
-    group = held.group, member = held.member, first = held.first,
-    revision = held.revision, stale = held.stale,
-  }
+local function holding_key(held)
+  return string.format("%d:%s:%d:%s", #held.group, held.group, #held.member, held.member)
 end
 
--- One name for a pane's dialog, whichever notice tells the person of it, so that they are told
--- of it once.
-local function dialog(pane, block)
-  return "blocked:" .. pane .. ":" .. block
+local function poster_operation(episode, recipient)
+  return "poster:" .. episode.operation .. ":" .. recipient
 end
 
 local function leave(episode, now_ms, reason)
-  if episode.logged then
-    muster.log.info("moving", {
-      group = episode.group, member = episode.member, held_ms = now_ms - episode.since_ms,
-    })
-  end
+  if not episode.logged then return end
+  muster.log.info("moving", {
+    group = episode.group, member = episode.member, held_ms = now_ms - episode.since_ms,
+  })
   local to = {}
-  for name in pairs(episode.waiting) do to[#to + 1] = name end
+  for _, name in ipairs(episode.recipients) do
+    local known = muster.intent(poster_operation(episode, name))
+    if known and (not known.outcome or known.retry_at_ms) then
+      to[#to + 1] = name
+    end
+  end
   if #to > 0 then
     table.sort(to)
     muster.log.info("untold_settled", {
-      group = episode.group, member = episode.member, first = episode.saved.first,
+      group = episode.group, member = episode.member, first = episode.first,
       to = table.concat(to, ","), reason = reason,
     })
   end
-  episode.logged, episode.waiting, episode.retry = nil, {}, {}
+  episode.logged = nil
 end
 
-local function get_episode(held, key, identity, now_ms)
+local function observed(key, held, phase, work_since_ms, now_ms)
   local episode = episodes[key]
-  if episode and episode.saved.first == held.first then return episode end
-  if episode then leave(episode, now_ms, "read") end
-  local saved = muster.store:get(key)
-  if not saved or saved.first ~= held.first then
-    saved = { first = held.first, sent = {}, identity = identity }
+  if episode and episode.first ~= held.first then
+    leave(episode, now_ms, "read")
+    episode = nil
   end
-  if held.previously_told then saved.already_told = true end
-  if held.previously_escalated then saved.escalated = true end
-  episode = {
-    key = key, group = held.group, member = held.member, saved = saved,
-    since_ms = math.max(held.first_at_ms, started_ms), waiting = {},
-    retry = {}, in_flight = {},
-  }
-  episodes[key] = episode
+  if not episode then
+    episode = {
+      group = held.group, member = held.member, first = held.first,
+      operation = key .. ":" .. held.first, phase = phase,
+      since_ms = phase == "rest" and math.max(held.first_at_ms, started_ms) or now_ms,
+    }
+    episodes[key] = episode
+  elseif episode.phase ~= phase or (phase == "working" and episode.work_since_ms ~= work_since_ms) then
+    leave(episode, now_ms, phase)
+    episode.phase, episode.since_ms = phase, now_ms
+  end
+  episode.work_since_ms = work_since_ms
   return episode
 end
 
-local function wake(held, episode, now_ms)
-  if episode.saved.wake_at_ms then return end
-  local waking = muster.ring {
-    retry_after = "0s",
-    member = held.member, group = held.group, expect = { holding = guard(held) },
-    operation = episode.key .. "/" .. held.first .. "/wake",
+local function ring(held, operation, now_ms, after_ms)
+  return muster.ring{
+    retry_after = after_ms .. "ms", operation = operation,
+    member = held.member, group = held.group, expect = { holding = held },
+    data = { at_ms = now_ms },
   }
-  if waking.submission then
-    episode.saved.wake_at_ms = now_ms
-    save(episode)
-    if not waking.outcome then pending[waking.submission] = { episode = episode, kind = "wake" } end
+end
+
+local function uncertain(known)
+  if not known or known.reason == "guard" then return false end
+  -- A retry that did nothing does not resolve an earlier unanswered try.
+  return known.outcome == "unknown" or (known.data and known.data.uncertain) or false
+end
+
+local function draft(known, render, ...)
+  if known and (not known.outcome or uncertain(known)) and known.data and known.data.body then
+    return known.data.body
   end
+  return render(...)
 end
 
 local function tell_poster(held, episode, recipient, now_ms, work_ms)
-  if episode.saved.sent[recipient] or episode.saved.already_told then return end
-  if episode.in_flight[recipient] then return end
-  local next_ms = episode.retry[recipient] or 0
-  if now_ms < next_ms then return schedule(next_ms) end
-  local key = episode.key .. "/" .. held.first .. "/" .. recipient
-  local telling = muster.post {
-    retry_after = "0s",
-    group = held.group, to = recipient, body = notice.poster(held, now_ms, work_ms),
-    expect = { holding = guard(held) }, unless = { "out_of_reach" }, operation = key,
-  }
-  episode.waiting[recipient] = true
-  if not telling.submission then
-    episode.retry[recipient] = now_ms + retry_ms
-    schedule(episode.retry[recipient])
-  elseif telling.outcome then
-    -- Answered from what the daemon remembers: it was told, or may have been.
-    episode.saved.sent[recipient] = true
-    episode.waiting[recipient] = nil
-    save(episode)
-  else
-    episode.in_flight[recipient] = telling.submission
-    pending[telling.submission] = { episode = episode, kind = "poster", recipient = recipient }
+  local operation = poster_operation(episode, recipient)
+  local known = muster.intent(operation)
+  if known and known.outcome == "done" then return end
+  local same_phase = known and known.data and known.data.phase == episode.phase
+    and known.data.since_ms == episode.since_ms
+  if known and not same_phase and not uncertain(known) and known.step == "line"
+      and (known.reason == "guard" or known.reason == "restarted") then
+    -- This try submitted and did not post. A new phase has a fresh account to give.
+    muster.forget(operation)
+    known = nil
   end
+  local body = draft(known, notice.poster, held, now_ms, work_ms)
+  muster.post{
+    retry_after = "5s", operation = operation,
+    group = held.group, to = recipient, body = body,
+    expect = { holding = held }, unless = { "out_of_reach" },
+    data = {
+      log = "told", fields = { group = held.group, member = held.member, to = recipient },
+      phase = episode.phase, since_ms = episode.since_ms, body = body,
+      uncertain = uncertain(known),
+      held_logged = same_phase and (known.guard == "out_of_reach" or known.data.held_logged) or false,
+    },
+  }
 end
 
-local function escalate(held, episode, now_ms)
-  if episode.saved.escalated or episode.escalating or not muster.person.in_reach then return end
-  local state, pane = notice.member_state(held)
+local function escalate(held, episode, state, pane, now_ms, after)
   if not held.pane or held.stale or (state ~= "blocked" and held.prompt ~= "covered") then return end
   if #held.makers > 0 then return end
   for _, author in ipairs(held.authors) do
     if is_human(author) then return end
   end
-  if episode.escalation_retry_ms and now_ms < episode.escalation_retry_ms then
-    return schedule(episode.escalation_retry_ms)
-  end
+  local at_ms = episode.since_ms + muster.duration_ms(after)
+  if now_ms < at_ms then return muster.again{ at_ms = at_ms } end
+  if not muster.person.in_reach then return end
+  local operation = "person:" .. episode.operation
+  local known = muster.intent(operation)
+  if known and known.outcome == "done" then return end
   local block = state == "blocked" and pane and pane.block and pane.block.number or nil
-  local telling = ui.banner{
-    retry_after = "0s",
-    about = held.pane, body = notice.person(held, now_ms),
-    expect = { holding = guard(held), block = block },
-    operation = block and dialog(held.pane, block) or (episode.key .. "/" .. held.first .. "/person"),
+  if known and uncertain(known) and known.data then block = known.data.block end
+  local body = draft(known, notice.person, held, now_ms)
+  ui.banner{
+    retry_after = "5s", about = held.pane, body = body,
+    expect = { holding = held, block = block }, operation = operation,
+    data = {
+      log = "escalated", fields = { group = held.group, member = held.member, pane = held.pane },
+      body = body, block = block, uncertain = uncertain(known),
+    },
   }
-  if not telling.submission then
-    episode.escalation_retry_ms = now_ms + retry_ms
-    schedule(episode.escalation_retry_ms)
-  elseif telling.outcome then
-    episode.saved.escalated = true
-    save(episode)
-  else
-    episode.escalating = telling.submission
-    pending[telling.submission] = { episode = episode, kind = "escalation", pane = held.pane }
-  end
 end
 
-local function judge_group(group, held, cfg, now_ms)
-  local key, identity = saved_key(held)
+local function watch_holding(group, held, cfg, now_ms)
+  local key = holding_key(held)
   local state, pane = notice.member_state(held)
-  local episode = episodes[key]
-  if not episode and not held.stale and not state and not held.agent_starting
-      and (not held.closed or now_ms - held.closed.at_ms > duration(cfg.closed_within)) then
+  if not episodes[key] and not held.stale and not state and not held.agent_starting
+      and (not held.closed or now_ms - held.closed.at_ms > muster.duration_ms(cfg.closed_within)) then
     return
   end
-  local recipients = who_waits(held)
+  local recipients = who_waits(held, state, pane)
   if held.closed and #recipients == 0 then return end
-  episode = get_episode(held, key, identity, now_ms)
-
   local phase = held.stale and "unreachable" or held.agent_starting and "starting"
     or state == "working" and "working" or "rest"
-  local work_restarted = phase == "working" and episode.phase == "working"
-    and episode.work_since_ms ~= (pane and pane.state_since_ms)
-  if episode.phase ~= phase or work_restarted then
-    if episode.phase then leave(episode, now_ms, phase) end
-    episode.phase = phase
-    if phase ~= "rest" or episode.observed then episode.since_ms = now_ms end
-    episode.observed = true
-  end
-  episode.work_since_ms = (pane and pane.state_since_ms)
+  local episode = observed(key, held, phase, pane and pane.state_since_ms, now_ms)
+  episode.recipients = recipients
   if phase == "starting" then return key end
 
   local working = phase == "working"
   local held_ms = now_ms - episode.since_ms
-  local after_ms = duration(cfg.after)
-  local due = episode.since_ms + (working and duration(cfg.worked_after) or after_ms)
-  if now_ms < due then
-    schedule(due)
+  local after_ms = muster.duration_ms(cfg.after)
+  local at_ms = episode.since_ms + (working and muster.duration_ms(cfg.worked_after) or after_ms)
+  if now_ms < at_ms then
+    muster.again{ at_ms = at_ms }
     return key
   end
+
+  local operation = "ring:" .. episode.operation
+  local known = muster.intent(operation)
+  local asked = known and known.submission
   local wake_again = phase == "rest" and (state == "idle" or state == "waiting")
     and held.can_ring and held.wake == "none" and not held.woken
-  local wake_at_ms = episode.saved.wake_at_ms
   if not episode.logged then
-    local unlock = wake_again and not wake_at_ms and "wake_again"
-      or (#recipients == 0 and "nothing")
-      or (episode.saved.already_told and "told_already") or "tell"
+    local unlock = wake_again and not asked and "wake_again" or (#recipients == 0 and "nothing") or "tell"
     notice.stalled(group, held, held_ms, unlock)
     episode.logged = true
   end
-  if wake_again and not wake_at_ms then
-    wake(held, episode, now_ms)
-    schedule(now_ms + after_ms)
-  elseif not working and wake_at_ms and now_ms < wake_at_ms + after_ms then
-    schedule(wake_at_ms + after_ms)
+  local rang_at_ms = asked and known.data and known.data.at_ms
+  local ring_wait_ms = math.max(1, after_ms)
+  if wake_again and not asked then
+    local ringing = ring(held, operation, now_ms, ring_wait_ms)
+    if ringing.submission then muster.again{ at_ms = now_ms + ring_wait_ms } end
+  elseif not working and rang_at_ms and now_ms < rang_at_ms + ring_wait_ms then
+    muster.again{ at_ms = rang_at_ms + ring_wait_ms }
   else
     for _, recipient in ipairs(recipients) do
       tell_poster(held, episode, recipient, now_ms, working and held_ms or nil)
     end
   end
 
-  if phase == "rest" and not episode.saved.escalated then
-    local due_person_ms = episode.since_ms + duration(cfg.escalate_after)
-    if now_ms >= due_person_ms then
-      escalate(held, episode, now_ms)
-    else
-      schedule(due_person_ms)
-    end
-  end
+  if phase == "rest" then escalate(held, episode, state, pane, now_ms, cfg.escalate_after) end
   return key
 end
 
-local function judge_block(pane, unread, now_ms)
-  if not pane.block or pane.maker or pane.quiet or pane.unread_input then return end
-  local since_ms = pane.block.since_ms
-  local cfg = pane:config()
-  if cfg.enabled == false then return end
-  local block = blocks[pane.pane]
-  local number = pane.block.number
-  if not block or block.number ~= number then
-    block = { number = number }
-    blocks[pane.pane] = block
-  end
-  if unread or block.told or block.submission or not muster.person.in_reach then return end
-  local due = math.max(since_ms + duration(cfg.long_block_after), block.retry_at_ms or 0)
-  if now_ms < due then return schedule(due) end
-  local kept = pane:store()
-  local draft = kept:get("block_draft")
-  if not draft or draft.number ~= number then
-    draft = { number = number, body = notice.long_block(pane, now_ms) }
-    kept:set("block_draft", draft)
-  end
-  local telling = ui.banner{
-    about = pane, body = draft.body, operation = dialog(pane.pane, number),
-    expect = pane:expect("block"), unless = { "holding" },
-  }
-  if not telling.submission then
-    schedule(now_ms + retry_ms)
-  elseif telling.outcome then
-    block.told = true
-  else
-    pending[telling.submission] = { kind = "block", pane = pane.pane, block = block }
-    block.submission = telling.submission
-  end
-end
-
-judge_all = function()
-  if timer then timer:cancel() end
-  timer, due_ms = nil, nil
+muster.watch({
+  "msg.holding", "pane.state", "pane.turn", "pane.harness", "pane.unread_input", "pane.closed",
+  "machine.changed", "person.reach",
+}, function()
   local now_ms, cfg = muster.now_ms(), muster.config
-  local groups, active, unread = {}, {}, {}
+  local groups, active = {}, {}
   for _, group in ipairs(muster.groups()) do
     if group.owned then groups[group.group] = group end
   end
   for _, held in ipairs(muster.holding()) do
-    if held.pane then unread[held.pane] = true end
     local group = groups[held.group]
     if group and held.revision then
-      local key = judge_group(group, held, cfg, now_ms)
+      local key = watch_holding(group, held, cfg, now_ms)
       if key then active[key] = true end
     end
   end
@@ -307,65 +228,45 @@ judge_all = function()
     if not active[key] then
       leave(episode, now_ms, "read_or_left")
       episodes[key] = nil
-      muster.store:delete(key)
     end
   end
-  local open = {}
-  for _, pane in ipairs(muster.panes{ owned = true, state = "blocked" }) do
-    open[pane.pane] = true
-    judge_block(pane, unread[pane.pane], now_ms)
-  end
-  for pane in pairs(blocks) do
-    if not open[pane] then blocks[pane] = nil end
-  end
-  if due_ms then timer = muster.after(math.max(1, due_ms - now_ms) .. "ms", judge_all) end
-end
-
-muster.on("intent.ended", function(ev)
-  local request = pending[ev.submission]
-  if not request then return end
-  pending[ev.submission] = nil
-  local now_ms = muster.now_ms()
-  local done = ev.outcome == "done"
-  local episode, kind = request.episode, request.kind
-  if kind == "block" then
-    local block = request.block
-    block.submission = nil
-    block.told = done
-    if done and not ev.already then muster.log.info("long_block_told", { pane = request.pane }) end
-    if not block.told then block.retry_at_ms = now_ms + retry_ms end
-  elseif episodes[episode.key] == episode then
-    if kind == "poster" then
-      local recipient = request.recipient
-      episode.in_flight[recipient] = nil
-      if done then
-        episode.saved.sent[recipient] = true
-        episode.waiting[recipient] = nil
-        muster.log.info("told", { group = episode.group, member = episode.member, to = recipient })
-      else
-        if ev.guard == "out_of_reach" and not episode.retry[recipient] then
-          muster.log.info("held", { group = episode.group, member = episode.member, to = recipient })
-        end
-        episode.retry[recipient] = now_ms + retry_ms
-      end
-      save(episode)
-    elseif kind == "escalation" then
-      episode.escalating = nil
-      episode.saved.escalated = done
-      if done and not ev.already then muster.log.info("escalated", {
-        group = episode.group, member = episode.member, pane = request.pane,
-      }) end
-      if not episode.saved.escalated then episode.escalation_retry_ms = now_ms + retry_ms end
-      save(episode)
-    end
-  end
-  judge_all()
 end)
 
-for _, event in ipairs{
-  "daemon.started", "person.reach", "config.changed", "resync",
-} do
-  muster.on(event, judge_all)
+local function watch_block(pane)
+  if not pane.block or pane.maker or pane.quiet or pane.unread_input then return end
+  if not muster.person.in_reach or #muster.holding{ pane = pane.pane } > 0 then return end
+  local now_ms = muster.now_ms()
+  local at_ms = pane.block.since_ms + muster.duration_ms(pane:config().long_block_after)
+  if now_ms < at_ms then return muster.again{ at_ms = at_ms } end
+  local operation = "blocked:" .. pane.pane .. ":" .. pane.block.number
+  local known = pane:intent(operation)
+  if known and known.outcome == "done" then return end
+  local body = draft(known, notice.long_block, pane, now_ms)
+  ui.banner{
+    about = pane, body = body, operation = operation, retry_after = "5s",
+    expect = pane:expect("block"), unless = { "holding" },
+    data = { log = "long_block_told", fields = { pane = pane.pane }, body = body,
+             uncertain = uncertain(known) },
+  }
 end
-muster.on({ "pane.state", "pane.unread_input", "pane.closed", "machine.changed", "msg.holding" },
-  { scope = "all" }, judge_all)
+
+local blocks = { owned = true, state = "blocked" }
+local long_block = muster.watch_panes({
+  "msg.holding", "pane.state", "pane.unread_input", "pane.maker", "pane.changed", "person.reach",
+}, blocks, watch_block)
+
+-- A removed member is no longer among the panes the group event runs the watch for.
+muster.on("msg.holding", { scope = "all" }, function(ev)
+  if ev.holding then return end
+  for _, pane in ipairs(muster.panes(blocks)) do long_block:run(pane) end
+end)
+
+muster.on("intent.ended", function(ev)
+  local data = ev.data
+  if not data or not data.log then return end
+  if ev.outcome == "done" and not ev.already then
+    muster.log.info(data.log, data.fields)
+  elseif data.log == "told" and ev.guard == "out_of_reach" and not data.held_logged then
+    muster.log.info("held", data.fields)
+  end
+end)

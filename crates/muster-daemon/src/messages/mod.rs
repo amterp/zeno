@@ -46,7 +46,20 @@ pub(crate) struct StallTold {
 pub(crate) struct Block {
     /// When it began, in UTC milliseconds.
     pub(crate) since_ms: u64,
-    pub(crate) person_told: bool,
+    pub(crate) notice: BlockNotice,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BlockNotice {
+    Unsent,
+    Pending(BlockNoticeClaim),
+    Posted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BlockNoticeClaim {
+    pub(crate) pane_serial: u64,
+    pub(crate) block_number: u64,
 }
 pub(crate) fn human_home_is_here(shared: &Shared) -> bool {
     shared.messages().service.human_home_is_here()

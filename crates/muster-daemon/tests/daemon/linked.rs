@@ -2018,6 +2018,78 @@ fn a_maker_closing_on_the_linked_machine_reaches_the_person_once_linked() {
     assert!(told.said.contains("--helpers-of p1"), "{told:?}");
 }
 
+#[test]
+fn a_long_dialog_can_reach_the_person_after_its_pending_stall_banner_is_refused() {
+    let near = Daemon::start_detecting();
+    let far = daemon();
+    configure_policies(
+        &near,
+        serde_json::json!({
+            "stalls": {"after": "1s", "escalate_after": "3s", "long_block_after": "5s"}
+        }),
+    );
+    let (held, waiting) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    let relay = muster_harness::Relay::start(
+        far.root(),
+        far.socket_path(),
+        std::sync::Arc::new(HoldPeerReply {
+            matches: |reply| matches!(reply, proto::peer_reply::Reply::Refused(error) if error.code == "store"),
+            held,
+            release: std::sync::Mutex::new(Some(released)),
+        }),
+    );
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    make(&mut near_control, create("p1", in_new_tab("t1")));
+    near.run_agent("p1");
+    let mut near_log = following(&near);
+    let _holding = link_at(&near, relay.socket_path(), &mut near_log, 1);
+
+    let person = msg_request::Caller::default();
+    let worker = in_pane("p1");
+    let director = named("director");
+    join(&mut far_control, &named("host"), "host", "dialog");
+    join(&mut near_control, &person, "@human", "dialog@far");
+    join(&mut near_control, &worker, "worker", "dialog@far");
+    join(&mut near_control, &director, "director", "briefing");
+    join(&mut near_control, &worker, "worker", "briefing");
+
+    // The conversation's home refuses the first post, and the relay holds that answer until
+    // the standalone watch has tried to tell the person about the same dialog.
+    let group_log = far.socket_path().with_extension("msg").join("groups/dialog.log");
+    let saved_log = group_log.with_extension("saved");
+    std::fs::rename(&group_log, &saved_log).unwrap();
+    std::fs::create_dir(&group_log).unwrap();
+    near.set_agent_state("p1", proto::AgentState::Blocked);
+    expect(
+        &mut near_control,
+        post(&director, Some("briefing"), &["worker"], "a brief"),
+        proto::Outcome::Done,
+    );
+    waiting.recv_timeout(LINKING).expect("the group's home refused the post");
+
+    let clear =
+        Asked::Read(msg_request::Read { group: Some("briefing".into()), ..Default::default() });
+    expect(&mut near_control, msg(&worker, clear), proto::Outcome::Done);
+    let lines = near_log.logged_times_until(r#""operation":"blocked:p1:"#, 2, LINKING);
+    assert!(
+        lines.iter().any(|line| {
+            line.line.contains(r#""operation":"blocked:p1:"#)
+                && line.line.contains(r#""event":"verb.ended""#)
+                && line.line.contains(r#""reason":"busy""#)
+        }),
+        "{lines:?}"
+    );
+
+    std::fs::remove_dir(&group_log).unwrap();
+    std::fs::rename(&saved_log, &group_log).unwrap();
+    release.send(()).unwrap();
+    let told = read_once_some_arrive(&mut near_control, &person);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with("dialog@far @muster"), "{told:?}");
+    assert!(told[0].contains("has been at a dialog"), "{told:?}");
+}
+
 /// A member on the far machine that holds up a group kept on the near one is told of where the
 /// group is kept. The far daemon supplies the member's facts, and the near daemon posts a notice
 /// naming the far member as the group does.

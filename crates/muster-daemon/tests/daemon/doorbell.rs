@@ -1661,7 +1661,8 @@ fn a_pane_at_a_dialog_a_message_waited_on_for_half_an_hour_is_told_to_the_person
     }));
     let mut logging = following(&agent.daemon);
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
-    agent.post("p1", "a brief");
+    let posted = agent.post("p1", "a brief");
+    let [worker] = posted.reached.as_slice() else { panic!("{posted:?}") };
 
     let escalated = r#""event":"plugin.stalls.escalated""#;
     let logged = logging.logged_until(escalated, Duration::from_secs(40));
@@ -1675,8 +1676,26 @@ fn a_pane_at_a_dialog_a_message_waited_on_for_half_an_hour_is_told_to_the_person
             && read[0].contains("`muster pane show --pane "),
         "{read:?}"
     );
-    std::thread::sleep(Duration::from_secs(3));
-    assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new(), "told twice");
+    let before = crate::api_panes::current_pane(&agent.daemon, "p1").block.unwrap();
+    let answer = agent.daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    agent.control = agent.daemon.connect();
+    agent.daemon.until_agent("p1", proto::AgentState::Blocked);
+    let after = crate::api_panes::current_pane(&agent.daemon, "p1").block.unwrap();
+    assert_eq!(after.number, before.number);
+    let mut logging = following(&agent.daemon);
+    let read = agent.read_as(&worker.name);
+    assert!(read.iter().any(|line| line == "integrator: a brief"), "{read:?}");
+
+    let operation = format!(r#""operation":"blocked:p1:{}""#, after.number);
+    let log = logging.logged_times_until(&operation, 2, Duration::from_secs(15));
+    assert!(
+        log.iter().any(|line| line.line.contains(&operation)
+            && line.line.contains(r#""event":"verb.ended""#)
+            && line.line.contains(r#""outcome":"done""#)),
+        "{log:?}"
+    );
+    assert_eq!(agent.read_as("@human"), Vec::<String>::new(), "told twice");
 }
 
 /// A stall whose poster is at work is not told while it works, since it would read the notice

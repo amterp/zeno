@@ -1,0 +1,29 @@
+id = "stall-notice-episodes"
+question = "Which episode does a stall notice belong to?"
+tags = ["lua", "plugins", "messaging", "durability"]
+paths = ["plugins/stalls/**", "crates/muster-daemon/src/messages/plugin_posts.rs"]
+
+[[revisions]]
+id = "76tkymcj"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+An unread holding gets one poster notice per recipient and one person escalation. A partial read
+starts another holding. The group home binds a notice to the group, member, and first unread entry
+number. The pane owner's long-dialog watch binds to the numbered block. Both paths that tell the
+person about a block use the daemon's one delivery key for that block. A retry can start a fresh use
+when the previous phase's try definitively did nothing. An unanswered try keeps its use and draft
+while the caller learns whether it posted. An in-flight dialog notice owns a claim on the current
+pane and block. Other requests can retry while the home has yet to answer. A handoff's existing
+notice bit carries acknowledged posts.
+'''
+why = '''
+A pane can leave a dialog and still hold the same unread messages. Tying the escalation to the
+holding avoids telling the person a second time. A long-dialog banner can describe that same block
+after the pane reads the messages, so the daemon keeps a single delivery key across the two watches.
+The runtime already remembers completed operations through a handoff. Keeping the first draft while
+an outcome is uncertain lets a retry recover the original post.
+'''

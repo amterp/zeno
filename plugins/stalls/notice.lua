@@ -6,22 +6,28 @@ function notice.span(ms)
   return secs .. "s"
 end
 
-local function name(id)
+local function name(id, short)
   if not id then return "" end
   local pane = muster.pane(id)
   if not pane then return id end
-  return pane.name or pane.callsign or id
+  return (not short and pane.name) or pane.callsign or id
 end
 
-local function shown(id, called)
-  called = called or name(id)
+local function shown(id, called, short)
+  called = called or name(id, short)
   return called == id and id or called .. " (" .. id .. ")"
 end
 
-local function authors(held)
-  local names = {}
-  for _, member in ipairs(held.authors) do
-    names[#names + 1] = shown(member)
+local function authors(held, short)
+  local names, size_bytes = {}, 0
+  for index, member in ipairs(held.authors) do
+    local label = shown(member, nil, short)
+    size_bytes = size_bytes + #label + 2
+    if short and size_bytes > 800 then
+      names[#names + 1] = (#held.authors - index + 1) .. " more"
+      break
+    end
+    names[#names + 1] = label
   end
   return table.concat(names, ", ")
 end
@@ -40,9 +46,9 @@ function notice.member_state(held)
   return pane.state == "done" and "idle" or pane.state, pane
 end
 
-local function why(held, work_ms)
+local function why(held, work_ms, short)
   local state, pane = notice.member_state(held)
-  local called = name(held.pane)
+  local called = name(held.pane, short)
   local unread = pane and pane.unread_input
   if held.stale then return "its machine cannot be reached, and this was the last message it held unread" end
   if work_ms then
@@ -51,10 +57,11 @@ local function why(held, work_ms)
     return "it has read as working for " .. notice.span(work_ms) .. " without a break, and " .. after
   end
   if unread then
+    local program = short and "its program" or ("its program, " .. unread.program .. ",")
     return string.format(
-      "its program, %s, has stopped reading its input and left %d bytes unread, so "
+      "%s has stopped reading its input and left %d bytes unread, so "
         .. "nothing reaches it until somebody interrupts it; `muster pane restart --pane %s` "
-        .. "ends it and resumes its session", unread.program, unread.bytes, called)
+        .. "ends it and resumes its session", program, unread.bytes, called)
   end
   if not state then return "no agent is in its pane any more" end
   if state == "blocked" then return dialog end
@@ -63,10 +70,10 @@ local function why(held, work_ms)
   end
   if held.wake == "rung" then return "a wake for it is typed into its prompt and not yet taken" end
   if held.wake == "held" or held.wake == "pending" then
-    local says = held.held_reason and ("a wake for it is held because " .. held.held_reason)
+    local says = not short and held.held_reason and ("a wake for it is held because " .. held.held_reason)
       or "a wake for it is waiting to be rung"
     if held.zoomed_on then
-      says = says .. "; its tab is zoomed on " .. shown(held.zoomed_on) .. ", which hides it"
+      says = says .. "; its tab is zoomed on " .. shown(held.zoomed_on, nil, short) .. ", which hides it"
     end
     return says
   end
@@ -74,7 +81,7 @@ local function why(held, work_ms)
   return "it was rung again, and still has not read it"
 end
 
-local function subject(held)
+local function subject(held, short)
   local member = held.member
   local pane = held.pane and muster.pane(held.pane)
   local callsign = pane and pane.callsign
@@ -87,36 +94,57 @@ local function subject(held)
     end
   end
   if held.pane == member or held.pane == member:match("^([^@]+)@") then
-    if held.closed and not callsign and name(held.pane) == held.pane then
+    if held.closed and not callsign and name(held.pane, short) == held.pane then
       return "pane (" .. member .. ")"
     end
     return shown(member, callsign)
   end
-  if name(held.pane) == member then return shown(held.pane) end
-  if held.pane == nil then return shown(member) end
-  return shown(member, callsign) .. " (" .. shown(held.pane) .. ")"
+  if name(held.pane, short) == member then return shown(held.pane, nil, short) end
+  if held.pane == nil then return shown(member, nil, short) end
+  return shown(member, callsign) .. " (" .. shown(held.pane, nil, short) .. ")"
 end
 
-function notice.poster(held, now_ms, work_ms)
+-- An operation keeps the draft with its log fields in up to 4 KiB of JSON.
+local function bounded(render, ...)
+  local body = render(false, ...)
+  local _, escaped = body:gsub('[%c"\\]', "")
+  if #body + 5 * escaped <= 3072 then return body end
+  return render(true, ...)
+end
+
+local function poster(short, held, now_ms, work_ms)
   return string.format(
     "%s has not read #%d, from %s, %s after it was posted: %s. Muster says this once; "
       .. "`muster window` shows its pane.",
-    subject(held), held.first, authors(held), notice.span(now_ms - held.first_at_ms), why(held, work_ms))
+    subject(held, short), held.first, authors(held, short),
+    notice.span(now_ms - held.first_at_ms), why(held, work_ms, short))
 end
 
-function notice.person(held, now_ms)
+function notice.poster(held, now_ms, work_ms)
+  return bounded(poster, held, now_ms, work_ms)
+end
+
+local function person(short, held, now_ms)
   return string.format(
     "%s has had #%d, from %s, waiting unread for %s: %s. Only somebody at its pane "
       .. "can free it, so Muster tells you, once; `muster pane show --pane %s` brings it forward.",
-    subject(held), held.first, authors(held), notice.span(now_ms - held.first_at_ms),
-    why(held), name(held.pane))
+    subject(held, short), held.first, authors(held, short), notice.span(now_ms - held.first_at_ms),
+    why(held, nil, short), name(held.pane, short))
 end
 
-function notice.long_block(pane, now_ms)
+function notice.person(held, now_ms)
+  return bounded(person, held, now_ms)
+end
+
+local function long_block(short, pane, now_ms)
   return string.format(
     "%s has been at a dialog for %s, %s, and nothing is waiting on it. Only somebody at its pane "
       .. "can answer it, so Muster tells you, once; `muster pane show --pane %s` brings it forward.",
-    shown(pane.pane), notice.span(now_ms - pane.block.since_ms), dialog, name(pane.pane))
+    shown(pane.pane, nil, short), notice.span(now_ms - pane.block.since_ms), dialog, name(pane.pane, short))
+end
+
+function notice.long_block(pane, now_ms)
+  return bounded(long_block, pane, now_ms)
 end
 
 function notice.stalled(group, held, held_ms, unlock)

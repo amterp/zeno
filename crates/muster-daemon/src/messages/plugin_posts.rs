@@ -51,6 +51,15 @@ pub(crate) enum Answered {
     Lost,
 }
 
+impl Answered {
+    fn after_replay(self, guard: Option<&'static str>) -> Self {
+        match (self, guard) {
+            (Self::Refused("operation_not_found"), Some(guard)) => Self::Refused(guard),
+            (answered, _) => answered,
+        }
+    }
+}
+
 /// Called once the home of a group kept elsewhere has answered.
 pub(crate) type Ended = Box<dyn FnOnce(Answered) + Send>;
 
@@ -704,21 +713,21 @@ fn send_person_about(
     {
         return Said::Refused(why);
     }
-    let mut marked = None;
+    let mut claim = None;
     if rejected.is_none() {
-        match shared.lock().tell_person_about(pane, tell.block) {
-            Ok(told_at_ms) => marked = told_at_ms,
+        match shared.lock().claim_person_notice(pane, tell.block) {
+            Ok(started) => claim = started,
             Err(refused) if !tell.retry => return Said::Refused(refused.word),
             Err(refused) if guarded => rejected = Some(refused.word),
             Err(_) => {}
         }
     }
     let called = panes.name_of(pane);
-    let untold = {
+    let finish = {
         let (shared, pane) = (Arc::downgrade(shared), pane.to_string());
-        move || {
-            if let (Some(shared), Some(since_ms)) = (shared.upgrade(), marked) {
-                shared.lock().person_not_told(&pane, since_ms);
+        move |posted| {
+            if let (Some(shared), Some(claim)) = (shared.upgrade(), claim) {
+                shared.lock().finish_person_notice(&pane, claim, posted);
             }
         }
     };
@@ -737,16 +746,8 @@ fn send_person_about(
                 *replay_only = true;
             }
             let ended: Ended = Box::new(move |answered| {
-                // Release the claim so a notice can retry. Both guarded watches use the same
-                // operation key for this dialog if the home already posted it.
-                if answered != Answered::Posted {
-                    untold();
-                }
-                let answered = match (answered, rejected) {
-                    (Answered::Refused(_), Some(why)) => Answered::Refused(why),
-                    (answered, _) => answered,
-                };
-                ended(answered);
+                finish(answered == Answered::Posted);
+                ended(answered.after_replay(rejected));
             });
             return posted_at_home(shared, away, said, ended);
         }
@@ -768,9 +769,7 @@ fn send_person_about(
         }),
         Err(refusal) => refused(tell.plugin, &refusal),
     };
-    if said != Said::Done {
-        untold();
-    }
+    finish(said == Said::Done);
     said
 }
 
@@ -999,6 +998,9 @@ fn posted_at_home(shared: &Arc<Shared>, away: Away, said: &MusterPost, ended: En
             );
             ended(Answered::Lost);
         }
+        Err(unposted) if unposted.operation_not_found => {
+            ended(Answered::Refused("operation_not_found"));
+        }
         Err(unposted) => {
             log::warn(
                 "msg.plugin.unposted",
@@ -1162,6 +1164,20 @@ impl Carriers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_remote_replay_only_reports_a_local_guard_when_the_home_confirms_absence() {
+        let rejected = Some("block_changed");
+        assert_eq!(
+            Answered::Refused("operation_not_found").after_replay(rejected),
+            Answered::Refused("block_changed"),
+        );
+        assert_eq!(
+            Answered::Refused("unreachable").after_replay(rejected),
+            Answered::Refused("unreachable"),
+        );
+        assert_eq!(Answered::Posted.after_replay(rejected), Answered::Posted);
+    }
 
     #[test]
     fn the_two_watches_use_one_delivery_for_the_same_dialog() {

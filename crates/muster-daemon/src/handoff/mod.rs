@@ -33,7 +33,7 @@ use muster_lua::host::PluginId;
 use crate::daemon_log::DaemonLog;
 use crate::data::Data;
 use crate::effects::Reported;
-use crate::messages::{Block, StallTold};
+use crate::messages::{Block, BlockNotice, StallTold};
 use crate::pane::{Turns, TypedBy};
 use crate::persist::{self, Persister};
 use crate::pty::Grid;
@@ -986,8 +986,10 @@ fn adopt_terminal(
             escalated: told.escalated,
         })
         .collect();
-    let block =
-        pane.block.map(|block| Block { since_ms: block.since_ms, person_told: block.person_told });
+    let block = pane.block.map(|block| {
+        let notice = if block.person_told { BlockNotice::Posted } else { BlockNotice::Unsent };
+        Block { since_ms: block.since_ms, notice }
+    });
     let turn = (
         typed(pane.turn_typed_by()),
         pane.turn_ms_ago
@@ -1158,7 +1160,7 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> 
                 .collect(),
             block: pane.block.map(|block| handoff::Block {
                 since_ms: block.since_ms,
-                person_told: block.person_told,
+                person_told: block.notice == BlockNotice::Posted,
             }),
             wait_started_ms: pane.turns.wait_started_ms,
             wait_noticed: false,
