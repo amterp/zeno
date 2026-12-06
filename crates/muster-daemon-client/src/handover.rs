@@ -72,9 +72,10 @@ pub enum Handed {
 /// Why a handoff did not go through, each saying only what is known.
 #[derive(Debug)]
 pub enum NotHanded {
-    /// The daemon found still serves every pane as it was: it refused, with this reason, or
-    /// could not be asked.
+    /// The daemon refused the handoff with this reason.
     Kept(String),
+    /// The daemon may be able to hand over after a later connection.
+    NotReady(String),
     /// Nothing answers on the socket afterwards, so the daemon is gone rather than refusing.
     Gone(String),
     /// No answer came within the patience, so the handoff may still be under way.
@@ -113,9 +114,11 @@ pub fn hand_over(
     if control.welcome().instance != found {
         return Ok(Handed::ByAnother(control.welcome().clone()));
     }
-    if control.welcome().protocol.unwrap_or_default().minor < PANE_KINDS {
-        // The window leaves old pane records out of its mirror, so ask about restore directly.
-        wait_until_restored(&control)?;
+    // The window leaves old pane records out of its mirror, so ask about restore directly.
+    if control.welcome().protocol.unwrap_or_default().minor < PANE_KINDS
+        && let Some(handed) = wait_until_restored(socket, &control)?
+    {
+        return Ok(handed);
     }
     let answered = control.replace(program, data).wait(ANSWER_PATIENCE);
     drop(control);
@@ -143,21 +146,36 @@ pub fn hand_over(
     }
 }
 
-fn wait_until_restored(control: &Control) -> Result<(), NotHanded> {
+/// Checks that the predecessor can hand over, or finds the successor if it already did.
+fn wait_until_restored(socket: &Path, control: &Control) -> Result<Option<Handed>, NotHanded> {
     let deadline = Instant::now() + LAUNCH_PATIENCE;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return Err(NotHanded::Kept("the daemon is still restoring its saved tabs".into()));
+            return Err(NotHanded::NotReady("the daemon is still restoring its saved tabs".into()));
         }
-        let answer = control.snapshot().wait(remaining).map_err(|error| {
-            NotHanded::Kept(format!("could not check whether its saved tabs are ready ({error})"))
-        })?;
+        let answer = match control.snapshot().wait(remaining) {
+            Ok(answer) => answer,
+            Err(Unanswered::Ended) => {
+                return settled(
+                    socket,
+                    control.welcome().instance,
+                    remaining,
+                    "the daemon ended the connection during its restore check",
+                )
+                .map(Some);
+            }
+            Err(Unanswered::TimedOut) => {
+                return Err(NotHanded::NotReady(
+                    "the daemon did not answer its restore check".into(),
+                ));
+            }
+        };
         let Some(proto::answer::Detail::Snapshot(snapshot)) = answer.detail else {
-            return Err(NotHanded::Kept(answer.reason));
+            return Err(NotHanded::NotReady(answer.reason));
         };
         if !snapshot.restoring {
-            return Ok(());
+            return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(200));
     }
@@ -168,7 +186,7 @@ fn wait_until_restored(control: &Control) -> Result<(), NotHanded> {
 fn serving_after(socket: &Path, found: u64, said: &str) -> Result<Handed, NotHanded> {
     match serving(socket) {
         Ok(welcome) if welcome.instance != found => Ok(Handed::Over(welcome)),
-        Ok(_) => Err(NotHanded::Kept(format!("{said}, and the same daemon is still serving"))),
+        Ok(_) => Err(NotHanded::NotReady(format!("{said}, and the same daemon is still serving"))),
         Err(error) => Err(NotHanded::Gone(format!("{said}, and then {error}"))),
     }
 }
@@ -185,7 +203,7 @@ fn settled(socket: &Path, found: u64, patience: Duration, why: &str) -> Result<H
             }
             _ if Instant::now() >= deadline => {
                 return Err(match now {
-                    Ok(_) => NotHanded::Kept(why.to_string()),
+                    Ok(_) => NotHanded::NotReady(why.to_string()),
                     Err(error) => NotHanded::Gone(format!("{why}, and then {error}")),
                 });
             }

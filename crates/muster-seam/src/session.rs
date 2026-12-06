@@ -483,12 +483,16 @@ fn hand_over_before_following(
         Err(handover::NotHanded::Kept(reason)) => {
             Err(Unattached::Lasting(format!("the older daemon kept its panes: {reason}")))
         }
-        Err(handover::NotHanded::Gone(reason)) => Err(Unattached::Failed(reason.clone())),
+        Err(handover::NotHanded::NotReady(reason) | handover::NotHanded::Gone(reason)) => {
+            Err(Unattached::Failed(reason.clone()))
+        }
         Err(handover::NotHanded::Unanswered) => {
             Err(Unattached::Failed("the older daemon did not answer the handoff request".into()))
         }
     };
-    said_how_it_went(daemon, &handover.running, asked);
+    if asked.is_ok() {
+        said_how_it_went(daemon, &handover.running, asked);
+    }
     attachment
 }
 
@@ -599,6 +603,10 @@ fn said_how_it_went(
                      only once it hands over, which Muster asks for again at its next launch."
                 ),
             );
+        }
+        Err(handover::NotHanded::NotReady(detail)) => {
+            let message = format!("Muster could not finish the handoff for {daemon}: {detail}.");
+            raise_problem(&key, Severity::Warning, &message);
         }
         Err(handover::NotHanded::Gone(detail)) => {
             log::warn(

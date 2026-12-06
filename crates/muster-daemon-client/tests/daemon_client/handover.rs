@@ -3,12 +3,14 @@
 //! Today's daemon is the only one a test can build, so the older one is it saying an older
 //! version (`MUSTER_DAEMON_VERSION_SAID`, read only by a debug build).
 
+use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::sync::{Arc, mpsc};
 
 use muster_daemon_client::handover::{self, Age, Handed, NotHanded};
-use muster_daemon_proto::Welcome;
+use muster_daemon_proto::{self as proto, Welcome, connection};
 use muster_harness::requests::{create, in_new_tab, make, snapshot};
-use muster_harness::{DAEMON_DATA, Daemon, built_daemon};
+use muster_harness::{DAEMON_DATA, Daemon, Pump, Relay, built_daemon};
 
 #[test]
 fn an_older_daemon_hands_its_panes_over_and_they_carry_on() {
@@ -96,6 +98,68 @@ fn a_window_asking_mid_handoff_does_not_ask_the_new_daemon() {
         "the second window reported {second:?} for a handoff somebody else made"
     );
     assert_eq!(daemon.connect().welcome().instance, done.instance, "it was handed over twice");
+}
+
+#[test]
+fn a_window_checking_restore_follows_the_daemon_another_window_handed_over_to() {
+    let mut daemon = Daemon::start_built();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let found = daemon.connect().welcome().instance;
+    let (waiting, ready_check) = mpsc::channel();
+    let relay = Relay::start(
+        daemon.root(),
+        daemon.socket_path(),
+        Arc::new(WaitingForRestore { predecessor: found, waiting }),
+    );
+    let socket = relay.socket_path().to_owned();
+    let window = std::thread::spawn(move || ask_on(&socket, found));
+    ready_check
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the window asked for restore state");
+
+    let successor = handed(ask(&daemon, found));
+    daemon.served_by(successor.pid.cast_signed());
+    let watched = window.join().expect("the window's thread panicked");
+    assert!(
+        matches!(&watched, Ok(Handed::ByAnother(welcome)) if welcome.instance == successor.instance),
+        "the window reported {watched:?} after the other window handed over"
+    );
+    assert_eq!(daemon.connect().welcome().instance, successor.instance);
+}
+
+struct WaitingForRestore {
+    predecessor: u64,
+    waiting: mpsc::Sender<()>,
+}
+
+impl Pump for WaitingForRestore {
+    fn carry(&self, mut client: UnixStream, daemon: &Path) {
+        let _: proto::Hello = connection::receive(&mut client).unwrap().unwrap();
+        let (mut upstream, mut welcome) =
+            connection::connect(daemon, proto::ConnectionKind::Control, "restore check relay")
+                .unwrap();
+        let old = welcome.instance == self.predecessor;
+        if old {
+            welcome.protocol.as_mut().unwrap().minor = 19;
+        }
+        connection::send(
+            &mut client,
+            &proto::HelloAnswer { answer: Some(proto::hello_answer::Answer::Welcome(welcome)) },
+        )
+        .unwrap();
+        if old {
+            let request: proto::Request = connection::receive(&mut client).unwrap().unwrap();
+            assert!(matches!(
+                request.service,
+                Some(proto::request::Service::Session(proto::SessionRequest {
+                    request: Some(proto::session_request::Request::Snapshot(_)),
+                }))
+            ));
+            self.waiting.send(()).unwrap();
+            // Leave the snapshot unanswered until the old daemon ends its connection.
+            let _ = std::io::copy(&mut upstream, &mut std::io::sink());
+        }
+    }
 }
 
 #[test]
