@@ -8,7 +8,7 @@
 //! are answered when they end.
 
 use std::sync::mpsc::RecvTimeoutError;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use muster_api as api;
 use muster_lua::host::{Guards, Intent, TurnBy};
@@ -102,7 +102,7 @@ pub(super) fn ring(shared: &Shared, caller: &Caller, correlation: String, asked:
     let operation = asked.operation.clone().filter(|operation| !operation.is_empty());
     let answer = match called(shared, caller, operation, intent) {
         Err(answer) => answer(correlation),
-        Ok(calling) => ended(correlation, &calling),
+        Ok(calling) => ended(correlation, &calling, ANSWERING),
     };
     shared.api.answer(caller.connection, answer);
 }
@@ -116,9 +116,14 @@ pub(super) fn close(shared: &Shared, caller: &Caller, correlation: String, asked
         with_maker: asked.with_maker,
         guards,
     });
+    let wait = guards
+        .and_then(|guards| {
+            (guards.give_up_after_ms > 0).then(|| Duration::from_millis(guards.give_up_after_ms))
+        })
+        .map_or(ANSWERING, |limit| limit.min(ANSWERING));
     let answer = match called(shared, caller, operation(guards), intent) {
         Err(answer) => answer(correlation),
-        Ok(calling) => ended(correlation, &calling),
+        Ok(calling) => ended(correlation, &calling, wait),
     };
     shared.api.answer(caller.connection, answer);
 }
@@ -252,6 +257,16 @@ fn queued(
         submission,
         ending: ending.map(ending_words),
     };
+    if calling.repeated && calling.called.ending.is_none() {
+        let started = shared
+            .plugins
+            .verbs()
+            .read_for_program(program, &operation)
+            .and_then(|read| read.record)
+            .is_some_and(|record| standing_of_record(&record) == api::Standing::Started);
+        let now = if started { api::Standing::Started } else { api::Standing::Queued };
+        return answer(correlation, api::Outcome::AlreadySo, standing(now, None));
+    }
     match (calling.hearing, calling.called.ending) {
         // A try began: answered once its work is queued, or it ends first.
         (Some(hearing), _) => match hearing.recv_timeout(ANSWERING) {
@@ -317,11 +332,16 @@ fn from_ending(correlation: String, ending: &Ending, submission: u64) -> api::An
 }
 
 /// The answer to a verb answered when it ends: a ring, or a close `with_maker`.
-fn ended(correlation: String, (calling, _): &(Calling, String)) -> api::Answer {
+fn ended(correlation: String, (calling, _): &(Calling, String), wait: Duration) -> api::Answer {
+    let deadline = Instant::now() + wait;
     let ending = calling.called.ending.clone().or_else(|| {
         let hearing = calling.hearing.as_ref()?;
         loop {
-            match hearing.recv_timeout(ANSWERING) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return None;
+            }
+            match hearing.recv_timeout(left) {
                 Ok(Heard::TakenUp) => {}
                 Ok(Heard::Ended(ending)) => return Some(ending),
                 Err(RecvTimeoutError::Timeout) => return None,
@@ -618,5 +638,28 @@ mod tests {
         assert!(guarded(Some(&unknown)).is_err());
         let word = api::Guards { unless: vec!["busy".into()], ..api::Guards::default() };
         assert!(guarded(Some(&word)).is_err());
+    }
+
+    #[test]
+    fn a_repeat_of_an_in_flight_close_or_ring_waits_for_its_ending_or_answers_unknown() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Heard::TakenUp).unwrap();
+        tx.send(Heard::Ended(Ending::done())).unwrap();
+        let calling = Calling {
+            called: muster_lua::host::Called { submission: Some(1), ending: None },
+            hearing: Some(rx),
+            repeated: true,
+        };
+        let done = ended("c1".into(), &(calling, "op".into()), Duration::from_secs(1));
+        assert_eq!(done.outcome(), api::Outcome::Done);
+
+        let (_tx, rx) = std::sync::mpsc::channel::<Heard>();
+        let calling = Calling {
+            called: muster_lua::host::Called { submission: Some(1), ending: None },
+            hearing: Some(rx),
+            repeated: true,
+        };
+        let timed_out = ended("c2".into(), &(calling, "op".into()), Duration::ZERO);
+        assert_eq!(timed_out.outcome(), api::Outcome::Unknown);
     }
 }

@@ -201,8 +201,10 @@ fn queued_on(intent: &Intent) -> Option<(&str, &'static str)> {
 /// How a call stands as it returns, for a caller that may wait for more.
 pub(crate) struct Calling {
     pub(crate) called: host::Called,
-    /// What becomes of the try the call began. None when it began none.
+    /// What becomes of the try the call began or joined. None when no try is in flight.
     pub(crate) hearing: Option<Receiver<Heard>>,
+    /// True when this call repeated a try already in flight.
+    pub(crate) repeated: bool,
 }
 
 /// A binding as its journal keeps it: with what the try asks for, so that a try can be sent
@@ -654,13 +656,17 @@ impl Verbs {
     }
 
     fn bind(&self, caller: Caller, operation: &str, intent: Intent, hear: bool) -> Calling {
-        let refused = |reason| Calling { called: host::Called::refused(reason), hearing: None };
+        let refused = |reason| Calling {
+            called: host::Called::refused(reason),
+            hearing: None,
+            repeated: false,
+        };
         let guards = intent.guards();
         if muster_verbs::admits(intent.verb(), &guards.expect, &guards.unless).is_err() {
             return refused(Reason::Invalid);
         }
         let Some(shared) = self.shared.get().and_then(Weak::upgrade) else {
-            return Calling { called: unavailable(), hearing: None };
+            return Calling { called: unavailable(), hearing: None, repeated: false };
         };
         let acting = match carry::acting_daemon(&shared, &intent) {
             Ok(acting) => acting,
@@ -673,6 +679,7 @@ impl Verbs {
                 return Calling {
                     called: host::Called { submission: None, ending },
                     hearing: None,
+                    repeated: false,
                 };
             }
         };
@@ -683,7 +690,7 @@ impl Verbs {
         }
         let mut state = self.state();
         let Some(state) = state.as_mut() else {
-            return Calling { called: unavailable(), hearing: None };
+            return Calling { called: unavailable(), hearing: None, repeated: false };
         };
         if let Caller::Plugin { name, .. } = &caller {
             let waiting = state
@@ -704,18 +711,29 @@ impl Verbs {
             give_up_after_ms: guards.give_up_after_ms.unwrap_or(asked::GIVE_UP_AFTER_MS),
             fresh: fresh_use(),
         };
+        self.bind_in_state(state, call, intent, hear)
+    }
+
+    fn bind_in_state(&self, state: &mut State, call: Call, intent: Intent, hear: bool) -> Calling {
         let (bound, change) = state.bindings.call(call, now_ms());
         match bound {
-            asked::Called::Reused => refused(Reason::OperationReused),
-            // Its work was taken up when the first call was answered, or will be: a repeat
-            // waits on nothing.
-            asked::Called::InFlight { submission, .. } => Calling {
-                called: host::Called { submission: Some(submission), ending: None },
+            asked::Called::Reused => Calling {
+                called: host::Called::refused(Reason::OperationReused),
                 hearing: None,
+                repeated: false,
             },
+            asked::Called::InFlight { use_id, submission } => {
+                let hearing = hear.then(|| hearing(state, &use_id));
+                Calling {
+                    called: host::Called { submission: Some(submission), ending: None },
+                    hearing,
+                    repeated: true,
+                }
+            }
             asked::Called::Answered { submission, ending, .. } => Calling {
                 called: host::Called { submission: Some(submission), ending: Some(ending) },
                 hearing: None,
+                repeated: false,
             },
             asked::Called::Began { use_id, submission, .. } => {
                 state.intents.insert(use_id.clone(), intent);
@@ -735,6 +753,7 @@ impl Verbs {
                 Calling {
                     called: host::Called { submission: Some(submission), ending: None },
                     hearing,
+                    repeated: false,
                 }
             }
         }
@@ -1396,5 +1415,54 @@ mod tests {
     fn two_use_ids_differ() {
         assert_ne!(fresh_use(), fresh_use());
         assert_eq!(fresh_use().0.len(), 32);
+    }
+
+    #[test]
+    fn repeating_an_in_flight_call_attaches_a_waiter_for_its_ending() {
+        let dir = std::env::temp_dir().join(format!("muster-verbs-repeat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (worker_tx, _worker_rx) = mpsc::channel();
+        let verbs = Verbs::new(worker_tx, &dir.join("daemon.sock"));
+        let (mut state, _) = State::open(&verbs.directory);
+
+        let make_call = || {
+            let intent = Intent::Ring {
+                member: "otter".into(),
+                group: "g".into(),
+                guards: host::Guards::default(),
+            };
+            let call = Call {
+                caller: Caller::Program { name: "lookout".into() },
+                operation: "ring-1".into(),
+                work: intent.work(),
+                acting: HERE.to_string(),
+                give_up_after_ms: asked::GIVE_UP_AFTER_MS,
+                fresh: fresh_use(),
+            };
+            (call, intent)
+        };
+
+        let (call1, intent1) = make_call();
+        let first = verbs.bind_in_state(&mut state, call1, intent1, true);
+        assert!(!first.repeated);
+        let rx1 = first.hearing.expect("first call waits");
+
+        let (call2, intent2) = make_call();
+        let second = verbs.bind_in_state(&mut state, call2, intent2, true);
+        assert!(second.repeated);
+        assert_eq!(second.called.submission, first.called.submission);
+        let rx2 = second.hearing.expect("repeat while in flight also waits");
+
+        let use_id = state
+            .bindings
+            .named(&Caller::Program { name: "lookout".into() }, "ring-1")
+            .unwrap()
+            .use_id
+            .clone();
+        state.tell(&use_id, &Heard::Ended(Ending::done()));
+        assert_eq!(rx1.try_recv(), Ok(Heard::Ended(Ending::done())));
+        assert_eq!(rx2.try_recv(), Ok(Heard::Ended(Ending::done())));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
