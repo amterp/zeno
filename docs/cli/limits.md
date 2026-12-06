@@ -603,14 +603,18 @@ mint) and passes the returned bearer token to the worker, which sets `MUSTER_PAN
 hooks and shell commands it starts. The token is bound to the terminal client's process (pid and
 start time) and attachment slot, never logged or persisted to disk, and dies when the client exits,
 the pane closes, the attachment is revoked (`muster-daemon delegate revoke`), or the client mints a
-replacement for the same attachment (as on a session switch). A `muster-daemon report` (any field,
-including transcript provenance) or `muster msg` carrying a valid token skips the process-group walk
-and acts as the token's pane, overriding `$MUSTER_PANE` when the two disagree. An invalid, empty,
-revoked, or expired token is refused and never ignored. Because a token bypasses the process-group
-walk, a harness must scope `MUSTER_PANE_TOKEN` strictly to the attachment it was minted for - never
-into a shared multi-session environment - and nested child agents spawned inside a worker's shell
-should run under `env -u MUSTER_PANE -u MUSTER_PANE_TOKEN` when they should be sessions of their
-own.
+replacement for the same attachment (as on a session switch). Process ancestry always comes first:
+the daemon walks up from the calling process before checking `MUSTER_PANE_TOKEN`, and if the walk
+finds a live pane, process identity wins and any token for a different pane is refused. A token
+identifies a pane only when the walk finds no pane (a detached worker outside any pane) or agrees
+with that pane, and only for detached-worker verbs (`muster-daemon report`, `muster-daemon delegate
+revoke --token`, and `muster msg` caller attribution), where a valid token acts as its pane and
+overrides `$MUSTER_PANE` when the two disagree. An invalid, empty, revoked, or expired token is
+refused and never ignored. Because a token authenticates a detached worker without a process-group
+match, a harness must scope `MUSTER_PANE_TOKEN` strictly to the attachment it was minted for -
+never into a shared multi-session environment - and nested child agents spawned inside a worker's
+shell should run under `env -u MUSTER_PANE -u MUSTER_PANE_TOKEN` when they should be sessions of
+their own.
 
 ## A reopened maker brings back helpers on its own machine only
 

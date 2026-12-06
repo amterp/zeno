@@ -1107,6 +1107,12 @@ impl PaneBody {
     }
 }
 
+impl TerminalPane {
+    pub(crate) fn process_pid(&self) -> Option<u32> {
+        self.process.and_then(|pid| u32::try_from(pid).ok())
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct TerminalPane {
     pub(crate) io: Arc<PaneIo>,

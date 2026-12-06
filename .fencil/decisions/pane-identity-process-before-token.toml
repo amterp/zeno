@@ -1,0 +1,15 @@
+id = "pane-identity-process-before-token"
+question = "How does process ancestry interact with MUSTER_PANE_TOKEN when attributing a daemon request?"
+paths = ["crates/muster-daemon/src/attribution.rs", "crates/muster-daemon/src/control.rs", "crates/muster-daemon/src/session.rs"]
+
+[[revisions]]
+id = "0s34nfc8"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Process ancestry always comes before `MUSTER_PANE_TOKEN`. Before accepting a token on any detached-worker verb (`pane.report`, `pane.revoke_delegation`, or `msg.*` caller attribution), the daemon walks up from the peer PID and checks whether any ancestor is a live terminal pane's root child process. If the walk finds a pane, process identity wins and any token for a different pane is refused. `MUSTER_PANE_TOKEN` can identify a pane only when the walk finds no pane (a detached worker outside any pane) or agrees with the pane found by process ancestry.
+'''
+why = "Prevents a process running inside one pane from impersonating another pane by presenting a leaked or inherited MUSTER_PANE_TOKEN."

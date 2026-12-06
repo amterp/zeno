@@ -597,3 +597,64 @@ fn opencode_plugin_mints_delegated_token_for_detached_worker_and_rotates_on_swit
         .then_some(())
     });
 }
+
+/// Process ancestry always takes precedence over `MUSTER_PANE_TOKEN`: a process running inside
+/// pane A cannot use pane B's token to report for pane B or revoke pane B's delegation, while a
+/// detached worker outside any pane still succeeds with that token.
+#[test]
+fn process_inside_a_pane_cannot_use_another_panes_token() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", beside("p1", proto::Side::Right)));
+    make(&mut control, create("p3", beside("p2", proto::Side::Right)));
+    until_text(&mut control, "p3", "$");
+    daemon.run_agent("p1");
+    daemon.run_agent("p2");
+
+    let t2 = mint_from_pane(&daemon, "p2", 1, "");
+    let bin = env!("CARGO_BIN_EXE_muster-daemon");
+
+    // A process inside p1's agent presenting p2's token is refused and leaves p2 untouched.
+    daemon.type_into(
+        "p1",
+        &format!(
+            "hook-run env MUSTER_PANE_TOKEN={t2} {bin} report --agent claude --context-used 88"
+        ),
+    );
+    let lines = until_reported(&daemon, 2);
+    assert_eq!(lines[1], "hook-run 1", "p1 agent used p2's token: {}", hook_said(&daemon));
+    assert!(
+        hook_said(&daemon).contains("running inside pane p1"),
+        "expected refusal naming p1: {}",
+        hook_said(&daemon)
+    );
+    assert_eq!(pane_record(&mut control, "p2").facts.and_then(|f| f.context_used), None);
+
+    // A plain shell process inside p3 presenting p2's token is also refused.
+    daemon.type_into(
+        "p3",
+        &format!(
+            "MUSTER_PANE_TOKEN={t2} {bin} report --agent claude --context-used 77 >/dev/null 2>&1; \
+             echo SHELL_TOK=$?"
+        ),
+    );
+    until_text(&mut control, "p3", "SHELL_TOK=1");
+    assert_eq!(pane_record(&mut control, "p2").facts.and_then(|f| f.context_used), None);
+
+    // A process inside p1 cannot revoke p2's token either.
+    daemon.type_into("p1", &format!("hook-run {bin} delegate revoke --token {t2}"));
+    let lines = until_reported(&daemon, 3);
+    assert_eq!(lines[2], "hook-run 1", "p1 revoked p2's token: {}", hook_said(&daemon));
+
+    // A detached worker outside any pane still succeeds with p2's token.
+    let detached = run_detached_report(
+        &daemon,
+        false,
+        None,
+        Some(&t2),
+        &["--agent", "claude", "--context-used", "52"],
+    );
+    assert!(detached.status.success(), "{}", String::from_utf8_lossy(&detached.stderr));
+    assert_eq!(pane_record(&mut control, "p2").facts.and_then(|f| f.context_used), Some(52.0));
+}

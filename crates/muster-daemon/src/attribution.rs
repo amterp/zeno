@@ -171,6 +171,31 @@ pub(crate) fn sender(sender: u32, manifests: &Manifests) -> Option<Sender> {
     sender_with(sender, own_ancestors(), &System, manifests)
 }
 
+/// Every process from `sender` up to (but excluding) pid 1 or this daemon's own ancestors.
+/// Used to tell whether a caller is running inside one of this daemon's panes before accepting a
+/// delegated attachment token.
+pub(crate) fn ancestors(sender: u32) -> Vec<u32> {
+    ancestors_with(sender, own_ancestors(), &System)
+}
+
+pub(crate) fn ancestors_with(
+    sender: u32,
+    above_the_daemon: &HashSet<u32>,
+    processes: &impl Processes,
+) -> Vec<u32> {
+    let mut chain = Vec::new();
+    let mut pid = sender;
+    for _ in 0..DEPTH {
+        if pid <= 1 || above_the_daemon.contains(&pid) {
+            break;
+        }
+        chain.push(pid);
+        let Some(placed) = processes.placed(pid) else { break };
+        pid = placed.parent;
+    }
+    chain
+}
+
 /// The walk itself, over any process source. Stops without an answer at pid 1, at a process that
 /// is this daemon or above it - whatever started the daemon is not in any pane, though a test
 /// suite run from inside an agent has one there - at a process it cannot read, and after

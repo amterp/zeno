@@ -404,6 +404,11 @@ pub(crate) fn serve(
             messages::choose_inbox(shared, message);
         }
         let sender = sender_of(peer, request.service.as_ref(), shared);
+        let peer_ancestors = if has_token(request.service.as_ref()) {
+            peer.map(attribution::ancestors).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         // Answered only once the message the accepted prompt's wake carried is read: the agent's
         // next tool call may post a reply, which leaving it unread would refuse.
         let reads_accepted = matches!(
@@ -497,7 +502,8 @@ pub(crate) fn serve(
             Some(Service::Pane(proto::PaneRequest {
                 request: Some(pane_request::Request::RevokeDelegation(req)),
             })) => {
-                let (reply, revoked) = locked().revoke_delegation(&req, sender.as_ref());
+                let (reply, revoked) =
+                    locked().revoke_delegation(&req, sender.as_ref(), &peer_ancestors);
                 if !revoked.is_empty() {
                     shared.messages().cancel_delegated_waits(&revoked);
                 }
@@ -508,7 +514,24 @@ pub(crate) fn serve(
                 let handled = if let Some(token) =
                     message.caller.as_mut().and_then(|caller| caller.token.take())
                 {
-                    let auth = shared.lock().authenticate_delegation(&token);
+                    let auth = {
+                        let mut session = shared.lock();
+                        let actual_pane =
+                            session.pane_of_ancestors(&peer_ancestors).map(str::to_string);
+                        match session.authenticate_delegation(&token) {
+                            Ok(auth)
+                                if actual_pane.as_deref().is_some_and(|pane| pane != auth.pane) =>
+                            {
+                                let pane = actual_pane.unwrap_or_default();
+                                Err(format!(
+                                    "this process is running inside pane {pane}, so a \
+                                     MUSTER_PANE_TOKEN for another pane is not accepted; process \
+                                     ancestry identifies the pane"
+                                ))
+                            }
+                            other => other,
+                        }
+                    };
                     match auth {
                         Ok(auth) => {
                             if let Some(caller) = message.caller.as_mut() {
@@ -559,19 +582,20 @@ pub(crate) fn serve(
             Some(mut service) => {
                 // Authenticate any delegated token on a report before pane resolution so the
                 // token overrides `MUSTER_PANE` and an invalid token is refused immediately.
-                let delegated = match authenticate_report_token(shared, &mut service) {
-                    Ok(delegated) => delegated,
-                    Err(reply) => {
-                        let session = locked();
-                        answer(
-                            &session,
-                            &outbox,
-                            reply,
-                            Answered::after(request.id, name, received, lock),
-                        );
-                        continue;
-                    }
-                };
+                let delegated =
+                    match authenticate_report_token(shared, &mut service, &peer_ancestors) {
+                        Ok(delegated) => delegated,
+                        Err(reply) => {
+                            let session = locked();
+                            answer(
+                                &session,
+                                &outbox,
+                                reply,
+                                Answered::after(request.id, name, received, lock),
+                            );
+                            continue;
+                        }
+                    };
                 // The report's own pane first, so the wait's sender is compared with its id. The
                 // lock is let go before the sender is resolved, which takes it again.
                 let resolved = locked().resolve_report_pane(&mut service);
@@ -789,6 +813,7 @@ fn sender_of(
 fn authenticate_report_token(
     shared: &Shared,
     service: &mut Service,
+    peer_ancestors: &[u32],
 ) -> Result<Option<crate::delegation::Authenticated>, Reply> {
     let Service::Pane(proto::PaneRequest { request: Some(pane_request::Request::Report(report)) }) =
         service
@@ -798,9 +823,34 @@ fn authenticate_report_token(
     let Some(token) = report.token.take() else {
         return Ok(None);
     };
-    let auth = shared.lock().authenticate_delegation(&token).map_err(Reply::refused)?;
+    let mut session = shared.lock();
+    let actual_pane = session.pane_of_ancestors(peer_ancestors).map(str::to_string);
+    let auth = session.authenticate_delegation(&token).map_err(Reply::refused)?;
+    if let Some(pane) = actual_pane.as_deref()
+        && pane != auth.pane
+    {
+        return Err(Reply::refused(format!(
+            "this process is running inside pane {pane}, so a MUSTER_PANE_TOKEN for another pane \
+             is not accepted; process ancestry identifies the pane"
+        )));
+    }
     report.pane.clone_from(&auth.pane);
     Ok(Some(auth))
+}
+
+fn has_token(service: Option<&Service>) -> bool {
+    match service {
+        Some(Service::Pane(proto::PaneRequest {
+            request: Some(pane_request::Request::Report(report)),
+        })) => report.token.is_some(),
+        Some(Service::Pane(proto::PaneRequest {
+            request: Some(pane_request::Request::RevokeDelegation(revoke)),
+        })) => revoke.token.is_some(),
+        Some(Service::Msg(request)) => {
+            request.caller.as_ref().is_some_and(|caller| caller.token.is_some())
+        }
+        _ => false,
+    }
 }
 
 /// Whether `service` names who it is from in a way a walk can contradict or supply. A msg

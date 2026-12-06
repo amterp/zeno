@@ -3755,6 +3755,19 @@ impl Session {
             })
     }
 
+    /// Returns the pane id of any live terminal pane whose root child process appears in
+    /// `ancestors`, so process ancestry always takes precedence over `MUSTER_PANE_TOKEN`.
+    pub(crate) fn pane_of_ancestors(&self, ancestors: &[u32]) -> Option<&str> {
+        if ancestors.is_empty() {
+            return None;
+        }
+        self.panes.iter().find_map(|pane| {
+            let terminal = pane.body.terminal()?;
+            let pid = terminal.process_pid()?;
+            ancestors.contains(&pid).then_some(pane.record.pane.as_str())
+        })
+    }
+
     /// Authenticates a delegated attachment token against active panes and live client processes.
     pub(crate) fn authenticate_delegation(
         &mut self,
@@ -3877,6 +3890,7 @@ impl Session {
         &mut self,
         request: &pane_request::RevokeDelegation,
         sender: Option<&crate::attribution::Sender>,
+        peer_ancestors: &[u32],
     ) -> (Reply, Vec<u64>) {
         if self.replacing != Replacing::No {
             return (Reply::refused(HANDING_OVER), Vec::new());
@@ -3888,6 +3902,26 @@ impl Session {
                 .filter(|pane| pane.body.terminal().is_some())
                 .map(|pane| pane.record.pane.clone())
                 .collect();
+            if let Some(actual_pane) = self.pane_of_ancestors(peer_ancestors).map(str::to_string) {
+                match self.delegations.authenticate(
+                    token,
+                    |id| panes.contains(id),
+                    pty::process_started,
+                ) {
+                    Ok(auth) if auth.pane != actual_pane => {
+                        return (
+                            Reply::refused(format!(
+                                "this process is running inside pane {actual_pane}, so a \
+                                 MUSTER_PANE_TOKEN for another pane is not accepted; process \
+                                 ancestry identifies the pane"
+                            )),
+                            Vec::new(),
+                        );
+                    }
+                    Err(why) => return (Reply::refused(why), Vec::new()),
+                    Ok(_) => {}
+                }
+            }
             let (result, revoked) = self.delegations.revoke_by_token(
                 token,
                 |id| panes.contains(id),
