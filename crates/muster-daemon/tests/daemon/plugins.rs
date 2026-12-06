@@ -570,7 +570,7 @@ muster.on("pane.state", function(ev)
   local revision = pane.block and pane.block.number or 0
   if not muster.store:get("first_lifecycle") then
     muster.store:set("first_lifecycle", revision)
-    muster.store:set("first_expect", muster.pane("h1"):expect("rest", "block"))
+    muster.store:set("first_expect", pane:expect("block"))
   end
   muster.store:set("latest_lifecycle", revision)
 end)
