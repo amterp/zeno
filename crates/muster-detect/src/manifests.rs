@@ -391,6 +391,28 @@ impl Manifests {
         Manifests::loading(sources, None, Some((path, harness)))
     }
 
+    /// The pane's machine's manifests carried in a capture, with `draft` laid over them, without
+    /// reading this machine's local harness directories or overrides.
+    pub fn with_pane_manifests_and_draft(
+        pane_manifests: &[(&str, &str)],
+        draft: Draft<'_>,
+    ) -> Manifests {
+        let mut candidates = Manifests::built_in_candidates();
+        for &(label, text) in pane_manifests {
+            if let Ok(written) = Written::parse(text) {
+                candidates.push(candidate(written, Source::App(label.to_string()), text));
+            }
+        }
+        candidates.push(candidate(
+            draft.manifest,
+            Source::Override(draft.path.to_path_buf()),
+            draft.text,
+        ));
+        let mut warnings = Vec::new();
+        let (entries, adapters, offered) = resolve(candidates, &mut warnings);
+        Manifests::indexed(entries, adapters, offered)
+    }
+
     fn loading(
         sources: &Sources<'_>,
         mut draft: Option<Draft<'_>>,

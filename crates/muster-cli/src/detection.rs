@@ -79,6 +79,7 @@ pub(crate) fn ask_for_base(request: &mut muster_proto::Request, draft: &DraftFil
 }
 
 /// Where a manifest being written finds the manifest it extends.
+#[derive(Clone, Copy)]
 enum BaseFrom<'a> {
     /// A live pane's daemon sent the one in use on its machine.
     Pane(&'a daemon_proto::PaneCapture),
@@ -327,45 +328,77 @@ fn tried(
 ) -> Result<(Option<Judge>, Option<Identified>), Trouble> {
     let refused = |problem: &str| refused_draft(&draft.path, problem);
     let loading = |manifest: Written| Draft { manifest, text: &draft.text, path: &draft.path };
-    let (here, _) = Manifests::load_with_draft(&judging.sources(), loading(draft.written.clone()));
-    let (manifest, base) = match (draft.base(), base_from) {
-        (None, _) => {
-            let (manifest, _) =
-                here.resolve_written(&draft.written).map_err(|problem| refused(&problem))?;
-            (manifest, None)
-        }
-        (Some(named), BaseFrom::Pane(capture)) => {
-            if capture.base_manifest.is_empty() {
-                return Err(refused(&format!(
-                    "it extends {named}, and the pane's machine has no manifest for {named} that \
-                     could be used, so it cannot be judged as that machine would use it. `muster \
-                     harness list` there says which harnesses it has; a daemon older than this \
-                     CLI sends no base at all, and a newer Muster there fixes that."
-                )));
+    let (manifest, base, judged) = match base_from {
+        BaseFrom::Pane(pane_capture) => {
+            let (manifest, base) = match draft.base() {
+                None => {
+                    let manifest = match &draft.written {
+                        Written::Plain(manifest) => (**manifest).clone(),
+                        Written::Derived(_) => unreachable!("base() returned None"),
+                    };
+                    (manifest, None)
+                }
+                Some(named) => {
+                    if pane_capture.base_manifest.is_empty() {
+                        return Err(refused(&format!(
+                            "it extends {named}, and the pane's machine has no manifest for \
+                             {named} that could be used, so it cannot be judged as that machine \
+                             would use it. `muster harness list` there says which harnesses it \
+                             has; a daemon older than this CLI sends no base at all, and a newer \
+                             Muster there fixes that."
+                        )));
+                    }
+                    let manifest = draft
+                        .written
+                        .resolve_over(&pane_capture.base_manifest)
+                        .map_err(|problem| refused(&problem))?;
+                    let source = pane_capture.base_source.clone();
+                    (manifest, Some(Based { id: named.to_string(), source, here: false }))
+                }
+            };
+            let mut pane_manifests = Vec::new();
+            if !pane_capture.manifest.is_empty() {
+                pane_manifests
+                    .push((pane_capture.manifest_source.as_str(), pane_capture.manifest.as_str()));
             }
-            let manifest = draft
-                .written
-                .resolve_over(&capture.base_manifest)
-                .map_err(|problem| refused(&problem))?;
-            let source = capture.base_source.clone();
-            (manifest, Some(Based { id: named.to_string(), source, here: false }))
+            if !pane_capture.base_manifest.is_empty() {
+                pane_manifests
+                    .push((pane_capture.base_source.as_str(), pane_capture.base_manifest.as_str()));
+            }
+            let judged = Manifests::with_pane_manifests_and_draft(
+                &pane_manifests,
+                loading(Written::Plain(Box::new(manifest.clone()))),
+            );
+            (manifest, base, judged)
         }
-        (Some(named), BaseFrom::Here) => {
-            let (manifest, _) =
-                here.resolve_written(&draft.written).map_err(|problem| refused(&problem))?;
-            let source = here
-                .extended(named)
-                .and_then(|agent| here.source(&agent).map(ToString::to_string))
-                .unwrap_or_default();
-            (manifest, Some(Based { id: named.to_string(), source, here: true }))
+        BaseFrom::Here => {
+            let (here, _) =
+                Manifests::load_with_draft(&judging.sources(), loading(draft.written.clone()));
+            let (manifest, base) = match draft.base() {
+                None => {
+                    let (manifest, _) = here
+                        .resolve_written(&draft.written)
+                        .map_err(|problem| refused(&problem))?;
+                    (manifest, None)
+                }
+                Some(named) => {
+                    let (manifest, _) = here
+                        .resolve_written(&draft.written)
+                        .map_err(|problem| refused(&problem))?;
+                    let source = here
+                        .extended(named)
+                        .and_then(|agent| here.source(&agent).map(ToString::to_string))
+                        .unwrap_or_default();
+                    (manifest, Some(Based { id: named.to_string(), source, here: true }))
+                }
+            };
+            let (judged, _) = Manifests::load_with_draft(
+                &judging.sources(),
+                loading(Written::Plain(Box::new(manifest.clone()))),
+            );
+            (manifest, base, judged)
         }
     };
-    // The foreground is searched with the draft exactly as judged, laid over the pane's machine's
-    // base where that was sent, rather than resolved again against this machine's manifests.
-    let (judged, _) = Manifests::load_with_draft(
-        &judging.sources(),
-        loading(Written::Plain(Box::new(manifest.clone()))),
-    );
     let identified = capture.identify_in_foreground(&judged);
     let source = format!("{} (not yet in use)", draft.path.display());
     Ok((Some(Judge { manifest, source, tried: true, base }), identified))
@@ -623,4 +656,77 @@ fn rules_and_regions(lines: &mut Vec<String>, explanation: &Explanation) {
 
 fn while_working(at_work: bool) -> &'static str {
     if at_work { ", read while it works" } else { "" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_pane_manifest_check_does_not_identify_foreground_against_local_layers() {
+        let dir = std::env::temp_dir().join(format!("muster-detect-remote-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let local_harnesses = dir.join("harnesses/local-only");
+        std::fs::create_dir_all(&local_harnesses).unwrap();
+        // A local harness that matches the remote pane's foreground process `remote-tool`.
+        std::fs::write(
+            local_harnesses.join("manifest.toml"),
+            "id = \"local-only\"\naliases = [\"remote-tool\"]\n\
+             [[rules]]\nid = \"idle\"\nstate = \"idle\"\npriority = 10\n\
+             region = \"whole_recent\"\ncontains = [\"$\"]\n",
+        )
+        .unwrap();
+        let draft_path = dir.join("other.toml");
+        std::fs::write(
+            &draft_path,
+            "id = \"other\"\naliases = [\"other-tool\"]\n\
+             [[rules]]\nid = \"idle\"\nstate = \"idle\"\npriority = 10\n\
+             region = \"whole_recent\"\ncontains = [\"$\"]\n",
+        )
+        .unwrap();
+        let draft = DraftFile::read(&draft_path).unwrap();
+        let pane_capture = daemon_proto::PaneCapture {
+            columns: 80,
+            rows: 24,
+            screen: "$ \n".into(),
+            shell: 10,
+            foreground_group: Some(20),
+            processes: vec![daemon_proto::CapturedProcess {
+                pid: 20,
+                name: "remote-tool".into(),
+                argv0: Some("remote-tool".into()),
+                argv_known: true,
+                argv: vec!["remote-tool".into()],
+                hint: None,
+            }],
+            ..daemon_proto::PaneCapture::default()
+        };
+        let capture = saved(&pane_capture);
+        let judging = Judging {
+            manifest: Some(&draft),
+            overrides: None,
+            directories: crate::harness::HarnessDirectories {
+                shipped: None,
+                packages: Vec::new(),
+                synced: None,
+                harnesses: Some(dir.join("harnesses")),
+            },
+        };
+        let (_, identified) =
+            tried(&draft, &capture, &judging, BaseFrom::Pane(&pane_capture)).unwrap();
+        assert!(
+            identified.is_none(),
+            "local harness layer hijacked remote foreground identification: {identified:?}"
+        );
+        // When the pane's capture carries its own machine's manifest, identification uses that.
+        let mut with_remote = pane_capture.clone();
+        with_remote.manifest = "id = \"remote-only\"\naliases = [\"remote-tool\"]\n\
+             [[rules]]\nid = \"idle\"\nstate = \"idle\"\npriority = 10\n\
+             region = \"whole_recent\"\ncontains = [\"$\"]\n"
+            .into();
+        let (_, identified) =
+            tried(&draft, &capture, &judging, BaseFrom::Pane(&with_remote)).unwrap();
+        assert_eq!(identified.as_ref().map(|a| a.agent.id()), Some("remote-only"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
