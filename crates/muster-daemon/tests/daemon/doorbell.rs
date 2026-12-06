@@ -2690,6 +2690,30 @@ fn a_maker_closed_on_another_machine_frees_its_helpers_here() {
     assert_eq!(open_panes(&mut agent.control), ["p1"]);
 }
 
+/// A machine that gives a maker's closing no number still has the person told of its helpers.
+#[test]
+fn a_maker_closed_elsewhere_with_no_closing_number_is_told_to_the_person() {
+    let mut agent = Agent::with_policies(
+        json!({"helpers": {"settle": "1000ms", "escalate_after": "180000ms"}}),
+    );
+    let mut logging = following(&agent.daemon);
+    make(&mut agent.control, helper("p2", "p9far", among_helpers("t2", "p9far's helpers")));
+    let mut window = agent.daemon.connect();
+    expect(&mut window, attending_request(), proto::Outcome::Done);
+    let closed =
+        pane(proto::pane_request::Request::MakerClosed(proto::pane_request::MakerClosed {
+            maker: "p9far".to_string(),
+            called: Some("🤖 far".to_string()),
+            number: None,
+            at_ms: None,
+        }));
+    expect(&mut agent.control, closed, proto::Outcome::Done);
+    logging.logged_until(r#""event":"plugin.helpers.orphans_told""#, Duration::from_secs(20));
+    let read = agent.reading(msg_request::Caller::default());
+    assert_eq!(read.len(), 1, "{read:?}");
+    assert!(read[0].contains("🤖 far closed; its helper "), "{read:?}");
+}
+
 #[test]
 fn a_prompt_cover_is_rechecked_on_takeover_and_leaves_with_its_agent() {
     let mut agent = Agent::in_a_pane();

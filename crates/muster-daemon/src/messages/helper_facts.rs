@@ -199,9 +199,13 @@ impl Facts {
         Some(self.panes.get(pane)?.pane.rest?.witness)
     }
 
+    /// What `maker` was called as it closed, while a helper its closing `closing` orphaned is
+    /// still open. A closing that came with no number is closing 0.
     pub(super) fn orphan_name(&self, maker: &str, closing: u64, panes: &Panes) -> Option<String> {
-        let close =
-            self.orphans.get(maker).filter(|orphan| orphan.maker_closing == Some(closing))?;
+        let close = self
+            .orphans
+            .get(maker)
+            .filter(|orphan| orphan.maker_closing.unwrap_or(0) == closing)?;
         panes
             .closing()
             .any(|(pane, _)| panes.orphaned_maker(pane) == Some(maker))

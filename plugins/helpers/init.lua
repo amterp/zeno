@@ -328,11 +328,14 @@ judge_all = function()
       if pane.orphan then
         local closing = close_orphan(pane, now_ms)
         local closed = pane.orphan
-        if closed.maker_closing and closed.called then
+        if closed.called then
+          -- A maker that closed on a machine that gave its closing no number: the notice names
+          -- that closing 0, which no numbered closing is.
+          local maker_closing = closed.maker_closing or 0
           local orphan = orphans[closed.maker]
-          if not orphan or orphan.maker_closing ~= closed.maker_closing then
+          if not orphan or orphan.maker_closing ~= maker_closing then
             orphan = {
-              maker = closed.maker, called = closed.called, maker_closing = closed.maker_closing,
+              maker = closed.maker, called = closed.called, maker_closing = maker_closing,
               since_ms = closed.since_ms, running = {},
             }
             orphans[closed.maker] = orphan
