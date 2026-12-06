@@ -53,7 +53,8 @@ muster.on("msg.posted", function(ev)
   elseif verb == "hurry" then
     pane:compact{ operation = op, give_up_after = "2s" }
   elseif verb == "patient" then
-    pane:compact{ operation = op, give_up_after = "8s" }
+    -- Repeated at once: a lost ending is otherwise paced like any ending that did nothing.
+    pane:compact{ operation = op, give_up_after = "8s", retry_after = "0s" }
   elseif verb == "cancel" then
     pane:cancel(op)
   elseif verb == "guarded" then
