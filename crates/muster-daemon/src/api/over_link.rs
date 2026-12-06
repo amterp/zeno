@@ -418,7 +418,9 @@ fn read_through(
         kind: api::Kind::Api.into(),
         api: Some(super::said_api()),
         client: Some(api::Client {
-            name: format!("muster-daemon {}", shared.api.source().daemon),
+            // A name of the grammar programs' names have, since the daemon it reaches keeps the
+            // operation ids this daemon carries there by it.
+            name: format!("muster-daemon.{}", shared.api.source().daemon),
             version: env!("CARGO_PKG_VERSION").to_string(),
         }),
     };
