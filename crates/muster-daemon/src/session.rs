@@ -5720,21 +5720,25 @@ impl Session {
     }
 
     /// Closes `pane`, a helper the maker watch saw idle since its maker closed, as a person's
-    /// close would, so that a reopen brings it back. Checked again here, since the watch looked
-    /// with the session unlocked: not when it has gone to work, been taken over or adopted
-    /// meanwhile. Refused with the reason a plugin's `close_orphan` ends with: `no_pane`,
-    /// `not_orphan` or `not_at_rest`.
+    /// close would, so that a reopen brings it back. Checked again here, under the lock the pane
+    /// closes with, since the caller checked with the session unlocked: not when a guarded field
+    /// of its record has changed, or when it has gone to work, been taken over or adopted
+    /// meanwhile. Refused with a guard word, or with the reason `no_pane`, `not_orphan`,
+    /// `not_at_rest` or `pane_changed`.
     pub(crate) fn close_with_maker(
         &mut self,
         pane: &str,
+        expect: &Expect,
         expected: Option<crate::messages::RestWitness>,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), Result<GuardWord, &'static str>> {
         if self.stopping || self.replacing != Replacing::No {
-            return Err("not_at_rest");
+            return Err(Err("not_at_rest"));
         }
-        let Some(index) = self.pane_index(pane) else { return Err("no_pane") };
+        let Some(index) = self.pane_index(pane) else { return Err(Err("no_pane")) };
+        let facts = record_facts(&self.panes[index].record);
+        expect.of_the_record().check(&facts).map_err(Ok)?;
         let helper = &self.panes[index];
-        let Some(terminal) = helper.body.terminal() else { return Err("no_pane") };
+        let Some(terminal) = helper.body.terminal() else { return Err(Err("no_pane")) };
         let record = &helper.record;
         let at_rest = record.unread_input.is_none()
             && !is_waiting(record.facts.as_ref())
@@ -5744,16 +5748,16 @@ impl Session {
                 None => terminal.io.since_agent_started() >= agent_to_come(),
             };
         if !Self::closes_once_idle(helper) {
-            return Err("not_orphan");
+            return Err(Err("not_orphan"));
         }
         if !at_rest {
-            return Err("not_at_rest");
+            return Err(Err("not_at_rest"));
         }
         if let Some(expected) = expected {
             let turn = record.harness.as_ref().map(|_| terminal.io.turn_serial());
             let idle_since_ms = record.harness.as_ref().and(record.idle_since_ms);
             if (idle_since_ms, turn) != (expected.idle_since_ms, expected.turn) {
-                return Err("pane_changed");
+                return Err(Err("pane_changed"));
             }
         }
         log::info(
@@ -10371,6 +10375,87 @@ mod tests {
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(silence(Some("inbox-only"), Some(&manifests)), proto::Adapter::None);
         assert_eq!(silence(Some("reporting"), Some(&manifests)), proto::Adapter::Silent);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn close_with_maker_checks_expect_guards_under_the_session_lock() {
+        use std::os::fd::FromRawFd;
+
+        let dir = scratch("cwm");
+        let (shared, _events) = session(&dir.join("daemon.state.json"));
+        let (mut master, mut slave) = (-1, -1);
+        // SAFETY: both pointers are writable; null arguments select the PTY defaults.
+        let opened = unsafe {
+            libc::openpty(
+                &raw mut master,
+                &raw mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(opened, 0);
+        // SAFETY: openpty returned two descriptors owned only by this test.
+        let (master, _slave) =
+            unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+        let record = proto::Pane {
+            pane: "h1".into(),
+            maker: Some("m1".into()),
+            maker_closed: true,
+            harness: Some("claude".into()),
+            session: Some("s2".into()),
+            agent_state: proto::AgentState::Idle.into(),
+            ..Default::default()
+        };
+        let mut session = shared.lock();
+        session
+            .adopt(
+                record,
+                Grid::FALLBACK,
+                master,
+                None,
+                b"",
+                Resuming {
+                    detection: None,
+                    program_status_group: None,
+                    program_resume: None,
+                    pending_resume: None,
+                    turns: Turns::default(),
+                    session_id: Some("s2"),
+                    resume: None,
+                    oldest_row: 0,
+                    maker_told: None,
+                    stalls_told: &[],
+                    block: None,
+                    turn: (None, None),
+                    work_before_turn: None,
+                    quiet_before_orphaned: None,
+                    kept_after_maker_closed: false,
+                    hidden_from: None,
+                    delegations: &[],
+                    episodes: &crate::episodes::Saved::default(),
+                },
+            )
+            .unwrap();
+        session.tabs.push(Tab {
+            name: "t1".into(),
+            label: proto::Label::default(),
+            color: None,
+            zoomed: None,
+            layout: Layout { root: Some(Node::Pane("h1".into())), ..Layout::default() },
+            hidden: false,
+            helpers_of: Some("m1".into()),
+            layout_generation: 0,
+            local_float_revision: 0,
+        });
+        let stale = Expect { session: Some(Want::Is("s1".into())), ..Expect::default() };
+        assert_eq!(session.close_with_maker("h1", &stale, None), Err(Ok(GuardWord::Session)));
+        assert!(session.runs("h1"), "stale guard must leave the orphan open");
+
+        let current = Expect { session: Some(Want::Is("s2".into())), ..Expect::default() };
+        assert_eq!(session.close_with_maker("h1", &current, None), Ok(()));
+        assert!(!session.runs("h1"), "matching guard closes the orphan");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

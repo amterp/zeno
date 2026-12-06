@@ -253,9 +253,10 @@ fn close_with_maker(
     if !verbs.begin(use_id) {
         return Carried::Ended(Ending::cancelled());
     }
-    match shared.lock().close_with_maker(pane, expected) {
+    match shared.lock().close_with_maker(pane, expect, expected) {
         Ok(()) => Carried::Ended(Ending::done()),
-        Err(word) => Carried::Ended(ending_for(word, None)),
+        Err(Ok(word)) => Carried::Ended(Ending::guard(word)),
+        Err(Err(reason)) => Carried::Ended(ending_for(reason, None)),
     }
 }
 

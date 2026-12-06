@@ -483,6 +483,14 @@ fn a_close_with_its_maker_waits_for_the_maker_to_close_first() {
     assert_eq!(early.answer.reason, "busy");
 
     expect(&mut control, close_request("p1"), proto::Outcome::Done);
+    let stale_expect = api::Expect { session: Some("s-wrong".into()), ..api::Expect::default() };
+    let stale = api.ask(on_pane(Pane::Close(api::ClosePane {
+        pane: "h1".into(),
+        guards: Some(api::Guards { expect: Some(stale_expect), ..under("orphan-stale") }),
+        with_maker: true,
+    })));
+    assert_eq!(stale.outcome(), api::Outcome::Refused, "{:?}", stale.answer);
+    assert!(stale.answer.reason.contains("session"), "{:?}", stale.answer);
     let closed = api.ask(close_with_maker("h1", "orphan"));
     assert_eq!(closed.outcome(), api::Outcome::Done, "{:?}", closed.answer);
     let gone = snapshot(&mut control).closed;
