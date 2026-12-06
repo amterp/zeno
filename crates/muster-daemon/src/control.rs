@@ -590,7 +590,8 @@ pub(crate) fn serve(
                 } else {
                     None
                 };
-                Handled::Reply(locked().maker_closed(&closed, last_reopen))
+                let now_ms = crate::state_since::now_ms();
+                Handled::Reply(locked().maker_closed(&closed, last_reopen, now_ms))
             }
             Some(mut service) => {
                 // Authenticate any delegated token on a report before pane resolution so the

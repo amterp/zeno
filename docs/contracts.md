@@ -236,6 +236,8 @@ Notes on single rows:
   gives the closing its number. If a window reports a closing whose number it no longer has,
   `maker_closing` is zero. The numbered orphan episode still begins. A linked maker can reclaim the
   helper once its reopen number advances past the one already in the mirror when the report arrived.
+  Any linked maker reclaims a helper only if its daemon, asked then, has it open: the reopening the
+  mirror shows can be older than the maker's last close.
   A helper's daemon that learns of the reopening late, after a lost link returns,
   ends the episode then and reopens a helper it closed `with_maker` under that closing, as a
   reopening on one daemon does today. An orphan closes once at rest unless a person took it over,

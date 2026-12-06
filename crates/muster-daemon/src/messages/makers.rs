@@ -4,6 +4,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use muster_api as api;
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::names::{Mint, Minter};
@@ -13,7 +14,8 @@ use muster_msg::Messaging;
 use super::now_ms;
 use super::presence::Panes;
 use super::store::Files;
-use crate::session::{Handled, Session, Shared};
+use crate::api::Cause;
+use crate::session::{Handled, Orphans, Session, Shared};
 
 const NOTHING_DUE: Duration = Duration::from_mins(1);
 const ASK_AGAIN: Duration = Duration::from_mins(1);
@@ -22,6 +24,8 @@ const ASK_AGAIN: Duration = Duration::from_mins(1);
 pub(crate) struct Makers {
     there: HashMap<String, String>,
     asked_ms: HashMap<String, u64>,
+    /// The reopening each maker's machine was last asked about, and when.
+    asked_open: HashMap<String, (u64, u64)>,
 }
 
 pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
@@ -29,23 +33,37 @@ pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
     let reopened: Vec<_> = orphaned_by
         .into_iter()
         .filter_map(|maker| {
-            let (row, _) = shared.api.linked.pane(&maker)?;
+            let (row, machine) = shared.api.linked.pane(&maker)?;
             (row.state() != muster_api::PaneState::Unreachable)
                 .then_some(row.reopened_after)
                 .flatten()
-                .map(|number| (maker, number))
+                .map(|number| (maker, number, machine))
         })
         .collect();
+    let mut to_confirm = Vec::new();
     let (any_helpers, attended) = {
         let mut session = shared.lock();
-        for (maker, number) in reopened {
-            session.adopt_linked_helpers(&maker, number);
+        for (maker, number, machine) in reopened {
+            let orphans = session.orphans_before(&maker, number);
+            if !orphans.is_empty() {
+                to_confirm.push((maker, number, machine, orphans));
+            }
         }
         for helper in session.take_reopens() {
             reopen_with_maker(shared, &mut session, &helper);
         }
         (session.has_helpers(), session.attended())
     };
+    // Asked again about one reopening only now and then: a helper that will not reopen would
+    // otherwise be asked about again at once, each time it fails.
+    let (asking_ms, again_ms) = (now_ms(), ms(ASK_AGAIN));
+    makers.asked_open.retain(|_, (_, at_ms)| asking_ms.saturating_sub(*at_ms) < again_ms);
+    for (maker, number, machine, orphans) in to_confirm {
+        if makers.asked_open.get(&maker).is_none_or(|(asked, _)| *asked != number) {
+            makers.asked_open.insert(maker.clone(), (number, asking_ms));
+            reclaim_if_open(shared, maker, &machine, orphans);
+        }
+    }
     let feed = shared.plugins.feed();
     let all = Panes::of(shared);
     let without_helpers = Panes::attending(attended);
@@ -73,6 +91,43 @@ pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
     } else {
         next.min(NOTHING_DUE)
     }
+}
+
+/// Gives `orphans` back to `maker` if its machine, asked now, has it open: their close was already
+/// reported, so it has reopened since. On the machine's own thread, since an answer can take a
+/// minute.
+fn reclaim_if_open(shared: &Arc<Shared>, maker: String, machine: &str, orphans: Orphans) {
+    shared.plugins.carriers().queue(
+        shared,
+        machine,
+        Box::new(move |shared| {
+            if is_open_elsewhere(shared, &maker) {
+                shared.lock().adopt_orphans(&maker, &orphans);
+                shared.doorbell.nudge();
+            }
+        }),
+    );
+}
+
+fn ms(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+fn is_open_elsewhere(shared: &Shared, pane: &str) -> bool {
+    let Some(carrier) = shared.api.linked.holding(pane).and_then(|reaching| reaching.carrier)
+    else {
+        return false;
+    };
+    let read =
+        api::ReadPane { pane: pane.to_string(), rows: Some(api::read_pane::Rows::Newest(1)) };
+    let request = api::Request {
+        request: Some(api::request::Request::Api(api::ApiRequest {
+            request: Some(api::api_request::Request::ReadPane(read)),
+        })),
+        ..api::Request::default()
+    };
+    let cause = Cause { connection: 0, correlation: String::new() };
+    carrier.carry(request, cause, None).is_ok_and(|answer| answer.outcome() == api::Outcome::Done)
 }
 
 /// Whom a notice about `pane` reaches, when it is a helper whose maker it can reach: every
@@ -103,7 +158,7 @@ fn find_elsewhere(shared: &Shared, panes: &Panes, makers: &mut Makers) {
         return;
     }
     let now = now_ms();
-    let again_ms = u64::try_from(ASK_AGAIN.as_millis()).unwrap_or(u64::MAX);
+    let again_ms = ms(ASK_AGAIN);
     for maker in away {
         if makers.asked_ms.get(maker).is_some_and(|asked| now.saturating_sub(*asked) < again_ms) {
             continue;

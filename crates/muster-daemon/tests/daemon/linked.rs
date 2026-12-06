@@ -3,6 +3,7 @@
 //! it the local end of the ssh forward, and cutting the link is hanging up the request that
 //! holds it, as a window that quits does.
 
+use std::collections::VecDeque;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
@@ -18,10 +19,22 @@ use proto::request::Service;
 
 pub(crate) const LINKING: Duration = Duration::from_secs(20);
 
-struct HoldPeerReply {
-    matches: fn(&proto::peer_reply::Reply) -> bool,
+/// Holds each frame from the far daemon that matches, and every frame after it, until the next
+/// of `releases` hears. With none left, frames pass.
+struct HoldPeerFrame {
+    matches: fn(&proto::peer_frame::Frame) -> bool,
     held: std::sync::mpsc::Sender<()>,
-    release: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    releases: std::sync::Mutex<VecDeque<std::sync::mpsc::Receiver<()>>>,
+}
+
+fn is_reply(
+    frame: &proto::peer_frame::Frame,
+    matches: fn(&proto::peer_reply::Reply) -> bool,
+) -> bool {
+    match frame {
+        proto::peer_frame::Frame::Reply(reply) => reply.reply.as_ref().is_some_and(matches),
+        _ => false,
+    }
 }
 
 struct WatchPeerWho(std::sync::mpsc::Sender<()>);
@@ -147,9 +160,8 @@ impl muster_harness::Pump for OldPostOutcomes {
     }
 }
 
-impl muster_harness::Pump for HoldPeerReply {
+impl muster_harness::Pump for HoldPeerFrame {
     fn carry(&self, client: std::os::unix::net::UnixStream, daemon: &std::path::Path) {
-        use proto::peer_frame::Frame;
         let mut upstream = std::os::unix::net::UnixStream::connect(daemon).unwrap();
         let mut reading = client.try_clone().unwrap();
         let mut sending = upstream.try_clone().unwrap();
@@ -163,15 +175,10 @@ impl muster_harness::Pump for HoldPeerReply {
             muster_frame::read_frame_or_end(&mut upstream, proto::connection::LARGEST_MESSAGE)
         {
             let held = welcomed
-                && proto::PeerFrame::decode(frame.as_slice()).is_ok_and(|frame| {
-                    let Some(Frame::Reply(proto::PeerReply { reply: Some(reply), .. })) =
-                        frame.frame
-                    else {
-                        return false;
-                    };
-                    (self.matches)(&reply)
-                });
-            if held && let Some(release) = self.release.lock().unwrap().take() {
+                && proto::PeerFrame::decode(frame.as_slice())
+                    .is_ok_and(|frame| frame.frame.as_ref().is_some_and(self.matches));
+            let release = held.then(|| self.releases.lock().unwrap().pop_front()).flatten();
+            if let Some(release) = release {
                 let _ = self.held.send(());
                 if release.recv_timeout(LINKING).is_err() {
                     break;
@@ -205,10 +212,12 @@ fn a_held_carried_reply_does_not_hold_up_later_requests_on_the_connection() {
     let relay = muster_harness::Relay::start(
         far.root(),
         far.socket_path(),
-        std::sync::Arc::new(HoldPeerReply {
-            matches: |reply| matches!(reply, proto::peer_reply::Reply::Carried(_)),
+        std::sync::Arc::new(HoldPeerFrame {
+            matches: |frame| {
+                is_reply(frame, |reply| matches!(reply, proto::peer_reply::Reply::Carried(_)))
+            },
             held,
-            release: std::sync::Mutex::new(Some(released)),
+            releases: std::sync::Mutex::new([released].into()),
         }),
     );
     let mut logging = following(&near);
@@ -1690,10 +1699,12 @@ fn a_helper_handoff_retries_a_notice_whose_home_saved_it_but_did_not_answer() {
     let relay = muster_harness::Relay::start(
         far.root(),
         far.socket_path(),
-        std::sync::Arc::new(HoldPeerReply {
-            matches: |reply| matches!(reply, proto::peer_reply::Reply::Posted(_)),
+        std::sync::Arc::new(HoldPeerFrame {
+            matches: |frame| {
+                is_reply(frame, |reply| matches!(reply, proto::peer_reply::Reply::Posted(_)))
+            },
             held,
-            release: std::sync::Mutex::new(Some(released)),
+            releases: std::sync::Mutex::new([released].into()),
         }),
     );
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
@@ -1979,6 +1990,86 @@ fn a_reopened_maker_reclaims_helpers_from_an_unnumbered_close() {
     });
 }
 
+/// The far maker closes, reopens and closes again before the link delivers any of it. The
+/// reopening then delivered came before the second close, so it gives back neither a helper
+/// orphaned by the first close nor one orphaned by the second, reported without its number. The
+/// next reopening gives back both.
+#[test]
+fn a_reopening_from_before_a_makers_last_close_does_not_reclaim_its_helpers() {
+    let near = Daemon::start_detecting();
+    let far = daemon();
+    let (held, holds) = std::sync::mpsc::channel();
+    let (release_first, first) = std::sync::mpsc::channel();
+    let (release_second, second) = std::sync::mpsc::channel();
+    let relay = muster_harness::Relay::start(
+        far.root(),
+        far.socket_path(),
+        std::sync::Arc::new(HoldPeerFrame {
+            matches: says_a_pane_closed,
+            held,
+            releases: std::sync::Mutex::new([first, second].into()),
+        }),
+    );
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    make(&mut far_control, create("p1", in_new_tab("t1")));
+    make(&mut near_control, helper("numbered", "p1", among_helpers("t2", "p1's helpers")));
+    let mut logging = following(&near);
+    let _holding = link_at(&near, relay.socket_path(), &mut logging, 1);
+    until_some("the near daemon to see the maker", || linked_maker(&near));
+
+    expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
+    holds.recv_timeout(LINKING).expect("the first close reached the relay");
+    let first_close = proto::pane_request::MakerClosed {
+        maker: "p1".into(),
+        number: Some(1),
+        at_ms: Some(1),
+        ..Default::default()
+    };
+    let first_close = pane(proto::pane_request::Request::MakerClosed(first_close));
+    expect(&mut near_control, first_close, proto::Outcome::Done);
+    make(&mut near_control, helper("unnumbered", "p1", among_helpers("t3", "p1's helpers")));
+    crate::reopen::reopened(&mut far_control, "p1", "t1");
+    expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
+    report_unnumbered_maker_close(&mut near_control);
+
+    release_first.send(()).unwrap();
+    holds.recv_timeout(LINKING).expect("the second close reached the relay");
+    until_some("the near daemon to see the reopening", || linked_maker(&near)?.reopened_after);
+    let mut orphans = || {
+        let panes = snapshot(&mut near_control).panes;
+        panes.iter().filter(|pane| pane.maker_closed).count()
+    };
+    assert_eq!(orphans(), 2, "given back to a maker that has closed again");
+
+    release_second.send(()).unwrap();
+    until_some("the near daemon to see the second close", || {
+        linked_maker(&near).is_none().then_some(())
+    });
+    assert_eq!(orphans(), 2, "given back to a maker that has closed again");
+    crate::reopen::reopened(&mut far_control, "p1", "t1");
+    until_some("the maker to reclaim its helpers", || (orphans() == 0).then_some(()));
+}
+
+fn says_a_pane_closed(frame: &proto::peer_frame::Frame) -> bool {
+    let proto::peer_frame::Frame::Api(carried) = frame else { return false };
+    carried.yours
+        && api::DaemonMessage::decode(carried.frame.as_slice()).is_ok_and(|message| {
+            matches!(
+                message.message,
+                Some(api::daemon_message::Message::Event(api::Event {
+                    event: Some(api::event::Event::PaneClosed(_)),
+                    ..
+                }))
+            )
+        })
+}
+
+/// The maker `p1` as the near daemon reads it from the far one.
+fn linked_maker(near: &Daemon) -> Option<api::Pane> {
+    let subscribed = near.api().subscribe(&[api::Topic::Panes]);
+    subscribed.snapshot().panes.iter().find(|pane| pane.pane == "p1").cloned()
+}
+
 /// A maker that closes on the far machine while no link is up leaves its helpers' notice for
 /// the person waiting there, since the person is homed on the near machine; once the link is
 /// back the near daemon has it, with Muster's words for the banner (MIP-7, section 6).
@@ -2033,10 +2124,15 @@ fn a_long_dialog_can_reach_the_person_after_its_pending_stall_banner_is_refused(
     let relay = muster_harness::Relay::start(
         far.root(),
         far.socket_path(),
-        std::sync::Arc::new(HoldPeerReply {
-            matches: |reply| matches!(reply, proto::peer_reply::Reply::Refused(error) if error.code == "store"),
+        std::sync::Arc::new(HoldPeerFrame {
+            matches: |frame| {
+                is_reply(
+                    frame,
+                    |reply| matches!(reply, proto::peer_reply::Reply::Refused(error) if error.code == "store"),
+                )
+            },
             held,
-            release: std::sync::Mutex::new(Some(released)),
+            releases: std::sync::Mutex::new([released].into()),
         }),
     );
     let (mut near_control, mut far_control) = (near.connect(), far.connect());

@@ -79,3 +79,54 @@ previous open record cannot prove the maker reopened again. The daemon remembers
 only while it holds the mirror. Both restart and handoff build a new mirror from the linked
 daemon's current feed.'''
 change = "Require a new linked reopening when the maker's closing number was unknown."
+
+[[revisions]]
+id = "54i6340j"
+base = "tt1y6mqc"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each closing of a pane gets a number from its daemon. An open pane's `reopened_after` names the
+latest closing it undid. The helper's daemon reconciles helpers whose maker closing is at or below
+that number. A close without its number begins a numbered orphan episode with `maker_closing = 0`.
+A local reopen can reclaim such a helper. When a linked maker shows a reopening newer than the one
+in the linked mirror as the unnumbered close was accepted, the helper's daemon asks the maker's
+daemon whether it is open, and reclaims the helper only if it is.'''
+why = '''
+A reopened maker has undone its earlier closings. A helper holding an earlier closing's number
+can return even if its daemon missed several closes and reopens. With no closing number, the
+previous open record cannot prove the maker reopened again. Nor can a newer one: the mirror lags,
+so a reopening it shows after the close was accepted may have come before the close. A maker found
+open by a request sent after the close was accepted must have reopened. The daemon remembers the
+mirror's number only while it holds the mirror. Both restart and handoff build a new mirror from
+the linked daemon's current feed.'''
+change = "Ask the maker's daemon before a linked reopening reclaims the helpers of an unnumbered close."
+
+[[revisions]]
+id = "epggh4ku"
+base = "54i6340j"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each closing of a pane gets a number from its daemon. An open pane's `reopened_after` names the
+latest closing it undid. A close reported without its number begins a numbered orphan episode with
+`maker_closing = 0`. A local reopen reclaims helpers whose maker closing is at or below its number,
+and those with none. When the linked mirror shows a maker reopened, the helper's daemon considers
+helpers whose maker closing is at or below that number, and those with none if the number is newer
+than the mirror's when their close was accepted. It asks the maker's daemon whether the maker is
+open, and reclaims them only if it is.'''
+why = '''
+A reopened maker has undone its earlier closings. A helper holding an earlier closing's number
+can return even if its daemon missed several closes and reopens. But the mirror lags: the maker may
+have closed again since the reopening it shows, and the helper would go back to a closed pane. A
+maker found open by a request sent after the helper was orphaned must have reopened. With no closing
+number, the maker's previous open record cannot prove it reopened again, so the number must also be
+new. The daemon remembers the mirror's number only while it holds the mirror. Both restart and
+handoff build a new mirror from the linked daemon's current feed.'''
+change = "Ask the maker's daemon before any linked reopening reclaims a helper, whether or not its close had a number."
