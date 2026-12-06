@@ -635,6 +635,9 @@ fn a_package_replaces_muster_s_own_harness_only_when_it_says_so() {
     assert!(!warning.loaded);
     let said = warning.to_string();
     assert!(said.contains("replaces = [\"pi\"]") && said.contains("[packages.widgets]"), "{said}");
+    // What to add is all it says to do: updating or removing the package is not the remedy.
+    assert!(said.ends_with("then run `muster package fetch`."), "{said}");
+    assert!(!said.contains("package update") && !said.contains("package remove"), "{said}");
     let listing = manifests.listing();
     let source = |id: &str| {
         listing.iter().find(|listed| listed.agent.id() == id).map(|listed| listed.source.clone())

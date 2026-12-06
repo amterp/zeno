@@ -88,11 +88,13 @@ pub struct Warning {
     /// Whether what `source` offered is in use all the same: a harness directory whose
     /// `adapter.toml` has keys this Muster does not read.
     pub loaded: bool,
+    /// What puts it right, when that is one thing to do rather than the source's usual advice.
+    pub remedy: Option<String>,
 }
 
 impl Warning {
     fn ignored(source: Source, problem: String) -> Warning {
-        Warning { source, problem, loaded: false }
+        Warning { source, problem, loaded: false, remedy: None }
     }
 }
 
@@ -107,6 +109,9 @@ impl fmt::Display for Warning {
             );
         }
         write!(f, "Ignored {}: {}. ", self.source, self.problem)?;
+        if let Some(remedy) = &self.remedy {
+            return f.write_str(remedy);
+        }
         match &self.source {
             Source::Override(_) => f.write_str(
                 "That agent is detected by the manifest it had before, if any. Correct or \
@@ -238,7 +243,8 @@ impl PackageHarnesses {
     }
 }
 
-/// Why a package's harness may not be used, when it takes an id or alias one of Muster's own
+/// Why a package's harness may not be used, and what to add to config.toml so that it is, when
+/// it takes an id or alias one of Muster's own
 /// harnesses has and the package's `replaces` does not list that harness's id. A package may add harnesses
 /// freely, but replacing Muster's own changes how every agent of that harness is detected,
 /// installed and woken, so the person has to have said so.
@@ -246,7 +252,7 @@ fn unlisted_replacement(
     written: &Written,
     own: &HashMap<String, String>,
     package: &PackageHarnesses,
-) -> Option<String> {
+) -> Option<(String, String)> {
     let names = std::iter::once(written.id()).chain(written.aliases().iter().map(String::as_str));
     let mut taken: Vec<&str> = names
         .filter_map(|name| own.get(&lookup_name(name)).map(String::as_str))
@@ -258,12 +264,17 @@ fn unlisted_replacement(
         return None;
     }
     let listed = taken.iter().map(|name| format!("\"{name}\"")).collect::<Vec<_>>().join(", ");
-    Some(format!(
-        "it replaces Muster's own harness {}, which a package may do only when config.toml says \
-         so: `replaces = [{listed}]` in [packages.{}], then `muster package fetch`",
-        taken.join(", "),
+    let problem = format!(
+        "it replaces Muster's own harness {}, which a package may do only when config.toml lists \
+         that harness in the package's `replaces`",
+        taken.join(", ")
+    );
+    let remedy = format!(
+        "To use it, add `replaces = [{listed}]` to [packages.{}] in config.toml, then run \
+         `muster package fetch`.",
         package.name()
-    ))
+    );
+    Some((problem, remedy))
 }
 
 /// A harness directory as the loader reads it.
@@ -421,7 +432,10 @@ impl Manifests {
             load_directories(Some(&package.directory), &source, &mut found, &mut warnings, None);
             for candidate in found {
                 match unlisted_replacement(&candidate.written, &own, package) {
-                    Some(problem) => warnings.push(Warning::ignored(candidate.source, problem)),
+                    Some((problem, remedy)) => warnings.push(Warning {
+                        remedy: Some(remedy),
+                        ..Warning::ignored(candidate.source, problem)
+                    }),
                     None => candidates.push(candidate),
                 }
             }
@@ -1193,6 +1207,7 @@ fn load_directories(
                             harness.unknown_keys.join(", ")
                         ),
                         loaded: true,
+                        remedy: None,
                     });
                 }
                 let adapter = harness
