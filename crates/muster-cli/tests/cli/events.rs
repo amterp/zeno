@@ -359,7 +359,11 @@ fn events_json_snapshot_api_tracks_client_schema_across_mixed_minor_daemons() {
             };
             assert_eq!(
                 subscribe.topics,
-                vec![i32::from(api::Topic::Panes), i32::from(api::Topic::Plugins)]
+                vec![
+                    i32::from(api::Topic::Panes),
+                    i32::from(api::Topic::Machines),
+                    i32::from(api::Topic::Plugins),
+                ]
             );
             let answer = api::DaemonMessage {
                 message: Some(api::daemon_message::Message::Answer(api::Answer {
@@ -598,4 +602,105 @@ end)
 
     stream.kill().unwrap();
     stream.wait().unwrap();
+}
+
+#[test]
+fn events_streams_machine_link_changed_in_json_and_text() {
+    for json_mode in [true, false] {
+        let dir = std::env::temp_dir()
+            .join(format!("muster-events-machine-link-{json_mode}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("fake-api.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = connection::receive::<api::Hello>(&mut stream).unwrap().unwrap();
+            let welcome = api::HelloAnswer {
+                answer: Some(api::hello_answer::Answer::Welcome(api::Welcome {
+                    api: Some(api::version::API),
+                    machine: Some(api::Machine {
+                        source: Some(api::Source { daemon: "d1".into(), instance: 1 }),
+                        name: "local".into(),
+                        version: "0.0.0".into(),
+                        features: None,
+                    }),
+                })),
+            };
+            connection::send(&mut stream, &welcome).unwrap();
+            let req = connection::receive::<api::Request>(&mut stream).unwrap().unwrap();
+            let Some(api::request::Request::Api(api::ApiRequest {
+                request: Some(api::api_request::Request::Subscribe(subscribe)),
+            })) = req.request
+            else {
+                panic!("expected a subscribe request, got {:?}", req.request);
+            };
+            assert!(
+                subscribe.topics.contains(&i32::from(api::Topic::Machines)),
+                "expected TOPIC_MACHINES in {:?}",
+                subscribe.topics
+            );
+            let answer = api::DaemonMessage {
+                message: Some(api::daemon_message::Message::Answer(api::Answer {
+                    correlation: req.correlation,
+                    outcome: api::Outcome::Done.into(),
+                    epoch: 1,
+                    through: 0,
+                    detail: Some(api::answer::Detail::Snapshot(api::Snapshot {
+                        epoch: 1,
+                        through: 0,
+                        topics: subscribe.topics,
+                        ..api::Snapshot::default()
+                    })),
+                    ..api::Answer::default()
+                })),
+            };
+            connection::send(&mut stream, &answer).unwrap();
+            let link_event = api::DaemonMessage {
+                message: Some(api::daemon_message::Message::Event(api::Event {
+                    epoch: 1,
+                    number: 1,
+                    source: Some(api::Source { daemon: "d1".into(), instance: 1 }),
+                    event: Some(api::event::Event::MachineLinkChanged(api::MachineLinkChanged {
+                        link: Some(api::MachineLink {
+                            name: "devenv".into(),
+                            state: api::MachineLinkState::Unreachable.into(),
+                            detail: "connection lost".into(),
+                            source: Some(api::Source { daemon: "d2".into(), instance: 2 }),
+                        }),
+                        removed: false,
+                    })),
+                    ..api::Event::default()
+                })),
+            };
+            connection::send(&mut stream, &link_event).unwrap();
+            let mut ended = api::Ended { epoch: 1, reached: 1, ..api::Ended::default() };
+            ended.set_reason(api::ended::Reason::Stopping);
+            connection::send(
+                &mut stream,
+                &api::DaemonMessage { message: Some(api::daemon_message::Message::Ended(ended)) },
+            )
+            .unwrap();
+        });
+
+        let args: &[&str] = if json_mode { &["events", "--json"] } else { &["events"] };
+        let output = command(&socket, &dir, args).output().expect("runs");
+        server.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(output.status.code(), Some(3));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let second = stdout.lines().nth(1).expect("machine_link_changed line");
+        if json_mode {
+            let value: Value = serde_json::from_str(second).unwrap();
+            assert_eq!(value["type"], "machine_link_changed", "{value}");
+            assert_eq!(value["machine_link"]["link"]["name"], "devenv", "{value}");
+            assert_eq!(value["machine_link"]["link"]["state"], "unreachable", "{value}");
+            assert_eq!(value["machine_link"]["link"]["detail"], "connection lost", "{value}");
+            assert_eq!(value["machine_link"]["removed"], false, "{value}");
+        } else {
+            assert_eq!(second, "1  machine_link_changed  devenv  unreachable  connection lost");
+        }
+    }
 }

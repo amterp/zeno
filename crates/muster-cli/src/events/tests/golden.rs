@@ -8,41 +8,49 @@ const CURRENT: &str = include_str!("../../../../../corpus/conformance/api-events
 const SHIPPED: &str = include_str!("../../../../../corpus/api-baseline/api-events.jsonl");
 const SHIPPED_VERSION: &str = include_str!("../../../../../corpus/api-baseline/VERSION");
 
-#[test]
-#[expect(clippy::too_many_lines, reason = "the recording holds one of every streamed event")]
-fn json_stream_matches_the_recording() {
-    use api::event::Event::{
-        IntentEnded, MachineRemoved, PaneAppeared, PaneChanged, PaneClosed, PluginEvent,
-        PluginRecordRemoved, PluginRecordSet, SourceChanged,
-    };
-
-    let epoch = u64::MAX;
-    let through = 9_007_199_254_740_993;
-    let source = Some(api::Source { daemon: "d1".into(), instance: 7 });
-    let linked = Some(api::Source { daemon: "d2".into(), instance: 8 });
-    let snapshot = api::Snapshot {
+fn recorded_snapshot(
+    epoch: u64,
+    through: u64,
+    source: Option<&api::Source>,
+    linked: Option<&api::Source>,
+) -> api::Snapshot {
+    api::Snapshot {
         epoch,
         through,
         topics: vec![api::Topic::Panes.into(), api::Topic::Plugins.into()],
         sources: vec![
             api::SourceStatus {
-                source: source.clone(),
+                source: source.cloned(),
                 state: api::SourceState::Current.into(),
                 ..api::SourceStatus::default()
             },
             api::SourceStatus {
-                source: linked.clone(),
+                source: linked.cloned(),
                 state: api::SourceState::Current.into(),
                 ..api::SourceStatus::default()
             },
         ],
         panes: vec![api::Pane {
             pane: "p0".into(),
-            source: source.clone(),
+            source: source.cloned(),
             ..api::Pane::default()
         }],
         ..api::Snapshot::default()
+    }
+}
+
+#[test]
+fn json_stream_matches_the_recording() {
+    use api::event::Event::{
+        IntentEnded, MachineLinkChanged, MachineRemoved, PaneAppeared, PaneChanged, PaneClosed,
+        PluginEvent, PluginRecordRemoved, PluginRecordSet, SourceChanged,
     };
+
+    let epoch = u64::MAX;
+    let through = 9_007_199_254_740_993;
+    let source = Some(api::Source { daemon: "d1".into(), instance: 7 });
+    let linked = Some(api::Source { daemon: "d2".into(), instance: 8 });
+    let snapshot = recorded_snapshot(epoch, through, source.as_ref(), linked.as_ref());
     let pane = api::Pane { harness: Some("sprocket".into()), ..sample_pane() };
     let events = [
         PaneAppeared(api::PaneAppeared {
@@ -56,7 +64,7 @@ fn json_stream_matches_the_recording() {
                 ..api::SourceStatus::default()
             }),
         }),
-        MachineRemoved(api::MachineRemoved { source: linked }),
+        MachineRemoved(api::MachineRemoved { source: linked.clone() }),
         PluginRecordSet(api::PluginRecord {
             source: source.clone(),
             plugin: "review".into(),
@@ -96,6 +104,15 @@ fn json_stream_matches_the_recording() {
             step: "line".into(),
         }),
         PaneClosed(api::PaneClosed { pane: "p1".into() }),
+        MachineLinkChanged(api::MachineLinkChanged {
+            link: Some(api::MachineLink {
+                name: "devenv".into(),
+                state: api::MachineLinkState::Unreachable.into(),
+                detail: "connection lost".into(),
+                source: linked,
+            }),
+            removed: false,
+        }),
     ];
 
     let mut output = Vec::new();
@@ -127,8 +144,10 @@ fn json_recording_covers_each_streamed_event_once() {
     let pool = DescriptorPool::decode(api::DESCRIPTOR_SET).unwrap();
     let event = pool.get_message_by_name("muster.api.Event").unwrap();
     let payload = event.oneofs().find(|oneof| oneof.name() == "event").unwrap();
-    // `muster events --json` asks for panes and plugins. Include events sent to any subscription.
-    let other_topics = [
+    // `muster events --json` streams panes, plugins, and linked-machine state changes, plus
+    // events sent to any subscription. `machine_changed` arrives on `TOPIC_MACHINES` as well,
+    // and is deliberately omitted (only link-state transitions are streamed).
+    let skipped = [
         "group_made",
         "group_changed",
         "group_deleted",
@@ -139,11 +158,10 @@ fn json_recording_covers_each_streamed_event_once() {
         "shown",
         "places",
         "machine_changed",
-        "machine_link_changed",
     ];
     let expected: BTreeSet<_> = payload
         .fields()
-        .filter(|field| !other_topics.contains(&field.name()))
+        .filter(|field| !skipped.contains(&field.name()))
         .map(|field| field.name().to_owned())
         .collect();
 

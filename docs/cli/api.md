@@ -635,9 +635,9 @@ and prints one JSON object per line (NDJSON), flushed per line, until stopped:
   version of the JSON projection this CLI emits. `daemon_api` is the version the daemon reported
   in `Welcome`.
 - Each subsequent line is one API event: `pane_appeared`, `pane_changed`, `pane_closed`,
-  `source_changed`, or `machine_removed`, carrying `epoch`, `number`, `source`, and the event's
-  payload. Each `pane` object carries the full `muster.api.Pane` record, including linked machines'
-  panes with their `source` identity.
+  `source_changed`, `machine_link_changed`, or `machine_removed`, carrying `epoch`, `number`,
+  `source`, and the event's payload. Each `pane` object carries the full `muster.api.Pane` record,
+  including linked machines' panes with their `source` identity.
 - The stream can also include `plugin_record_set`, `plugin_record_removed`, and `plugin_event` lines.
   Each `value` is printed as JSON, including every digit of a signed 64-bit integer.
 - Since 0.8, an `intent_ended` line carries the `IntentEnded` event under `intent`: how a verb

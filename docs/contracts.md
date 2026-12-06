@@ -1420,15 +1420,15 @@ is reachable from no request, answer or event.
 ## 7. `muster events --json` and `muster window --json`
 
 `muster events --json` prints one JSON object a line: a snapshot, then each event, then `ended` if
-the daemon ends the subscription. Its promise is the API's. It subscribes to panes and plugins, as
-today.
+the daemon ends the subscription. Its promise is the API's. It subscribes to panes, machines (for
+`machine_link_changed`; static `machine_changed` updates are omitted), and plugins.
 
 Each line is an envelope the CLI writes around messages printed by reflection. The envelope is
 today's:
 
 | Line | Keys |
 |---|---|
-| snapshot | `type` (`snapshot`), `api`, `daemon_api`, `epoch`, `through`, `sources`, `panes`, and `plugin_records` when the subscription includes plugins, which `muster events` always asks for |
+| snapshot | `type` (`snapshot`), `api`, `daemon_api`, `epoch`, `through`, `sources`, `panes`, and `plugin_records` when the subscription includes plugins, which `muster events --json` always asks for |
 | an event | `type` (the event's name in snake case), `epoch`, `number`, `source`, and one more key, which the table below gives |
 | the end | `type` (`ended`), the fields of the API's `Ended`, and `resubscribe` |
 
@@ -1439,12 +1439,14 @@ The key an event adds, and what is under it:
 | `pane_appeared`, `pane_changed` | `pane` | the event's `pane` field, a whole `Pane` |
 | `pane_closed` | `pane` | the event's `pane` field, the pane's id alone |
 | `source_changed` | `status` | the event's `status` field |
+| `machine_link_changed` | `machine_link` | the event's whole message, `MachineLinkChanged` |
 | `machine_removed` | `removed_source` | the event's `source` field, renamed because the envelope has a `source` |
 | `plugin_record_set`, `plugin_record_removed` | `record` | the event's whole message |
 | `plugin_event` | `event` | the event's whole message |
 | `intent_ended` | `intent` | the event's whole message, `IntentEnded` (6.2) |
 
-These are today's keys, with `intent_ended` added. A new event says its key in this table.
+These are today's keys, with `intent_ended` and `machine_link_changed` added. A new event says its
+key in this table.
 
 A message prints by one mechanical rule:
 

@@ -1,8 +1,9 @@
-//! `muster events`: stream the daemon API's pane updates as NDJSON (or one-line human summaries).
+//! `muster events`: stream the daemon API's pane and linked-machine updates as NDJSON (or
+//! one-line human summaries).
 //!
 //! A thin client of `api.subscribe` (`proto/muster_api.proto`). Connects straight to this
-//! machine's daemon socket, subscribes to panes and, in JSON mode, plugins. Prints the snapshot
-//! first and each update as the daemon sends it until stopped or ended.
+//! machine's daemon socket, subscribes to panes, machines, and, in JSON mode, plugins. Prints the
+//! snapshot first and each update as the daemon sends it until stopped or ended.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -35,7 +36,7 @@ pub fn run(
     let (mut stream, welcome) = connect(&socket)?;
     let daemon_api = welcome.api.unwrap_or(api::version::API);
 
-    let mut topics = vec![api::Topic::Panes.into()];
+    let mut topics = vec![api::Topic::Panes.into(), api::Topic::Machines.into()];
     if json_mode {
         topics.push(api::Topic::Plugins.into());
     }
@@ -453,6 +454,13 @@ pub(crate) fn event_json(event: &api::Event) -> Option<Value> {
             "source": source,
             "status": changed.status.as_ref().map(source_status_json),
         })),
+        api::event::Event::MachineLinkChanged(changed) => Some(json!({
+            "type": "machine_link_changed",
+            "epoch": event.epoch,
+            "number": event.number,
+            "source": source,
+            "machine_link": message_json("muster.api.MachineLinkChanged", changed),
+        })),
         api::event::Event::MachineRemoved(removed) => Some(json!({
             "type": "machine_removed",
             "epoch": event.epoch,
@@ -536,6 +544,27 @@ fn event_text(event: &api::Event) -> Option<String> {
                 source_state(status.state()),
             ))
         }
+        api::event::Event::MachineLinkChanged(changed) => {
+            let link = changed.link.as_ref()?;
+            if changed.removed {
+                Some(format!("{}  machine_link_changed  {}  removed", event.number, link.name))
+            } else if link.detail.is_empty() {
+                Some(format!(
+                    "{}  machine_link_changed  {}  {}",
+                    event.number,
+                    link.name,
+                    machine_link_state(link.state()),
+                ))
+            } else {
+                Some(format!(
+                    "{}  machine_link_changed  {}  {}  {}",
+                    event.number,
+                    link.name,
+                    machine_link_state(link.state()),
+                    link.detail,
+                ))
+            }
+        }
         api::event::Event::MachineRemoved(removed) => {
             let daemon = removed.source.as_ref().map_or("", |source| source.daemon.as_str());
             Some(format!("{}  machine_removed  {daemon}", event.number))
@@ -568,6 +597,18 @@ fn source_state(state: api::SourceState) -> &'static str {
         api::SourceState::CatchingUp => "catching_up",
         api::SourceState::Unreachable => "unreachable",
         api::SourceState::TooOld => "too_old",
+    }
+}
+
+fn machine_link_state(state: api::MachineLinkState) -> &'static str {
+    match state {
+        api::MachineLinkState::Unspecified => "unspecified",
+        api::MachineLinkState::Connecting => "connecting",
+        api::MachineLinkState::Connected => "connected",
+        api::MachineLinkState::Unreachable => "unreachable",
+        api::MachineLinkState::AuthenticationFailed => "authentication_failed",
+        api::MachineLinkState::HostKeyFailed => "host_key_failed",
+        api::MachineLinkState::TooOld => "too_old",
     }
 }
 
@@ -823,6 +864,73 @@ mod tests {
             ..api::Event::default()
         };
         assert!(event_json(&unrelated).is_none());
+    }
+
+    #[test]
+    fn machine_link_changed_prints_in_json_and_text() {
+        let source = Some(api::Source { daemon: "d1".to_string(), instance: 7 });
+        let linked = Some(api::Source { daemon: "d2".to_string(), instance: 8 });
+        let unreachable = api::Event {
+            epoch: 1,
+            number: 8,
+            source: source.clone(),
+            event: Some(api::event::Event::MachineLinkChanged(api::MachineLinkChanged {
+                link: Some(api::MachineLink {
+                    name: "devenv".to_string(),
+                    state: api::MachineLinkState::Unreachable.into(),
+                    detail: "connection lost".to_string(),
+                    source: linked.clone(),
+                }),
+                removed: false,
+            })),
+            ..api::Event::default()
+        };
+        let value = event_json(&unreachable).unwrap();
+        assert_eq!(value["type"], "machine_link_changed");
+        assert_eq!(value["machine_link"]["link"]["name"], "devenv");
+        assert_eq!(value["machine_link"]["link"]["state"], "unreachable");
+        assert_eq!(value["machine_link"]["link"]["detail"], "connection lost");
+        assert_eq!(value["machine_link"]["link"]["source"]["daemon"], "d2");
+        assert_eq!(value["machine_link"]["removed"], false);
+        assert_eq!(
+            event_text(&unreachable).as_deref(),
+            Some("8  machine_link_changed  devenv  unreachable  connection lost")
+        );
+
+        let connected = api::Event {
+            epoch: 1,
+            number: 9,
+            source: source.clone(),
+            event: Some(api::event::Event::MachineLinkChanged(api::MachineLinkChanged {
+                link: Some(api::MachineLink {
+                    name: "devenv".to_string(),
+                    state: api::MachineLinkState::Connected.into(),
+                    detail: String::new(),
+                    source: linked,
+                }),
+                removed: false,
+            })),
+            ..api::Event::default()
+        };
+        assert_eq!(
+            event_text(&connected).as_deref(),
+            Some("9  machine_link_changed  devenv  connected")
+        );
+
+        let removed = api::Event {
+            epoch: 1,
+            number: 10,
+            source,
+            event: Some(api::event::Event::MachineLinkChanged(api::MachineLinkChanged {
+                link: Some(api::MachineLink { name: "devenv".to_string(), ..Default::default() }),
+                removed: true,
+            })),
+            ..api::Event::default()
+        };
+        assert_eq!(
+            event_text(&removed).as_deref(),
+            Some("10  machine_link_changed  devenv  removed")
+        );
     }
 
     #[test]

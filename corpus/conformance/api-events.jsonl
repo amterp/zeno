@@ -8,4 +8,5 @@
 {"epoch":18446744073709551615,"number":9007199254741000,"record":{"at_ms":1700000009000,"key":"results","namespace":"checks","pane":"p1","plugin":"review","source":{"daemon":"d1","instance":7}},"source":{"daemon":"d1","instance":7},"type":"plugin_record_removed"}
 {"epoch":18446744073709551615,"intent":{"client":"lookout","guard":"context_generation","operation":"tidy-p1","outcome":"refused","pane":"p1","reason":"guard","step":"line","submission":2,"verb":"compact"},"number":9007199254741001,"source":{"daemon":"d1","instance":7},"type":"intent_ended"}
 {"epoch":18446744073709551615,"number":9007199254741002,"pane":"p1","source":{"daemon":"d1","instance":7},"type":"pane_closed"}
-{"detail":"a newer daemon took over","epoch":18446744073709551615,"reached":9007199254741002,"reason":"replaced","resubscribe":true,"type":"ended"}
+{"epoch":18446744073709551615,"machine_link":{"link":{"detail":"connection lost","name":"devenv","source":{"daemon":"d2","instance":8},"state":"unreachable"},"removed":false},"number":9007199254741003,"source":{"daemon":"d1","instance":7},"type":"machine_link_changed"}
+{"detail":"a newer daemon took over","epoch":18446744073709551615,"reached":9007199254741003,"reason":"replaced","resubscribe":true,"type":"ended"}
