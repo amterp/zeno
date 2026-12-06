@@ -2,6 +2,7 @@
 -- sees. Everything that decides or checks anything is `raw`, which is Rust and which no
 -- plugin can reach: it is this chunk's argument, and the chunk's locals are closed over.
 local raw = ...
+local readonly_source = raw.readonly_source
 
 local pcall_, xpcall_, error_, type_ = pcall, xpcall, error, type
 local setmetatable_, next_, ipairs_, pairs_ = setmetatable, next, ipairs, pairs
@@ -51,6 +52,7 @@ require = raw.require
 local function readonly(value, what)
   if type_(value) ~= "table" then return value end
   return setmetatable_({}, {
+    [readonly_source] = value,
     __index = function(_, key) return readonly(value[key], what) end,
     __newindex = function() error_(what .. " is read-only", 2) end,
     __len = function() return #value end,
@@ -64,8 +66,7 @@ local function readonly(value, what)
   })
 end
 
--- What a read returned is a read-only view, which Rust cannot walk. A guard is often built from
--- one, a holding above all, so `expect` is copied out of whatever views it holds.
+-- Copy read-only views into guard options so Rust can read their fields directly.
 local function plain(value)
   if type_(value) ~= "table" then return value end
   local copy = {}
@@ -110,6 +111,7 @@ local pane_methods = {}
 local function pane_from(data)
   if data == nil then return nil end
   return setmetatable_({}, {
+    [readonly_source] = data,
     __index = function(_, key)
       local method = pane_methods[key]
       if method ~= nil then return method end

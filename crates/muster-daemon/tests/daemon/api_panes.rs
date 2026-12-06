@@ -522,6 +522,10 @@ fn last_input_at_ms_updates_on_accepted_input_and_survives_handoff() {
             "init.lua",
             r#"
 muster.on("pane.changed", function() muster.store:set("heard", true) end)
+muster.action("arm", { title = "Start observing input", pane = "required" }, function()
+  muster.store:delete("heard")
+  return {}
+end)
 muster.action("inspect", { title = "Inspect accepted input", pane = "required" }, function(ctx)
   assert(not muster.store:get("heard"), "typing published pane.changed")
   return { text = tostring(ctx.pane.last_input_at_ms) }
@@ -540,6 +544,22 @@ end)
         let shell = current_pane(&daemon, "p1");
         (shell.state_source() == api::StateSource::Process && shell.rest.is_some()).then_some(())
     });
+    let run = |name: &str| {
+        let result = daemon.api().ask(api::request::Request::Plugin(api::PluginRequest {
+            request: Some(api::plugin_request::Request::RunAction(api::RunPluginAction {
+                action: format!("fixture.{name}"),
+                pane: Some("p1".to_string()),
+                ..Default::default()
+            })),
+        }));
+        let Some(api::answer::Detail::PluginActionOutcome(result)) = result.answer.detail else {
+            panic!("the plugin did not answer: {:?}", result.answer);
+        };
+        assert_eq!(result.exit, 0, "{}", result.stderr);
+        result
+    };
+    plugins_settled(&mut control, "fixture");
+    run("arm");
     let mut watcher = daemon.connect();
     expect(&mut watcher, subscribe_request(), proto::Outcome::Done);
     let (mut api, before) = subscribed(&daemon);
@@ -564,18 +584,7 @@ end)
     let barrier = api.ask(read_pane("p1", None));
     assert!(barrier.events.iter().all(|event| carried(event).is_none()), "{:?}", barrier.events);
     plugins_settled(&mut control, "fixture");
-    let inspected = daemon.api().ask(api::request::Request::Plugin(api::PluginRequest {
-        request: Some(api::plugin_request::Request::RunAction(api::RunPluginAction {
-            action: "fixture.inspect".to_string(),
-            pane: Some("p1".to_string()),
-            ..Default::default()
-        })),
-    }));
-    let Some(api::answer::Detail::PluginActionOutcome(inspected)) = inspected.answer.detail else {
-        panic!("the plugin did not answer: {:?}", inspected.answer);
-    };
-    assert_eq!(inspected.exit, 0, "{}", inspected.stderr);
-    assert_eq!(inspected.stdout, recorded.to_string());
+    assert_eq!(run("inspect").stdout, recorded.to_string());
 
     let quiet = pane(pane_request::Request::Quiet(pane_request::Quiet {
         pane: "p1".to_string(),

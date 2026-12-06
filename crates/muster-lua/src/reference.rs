@@ -235,7 +235,6 @@ const RECORDS: &[Record] = &[
             V02 "name" "string" "Machine name in this daemon's configuration.";
             V02 "version" "string" "Muster build version.";
             V02 "state" "string" "What this daemon knows of its connection.";
-            V02 "unreachable_since_ms" "integer" "When the link stopped answering.";
         ],
     },
     Record {

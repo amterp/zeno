@@ -531,7 +531,7 @@ kinds!(
     PaneTurn => "pane.turn" ["by"] "The turn or work episode changed.",
     PaneMaker => "pane.maker" [] "Maker or orphan state changed.",
     MsgPosted => "msg.posted" ["entry"] "A post was kept in a group. The entry includes up to 4 KiB of its body.",
-    MsgRead => "msg.read" ["member", "place"] "A member's read position moved.",
+    MsgRead => "msg.read" ["member", "place"] "A member's read position moved in a group this daemon keeps or replicates.",
     MsgHolding => "msg.holding" ["member", "holding"] "A holding began, changed or ended.",
     PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
     MachineChanged => "machine.changed" ["daemon", "state"] "Link state changed. A first too_old contact can have no daemon ID.",

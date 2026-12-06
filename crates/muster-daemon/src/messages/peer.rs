@@ -69,6 +69,7 @@ fn callsigns<'a>(shared: &Shared, names: impl IntoIterator<Item = &'a str>) -> C
 #[derive(Debug)]
 pub(crate) struct Link {
     pub(crate) peer: Peer,
+    pub(super) number: u64,
     pub(crate) configured_stop: Option<Arc<AtomicBool>>,
     /// The protocol the other daemon said it speaks when the connection opened, which says
     /// which calls it knows.
@@ -105,8 +106,10 @@ impl Link {
         stream: &UnixStream,
         configured_stop: Option<Arc<AtomicBool>>,
     ) -> std::io::Result<Arc<Link>> {
+        static NEXT_LINK: AtomicU64 = AtomicU64::new(1);
         Ok(Arc::new(Link {
             peer,
+            number: NEXT_LINK.fetch_add(1, Ordering::Relaxed),
             configured_stop,
             speaks: peers_speak().unwrap_or(speaks),
             writer: Mutex::new(stream.try_clone()?),
@@ -707,7 +710,7 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
             }
             Some(Frame::Api(frame)) => over_link::received(shared, link, frame),
             Some(frame @ (Frame::MemberHolding(_) | Frame::MemberHoldingsEnd(_))) => {
-                super::holding::received(shared, &link.peer, frame);
+                super::holding::received(shared, link, frame);
             }
             Some(frame @ (Frame::VerbTry(_) | Frame::VerbCancel(_) | Frame::VerbEnded(_))) => {
                 crate::verbs::received(shared, link, frame);

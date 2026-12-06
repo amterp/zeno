@@ -862,6 +862,9 @@ muster.on("pane.state", { scope = "all" }, fn)
   should act. A newly encountered peer below protocol 1.20 announces `state = "too_old"` with
   `daemon` absent when the link has yet to learn its identity.
 
+`msg.read` fires for groups this daemon keeps or replicates. A group only followed through the
+linked daemon's API feed does not supply its members' read positions over that feed.
+
 A targeted `intent.ended` reaches the plugin that submitted it regardless of scope. If the
 plugin is off for that pane when the intent ends, the listener gets the ending when the pane's
 settings turn the plugin back on.

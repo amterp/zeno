@@ -5488,6 +5488,10 @@ impl Session {
         }
         if let Some(terminal) = removed.body.terminal() {
             terminal.io.mark_closed();
+            sync_last_input(&mut removed.record, &terminal.io);
+            if let Some(cached) = self.api_panes.get_mut(pane) {
+                cached.last_input_at_ms = removed.record.last_input_at_ms;
+            }
         }
         let remembered = self
             .closed

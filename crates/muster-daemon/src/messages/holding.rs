@@ -104,6 +104,7 @@ pub(super) struct Holdings {
 /// What one machine sent of its members, in this daemon's names.
 #[derive(Debug, Default)]
 struct FromMachine {
+    newest_link: u64,
     instance: u64,
     /// The newest completed snapshot. Deltas use its epoch until the link reconnects.
     epoch: u64,
@@ -203,6 +204,23 @@ impl Holdings {
         let changed = holding_changes(&self.here, &now);
         self.here = now;
         changed
+    }
+
+    /// Two links may reach the same daemon. Only a new daemon can retire an unfinished snapshot
+    /// regardless of its epoch.
+    fn accepts_link(&mut self, machine: &str, link: u64, instance: u64) -> bool {
+        let from = self.from.entry(machine.to_string()).or_default();
+        let expected = from.replacement.as_ref().map_or(from.instance, |next| next.instance);
+        if link < from.newest_link && instance != expected {
+            return false;
+        }
+        if link > from.newest_link {
+            from.newest_link = link;
+            if instance != expected {
+                from.replacement = None;
+            }
+        }
+        true
     }
 
     /// Only deltas to a completed snapshot are visible immediately.
@@ -705,12 +723,14 @@ pub(super) fn wanted(shared: &Shared) -> bool {
 
 /// Takes in an entry, or the end of a replacement, that the machine at the other end of `peer`
 /// sent of its members.
-pub(super) fn received(shared: &Shared, peer: &Peer, frame: Frame) {
+pub(super) fn received(shared: &Shared, link: &Link, frame: Frame) {
     let mut messages = shared.messages();
-    let machine = peer.name.as_str();
+    let machine = link.peer.name.as_str();
     let changed = match frame {
-        Frame::MemberHolding(frame) => {
-            let entry = read(peer, &frame);
+        Frame::MemberHolding(frame)
+            if messages.holdings.accepts_link(machine, link.number, frame.member_instance) =>
+        {
+            let entry = read(&link.peer, &frame);
             let key = key_of(&entry);
             let entry = frame.holding.then_some(entry);
             messages
@@ -719,7 +739,9 @@ pub(super) fn received(shared: &Shared, peer: &Peer, frame: Frame) {
                 .into_iter()
                 .collect()
         }
-        Frame::MemberHoldingsEnd(end) => {
+        Frame::MemberHoldingsEnd(end)
+            if messages.holdings.accepts_link(machine, link.number, end.member_instance) =>
+        {
             messages.holdings.ended(machine, end.member_instance, end.epoch, end.count)
         }
         _ => return,
@@ -939,12 +961,15 @@ mod tests {
     fn an_empty_snapshot_from_a_restarted_member_retires_an_interrupted_snapshot() {
         let mut holdings = Holdings::default();
         let key = || ("g".to_string(), "a".to_string());
+        assert!(holdings.accepts_link("far", 1, 1));
         holdings.entry("far", 1, 10, key(), Some(held("a", 1)));
         holdings.ended("far", 1, 10, 1);
         holdings.entry("far", 1, 20, key(), Some(held("a", 2)));
         assert_eq!(members(&holdings), [("a".to_string(), 1, false)]);
 
+        assert!(holdings.accepts_link("far", 2, 2));
         assert_eq!(holdings.ended("far", 2, 1, 0), [("g".to_string(), "a".to_string(), None)]);
+        assert!(!holdings.accepts_link("far", 1, 1), "the earlier reader is still open");
         assert!(members(&holdings).is_empty());
     }
 }

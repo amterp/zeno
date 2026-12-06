@@ -398,6 +398,7 @@ impl PaneIo {
     }
 
     pub(crate) fn mark_closed(&self) {
+        let _written = self.written_input();
         self.closed.store(true, Ordering::Release);
     }
 

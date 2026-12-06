@@ -20,7 +20,7 @@ use muster_verbs::{
 use crate::PLUGIN_API;
 use crate::breaker::Breaker;
 use crate::command::{ActionSpec, CommandSpec};
-use crate::convert::{json_to_lua, lua_to_json, map_to_lua, mark_array};
+use crate::convert::{json_to_lua, lua_to_json, map_to_lua, mark_array, readonly_source};
 use crate::duration;
 use crate::filter::Filter;
 use crate::host::{
@@ -1174,6 +1174,7 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
 fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let raw = lua.create_table()?;
     raw.set("api_version", PLUGIN_API.to_string())?;
+    raw.set("readonly_source", readonly_source())?;
     let plugin = lua.create_table()?;
     plugin.set("name", shared.id().as_str())?;
     plugin.set("version", shared.source.manifest.version.as_str())?;

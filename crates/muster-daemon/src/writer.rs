@@ -640,6 +640,9 @@ impl Writer {
         let write = |bytes: &[u8]| {
             let io = self.io.upgrade().ok_or(io::ErrorKind::BrokenPipe)?;
             let mut written = io.written_input();
+            if io.is_closed() {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
             if flushed() {
                 return Ok(0);
             }

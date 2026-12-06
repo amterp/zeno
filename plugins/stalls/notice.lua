@@ -78,6 +78,14 @@ local function subject(held)
   local member = held.member
   local pane = held.pane and muster.pane(held.pane)
   local callsign = pane and pane.callsign
+  if callsign and not pane.owned and pane.source then
+    for _, machine in ipairs(muster.machines()) do
+      if machine.daemon == pane.source.daemon then
+        callsign = callsign .. "@" .. machine.name
+        break
+      end
+    end
+  end
   if held.pane == member or held.pane == member:match("^([^@]+)@") then
     if held.closed and not callsign and name(held.pane) == held.pane then
       return "pane (" .. member .. ")"

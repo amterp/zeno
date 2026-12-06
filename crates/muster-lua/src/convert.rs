@@ -1,7 +1,7 @@
 //! Values crossing between Lua and JSON: the store, settings, events and the world a handler
 //! reads are all JSON on the Rust side.
 
-use mlua::{Lua, Table, Value};
+use mlua::{LightUserData, Lua, Table, Value};
 
 use crate::host::{Json, JsonMap};
 
@@ -9,6 +9,12 @@ use crate::host::{Json, JsonMap};
 /// otherwise never end.
 const DEEPEST: usize = 32;
 const ARRAY_TAG: &str = "muster.array";
+
+/// The prelude keeps this key private, so conversion reads its proxies without calling a metamethod.
+pub(crate) fn readonly_source() -> LightUserData {
+    static KEY: u8 = 0;
+    LightUserData(std::ptr::from_ref(&KEY).cast_mut().cast())
+}
 
 pub(crate) fn mark_array(lua: &Lua, table: Table) -> mlua::Result<Table> {
     let metatable = if let Some(metatable) = lua.named_registry_value::<Option<Table>>(ARRAY_TAG)? {
@@ -126,6 +132,10 @@ fn to_json(value: &Value, depth: usize, room: &mut Room) -> Result<Json, String>
 }
 
 fn table_to_json(table: &Table, depth: usize, room: &mut Room) -> Result<Json, String> {
+    let source = table
+        .metatable()
+        .and_then(|metatable| metatable.raw_get::<Option<Table>>(readonly_source()).ok().flatten());
+    let table = source.as_ref().unwrap_or(table);
     let length = table.raw_len();
     let mut fields = JsonMap::new();
     let mut entries = 0;
