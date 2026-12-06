@@ -105,8 +105,8 @@ Codex up. When a turn ends, the hook also reports the reasoning effort the model
 transcript's last `turn_context`: Codex hands its hooks the model but not the effort, and writes the
 effort only as a turn starts, so the hook searches the whole transcript, once a turn rather than
 after every tool call. It needs `jq`, which macOS ships in `/usr/bin` and a Linux devenv may not,
-since it works the percent out of the transcript rather than reading one field; so do the hooks
-that hand the model its messages (below), as JSON they build.
+since it works the percent out of the transcript rather than reading one field. The hooks that
+hand the model its messages (below) do not.
 
 ## Messages through hooks
 
@@ -121,8 +121,9 @@ The plugin's hooks hand the session its messages (`muster docs msg`), as context
 
 Between turns Codex is rung by the doorbell, and the ring's turn is where these hooks hand over
 what it was rung for. A hook's output reaches the model as `additionalContext`; exiting 2, as
-Claude Code's hooks do, would replace the tool call's result instead. Without `jq` the hooks still
-report, and read nothing.
+Claude Code's hooks do, would replace the tool call's result instead. The report prints that JSON
+itself (`--print-as context:PostToolUse`), so no other program stands between its print and Codex:
+the daemon counts the messages read once the report has printed them.
 
 ## Codex's shared app-server
 

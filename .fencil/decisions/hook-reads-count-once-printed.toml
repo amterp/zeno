@@ -12,3 +12,16 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = "Once `muster-daemon report --read-messages` has printed it. The hook's read is held: it moves no place. The report prints what it read on stdout, flushes, and then acknowledges each group through the last entry it printed (`Ack.hook`), which moves the agent's place and never back. A report that gave up before printing, or could not print, acknowledges nothing, and the messages stay unread for the next tool call or the doorbell. The read shares the report's own deadline."
 why = "The daemon used to move the place as it answered, so a report that gave up waiting, or a hook that dropped its output, lost the messages with nothing ringing for them again. The card proposed committing the read on the session's next report, as the carried wake does; acknowledging right after the print was chosen instead, because the next report proves only that the session went on, not that the text reached the model, and the print is the last point the report itself can see. What happens after the print, such as Codex's hook failing in `jq`, is still outside it."
+
+[[revisions]]
+id = "ls6ymb8d"
+base = "briu413o"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Once `muster-daemon report --read-messages` has printed it. The hook's read is held: it moves no place. The report prints what it read on stdout, flushes, and then acknowledges each group through the last entry it printed (`Ack.hook`), which moves the agent's place and never back. A report that gave up before printing, or could not print, acknowledges nothing, and the messages stay unread for the next tool call or the doorbell. The read shares the report's own deadline. The report prints in the form the hook hands its harness: as text, or with `--print-as context:EVENT` as the JSON a Codex or Claude Code hook prints to add context, so a hook passes the report's stdout straight through and no other program, such as `jq`, stands between the print and the harness. Claude Code's tool-call hook prints the text with its shell's own `printf` and exits 2, which needs no other program."
+why = "The daemon used to move the place as it answered, so a report that gave up waiting, or a hook that dropped its output, lost the messages with nothing ringing for them again. The card proposed committing the read on the session's next report, as the carried wake does; acknowledging right after the print was chosen instead, because the next report proves only that the session went on, not that the text reached the model, and the print is the last point the report itself can see. Codex's hooks then piped the print through `jq` to build their JSON, and a `jq` that failed or was missing lost what had been counted read; the report building the JSON removes that step. A `block` form for Claude Code was left out: its hooks need no other program, and changing how a Claude agent is handed its messages was not asked for."
+change = "The report prints a hook's JSON itself (`--print-as context:EVENT`), so Codex's hooks no longer pipe it through `jq` after the ack."
+review = "The flag's name and its one form were chosen while building a review card's fix; no owner has seen them."

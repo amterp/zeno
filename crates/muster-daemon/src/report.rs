@@ -85,7 +85,7 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [
     [--compacting] [--context-cleared | --context-compacted | --session-started \
     [--context-change-id ID]] [--submitted-prompt TEXT --submitted-prompt-id ID] \
     [--accepted-prompt-id ID]] \
-    [--from FLAG=POINTER]... [--from-sum FLAG=POINTER,POINTER,...]... [--unless POINTER]... [--read-messages at-work|all]\n\n\
+    [--from FLAG=POINTER]... [--from-sum FLAG=POINTER,POINTER,...]... [--unless POINTER]... [--read-messages at-work|all [--print-as text|context:EVENT]]\n\n\
     Tells the daemon that owns this pane what the agent in it says about itself. The pane is \
     $MUSTER_PANE unless --pane names another, by its id, callsign or name, and the daemon is the one at \
     $MUSTER_DAEMON_SOCKET. --effort is the reasoning effort the model runs at, as the harness \
@@ -143,7 +143,10 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [
     never one whose tool input merely holds that text. --read-messages then reads the agent's \
     messages on the same connection and prints them on stdout as `muster msg read` does, or \
     prints nothing when there are none; it needs --agent, and makes no session take part in a \
-    group. at-work reads only what was posted to reach the agent at work, for a hook at a tool \
+    group. --print-as says how: text, as above, or context:EVENT, the JSON a Codex or Claude \
+    Code hook prints to add them to the model's context, {\"hookSpecificOutput\": \
+    {\"hookEventName\": EVENT, \"additionalContext\": TEXT}}, which the report prints itself so \
+    that no other program stands between the print and the harness. at-work reads only what was posted to reach the agent at work, for a hook at a tool \
     call, and all reads everything that rings it, for a hook at a turn's start. While a pane's \
     hooks read at its tool calls, the daemon types nothing into it as its agent works. The \
     daemon has \
@@ -164,18 +167,17 @@ pub(crate) fn run(arguments: impl Iterator<Item = String>) -> ExitCode {
     if skipped {
         return ExitCode::SUCCESS;
     }
-    let (report, read_messages) =
-        match parse(arguments.into_iter(), |name| std::env::var(name).ok()) {
-            Ok(Parsed::Report { report, read_messages }) => (*report, read_messages),
-            Ok(Parsed::Help) => {
-                println!("{USAGE}");
-                return ExitCode::SUCCESS;
-            }
-            Err(problem) => {
-                eprintln!("muster-daemon report: {problem}\n{USAGE}");
-                return ExitCode::from(2);
-            }
-        };
+    let (report, reading) = match parse(arguments.into_iter(), |name| std::env::var(name).ok()) {
+        Ok(Parsed::Report { report, reading }) => (*report, reading),
+        Ok(Parsed::Help) => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(problem) => {
+            eprintln!("muster-daemon report: {problem}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
     // A hook whose input held none of what it reads from it - a session start that carried no id
     // - has nothing to tell, and the daemon is not dialed for it. An explicitly present empty
     // token is never silently ignored as a no-op.
@@ -190,13 +192,8 @@ pub(crate) fn run(arguments: impl Iterator<Item = String>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let patience = if report.waiting.is_some() { WAITING_PATIENCE } else { PATIENCE };
-    match send_within(socket, report, read_messages, patience) {
-        Ok(Ok(messages)) => {
-            if !messages.is_empty() {
-                println!("{messages}");
-            }
-            ExitCode::SUCCESS
-        }
+    match send_within(socket, report, reading, patience) {
+        Ok(Ok(())) => ExitCode::SUCCESS,
         // The report landed, which is what the exit status says.
         Ok(Err(problem)) => {
             eprintln!("muster-daemon report: the report landed, and {problem}");
@@ -361,8 +358,50 @@ fn read_stdin(limit: u64) -> Result<String, String> {
 }
 
 enum Parsed {
-    Report { report: Box<pane_request::Report>, read_messages: Option<Hook> },
+    Report { report: Box<pane_request::Report>, reading: Option<Reading> },
     Help,
+}
+
+/// What `--read-messages` reads after the report, and how `--print-as` prints it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Reading {
+    hook: Hook,
+    print_as: PrintAs,
+}
+
+/// How the messages a report read are printed for the hook that ran it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum PrintAs {
+    /// As `muster msg read` prints them.
+    #[default]
+    Text,
+    /// As a hook's added context: `hookSpecificOutput.additionalContext` for the event named.
+    Context(String),
+}
+
+impl PrintAs {
+    fn parse(given: &str) -> Result<PrintAs, String> {
+        match given {
+            "text" => Ok(PrintAs::Text),
+            _ => match given.strip_prefix("context:") {
+                Some(event) if !event.is_empty() => Ok(PrintAs::Context(event.to_string())),
+                _ => Err(format!(
+                    "--print-as {given} is not text or context:EVENT, such as context:PostToolUse"
+                )),
+            },
+        }
+    }
+
+    /// `text` as this prints it, without the newline that ends it.
+    fn render(&self, text: &str) -> String {
+        match self {
+            PrintAs::Text => text.to_string(),
+            PrintAs::Context(event) => serde_json::json!({
+                "hookSpecificOutput": { "hookEventName": event, "additionalContext": text }
+            })
+            .to_string(),
+        }
+    }
 }
 
 fn parse(
@@ -376,6 +415,7 @@ fn parse(
     let mut transcript_path = None;
     let mut session_directory = None;
     let mut read_messages = None;
+    let mut print_as = None;
     while let Some(argument) = arguments.next() {
         let mut value = |flag: &str| arguments.next().ok_or(format!("{flag} needs a value"));
         match argument.as_str() {
@@ -448,14 +488,13 @@ fn parse(
             }
             "--state" => report.set_state(parse_state(&value("--state")?)?),
             "--read-messages" => read_messages = Some(parse_hook(&value("--read-messages")?)?),
+            "--print-as" => print_as = Some(PrintAs::parse(&value("--print-as")?)?),
             "--help" | "-h" => return Ok(Parsed::Help),
             other => return Err(format!("{other} is not an option")),
         }
     }
     validate(&report)?;
-    if read_messages.is_some() && report.harness.is_empty() {
-        return Err("--read-messages needs --agent, which says whose messages to read".to_string());
-    }
+    let reading = reading(read_messages, print_as, &report.harness)?;
     if let (Some(session_id), Some(path), Some(directory)) =
         (report.session.as_ref().filter(|id| !id.is_empty()), transcript_path, session_directory)
     {
@@ -467,7 +506,24 @@ fn parse(
     // the protocol check and daemon refuse it rather than silently falling back to MUSTER_PANE.
     report.token = token.or_else(|| environment("MUSTER_PANE_TOKEN"));
     report.pane = resolve_pane(pane, environment("MUSTER_PANE"), report.token.is_some())?;
-    Ok(Parsed::Report { report: Box::new(report), read_messages })
+    Ok(Parsed::Report { report: Box::new(report), reading })
+}
+
+/// What `--read-messages` and `--print-as` ask to read after a report by `agent`, if anything.
+fn reading(
+    read_messages: Option<Hook>,
+    print_as: Option<PrintAs>,
+    agent: &str,
+) -> Result<Option<Reading>, String> {
+    if read_messages.is_some() && agent.is_empty() {
+        return Err("--read-messages needs --agent, which says whose messages to read".to_string());
+    }
+    if print_as.is_some() && read_messages.is_none() {
+        return Err(
+            "--print-as says how to print what --read-messages reads, so it needs it".to_string()
+        );
+    }
+    Ok(read_messages.map(|hook| Reading { hook, print_as: print_as.unwrap_or_default() }))
 }
 
 fn parse_hook(given: &str) -> Result<Hook, String> {
@@ -610,11 +666,11 @@ fn validate(report: &pane_request::Report) -> Result<(), String> {
     Ok(())
 }
 
-/// What a report that landed brought back: the messages its `--read-messages` read, as the text
-/// to hand a model, empty for none or for no read asked; or why they were not read.
-type Messages = Result<String, String>;
+/// What became of the messages a report that landed read for its hook: printed, or none to print
+/// or no read asked; or why they were not read or not counted read.
+type Messages = Result<(), String>;
 
-/// Sends the report, and reads messages after it when `read_messages` asks to, giving up once
+/// Sends the report, and reads messages after it when `reading` asks to, giving up once
 /// `patience` has passed since it started.
 ///
 /// On a thread of its own, so that one deadline covers dialing as well as every read and
@@ -623,20 +679,21 @@ type Messages = Result<String, String>;
 fn send_within(
     socket: PathBuf,
     report: pane_request::Report,
-    read_messages: Option<Hook>,
+    reading: Option<Reading>,
     patience: Duration,
 ) -> Result<Messages, Unreported> {
     let (done, finished) = mpsc::channel();
     let race = Arc::new(Race::default());
     let racing = Arc::clone(&race);
     let dialed = socket.clone();
+    let reads = reading.is_some();
     std::thread::Builder::new()
         .name("report".to_string())
         .spawn(move || {
             // A handoff refuses what would change the pane until the new daemon serves the same
             // socket, which is moments later; a hook's report of a state must not be lost to it.
             let sent = loop {
-                match send(&socket, report.clone(), read_messages, &racing) {
+                match send(&socket, report.clone(), reading.as_ref(), &racing) {
                     Err(Unreported::NotReported(problem)) if problem.ends_with(HANDING_OVER) => {
                         racing.refused();
                         std::thread::sleep(Duration::from_millis(50));
@@ -661,8 +718,8 @@ fn send_within(
                 "the daemon took the report and did not answer within {patience:?}"
             )))
         } else if race.skip_read() {
-            if read_messages.is_none() {
-                return Ok(Ok(String::new()));
+            if !reads {
+                return Ok(Ok(()));
             }
             Ok(Err(format!(
                 "no messages were read, since the report took longer than {patience:?}; they stay \
@@ -677,7 +734,7 @@ fn send_within(
         } else if race.printing() {
             // Printed or being printed: the messages are the model's, and what is left is the
             // daemon counting them read. Cut short, they are handed over again later.
-            finished.recv_timeout(PRINT_PATIENCE).unwrap_or(Ok(Ok(String::new())))
+            finished.recv_timeout(PRINT_PATIENCE).unwrap_or(Ok(Ok(())))
         } else {
             Err(Unreported::AnswerLost(format!(
                 "the daemon took the report and did not answer within {patience:?}"
@@ -760,11 +817,11 @@ impl Race {
 }
 
 /// Sends the report and reads its answer, writing it only if `race` lets it, then reads messages
-/// on the same connection when `read_messages` asks to.
+/// on the same connection when `reading` asks to.
 fn send(
     socket: &std::path::Path,
     mut report: pane_request::Report,
-    read_messages: Option<Hook>,
+    reading: Option<&Reading>,
     race: &Race,
 ) -> Result<Messages, Unreported> {
     let unsent = Unreported::NotReported;
@@ -800,7 +857,7 @@ fn send(
     }
     let pane = report.pane.clone();
     // Read after the report, which the request takes.
-    let caller = read_messages.map(|_| msg_request::Caller {
+    let caller = reading.map(|_| msg_request::Caller {
         pane: Some(report.pane.clone()).filter(|pane| !pane.is_empty()),
         token: report.token.clone(),
         harness: Some(report.harness.clone()),
@@ -848,19 +905,19 @@ fn send(
         _ => return Err(unsent(format!("the daemon refused the report: {}", answer.reason))),
     }
     race.land();
-    let (Some(hook), Some(caller)) = (read_messages, caller) else {
-        return Ok(Ok(String::new()));
+    let (Some(reading), Some(caller)) = (reading, caller) else {
+        return Ok(Ok(()));
     };
     // An older daemon cannot read for a hook without making the session a participant.
     if welcome.protocol.unwrap_or_default().minor < proto::version::HOOK_READS || !race.read() {
-        return Ok(Ok(String::new()));
+        return Ok(Ok(()));
     }
-    let held = match read(&mut stream, caller.clone(), hook) {
+    let held = match read(&mut stream, caller.clone(), reading.hook) {
         Ok(Some(held)) => held,
-        Ok(None) => return Ok(Ok(String::new())),
+        Ok(None) => return Ok(Ok(())),
         Err(problem) => return Ok(Err(problem)),
     };
-    Ok(hand_over(&mut stream, &caller, &held, race).map(|()| String::new()))
+    Ok(hand_over(&mut stream, &caller, &held, &reading.print_as, race))
 }
 
 /// What a hook's held read gave: the text to hand the model, and how far it reached in each
@@ -870,7 +927,8 @@ struct Held {
     through: Vec<(String, u64)>,
 }
 
-/// Prints what `held` read on this process's stdout, which is what the hook hands its model,
+/// Prints what `held` read on this process's stdout as `print_as` says, which is what the hook
+/// hands its model,
 /// and only then has the daemon count it read. Prints nothing once the deadline has given up on
 /// the read, and counts nothing read that could not be printed: either way the messages stay
 /// unread, for the next tool call or the doorbell.
@@ -878,6 +936,7 @@ fn hand_over(
     stream: &mut UnixStream,
     caller: &msg_request::Caller,
     held: &Held,
+    print_as: &PrintAs,
     race: &Race,
 ) -> Result<(), String> {
     use std::io::Write;
@@ -885,9 +944,9 @@ fn hand_over(
         return Ok(());
     }
     let mut out = std::io::stdout().lock();
-    writeln!(out, "{}", held.text).and_then(|()| out.flush()).map_err(|error| {
-        format!("the messages read could not be printed ({error}); they stay unread")
-    })?;
+    writeln!(out, "{}", print_as.render(&held.text)).and_then(|()| out.flush()).map_err(
+        |error| format!("the messages read could not be printed ({error}); they stay unread"),
+    )?;
     drop(out);
     for (id, (group, through)) in (3..).zip(&held.through) {
         let request = proto::Request {
@@ -1489,7 +1548,7 @@ mod tests {
         let read = |flags: &[&str]| match parse(flags.iter().map(ToString::to_string), |_| {
             Some("p1".into())
         })? {
-            Parsed::Report { read_messages, .. } => Ok(read_messages),
+            Parsed::Report { reading, .. } => Ok(reading.map(|reading| reading.hook)),
             Parsed::Help => Err("help".to_string()),
         };
         assert_eq!(read(&["--agent", "claude", "--state", "working"]), Ok(None));
@@ -1502,6 +1561,37 @@ mod tests {
             read(&["--agent", "codex", "--read-messages", "some"]).unwrap_err().contains("not")
         );
         assert!(read(&["--read-messages", "all"]).unwrap_err().contains("needs --agent"));
+    }
+
+    #[test]
+    fn print_as_names_how_a_hook_hands_over_what_it_read() {
+        let print_as = |flags: &[&str]| match parse(flags.iter().map(ToString::to_string), |_| {
+            Some("p1".into())
+        })? {
+            Parsed::Report { reading, .. } => Ok(reading.map(|reading| reading.print_as)),
+            Parsed::Help => Err("help".to_string()),
+        };
+        let reads = ["--agent", "codex", "--read-messages", "all"];
+        assert_eq!(print_as(&reads), Ok(Some(PrintAs::Text)));
+        assert_eq!(
+            print_as(&[&reads[..], &["--print-as", "context:UserPromptSubmit"]].concat()),
+            Ok(Some(PrintAs::Context("UserPromptSubmit".to_string())))
+        );
+        for wrong in ["context:", "json"] {
+            let refused = print_as(&[&reads[..], &["--print-as", wrong]].concat()).unwrap_err();
+            assert!(refused.contains("not text or context:EVENT"), "{refused}");
+        }
+        let alone = print_as(&["--agent", "codex", "--print-as", "text"]).unwrap_err();
+        assert!(alone.contains("needs it"), "{alone}");
+
+        let printed = PrintAs::Context("PostToolUse".to_string()).render("say \"hi\"\nthen go");
+        let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(
+            printed,
+            serde_json::json!({ "hookSpecificOutput": {
+                "hookEventName": "PostToolUse", "additionalContext": "say \"hi\"\nthen go"
+            }})
+        );
     }
 
     #[test]

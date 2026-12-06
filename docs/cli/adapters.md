@@ -520,6 +520,7 @@ daemon at `$MUSTER_DAEMON_SOCKET` and is filed under the pane `$MUSTER_PANE` nam
 | `--from FLAG=/pointer`, `--from-sum FLAG=/a,/b` | Fills a flag from the JSON on stdin, which is how a hook passes on its harness's payload without parsing it | |
 | `--unless /pointer` | Sends nothing at all when the JSON on stdin holds a value at that pointer: `--unless /agent_id` leaves out a sub-agent's event | |
 | `--read-messages at-work\|all` | After the report, reads the agent's messages and prints them on stdout for the hook to hand its model: at a tool call only those posted to reach it at work, as a turn starts every one. While a pane's hooks read, Muster types nothing into it as its agent works (`muster docs msg`) | yes |
+| `--print-as text\|context:EVENT` | How `--read-messages` prints: as text, or as the JSON a Codex or Claude Code hook prints to add context, `{"hookSpecificOutput": {"hookEventName": EVENT, "additionalContext": TEXT}}`. The report prints it itself, so a hook passes its stdout straight through and the messages count as read only once that print is done | yes |
 
 `--pane` names another pane than `$MUSTER_PANE`, and `--token` passes a delegated token
 (below). A hook that cannot find its pane's daemon should do nothing: Sprocket's checks

@@ -152,11 +152,13 @@ const CODEX: Harness = Harness {
         ("SubagentStop", "[report][--subagent-stopped]"),
         (
             "UserPromptSubmit",
-            "[report][--agent][codex][--state][working][--waiting][][--read-messages][all]",
+            "[report][--agent][codex][--state][working][--waiting][][--read-messages][all]\
+             [--print-as][context:UserPromptSubmit]",
         ),
         (
             "PostToolUse",
-            "[report][--unless][/agent_id][--agent][codex][--state][working][--read-messages][at-work]",
+            "[report][--unless][/agent_id][--agent][codex][--state][working][--read-messages]\
+             [at-work][--print-as][context:PostToolUse]",
         ),
         ("PermissionRequest", "[report][--agent][codex][--state][blocked]"),
         ("PostCompact", "[report][--unless][/agent_id][--agent][codex][--context-compacted]"),
@@ -761,17 +763,25 @@ fn claude_codes_session_start_exposes_the_report_error() {
 }
 
 /// Codex hands the model a hook's `additionalContext`, where a `PostToolUse` hook's exit 2 would
-/// replace the tool's result (docs/observations/codex-0.154.0.md, section 7): what its hooks read
-/// at a tool call and as a turn starts reaches it that way, and nothing at all when nothing is
-/// unread.
+/// replace the tool's result (docs/observations/codex-0.154.0.md, section 7). Its hooks have the
+/// report print that JSON for their event and pass what it prints straight through, whatever its
+/// size, with no other program between the print and Codex.
 #[test]
 fn codexs_hooks_hand_what_they_read_to_the_model_as_context() {
     let scratch = Scratch::new("codex-messaging");
     let hooks: serde_json::Value = serde_json::from_str(CODEX.hooks).unwrap();
-    let unread = scratch.0.join("unread");
+    let printed = scratch.0.join("printed");
+    let arguments = scratch.0.join("arguments");
     let daemon = scratch.0.join("daemon");
-    std::fs::write(&daemon, format!("#!/bin/sh\ncat '{}' 2>/dev/null\n", unread.display()))
-        .unwrap();
+    std::fs::write(
+        &daemon,
+        format!(
+            "#!/bin/sh\necho \"$*\" >'{}'\ncat '{}' 2>/dev/null\n",
+            arguments.display(),
+            printed.display()
+        ),
+    )
+    .unwrap();
     std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o755)).unwrap();
     let run = |command: &str| {
         let ran = Command::new("/bin/sh")
@@ -787,21 +797,15 @@ fn codexs_hooks_hand_what_they_read_to_the_model_as_context() {
     };
     for event in ["UserPromptSubmit", "PostToolUse"] {
         let command = hooks["hooks"][event][0]["hooks"][0]["command"].as_str().unwrap();
-        let _ = std::fs::remove_file(&unread);
+        let _ = std::fs::remove_file(&printed);
         assert_eq!(run(command), "", "{event}: something said with nothing unread");
-        std::fs::write(&unread, "#4 director: the schema changed\n").unwrap();
-        let said: serde_json::Value = serde_json::from_str(&run(command)).unwrap();
-        assert_eq!(said["hookSpecificOutput"]["hookEventName"], event);
-        assert_eq!(
-            said["hookSpecificOutput"]["additionalContext"],
-            "#4 director: the schema changed"
-        );
-        // Past Linux's 128 KiB limit on one argument, which a message of up to 1 MiB may be: the
-        // read has already moved the cursor, so a hook that cannot hand it over loses it.
-        let long = "x".repeat(200_000);
-        std::fs::write(&unread, &long).unwrap();
-        let said: serde_json::Value = serde_json::from_str(&run(command)).unwrap();
-        assert_eq!(said["hookSpecificOutput"]["additionalContext"], long.as_str(), "{event}");
+        let asked = std::fs::read_to_string(&arguments).unwrap();
+        assert!(asked.contains("--read-messages"), "{event}: {asked}");
+        assert!(asked.contains(&format!("--print-as context:{event}")), "{event}: {asked}");
+        // Past Linux's 128 KiB limit on one argument, which a message of up to 1 MiB may be.
+        let long = format!("{{\"additionalContext\":\"{}\"}}\n", "x".repeat(200_000));
+        std::fs::write(&printed, &long).unwrap();
+        assert_eq!(run(command), long, "{event}: the report's print did not pass through whole");
     }
 }
 
@@ -1248,12 +1252,13 @@ fn a_hooks_read_counts_messages_read_only_once_it_printed_them() {
         delivery: proto::Delivery::Now.into(),
         ..Default::default()
     };
-    ask(lead, Asked::Post(post));
+    ask(lead.clone(), Asked::Post(post.clone()));
 
-    let report = |stdout: Stdio| {
+    let report_as = |stdout: Stdio, more: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_muster-daemon"))
             .args(["report", "--agent", "claude", "--state", "working", "--read-messages"])
             .arg("at-work")
+            .args(more)
             .env_clear()
             .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
             .env("MUSTER_PANE", "p1")
@@ -1263,6 +1268,7 @@ fn a_hooks_read_counts_messages_read_only_once_it_printed_them() {
             .output()
             .unwrap()
     };
+    let report = |stdout: Stdio| report_as(stdout, &[]);
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
     let unprinted = report(Stdio::from(writer));
@@ -1279,6 +1285,17 @@ fn a_hooks_read_counts_messages_read_only_once_it_printed_them() {
     );
     let again = report(Stdio::piped());
     assert_eq!(String::from_utf8_lossy(&again.stdout), "", "printed messages count as read");
+
+    // Printed as the hook's JSON by the report itself, so no `jq` stands between it and Codex.
+    ask(lead, Asked::Post(msg_request::Post { body: "then the parser".to_string(), ..post }));
+    let as_context = report_as(Stdio::piped(), &["--print-as", "context:PostToolUse"]);
+    let printed: serde_json::Value = serde_json::from_slice(&as_context.stdout)
+        .unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&as_context.stdout)));
+    assert_eq!(printed["hookSpecificOutput"]["hookEventName"], "PostToolUse", "{printed}");
+    let context = printed["hookSpecificOutput"]["additionalContext"].as_str().unwrap_or_default();
+    assert!(context.contains("then the parser"), "{printed}");
+    let after = report_as(Stdio::piped(), &["--print-as", "context:PostToolUse"]);
+    assert_eq!(String::from_utf8_lossy(&after.stdout), "", "printed as JSON, they count as read");
 }
 
 /// The calls a run of [`a_tool_calls_report_and_read_within_budget`] averages over.
