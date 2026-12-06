@@ -8,7 +8,7 @@
   "blocked_by": [
     "a_3C3IlYj5o"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3C3TStcCF",
@@ -39,16 +39,17 @@
   "creator": "Alexander Terp",
   "description": "`muster.group_defaults` lets a Lua plugin declare the policy new groups start with. Its one user, `plugins/conversation/init.lua`, restates `Policy::default()`. It has four gaps:\n\n- Until a plugin publishes a declaration, and on a new SSH daemon until a window attaches and pushes plugins, groups are made with the daemon's own default, which is a second copy of the same values.\n- When two plugins declare defaults, the later load replaces the earlier one's whole policy.\n- `muster msg group new --policy` still creates the group and then appends a `set_policy` entry (`crates/muster-msg/src/service.rs:1949-1958`). The Fencil decision `group-conversation-defaults` (level `none`) rejects that two-write path; `docs/lua-plugins.md:1492-1497` describes it.\n- A person who wants a different default has to write Lua.\n\nRead by a reviewer.\n\n**Direction**\n\nKeep `muster.group_defaults`: the Fencil decision `lua-agent-plugins` (owner-decided) puts messaging policies in Lua plugins. Close the gaps:\n\n- The daemon's fallback and the built-in plugin's declaration come from one value, so a group made before any plugin has declared starts with the same policy as one made after.\n- Two plugins' declarations merge key by key, in layer order.\n- `group new --policy` writes one creation entry.\n- The `conversation` plugin reads its defaults from `[plugins.conversation]` settings, so a person changes a default in `config.toml`.\n\nThe review first recommended replacing the function with `[msg.groups.*]` config keys. That was dropped on 2026-12-05 because it cut against `lua-agent-plugins`.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Build after the card on a group's starting policy being stored in full.\n",
   "id": "a_3C3IeRHVS",
-  "position": "Z8",
+  "position": "Yzs",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "muster.group_defaults: one default shared with the daemon, declarations merged per key, one creation entry, and a config setting",
   "type": "bug",
-  "updated_at_millis": 1796538994623,
+  "updated_at_millis": 1796551334785,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490612186},
-    {"field":"column","value":"in-progress","at":1796538994623}
+    {"field":"column","value":"in-progress","at":1796538994623},
+    {"field":"column","value":"review","at":1796551334785}
   ]
 }

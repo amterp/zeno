@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-inbox-wake-test",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3CRySry0P",
@@ -15,12 +15,13 @@
   "creator": "Alexander Terp",
   "description": "`muster-adapters` `inbox::tests::a_wake_writes_one_line_to_the_socket_it_was_addressed_to` failed once in a full gate at load 21 (`inbox.rs:356`, `WouldBlock` on the read) and passes alone 3 of 3. The test's reader is non-blocking or timed and gives up before the writer has run.\nFind why the read can come first and make the test wait on the event, not on time. Seen 2026-12-06 on main at b4602fa55.",
   "id": "a_3CRySVx6e",
-  "position": "b30",
+  "position": "Yzs",
   "provenance": "agent-approved",
   "title": "The inbox wake test reads its socket before the line is there",
   "type": "bug",
-  "updated_at_millis": 1796549418135,
+  "updated_at_millis": 1796551337763,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796549418002}
+    {"field":"column","value":"backlog-hi","at":1796549418002},
+    {"field":"column","value":"in-progress","at":1796551337763}
   ]
 }

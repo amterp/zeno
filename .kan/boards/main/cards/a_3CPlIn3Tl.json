@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-person-s-request",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3CPlJ9kox",
@@ -15,12 +15,13 @@
   "creator": "Alexander Terp",
   "description": "`bind_for_person` syncs the verbs journal three times with the session lock held, so every pane's output and every request waits on the disk. Bind off the lock, or sync once, keeping the property that a recorded binding is on disk before the verb acts. Measure before and after with the latency tier's pane read numbers.\nRaised on 2026-12-06 by the worker that built the verb cards (a_3C3Ii5jKK, a_3C3IhDXGf), from its two review rounds.",
   "id": "a_3CPlIn3Tl",
-  "position": "b2o",
+  "position": "Yzl",
   "provenance": "agent-approved",
   "title": "A person's request binds its operation while holding the session lock through three journal syncs",
   "type": "bug",
-  "updated_at_millis": 1796544145831,
+  "updated_at_millis": 1796551339166,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796544145700}
+    {"field":"column","value":"backlog-hi","at":1796544145700},
+    {"field":"column","value":"in-progress","at":1796551339166}
   ]
 }

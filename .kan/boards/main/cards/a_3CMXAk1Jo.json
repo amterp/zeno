@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "three-open-findings",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3CMXCphsw",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "Left open after two review rounds on 2026-12-05, each with the commit that fixed the rest of its finding:\n- A post that names no `--as` and a pane that is not the caller's own still falls to the person when the attribution walk found the agent but detection has not matched its pane yet (c9f0e38da on main).\n- A hook's ack that moved its place only partly past entries a read had already consumed still names those entries' authors, because the authors are computed outside the lock that moves the place (09690ed72 on main).\n- A built-in plugin that never loaded in this daemon claims none of its command names, so a package's command of that name is not refused (dc128e741 on main).\nFix each with a test that fails first.",
   "id": "a_3CMXAk1Jo",
-  "position": "ZF",
+  "position": "Yzz",
   "provenance": "agent-approved",
   "title": "Three open findings from the review of the messaging and package security fixes",
   "type": "bug",
-  "updated_at_millis": 1796537847164,
+  "updated_at_millis": 1796551333386,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796536452715},
-    {"field":"column","value":"in-progress","at":1796537847164}
+    {"field":"column","value":"in-progress","at":1796537847164},
+    {"field":"column","value":"review","at":1796551333386}
   ]
 }

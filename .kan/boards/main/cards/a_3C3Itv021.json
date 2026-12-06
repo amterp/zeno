@@ -5,21 +5,22 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "created_at_millis": 1796490621785,
   "creator": "Alexander Terp",
   "description": "A plugin setting can be given at the root, per harness, per `[[directory]]` and per pane. Four of the five `stalls` settings (`after`, `worked_after`, `escalate_after`, `closed_within`) are read from `muster.config`, which is the root value (`plugins/stalls/init.lua:275`). The `helpers` plugin's orphan notice does the same (`plugins/helpers/init.lua:245`). So `[harness.x] plugins.stalls.after`, a `[[directory]]` value and `muster plugin set --pane` are accepted without complaint and change nothing.\n\nVerified by reading.\n\n**Fix**\n\nEither read these settings for the pane being judged, or let a setting declare `scope = \"root\"` in `plugin.toml` and refuse it anywhere else, with a message naming the root key.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3Itv021",
-  "position": "Yzq",
+  "position": "Yzk",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "stalls and helpers accept per-pane, per-directory and per-harness settings and ignore them",
   "type": "bug",
-  "updated_at_millis": 1796548194763,
+  "updated_at_millis": 1796551336547,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490621785},
-    {"field":"column","value":"in-progress","at":1796548194763}
+    {"field":"column","value":"in-progress","at":1796548194763},
+    {"field":"column","value":"review","at":1796551336547}
   ]
 }

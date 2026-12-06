@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-codex-automatic",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3CRyUX9TZ",
@@ -15,12 +15,13 @@
   "creator": "Alexander Terp",
   "description": "CLI test `harness::automatic_refresh_uses_the_login_profiles_path_and_codex_home` timed out 3 of 3 in one worktree at load 9 to 11: \"could not read the login environment from /bin/zsh (it timed out after 10 seconds and was stopped)\", before any Codex helper ran. It runs the person's real login shell, whose profile on this machine is slow under load.\nA test should not run the developer's own profile: give it a scratch home with a small profile, or a stand-in shell. Seen 2026-12-06 on a branch off main at b4602fa55.",
   "id": "a_3CRyU8tNu",
-  "position": "b32",
+  "position": "Yzq",
   "provenance": "agent-approved",
   "title": "The Codex automatic refresh test times out reading the login environment",
   "type": "bug",
-  "updated_at_millis": 1796549419179,
+  "updated_at_millis": 1796551338168,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796549419027}
+    {"field":"column","value":"backlog-hi","at":1796549419027},
+    {"field":"column","value":"in-progress","at":1796551338168}
   ]
 }

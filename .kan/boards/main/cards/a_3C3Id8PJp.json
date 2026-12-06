@@ -8,7 +8,7 @@
   "blocked_by": [
     "a_3C3gtMFax"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3C4XAzjTy",
@@ -27,15 +27,16 @@
   "creator": "Alexander Terp",
   "description": "**Builds** `docs/contracts.md`, section 5.14.\n\nOne table in `crates/muster-lua` lists every function, every field of every record and event, and every option of every verb, each with the Lua API version it came in. `muster docs plugins` prints its reference from that table.\n\nFour tests: every name the runtime registers is in the table and the reverse; every pane, group, entry and post field in the table is a field of `proto/muster_api.proto`, apart from those the table marks as Lua's own (`owned` and the methods); the table still reads the copy the last release shipped unless the Lua API's version was raised; and the three plugins of section 8 load against the table's names and pass their tests, `compaction` and `helpers` as the built-ins they are and `budget` as a fixture.\n\n**Done when** `muster docs plugins` prints the reference from the table, the four tests run in the gate, and `docs/cli/plugins.md` holds no hand-written list the table also holds.\n\n**Order** start now, with the API as built (0.1). The second test begins passing for panes once the card that makes Lua records the API's is built, and the fourth once the built-in plugins are ported (a_3C4WTJfjE); until then each lists its known exceptions.\n\n**What the review found**\n\nA plugin author has no reference for the Lua API. `muster docs plugins` points at section 11 of `docs/lua-plugins.md` in the repository, which is a design document, is not in the binary, and describes things that are not built. Section 16 of that document says a reference is \"generated from the Rust table\"; no generator exists.\n\nRead by a reviewer.\n\nBuild the generator and ship its output as a `muster docs` topic, so the reference describes the version a person is running: every function, its arguments and returns, every event kind with its fields, every intent with its guards and outcomes. A gate check that the generated page is current keeps it from going stale.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Its direction then is replaced by the design above.\n",
   "id": "a_3C3Id8PJp",
-  "position": "ZH",
+  "position": "Yzu",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "muster docs plugins prints a Lua API reference generated from one table, held by four tests",
   "type": "feature",
-  "updated_at_millis": 1796496188348,
+  "updated_at_millis": 1796551337367,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796490611377}
+    {"field":"column","value":"backlog-hi","at":1796490611377},
+    {"field":"column","value":"in-progress","at":1796551337367}
   ]
 }
