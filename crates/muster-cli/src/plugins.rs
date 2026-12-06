@@ -9,8 +9,9 @@ pub(crate) use commands::{command, command_catalog, root_help};
 
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::PathBuf;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use muster_daemon_proto::{self as daemon_proto, ConnectionKind};
 use muster_lua::loader::PluginSource;
@@ -88,54 +89,73 @@ fn targets(environment: &BTreeMap<String, String>) -> Result<Vec<Target>, Troubl
     Ok(vec![Target { machine: "this machine".to_string(), socket }])
 }
 
-/// How long `muster window` waits on one daemon's plugins before leaving them out.
+/// How long `muster window` waits on every daemon's plugins together.
 const TROUBLE_PATIENCE: Duration = Duration::from_millis(500);
 
 /// The plugins each of `daemons` reports failed, stopped or degraded, by the daemon's socket. A
-/// daemon that does not answer within [`TROUBLE_PATIENCE`] adds nothing: the window's own answer
+/// daemon that has not answered within [`TROUBLE_PATIENCE`] adds nothing: the window's own answer
 /// is what `muster window` is for, and a slow daemon must not hold it up.
 pub(crate) fn troubled(
     daemons: &[muster_proto::Machine],
 ) -> BTreeMap<String, Vec<crate::render::TroubledPlugin>> {
-    use daemon_proto::PluginHealth as H;
-    let mut troubled = BTreeMap::new();
+    let deadline = Instant::now() + TROUBLE_PATIENCE;
+    let (found, heard) = mpsc::channel();
     for machine in daemons.iter().filter(|machine| !machine.socket.is_empty()) {
-        let socket = PathBuf::from(&machine.socket);
-        let Ok((stream, _)) = daemon::connect_welcomed(&socket, ConnectionKind::Control) else {
-            continue;
-        };
-        let request = daemon_proto::session_request::Request::ListPlugins(
-            daemon_proto::session_request::ListPlugins {},
-        );
-        let service = daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
-            request: Some(request),
+        let (socket, found) = (machine.socket.clone(), found.clone());
+        // A thread each, since a socket's own timeout starts again at every read: a daemon that
+        // stalls part way through is left to it.
+        std::thread::spawn(move || {
+            let troubled = troubled_at(Path::new(&socket));
+            let _ = found.send((socket, troubled));
         });
-        let Ok(answer) = windowless::answered_within(stream, &socket, service, TROUBLE_PATIENCE)
-        else {
-            continue;
-        };
-        let Some(daemon_proto::answer::Detail::Plugins(plugins)) = answer.detail else { continue };
-        let found: Vec<crate::render::TroubledPlugin> = plugins
-            .plugins
-            .iter()
-            .filter(|report| matches!(report.health(), H::Failed | H::Stopped | H::Degraded))
-            .map(|report| crate::render::TroubledPlugin {
-                name: report.name.clone(),
-                health: match report.health() {
-                    H::Failed => "failed",
-                    H::Stopped => "stopped",
-                    _ => "degraded",
-                }
-                .to_string(),
-                problem: report.problem.clone(),
-                built_in: report.source() == daemon_proto::PluginSourceKind::Builtin,
-            })
-            .collect();
-        if !found.is_empty() {
-            troubled.insert(machine.socket.clone(), found);
+    }
+    drop(found);
+    let mut troubled = BTreeMap::new();
+    while let Ok((socket, plugins)) =
+        heard.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+    {
+        if !plugins.is_empty() {
+            troubled.insert(socket, plugins);
         }
     }
     troubled
+}
+
+/// The plugins the daemon at `socket` reports failed, stopped or degraded; none when it does not
+/// say.
+fn troubled_at(socket: &Path) -> Vec<crate::render::TroubledPlugin> {
+    use daemon_proto::PluginHealth as H;
+    let Ok((stream, _)) = daemon::connect_welcomed(socket, ConnectionKind::Control) else {
+        return Vec::new();
+    };
+    let request = daemon_proto::session_request::Request::ListPlugins(
+        daemon_proto::session_request::ListPlugins {},
+    );
+    let service = daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
+        request: Some(request),
+    });
+    let Ok(answer) = windowless::answered_within(stream, socket, service, TROUBLE_PATIENCE) else {
+        return Vec::new();
+    };
+    let Some(daemon_proto::answer::Detail::Plugins(plugins)) = answer.detail else {
+        return Vec::new();
+    };
+    plugins
+        .plugins
+        .iter()
+        .filter(|report| matches!(report.health(), H::Failed | H::Stopped | H::Degraded))
+        .map(|report| crate::render::TroubledPlugin {
+            name: report.name.clone(),
+            health: match report.health() {
+                H::Failed => "failed",
+                H::Stopped => "stopped",
+                _ => "degraded",
+            }
+            .to_string(),
+            problem: report.problem.clone(),
+            built_in: report.source() == daemon_proto::PluginSourceKind::Builtin,
+        })
+        .collect()
 }
 
 fn ask(
@@ -795,6 +815,71 @@ fn daemon_run_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::net::{UnixListener, UnixStream};
+
+    use daemon_proto::connection::{receive, send};
+
+    /// A daemon listening in `directory` that gives its one connection to `serve`.
+    fn fake_daemon(
+        directory: &Path,
+        name: &str,
+        serve: impl FnOnce(UnixStream) + Send + 'static,
+    ) -> muster_proto::Machine {
+        let socket = directory.join(name);
+        let listener = UnixListener::bind(&socket).unwrap();
+        std::thread::spawn(move || serve(listener.accept().unwrap().0));
+        muster_proto::Machine { socket: socket.display().to_string(), ..Default::default() }
+    }
+
+    fn welcome(stream: &mut UnixStream) {
+        let _hello: Option<daemon_proto::Hello> = receive(stream).unwrap();
+        let welcome = daemon_proto::hello_answer::Answer::Welcome(daemon_proto::Welcome::default());
+        send(stream, &daemon_proto::HelloAnswer { answer: Some(welcome) }).unwrap();
+    }
+
+    /// `muster window` is not held up by a daemon that accepts and then stalls, before its
+    /// handshake or after, and still says what a daemon that answers reports.
+    #[test]
+    fn a_stalled_daemon_does_not_hold_up_what_another_reports() {
+        // Short, since a socket's path may be only about 100 bytes.
+        let directory = PathBuf::from(format!("/tmp/muster-stalled-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let stall = |stream: UnixStream| {
+            std::thread::sleep(Duration::from_mins(1));
+            drop(stream);
+        };
+        let silent = fake_daemon(&directory, "silent", stall);
+        let welcoming = fake_daemon(&directory, "welcoming", move |mut stream| {
+            welcome(&mut stream);
+            stall(stream);
+        });
+        let answering = fake_daemon(&directory, "answering", |mut stream| {
+            welcome(&mut stream);
+            let request: daemon_proto::Request = receive(&mut stream).unwrap().unwrap();
+            let broken = daemon_proto::PluginReport {
+                name: "broken".into(),
+                health: daemon_proto::PluginHealth::Failed.into(),
+                ..Default::default()
+            };
+            let plugins = daemon_proto::Plugins { plugins: vec![broken], ..Default::default() };
+            let answer = daemon_proto::Answer {
+                id: request.id,
+                detail: Some(daemon_proto::answer::Detail::Plugins(plugins)),
+                ..Default::default()
+            };
+            let message = Some(daemon_proto::control_message::Message::Answer(answer));
+            send(&mut stream, &daemon_proto::ControlMessage { message }).unwrap();
+        });
+
+        let began = Instant::now();
+        let found = troubled(&[silent, welcoming, answering.clone()]);
+        let took = began.elapsed();
+        let _ = std::fs::remove_dir_all(&directory);
+        assert_eq!(found.keys().collect::<Vec<_>>(), [&answering.socket]);
+        assert_eq!(found[&answering.socket][0].name, "broken");
+        // Well over the patience, for a busy machine, and under the 5 s a handshake is given.
+        assert!(took < Duration::from_secs(3), "it took {took:?}");
+    }
 
     /// A package plugin says which package and commit it came from, where the daemon knows.
     #[test]
