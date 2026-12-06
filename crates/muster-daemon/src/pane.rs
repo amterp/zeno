@@ -231,9 +231,6 @@ struct Typed {
     /// When the agent's harness said it began compacting its context by itself, for a turn that
     /// starts soon after with nothing typed to take as a chore.
     compacting: Option<Instant>,
-    /// Until when a command-delivered wake may still start a turn without that turn counting
-    /// as new work, allowing the harness to accept it asynchronously.
-    commanded_until: Option<Instant>,
 }
 
 /// Who typed a pane's input.
@@ -491,42 +488,22 @@ impl PaneIo {
         if let Some(by) = by {
             typed.prompted = Some(at);
             typed.by = by;
-            typed.commanded_until = None;
         }
         if someones_text {
             typed.someones_text = Some(at);
         }
     }
 
-    /// Notes that the doorbell is handing the agent a wake by command, which may start its turn
-    /// until `until` with nothing typed. Anything typed after it replaces it.
-    pub(crate) fn woke_by_command(&self, until: Instant) {
-        poison::lock(&self.typed, "daemon.pane.typed").commanded_until = Some(until);
-    }
-
-    /// Moves the end of a wake handed over by command to `until`, while no turn has taken it and
-    /// nothing has been typed since.
-    pub(crate) fn extend_command_wake(&self, until: Instant) {
-        let mut typed = poison::lock(&self.typed, "daemon.pane.typed");
-        if let Some(standing) = typed.commanded_until.as_mut() {
-            *standing = until;
-        }
-    }
-
-    /// Who typed what a turn starting now started with: the last thing typed, a moment ago, or
-    /// the doorbell for a wake it handed over by command since. None when nothing was.
+    /// Who typed what a turn starting now started with: the last thing typed, a moment ago. None
+    /// when nothing was.
     pub(crate) fn typed_just_now(&self, now: Instant) -> Option<TypedBy> {
         let typed = poison::lock(&self.typed, "daemon.pane.typed");
-        if typed.commanded_until.is_some_and(|until| now < until) {
-            return Some(TypedBy::Doorbell);
-        }
         let recent =
             typed.prompted.is_some_and(|at| now.saturating_duration_since(at) < TYPED_TURN);
         recent.then_some(typed.by)
     }
 
-    /// Notes that the agent's turn starts now, saying who typed what started it. A wake handed
-    /// over by command starts one turn at most.
+    /// Notes that the agent's turn starts now, saying who typed what started it.
     pub(crate) fn turn_started(&self, now: Instant) -> Option<TypedBy> {
         let by = self.typed_just_now(now);
         let mut typed = poison::lock(&self.typed, "daemon.pane.typed");
@@ -541,7 +518,6 @@ impl PaneIo {
         typed.turn = by;
         typed.turn_at = Some(now);
         typed.turns += 1;
-        typed.commanded_until = None;
         by
     }
 
@@ -577,10 +553,7 @@ impl PaneIo {
         let recent =
             |at: Option<Instant>| at.filter(|at| now.saturating_duration_since(*at) < TYPED_TURN);
         match recent(typed.turn_at) {
-            Some(turn_at)
-                if typed.commanded_until.is_none()
-                    && recent(typed.prompted).is_none_or(|prompted| prompted <= turn_at) =>
-            {
+            Some(turn_at) if recent(typed.prompted).is_none_or(|prompted| prompted <= turn_at) => {
                 typed.turn
             }
             _ => typed_by,
@@ -2192,44 +2165,6 @@ mod tests {
         io.compacting_by_itself(lapsed);
         assert_eq!(io.turn_started(lapsed + TYPED_TURN), None, "the mark lapsed");
         assert_eq!(io.turn_serial(), 5);
-    }
-
-    /// A prompt hook reporting a turn the screen already showed begin is that turn's, whatever
-    /// was typed before it: the command wake it took is used up by then.
-    #[test]
-    fn a_prompt_reported_after_its_turn_began_is_that_turns() {
-        let io = PaneIo::idle(1);
-        let launched = Instant::now();
-        io.wrote_input(launched, true, Some(TypedBy::Someone));
-        let handed = launched + Duration::from_secs(2);
-        io.woke_by_command(handed + Duration::from_secs(20));
-        let began = handed + Duration::from_secs(1);
-        assert_eq!(io.turn_started(began), Some(TypedBy::Doorbell));
-        let hooked = began + Duration::from_millis(200);
-        assert_eq!(io.typed_just_now(hooked), Some(TypedBy::Someone), "the launch, before it");
-        assert_eq!(io.prompted_by(hooked), Some(TypedBy::Doorbell));
-
-        let typed = began + Duration::from_secs(1);
-        io.wrote_input(typed, true, Some(TypedBy::Someone));
-        assert_eq!(io.prompted_by(typed), Some(TypedBy::Someone), "typed after the turn began");
-    }
-
-    /// A wake handed over by command counts as the doorbell's for as long as the doorbell gives
-    /// it, past what a typed line gets, until a turn uses it or somebody types.
-    #[test]
-    fn a_wake_handed_over_by_command_starts_one_turn_of_the_doorbells() {
-        let io = PaneIo::idle(1);
-        let handed = Instant::now();
-        io.woke_by_command(handed + Duration::from_secs(20));
-        let late = handed + Duration::from_secs(15);
-        assert_eq!(io.typed_just_now(late), Some(TypedBy::Doorbell));
-        assert_eq!(io.turn_started(late), Some(TypedBy::Doorbell));
-        assert_eq!(io.typed_just_now(late), None, "one turn at most");
-
-        io.woke_by_command(late + Duration::from_secs(20));
-        io.wrote_input(late, true, Some(TypedBy::Someone));
-        assert_eq!(io.typed_just_now(late), Some(TypedBy::Someone));
-        assert_eq!(io.typed_just_now(handed + Duration::from_secs(80)), None, "it lapses");
     }
 
     /// A turn handed to another daemon is still the one who typed it started there: a chore's

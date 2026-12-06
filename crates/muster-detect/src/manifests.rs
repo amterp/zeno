@@ -720,10 +720,10 @@ impl Manifests {
 
     /// Whether `program`, the basename of a process's argv[0], is a name the agent runs its own
     /// binary under for work that is not a session.
-    pub fn is_helper(&self, agent: &Agent, program: &str) -> bool {
+    pub fn is_own_process(&self, agent: &Agent, program: &str) -> bool {
         let program = lookup_name(program);
         self.entry(agent).is_some_and(|entry| {
-            entry.manifest.helpers().iter().any(|helper| lookup_name(helper) == program)
+            entry.manifest.own_processes().iter().any(|name| lookup_name(name) == program)
         })
     }
 
@@ -866,12 +866,6 @@ impl Manifests {
     /// Whether the agent's manifest says how to compact its session from its prompt.
     pub fn compacts(&self, agent: &Agent) -> bool {
         self.entry(agent).is_some_and(|entry| entry.manifest.session_compact(None).is_some())
-    }
-
-    /// The command that hands the agent's session `session` the message `message`, typing
-    /// nothing into its pane; none when its manifest names none.
-    pub fn session_wake(&self, agent: &Agent, session: &str, message: &str) -> Option<Vec<String>> {
-        self.entry(agent)?.manifest.session_wake(session, message)
     }
 
     /// The command that starts the agent's session `session` again after a daemon restart,

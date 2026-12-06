@@ -10,7 +10,7 @@ defer_idle_while_working = true
 # binary carries as strings. On Linux each command the model runs goes through
 # codex-linux-sandbox, in a process group of its own, and would read as a nested Codex
 # reporting into the pane.
-helpers = ["codex-linux-sandbox", "codex-execve-wrapper", "codex-code-mode-host"]
+own_processes = ["codex-linux-sandbox", "codex-execve-wrapper", "codex-code-mode-host"]
 
 # A result marker after the last composer marker makes it stale. The last blank before
 # the footer ends the composer even when a multiline draft has blank lines of its own. Codex

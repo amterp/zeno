@@ -29,10 +29,9 @@ use region::{Definitions, RawRegion, RawRow, Region, Screen};
 /// rule's `prompt`, 6 lets a working rule carry one, read where its `prompt_region` says, and
 /// 7 adds the `current_prompt` region, Codex's composer alone, 8 a `[session]` table saying
 /// how to rename the harness's session, 9 the `bar_prompt` region, a prompt box drawn with a
-/// bar down its left side, with a rule's `prompt_margin` and `prompt_placeholder`, 10 a
-/// `[session]` `wake`, the command that hands a running session a message, 11 a
+/// bar down its left side, with a rule's `prompt_margin` and `prompt_placeholder`, 11 a
 /// `[session]` `compact`, the line that compacts the session's context, 12 a `[session]`
-/// `resume`, the command that starts a session again after a daemon restart, 13 `helpers`, the
+/// `resume`, the command that starts a session again after a daemon restart, 13 `own_processes`, the
 /// names the harness runs its own binary under for work that is not a session, and 14 a
 /// `[server]` table, the subcommand under which that binary serves sessions other than its own,
 /// 15 a `[session]` `resume_keeps`, the flags a resume carries when it cannot carry the rest,
@@ -70,9 +69,6 @@ const SESSION_ENGINE_VERSION: u32 = 8;
 /// `prompt_placeholder`.
 const BAR_PROMPT_ENGINE_VERSION: u32 = 9;
 
-/// The engine version that introduced `[session]` `wake`.
-const WAKE_ENGINE_VERSION: u32 = 10;
-
 /// The engine version that introduced `[session]` `compact`.
 const COMPACT_ENGINE_VERSION: u32 = 11;
 
@@ -85,8 +81,8 @@ const RESUME_FILES_ENGINE_VERSION: u32 = 20;
 /// The engine version that introduced `[session]` `resume`, `resume_drops` and `resume_values`.
 const RESUME_ENGINE_VERSION: u32 = 12;
 
-/// The engine version that introduced `helpers`.
-const HELPERS_ENGINE_VERSION: u32 = 13;
+/// The engine version that introduced `own_processes`.
+const OWN_PROCESSES_ENGINE_VERSION: u32 = 13;
 
 /// The engine version that introduced the `[server]` table.
 const SERVER_ENGINE_VERSION: u32 = 14;
@@ -106,10 +102,6 @@ const JOBS_WAKE_ENGINE_VERSION: u32 = 17;
 
 /// Where a `[session]` compact's template takes what to keep, when its harness takes one.
 const FOCUS_PLACEHOLDER: &str = "{focus}";
-
-/// What a `[session]` wake's arguments are filled in with: the session's id, and the message.
-const SESSION_PLACEHOLDER: &str = "{session}";
-const MESSAGE_PLACEHOLDER: &str = "{message}";
 
 /// What a `[session]` rename's template is filled in with.
 const NAME_PLACEHOLDER: &str = "{name}";
@@ -201,8 +193,8 @@ pub struct Manifest {
     aliases: Vec<String>,
     script_paths: Vec<String>,
     /// The argv[0] names the harness runs its own binary under for work that is not a session,
-    /// such as Codex's sandbox helper: the agent's process, but not the agent.
-    helpers: Vec<String>,
+    /// such as Codex's sandbox process: the agent's process, but not the agent.
+    own_processes: Vec<String>,
     defer_idle_while_working: bool,
     trust_osc_7501: bool,
     server: Option<Server>,
@@ -210,8 +202,6 @@ pub struct Manifest {
     rules: Vec<Rule>,
     /// What typed at the agent's empty prompt renames its session, with `{name}` for the name.
     rename: Option<String>,
-    /// The command that hands the agent's running session a message, as arguments.
-    wake: Option<Vec<String>>,
     /// What typed at the agent's empty prompt compacts its context, with `{focus}` where the
     /// harness takes what to keep, if it takes it.
     compact: Option<String>,
@@ -328,8 +318,8 @@ impl Manifest {
     }
 
     /// The argv[0] names the harness runs its own binary under for work that is not a session.
-    pub fn helpers(&self) -> &[String] {
-        &self.helpers
+    pub fn own_processes(&self) -> &[String] {
+        &self.own_processes
     }
 
     pub(crate) fn defers_idle_while_working(&self) -> bool {
@@ -466,19 +456,6 @@ impl Manifest {
             }
             None => manifest.resume(session, arguments),
         })
-    }
-
-    /// The command, as arguments, that hands the session with id `session` the message
-    /// `message` without typing into the agent's pane; none when the manifest names none. Each
-    /// placeholder is filled where it stands as a whole argument, so the message is never split
-    /// or read by a shell.
-    pub fn session_wake(&self, session: &str, message: &str) -> Option<Vec<String>> {
-        let fill = |argument: &String| match argument.as_str() {
-            SESSION_PLACEHOLDER => session.to_string(),
-            MESSAGE_PLACEHOLDER => message.to_string(),
-            _ => argument.clone(),
-        };
-        self.wake.as_ref().map(|arguments| arguments.iter().map(fill).collect())
     }
 
     /// What the agent's prompt holds, when the rule that decides the screen is one that says
@@ -683,7 +660,9 @@ struct RawManifest {
     #[serde(default)]
     script_paths: Vec<String>,
     #[serde(default)]
-    helpers: Vec<String>,
+    own_processes: Vec<String>,
+    /// Read only to refuse the old key name and point to `own_processes`.
+    helpers: Option<toml::Value>,
     #[serde(default)]
     defer_idle_while_working: bool,
     #[serde(default)]
@@ -708,7 +687,8 @@ struct RawServer {
 #[serde(deny_unknown_fields)]
 struct RawSession {
     rename: Option<String>,
-    wake: Option<Vec<String>>,
+    /// Read only to refuse the removed key and point to `[inbox]` in `adapter.toml`.
+    wake: Option<toml::Value>,
     compact: Option<String>,
     clear: Option<String>,
     resume: Option<Vec<String>>,
@@ -898,7 +878,7 @@ fn validate(manifest: &RawManifest, regions: &Definitions) -> Result<(), String>
     if let Some(session) = &manifest.session {
         validate_session(manifest, session)?;
     }
-    validate_helpers(manifest)?;
+    validate_own_processes(manifest)?;
     validate_server(manifest)
 }
 
@@ -970,20 +950,25 @@ fn validate_server(manifest: &RawManifest) -> Result<(), String> {
     Ok(())
 }
 
-/// A helper is matched by the basename of a process's argv[0], so a name is one whole word.
-fn validate_helpers(manifest: &RawManifest) -> Result<(), String> {
-    if manifest.helpers.is_empty() {
+/// An own process is matched by the basename of a process's argv[0], so a name is one whole word.
+fn validate_own_processes(manifest: &RawManifest) -> Result<(), String> {
+    if manifest.helpers.is_some() {
+        return Err("helpers was renamed to own_processes; use own_processes instead".to_string());
+    }
+    if manifest.own_processes.is_empty() {
         return Ok(());
     }
-    if manifest.min_engine_version.unwrap_or(0) < HELPERS_ENGINE_VERSION {
-        return Err(format!("helpers needs min_engine_version {HELPERS_ENGINE_VERSION} or later"));
+    if manifest.min_engine_version.unwrap_or(0) < OWN_PROCESSES_ENGINE_VERSION {
+        return Err(format!(
+            "own_processes needs min_engine_version {OWN_PROCESSES_ENGINE_VERSION} or later"
+        ));
     }
-    if let Some(bad) = manifest.helpers.iter().find(|name| {
+    if let Some(bad) = manifest.own_processes.iter().find(|name| {
         name.trim().is_empty()
             || name.contains(['/', '\\'])
             || name.chars().any(char::is_whitespace)
     }) {
-        return Err(format!("helpers holds {bad:?}, which is not a program's name"));
+        return Err(format!("own_processes holds {bad:?}, which is not a program's name"));
     }
     Ok(())
 }
@@ -991,6 +976,11 @@ fn validate_helpers(manifest: &RawManifest) -> Result<(), String> {
 /// A rename is typed as one line and sent with one Return, so it holds the name and nothing that
 /// would act as a key on its own.
 fn validate_session(manifest: &RawManifest, session: &RawSession) -> Result<(), String> {
+    if session.wake.is_some() {
+        return Err(
+            "[session] wake was removed; declare [inbox] in adapter.toml instead".to_string()
+        );
+    }
     if session.image_paste && manifest.min_engine_version.unwrap_or(0) < 18 {
         return Err("[session] image_paste needs min_engine_version 18 or later".into());
     }
@@ -999,9 +989,6 @@ fn validate_session(manifest: &RawManifest, session: &RawSession) -> Result<(), 
             "the manifest has a [session] table but min_engine_version is below \
              {SESSION_ENGINE_VERSION}"
         ));
-    }
-    if let Some(wake) = &session.wake {
-        validate_wake(manifest, wake)?;
     }
     if let Some(compact) = &session.compact {
         validate_compact(manifest, compact)?;
@@ -1117,28 +1104,6 @@ fn validate_clear(manifest: &RawManifest, clear: &str) -> Result<(), String> {
     }
     if clear.chars().any(char::is_control) {
         return Err("[session] clear holds a control character".to_string());
-    }
-    Ok(())
-}
-
-/// A wake is a program and its arguments, run without a shell: the session's id and the message
-/// each fill one whole argument, and both have to be somewhere.
-fn validate_wake(manifest: &RawManifest, wake: &[String]) -> Result<(), String> {
-    if manifest.min_engine_version.unwrap_or(0) < WAKE_ENGINE_VERSION {
-        return Err(format!(
-            "[session] wake needs min_engine_version {WAKE_ENGINE_VERSION} or later"
-        ));
-    }
-    if wake.first().is_none_or(|program| program.trim().is_empty()) {
-        return Err("[session] wake names no program".to_string());
-    }
-    for placeholder in [SESSION_PLACEHOLDER, MESSAGE_PLACEHOLDER] {
-        if !wake.iter().any(|argument| argument == placeholder) {
-            return Err(format!("[session] wake has no argument that is exactly {placeholder}"));
-        }
-    }
-    if wake.iter().any(|argument| argument.chars().any(char::is_control)) {
-        return Err("[session] wake holds a control character".to_string());
     }
     Ok(())
 }
@@ -1415,7 +1380,7 @@ fn compile(raw: RawManifest, regions: Definitions) -> Result<Manifest, String> {
         version: raw.version,
         aliases: raw.aliases,
         script_paths: raw.script_paths,
-        helpers: raw.helpers,
+        own_processes: raw.own_processes,
         defer_idle_while_working: raw.defer_idle_while_working,
         trust_osc_7501: raw.trust_osc_7501,
         server: raw
@@ -1440,7 +1405,6 @@ fn compile(raw: RawManifest, regions: Definitions) -> Result<Manifest, String> {
                 files: session.resume_files.clone(),
             })
         }),
-        wake: raw.session.and_then(|session| session.wake),
     })
 }
 

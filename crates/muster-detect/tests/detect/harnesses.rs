@@ -18,7 +18,6 @@ struct Supplied {
     subagents: bool,
     fetches_messages: bool,
     carries_messages: bool,
-    woken_by_command: bool,
     takes_pane_name: bool,
     names_pane: bool,
     compacts: bool,
@@ -33,7 +32,7 @@ struct Supplied {
 /// A capability's row: its name on the page, and how it is read off what a harness supplies.
 type Row = (&'static str, fn(&Supplied) -> bool);
 
-const ROWS: [Row; 18] = [
+const ROWS: [Row; 17] = [
     ("Its own report of its state", |supplied| supplied.reported_state),
     ("Context used and model", |supplied| supplied.context),
     ("Cost", |supplied| supplied.cost),
@@ -42,7 +41,6 @@ const ROWS: [Row; 18] = [
     ("Rung while it works, for a post delivered at once", |supplied| supplied.prompt_at_work),
     ("Messages fetched by its hooks", |supplied| supplied.fetches_messages),
     ("A short message carried in its wake", |supplied| supplied.carries_messages),
-    ("Woken by its own command, typing nothing", |supplied| supplied.woken_by_command),
     ("Its session named after the pane", |supplied| supplied.takes_pane_name),
     ("The pane named after its session", |supplied| supplied.names_pane),
     ("Compacted when asked", |supplied| supplied.compacts),
@@ -95,8 +93,6 @@ fn supplied(manifests: &Manifests, wiring: &str, agent: &Agent) -> Supplied {
         carries_messages: manifests.reads_prompt(agent)
             && reports(wiring, "submitted-prompt")
             && reports(wiring, "accepted-prompt-id"),
-        woken_by_command: manifests.session_wake(agent, "id", "wake").is_some()
-            && reports(wiring, "session-id"),
         takes_pane_name: manifests.session_rename(agent, "name").is_some(),
         names_pane: reports(wiring, "session-name"),
         compacts: manifests.session_compact(agent, None).is_some(),

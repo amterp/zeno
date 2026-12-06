@@ -245,7 +245,7 @@ mod tests {
     fn a_variant_replaces_rules_by_id_in_place_and_adds_new_ones_after() {
         let base = table(
             "id = 'base'\naliases = ['b']\nscript_paths = ['pkg/base']\nversion = '1'\n\
-             min_engine_version = 21\nhelpers = ['h']\n\
+             min_engine_version = 21\nown_processes = ['h']\n\
              [[rules]]\nid = 'one'\nstate = 'idle'\ncontains = ['1']\n\
              [[rules]]\nid = 'two'\nstate = 'idle'\ncontains = ['2']\n\
              [[rules]]\nid = 'one'\nstate = 'idle'\ncontains = ['dup']\n\
@@ -253,7 +253,7 @@ mod tests {
              [regions.top]\nrows = 'top'\n",
         );
         let variant = table(
-            "id = 'variant'\nmin_engine_version = 23\nhelpers = []\n\
+            "id = 'variant'\nmin_engine_version = 23\nown_processes = []\n\
              [[rules]]\nid = 'three'\nstate = 'working'\ncontains = ['3']\n\
              [[rules]]\nid = 'one'\nstate = 'blocked'\ncontains = ['x']\n\
              [session]\nclear = '/new'\n\
@@ -272,7 +272,7 @@ mod tests {
         assert!(
             merged["regions"].get("top").is_some() && merged["regions"].get("bottom").is_some()
         );
-        assert_eq!(merged["helpers"].as_array().map(Vec::len), Some(0));
+        assert_eq!(merged["own_processes"].as_array().map(Vec::len), Some(0));
         assert_eq!(merged["min_engine_version"].as_integer(), Some(23));
         assert_eq!(merged["id"].as_str(), Some("variant"));
         for key in ["aliases", "script_paths", "version"] {

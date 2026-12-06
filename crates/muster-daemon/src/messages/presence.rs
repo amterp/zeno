@@ -37,9 +37,6 @@ pub(crate) struct Seen {
     pub(crate) compact: Option<Step>,
     /// A line a plugin asked to have typed once its prompt is ready, still to be typed.
     pub(crate) ready: Option<crate::ready_line::Step>,
-    /// The id its agent reported for its session, when its manifest names a command that wakes
-    /// the session by it (`super::command`).
-    pub(crate) session: Option<String>,
     /// The pane's program, when it has stopped reading its input, and what it left unread.
     pub(crate) stopped: Option<(String, u32)>,
     /// What the wait its agent declared was on, when that ran out and it has not worked since.
@@ -176,11 +173,6 @@ impl Panes {
                             let line = manifests.as_ref()?.session_rename(&found, name)?;
                             Some(Rename { name: name.to_string(), line })
                         });
-                    let session = terminal.session_id.clone().filter(|id| {
-                        manifests.as_ref().is_some_and(|manifests| {
-                            manifests.session_wake(&found, id, "").is_some()
-                        })
-                    });
                     Seen {
                         activity: activity(record),
                         rings: manifests
@@ -190,7 +182,6 @@ impl Panes {
                         rename,
                         compact: terminal.compaction.wanted(),
                         ready: terminal.ready.step(),
-                        session,
                         stopped: record
                             .unread_input
                             .as_ref()
@@ -395,7 +386,7 @@ impl Presence for Panes {
 
     fn doorbell(&self, pane: &str) -> Ringable {
         match (self.agents.get(pane), self.open.get(pane)) {
-            (Some(seen), _) if seen.rings || seen.session.is_some() => Ringable::Rings,
+            (Some(seen), _) if seen.rings => Ringable::Rings,
             (Some(_), _) => Ringable::NoPrompt,
             (None, Some(true)) => Ringable::AgentToCome,
             (None, None) if self.restoring => Ringable::AgentToCome,

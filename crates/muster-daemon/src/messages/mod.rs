@@ -7,7 +7,6 @@
 
 mod busy;
 mod carry;
-mod command;
 mod compacts;
 mod doorbell;
 mod helper_facts;
@@ -143,7 +142,7 @@ use proto::msg_request::Request as Asked;
 use crate::api::{Api, Cause, Published};
 use crate::session::{HANDING_OVER, Reply, Shared};
 use carry::Destination;
-use doorbell::{By, Now};
+use doorbell::Now;
 use presence::Panes;
 use store::Files;
 
@@ -171,21 +170,10 @@ pub(crate) struct Messages {
     pending: Vec<Wake>,
     /// Rings their agents have not yet taken, which the doorbell presses Return for again.
     rung: Vec<doorbell::Rung>,
-    /// Wakes handed to their sessions by command that their agents have not yet taken.
-    commanded: Vec<doorbell::Commanded>,
-    /// Panes whose wake command is running. Nothing else is typed or run there until it ends.
-    commanding: HashSet<String>,
-    /// The wake each running command hands over, by pane, as participant and group: on its way,
-    /// though in no other list until the command ends.
-    command_wakes: HashMap<String, (String, String)>,
-    /// Wakes a doorbell look has taken from `pending` to ring or hand to a command, by
-    /// participant and group, while it does so without this lock: on their way, though nothing
-    /// else records them until each is rung or put back.
+    /// Wakes a doorbell look has taken from `pending` to ring, by participant and group, while it
+    /// does so without this lock: on their way, though nothing else records them until each is
+    /// rung or put back.
     in_hand: HashSet<(String, String)>,
-    /// Wakes whose command took too long, by participant and group, to be typed instead.
-    type_instead: HashSet<(String, String)>,
-    /// Panes whose wake command has taken too long once: a second time ends the route.
-    stalled: HashSet<String>,
     /// Lines the doorbell's thread typed with their Return and possibly left unsent in a prompt,
     /// by pane: sent while the prompt holds exactly that, unless a ring's messages have been read
     /// since, when it is taken back.
@@ -258,12 +246,7 @@ impl Messages {
             // allows: at worst a wake too many.
             pending: service.outstanding(),
             rung: Vec::new(),
-            commanded: Vec::new(),
-            commanding: HashSet::new(),
-            command_wakes: HashMap::new(),
             in_hand: HashSet::new(),
-            type_instead: HashSet::new(),
-            stalled: HashSet::new(),
             left: HashMap::new(),
             carried: HashMap::new(),
             held: HashMap::new(),
@@ -1389,11 +1372,6 @@ impl Deferral {
 }
 
 impl Messages {
-    /// Whether `wake` is to be typed, its command having taken too long.
-    fn types(&self, wake: &Wake) -> bool {
-        self.type_instead.contains(&(wake.name.clone(), wake.notice.group.clone()))
-    }
-
     /// Ends each answered wait with what it was told.
     pub(crate) fn end_waits(&mut self, answered: &[AnsweredWait]) {
         for answered in answered {
@@ -1437,23 +1415,20 @@ impl Messages {
             || self.delivering(name, group)
     }
 
-    /// Whether a wake for `name` about `group` is past waiting: being rung or handed over, rung
-    /// and not yet taken, being handed to its session by command, or handed and not yet taken.
+    /// Whether a wake for `name` about `group` is past waiting: being rung, or rung and not yet
+    /// taken.
     fn delivering(&self, name: &str, group: &str) -> bool {
         self.in_hand.contains(&(name.to_string(), group.to_string()))
             || self.rung.iter().any(|rung| rung.is_for(name, group))
-            || self.commanded.iter().any(|commanded| commanded.is_for(name, group))
-            || self.command_wakes.values().any(|(to, about)| to == name && about == group)
     }
 
     /// A wake that `wake` is left to while a doorbell look has it in hand, told by what held it at
     /// the look before, which is still recorded: nothing has been rung yet, and the look most
-    /// likely finds the same again. Nothing when no look holds it, when it was rung or handed to
-    /// a command already, or when nothing held it before, which is a look ringing it first.
+    /// likely finds the same again. Nothing when no look holds it, when it was rung already, or
+    /// when nothing held it before, which is a look ringing it first.
     fn held_in_hand(&self, wake: &Wake, pane: &str) -> Option<Deferral> {
         let (name, group) = (&wake.name, &wake.notice.group);
-        let rung = self.rung.iter().any(|rung| rung.is_for(name, group))
-            || self.commanded.iter().any(|commanded| commanded.is_for(name, group));
+        let rung = self.rung.iter().any(|rung| rung.is_for(name, group));
         if rung || !self.in_hand.contains(&(name.clone(), group.clone())) {
             return None;
         }
@@ -1534,31 +1509,18 @@ impl Messages {
             self.pending.retain(|earlier| {
                 earlier.name != wake.name || earlier.notice.group != wake.notice.group
             });
-            // A pane whose wake command is running is left to the doorbell, which that command
-            // nudges as it ends.
-            if self.commanding.contains(pane) {
-                holding.deferred.push(Deferral::until(&wake.name, msg_answer::Until::Prompt));
-                self.pending.push(wake.clone());
-                continue;
-            }
             // A pane whose agent has not been found yet waits for it like a busy one.
-            let ringing = panes
-                .get(pane)
-                .map(|seen| (doorbell::reach(seen, now, urgent, None, self.types(wake)), seen));
+            let ringing =
+                panes.get(pane).map(|seen| (doorbell::may_ring(seen, now, urgent, None), seen));
             let until = match ringing {
-                // The doorbell starts the command, nudged once this lock is let go.
-                Some((By::Command, _)) => {
-                    self.pending.push(wake.clone());
-                    continue;
-                }
-                Some((By::Typing(Now::Ring), seen)) => {
+                Some((Now::Ring, seen)) => {
                     holding.ringing.push((wake.clone(), seen.clone()));
                     continue;
                 }
-                Some((By::Typing(Now::AtIdle), _)) => msg_answer::Until::Idle,
-                Some((By::Typing(Now::Unblocked), _)) => msg_answer::Until::Unblocked,
-                Some((By::Typing(Now::Reading), _)) => msg_answer::Until::Reading,
-                Some((By::Typing(Now::At(_)), _)) => msg_answer::Until::Prompt,
+                Some((Now::AtIdle, _)) => msg_answer::Until::Idle,
+                Some((Now::Unblocked, _)) => msg_answer::Until::Unblocked,
+                Some((Now::Reading, _)) => msg_answer::Until::Reading,
+                Some((Now::At(_), _)) => msg_answer::Until::Prompt,
                 None => msg_answer::Until::Agent,
             };
             holding.deferred.push(Deferral::until(&wake.name, until));
@@ -3506,18 +3468,6 @@ mod tests {
                 again: false,
             },
         }
-    }
-
-    /// A wake whose command is running is on its way, as one rung or handed over is: `msg who`
-    /// says so rather than that the agent was rung and has not read it.
-    #[test]
-    fn a_wake_whose_command_is_running_is_on_its_way() {
-        let mut messages = scratch("commanding");
-        assert!(!messages.wakes_for("heron", "g"));
-        let handed = ("heron".to_string(), "g".to_string());
-        messages.command_wakes.insert("p3".to_string(), handed);
-        assert!(messages.wakes_for("heron", "g"));
-        assert!(!messages.wakes_for("heron", "other"), "a wake about another group");
     }
 
     /// A post that lands while a doorbell look has the agent's earlier wake in hand is reported

@@ -4624,19 +4624,6 @@ impl Session {
         true
     }
 
-    /// Forgets the session id a pane's agent reported, if it is still `id`: a wake the command
-    /// could not deliver by it is typed instead, until the agent reports one again.
-    pub(crate) fn forget_session_id(&mut self, pane: &str, id: &str) {
-        if let Some(index) = self.pane_index(pane)
-            && let Some(terminal) = self.panes[index].body.terminal_mut()
-            && terminal.session_id.as_deref() == Some(id)
-        {
-            terminal.session_id = None;
-            let transcript_changed = self.panes[index].record.session_transcript.take().is_some();
-            self.session_described(index, transcript_changed);
-        }
-    }
-
     /// Publishes the pane's record when its session or how it resumes has moved on it.
     fn session_described(&mut self, index: usize, transcript_changed: bool) {
         let pane = &mut self.panes[index];

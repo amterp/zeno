@@ -48,10 +48,8 @@ use std::time::{Duration, Instant};
 use muster_core::diagnostics::log;
 use muster_core::fields;
 use muster_daemon_proto::messaging;
-use muster_detect::Agent;
 use muster_msg::{Activity, Presence, Ringable, Via, Wake};
 
-use super::command;
 use super::compacts::{self, Compacting};
 use super::makers::{self, Makers};
 use super::presence::{Panes, Seen};
@@ -102,11 +100,6 @@ const IDLE: Duration = Duration::from_mins(1);
 /// How long a rung agent has to take the ring - go to work, or read what it was rung for -
 /// before Return is pressed again.
 pub(crate) const ANSWER: Duration = Duration::from_secs(5);
-
-/// How long an agent woken by command has to take the wake before it is typed instead. This
-/// allowed two queue polls when Codex used the route: typing sooner started a second turn for
-/// the same message (docs/observations/codex-0.163.0.md).
-const COMMAND_ANSWER: Duration = Duration::from_secs(20);
 
 /// How many times Return is pressed again for one ring: enough to outlast Claude Code's start,
 /// which reads what is typed only once its prompt is up.
@@ -439,7 +432,6 @@ pub(crate) fn ring_all(shared: &Shared, ringing: Vec<(Wake, Seen)>) -> Vec<Came>
                     let mut messages = shared.messages();
                     messages.left.remove(pane_of(&wake));
                     messages.held.remove(pane_of(&wake));
-                    messages.type_instead.remove(&(wake.name.clone(), wake.notice.group.clone()));
                     drop(messages);
                     rung.push(Rung {
                         wake,
@@ -507,296 +499,6 @@ struct Pressing {
 
 /// Wakes to reach now, each with the pane its agent was seen in.
 type Reaching = Vec<(Wake, Seen)>;
-
-/// How a wake reaches a pane's agent now.
-pub(crate) enum By {
-    /// The command its manifest names, given the session's id its agent reported ([`command`]).
-    /// Typing nothing, it needs no empty prompt and no pause in anyone's typing, and it is used
-    /// only where a ring would reach the agent idle.
-    Command,
-    Typing(Now),
-}
-
-/// `typed` for a wake whose command took too long once already.
-pub(crate) fn reach(
-    seen: &Seen,
-    now: Instant,
-    urgent: bool,
-    moving: Option<Instant>,
-    typed: bool,
-) -> By {
-    if !typed && seen.session.is_some() && waits_for(seen.activity, false).is_none() {
-        By::Command
-    } else {
-        By::Typing(may_ring(seen, now, urgent, moving))
-    }
-}
-
-/// A wake accepted by its session's command, kept until its agent goes to work or reads.
-/// Success says it was accepted, not that the agent began a turn for it.
-#[derive(Debug)]
-pub(crate) struct Commanded {
-    wake: Wake,
-    wait: Option<waits::MessageWait>,
-    session: String,
-    at: Instant,
-}
-
-impl Commanded {
-    /// Whether this is a wake for `name` about `group`.
-    pub(crate) fn is_for(&self, name: &str, group: &str) -> bool {
-        self.wake.name == name && self.wake.notice.group == group
-    }
-}
-
-/// Hands each wake to its session through the command its agent's manifest names, once its
-/// agent's prompt shows: a picker or a dialog over it may take the message, or keep it unsent.
-/// Each command runs on a thread of its own, one pane at a time, so a slow one holds nobody else's
-/// ring; what came of it is settled there and the doorbell nudged. Called with no lock held. Says
-/// which wakes wait instead, in the order given; a wake handed to a command says nothing here.
-fn command_all(shared: &Arc<Shared>, commanding: Reaching) -> Vec<Came> {
-    let mut came = Vec::new();
-    let mut waiting = Vec::new();
-    let mut held = Vec::new();
-    for (wake, seen) in commanding {
-        let pane = pane_of(&wake).to_string();
-        let Some(session) = seen.session.clone() else { continue };
-        // One command per pane at a time: a participant in two groups can be due two wakes in
-        // one look, and the second waits for the first's command to end.
-        if shared.messages().commanding.contains(&pane) {
-            waiting.push(wake);
-            came.push(Came::Waits(None));
-            continue;
-        }
-        if let AtPrompt::Not(unseen, judged) =
-            prompt::look(&seen.io, &seen.agent, &shared.detecting, false)
-        {
-            waits_unseen(&wake, &unseen, &judged);
-            held.push((pane.clone(), Held::Unseen(unseen, judged)));
-            waiting.push(wake);
-            came.push(Came::Waits(None));
-            continue;
-        }
-        let text = messaging::wake_text(&notice_of(&wake.notice));
-        let arguments = shared.detecting.manifests().and_then(|manifests| {
-            manifests.session_wake(&Agent::new(&seen.agent), &session, &text)
-        });
-        let Some(arguments) = arguments else {
-            let refused =
-                command::Failed::Refused("its manifest no longer names a command".to_string());
-            settle(
-                shared,
-                Ran { wake, pane, session, agent: seen.agent, wait: None },
-                Err(refused),
-            );
-            continue;
-        };
-        {
-            let mut messages = shared.messages();
-            messages.commanding.insert(pane.clone());
-            let handed = (wake.name.clone(), wake.notice.group.clone());
-            messages.command_wakes.insert(pane.clone(), handed);
-            messages.held.remove(&pane);
-        }
-        // A harness can start its turn before the command exits.
-        seen.io.woke_by_command(Instant::now() + COMMAND_ANSWER);
-        let wait = waits::MessageWait::for_notice(
-            shared,
-            &wake.name,
-            &wake.notice.group,
-            wake.notice.first,
-            wake.notice.last,
-        );
-        let ran = Ran { wake, pane, session, agent: seen.agent, wait: Some(wait) };
-        let unsettled_pane = ran.pane.clone();
-        let mut unsettled = Unsettled { shared: Arc::downgrade(shared), ran: Some(ran) };
-        let started =
-            std::thread::Builder::new().name("wake-command".to_string()).spawn(move || {
-                let outcome = command::run(&arguments);
-                if let (Some(ran), Some(shared)) =
-                    (unsettled.ran.take(), unsettled.shared.upgrade())
-                {
-                    settle(&shared, ran, outcome);
-                }
-            });
-        // A thread that could not start dropped its closure, and the guard in it has settled the
-        // wake as stalled already; settling here too would ring it twice.
-        if let Err(error) = started {
-            log::warn(
-                "msg.ring.command_unstarted",
-                fields! {
-                    "pane" => unsettled_pane,
-                    "error" => error,
-                    "impact" => "the wake is typed into the pane instead, as for a command that \
-                                 took too long",
-                    "check" => "whether the daemon is out of threads or memory",
-                },
-            );
-        }
-    }
-    let mut messages = shared.messages();
-    messages.pending.extend(waiting);
-    messages.held.extend(held);
-    came
-}
-
-/// A wake command's thread's hold on its pane: a thread that ends without settling - a panic in
-/// the command's handling - settles it as stalled, so its pane is not left `commanding` for good,
-/// with nothing ever typed into it again.
-struct Unsettled {
-    shared: Weak<Shared>,
-    ran: Option<Ran>,
-}
-
-impl Drop for Unsettled {
-    fn drop(&mut self) {
-        if let (Some(ran), Some(shared)) = (self.ran.take(), self.shared.upgrade()) {
-            let ended = "its thread ended before saying what came of the command".to_string();
-            settle(&shared, ran, Err(command::Failed::Stalled(ended)));
-        }
-    }
-}
-
-/// A wake whose command was started, with what settling it needs.
-struct Ran {
-    wake: Wake,
-    pane: String,
-    session: String,
-    agent: String,
-    wait: Option<waits::MessageWait>,
-}
-
-/// What came of a wake's command: one that handed it over is watched until its agent takes it,
-/// and one that failed leaves it to be typed, a command that refused it, or took too long twice,
-/// not run for that session again. Lets the pane run another, and nudges the doorbell.
-fn settle(shared: &Shared, ran: Ran, outcome: Result<(), command::Failed>) {
-    let Ran { wake, pane, session, agent, wait } = ran;
-    match outcome {
-        Ok(()) => {
-            // The doorbell waits for the agent to take it from now, so a mark set as the command
-            // started and not yet taken lasts as long, past however long the command took.
-            if let Ok(io) = shared.lock().pane_io(&pane) {
-                io.extend_command_wake(Instant::now() + COMMAND_ANSWER);
-            }
-            log::info(
-                "msg.rang",
-                fields! {
-                    "name" => wake.name,
-                    "pane" => pane,
-                    "group" => wake.notice.group,
-                    "again" => wake.notice.again,
-                    "via" => "command",
-                },
-            );
-            let mut messages = shared.messages();
-            messages.stalled.remove(&pane);
-            messages.commanding.remove(&pane);
-            messages.command_wakes.remove(&pane);
-            messages.commanded.push(Commanded { wake, session, at: Instant::now(), wait });
-        }
-        Err(failed) => {
-            let refused = matches!(failed, command::Failed::Refused(_));
-            log::warn(
-                "msg.ring.command_failed",
-                fields! {
-                    "name" => wake.name,
-                    "pane" => pane,
-                    "agent" => agent,
-                    "why" => failed.why(),
-                    "refused" => refused,
-                    "impact" => "the wake is typed into the pane instead, once its prompt is \
-                                 empty; a command that refused it, or took too long twice, is \
-                                 not tried again until the agent reports its session anew",
-                    "check" => "whether the harness's command is on the PATH a login shell \
-                                gives, and whether the session the agent reported is still \
-                                running",
-                },
-            );
-            let mut messages = shared.messages();
-            let again = !refused && !messages.stalled.insert(pane.clone());
-            messages.type_instead.insert((wake.name.clone(), wake.notice.group.clone()));
-            if refused || again {
-                messages.stalled.remove(&pane);
-            }
-            drop(messages);
-            if refused || again {
-                shared.lock().forget_session_id(&pane, &session);
-            }
-            // After the id is forgotten, so the doorbell's next look at the pane types the wake.
-            let mut messages = shared.messages();
-            messages.commanding.remove(&pane);
-            messages.command_wakes.remove(&pane);
-            messages.pending.push(wake);
-        }
-    }
-    shared.doorbell.nudge();
-}
-
-/// Looks at each wake handed over by command, before anything is rung: one whose agent has gone
-/// to work or read was taken. One that was not within [`COMMAND_ANSWER`] is typed instead, and
-/// the session's id forgotten, so that it is; a message the harness kept may then arrive as well,
-/// a wake too many rather than one lost. Says when to look again.
-fn unanswered_commands(shared: &Shared) -> Option<Instant> {
-    if shared.messages().commanded.is_empty() {
-        return None;
-    }
-    let panes = Panes::of(shared);
-    let now = Instant::now();
-    let mut next = None;
-    let mut fallen = Vec::new();
-    let mut taken = Vec::new();
-    {
-        let mut messages = shared.messages();
-        for commanded in std::mem::take(&mut messages.commanded) {
-            let woken =
-                messages.service.woken_for(&commanded.wake.name, &commanded.wake.notice.group);
-            let idle = panes
-                .get(pane_of(&commanded.wake))
-                .is_some_and(|seen| waits_for(seen.activity, false).is_none());
-            if !woken || !idle {
-                if panes
-                    .get(pane_of(&commanded.wake))
-                    .is_some_and(|seen| seen.activity == Some(Activity::Working))
-                    && let Some(wait) = commanded.wait
-                {
-                    taken.push(wait);
-                }
-                continue;
-            }
-            let due = commanded.at + COMMAND_ANSWER;
-            if due > now {
-                sooner(&mut next, due);
-                messages.commanded.push(commanded);
-            } else {
-                fallen.push(commanded);
-            }
-        }
-    }
-    for wait in taken {
-        wait.finish(shared);
-    }
-    if fallen.is_empty() {
-        return next;
-    }
-    for commanded in &fallen {
-        let pane = pane_of(&commanded.wake);
-        log::warn(
-            "msg.ring.command_untaken",
-            fields! {
-                "name" => commanded.wake.name,
-                "pane" => pane,
-                "impact" => "the wake is typed into the pane instead, and the command is not \
-                             tried again until the agent reports its session anew",
-                "check" => "whether a harness started from the agent's shell reported its own \
-                            session into the pane and exited",
-            },
-        );
-        shared.lock().forget_session_id(pane, &commanded.session);
-    }
-    shared.messages().pending.extend(fallen.into_iter().map(|commanded| commanded.wake));
-    sooner(&mut next, now);
-    next
-}
 
 /// Settles each line left in a prompt, before anything is rung in the same look, so a wake finds
 /// the prompt as this leaves it. Called with no lock held; says through `next` when to look again.
@@ -1295,8 +997,7 @@ fn look(
     if handing_over {
         return LOOK_AGAIN;
     }
-    // First, so that a wake it types instead is seen with its session's id forgotten.
-    let mut next = unanswered_commands(shared);
+    let mut next = None;
     let panes = Panes::of(shared);
     // First, so that a ring looking at the same pane sees the rename's write and waits it out.
     moving.retain(|pane, _| panes.exists(pane));
@@ -1306,7 +1007,7 @@ fn look(
         return until(next, false);
     }
     let now = Instant::now();
-    let (mut ringing, mut commanding) = (Reaching::new(), Reaching::new());
+    let mut ringing = Reaching::new();
     let mut unfound = false;
     let mut taken = Vec::new();
     let pressing = {
@@ -1341,23 +1042,21 @@ fn look(
                 ring_dropped(&wake, pane, why);
                 continue;
             }
-            // Its pane's command, ending, nudges the doorbell to look again; a line typed there
-            // is looked at again within a second.
-            if messages.commanding.contains(pane) || lines.typing_into(pane) {
+            // A line typed there is looked at again within a second.
+            if lines.typing_into(pane) {
                 messages.pending.push(wake);
                 continue;
             }
             let dropped = match (panes.get(pane), panes.doorbell(pane)) {
                 (Some(seen), Ringable::Rings) => {
                     let since = moving_since(moving, pane, seen, now);
-                    match reach(seen, now, is_urgent(&wake), since, messages.types(&wake)) {
-                        By::Command => commanding.push((wake, seen.clone())),
-                        By::Typing(Now::Ring) => ringing.push((wake, seen.clone())),
-                        By::Typing(Now::At(at)) => {
+                    match may_ring(seen, now, is_urgent(&wake), since) {
+                        Now::Ring => ringing.push((wake, seen.clone())),
+                        Now::At(at) => {
                             sooner(&mut next, at);
                             messages.pending.push(wake);
                         }
-                        By::Typing(Now::AtIdle | Now::Unblocked | Now::Reading) => {
+                        Now::AtIdle | Now::Unblocked | Now::Reading => {
                             messages.pending.push(wake);
                         }
                     }
@@ -1376,13 +1075,13 @@ fn look(
             };
             ring_dropped(&wake, pane, dropped);
         }
-        take_in_hand(&mut messages, &commanding, &ringing);
+        take_in_hand(&mut messages, &ringing);
         unanswered_rings(&mut messages, &panes, now, moving, &mut next, &mut taken)
     };
     for wait in taken {
         wait.finish(shared);
     }
-    deliver(shared, &panes, moving, commanding, ringing, pressing, &mut next);
+    deliver(shared, &panes, moving, ringing, pressing, &mut next);
     tell_held(shared);
     until(next, unfound)
 }
@@ -1439,10 +1138,10 @@ fn agents_found(messages: &mut Messages, panes: &Panes) {
     }
 }
 
-/// Records the wakes a look is about to ring or hand to a command without the lock, which no
-/// other list holds meanwhile, as still on their way; [`deliver`] lets them go.
-fn take_in_hand(messages: &mut Messages, commanding: &Reaching, ringing: &Reaching) {
-    let in_hand = commanding.iter().chain(ringing).map(|(wake, _)| wake);
+/// Records the wakes a look is about to ring without the lock, which no other list holds
+/// meanwhile, as still on their way; [`deliver`] lets them go.
+fn take_in_hand(messages: &mut Messages, ringing: &Reaching) {
+    let in_hand = ringing.iter().map(|(wake, _)| wake);
     messages.in_hand.extend(in_hand.map(|wake| (wake.name.clone(), wake.notice.group.clone())));
 }
 
@@ -1468,12 +1167,11 @@ fn type_lines(
     next: &mut Option<Instant>,
 ) {
     let Lines { renaming, compacting, readying } = lines;
-    let commanding = shared.messages().commanding.clone();
-    let busy = also(&commanding, compacting.keys().chain(readying.keys()));
+    let busy: HashSet<String> = compacting.keys().chain(readying.keys()).cloned().collect();
     renames::look(shared, panes, &busy, Instant::now(), renaming, moving, next);
-    let busy = also(&commanding, renaming.keys().chain(readying.keys()));
+    let busy: HashSet<String> = renaming.keys().chain(readying.keys()).cloned().collect();
     compacts::look(shared, panes, &busy, Instant::now(), compacting, moving, next);
-    let busy = also(&commanding, renaming.keys().chain(compacting.keys()));
+    let busy: HashSet<String> = renaming.keys().chain(compacting.keys()).cloned().collect();
     ready_lines::look(shared, panes, &busy, Instant::now(), readying, moving, next);
 }
 
@@ -1497,24 +1195,18 @@ impl Lines {
     }
 }
 
-/// `busy` and the panes `typed` names.
-fn also<'a>(busy: &'a HashSet<String>, typed: impl Iterator<Item = &'a String>) -> HashSet<String> {
-    busy.iter().chain(typed).cloned().collect()
-}
-
-/// Settles the lines left in prompts, then runs, rings and presses Return for what a look found
-/// due, with no lock held, and says through `next` when to look again.
+/// Settles the lines left in prompts, then rings and presses Return for what a look found due,
+/// with no lock held, and says through `next` when to look again.
 fn deliver(
     shared: &Arc<Shared>,
     panes: &Panes,
     moving: &mut Moving,
-    commanding: Reaching,
     ringing: Reaching,
     pressing: Vec<Pressing>,
     next: &mut Option<Instant>,
 ) {
     settle_left(shared, panes, moving, next);
-    let came = [command_all(shared, commanding), ring_all(shared, ringing)].concat();
+    let came = ring_all(shared, ringing);
     shared.messages().in_hand.clear();
     // A ring is looked at again once it is due its Return, or a Return pressed again; nothing
     // announces a draft being cleared, so a prompt that held one is looked at again too.
@@ -1535,8 +1227,6 @@ fn standing(shared: &Shared) -> (bool, bool) {
     let messages = shared.messages();
     let quiet = messages.pending.is_empty()
         && messages.rung.is_empty()
-        && messages.commanded.is_empty()
-        && messages.commanding.is_empty()
         && messages.service.watched().is_empty()
         && !messages.left.values().any(|left| left.wants_look(&messages));
     (quiet, messages.handing_over)

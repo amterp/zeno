@@ -403,7 +403,7 @@ the newest key you use, from this table:
 | `[[rules]]` | 1 | How the screen reads: each rule's `state` when it matches |
 | `script_paths` | 4 | Path components that make a script run by `node`, `bun` or `python` this harness, for a program whose script is not named for it |
 | `[session]` | 8 | What Muster can do to a running session, below |
-| `helpers` | 13 | Names the harness runs its own binary under for work that is not a session, such as a sandbox: the agent's process, but not the agent |
+| `own_processes` | 13 | Names the harness runs its own binary under for work that is not a session, such as a sandbox: the agent's process, but not the agent |
 | `[server]` | 14 | `subcommand` and `remedy`: the subcommand under which the binary serves other sessions than its own, whose reports Muster refuses, and what to tell the person |
 | `defer_idle_while_working` | 19 | Holds idle readings back behind a positive working signal |
 | `[[rows]]`, `[regions.<name>]` | 21 | Screen regions of the manifest's own, below |
@@ -432,14 +432,12 @@ of two equal ones winning. A known agent that no rule matches is idle.
 | `shows` | 15 | What a screen this rule decides shows over the prompt, in words |
 | `waiting` | 16 | What an agent this idle rule matches is waiting on, in words |
 
-`[session]` says how to reach a running session by typing at its prompt or running the
-harness's own command. `muster docs harnesses` says what Muster does with each, for the harnesses
-it ships:
+`[session]` says how to reach a running session by typing at its prompt or resuming it.
+`muster docs harnesses` says what Muster does with each, for the harnesses it ships:
 
 | `[session]` key | Engine | What it does |
 |---|---|---|
 | `rename` | 8 | Typed at the empty prompt to rename the session, `{name}` for the name |
-| `wake` | 10 | A command, as arguments, that hands the session a message: `{session}` and `{message}` |
 | `compact` | 11 | Typed to compact the context, `{focus}` where the harness takes what to keep |
 | `resume` | 12 | The command that starts the session again after a daemon restart, `{session}` and `{args}` |
 | `resume_drops`, `resume_values` | 12 | Flags a resume leaves out, and flags that take a value |

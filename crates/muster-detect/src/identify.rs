@@ -190,7 +190,7 @@ fn named_agent(process: &Process, name: &str, manifests: &Manifests) -> Option<A
         .or_else(|| process.argv.as_deref()?.first().map(String::as_str))
         .map(path_basename);
     match program {
-        Some(program) if manifests.is_helper(&agent, program) => None,
+        Some(program) if manifests.is_own_process(&agent, program) => None,
         _ if serving(process, &agent, manifests).is_some() => None,
         _ => Some(agent),
     }

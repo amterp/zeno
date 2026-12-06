@@ -26,7 +26,6 @@ harness has an adapter that has stayed silent.
 | Rung while it works, for a post delivered at once | no | yes | yes | no | no |
 | Messages fetched by its hooks | no | yes | yes | no | no |
 | A short message carried in its wake | no | yes | no | no | no |
-| Woken by its own command, typing nothing | no | no | no | no | no |
 | Its session named after the pane | yes | yes | yes | no | no |
 | The pane named after its session | yes | yes | no | no | no |
 | Compacted when asked | yes | yes | yes | no | no |
@@ -100,15 +99,6 @@ hook that ends a turn, so Muster has no compaction receipt.
   after each tool call, with nothing typed into its pane. Needs the adapter's plugin. Between turns
   it is rung, and Codex's hooks hand it what it was rung for as the ring's turn starts, which
   reaches a sandboxed Codex that cannot run `muster` itself.
-- **Woken by its own command, typing nothing**: a post to an idle agent runs the harness's own
-  command to start a turn in its session, rather than typing a wake into its pane, so it reaches
-  an agent holding a draft and never mixes with what a person is typing. No bundled harness
-  currently uses this route. An adapter adopting it must establish that its reported id still
-  names the visible conversation and that its command cannot retain an undeliverable wake for
-  later replay. Codex meets neither condition after `/new` or exit, so its wakes are typed.
-  Commands run on the `PATH` a login shell sets (`.zprofile`, not `.zshrc`). A failed command, or
-  a wake not taken within 20 seconds, falls back to typing. An agent at work or at a dialog is
-  not woken by command.
 - **Says when its context was cleared or compacted**: an adapter reports it, and the API gives it
   to a client on the pane, in `context_change` (`muster docs api` says when each harness does).
   Nothing is inferred from context used falling.
@@ -154,8 +144,8 @@ hook that ends a turn, so Muster has no compaction receipt.
   `resume_files` names the flags whose value may be a file, `--settings` and `--mcp-config` for
   Claude Code (detection engine 20): one naming a file that has gone by the time the session is
   resumed is left out, since the agent would stop at once, and its row's `resume` says so.
-- **Its own helpers not taken for a nested agent**: a manifest's `helpers` lists the names a
-  harness runs its own binary under for work that is not a session (detection engine 13). Codex's
+- **Its own processes not taken for a nested agent**: a manifest's `own_processes` lists the names
+  a harness runs its own binary under for work that is not a session (detection engine 13). Codex's
   lists its Linux sandbox, which every command the model runs goes through, so the model's own
   `report --waiting` from its shell counts as the pane's rather than a nested Codex's
   (`muster docs limits`).

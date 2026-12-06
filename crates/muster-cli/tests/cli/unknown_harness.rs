@@ -277,23 +277,6 @@ fn a_post_rings_its_prompt() {
     assert!(rung.contains("1 to you, from lead"), "{rung}");
 }
 
-/// With its session's id reported, a post runs the wake command its manifest names, and types
-/// nothing into the pane.
-#[test]
-fn a_post_runs_its_wake_command_once_its_session_is_known() {
-    let sprocket = Sprocket::running();
-    sprocket.hook("--session-id s-1");
-    ok(&sprocket.muster(&["msg", "--as", "lead", "post", "--to", "p1", "a brief"]));
-    let woken = until_some("the wake command to run", || {
-        lines(&sprocket.daemon.root().join("home/fake-agent-woken")).into_iter().next()
-    });
-    assert!(woken.starts_with("s-1|[muster]"), "{woken}");
-    std::thread::sleep(QUIET + std::time::Duration::from_secs(1));
-    let rung: Vec<String> =
-        sprocket.heard().into_iter().filter(|line| line.starts_with("[muster]")).collect();
-    assert_eq!(rung, Vec::<String>::new(), "the wake was typed into the pane as well");
-}
-
 /// The fake runs `muster msg read` as a harness runs a hook: a child of the agent, in
 /// its process group, in its pane's environment. Nothing on this path reads a manifest, so it
 /// holds for any id; what this shows is that it holds for one Muster does not know.

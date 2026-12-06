@@ -1,0 +1,13 @@
+id = "manifest-own-processes-no-session-wake"
+question = "How does a harness manifest name its own non-session processes, and does [session] support a wake command?"
+paths = ["crates/muster-detect/src/manifest.rs", "extras/harnesses/codex/manifest.toml", "docs/cli/adapters.md"]
+
+[[revisions]]
+id = "5039clpp"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A manifest lists its own non-session process names under own_processes (refusing the old helpers key with a message naming own_processes), and [session] wake is removed (refused with a message pointing to [inbox] in adapter.toml)."
+why = "Inside one harness directory, helpers in manifest.toml collided with [helpers] in adapter.toml, and [session] wake in manifest.toml collided with [inbox] wake in adapter.toml while no shipped harness used [session] wake. Pre-1.0, refusing the old keys avoids ambiguity without keeping compatibility shims."

@@ -24,9 +24,6 @@ const QUIET: Duration = Duration::from_secs(3);
 /// How long the daemon gives a rung agent to take the ring before pressing Return again.
 const ANSWER: Duration = Duration::from_secs(5);
 
-/// How long the daemon gives an agent woken by command to take the wake before typing it.
-const COMMAND_ANSWER: Duration = Duration::from_secs(20);
-
 struct Agent {
     daemon: Daemon,
     control: Control,
@@ -1443,146 +1440,6 @@ impl Agent {
         let asked = self.control.ask(pane(proto::pane_request::Request::Report(report)));
         assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
     }
-
-    /// What the fake agent's `[session] wake` command was run with, a line per run.
-    fn woken(&self) -> Vec<String> {
-        std::fs::read_to_string(self.daemon.root().join("home/fake-agent-woken"))
-            .unwrap_or_default()
-            .lines()
-            .map(str::to_string)
-            .collect()
-    }
-}
-
-/// A session whose agent reported its id is woken by the command its manifest names: nothing is
-/// typed into the pane, so a draft there neither holds the wake back
-/// nor is touched.
-#[test]
-fn a_session_with_its_id_reported_is_woken_by_its_command_without_typing() {
-    let mut agent = Agent::in_a_pane();
-    agent.reports_session("019a-s1");
-    agent.type_in("half typed", false);
-    agent.post("p1", "a brief");
-    let woken = until_some("the wake command to run", || {
-        let woken = agent.woken();
-        (!woken.is_empty()).then_some(woken)
-    });
-    assert_eq!(
-        woken,
-        [format!(
-            "019a-s1|[muster] {0}: 1 new (#4), 1 to you, from integrator. Read: muster msg read --group {0}",
-            agent.pair("p1")
-        )]
-    );
-    std::thread::sleep(QUIET + Duration::from_secs(1));
-    assert_eq!(agent.rung(), Vec::<String>::new(), "the wake was typed as well");
-    assert_eq!(agent.woken().len(), 1);
-}
-
-/// A post to an agent that could be rung at once, quiet and at an empty prompt, is not typed
-/// into its pane either: the post hands it to the command just the same.
-#[test]
-fn a_quiet_session_with_its_id_reported_is_woken_by_its_command_from_the_post() {
-    let mut agent = Agent::in_a_pane();
-    agent.reports_session("019a-s1");
-    std::thread::sleep(QUIET + Duration::from_secs(1));
-    let posted = agent.post("p1", "a brief");
-    assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Woken);
-    until_some("the wake command to run", || (!agent.woken().is_empty()).then_some(()));
-    std::thread::sleep(QUIET);
-    assert_eq!(agent.rung(), Vec::<String>::new(), "the wake was typed as well");
-}
-
-/// A wait the agent declared outlasts the turn a wake handed over by command starts, as it does
-/// one typed: a prompt hook can say no wait for a command-started turn too, with nothing typed.
-/// Here the hook reports the turn before the screen shows it.
-#[test]
-fn a_declared_wait_outlasts_a_turn_its_wake_command_started() {
-    declared_wait_through_a_command_wake(false);
-}
-
-/// The same with the screen first: the fake's wake command puts it to work, and the pane reads
-/// working before the prompt hook reports, as a loaded machine or a quick Codex orders them.
-#[test]
-fn a_declared_wait_outlasts_a_command_wakes_turn_the_screen_shows_first() {
-    declared_wait_through_a_command_wake(true);
-}
-
-fn declared_wait_through_a_command_wake(screen_first: bool) {
-    let mut agent = Agent::in_a_pane();
-    agent.reports_session("019a-s1");
-    let report = |state: Option<proto::AgentState>, waiting: &str| {
-        let mut report = proto::pane_request::Report {
-            pane: "p1".to_string(),
-            harness: "claude".to_string(),
-            waiting: Some(waiting.to_string()),
-            ..Default::default()
-        };
-        if let Some(state) = state {
-            report.set_state(state);
-        }
-        pane(proto::pane_request::Request::Report(report))
-    };
-    let waiting_on = |agent: &mut Agent| {
-        let records = snapshot(&mut agent.control).panes;
-        let record = records.into_iter().find(|record| record.pane == "p1");
-        record.and_then(|record| record.facts?.waiting)
-    };
-    expect(&mut agent.control, report(None, "the full gate"), proto::Outcome::Done);
-
-    agent.post("p1", "a brief");
-    until_some("the wake command to run", || (!agent.woken().is_empty()).then_some(()));
-    if screen_first {
-        agent.daemon.until_agent("p1", proto::AgentState::Working);
-    }
-    expect(&mut agent.control, report(Some(proto::AgentState::Working), ""), proto::Outcome::Done);
-    expect(&mut agent.control, report(Some(proto::AgentState::Idle), ""), proto::Outcome::Done);
-    assert_eq!(waiting_on(&mut agent).as_deref(), Some("the full gate"));
-}
-
-/// A command must not bypass a blocked prompt: the harness may accept the wake without starting
-/// a turn for it while a dialog is open.
-#[test]
-fn a_blocked_session_is_not_woken_by_its_command_until_it_is_idle() {
-    let mut agent = Agent::in_a_pane();
-    agent.reports_session("019a-s1");
-    agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
-    agent.post("p1", "a brief");
-    std::thread::sleep(QUIET);
-    assert_eq!(agent.woken(), Vec::<String>::new(), "woken at a dialog");
-    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
-    until_some("the wake command to run", || (!agent.woken().is_empty()).then_some(()));
-    assert_eq!(agent.rung(), Vec::<String>::new());
-}
-
-/// A command that fails leaves the wake to the doorbell, which types it once the prompt allows,
-/// and is not tried again for that session.
-#[test]
-fn a_wake_command_that_fails_is_typed_instead() {
-    let mut agent = Agent::in_a_pane();
-    agent.reports_session("gone");
-    agent.post("p1", "a brief");
-    agent.until_rung(1);
-    assert_eq!(agent.woken(), Vec::<String>::new());
-}
-
-/// A command can accept a wake without starting a turn. If its agent neither works nor reads,
-/// the wake is typed instead and the command is not tried again for that session.
-#[test]
-fn a_command_wake_nobody_takes_is_typed_instead() {
-    let mut agent = Agent::in_a_pane();
-    agent.reports_session("dead");
-    std::thread::sleep(QUIET);
-    agent.post("p1", "a brief");
-    until_some("the wake command to run", || (!agent.woken().is_empty()).then_some(()));
-    muster_harness::until_within(
-        "the wake to be typed instead",
-        COMMAND_ANSWER + muster_harness::PATIENCE,
-        || !agent.rung().is_empty(),
-        || format!("heard: {:?}", agent.heard()),
-    );
-    assert_eq!(agent.rung().len(), 1);
-    assert_eq!(agent.woken().len(), 1, "the command was run again");
 }
 
 fn declare_review_wait(agent: &mut Agent) {
@@ -1625,94 +1482,6 @@ fn a_sender_wait_outlasts_an_urgent_ring_waiting_for_its_return() {
     );
 }
 
-#[test]
-fn a_sender_wait_outlasts_a_command_its_agent_has_not_taken() {
-    let mut agent = Agent::in_a_pane();
-    declare_review_wait(&mut agent);
-    agent.reports_session("dead");
-    let mut logging = following(&agent.daemon);
-    agent.posting_as("p2", "p1", "the review", false);
-    logging.logged_until(r#""event":"msg.rang""#, Duration::from_secs(20));
-    assert_eq!(
-        review_wait(&mut agent).as_deref(),
-        Some("the review"),
-        "the command only stored it"
-    );
-    agent.read_in_its_pane();
-    assert_eq!(review_wait(&mut agent), None, "reading delivers the review");
-}
-
-/// A command-delivered wake whose turn starts late is not also typed, which would start a
-/// duplicate turn. The timing came from Codex's former queue route
-/// (docs/observations/codex-0.163.0.md).
-#[test]
-fn a_command_wake_its_agent_takes_late_is_not_typed_as_well() {
-    let mut agent = Agent::in_a_pane();
-    agent.reports_session("late");
-    std::thread::sleep(QUIET);
-    agent.post("p1", "a brief");
-    until_some("the wake command to run", || (!agent.woken().is_empty()).then_some(()));
-    agent.until_shows("PROBE-STATE:WORKING");
-    assert_eq!(agent.read_in_its_pane(), ["integrator: a brief"]);
-    agent.type_in("idle", true);
-    agent.until_shows("PROBE-STATE:IDLE");
-    std::thread::sleep(QUIET + ANSWER);
-    assert_eq!(agent.rung(), Vec::<String>::new(), "the stored wake was typed as well");
-    assert_eq!(agent.woken().len(), 1);
-}
-
-/// A command that outlasts the daemon's patience - a login shell slow to start on a loaded machine -
-/// is given up, and that wake typed instead rather than tried by command again.
-#[test]
-fn a_stalled_wake_command_is_typed_instead() {
-    let mut agent = Agent::in_a_pane();
-    agent.reports_session("slow");
-    std::thread::sleep(QUIET);
-    agent.post("p1", "a brief");
-    agent.until_rung(1);
-    assert_eq!(agent.woken(), ["slow"], "the command was run again for the same wake");
-}
-
-/// A command slow to answer holds only its own pane: another pane's ring, due while it runs,
-/// is not kept waiting for it.
-#[test]
-fn a_slow_wake_command_holds_no_other_panes_ring() {
-    let mut agent = Agent::in_a_pane();
-    make(&mut agent.control, create("p2", in_new_tab("t2")));
-    agent.daemon.run_agent("p2");
-    agent.reports_session("slow");
-    std::thread::sleep(QUIET);
-
-    // p2's ring waits out the quiet this starts, and falls due while p1's command runs.
-    agent.type_in_pane("p2", "idle", true);
-    std::thread::sleep(Duration::from_secs(2));
-    agent.post("p1", "a brief");
-    until_some("the wake command to run", || (!agent.woken().is_empty()).then_some(()));
-    let started = Instant::now();
-    agent.post("p2", "another");
-    until_some("p2 to be rung", || {
-        agent.rung().iter().any(|rung| rung.contains(&agent.pair("p2"))).then_some(())
-    });
-    let waited = started.elapsed();
-    assert!(waited < Duration::from_secs(3), "p2 was rung {waited:?} after p1's command started");
-}
-
-/// Two groups with something unread for one agent are two wakes for one pane, due in one look. Its
-/// command runs for one at a time: two at once would let the first's end free the pane while the
-/// second still ran, and a line could be typed into it then.
-#[test]
-fn a_pane_due_two_wakes_runs_one_wake_command_at_a_time() {
-    let mut agent = Agent::in_a_pane();
-    agent.reports_session("slow");
-    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    agent.post("p1", "a brief");
-    agent.posting_as("reviewer", "p1", "a review", false);
-    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
-    until_some("the wake command to run", || (!agent.woken().is_empty()).then_some(()));
-    std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(agent.woken(), ["slow"], "a second command ran beside the first");
-}
-
 /// Codex reports its session's id only as the session starts, so a daemon taking the pane over
 /// could not learn it again: it is handed over with the pane.
 #[test]
@@ -1722,10 +1491,12 @@ fn a_reported_session_id_is_handed_over_with_its_pane() {
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     agent.control = agent.daemon.connect();
-    agent.post("p1", "a brief");
-    until_some("the wake command to run", || {
-        agent.woken().iter().any(|woken| woken.starts_with("019a-s1|")).then_some(())
-    });
+    let p1 = snapshot(&mut agent.control)
+        .panes
+        .into_iter()
+        .find(|pane| pane.pane == "p1")
+        .expect("p1 after handover");
+    assert_eq!(p1.session.as_deref(), Some("019a-s1"));
 }
 
 /// A wake waiting on an agent at work outlives a daemon restart: the restarted daemon's first
@@ -1744,10 +1515,7 @@ fn a_wake_waiting_across_a_restart_reaches_the_resumed_agent() {
     agent.daemon.restart();
     agent.control = agent.daemon.connect();
     until_restored(&mut agent.control, 1);
-    until_some("the resumed agent to be woken", || {
-        let woken = agent.woken().iter().any(|woken| woken.starts_with("s-1|"));
-        (woken || !agent.rung().is_empty()).then_some(())
-    });
+    until_some("the resumed agent to be woken", || (!agent.rung().is_empty()).then_some(()));
     let log = std::fs::read_to_string(agent.daemon.root().join("daemon.log")).unwrap_or_default();
     assert!(!log.contains(r#""event":"msg.ring.dropped""#), "{log}");
 }
@@ -1769,10 +1537,7 @@ fn a_wake_waiting_across_a_pane_restart_reaches_the_resumed_agent() {
     let restart = proto::pane_request::Restart { pane: "p1".to_string(), ..Default::default() };
     let restart = pane(proto::pane_request::Request::Restart(restart));
     expect(&mut agent.control, restart, proto::Outcome::Done);
-    until_some("the resumed agent to be woken", || {
-        let woken = agent.woken().iter().any(|woken| woken.starts_with("s-1|"));
-        (woken || !agent.rung().is_empty()).then_some(())
-    });
+    until_some("the resumed agent to be woken", || (!agent.rung().is_empty()).then_some(()));
     let log = std::fs::read_to_string(agent.daemon.root().join("daemon.log")).unwrap_or_default();
     assert!(!log.contains(r#""event":"msg.ring.dropped""#), "{log}");
 }
@@ -1800,10 +1565,7 @@ fn a_post_while_its_agent_restarts_waits_for_the_resumed_agent() {
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred, "{posted:?}");
 
     restart.join().expect("the restart answered");
-    until_some("the resumed agent to be woken", || {
-        let woken = agent.woken().iter().any(|woken| woken.starts_with("s-1|"));
-        (woken || !agent.rung().is_empty()).then_some(())
-    });
+    until_some("the resumed agent to be woken", || (!agent.rung().is_empty()).then_some(()));
 }
 
 /// A pane's record says its program has stopped reading, once it has.

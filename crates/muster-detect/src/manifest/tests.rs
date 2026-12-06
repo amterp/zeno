@@ -618,19 +618,26 @@ fn a_session_table_says_how_to_rename_the_session_and_needs_engine_eight() {
 }
 
 #[test]
-fn helpers_are_program_names_and_need_engine_thirteen() {
-    let with = |engine: u32, helpers: &str| {
-        format!("helpers = {helpers}\n{}", with_prompt(engine, "idle", "whole_recent"))
+fn own_processes_are_program_names_and_need_engine_thirteen() {
+    let with = |engine: u32, own_processes: &str| {
+        format!("own_processes = {own_processes}\n{}", with_prompt(engine, "idle", "whole_recent"))
     };
     let manifest = Manifest::parse(&with(13, r#"["codex-linux-sandbox"]"#)).unwrap();
-    assert_eq!(manifest.helpers(), ["codex-linux-sandbox"]);
+    assert_eq!(manifest.own_processes(), ["codex-linux-sandbox"]);
     assert!(Manifest::parse(&with(12, r#"["codex-linux-sandbox"]"#)).is_err(), "below engine 13");
     assert!(Manifest::parse(&with(13, r#"["/usr/bin/codex"]"#)).is_err(), "a path");
     assert!(Manifest::parse(&with(13, r#"["codex sandbox"]"#)).is_err(), "two words");
     assert!(Manifest::parse(&with(13, r#"[""]"#)).is_err(), "empty");
     assert!(
-        Manifest::parse(&with_prompt(12, "idle", "whole_recent")).unwrap().helpers().is_empty()
+        Manifest::parse(&with_prompt(12, "idle", "whole_recent"))
+            .unwrap()
+            .own_processes()
+            .is_empty()
     );
+    let old =
+        format!("helpers = [\"codex-linux-sandbox\"]\n{}", with_prompt(13, "idle", "whole_recent"));
+    let error = Manifest::parse(&old).unwrap_err();
+    assert!(error.contains("own_processes"), "{error}");
 }
 
 #[test]
@@ -652,23 +659,13 @@ fn a_server_is_one_subcommand_with_a_remedy_and_needs_engine_fourteen() {
 }
 
 #[test]
-fn a_session_wake_fills_whole_arguments_and_needs_engine_ten() {
-    let with = |engine: u32, wake: &str| {
-        format!("{}\n[session]\nwake = {wake}\n", with_prompt(engine, "idle", "whole_recent"))
-    };
-    let queue = r#"["codex", "queue", "--thread", "{session}", "--message", "{message}"]"#;
-    let manifest = Manifest::parse(&with(10, queue)).unwrap();
-    assert_eq!(
-        manifest.session_wake("019a", "say {session} \"hi\"; $(echo x)").unwrap(),
-        ["codex", "queue", "--thread", "019a", "--message", "say {session} \"hi\"; $(echo x)"],
-        "the message is one argument, as it was sent"
+fn session_wake_is_refused_naming_adapter_inbox() {
+    let text = format!(
+        "{}\n[session]\nwake = [\"codex\", \"queue\", \"{{session}}\", \"{{message}}\"]\n",
+        with_prompt(10, "idle", "whole_recent")
     );
-    assert!(Manifest::parse(&with(9, queue)).is_err(), "below engine 10");
-    assert!(Manifest::parse(&with(10, r#"["codex", "{session}"]"#)).is_err(), "no message");
-    assert!(Manifest::parse(&with(10, r#"["codex", "--thread={session}", "{message}"]"#)).is_err());
-    assert!(Manifest::parse(&with(10, r#"["", "{session}", "{message}"]"#)).is_err(), "no program");
-    let without = Manifest::parse(&with_prompt(10, "idle", "whole_recent")).unwrap();
-    assert_eq!(without.session_wake("019a", "hi"), None);
+    let error = Manifest::parse(&text).unwrap_err();
+    assert!(error.contains("[inbox]") && error.contains("adapter.toml"), "{error}");
 }
 
 #[test]
