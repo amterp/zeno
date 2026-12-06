@@ -572,16 +572,12 @@ impl Worker {
         if let Some(dropped) = self.feed.closed_gap() {
             let queued = self.feed.take(usize::MAX);
             self.reconfigure();
-            for observation in queued {
-                self.runtime.deliver(observation);
-            }
+            self.runtime.deliver_all(queued);
             self.resync_after_gap(dropped);
         }
         let queued = self.feed.take(usize::MAX);
         self.reconfigure();
-        for observation in queued {
-            self.runtime.deliver(observation);
-        }
+        self.runtime.deliver_all(queued);
     }
 
     fn handle_waiting(&mut self, receiver: &Receiver<ToWorker>) {
@@ -600,9 +596,7 @@ impl Worker {
             if let Some(dropped) = self.feed.closed_gap() {
                 let queued = self.feed.take(usize::MAX);
                 self.reconfigure();
-                for observation in queued {
-                    self.runtime.deliver(observation);
-                }
+                self.runtime.deliver_all(queued);
                 self.resync_after_gap(dropped);
             }
             let batch = self.feed.take(BATCH);
@@ -612,9 +606,7 @@ impl Worker {
             // The session marks settings stale before it queues what they apply to, so taking
             // them after the batch delivers each observation against settings that cover it.
             self.reconfigure();
-            for observation in batch {
-                self.runtime.deliver(observation);
-            }
+            self.runtime.deliver_all(batch);
             self.handle_waiting(receiver);
             if self.phase == Phase::Serving {
                 self.maintain();
@@ -980,6 +972,8 @@ fn report(status: &PluginStatus, replaced: bool) -> proto::PluginReport {
         memory_bytes: status.memory_bytes as u64,
         shadows: status.shadows.map_or(proto::PluginSourceKind::Unspecified, source_kind).into(),
         store_bytes: status.store_bytes as u64,
+        operations: count(status.operations),
+        operations_forgotten: status.operations_forgotten,
         package: String::new(),
         disabled: status
             .disabled

@@ -2047,6 +2047,10 @@ message PluginReport {
   // plugin's push did not say. Since 1.20.
   string package = 14;
   repeated string shadowed_commands = 15;
+  // How many operations the plugin's runtime remembers, and how many it has dropped to stay
+  // within its limits of 64 for a pane and 2048 in all. Since 1.20.
+  uint32 operations = 35;
+  uint64 operations_forgotten = 36;
 }
 
 message ListPluginActions {}

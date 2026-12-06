@@ -1769,7 +1769,14 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "cancel_operation",
         located(lua, move |_, (what, operation): (String, Value)| {
             let operation = operation_arg(&what, &operation)?;
-            this.env.host().cancel(this.id(), &operation);
+            // A try the memory knows has ended has nothing queued to take back.
+            let ended = {
+                let state = this.state();
+                state.kept.operations().get(&operation).is_some_and(|known| !known.in_flight())
+            };
+            if !ended {
+                this.env.host().cancel(this.id(), &operation);
+            }
             Ok(())
         })?,
     )?;

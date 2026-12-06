@@ -987,6 +987,27 @@ impl Runtime {
         self.settle();
     }
 
+    /// Delivers observations in the order they came, taking those one change of a pane produced
+    /// as one delivery: the ones in a row about the same pane at the same revision of its record.
+    pub fn deliver_all(&mut self, observations: Vec<Observation>) {
+        let same_change = |one: &Observation, next: &Observation| {
+            matches!(one.subject, Subject::Pane(_))
+                && one.rev != 0
+                && one.rev == next.rev
+                && one.subject == next.subject
+        };
+        let mut batch: Vec<Observation> = Vec::new();
+        for observation in observations {
+            if batch.last().is_some_and(|last| !same_change(last, &observation)) {
+                self.deliver_batch(std::mem::take(&mut batch));
+            }
+            batch.push(observation);
+        }
+        if !batch.is_empty() {
+            self.deliver_batch(batch);
+        }
+    }
+
     /// Records the ending an `intent.ended` tells of in its plugin's memory, and adds to the
     /// event what the memory holds.
     fn take_in(&mut self, observation: &mut Observation) {

@@ -263,6 +263,20 @@ fn what_one_change_produced_runs_each_listener_and_then_the_watch_once() {
 }
 
 #[test]
+fn observations_in_a_row_about_one_revision_of_a_pane_are_one_delivery() {
+    let mut bench = Bench::running(ACTS);
+    let mut otter = bench.pane("otter");
+    let heard = bench.printed().len();
+    otter.rev = 7;
+    let at_seven = Observation::about(Kind::PaneFacts, &otter, 0).with("facts", json!({}));
+    otter.rev = 8;
+    let at_eight = Observation::about(Kind::PaneFacts, &otter, 0).with("facts", json!({}));
+    bench.runtime.deliver_all(vec![at_seven.clone(), at_seven, at_eight]);
+    let ran = |line: &&String| line.starts_with("ran");
+    assert_eq!(bench.printed()[heard..].iter().filter(ran).count(), 2);
+}
+
+#[test]
 fn two_runtimes_fed_the_same_events_make_the_same_calls_in_the_same_order() {
     let feed = |bench: &mut Bench| {
         let panes: Vec<_> = ["stoat", "otter", "heron"].map(|name| bench.pane(name)).into();

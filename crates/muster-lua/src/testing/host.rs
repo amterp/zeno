@@ -86,7 +86,8 @@ pub struct Recorded {
     pub calls: u64,
     /// How many submissions a test has already asserted on.
     pub asserted: usize,
-    /// The operations a plugin cancelled, in order, and how many a test has looked at.
+    /// The operations a plugin cancelled or forgot while a try of theirs was in flight, in
+    /// order, and how many a test has looked at.
     pub cancelled: Vec<String>,
     pub cancels_seen: usize,
     pub events: Vec<Json>,
@@ -339,9 +340,13 @@ impl Host for RecordingHost {
 
     fn cancel(&self, plugin: &PluginId, operation: &str) {
         let mut recorded = self.recorded();
-        recorded.cancelled.push(operation.to_string());
+        let caller = caller(plugin);
+        // A cancel of nothing in flight does nothing, and a test is not asked to expect it.
+        if recorded.bindings.named(&caller, operation).is_some_and(asked::Binding::in_flight) {
+            recorded.cancelled.push(operation.to_string());
+        }
         let now_ms = recorded.now_ms;
-        let change = recorded.bindings.cancel(&caller(plugin), operation, now_ms);
+        let change = recorded.bindings.cancel(&caller, operation, now_ms);
         recorded.carry_out(change);
     }
 
@@ -352,8 +357,13 @@ impl Host for RecordingHost {
     fn forget(&self, plugin: &PluginId, operation: &str) {
         let mut recorded = self.recorded();
         recorded.forgotten.push(operation.to_string());
+        // Forgetting a name whose try is in flight takes that try back, as a cancel does.
+        let caller = caller(plugin);
+        if recorded.bindings.named(&caller, operation).is_some_and(asked::Binding::in_flight) {
+            recorded.cancelled.push(operation.to_string());
+        }
         let now_ms = recorded.now_ms;
-        let change = recorded.bindings.forget(&caller(plugin), operation, now_ms);
+        let change = recorded.bindings.forget(&caller, operation, now_ms);
         recorded.carry_out(change);
     }
 

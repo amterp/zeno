@@ -48,7 +48,7 @@ not answer.
 | Command | |
 |---|---|
 | `muster plugin list` | Each plugin's version, source (a package plugin's names its package and commit) and health: `running`, `degraded` (a handler was stopped), `stopped` (for memory), `failed`, `not loaded`, `disabled` or `shadowed`. |
-| `muster plugin status [name]` | The same, with counts of listeners, timers, actions and commands, memory, store size, and each stopped handler with its last error. With no name it starts with who pushed the plugins each daemon runs, such as `Muster 0.31.0 on studio`, and `--json` gives that as `pushes`. |
+| `muster plugin status [name]` | The same, with counts of listeners, timers, actions and commands, memory, store size, the operations it remembers, and each stopped handler with its last error. With no name it starts with who pushed the plugins each daemon runs, such as `Muster 0.31.0 on studio`, and `--json` gives that as `pushes`. |
 | `muster plugin disable <name>` | Turns a plugin off until its daemon restarts. Its store is saved and kept. |
 | `muster plugin disable --all-user` | Turns off every plugin that is not built in, and every one loaded later, for a broken `init.lua`. Built-in plugins keep running. |
 | `muster plugin enable <name>` | Turns a disabled plugin back on and loads it. |
@@ -243,11 +243,14 @@ and what it was told cannot disagree.
 | `t.config{...}`, `t.pane_config(pane, {...})` | Set the plugin's settings, for every pane or for one. |
 | `t.expect_intent{...}` | The next thing the plugin asked for must have these fields. Returns all of its fields. |
 | `t.expect_no_intent()` | The plugin asked for nothing and cancelled nothing since the last assertion. |
-| `t.expect_cancel(operation)` | The next operation the plugin cancelled must be this one. `t.cancels()` returns every one since the last assertion. |
+| `t.expect_cancel(operation)` | The next operation the plugin cancelled must be this one. `t.cancels()` returns every one since the last assertion. A `forget` of an operation in flight counts as a cancel, and a cancel of one with nothing in flight is not counted. |
 | `t.intents()` | Everything it asked for since the last assertion, which counts as asserting on it. |
 | `t.finish(which, outcome, [why])` | End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard` and `step`: `t.finish(asked, "refused", { guard = "session" })`. A try that was never sent, because its machine's link is down, cannot be finished. |
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.emitted()`, `t.logged()` | What the plugin posted, published, drew, emitted and logged. |
 | `t.restart()` | Load the plugin again over the same store and clock, as a daemon restart does, raising each pane's `context_generation` once. |
+| `t.reload()` | Load the plugin again in the same daemon, as `muster plugin reload` does: its store and what is in flight stay, and its listeners, watches and timers start over. |
+| `t.refuse(reason)` | Have the daemon refuse each call that would begin a try, with a reason such as `"queue_full"` or `"rate_limited"`. `t.refuse(nil)` ends it. |
+| `t.calls()` | How many calls that act reached the daemon, whatever it answered. A call the runtime answered from what it remembers is not counted. |
 | `t.handoff()`, `t.handoff_refused()` | Hand the plugin's state to a newer daemon, or have that refused. |
 | `t.run_action(name, [args], [{ pane }])` | Run an action. Returns `stdout`, `stderr`, `exit` and `json`. |
 | `t.run_command(argv, [{ pane, cwd }])` | Run a command as typed after `muster`: a string, or a list of words. |
@@ -304,7 +307,8 @@ Not every intent takes every guard, and a guard an intent does not take is an er
 as a misspelled option is. So are the options these replaced, such as `op` and `expect_session`.
 
 `intent.ended` comes once for each try, carrying `operation`, `submission`, `intent`, `pane`,
-`outcome`, `step`, and `reason`, `guard` and `already` when they apply. The outcomes are `done`,
+`outcome`, `step`, `attempt`, and `reason`, `guard`, `already`, `retry_at_ms` and `data` when they
+apply. The outcomes are `done`,
 `refused`, `gave_up`, `cancelled`, `superseded` and `unknown`. `done` means the agent took the
 line; for a post, that it was stored in its group and rung; for `wake_again`, that the wake was
 queued to ring; and for `close_orphan`, that the pane closed. A guard that failed ends the try
@@ -319,8 +323,38 @@ What a call does when its operation was called before depends on how that try en
 | is still in flight | returns that try's `submission` and asks for nothing |
 | ended `done` | returns it as ended, with `already = true`, and asks for nothing |
 | ended `unknown` with `interrupted`, or at step `then` | returns it as ended: the work may have happened, and the daemon will not do it twice |
-| ended `refused`, `gave_up`, `cancelled` or `superseded` at step `line`, or `unknown` with `no_answer` | begins the next try, with a new `submission` |
+| ended `refused`, `gave_up`, `cancelled` or `superseded` at step `line`, or `unknown` with `no_answer` | returns it as ended, with `retry_at_ms`, until that time; from then on begins the next try, with a new `submission` |
 | was for other work, such as another pane | returns `refused` with `operation_reused` |
+
+The runtime keeps the wait between tries, so a plugin may call on every event and in a loop. The
+wait is 5 seconds after the first ending that did nothing and doubles for each one in a row, up to
+5 minutes; `done` starts it over. A call changes it for its own operation:
+
+- `retry_after = "1m"` waits that long after every ending, and `"0s"` not at all.
+- `retry_after = false` asks for no repeat: the ending is returned for as long as it is remembered.
+- `retry_at_ms` names the earliest time the next try may begin.
+
+Two endings ignore what the call asked: a `cancelled` try may be repeated at once, and one refused
+with `rate_limited` waits a minute. A call the daemon refused outright, with `queue_full` for one,
+has no `submission` and is paced the same way, so a loop over it reaches the daemon once in each
+wait.
+
+The intent a call returns, and `intent.ended`, carry `attempt`: how many tries in a row ended
+without `done` for a reason other than a guard. `data = { ... }` on a call, at most 4096 bytes as
+JSON, comes back in both.
+
+`pane:intent(operation)` and `muster.intent(operation)` return what is remembered of an operation,
+or nil. `pane:forget(operation)` and `muster.forget(operation)` cancel it and free its name, so the
+next call under the name acts again.
+
+The runtime remembers at most 64 operations for a pane and 2048 for a plugin, and drops the oldest
+ended one past either. An ending is also dropped a day after it, once its pane is forgotten. A call
+under a dropped name asks the daemon again. `muster plugin status` says how many are remembered and
+how many were dropped for room. A reload, a restart and a handoff keep what is remembered, and a
+try that ended meanwhile is read back from the daemon at the load with no `intent.ended`. A call
+with no `operation` is forgotten when it ends.
+
+When a plugin is turned off for a pane, what it has in flight there is cancelled.
 
 So a plugin that wants something done once for each occasion puts the occasion in the name, as
 `"threshold:" .. pane.id .. ":" .. crossing`, and a plugin that wants it done at least once calls
@@ -346,3 +380,47 @@ Typing alone does not send a pane event.
 
 Not built yet: plugin UI (`ui.banner`, `ui.pick`, `ui.input`). A post naming no group, or a guarded
 post, to a pane on another machine ends `refused` with `unreachable`.
+
+## Watches
+
+A watch is a function the runtime runs again whenever what it reads may have changed, so a plugin
+states what should be so for a pane and leaves the timing to the runtime:
+
+    muster.watch_panes({ "pane.facts" }, { harness = "claude" }, function(pane)
+      if (pane.facts.context_used or 0) >= 80 then
+        pane:compact{ operation = "threshold:" .. pane.context_generation }
+      end
+    end)
+
+`muster.watch_panes(kinds, filter, fn)` runs `fn(pane)` once for each pane the filter matches:
+
+- when the plugin loads, and when a pane opens, reopens or starts to match;
+- when an event of one of `kinds` is about the pane, or about a group it is in;
+- after `resync`, `config.changed`, `daemon.started`, and a machine's link coming up;
+- when an intent that run called ends, and again at that intent's `retry_at_ms`;
+- when the run asked for it with `muster.again`, or the plugin calls `watch:run(pane)` on what
+  `muster.watch_panes` returned.
+
+The filter takes what `muster.panes` takes: `owned`, `harness`, `state`, `kind`, `directory`,
+`maker` and `helper`. `muster.watch(kinds, fn)` is the same for no pane: `fn()` runs once each
+time, and `watch:run()` takes no pane.
+
+Several changes that arrive together lead to one run. Listeners run first, then watches: plugins
+in the order they layer, a plugin's watches in the order it registered them, and panes by id. A
+watch is not run for a pane the plugin is turned off for. Watches are registered in `init.lua`,
+count with listeners toward the limit of 256, and are stopped by the circuit breaker as a listener
+is.
+
+`muster.again`, called inside a run, asks for one more run of that watch for that pane:
+
+| Call | The run comes |
+|---|---|
+| `muster.again{ after = "30s" }` or `{ at_ms = ... }` | at that time; of several, the earliest |
+| `muster.again{ pane = other }` | when anything about that pane changes, or its machine's link does |
+| `muster.again{ panes = { maker = pane.id } }` | when a pane the filter matches changes, or which panes it matches does |
+
+Each run starts with nothing asked, so a run that still depends on something asks again. One run
+may name 16 panes and 4 filters.
+
+`muster.every`, `muster.after` and `muster.at(at_ms, fn)` each return a timer, and `timer:cancel()`
+stops it.

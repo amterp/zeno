@@ -339,6 +339,16 @@ fn detailed(report: &daemon_proto::PluginReport) -> Vec<String> {
             bytes(report.memory_bytes),
             bytes(report.store_bytes),
         ));
+        let remembered = plural(report.operations, "operation");
+        if report.operations_forgotten > 0 {
+            lines.push(format!(
+                "  {remembered} remembered, {} forgotten to make room: a call under one of those \
+                 names acts again",
+                report.operations_forgotten
+            ));
+        } else if report.operations > 0 {
+            lines.push(format!("  {remembered} remembered"));
+        }
     }
     for command in &report.shadowed_commands {
         lines.push(format!("  shadowed command: {command}"));
@@ -400,6 +410,8 @@ fn report_json(report: &daemon_proto::PluginReport, machine: &str, socket: &str)
         "shadowed_commands": report.shadowed_commands,
         "memory_bytes": report.memory_bytes,
         "store_bytes": report.store_bytes,
+        "operations": report.operations,
+        "operations_forgotten": report.operations_forgotten,
         "disabled": report.disabled.iter().map(|handler| json!({
             "handler": handler.handler,
             "at": handler.at,
@@ -773,5 +785,29 @@ mod tests {
         assert_eq!(json["pushes"][0]["machine"], "devenv");
         let nothing = said_json(&PluginTask::Status(None), &[answered("")]);
         assert_eq!(nothing["pushes"], json!([]));
+    }
+
+    #[test]
+    fn status_says_how_many_operations_are_remembered_and_how_many_were_dropped() {
+        let running = daemon_proto::PluginReport {
+            name: "compaction".to_string(),
+            health: daemon_proto::PluginHealth::Running.into(),
+            ..daemon_proto::PluginReport::default()
+        };
+        let line = |report: &daemon_proto::PluginReport| {
+            detailed(report).into_iter().find(|line| line.contains("remembered"))
+        };
+        assert_eq!(line(&running), None);
+        let some = daemon_proto::PluginReport { operations: 3, ..running.clone() };
+        assert_eq!(line(&some).as_deref(), Some("  3 operations remembered"));
+        let full =
+            daemon_proto::PluginReport { operations: 2048, operations_forgotten: 5, ..running };
+        assert_eq!(
+            line(&full).as_deref(),
+            Some(
+                "  2048 operations remembered, 5 forgotten to make room: a call under one of those \
+                 names acts again"
+            )
+        );
     }
 }

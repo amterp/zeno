@@ -808,7 +808,8 @@ worker returns.
 
 ```lua
 muster.after("10s", fn)          -- once; returns a handle with :cancel()
-muster.every("1m", fn)           -- repeating; registered in init.lua only
+muster.every("1m", fn)           -- repeating; registered in init.lua only; returns a handle too
+muster.at(1796400000000, fn)     -- once, at a time; returns a handle; not durable
 muster.schedule{ key = "wake:1", after = "20m", pane = pane.id, data = { prompt = "..." } }
 muster.schedule{ key = "wake:2", at_ms = 1796400000000 }
 muster.unschedule("wake:1")

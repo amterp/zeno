@@ -1,0 +1,15 @@
+id = "operations-memory-in-plugin-store"
+question = "Where does the Lua runtime keep what it remembers of a plugin's operations, and how do built-in plugins written before it paced calls keep working?"
+tags = ["plugins", "lua", "daemon"]
+paths = ["crates/muster-lua/src/operations.rs", "crates/muster-lua/src/watch.rs", "plugins/*/init.lua"]
+
+[[revisions]]
+id = "d5iaimp3"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The binding of an operation name stays in the daemon's journal, `<socket>.verbs/asked.log` (decision verb-records-in-daemon-journals). The runtime's memory of each operation (its last ending, attempts in a row, retry time, the call's `data`) is a new `operations` field of the plugin's store file, saved by the store's ordinary save one second after a change, and counted apart from the store's 256 KiB. At a load the runtime reads back from the daemon each try its memory holds in flight. Every call that acts in the built-in plugins passes `retry_after = \"0s\"` until those plugins are rewritten over watches."
+why = "docs/contracts.md section 4.4 says a binding is kept \"in the plugin's store\", and it is not: a binding must be written ahead of the send it covers, which a journal can do and a store file rewritten whole cannot. The memory can lag the journal by its one-second save because the journal holds each ending before the plugin is told and the load reads back what was in flight; a crash inside that second costs one uncounted attempt or one extra submission of a call the daemon refused outright. A store file at both limits (2048 operations with 4 KiB of data each) is 8.8 MiB and took 13 ms to encode, write and sync in a release build, which is why it is not saved on each ending. The built-in plugins pace themselves and read a returned ending with a submission as \"this had its try\", which a remembered ending still waiting for its retry also looks like; a zero wait keeps them as they were."
+review = "A persisted format (the store file's `operations` field) the owner has not seen, and a reading of section 4.4 that differs from its words."
