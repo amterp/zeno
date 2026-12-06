@@ -42,7 +42,7 @@ fn json_stream_matches_the_recording() {
         }],
         ..api::Snapshot::default()
     };
-    let pane = sample_pane();
+    let pane = api::Pane { harness: Some("sprocket".into()), ..sample_pane() };
     let events = [
         PaneAppeared(api::PaneAppeared {
             pane: Some(Box::new(api::Pane { name: None, ..pane.clone() })),
