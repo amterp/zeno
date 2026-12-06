@@ -441,3 +441,44 @@ fn clocks_hours_apart_change_nothing_and_thirteen_hours_ahead_is_late() {
     assert_eq!(heard(&near, 1), ["nudge:line:gave_up:late"]);
     assert_eq!(compactions_typed(&far), 0);
 }
+
+/// The daemon that acts is killed with a carried compaction queued, and starts again. Its record
+/// ends `gave_up` with `restarted`, and the try the near daemon sends again once the link is back
+/// is answered from that record: the plugin hears one ending and nothing was typed.
+#[test]
+fn the_acting_daemon_restarted_with_a_try_queued_answers_restarted_once_relinked() {
+    let Linked { near, mut far, mut near_control, mut near_log, holding, .. } = linked();
+    tell(&mut near_control, "plain f1 nudge");
+    until_some("the far daemon to queue the compaction", || {
+        (far_pending(&far) == proto::PendingCompaction::Queued).then_some(())
+    });
+    drop(holding);
+    far.kill();
+    far.restart();
+    assert!(heard_now(&near).is_empty(), "nothing heard while unlinked: {:?}", heard_now(&near));
+
+    let _holding = link(&near, &far, &mut near_log, 2);
+    assert_eq!(heard(&near, 1), ["nudge:line:gave_up:restarted"]);
+    assert_eq!(compactions_typed(&far), 0);
+}
+
+/// The daemon that was asked is killed after it sent a try and before the answer, and starts
+/// again. Its binding is on disk, so once the link is back it sends the try again, and the
+/// plugin, loaded afresh, hears the one ending.
+#[test]
+fn the_asked_daemon_restarted_before_the_answer_sends_the_try_again_and_hears_it_end() {
+    let Linked { mut near, far, mut near_control, holding, .. } = linked();
+    tell(&mut near_control, "plain f1 nudge");
+    until_some("the far daemon to queue the compaction", || {
+        (far_pending(&far) == proto::PendingCompaction::Queued).then_some(())
+    });
+    drop((holding, near_control));
+    near.kill();
+    near.restart();
+
+    let mut near_log = following(&near);
+    let _holding = link(&near, &far, &mut near_log, 1);
+    far.set_agent_state("f1", proto::AgentState::Idle);
+    assert_eq!(heard(&near, 1), ["nudge:line:done:"]);
+    assert_eq!(compactions_typed(&far), 1, "typed once");
+}
