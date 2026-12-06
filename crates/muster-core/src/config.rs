@@ -1128,7 +1128,7 @@ pub fn check_plugin_settings(
     }
     let placed: serde_json::Value =
         serde_json::from_str(plugin_settings).map_err(|error| error.to_string())?;
-    for (name, where_, table) in plugin_tables_in(&placed) {
+    for (name, where_, is_root, table) in plugin_tables_in(&placed) {
         let Some(declared) = installed.get(name) else {
             let names: Vec<&str> = installed.keys().map(String::as_str).collect();
             return Err(format!(
@@ -1158,6 +1158,12 @@ pub fn check_plugin_settings(
                     known.join(", ")
                 ));
             };
+            if !is_root && spec.is_root_only() {
+                return Err(format!(
+                    "`{key}` in {where_} is root-only and cannot be set per harness or directory; \
+                     set `[plugins.{name}] {key}` instead. None of the file was applied."
+                ));
+            }
             if !(spec.optional && value == "none") {
                 spec.check(key, value)
                     .map_err(|why| format!("{why}, in {where_}. None of the file was applied."))?;
@@ -1167,23 +1173,32 @@ pub fn check_plugin_settings(
     Ok(())
 }
 
-/// Each plugin's table in [`Panes::plugin_settings`], by the plugin's name and with where the
-/// file sets it.
+/// Each plugin's table in [`Panes::plugin_settings`], by the plugin's name, where the file sets
+/// it, and whether that table is the root `[plugins.<name>]` table.
 fn plugin_tables_in(
     placed: &serde_json::Value,
-) -> Vec<(&str, String, &serde_json::Map<String, serde_json::Value>)> {
-    let mut sources = vec![("the config file".to_string(), &placed["plugins"])];
+) -> Vec<(&str, String, bool, &serde_json::Map<String, serde_json::Value>)> {
+    let mut sources = vec![("the config file".to_string(), true, &placed["plugins"])];
     for (harness, plugins) in placed["harness"].as_object().into_iter().flatten() {
-        sources.push((format!("the config file's [harness.{harness}]"), plugins));
+        sources.push((format!("the config file's [harness.{harness}]"), false, plugins));
     }
     for (index, block) in placed["directory"].as_array().into_iter().flatten().enumerate() {
-        sources.push((format!("the {} `[[directory]]` block", ordinal(index)), &block["plugins"]));
+        sources.push((
+            format!("the {} `[[directory]]` block", ordinal(index)),
+            false,
+            &block["plugins"],
+        ));
     }
     let mut tables = Vec::new();
-    for (where_, plugins) in sources {
+    for (where_, is_root, plugins) in sources {
         for (name, table) in plugins.as_object().into_iter().flatten() {
             if let Some(table) = table.as_object() {
-                tables.push((name.as_str(), format!("`plugins.{name}` in {where_}"), table));
+                tables.push((
+                    name.as_str(),
+                    format!("`plugins.{name}` in {where_}"),
+                    is_root,
+                    table,
+                ));
             }
         }
     }

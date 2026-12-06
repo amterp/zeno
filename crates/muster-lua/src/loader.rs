@@ -8,7 +8,7 @@ use std::path::Path;
 use crate::host::{Json, JsonMap, PluginId};
 use crate::{ApiVersion, PLUGIN_API};
 
-pub use muster_core::plugin_setting::{SettingSpec, SettingType};
+pub use muster_core::plugin_setting::{SettingScope, SettingSpec, SettingType};
 
 pub const FILE_BYTES: u64 = 1024 * 1024;
 pub const PLUGIN_FILES: usize = 256;
@@ -211,6 +211,19 @@ impl Manifest {
             return Ok(());
         }
         spec.check(key, value)
+    }
+
+    /// Like [`check_setting`](Self::check_setting), for a non-root placement (pane, directory, or
+    /// harness): also refuses settings declared with `scope = "root"`.
+    pub fn check_pane_setting(&self, key: &str, value: &Json) -> Result<(), String> {
+        if self.settings.get(key).is_some_and(SettingSpec::is_root_only) {
+            return Err(format!(
+                "`{key}` of `{}` is root-only and cannot be set per pane, directory, or harness; \
+                 set `[plugins.{}] {key}` instead",
+                self.name, self.name
+            ));
+        }
+        self.check_setting(key, value)
     }
 }
 
@@ -590,5 +603,36 @@ mod tests {
         assert!(refused.contains("leaves the plugin's directory"), "{refused}");
 
         std::fs::remove_dir_all(&scratch).unwrap();
+    }
+
+    #[test]
+    fn root_scoped_settings_parse_and_refuse_pane_placement() {
+        let manifest = Manifest::parse(
+            r#"
+            name = "stalls"
+            api = "0.2"
+
+            [settings]
+            after = { type = "duration", default = "2m", scope = "root" }
+            long_block_after = { type = "duration", default = "2h" }
+            "#,
+        )
+        .unwrap();
+        assert_eq!(manifest.settings["after"].scope, SettingScope::Root);
+        assert_eq!(manifest.settings["long_block_after"].scope, SettingScope::Pane);
+        assert!(manifest.check_setting("after", &json!("5m")).is_ok());
+        assert!(manifest.check_pane_setting("long_block_after", &json!("1h")).is_ok());
+        let refused = manifest.check_pane_setting("after", &json!("5m")).unwrap_err();
+        assert!(refused.contains("[plugins.stalls] after"), "{refused}");
+
+        let bad = refusal(
+            r#"
+            name = "stalls"
+            api = "0.2"
+            [settings]
+            after = { type = "duration", scope = "group" }
+            "#,
+        );
+        assert!(bad.contains("`scope`"), "{bad}");
     }
 }

@@ -14,6 +14,26 @@ pub struct SettingSpec {
     pub default: Option<Json>,
     /// The words an `enum` setting may be.
     pub values: Vec<String>,
+    /// Where the setting may be placed: `"pane"` (default, allowed at root, harness, directory,
+    /// and pane) or `"root"` (allowed only under `[plugins.<name>]`).
+    pub scope: SettingScope,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingScope {
+    #[default]
+    Pane,
+    Root,
+}
+
+impl SettingScope {
+    fn parse(word: &str) -> Option<SettingScope> {
+        Some(match word {
+            "pane" => SettingScope::Pane,
+            "root" => SettingScope::Root,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +62,7 @@ impl SettingType {
     }
 }
 
-const SETTING_KEYS: &[&str] = &["type", "optional", "default", "values"];
+const SETTING_KEYS: &[&str] = &["type", "optional", "default", "values", "scope"];
 const SETTING_TYPES: &str = "string, int, number, bool, duration, percent or enum";
 
 impl SettingSpec {
@@ -87,7 +107,16 @@ impl SettingSpec {
                 "the setting `{key}`: an `enum` setting lists its `values`, and no other type does"
             ));
         }
-        let unchecked = SettingSpec { kind, optional, default: None, values };
+        let scope = match spec.get("scope") {
+            Some(toml::Value::String(word)) => SettingScope::parse(word).ok_or_else(|| {
+                format!("the setting `{key}`: `scope` must be \"root\" or \"pane\"")
+            })?,
+            Some(_) => {
+                return Err(format!("the setting `{key}`: `scope` must be \"root\" or \"pane\""));
+            }
+            None => SettingScope::Pane,
+        };
+        let unchecked = SettingSpec { kind, optional, default: None, values, scope };
         let default = match spec.get("default") {
             Some(default) => {
                 let default = toml_to_json(default);
@@ -97,6 +126,10 @@ impl SettingSpec {
             None => None,
         };
         Ok(SettingSpec { default, ..unchecked })
+    }
+
+    pub fn is_root_only(&self) -> bool {
+        self.scope == SettingScope::Root
     }
 
     /// Whether a value is one this setting takes.

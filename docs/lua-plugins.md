@@ -505,7 +505,10 @@ nudge_at = { type = "percent", optional = true }
 
 `plugin.toml` is data, like a harness directory's `manifest.toml`: `muster plugin list`, the version
 check and the settings check all read it without starting a VM. `[settings]` is what lets
-`config.toml` keep refusing unknown keys inside `[plugins.<name>]` (section 13).
+`config.toml` keep refusing unknown keys inside `[plugins.<name>]` (section 13). A setting read only
+from `muster.config` rather than `pane:config()` may declare `scope = "root"` (the default is
+`"pane"`), and Muster refuses it per harness, per `[[directory]]`, and via `muster plugin set --pane`
+with a message naming `[plugins.<name>] <key>`.
 
 The user's `init.lua` beside `config.toml` is a plugin too, with the fixed id `user`, no
 `plugin.toml`, API version "whatever this daemon has", and no declared settings.

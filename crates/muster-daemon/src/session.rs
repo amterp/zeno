@@ -5093,7 +5093,7 @@ impl Session {
             let Ok(serde_json::Value::Object(mut table)) = serde_json::from_str(json) else {
                 continue;
             };
-            table.retain(|key, value| match manifest.check_setting(key, value) {
+            table.retain(|key, value| match manifest.check_pane_setting(key, value) {
                 Ok(()) => true,
                 Err(why) => {
                     unusable.push((plugin.clone(), key.clone(), why));
@@ -6344,7 +6344,7 @@ impl Session {
                     ));
                 }
             };
-            if let Err(why) = manifest.check_setting(key, &value) {
+            if let Err(why) = manifest.check_pane_setting(key, &value) {
                 return Reply::refused(format!("{why}, so nothing was changed"));
             }
             table.insert(key.clone(), value);

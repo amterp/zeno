@@ -5,8 +5,8 @@ summary = "Checks unread group messages and tells the person about long dialogs.
 impact = "Automatic stall re-wakes and stall and long-dialog notices stop"
 
 [settings]
-after = { type = "duration", default = "2m" }
-worked_after = { type = "duration", default = "30m" }
-escalate_after = { type = "duration", default = "30m" }
-closed_within = { type = "duration", default = "1h" }
+after = { type = "duration", default = "2m", scope = "root" }
+worked_after = { type = "duration", default = "30m", scope = "root" }
+escalate_after = { type = "duration", default = "30m", scope = "root" }
+closed_within = { type = "duration", default = "1h", scope = "root" }
 long_block_after = { type = "duration", default = "2h" }

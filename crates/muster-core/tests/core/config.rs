@@ -480,6 +480,29 @@ fn a_plugin_setting_nobody_reads_is_refused() {
 }
 
 #[test]
+fn root_scoped_plugin_settings_are_refused_per_harness_and_per_directory() {
+    use muster_core::plugin_code::{Installed, declared};
+    let (name, settings) = declared(
+        "name = \"stalls\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\n[settings]\n\
+         after = { type = \"duration\", default = \"2m\", scope = \"root\" }\n\
+         long_block_after = { type = \"duration\", default = \"2h\" }\n",
+    )
+    .expect("the manifest is read");
+    let installed = Installed::from([(name, Some(settings))]);
+    let check = |file: &str| {
+        let parsed = config::parse(file).expect("the file parses");
+        config::check_plugin_settings(&parsed.panes.plugin_settings, &installed)
+    };
+    assert_eq!(check("[plugins.stalls]\nafter = \"5m\"\n"), Ok(()));
+    assert_eq!(check("[harness.claude]\nplugins.stalls.long_block_after = \"1h\"\n"), Ok(()));
+    let per_harness = check("[harness.claude]\nplugins.stalls.after = \"5m\"\n").unwrap_err();
+    assert!(per_harness.contains("[plugins.stalls] after"), "{per_harness}");
+    let per_dir =
+        check("[[directory]]\npath = \"/w\"\nplugins.stalls.after = \"5m\"\n").unwrap_err();
+    assert!(per_dir.contains("[plugins.stalls] after"), "{per_dir}");
+}
+
+#[test]
 fn open_urls_defaults_to_allow_and_refuses_unknown_values() {
     assert_eq!(config::parse("").unwrap().open_urls, config::OpenUrls::Allow);
     assert_eq!(

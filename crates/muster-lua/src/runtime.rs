@@ -2072,6 +2072,9 @@ fn settle(source: &PluginSource, settings: &Settings) -> Result<Settled, String>
     let root = source.manifest.settle(&given.root)?;
     let mut panes = BTreeMap::new();
     for (pane, differs) in &given.panes {
+        for (key, value) in differs {
+            source.manifest.check_pane_setting(key, value)?;
+        }
         let mut merged = given.root.clone();
         merged.extend(differs.clone());
         panes.insert(pane.clone(), source.manifest.settle(&merged)?);
