@@ -801,13 +801,15 @@ fn a_record_on_a_linked_machine_that_cannot_be_asked_is_left_out() {
 }
 
 /// One linked machine stops reading its link, with a frame too large for the socket on it. A
-/// request for a second machine's pane is answered all the same. A request for the first that
+/// request for a second machine's pane is answered all the same, and so is a join of a group kept on
+/// the first, which is refused. A request for the first that
 /// never left is given up as unreachable, and is not sent once the machine reads again.
 #[test]
 fn a_linked_machine_that_stops_reading_holds_up_no_other_machines_verbs() {
     let pump = VerbPump::new();
-    let (Linked { near, far: _far, mut near_log, holding: _holding, .. }, _relay) =
+    let (Linked { near, far, mut near_control, mut near_log, holding: _holding, .. }, _relay) =
         linked_through(&pump);
+    join(&mut far.connect(), &named("d"), "d", "h");
     let other = Daemon::start_detecting_with(&[]);
     make(&mut other.connect(), create("o1", in_new_tab("t1")));
     other.run_agent("o1");
@@ -853,6 +855,11 @@ fn a_linked_machine_that_stops_reading_holds_up_no_other_machines_verbs() {
     near.api().ask(cancel("cancelled"));
     let (_, standing) = answered(asking);
     assert_eq!(standing.ending.expect("it ended").outcome, "cancelled", "never sent");
+    let elsewhere_group = Asked::Join(msg_request::Join {
+        name: Some("c".to_string()),
+        group: Some("h@far".to_string()),
+    });
+    expect(&mut near_control, msg(&named("c"), elsewhere_group), proto::Outcome::Refused);
     let elsewhere = typing("o1", "hello".into(), "elsewhere", 10_000);
     assert_eq!(elsewhere, (api::Outcome::Done, String::new()));
 

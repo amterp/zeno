@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
@@ -74,11 +74,12 @@ pub(crate) struct Link {
     /// The protocol the other daemon said it speaks when the connection opened, which says
     /// which calls it knows.
     pub(crate) speaks: proto::Version,
-    writer: Mutex<UnixStream>,
+    writer: Arc<Mutex<UnixStream>>,
+    calls: Sender<Outgoing>,
     /// The same socket, to shut it down by: a write blocked on a peer that stopped reading holds
     /// `writer`, and must not keep the link from closing.
     shutter: UnixStream,
-    pending: Mutex<HashMap<u64, Sender<proto::PeerReply>>>,
+    pending: Mutex<HashMap<u64, Sender<Progress>>>,
     next: AtomicU64,
     closed: AtomicBool,
     /// Calls from the other end that it no longer wants answered: carried waits whose callers
@@ -86,6 +87,52 @@ pub(crate) struct Link {
     cancelled: Mutex<HashSet<u64>>,
     /// Connections of the API carried over this link, either way (`crate::api::over_link`).
     pub(crate) channels: Channels,
+}
+
+/// A frame on its way to be written. Taken out as its write begins, or by a caller that has
+/// stopped waiting, and then it is never written.
+type Unwritten = Arc<Mutex<Option<Frame>>>;
+
+struct Outgoing {
+    frame: Unwritten,
+    /// Told what becomes of a call's frame.
+    caller: Option<Sender<Progress>>,
+}
+
+fn take(frame: &Unwritten) -> Option<Frame> {
+    poison::lock(frame, "daemon.peer.unwritten").take()
+}
+
+/// What a caller hears of its call.
+enum Progress {
+    Written,
+    Failed(std::io::Error),
+    Replied(Box<proto::PeerReply>),
+}
+
+fn write(
+    writer: &Mutex<UnixStream>,
+    make: impl FnOnce() -> Option<Frame>,
+) -> std::io::Result<bool> {
+    let mut writer = poison::lock(writer, "daemon.peer.writer");
+    let Some(frame) = make() else { return Ok(false) };
+    connection::send(&mut *writer, &PeerFrame { frame: Some(frame) })?;
+    Ok(true)
+}
+
+/// Writes calls in order until their link is dropped. A far end that has stopped reading blocks
+/// this thread, and no caller.
+fn write_calls(writer: &Mutex<UnixStream>, calls: &mpsc::Receiver<Outgoing>) {
+    for Outgoing { frame, caller } in calls {
+        let progress = match write(writer, || take(&frame)) {
+            Ok(true) => Progress::Written,
+            Ok(false) => continue,
+            Err(error) => Progress::Failed(error),
+        };
+        if let Some(caller) = caller {
+            let _ = caller.send(progress);
+        }
+    }
 }
 
 /// Test-only: the protocol this daemon takes every linked daemon to speak, as `1.19`, whatever
@@ -107,12 +154,19 @@ impl Link {
         configured_stop: Option<Arc<AtomicBool>>,
     ) -> std::io::Result<Arc<Link>> {
         static NEXT_LINK: AtomicU64 = AtomicU64::new(1);
+        let writer = Arc::new(Mutex::new(stream.try_clone()?));
+        let (calls, queued) = mpsc::channel();
+        let writing = Arc::clone(&writer);
+        std::thread::Builder::new()
+            .name("peer-calls".to_string())
+            .spawn(move || write_calls(&writing, &queued))?;
         Ok(Arc::new(Link {
             peer,
             number: NEXT_LINK.fetch_add(1, Ordering::Relaxed),
             configured_stop,
             speaks: peers_speak().unwrap_or(speaks),
-            writer: Mutex::new(stream.try_clone()?),
+            writer,
+            calls,
             shutter: stream.try_clone()?,
             pending: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
@@ -149,15 +203,12 @@ impl Link {
 
     /// Sends the frame `make` gives, if any, once the link is free to write it.
     pub(crate) fn send_made(&self, make: impl FnOnce() -> Option<Frame>) -> std::io::Result<()> {
-        let mut writer = poison::lock(&self.writer, "daemon.peer.writer");
-        match make() {
-            Some(frame) => connection::send(&mut *writer, &PeerFrame { frame: Some(frame) }),
-            None => Ok(()),
-        }
+        write(&self.writer, make).map(|_| ())
     }
 
     /// Sends `call`, saying what the pane participants it names are called, and returns the
-    /// reply with what the other machine says those it names are called.
+    /// reply with what the other machine says those it names are called. Fails once `patience`
+    /// has passed with the call not written, or has passed again with no reply.
     fn call(
         &self,
         call: Called,
@@ -165,25 +216,64 @@ impl Link {
         patience: Duration,
     ) -> Result<(Replied, Callsigns), Failed> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let (reply, replied) = mpsc::channel();
-        poison::lock(&self.pending, "daemon.peer.pending").insert(id, reply);
-        let sent = self.send(Frame::Call(proto::PeerCall { id, called, call: Some(call) }));
-        if let Err(error) = sent {
-            poison::lock(&self.pending, "daemon.peer.pending").remove(&id);
-            return Err(Failed::Unsent(format!("the call could not be sent: {error}")));
-        }
-        match replied.recv_timeout(patience) {
-            Ok(proto::PeerReply { reply, called, .. }) => reply
-                .map(|reply| (reply, called))
-                .ok_or_else(|| Failed::Unanswered("the reply was empty".to_string())),
-            Err(RecvTimeoutError::Timeout) => {
-                poison::lock(&self.pending, "daemon.peer.pending").remove(&id);
-                Err(Failed::Unanswered(format!("no reply within {patience:?}")))
+        self.call_as(id, call, called, Some(patience), None)
+    }
+
+    fn call_as(
+        &self,
+        id: u64,
+        call: Called,
+        called: Callsigns,
+        patience: Option<Duration>,
+        hung_up: Option<&dyn Fn() -> bool>,
+    ) -> Result<(Replied, Callsigns), Failed> {
+        let (told, progress) = mpsc::channel();
+        poison::lock(&self.pending, "daemon.peer.pending").insert(id, told.clone());
+        let call = Frame::Call(proto::PeerCall { id, called, call: Some(call) });
+        let frame = self.queue(call, Some(told));
+        let until = || patience.map(|patience| Instant::now() + patience);
+        let mut late_at = until();
+        let why = loop {
+            let left = late_at.map(|at| at.saturating_duration_since(Instant::now()));
+            let wait = match (left, hung_up) {
+                (Some(left), None) => left,
+                (left, _) => left.unwrap_or(LOOK_UP).min(LOOK_UP),
+            };
+            match progress.recv_timeout(wait) {
+                Ok(Progress::Written) => late_at = until(),
+                Ok(Progress::Replied(replied)) => {
+                    let proto::PeerReply { reply, called, .. } = *replied;
+                    return reply
+                        .map(|reply| (reply, called))
+                        .ok_or_else(|| Failed::Unanswered("the reply was empty".to_string()));
+                }
+                Ok(Progress::Failed(error)) => {
+                    poison::lock(&self.pending, "daemon.peer.pending").remove(&id);
+                    return Err(Failed::Unsent(format!("the call could not be sent: {error}")));
+                }
+                Err(RecvTimeoutError::Disconnected) => break "the link closed".to_string(),
+                Err(RecvTimeoutError::Timeout) => {
+                    if late_at.is_some_and(|at| Instant::now() >= at) {
+                        break format!("no reply within {:?}", patience.unwrap_or_default());
+                    }
+                    if hung_up.is_some_and(|hung_up| hung_up()) {
+                        break "its caller hung up".to_string();
+                    }
+                }
             }
-            Err(RecvTimeoutError::Disconnected) => {
-                Err(Failed::Unanswered("the link closed after the call was sent".to_string()))
-            }
-        }
+        };
+        poison::lock(&self.pending, "daemon.peer.pending").remove(&id);
+        Err(match take(&frame) {
+            Some(_) => Failed::Unsent(format!("{why}, and the call was never written")),
+            None => Failed::Unanswered(why),
+        })
+    }
+
+    /// Gives `frame` to the thread that writes calls.
+    fn queue(&self, frame: Frame, caller: Option<Sender<Progress>>) -> Unwritten {
+        let frame = Arc::new(Mutex::new(Some(frame)));
+        let _ = self.calls.send(Outgoing { frame: Arc::clone(&frame), caller });
+        frame
     }
 
     /// [`Self::call`], with its frame given to `send`, which must not wait on the other end. So a
@@ -195,12 +285,15 @@ impl Link {
         send: impl FnOnce(Frame),
     ) -> Option<Replied> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let (reply, replied) = mpsc::channel();
-        poison::lock(&self.pending, "daemon.peer.pending").insert(id, reply);
+        let (caller, progress) = mpsc::channel();
+        poison::lock(&self.pending, "daemon.peer.pending").insert(id, caller);
         send(Frame::Call(proto::PeerCall { id, called: Callsigns::new(), call: Some(call) }));
-        let reply = replied.recv_timeout(patience);
+        let heard = progress.recv_timeout(patience);
         poison::lock(&self.pending, "daemon.peer.pending").remove(&id);
-        reply.ok()?.reply
+        match heard {
+            Ok(Progress::Replied(reply)) => reply.reply,
+            _ => None,
+        }
     }
 
     /// [`Self::call`] for a carried request: waits for as long as `patience` says, or with none
@@ -213,43 +306,11 @@ impl Link {
         hung_up: &dyn Fn() -> bool,
     ) -> Result<Replied, Failed> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let (reply, replied) = mpsc::channel();
-        poison::lock(&self.pending, "daemon.peer.pending").insert(id, reply);
-        let call = proto::PeerCall { id, called: Callsigns::new(), call: Some(call) };
-        let sent = self.send(Frame::Call(call));
-        if let Err(error) = sent {
-            poison::lock(&self.pending, "daemon.peer.pending").remove(&id);
-            return Err(Failed::Unsent(format!("the call could not be sent: {error}")));
+        let answered = self.call_as(id, call, Callsigns::new(), patience, Some(hung_up));
+        if let Err(Failed::Unanswered(_)) = &answered {
+            self.queue(Frame::Cancel(proto::Cancel { id }), None);
         }
-        let deadline = patience.map(|patience| std::time::Instant::now() + patience);
-        loop {
-            match replied.recv_timeout(LOOK_UP) {
-                Ok(reply) => {
-                    return reply
-                        .reply
-                        .ok_or_else(|| Failed::Unanswered("the reply was empty".to_string()));
-                }
-                Err(RecvTimeoutError::Disconnected) => {
-                    return Err(Failed::Unanswered(
-                        "the link closed after the call was sent".to_string(),
-                    ));
-                }
-                Err(RecvTimeoutError::Timeout) => {
-                    let late = deadline.is_some_and(|at| std::time::Instant::now() >= at);
-                    if !late && !hung_up() {
-                        continue;
-                    }
-                    poison::lock(&self.pending, "daemon.peer.pending").remove(&id);
-                    let _ = self.send(Frame::Cancel(proto::Cancel { id }));
-                    let why = if late {
-                        format!("no reply within {patience:?}")
-                    } else {
-                        "its caller hung up".to_string()
-                    };
-                    return Err(Failed::Unanswered(why));
-                }
-            }
-        }
+        answered.map(|(replied, _)| replied)
     }
 
     fn close(&self) {
@@ -455,7 +516,7 @@ fn hold_loop(
         match dial(socket, introduce) {
             Ok((stream, peer, speaks, home)) => {
                 said = false;
-                let since = std::time::Instant::now();
+                let since = Instant::now();
                 let Some(link) = serve_in_background(
                     shared,
                     stream,
@@ -725,7 +786,7 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
             Some(Frame::Reply(reply)) => {
                 let waiting = poison::lock(&link.pending, "daemon.peer.pending").remove(&reply.id);
                 if let Some(waiting) = waiting {
-                    let _ = waiting.send(reply);
+                    let _ = waiting.send(Progress::Replied(Box::new(reply)));
                 }
             }
             Some(Frame::Call(call)) => {
@@ -1339,6 +1400,39 @@ fn forgotten(shared: &Arc<Shared>, link: &Arc<Link>, group: &str) -> Replied {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The far end stops reading with a call half written. That call may still arrive whole, and
+    /// the one behind it never left, so it is not sent once the far end reads again.
+    #[test]
+    fn a_call_ends_in_time_though_the_other_machine_has_stopped_reading() {
+        let (near, mut far) = UnixStream::pair().unwrap();
+        far.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        let link = Link::over(&near);
+        let call = |use_id: String, patience: Duration| {
+            let (link, (ended, ends)) = (Arc::clone(&link), mpsc::channel());
+            std::thread::spawn(move || {
+                let call = Called::VerbRecord(proto::peer_call::VerbRecordRead { use_id });
+                let _ = ended.send(link.call(call, Callsigns::new(), patience));
+            });
+            ends
+        };
+        let (short, long) = (Duration::from_millis(200), Duration::from_secs(20));
+        let large = "x".repeat(4 << 20);
+        let half = call(large.clone(), short).recv_timeout(long).expect("it ends");
+        assert!(matches!(half, Err(Failed::Unanswered(_))), "{half:?}");
+        let behind = call("behind".into(), short).recv_timeout(long).expect("it ends");
+        assert!(matches!(behind, Err(Failed::Unsent(_))), "{behind:?}");
+
+        let _after = call("after".into(), long);
+        let mut read = || match connection::receive::<PeerFrame>(&mut far).unwrap().unwrap().frame {
+            Some(Frame::Call(proto::PeerCall { call: Some(Called::VerbRecord(it)), .. })) => {
+                it.use_id
+            }
+            other => panic!("a call: {other:?}"),
+        };
+        assert!(read() == large, "the call half written");
+        assert_eq!(read(), "after");
+    }
 
     /// The far machine writes this one's members as `name@<this name>` into logs it keeps for
     /// good, so the name is chosen once: a host name the network changes must not change it.
