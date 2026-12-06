@@ -380,9 +380,12 @@ A report can change both facts and session. Its events go into the queue as one 
 daemon has applied the report. For a local facts change, `muster.pane(ev.pane)` gives the
 reported facts and whether the agent was compacting, while the same pane is open in the same
 context, harness, and directory. Listener filters and the other pane fields use the current
-record. For a linked change the listener reads the current mirror. The event table gives its
-kind, time, subject and the fields for that kind. For example, `pane.facts` gives `changed`, the
-names of the facts that changed. A listener reads their values from the pane.
+record. For a linked change, listeners and watches read the published pane record through the
+end of its batch. The observer uses that record's harness and directory to resolve both whether
+the plugin runs and what `pane:config()` returns. A linked close removes the pane from that
+batch's open panes and carries the closed record in `last`. The event table gives its kind,
+time, subject and the fields for that kind. For example, `pane.facts` gives `changed`, the names
+of the facts that changed. A listener reads their values from the pane.
 
 `pane.changed` lists the top-level fields that changed, with `title` and `last_input_at_ms`
 kept quiet. Narrower events fire once per batch when their fields change. A `pane.session`

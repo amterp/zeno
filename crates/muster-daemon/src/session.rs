@@ -5170,22 +5170,19 @@ impl Session {
             .resolve(local.chain(linked), self.detecting.manifests().as_deref())
     }
 
-    pub(crate) fn linked_close_enablement(
+    pub(crate) fn linked_pane_settings(
         &self,
         placement: &muster_lua::host::PanePlacement,
-    ) -> Option<BTreeMap<String, bool>> {
+    ) -> Option<BTreeMap<String, muster_lua::host::JsonMap>> {
         if self.pane_index(&placement.pane).is_some()
             || self.closed.iter().any(|closed| closed.pane.name == placement.pane)
         {
             return None;
         }
-        let enabled = if self.pushed_plugin_settings.is_scoped() {
+        Some(
             self.pushed_plugin_settings
-                .close_enablement(placement, self.detecting.manifests().as_deref())
-        } else {
-            BTreeMap::new()
-        };
-        Some(enabled)
+                .for_linked_pane(placement, self.detecting.manifests().as_deref()),
+        )
     }
 
     /// A pane's own plugin settings that the plugin now running takes, and each it does not,

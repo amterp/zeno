@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
 
-use crate::host::{Json, Kind, Observation, Subject};
+use crate::host::{Json, Kind, Observation, Pane, Subject};
 use muster_api as api;
 
 static EMPTY_FACTS: LazyLock<Json> =
@@ -25,6 +25,26 @@ fn about(kind: Kind, pane: &api::Pane, owned: bool, at_ms: u64) -> Observation {
 
 pub fn opened(pane: &api::Pane, owned: bool, at_ms: u64) -> Observation {
     about(Kind::PaneOpened, pane, owned, at_ms)
+}
+
+pub fn linked_change(before: Option<&api::Pane>, pane: Pane, at_ms: u64) -> Vec<Observation> {
+    let mut events = match before {
+        Some(before) => changed(before, &pane.record, false, at_ms),
+        None => vec![opened(&pane.record, false, at_ms)],
+    };
+    if !events.is_empty() {
+        let pane = Arc::new(pane);
+        for event in &mut events {
+            event.linked_pane = Some(Arc::clone(&pane));
+        }
+    }
+    events
+}
+
+pub fn linked_close(pane: Pane, at_ms: u64, reason: Option<&str>, by: Option<&str>) -> Observation {
+    let mut event = closed(&pane.record, false, at_ms, reason, by);
+    event.linked_pane = Some(Arc::new(pane));
+    event
 }
 
 pub fn closed(

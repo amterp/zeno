@@ -321,8 +321,12 @@ impl Harness {
 
     fn send_change(&mut self, before: &Pane, after: &Pane) -> Result<(), String> {
         let (before, after) = (before.project()?, after.project()?);
-        let observations =
-            crate::pane_events::changed(&before.record, &after.record, after.owned, self.now_ms());
+        let now_ms = self.now_ms();
+        let observations = if after.owned {
+            crate::pane_events::changed(&before.record, &after.record, true, now_ms)
+        } else {
+            crate::pane_events::linked_change(Some(&before.record), after, now_ms)
+        };
         if self.dropping.is_some() {
             for observation in observations {
                 self.send(observation);
@@ -371,7 +375,15 @@ impl Harness {
             recorded.world.closed.retain(|closed| *closed != pane.id);
             recorded.world.panes.push(pane.clone());
         }
-        self.send(self.about(Kind::PaneOpened, &pane));
+        let opened = pane.project()?;
+        let at_ms = self.now_ms();
+        if opened.owned {
+            self.send(crate::pane_events::opened(&opened.record, true, at_ms));
+        } else {
+            for event in crate::pane_events::linked_change(None, opened, at_ms) {
+                self.send(event);
+            }
+        }
         self.settle();
         Ok(pane)
     }
@@ -431,13 +443,20 @@ impl Harness {
             recorded.world.closed.push(pane.id.clone());
             pane
         };
-        self.send(crate::pane_events::closed(
-            &pane.project()?.record,
-            pane.owned,
-            self.now_ms(),
-            Some("requested"),
-            Some("person"),
-        ));
+        let closed = pane.project()?;
+        let at_ms = self.now_ms();
+        let event = if closed.owned {
+            crate::pane_events::closed(
+                &closed.record,
+                true,
+                at_ms,
+                Some("requested"),
+                Some("person"),
+            )
+        } else {
+            crate::pane_events::linked_close(closed, at_ms, Some("requested"), Some("person"))
+        };
+        self.send(event);
         self.settle();
         Ok(())
     }

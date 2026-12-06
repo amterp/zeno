@@ -164,10 +164,9 @@ impl Known {
             && let Some(feed) = hub.plugin_feed()
             && crate::plugins::wants_pane_observation(feed, before.as_ref())
         {
-            feed.push_batch(crate::plugins::pane_observations(
+            feed.push_batch(crate::plugins::pane_deltas::linked_change(
                 before.as_ref(),
-                &now,
-                false,
+                crate::plugins::mirrored_pane(&now, &self.peer.name),
                 crate::state_since::now_ms(),
             ));
         }
@@ -295,9 +294,8 @@ impl Known {
             if let Some(feed) = hub.plugin_feed()
                 && feed.wants(muster_lua::host::Kind::PaneClosed)
             {
-                feed.push(crate::plugins::pane_deltas::closed(
-                    &gone,
-                    false,
+                feed.push(crate::plugins::pane_deltas::linked_close(
+                    crate::plugins::mirrored_pane(&gone, &self.peer.name),
                     crate::state_since::now_ms(),
                     None,
                     None,
@@ -1141,6 +1139,48 @@ mod tests {
             .iter()
             .find(|status| status.source.as_ref().is_some_and(|source| source.daemon == "dfar"));
         assert_eq!(far_status.unwrap().state(), api::SourceState::Current);
+    }
+
+    #[test]
+    fn a_linked_panes_queued_batch_keeps_the_record_it_announced() {
+        use muster_lua::host::{Kind, Wanted};
+
+        let (hub, linked) = (hub(), Linked::default());
+        let feed = Arc::new(crate::plugins::Feed::new());
+        let mut wanted = Wanted::default();
+        for kind in [Kind::PaneOpened, Kind::PaneChanged, Kind::PaneState] {
+            wanted.add(kind);
+        }
+        feed.set_wanted(wanted);
+        hub.set_plugin_feed(Arc::clone(&feed));
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
+        let initial = pane("p1", api::PaneState::Idle);
+        linked.caught_up(&hub, &feeding, vec![initial], None, api::SourceState::Current, 6);
+        assert_eq!(feed.take(1)[0].kind, Kind::PaneOpened);
+
+        for (revision, state) in [(7, api::PaneState::Working), (8, api::PaneState::Blocked)] {
+            let event = api::Event {
+                source: Some(far_source(1)),
+                event: Some(api::event::Event::PaneChanged(api::PaneChanged {
+                    pane: Some(Box::new(pane("p1", state))),
+                })),
+                ..api::Event::default()
+            };
+            linked.heard(&hub, &feeding, event, None, revision);
+        }
+        let (live, _) = linked.pane("p1").unwrap();
+        assert_eq!(live.state(), api::PaneState::Blocked);
+
+        let first = feed.take(1);
+        let [narrow, changed] = first.as_slice() else {
+            panic!("expected the whole pane batch: {first:?}");
+        };
+        let record = narrow.linked_pane.as_ref().unwrap();
+        assert!(Arc::ptr_eq(record, changed.linked_pane.as_ref().unwrap()));
+        assert_eq!(record.record.state(), api::PaneState::Working);
+        assert_eq!(record.record.source.as_ref(), Some(&far_source(1)));
+        let second = feed.take(1);
+        assert_eq!(second[0].linked_pane.as_ref().unwrap().record.state(), api::PaneState::Blocked);
     }
 
     #[test]

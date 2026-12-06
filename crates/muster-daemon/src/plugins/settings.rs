@@ -168,20 +168,17 @@ impl Placed {
         settings
     }
 
-    pub(crate) fn close_enablement(
+    pub(crate) fn for_linked_pane(
         &self,
         placement: &PanePlacement,
         manifests: Option<&Manifests>,
-    ) -> BTreeMap<String, bool> {
+    ) -> Tables {
         self.for_pane(
             placement.harness.as_deref(),
             manifests,
             Path::new(&placement.directory),
             &Tables::new(),
         )
-        .into_iter()
-        .filter_map(|(plugin, table)| Some((plugin, table.get("enabled")?.as_bool()?)))
-        .collect()
     }
 
     /// What `key` of `plugin` comes to for `pane`, and where it was set: the pane's own setting,

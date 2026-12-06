@@ -2,7 +2,7 @@
 //! cross that line (`docs/lua-plugins.md`, section 4.2; `docs/contracts.md`, sections 4, 5.2, 5.3
 //! and 5.4).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -24,11 +24,11 @@ pub trait Host: Send {
     /// The panes, groups and machines as they stand. Called at most once per handler, when the
     /// handler first reads.
     fn world(&self) -> World;
-    /// Scoped enabled overrides for a linked close, using the placement the event carried.
-    fn linked_close_enablement(
+    /// Settings above the root for the placement carried by a linked pane observation.
+    fn linked_pane_settings(
         &self,
         _placement: &PanePlacement,
-    ) -> Option<BTreeMap<String, bool>> {
+    ) -> Option<BTreeMap<String, JsonMap>> {
         None
     }
     /// Calls a verb under an operation's name, which belongs to this plugin alone, and returns
@@ -635,6 +635,8 @@ pub struct Observation {
     pub batch_id: u64,
     /// The pane record for a local facts change, shared by that change's observations.
     pub pane_after: Option<Arc<muster_api::Pane>>,
+    /// The linked pane and its machine as accepted by the mirror.
+    pub linked_pane: Option<Arc<Pane>>,
     pub at_ms: u64,
     /// The event's own fields.
     pub body: JsonMap,
@@ -650,6 +652,7 @@ impl Observation {
             to: None,
             batch_id: 0,
             pane_after: None,
+            linked_pane: None,
             at_ms,
             body: JsonMap::new(),
         }
@@ -1279,6 +1282,32 @@ pub struct Settings {
     pub plugins: BTreeMap<String, PluginSettings>,
     /// The pane placements used to resolve scoped settings, when the host has such settings.
     pub pane_placements: Option<Arc<BTreeMap<String, PanePlacement>>>,
+    pub enablement_only: BTreeSet<String>,
+}
+
+impl Settings {
+    /// Keeps the one setting a built-in shares with the replacement that was left out.
+    pub fn keep_only_enablement(&mut self, name: &str) {
+        self.enablement_only.insert(name.to_string());
+        if let Some(settings) = self.plugins.get_mut(name) {
+            retain_enablement(&mut settings.root);
+            for table in settings.panes.values_mut() {
+                retain_enablement(table);
+            }
+        }
+    }
+
+    pub(crate) fn filter_linked_settings(&self, tables: &mut BTreeMap<String, JsonMap>) {
+        for name in &self.enablement_only {
+            if let Some(table) = tables.get_mut(name) {
+                retain_enablement(table);
+            }
+        }
+    }
+}
+
+fn retain_enablement(table: &mut JsonMap) {
+    table.retain(|key, _| key == "enabled");
 }
 
 /// One plugin's settings: the values at the root, and the values that differ for a pane.

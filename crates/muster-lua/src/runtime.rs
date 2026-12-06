@@ -1,6 +1,7 @@
 //! The runtime: every loaded plugin's state, in layering order, and what runs their handlers
 //! (`docs/lua-plugins.md`, sections 4.2, 4.3, 5.3, 7 and 8).
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,7 +15,7 @@ use crate::breaker::{self, Breaker};
 use crate::command::{ActionSpec, CommandSpec, PaneUse, Parsed};
 use crate::convert::{lua_to_json, map_to_lua};
 use crate::host::{
-    Clock, Host, Json, JsonMap, Kind, Observation, PanePlacement, PluginId, PluginStore,
+    Clock, Host, Json, JsonMap, Kind, Observation, Pane, PanePlacement, PluginId, PluginStore,
     Publication, Settings, Subject, Wanted, World, ending_of,
 };
 use crate::loader::{Layer, PluginSource};
@@ -327,6 +328,54 @@ struct Delivered {
     turned_off: bool,
 }
 
+struct LinkedBatch {
+    pane: Arc<Pane>,
+    closed: bool,
+    settings: Option<Vec<Option<Arc<JsonMap>>>>,
+}
+
+impl LinkedBatch {
+    fn world(&self, mut world: World) -> World {
+        let observed = &self.pane;
+        let position = world.panes.iter().position(|pane| {
+            !pane.owned
+                && pane.record.pane == observed.record.pane
+                && pane.record.source.as_ref().zip(observed.record.source.as_ref()).map_or_else(
+                    || pane.machine == observed.machine,
+                    |(live, source)| live.daemon == source.daemon,
+                )
+        });
+        if self.closed {
+            if let Some(position) = position {
+                world.panes.remove(position);
+            }
+            return world;
+        }
+        let mut pane = (**observed).clone();
+        if let Some(position) = position {
+            let live = &world.panes[position].record;
+            if live.source == pane.record.source
+                && live.reopened_after == pane.record.reopened_after
+            {
+                pane.record.title.clone_from(&live.title);
+                pane.record.last_input_at_ms = live.last_input_at_ms;
+            }
+            world.panes[position] = pane;
+        } else {
+            world.panes.push(pane);
+        }
+        world
+    }
+
+    fn settings_for(&self, index: usize) -> Option<&Arc<JsonMap>> {
+        self.settings.as_ref()?.get(index)?.as_ref()
+    }
+
+    fn is_about(&self, pane: Option<&str>) -> bool {
+        pane == Some(self.pane.record.pane.as_str())
+    }
+}
+
 /// Told the plugin about to load, and none once its load is over.
 pub type LoadingMark = Box<dyn FnMut(Option<&PluginId>) + Send>;
 
@@ -349,7 +398,8 @@ pub struct Runtime {
     /// Events plugins emitted, waiting for the handler that is running to return.
     emitted: VecDeque<(PluginId, Observation)>,
     /// The world as watches compare it within one delivery, read when first wanted.
-    world: Option<Arc<World>>,
+    world: OnceCell<Arc<World>>,
+    linked_batch: Option<LinkedBatch>,
     /// What a plugin held when it was unloaded and its save failed, for its next load.
     unsaved: HashMap<PluginId, Stored>,
     /// Plugins [`Runtime::disable`] turned off, which no load runs until [`Runtime::enable`].
@@ -445,7 +495,8 @@ impl Runtime {
             held: VecDeque::new(),
             deferred_endings: VecDeque::new(),
             emitted: VecDeque::new(),
-            world: None,
+            world: OnceCell::new(),
+            linked_batch: None,
             unsaved: HashMap::new(),
             turned_off: BTreeSet::new(),
             user_off: false,
@@ -802,7 +853,7 @@ impl Runtime {
         if self.quiesced || self.deferred_endings.is_empty() {
             return;
         }
-        self.world = None;
+        self.world.take();
         for ending in std::mem::take(&mut self.deferred_endings) {
             self.deliver_except(&ending, None, false);
         }
@@ -1027,7 +1078,7 @@ impl Runtime {
 
         let (limits, others_bytes) = (self.env.limits(), self.others_bytes(usize::MAX));
         let (instructions, cpu) = (limits.init_instructions, limits.load_cpu);
-        shared.begin(Phase::Loading, instructions, cpu, others_bytes, HandlerWorld::Unread);
+        shared.begin(Phase::Loading, instructions, cpu, others_bytes, HandlerWorld::Unread, None);
         let init = source.files.get("init.lua").map(String::as_str).unwrap_or_default();
         let ran = lua.load(init).set_name("@init.lua").set_mode(ChunkMode::Text).exec();
         let (spent, out_of_memory) = {
@@ -1097,12 +1148,62 @@ impl Runtime {
             self.held.push_back(observations);
             return;
         }
-        self.world = None;
+        self.world.take();
+        self.linked_batch = self.prepare_linked_batch(&observations);
         for mut observation in observations {
             self.take_in(&mut observation);
             self.deliver_now(&observation);
         }
         self.settle();
+        if self.linked_batch.take().is_some() {
+            self.world.take();
+        }
+    }
+
+    fn prepare_linked_batch(&self, observations: &[Observation]) -> Option<LinkedBatch> {
+        let (pane, closed) = observations.iter().find_map(|event| {
+            event.linked_pane.as_ref().map(|pane| (pane, event.kind == Kind::PaneClosed))
+        })?;
+        let placement_changed = self.settings.pane_placements.as_ref().is_some_and(|placements| {
+            placements.get(&pane.record.pane).is_none_or(|live| {
+                live.harness != pane.record.harness || live.directory != pane.record.directory
+            })
+        });
+        let settings = if closed || placement_changed {
+            self.env.host().linked_pane_settings(&PanePlacement::from(&pane.record)).map(
+                |mut tables| {
+                    self.settings.filter_linked_settings(&mut tables);
+                    let empty = JsonMap::new();
+                    self.slots
+                        .iter()
+                        .map(|slot| {
+                            let id = slot.source.id().as_str();
+                            let root = self
+                                .settings
+                                .plugins
+                                .get(id)
+                                .map_or(&empty, |settings| &settings.root);
+                            let table = tables.get(id).unwrap_or(&empty);
+                            settle_pane(&slot.source, root, table).ok().map(Arc::new)
+                        })
+                        .collect()
+                },
+            )
+        } else {
+            None
+        };
+        Some(LinkedBatch { pane: Arc::clone(pane), closed, settings })
+    }
+
+    fn batch_settings(&self, pane: Option<&str>) -> Option<&LinkedBatch> {
+        self.linked_batch.as_ref().filter(|batch| batch.settings.is_some() && batch.is_about(pane))
+    }
+
+    fn enabled_for(&self, index: usize, pane: Option<&str>, settings: &Settled) -> bool {
+        self.batch_settings(pane).map_or_else(
+            || settings.enabled_for(pane),
+            |batch| batch.settings_for(index).is_some_and(|settings| plugin::enabled(settings)),
+        )
     }
 
     /// Delivers observations in order, settling each batch once.
@@ -1167,9 +1268,15 @@ impl Runtime {
     }
 
     /// The world as it stands in this delivery, read from the host once.
-    fn world_now(&mut self) -> Arc<World> {
-        let env = &self.env;
-        Arc::clone(self.world.get_or_insert_with(|| Arc::new(env.host().world())))
+    fn world_now(&self) -> &Arc<World> {
+        self.world.get_or_init(|| {
+            let current = self.env.host().world();
+            Arc::new(if let Some(batch) = &self.linked_batch {
+                batch.world(current)
+            } else {
+                current
+            })
+        })
     }
 
     /// Delivers what plugins emitted and runs the watches that are owed a run, until neither
@@ -1188,7 +1295,7 @@ impl Runtime {
     /// plugin's watches in the order it registered them, and a watch's panes by id. True when
     /// any ran.
     fn run_marked_watches(&mut self, runs: &mut usize) -> bool {
-        self.world = None;
+        self.world.take();
         let mut ran = false;
         for index in 0..self.slots.len() {
             let Some(loaded) = &self.slots[index].loaded else { continue };
@@ -1207,7 +1314,7 @@ impl Runtime {
             if owed.is_empty() {
                 continue;
             }
-            let world = self.world_now();
+            let world = Arc::clone(self.world_now());
             for (at, run) in owed {
                 let Some(loaded) = &self.slots[index].loaded else { break };
                 if loaded.stopped.is_some() {
@@ -1215,9 +1322,9 @@ impl Runtime {
                 }
                 let func = {
                     let mut state = loaded.shared.state();
-                    let enabled = state.settings.enabled_for(run.as_deref());
-                    let placement_is_current =
-                        state.settings.covers_placement(run.as_deref(), &world);
+                    let enabled = self.enabled_for(index, run.as_deref(), &state.settings);
+                    let placement_is_current = self.batch_settings(run.as_deref()).is_some()
+                        || state.settings.covers_placement(run.as_deref(), &world);
                     let Some(watch) = state.watches.get_mut(at) else { continue };
                     if watch.breaker.is_disabled() || !watch.runs_for(run.as_deref(), &world) {
                         continue;
@@ -1325,13 +1432,6 @@ impl Runtime {
             _ => {}
         }
 
-        let linked_close = if observation.kind == Kind::PaneClosed && !observation.owned {
-            observation.body.get("last").and_then(Json::as_object)
-        } else {
-            None
-        };
-        let linked_close_enablement =
-            linked_close.and_then(|last| self.linked_close_enablement(last, subject_pane));
         let mut world: Option<World> = None;
         let mut total = Delivered::default();
         let mut defer_ending = false;
@@ -1348,31 +1448,17 @@ impl Runtime {
                 let world = self.world_now();
                 let Some(loaded) = &self.slots[index].loaded else { continue };
                 for watch in &mut loaded.shared.state().watches {
-                    watch.observe(observation, &world);
+                    watch.observe(observation, world);
                 }
             }
             let Some(loaded) = &self.slots[index].loaded else { continue };
-            let id = self.slots[index].source.id();
             let matching: Vec<(usize, Function)> = {
                 let state = loaded.shared.state();
-                let turned_off = linked_close_enablement.as_ref().map_or_else(
-                    || subject_pane.is_some() && !state.settings.enabled_for(subject_pane),
-                    |enabled| {
-                        !enabled
-                            .get(id.as_str())
-                            .copied()
-                            .unwrap_or_else(|| state.settings.enabled_for(None))
-                    },
-                );
+                let turned_off = subject_pane.is_some()
+                    && !self.enabled_for(index, subject_pane, &state.settings);
                 let mut matching = Vec::new();
                 for (at, listener) in state.listeners.iter().enumerate() {
-                    if !self.listener_matches(
-                        listener,
-                        observation,
-                        subject_pane,
-                        linked_close,
-                        &mut world,
-                    ) {
+                    if !self.listener_matches(listener, observation, subject_pane, &mut world) {
                         continue;
                     }
                     if turned_off {
@@ -1412,24 +1498,11 @@ impl Runtime {
         total
     }
 
-    fn linked_close_enablement(
-        &self,
-        last: &JsonMap,
-        subject_pane: Option<&str>,
-    ) -> Option<BTreeMap<String, bool>> {
-        self.env.host().linked_close_enablement(&PanePlacement {
-            pane: subject_pane?.to_string(),
-            harness: last.get("harness").and_then(Json::as_str).map(str::to_string),
-            directory: last.get("directory")?.as_str()?.to_string(),
-        })
-    }
-
     fn listener_matches(
         &self,
         listener: &plugin::Listener,
         observation: &Observation,
         subject_pane: Option<&str>,
-        linked_close: Option<&JsonMap>,
         world: &mut Option<World>,
     ) -> bool {
         if !listener.pattern.matches(observation.kind_name()) || listener.breaker.is_disabled() {
@@ -1440,13 +1513,14 @@ impl Runtime {
             return false;
         }
         if listener.pane.is_some() || listener.harness.is_some() {
-            let (callsign, harness) = if let Some(last) = linked_close {
-                (
-                    last.get("callsign").and_then(Json::as_str),
-                    last.get("harness").and_then(Json::as_str),
-                )
+            let (callsign, harness) = if let Some(pane) = &observation.linked_pane {
+                (pane.record.callsign.as_deref(), pane.record.harness.as_deref())
             } else {
-                let world = world.get_or_insert_with(|| self.env.host().world());
+                let world: &World = if self.linked_batch.is_some() {
+                    self.world_now()
+                } else {
+                    world.get_or_insert_with(|| self.env.host().world())
+                };
                 let pane = subject_pane.and_then(|id| world.pane(id));
                 (
                     pane.and_then(|pane| pane.record.callsign.as_deref()),
@@ -1636,15 +1710,28 @@ impl Runtime {
             return Err(plugin::TURNED_OFF.to_string());
         }
         let phase = if self.reconfiguring { Phase::Reconfiguring } else { Phase::Handling };
+        let linked_settings = self.linked_batch.as_ref().and_then(|batch| {
+            Some((batch.pane.record.pane.clone(), Arc::clone(batch.settings_for(index)?)))
+        });
         let world = match handler {
+            Handler::Listener(_, _) if self.linked_batch.is_some() => {
+                HandlerWorld::Read(Arc::clone(self.world_now()))
+            }
             Handler::Listener(_, Some(report)) => HandlerWorld::Report(Arc::clone(report)),
             Handler::Watch(_) => {
-                self.world.clone().map_or(HandlerWorld::Unread, HandlerWorld::Read)
+                self.world.get().cloned().map_or(HandlerWorld::Unread, HandlerWorld::Read)
             }
             _ => HandlerWorld::Unread,
         };
         let limits = self.env.limits();
-        shared.begin(phase, limits.handler_instructions, limits.handler_cpu, others_bytes, world);
+        shared.begin(
+            phase,
+            limits.handler_instructions,
+            limits.handler_cpu,
+            others_bytes,
+            world,
+            linked_settings,
+        );
         let started_cpu = self.env.clock.thread_cpu();
         let result = func.call::<MultiValue>(args);
         let now = self.env.clock.monotonic();
@@ -2640,14 +2727,22 @@ fn settle(source: &PluginSource, settings: &Settings) -> Result<Settled, String>
     let root = source.manifest.settle(&given.root)?;
     let mut panes = BTreeMap::new();
     for (pane, differs) in &given.panes {
-        for (key, value) in differs {
-            source.manifest.check_pane_setting(key, value)?;
-        }
-        let mut merged = given.root.clone();
-        merged.extend(differs.clone());
-        panes.insert(pane.clone(), source.manifest.settle(&merged)?);
+        panes.insert(pane.clone(), settle_pane(source, &given.root, differs)?);
     }
     Ok(Settled { root, panes, pane_placements: settings.pane_placements.clone() })
+}
+
+fn settle_pane(
+    source: &PluginSource,
+    root: &JsonMap,
+    differs: &JsonMap,
+) -> Result<JsonMap, String> {
+    for (key, value) in differs {
+        source.manifest.check_pane_setting(key, value)?;
+    }
+    let mut merged = root.clone();
+    merged.extend(differs.clone());
+    source.manifest.settle(&merged)
 }
 
 /// The table a listener is given: the event's own fields, and what every event carries.

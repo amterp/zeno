@@ -168,6 +168,66 @@ fn a_local_facts_listener_keeps_current_scope_and_reopen_identity() {
 }
 
 #[test]
+fn a_linked_pane_batch_reads_its_record_after_the_mirror_advances() {
+    let mut bench = Bench::running(
+        "local function report(ev) \n\
+           local pane = muster.pane(ev.pane) \n\
+           local listed = muster.panes{ owned = false }[1] \n\
+           print(ev.kind, pane.facts.model, listed.facts.model) \n\
+         end \n\
+         muster.on({'pane.session', 'pane.facts'}, { scope = 'all' }, report) \n\
+         muster.on('pane.facts', function() print('local listener') end) \n\
+         muster.watch_panes('pane.facts', { owned = false }, function(pane) \n\
+           print('watch', pane.facts.model, muster.pane(pane.pane).facts.model) \n\
+         end) \n\
+         muster.on('person.reach', function() print('person', muster.pane('otter').facts.model) end)",
+    );
+    let mut pane = bench.pane_like(Pane {
+        callsign: "otter".into(),
+        machine: "far".into(),
+        owned: false,
+        facts: JsonMap::from_iter([("model".into(), "initial".into())]),
+        ..Pane::default()
+    });
+    let initial = pane.project().unwrap();
+    pane.facts.insert("model".into(), "first".into());
+    pane.session = Some("first".into());
+    let mut first = pane.project().unwrap();
+    first.machine = "previous-link-name".into();
+    pane.facts.insert("model".into(), "second".into());
+    pane.session = Some("second".into());
+    let second = pane.project().unwrap();
+    bench.host.recorded().world.panes[0] = pane;
+
+    let observations = [(1, initial, first.clone()), (2, first, second)]
+        .into_iter()
+        .flat_map(|(batch_id, before, after)| {
+            muster_lua::pane_events::linked_change(Some(&before.record), after, bench.now_ms())
+                .into_iter()
+                .map(move |mut event| {
+                    event.batch_id = batch_id;
+                    event
+                })
+        })
+        .collect();
+    bench.runtime.deliver_all(observations);
+    bench.tell(Kind::PersonReach);
+    assert_eq!(
+        bench.printed(),
+        [
+            "watch\tinitial\tinitial",
+            "pane.session\tfirst\tfirst",
+            "pane.facts\tfirst\tfirst",
+            "watch\tfirst\tfirst",
+            "pane.session\tsecond\tsecond",
+            "pane.facts\tsecond\tsecond",
+            "watch\tsecond\tsecond",
+            "person\tsecond",
+        ]
+    );
+}
+
+#[test]
 fn a_kind_nobody_sends_is_refused_when_the_plugin_loads() {
     let mut bench = Bench::new();
     for wrong in
@@ -179,6 +239,44 @@ fn a_kind_nobody_sends_is_refused_when_the_plugin_loads() {
         };
         assert!(error.contains(wrong) && error.contains("pane.opened"), "{error}");
     }
+}
+
+#[test]
+fn a_plugin_event_emitted_for_a_linked_pane_matches_its_batchs_harness() {
+    let mut bench = Bench::new();
+    bench.load(&[
+        plugin(
+            "emitter",
+            "muster.on('pane.facts', { scope = 'all' }, function(ev) \
+               muster.pane(ev.pane):emit('test', 'changed', {}) \
+             end)",
+        ),
+        plugin(
+            "reader",
+            "muster.on('plugin.emitter.test.changed', { scope = 'all', harness = 'claude' }, \
+                function(ev) print('claude', muster.pane(ev.pane).harness) end) \
+             muster.on('plugin.emitter.test.changed', { scope = 'all', harness = 'codex' }, \
+                function(ev) print('codex', muster.pane(ev.pane).harness) end)",
+        ),
+    ]);
+    let mut pane = bench.pane_like(Pane {
+        callsign: "otter".into(),
+        machine: "far".into(),
+        owned: false,
+        harness: Some("claude".into()),
+        ..Pane::default()
+    });
+    let before = pane.project().unwrap();
+    pane.facts.insert("model".into(), "first".into());
+    let accepted = pane.project().unwrap();
+    pane.harness = Some("codex".into());
+    bench.host.recorded().world.panes[0] = pane;
+    bench.runtime.deliver_batch(muster_lua::pane_events::linked_change(
+        Some(&before.record),
+        accepted,
+        bench.now_ms(),
+    ));
+    assert_eq!(bench.printed(), ["claude\tclaude"]);
 }
 
 #[test]
@@ -415,9 +513,12 @@ fn a_linked_close_uses_its_last_placement_after_the_mirror_has_forgotten_it() {
         directory: "/old".into(),
         ..Pane::default()
     });
-    bench.host.recorded().linked_close_settings.insert(
+    bench.host.recorded().linked_settings.insert(
         (Some("claude".into()), "/old".into()),
-        BTreeMap::from([("subject".into(), false)]),
+        BTreeMap::from([(
+            "subject".into(),
+            JsonMap::from_iter([("enabled".into(), false.into())]),
+        )]),
     );
     bench.close(&pane);
     assert_eq!(bench.printed(), ["sentinel"]);
@@ -429,7 +530,8 @@ fn a_linked_close_matches_the_pane_that_closed_even_after_it_reopens() {
         "muster.on('pane.closed', { scope = 'all', harness = 'claude' }, function() print('claude') end)\n\
          muster.on('pane.closed', { scope = 'all', harness = 'codex' }, function() print('codex') end)\n\
          muster.on('pane.closed', { scope = 'all', pane = 'otter' }, function() print('otter') end)\n\
-         muster.on('pane.closed', { scope = 'all', pane = 'heron' }, function() print('heron') end)",
+         muster.on('pane.closed', { scope = 'all', pane = 'heron' }, function() print('heron') end)\n\
+         muster.on('pane.closed', { scope = 'all' }, function(ev) print(ev.last.callsign, muster.pane(ev.pane)) end)",
     );
     let pane = bench.pane_like(Pane {
         callsign: "otter".into(),
@@ -438,13 +540,8 @@ fn a_linked_close_matches_the_pane_that_closed_even_after_it_reopens() {
         directory: "/old".into(),
         ..Pane::default()
     });
-    let closed = muster_lua::pane_events::closed(
-        &pane.project().unwrap().record,
-        false,
-        bench.now_ms(),
-        None,
-        None,
-    );
+    let closed =
+        muster_lua::pane_events::linked_close(pane.project().unwrap(), bench.now_ms(), None, None);
     let reopened = Pane {
         callsign: "heron".into(),
         harness: Some("codex".into()),
@@ -453,11 +550,10 @@ fn a_linked_close_matches_the_pane_that_closed_even_after_it_reopens() {
     };
     let pane_id = reopened.id.clone();
     bench.host.recorded().world.panes[0] = reopened;
-    bench
-        .host
-        .recorded()
-        .linked_close_settings
-        .insert((Some("claude".into()), "/old".into()), BTreeMap::from([("subject".into(), true)]));
+    bench.host.recorded().linked_settings.insert(
+        (Some("claude".into()), "/old".into()),
+        BTreeMap::from([("subject".into(), JsonMap::from_iter([("enabled".into(), true.into())]))]),
+    );
     bench.runtime.configure(&Settings {
         plugins: BTreeMap::from([(
             "subject".into(),
@@ -472,5 +568,126 @@ fn a_linked_close_matches_the_pane_that_closed_even_after_it_reopens() {
         ..Settings::default()
     });
     bench.runtime.deliver(closed);
-    assert_eq!(bench.printed(), ["claude", "otter"]);
+    assert_eq!(bench.printed(), ["claude", "otter", "otter\tnil"]);
+}
+
+#[test]
+fn a_linked_close_keeps_only_enablement_from_an_omitted_replacement() {
+    let mut bench = Bench::new();
+    let source = plugin_in(
+        Layer::Builtin,
+        "subject",
+        "muster.on('pane.closed', { scope = 'all' }, function(ev) print(ev.last.callsign) end)",
+    );
+    let mut settings = Settings::default();
+    settings.keep_only_enablement("subject");
+    bench.runtime.load(&[source], &settings);
+    let pane = bench.pane_like(Pane {
+        callsign: "otter".into(),
+        machine: "far".into(),
+        owned: false,
+        harness: Some("claude".into()),
+        directory: "/src".into(),
+        ..Pane::default()
+    });
+    let closed =
+        muster_lua::pane_events::linked_close(pane.project().unwrap(), bench.now_ms(), None, None);
+    bench.host.recorded().world.panes.clear();
+    for enabled in [false, true] {
+        bench.host.recorded().linked_settings.insert(
+            (Some("claude".into()), "/src".into()),
+            BTreeMap::from([(
+                "subject".into(),
+                JsonMap::from_iter([
+                    ("enabled".into(), enabled.into()),
+                    ("replacement_only".into(), 7.into()),
+                ]),
+            )]),
+        );
+        bench.runtime.deliver(closed.clone());
+    }
+    assert_eq!(bench.printed(), ["otter"]);
+}
+
+#[test]
+fn a_queued_linked_pane_uses_settings_for_its_published_placement() {
+    use std::sync::Arc;
+
+    use muster_lua::host::PanePlacement;
+    use muster_lua::loader::PluginSource;
+
+    let mut bench = Bench::new();
+    let live = bench.pane_like(Pane {
+        callsign: "otter".into(),
+        machine: "far".into(),
+        owned: false,
+        harness: Some("codex".into()),
+        directory: "/live".into(),
+        facts: JsonMap::from_iter([("model".into(), "live".into())]),
+        ..Pane::default()
+    });
+    let code = r"
+local function show(tag, pane)
+  print(tag, pane.facts.model, pane:config().label, pane:config().enabled)
+end
+muster.on('pane.facts', { scope = 'all', harness = 'claude' }, function(ev)
+  show('listener', muster.pane(ev.pane))
+end)
+muster.watch_panes('pane.facts', { owned = false }, function(pane) show('watch', pane) end)
+muster.on('person.reach', function() show('person', muster.pane('otter')) end)
+";
+    let manifest = "name = \"subject\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\
+                    [settings.label]\ntype = \"string\"\ndefault = \"root\"\n";
+    let source = PluginSource::in_memory(manifest, &[("init.lua", code)], Layer::Local).unwrap();
+    let scoped = |label: &str, enabled| {
+        JsonMap::from_iter([
+            ("label".into(), label.into()),
+            ("enabled".into(), serde_json::Value::Bool(enabled)),
+        ])
+    };
+    let settings = Settings {
+        pane_placements: Some(Arc::new(BTreeMap::from([(
+            live.id.clone(),
+            PanePlacement::from(&live.project().unwrap().record),
+        )]))),
+        plugins: BTreeMap::from([(
+            "subject".into(),
+            PluginSettings {
+                panes: BTreeMap::from([(live.id.clone(), scoped("current scope", false))]),
+                ..PluginSettings::default()
+            },
+        )]),
+        ..Settings::default()
+    };
+    bench.runtime.load(&[source], &settings);
+    assert!(bench.loaded("subject"));
+    assert!(bench.printed().is_empty());
+
+    for (directory, label, enabled) in
+        [("/ignored", "ignored scope", false), ("/accepted", "accepted scope", true)]
+    {
+        let mut earlier =
+            Pane { harness: Some("claude".into()), directory: directory.into(), ..live.clone() };
+        let before = earlier.project().unwrap();
+        earlier.facts.insert("model".into(), directory.into());
+        let after = earlier.project().unwrap();
+        bench.host.recorded().linked_settings.insert(
+            (earlier.harness, earlier.directory),
+            BTreeMap::from([("subject".into(), scoped(label, enabled))]),
+        );
+        bench.runtime.deliver_batch(muster_lua::pane_events::linked_change(
+            Some(&before.record),
+            after,
+            bench.now_ms(),
+        ));
+    }
+    bench.tell(Kind::PersonReach);
+    assert_eq!(
+        bench.printed(),
+        [
+            "listener\t/accepted\taccepted scope\ttrue",
+            "watch\t/accepted\taccepted scope\ttrue",
+            "person\tlive\tcurrent scope\tfalse",
+        ]
+    );
 }

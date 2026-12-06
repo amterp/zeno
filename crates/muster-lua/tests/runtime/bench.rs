@@ -98,13 +98,12 @@ impl Bench {
             recorded.world.closed.push(pane.id.clone());
             closed
         };
-        self.runtime.deliver(muster_lua::pane_events::closed(
-            &closed.record,
-            closed.owned,
-            self.now_ms(),
-            None,
-            None,
-        ));
+        let event = if closed.owned {
+            muster_lua::pane_events::closed(&closed.record, true, self.now_ms(), None, None)
+        } else {
+            muster_lua::pane_events::linked_close(closed, self.now_ms(), None, None)
+        };
+        self.runtime.deliver(event);
     }
 
     pub(crate) fn facts(&mut self, pane: &Pane, facts: Json) {

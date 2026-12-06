@@ -1,0 +1,22 @@
+id = "linked-pane-plugin-settings"
+question = "Which settings apply when a plugin observes a linked pane?"
+tags = ["lua", "plugins", "settings", "linked-daemons"]
+paths = ["docs/contracts.md", "docs/lua-plugins.md", "crates/muster-daemon/src/plugins/settings.rs", "crates/muster-lua/src/runtime.rs"]
+
+[[revisions]]
+id = "fouuzzpy"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The observing daemon applies its own root, harness, and directory settings to a linked pane.
+It resolves the harness and directory from the published pane record being delivered. The
+same resolved settings govern enablement and `pane:config()` throughout the batch.'''
+why = '''
+Review found that a plugin handling a linked pane update could read a later record in the
+mirror. Looking up settings in that later placement has the same problem: a plugin could
+receive an update from a harness where it was disabled or read a different directory's settings.
+The observer has the published placement and the same resolver it uses for a live linked pane.'''
+review = "This amends the root-only sentence in section 5.7 of the design approved as a whole."

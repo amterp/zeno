@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, Weak};
 use muster_core::diagnostics::poison;
 
 use muster_lua::host::{
-    Bound, Called, Clock, Host, Intent, Machine, MachineStatus, PanePlacement, PluginId,
+    Bound, Called, Clock, Host, Intent, JsonMap, Machine, MachineStatus, PanePlacement, PluginId,
     Publication, RecordPane, Refused, World,
 };
 
@@ -43,8 +43,8 @@ impl Host for DaemonHost {
         world
     }
 
-    fn linked_close_enablement(&self, placement: &PanePlacement) -> Option<BTreeMap<String, bool>> {
-        self.shared.upgrade()?.lock().linked_close_enablement(placement)
+    fn linked_pane_settings(&self, placement: &PanePlacement) -> Option<BTreeMap<String, JsonMap>> {
+        self.shared.upgrade()?.lock().linked_pane_settings(placement)
     }
 
     fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> Called {

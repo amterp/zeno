@@ -39,7 +39,7 @@ impl PaneObserver {
         let now_ms = crate::state_since::now_ms();
         let batch = std::mem::take(&mut self.held)
             .into_iter()
-            .flat_map(|(before, after)| pane_observations(before.as_ref(), &after, true, now_ms))
+            .flat_map(|(before, after)| pane_observations(before.as_ref(), &after, now_ms))
             .collect();
         self.feed.push_batch(batch);
     }
@@ -60,7 +60,6 @@ impl PaneObserver {
             self.feed.push_batch(pane_observations(
                 before.as_ref(),
                 after,
-                true,
                 crate::state_since::now_ms(),
             ));
         }
@@ -72,7 +71,7 @@ impl PaneObserver {
             Vec::new,
             |index| {
                 let (before, after) = self.held.remove(index);
-                pane_observations(before.as_ref(), &after, true, now_ms)
+                pane_observations(before.as_ref(), &after, now_ms)
             },
         );
         if self.feed.wants(Kind::PaneClosed) {
@@ -99,15 +98,14 @@ pub(crate) fn wants_pane_observation(feed: &Feed, before: Option<&api::Pane>) ->
     }
 }
 
-pub(crate) fn pane_observations(
+fn pane_observations(
     before: Option<&api::Pane>,
     after: &api::Pane,
-    owned: bool,
     at_ms: u64,
 ) -> Vec<Observation> {
     before.map_or_else(
-        || vec![pane_deltas::opened(after, owned, at_ms)],
-        |before| pane_deltas::changed(before, after, owned, at_ms),
+        || vec![pane_deltas::opened(after, true, at_ms)],
+        |before| pane_deltas::changed(before, after, true, at_ms),
     )
 }
 

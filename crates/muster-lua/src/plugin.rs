@@ -325,7 +325,7 @@ impl Settled {
     }
 
     pub(crate) fn enabled_for(&self, pane: Option<&str>) -> bool {
-        self.for_pane(pane).get("enabled").and_then(Json::as_bool).unwrap_or(true)
+        enabled(self.for_pane(pane))
     }
 
     pub(crate) fn covers_placement(&self, pane: Option<&str>, world: &World) -> bool {
@@ -340,6 +340,10 @@ impl Settled {
             )
         })
     }
+}
+
+pub(crate) fn enabled(settings: &JsonMap) -> bool {
+    settings.get("enabled").and_then(Json::as_bool).unwrap_or(true)
 }
 
 pub(crate) enum HandlerWorld {
@@ -378,6 +382,7 @@ pub(crate) struct State {
     pub(crate) generations: HashMap<String, u64>,
     next_generation: u64,
     world: HandlerWorld,
+    linked_settings: Option<(String, Arc<JsonMap>)>,
     pub(crate) settings: Settled,
     pub(crate) budget: Budget,
     pub(crate) out_of_memory: bool,
@@ -417,6 +422,7 @@ impl Shared {
             generations: HashMap::new(),
             next_generation: 0,
             world: HandlerWorld::Unread,
+            linked_settings: None,
             settings,
             budget: Budget {
                 limit: 0,
@@ -447,10 +453,12 @@ impl Shared {
         cpu: Duration,
         others_bytes: usize,
         world: HandlerWorld,
+        linked_settings: Option<(String, Arc<JsonMap>)>,
     ) {
         let mut state = self.state();
         state.phase = phase;
         state.world = world;
+        state.linked_settings = linked_settings;
         state.others_bytes = others_bytes;
         state.budget.limit = instructions;
         state.budget.used = 0;
@@ -1880,7 +1888,12 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "config",
         located(lua, move |lua, pane: Option<String>| {
             let state = this.state();
-            map_to_lua(lua, state.settings.for_pane(pane.as_deref()))
+            let settings = state
+                .linked_settings
+                .as_ref()
+                .filter(|(id, _)| pane.as_ref() == Some(id))
+                .map_or_else(|| state.settings.for_pane(pane.as_deref()), |(_, settings)| settings);
+            map_to_lua(lua, settings)
         })?,
     )?;
 

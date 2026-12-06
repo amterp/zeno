@@ -14,6 +14,8 @@ use crate::host::{
 };
 use crate::plugin::expect_to_json;
 
+type LinkedSettings = BTreeMap<String, JsonMap>;
+
 /// One try of an operation that a plugin's call began.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Submission {
@@ -79,7 +81,7 @@ pub struct Drawn {
 #[derive(Debug)]
 pub struct Recorded {
     pub world: FixtureWorld,
-    pub linked_close_settings: BTreeMap<(Option<String>, String), BTreeMap<String, bool>>,
+    pub linked_settings: BTreeMap<(Option<String>, String), LinkedSettings>,
     pub holdings: Vec<Holding>,
     /// Every try a call began, in order.
     pub submissions: Vec<Submission>,
@@ -115,7 +117,7 @@ impl Default for Recorded {
     fn default() -> Recorded {
         Recorded {
             world: FixtureWorld::default(),
-            linked_close_settings: BTreeMap::new(),
+            linked_settings: BTreeMap::new(),
             holdings: Vec::new(),
             submissions: Vec::new(),
             calls: 0,
@@ -272,9 +274,9 @@ impl Host for RecordingHost {
         world
     }
 
-    fn linked_close_enablement(&self, placement: &PanePlacement) -> Option<BTreeMap<String, bool>> {
+    fn linked_pane_settings(&self, placement: &PanePlacement) -> Option<LinkedSettings> {
         let key = (placement.harness.clone(), placement.directory.clone());
-        self.recorded().linked_close_settings.get(&key).cloned()
+        self.recorded().linked_settings.get(&key).cloned()
     }
 
     fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> Called {

@@ -30,9 +30,7 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_lua::host::{Kind, Observation, PluginId, Wanted};
 
-pub(crate) use observe::{
-    MessageObserver, PaneObserver, message_posted, pane_observations, wants_pane_observation,
-};
+pub(crate) use observe::{MessageObserver, PaneObserver, message_posted, wants_pane_observation};
 pub(crate) use settings::{
     COMPACTION, PaneAt as PluginSettingsPane, Placed as PlacedPluginSettings,
     Pushed as PushedPluginSettings,

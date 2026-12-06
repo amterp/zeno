@@ -1127,8 +1127,10 @@ pane's store goes with the pane through a close and a reopen and is dropped when
 forgotten.
 
 `muster.config` is the plugin's root settings and `pane:config()` the settings that apply to that
-pane, resolved as today: the pane's own, then the longest matching directory, then its harness,
-then the root. For a pane on a linked machine `pane:config()` is the root settings.
+pane. A local pane's own settings come first, then the longest matching directory, its harness,
+and the root. For a linked pane the observing daemon applies its own directory, harness, and
+root settings using the placement in the published pane record. Within a batch, the same
+settings govern enablement and `pane:config()` (Fencil: `linked-pane-plugin-settings`).
 
 ### 5.8 Publishing
 

@@ -490,11 +490,7 @@ impl Worker {
         // The settings pushed for a plugin left out are its own, which the built-in one of the
         // same name may not declare; only `enabled` is for both.
         for name in &self.left_out {
-            let Some(plugin) = settings.plugins.get_mut(name) else { continue };
-            plugin.root.retain(|key, _| key == "enabled");
-            for table in plugin.panes.values_mut() {
-                table.retain(|key, _| key == "enabled");
-            }
+            settings.keep_only_enablement(name);
         }
         settings
     }
