@@ -67,11 +67,16 @@ fn a_bell_announces_its_pane_once_until_somebody_looks() {
         || asked().iter().any(|asked| asked.state == "notified"),
         || format!("the window asked {:?}", asked()),
     );
-    let rang = ANNOUNCED
-        .lock()
-        .expect("a panicking test poisoned the log")
+    // The pane is announced for other reasons after the bells too, such as detection's first
+    // verdict, and those carry the mark. A bell's announcement either turns the mark on or, once
+    // it is on, changes nothing else, so it repeats the announcement before it.
+    let announced = ANNOUNCED.lock().expect("a panicking test poisoned the log");
+    let p1: Vec<&PaneStateChanged> =
+        announced.iter().filter(|agent| agent.pane_id == "p1").collect();
+    let rang = p1
         .iter()
-        .filter(|agent| agent.pane_id == "p1" && agent.rang)
+        .enumerate()
+        .filter(|&(at, agent)| agent.rang && (at == 0 || !p1[at - 1].rang || p1[at - 1] == *agent))
         .count();
     assert_eq!(rang, 1, "three bells nobody heard announced the pane {rang} times");
 }
