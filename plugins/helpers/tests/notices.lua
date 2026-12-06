@@ -340,10 +340,12 @@ end)
 t.case("a queued maker notice carries the episode it observed", function()
   local pane = helper()
   local blocked_at_ms = t.now_ms()
-  block(pane, blocked_at_ms)
+  state(pane, "blocked", {
+    block_since_ms = blocked_at_ms, block = { number = 5, since_ms = blocked_at_ms },
+  })
   t.advance("10s")
   local asked = t.expect_intent{ intent = "tell_maker", pane = pane }
-  t.eq(asked.expect.block, { since_ms = blocked_at_ms })
+  t.eq(asked.expect.block, { number = 5 })
   t.eq(asked.expect.wait, false)
   state(pane, "idle")
   t.finish(asked, "refused", { guard = "block" })

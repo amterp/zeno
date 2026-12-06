@@ -490,7 +490,7 @@ pub(crate) struct TellPerson<'a> {
     pub(crate) about: Option<&'a str>,
     pub(crate) options: &'a [String],
     pub(crate) block: Option<u64>,
-    pub(crate) orphaned_at_ms: Option<u64>,
+    pub(crate) maker_closing: Option<u64>,
     pub(crate) delivery_key: Option<&'a str>,
     pub(crate) expect_holding: Option<&'a HoldingGuard>,
     pub(crate) unless_holding: bool,
@@ -534,17 +534,17 @@ fn person_operation(tell: &TellPerson<'_>) -> Operation {
     let keyed = tell.delivery_key.is_some();
     if keyed
         && (tell.expect_holding.is_some() || tell.unless_holding)
-        && let (Some(pane), Some(since_ms)) = (tell.about, tell.block)
+        && let (Some(pane), Some(block)) = (tell.about, tell.block)
     {
         // Both watches tell the person about the same dialog, even if one lost its reply.
-        let key = format!("block/{pane}/{since_ms}");
+        let key = format!("block/{pane}/{block}");
         return with_key(under(tell.plugin, tell.submission, "", tell.options), Some(&key), pane);
     }
     let (body, scope) = match (keyed, tell.expect_holding) {
         (true, Some(guard)) => {
             ("", format!("{:?}/{:?}/{:?}/{}", tell.about, guard.group, guard.member, guard.first))
         }
-        _ => (tell.body, format!("{:?}/{:?}/{:?}", tell.about, tell.block, tell.orphaned_at_ms)),
+        _ => (tell.body, format!("{:?}/{:?}/{:?}", tell.about, tell.block, tell.maker_closing)),
     };
     with_key(under(tell.plugin, tell.submission, body, tell.options), tell.delivery_key, &scope)
 }
@@ -570,9 +570,9 @@ fn send_person_about(
     {
         return Said::Refused(why);
     }
-    let mut marked = false;
-    let called = if let Some(since_ms) = tell.orphaned_at_ms {
-        let called = shared.messages().helper_facts.orphan_name(pane, since_ms, &panes);
+    let mut marked = None;
+    let called = if let Some(closing) = tell.maker_closing {
+        let called = shared.messages().helper_facts.orphan_name(pane, closing, &panes);
         if called.is_none() {
             return Said::Refused("orphan");
         }
@@ -580,7 +580,7 @@ fn send_person_about(
     } else {
         if rejected.is_none() {
             match shared.lock().tell_person_about(pane, tell.block) {
-                Ok(()) => marked = tell.block.is_some(),
+                Ok(told_at_ms) => marked = told_at_ms,
                 Err(refused) if !tell.retry => return Said::Refused(refused.word),
                 Err(refused) if guarded => rejected = Some(refused.word),
                 Err(_) => {}
@@ -590,9 +590,8 @@ fn send_person_about(
     };
     let untold = {
         let (shared, pane) = (Arc::downgrade(shared), pane.to_string());
-        let block = tell.block.filter(|_| marked);
         move || {
-            if let (Some(shared), Some(since_ms)) = (shared.upgrade(), block) {
+            if let (Some(shared), Some(since_ms)) = (shared.upgrade(), marked) {
                 shared.lock().person_not_told(&pane, since_ms);
             }
         }
@@ -1032,7 +1031,7 @@ mod tests {
             body: "the unread message has waited at a dialog",
             delivery_key: Some("review/agent/4/person"),
             options: &[],
-            orphaned_at_ms: None,
+            maker_closing: None,
             expect_holding: Some(&holding),
             unless_holding: false,
             retry: false,

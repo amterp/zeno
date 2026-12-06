@@ -1088,53 +1088,70 @@ pub fn intent_ended(
 /// this, and `pane:expect(...)` builds a guard from it, so the two cannot name a fact
 /// differently.
 ///
-/// An episode is a table of the fields the record has for it today, `since_ms` included: the
-/// record has no episode numbers yet, so the time an episode began is what tells it from the
-/// next one.
+/// An episode is its `number` and the other fields the record has for it, without `since_ms`
+/// and an unread input's `bytes` (`docs/contracts.md`, section 4.3): the number alone tells one
+/// episode from the next.
 pub fn pane_facts(pane: &Pane) -> PaneFacts {
-    let since = |since_ms: u64| {
-        let since_ms = i64::try_from(since_ms).unwrap_or(i64::MAX);
-        EpisodeFacts {
-            number: None,
-            fields: BTreeMap::from([("since_ms".to_string(), Scalar::Int(since_ms))]),
-        }
-    };
+    let text = |value: &str| Scalar::Text(value.to_string());
+    let whole = |value: u64| Scalar::Int(i64::try_from(value).unwrap_or(i64::MAX));
+    let numbered = |number: u64| EpisodeFacts { number: Some(number), fields: BTreeMap::new() };
     let mut episodes = BTreeMap::new();
-    if let Some(since_ms) = pane.work_since_ms {
-        episodes.insert(muster_verbs::Episode::Work, since(since_ms));
+    if let Some(work) = pane.work {
+        let mut facts = numbered(work.number);
+        facts.fields.insert("reported".to_string(), Scalar::Bool(work.reported));
+        episodes.insert(muster_verbs::Episode::Work, facts);
     }
-    if let Some(since_ms) = pane.rest_since_ms {
-        episodes.insert(muster_verbs::Episode::Rest, since(since_ms));
+    if let Some(rest) = pane.rest {
+        episodes.insert(muster_verbs::Episode::Rest, numbered(rest.number));
     }
-    if let Some(since_ms) = pane.block_since_ms {
-        episodes.insert(muster_verbs::Episode::Block, since(since_ms));
+    if let Some(block) = pane.block {
+        episodes.insert(muster_verbs::Episode::Block, numbered(block.number));
     }
     if let Some(wait) = &pane.wait {
-        let mut facts = since(wait.since_ms);
-        facts.fields.insert("reason".to_string(), Scalar::Text(wait.reason.clone()));
+        let mut facts = EpisodeFacts { number: wait.number, fields: BTreeMap::new() };
+        facts.fields.insert("reason".to_string(), text(&wait.reason));
         facts.fields.insert("ran_out".to_string(), Scalar::Bool(wait.ran_out));
+        if let Some(source) = &wait.source {
+            facts.fields.insert("source".to_string(), text(source));
+        }
+        if let Some(ends_on) = &wait.ends_on {
+            facts.fields.insert("ends_on".to_string(), text(ends_on));
+        }
+        if let Some(limit_ms) = wait.limit_ms {
+            facts.fields.insert("limit_ms".to_string(), whole(limit_ms));
+        }
         episodes.insert(muster_verbs::Episode::Wait, facts);
     }
     if let Some(orphan) = &pane.orphan {
-        let mut facts = since(orphan.since_ms);
-        facts.fields.insert("maker".to_string(), Scalar::Text(orphan.maker.clone()));
+        let mut facts = EpisodeFacts { number: orphan.number, fields: BTreeMap::new() };
+        facts.fields.insert("maker".to_string(), text(&orphan.maker));
+        facts.fields.insert("kept".to_string(), Scalar::Bool(orphan.kept));
+        if let Some(closing) = orphan.maker_closing {
+            facts.fields.insert("maker_closing".to_string(), whole(closing));
+        }
+        if let Some(label) = &orphan.maker_label {
+            facts.fields.insert("maker_label".to_string(), text(label));
+        }
         episodes.insert(muster_verbs::Episode::Orphan, facts);
     }
-    if pane.turn.serial > 0 {
-        let mut fields = BTreeMap::new();
-        fields.insert(
-            "serial".to_string(),
-            Scalar::Int(i64::try_from(pane.turn.serial).unwrap_or(i64::MAX)),
-        );
-        if let Some(typed_by) = &pane.turn.typed_by {
-            fields.insert("typed_by".to_string(), Scalar::Text(typed_by.clone()));
+    if !pane.turn.is_absent() {
+        let mut facts = EpisodeFacts { number: pane.turn.number, fields: BTreeMap::new() };
+        if let Some(by) = &pane.turn.by {
+            facts.fields.insert("by".to_string(), text(by));
         }
-        episodes.insert(muster_verbs::Episode::Turn, EpisodeFacts { number: None, fields });
+        if pane.turn.serial > 0 {
+            facts.fields.insert("serial".to_string(), whole(pane.turn.serial));
+        }
+        if let Some(typed_by) = &pane.turn.typed_by {
+            facts.fields.insert("typed_by".to_string(), text(typed_by));
+        }
+        episodes.insert(muster_verbs::Episode::Turn, facts);
     }
-    if let Some(unread) = &pane.unread {
-        let fields =
-            BTreeMap::from([("program".to_string(), Scalar::Text(unread.program.clone()))]);
-        episodes.insert(muster_verbs::Episode::UnreadInput, EpisodeFacts { number: None, fields });
+    if let Some(unread) = &pane.unread_input {
+        let mut facts = numbered(unread.number);
+        facts.fields.insert("program".to_string(), text(&unread.program));
+        facts.fields.insert("pid".to_string(), Scalar::Int(unread.pid.into()));
+        episodes.insert(muster_verbs::Episode::UnreadInput, facts);
     }
     PaneFacts {
         session: pane.session.clone(),

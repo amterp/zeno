@@ -290,8 +290,9 @@ fn pane_expect_builds_the_guard_from_the_panes_record() {
         callsign: "otter".into(),
         session: Some("s1".into()),
         context_generation: 4,
-        rest_since_ms: Some(77),
+        rest: Some(muster_lua::host::Episode { number: 7, since_ms: 77 }),
         wait: Some(muster_lua::host::Wait {
+            number: Some(3),
             reason: "ci".into(),
             since_ms: 50,
             ran_out: true,
@@ -317,12 +318,12 @@ fn pane_expect_builds_the_guard_from_the_panes_record() {
                     compacting_itself: Some(false),
                     context_generation: Some(Want::Is(4)),
                     episodes: BTreeMap::from([
-                        (Episode::Rest, fields(vec![("since_ms", Scalar::Int(77))])),
+                        (Episode::Rest, fields(vec![("number", Scalar::Int(7))])),
                         (Episode::Block, EpisodeWant::Absent),
                         (
                             Episode::Wait,
                             fields(vec![
-                                ("since_ms", Scalar::Int(50)),
+                                ("number", Scalar::Int(3)),
                                 ("reason", Scalar::Text("ci".into())),
                                 ("ran_out", Scalar::Bool(true)),
                             ]),

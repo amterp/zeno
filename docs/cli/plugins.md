@@ -277,9 +277,10 @@ Every intent takes four options besides its own:
 - `expect` is a table of what must still be true of the pane when the daemon acts: `session`,
   `harness`, `maker`, `state`, `compacting_itself`, `context_generation`, an episode (`turn`,
   `work`, `rest`, `block`, `wait`, `unread_input`, `orphan`) and `holding`. A value is what the
-  field must be, and `false` means it must be absent. An episode is `false`, a number, or a table
-  of its fields, and `holding` is a holding from `muster.holding()`. `pane:expect("session",
-  "rest")` returns that table for the named fields as the pane is now.
+  field must be, and `false` means it must be absent. An episode is `false`, its `number`, or a
+  table of its `number` and other fields; `since_ms` is never compared, and a table that names it
+  fails. `holding` is a holding from `muster.holding()`. `pane:expect("session", "rest")` returns
+  that table for the named fields as the pane is now.
 - `unless` is a list of `"pending"`, `"out_of_reach"` and `"holding"`: do nothing while a
   compaction is pending for the pane, while whoever is told cannot be reached, or while the pane
   holds a message unread.

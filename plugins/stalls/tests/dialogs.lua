@@ -33,8 +33,8 @@ t.case("a message held by a dialog escalates once with the block guard", functio
   t.advance("6s")
   local asked = person(pane)
   t.eq(asked.expect.holding.first, 4)
-  t.eq(asked.expect.block, { since_ms = pane.block_since_ms or t.now_ms() - 8000 })
-  assert(asked.operation:find("blocked:" .. pane.id .. ":", 1, true), asked.operation)
+  assert(type(asked.expect.block) == "number", "the guard names the block by its number")
+  t.eq(asked.operation, "blocked:" .. pane.id .. ":" .. asked.expect.block)
   t.finish(asked, "done")
   t.advance("2m")
   t.expect_no_intent()
@@ -109,7 +109,7 @@ t.case("an old dialog without an unread is noticed once and a later dialog anew"
   t.advance("20s")
   local second = person(pane)
   assert(first.operation ~= second.operation)
-  assert(first.expect.block.since_ms ~= second.expect.block.since_ms)
+  assert(first.expect.block.number ~= second.expect.block.number)
 end)
 
 for _, field in ipairs{ "quiet", "helper" } do

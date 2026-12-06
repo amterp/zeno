@@ -78,8 +78,8 @@ end
 
 -- One name for a pane's dialog, whichever notice tells the person of it, so that they are told
 -- of it once.
-local function dialog(pane, since_ms)
-  return "blocked:" .. pane .. ":" .. since_ms
+local function dialog(pane, block)
+  return "blocked:" .. pane .. ":" .. block
 end
 
 local function leave(episode, now_ms, reason)
@@ -168,10 +168,11 @@ local function escalate(held, episode, now_ms)
   if episode.escalation_retry_ms and now_ms < episode.escalation_retry_ms then
     return schedule(episode.escalation_retry_ms)
   end
-  local block = facts.activity == "blocked" and facts.state_since_ms or nil
+  local pane = muster.pane(held.pane)
+  local block = facts.activity == "blocked" and pane and pane.block and pane.block.number or nil
   local telling = muster.tell_person {
     about = held.pane, body = notice.person(held, now_ms),
-    expect = { holding = guard(held), block = block and { since_ms = block } or nil },
+    expect = { holding = guard(held), block = block },
     operation = block and dialog(held.pane, block) or (episode.key .. "/" .. held.first .. "/person"),
   }
   if not telling.submission then
@@ -252,7 +253,7 @@ local function judge_group(group, held, cfg, now_ms)
 end
 
 local function judge_block(pane, unread, now_ms)
-  if not pane.block_since_ms or pane.maker or pane.quiet or pane.unread then return end
+  if not pane.block or not pane.block_since_ms or pane.maker or pane.quiet or pane.unread then return end
   local since_ms = pane.block_since_ms
   local cfg = pane:config()
   if cfg.enabled == false then return end
@@ -271,7 +272,7 @@ local function judge_block(pane, unread, now_ms)
     kept:set("block_draft", draft)
   end
   local telling = muster.tell_person {
-    about = pane, body = draft.body, operation = dialog(pane.id, since_ms),
+    about = pane, body = draft.body, operation = dialog(pane.id, pane.block.number),
     expect = pane:expect("block"), unless = { "holding" },
   }
   if not telling.submission then

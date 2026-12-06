@@ -93,11 +93,12 @@ pub(super) fn carry(
         Intent::Compact { .. } | Intent::Clear { .. } | Intent::TypeWhenReady { .. }
     );
     let unless = |word: Unless| guards.unless.contains(&word);
-    // A notice about a maker that closed names a pane that is no longer one. Its `orphan` guard
-    // says when the maker closed, and the post holds the notice to that.
-    let about_closed_maker =
-        matches!(intent, Intent::TellPerson { .. }) && since_ms(intent, Episode::Orphan).is_some();
     if let Some(pane) = intent.pane() {
+        // A notice about a maker that closed names a pane that is no longer one. Its `orphan`
+        // guard says which closing, and the post holds the notice to that.
+        let about_closed_maker = matches!(intent, Intent::TellPerson { .. })
+            && maker_closing(intent).is_some()
+            && shared.lock().record_facts(pane).is_none();
         if !about_closed_maker && let Err(word) = pane_is(shared, pane, &guards.expect) {
             return Carried::Ended(Ending::guard(word));
         }
@@ -191,15 +192,29 @@ fn holds_unread(shared: &Shared, pane: &str) -> bool {
     messages::plugin_holdings(shared).iter().any(|held| held.pane.as_deref() == Some(pane))
 }
 
-/// The time an episode a guard names began, when the guard compares it.
-fn since_ms(intent: &Intent, episode: Episode) -> Option<u64> {
+/// One whole-number field of the table a guard gives for an episode.
+fn field(intent: &Intent, episode: Episode, name: &str) -> Option<u64> {
     let EpisodeWant::Fields(fields) = intent.guards().expect.episodes.get(&episode)? else {
         return None;
     };
-    match fields.get("since_ms")? {
-        Scalar::Int(since_ms) => u64::try_from(*since_ms).ok(),
+    match fields.get(name)? {
+        Scalar::Int(value) => u64::try_from(*value).ok(),
         Scalar::Bool(_) | Scalar::Text(_) => None,
     }
+}
+
+/// The number of the episode a guard names, given alone or in a table.
+fn number(intent: &Intent, episode: Episode) -> Option<u64> {
+    match intent.guards().expect.episodes.get(&episode)? {
+        EpisodeWant::Number(number) => Some(*number),
+        EpisodeWant::Fields(_) => field(intent, episode, "number"),
+        EpisodeWant::Absent => None,
+    }
+}
+
+/// The closing of a maker that an `orphan` guard names.
+fn maker_closing(intent: &Intent) -> Option<u64> {
+    field(intent, Episode::Orphan, "maker_closing")
 }
 
 fn close_orphan(
@@ -209,17 +224,24 @@ fn close_orphan(
     pane: &str,
     intent: &Intent,
 ) -> Carried {
-    // The rest the caller saw is held to under the session's lock as the pane closes, by the
-    // idle time and turn the watch read with it.
-    let expected = match since_ms(intent, Episode::Rest) {
-        Some(since_ms) => {
-            let witness = shared.messages().helper_facts.rest_witness(pane, since_ms);
-            let Some(witness) = witness else {
-                return Carried::Ended(Ending::guard(GuardWord::Rest));
-            };
-            Some(witness)
+    // A rest the guard names is held to under the session's lock as the pane closes, by the idle
+    // time and turn the watch reads with a rest. Those are read before the guard is checked, so
+    // a rest that ends on either side of the check fails one of the two.
+    let expect = &intent.guards().expect;
+    let at_rest = matches!(
+        expect.episodes.get(&Episode::Rest),
+        Some(EpisodeWant::Number(_) | EpisodeWant::Fields(_))
+    );
+    let expected = if at_rest {
+        let Some(witness) = shared.messages().helper_facts.rest_witness(pane) else {
+            return Carried::Ended(Ending::guard(GuardWord::Rest));
+        };
+        if let Err(word) = pane_is(shared, pane, expect) {
+            return Carried::Ended(Ending::guard(word));
         }
-        None => None,
+        Some(witness)
+    } else {
+        None
     };
     if !verbs.begin(use_id) {
         return Carried::Ended(Ending::cancelled());
@@ -299,8 +321,8 @@ fn post(
                 body,
                 about: about.as_deref(),
                 options,
-                block: since_ms(intent, Episode::Block),
-                orphaned_at_ms: since_ms(intent, Episode::Orphan),
+                block: number(intent, Episode::Block),
+                maker_closing: maker_closing(intent),
                 delivery_key: key,
                 expect_holding: holding,
                 unless_holding: unless(Unless::Holding),

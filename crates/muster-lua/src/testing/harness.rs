@@ -12,8 +12,9 @@ use serde::de::DeserializeOwned;
 
 use super::host::RecordingHost;
 use crate::host::{
-    Activity, Busy, Clock, FakeClock, Group, Holding, Json, JsonMap, Kind, Machine, Observation,
-    Orphan, Pane, PaneState, Person, PluginStore, Settings, StateSource, Subject,
+    Activity, Busy, Clock, Episode, FakeClock, Group, Holding, Json, JsonMap, Kind, Machine,
+    Observation, Orphan, Pane, PaneState, Person, PluginStore, Settings, StateSource, Subject,
+    Work,
 };
 use crate::loader::PluginSource;
 use crate::plugin::{Captured, Limits, Logged};
@@ -78,6 +79,58 @@ pub struct Harness {
     last_seq: HashMap<String, u64>,
     /// What a mirrored pane showed before its link went down.
     before_down: HashMap<String, (PaneState, StateSource)>,
+    numbers: Numbers,
+}
+
+/// Numbers a test pane's episodes as a daemon does: an episode that begins takes a number no
+/// episode before it had, and the helpers of one closing of a maker share that closing's number.
+#[derive(Debug, Default)]
+struct Numbers {
+    last: u64,
+    closings: HashMap<(String, u64), u64>,
+}
+
+impl Numbers {
+    fn next(&mut self) -> u64 {
+        self.last += 1;
+        self.last
+    }
+
+    /// Gives a number to each episode of `pane` that a test began by its time alone.
+    fn number(&mut self, pane: &mut Pane) {
+        if let Some(since_ms) = pane.rest_since_ms
+            && pane.rest.is_none_or(|rest| rest.since_ms != since_ms)
+        {
+            pane.rest = Some(Episode { number: self.next(), since_ms });
+        }
+        if let Some(since_ms) = pane.block_since_ms
+            && pane.block.is_none_or(|block| block.since_ms != since_ms)
+        {
+            pane.block = Some(Episode { number: self.next(), since_ms });
+        }
+        if let Some(since_ms) = pane.work_since_ms
+            && pane.work.is_none_or(|work| work.since_ms != since_ms)
+        {
+            pane.work = Some(Work { number: self.next(), since_ms, reported: false });
+        }
+        if let Some(wait) = &mut pane.wait
+            && wait.number.is_none()
+        {
+            wait.number = Some(self.next());
+        }
+        if let Some(orphan) = &mut pane.orphan {
+            if orphan.number.is_none() {
+                orphan.number = Some(self.next());
+            }
+            if orphan.maker_closing.is_none() {
+                let closing = (orphan.maker.clone(), orphan.since_ms);
+                let known = self.closings.get(&closing).copied();
+                let number = known.unwrap_or_else(|| self.next());
+                self.closings.insert(closing, number);
+                orphan.maker_closing = Some(number);
+            }
+        }
+    }
 }
 
 /// A value of `T` with the given fields laid over its defaults. A field `T` does not have is a
@@ -138,6 +191,7 @@ impl Harness {
             next_group: 0,
             last_seq: HashMap::new(),
             before_down: HashMap::new(),
+            numbers: Numbers::default(),
         };
         harness.start("fresh")?;
         Ok(harness)
@@ -251,6 +305,7 @@ impl Harness {
             return Err(format!("there is no open pane `{reference}`"));
         };
         change(pane);
+        self.numbers.number(pane);
         pane.rev += 1;
         Ok(pane.clone())
     }
@@ -276,6 +331,7 @@ impl Harness {
         if !given.contains_key("state_since_ms") {
             pane.state_since_ms = Some(self.now_ms());
         }
+        self.numbers.number(&mut pane);
         {
             let mut recorded = self.host.recorded();
             if pane.machine.is_empty() {
@@ -399,6 +455,8 @@ impl Harness {
             }
             pane.block_since_ms = (to == PaneState::Blocked).then_some(now_ms);
             pane.work_since_ms = (to == PaneState::Working).then_some(now_ms);
+            pane.block = pane.block.filter(|_| to == PaneState::Blocked);
+            pane.work = pane.work.filter(|_| to == PaneState::Working);
         })?;
         // A daemon reports a change, and setting a pane to what it already is changes nothing.
         if before != (to, source) {
@@ -515,6 +573,9 @@ impl Harness {
             let mut updated: Pane = overlay("t.lifecycle", &snapshot)?;
             let revision = pane.facts.get("lifecycle_revision").and_then(Json::as_u64).unwrap_or(0);
             updated.facts.insert("lifecycle_revision".into(), Json::from(revision + 1));
+            updated.block = updated.block.filter(|_| updated.block_since_ms.is_some());
+            updated.rest = updated.rest.filter(|_| updated.rest_since_ms.is_some());
+            self.numbers.number(&mut updated);
             *pane = updated;
             pane.clone()
         };

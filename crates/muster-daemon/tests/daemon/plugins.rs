@@ -509,6 +509,10 @@ muster.on("msg.posted", function(ev)
     answered(op, pane:compact{ operation = op })
   elseif verb == "guarded" then
     answered(op, pane:compact{ operation = op, expect = { context_generation = 99 } })
+  elseif verb == "this-work" then
+    answered(op, pane:compact{ operation = op, expect = { work = pane.work.number } })
+  elseif verb == "other-work" then
+    answered(op, pane:compact{ operation = op, expect = { work = pane.work.number + 1 } })
   elseif verb == "cancel" then
     pane:cancel(op)
   elseif verb == "type" then
@@ -546,8 +550,9 @@ muster.on("msg.posted", function(ev)
       expect = muster.store:get("first_expect") })
   elseif verb == "person" then
     -- Named for the dialog, so that the person is told of each dialog once.
-    local operation = named(op, "dialog:" .. pane.id .. ":" .. (pane.block_since_ms or "none"))
-    local expect = pane.block_since_ms and pane:expect("block") or { block = { since_ms = 1 } }
+    local operation = named(op, "dialog:" .. pane.id .. ":" .. (pane.block and pane.block.number or "none"))
+    -- With no dialog, the guard names a block the pane is not at.
+    local expect = pane.block and pane:expect("block") or { block = 0 }
     answered(op, muster.tell_person{ about = pane, expect = expect, operation = operation,
       body = "an agent is at a dialog" })
   elseif verb == "wake" then

@@ -927,8 +927,8 @@ past it, and its memory of operations makes a repeated request ring once.
 **Long blocks.** A long block is about one pane, not a group, so that part of the `stalls` plugin
 listens on the pane's own daemon. It and a group stall's escalation both tell the person with
 `tell_person` about the pane, which is carried out on the pane's daemon, under one operation name,
-`"blocked:" .. pane.id .. ":" .. pane.block_since_ms`, and with `expect = { block = ... }`.
-`block_since_ms` names one block. That daemon refuses for the `block` guard if the pane is no
+`"blocked:" .. pane.id .. ":" .. pane.block.number`, and with `expect = { block = ... }`. The
+block's `number` names one block. That daemon refuses for the `block` guard if the pane is no
 longer in that block, so a notice decided during one dialog never claims a later one. Both notices
 being one operation, the second is answered `done` with `already`, and the person is told of a
 block once.
@@ -1538,9 +1538,9 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    one, to a pane on another machine ends `gave_up` with `unreachable`, as does a `TellMaker`
    about a helper on another machine. Every other intent about a pane on another machine is sent
    to that machine's daemon as a try, with its guards, and a program's request is sent the same
-   way. An episode guard compares the fields the plugin read, `since_ms` among them, since panes
-   do not number their episodes yet. The plugins see the panes mirrored from linked machines,
-   with `owned = false`, but no observation about one is sent yet. Submission numbers and
+   way. An episode guard compares the episode's `number`, given alone or in a table with the
+   episode's other fields, and never `since_ms`. The plugins see the panes mirrored from linked
+   machines, with `owned = false`, but no observation about one is sent yet. Submission numbers and
    `MemberHolding` epochs are taken from the clock, so a restart or a successor never reuses one.
    What members hold is worked out only while a plugin runs here or a linked machine that keeps a
    group with members here speaks `PLUGINS`. Besides section 6.2's reasons, an intent can be

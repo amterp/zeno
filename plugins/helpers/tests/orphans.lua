@@ -4,21 +4,21 @@ local function helper(at_rest)
   local pane = t.pane{ callsign = "maple", harness = "codex" }
   local now_ms = t.now_ms()
   t.lifecycle(pane, {
-    orphan = { maker = "p1", called = "otter", since_ms = now_ms },
+    orphan = { number = 4, maker = "p1", maker_closing = 2, called = "otter", since_ms = now_ms },
     rest_since_ms = at_rest and now_ms or nil,
+    rest = at_rest and { number = 9, since_ms = now_ms } or nil,
   })
   return pane
 end
 
 t.case("an orphan closes only after resting for the settle", function()
   t.reach(true)
-  local orphaned_at_ms = t.now_ms()
   local pane = helper(true)
   t.advance("9s")
   t.expect_no_intent()
   t.advance("1s")
   t.expect_intent{
-    intent = "close_orphan", pane = pane, operation = "close:" .. pane.id .. ":" .. orphaned_at_ms,
+    intent = "close_orphan", pane = pane, operation = "close:" .. pane.id .. ":4",
   }
 end)
 
@@ -63,12 +63,11 @@ t.case("an orphan notice is held while the person is out of reach", function()
 end)
 
 t.case("the close names the rest episode that elapsed", function()
-  local at_ms = t.now_ms()
   local pane = helper(true)
   t.advance("10s")
   local asked = t.expect_intent{ intent = "close_orphan", pane = pane }
-  t.eq(asked.expect.rest, { since_ms = at_ms })
-  t.eq(asked.expect.orphan, { since_ms = at_ms, maker = "p1" })
+  t.eq(asked.expect.rest, { number = 9 })
+  t.eq(asked.expect.orphan, { number = 4, maker = "p1", maker_closing = 2, kept = false })
 end)
 
 t.case("only helpers still running are named after the settle", function()

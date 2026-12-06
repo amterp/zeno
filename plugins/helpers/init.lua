@@ -156,7 +156,7 @@ local function request_maker(pane, watch, kind, episode, now_ms)
 end
 
 local function escalate(pane, watch, episode, limit_ms, now_ms)
-  if not pane.block_since_ms or watch.person_submission
+  if not pane.block or not pane.block_since_ms or watch.person_submission
       or was_told(pane:store(), "person", episode) then return end
   local at_ms = pane.block_since_ms + limit_ms
   if now_ms < at_ms then return schedule(at_ms) end
@@ -168,7 +168,7 @@ local function escalate(pane, watch, episode, limit_ms, now_ms)
       .. "`muster pane show --pane %s` brings it forward.",
     shown(pane), maker and shown(maker) or pane.maker, span(now_ms - pane.block_since_ms), name(pane))
   local telling = muster.tell_person{
-    operation = "escalate:" .. pane.id .. ":" .. pane.block_since_ms,
+    operation = "escalate:" .. pane.id .. ":" .. pane.block.number,
     about = pane.id, expect = pane:expect("block"), body = body,
   }
   if telling.outcome and telling.submission then
@@ -234,14 +234,14 @@ local function judge_helper(pane, helpers_at_work, now_ms)
 end
 
 local function close_orphan(pane, now_ms)
-  if not pane.rest_since_ms then return false end
+  if not pane.rest_since_ms or not pane.orphan.number then return false end
   local at_ms = pane.rest_since_ms + muster.duration_ms(pane:config().settle)
   if now_ms < at_ms then
     schedule(at_ms)
     return false
   end
   local closing = pane:close_orphan{
-    operation = "close:" .. pane.id .. ":" .. pane.orphan.since_ms,
+    operation = "close:" .. pane.id .. ":" .. pane.orphan.number,
     expect = pane:expect("orphan", "rest"),
   }
   if closing.submission and not closing.outcome then
@@ -270,7 +270,7 @@ local function orphan_notice(orphan, now_ms)
     return
   end
   table.sort(orphan.running)
-  local key = "orphan:" .. orphan.maker .. ":" .. orphan.since_ms
+  local key = "orphan:" .. orphan.maker .. ":" .. orphan.maker_closing
   local draft = muster.store:get(key)
   if draft == true then orphan.sent = true return end
   if not draft then
@@ -287,10 +287,10 @@ local function orphan_notice(orphan, now_ms)
     end
     muster.store:set(key, draft)
   end
-  -- The key names the maker and when it closed, so it is the notice's operation too.
+  -- The key names the maker and which closing of it, so it is the notice's operation too.
   local telling = muster.tell_person{
     operation = key, about = orphan.maker, body = draft,
-    expect = { orphan = { since_ms = orphan.since_ms } },
+    expect = { orphan = { maker_closing = orphan.maker_closing } },
   }
   if telling.outcome and telling.submission then
     orphan.sent = true
@@ -319,10 +319,13 @@ judge_all = function()
       if pane.orphan then
         local closing = close_orphan(pane, now_ms)
         local closed = pane.orphan
-        if closed.since_ms ~= 0 and closed.called then
+        if closed.maker_closing and closed.called then
           local orphan = orphans[closed.maker]
-          if not orphan or orphan.since_ms ~= closed.since_ms then
-            orphan = { maker = closed.maker, called = closed.called, since_ms = closed.since_ms, running = {} }
+          if not orphan or orphan.maker_closing ~= closed.maker_closing then
+            orphan = {
+              maker = closed.maker, called = closed.called, maker_closing = closed.maker_closing,
+              since_ms = closed.since_ms, running = {},
+            }
             orphans[closed.maker] = orphan
           end
           if closing then orphan.closing = true
@@ -340,7 +343,7 @@ judge_all = function()
   for maker, orphan in pairs(orphans) do
     orphan_notice(orphan, now_ms)
     if orphan.sent and not orphan.closing and #orphan.running == 0 then
-      muster.store:delete("orphan:" .. maker .. ":" .. orphan.since_ms)
+      muster.store:delete("orphan:" .. maker .. ":" .. orphan.maker_closing)
       orphans[maker] = nil
     end
   end

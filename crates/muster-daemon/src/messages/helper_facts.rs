@@ -63,6 +63,7 @@ impl Facts {
             let orphan = Orphan {
                 maker: maker.clone(),
                 since_ms: closed.at_ms,
+                maker_closing: closed.closing,
                 called: Some(closed.called.clone()),
                 ..Orphan::default()
             };
@@ -216,17 +217,17 @@ impl Facts {
         }
     }
 
-    pub(crate) fn rest_witness(&self, pane: &str, since_ms: u64) -> Option<RestWitness> {
-        let rest = self.panes.get(pane)?.pane.rest?;
-        (rest.since_ms == since_ms).then_some(rest.witness)
+    pub(crate) fn rest_witness(&self, pane: &str) -> Option<RestWitness> {
+        Some(self.panes.get(pane)?.pane.rest?.witness)
     }
 
     pub(super) fn busy_elsewhere(&self, participant: &str) -> Busy {
         self.remote_busy.get(participant).copied().unwrap_or(Busy::Unknown)
     }
 
-    pub(super) fn orphan_name(&self, maker: &str, since_ms: u64, panes: &Panes) -> Option<String> {
-        let close = self.orphans.get(maker).filter(|orphan| orphan.since_ms == since_ms)?;
+    pub(super) fn orphan_name(&self, maker: &str, closing: u64, panes: &Panes) -> Option<String> {
+        let close =
+            self.orphans.get(maker).filter(|orphan| orphan.maker_closing == Some(closing))?;
         panes
             .closing()
             .any(|(pane, _)| panes.orphaned_maker(pane) == Some(maker))

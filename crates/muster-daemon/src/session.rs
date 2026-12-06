@@ -446,7 +446,7 @@ impl Drop for Locked<'_> {
 pub(crate) struct Orphaned {
     pub(crate) maker: String,
     pub(crate) at_ms: u64,
-    closing: Option<u64>,
+    pub(crate) closing: Option<u64>,
     /// What the maker was called as it closed.
     pub(crate) called: String,
     /// Each helper's pane, and what it is called.
@@ -6977,7 +6977,7 @@ impl Session {
         &mut self,
         pane: &str,
         block: Option<u64>,
-    ) -> Result<(), Refused> {
+    ) -> Result<Option<u64>, Refused> {
         let index = self.terminal_index(pane).map_err(|reply| Refused::of("no_pane", reply))?;
         let record = &self.panes[index].record;
         if record.quiet && record.maker.is_none() {
@@ -6986,23 +6986,23 @@ impl Session {
                 format!("quiet: pane {pane} is quiet, so nothing about it interrupts the person"),
             ));
         }
-        let Some(since_ms) = block else { return Ok(()) };
-        let dialog = self.panes[index].dialog();
-        if dialog.is_none_or(|dialog| dialog.since_ms != since_ms) {
+        let Some(number) = block else { return Ok(None) };
+        let at_block = record.block.is_some_and(|block| block.number == number);
+        let Some(dialog) = self.panes[index].dialog().filter(|_| at_block) else {
             return Err(Refused::said(
                 "block_changed",
                 format!("block_changed: pane {pane} is no longer at the dialog it reached then"),
             ));
-        }
+        };
         let terminal = self.panes[index].body.terminal_mut().expect("request checked terminal");
-        if dialog.is_some_and(|dialog| dialog.person_told) {
+        if dialog.person_told {
             return Err(Refused::said(
                 "already_told",
                 format!("already_told: the person was told of pane {pane}'s dialog already"),
             ));
         }
-        terminal.block = Some(Block { since_ms, person_told: true });
-        Ok(())
+        terminal.block = Some(Block { since_ms: dialog.since_ms, person_told: true });
+        Ok(Some(dialog.since_ms))
     }
 
     /// A notice [`Self::tell_person_about`] took as told for the dialog `pane` reached at
