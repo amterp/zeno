@@ -13,3 +13,15 @@ reversibility = "two-way"
 answer = "`string.find`, `string.match`, `string.gmatch` and `string.gsub` in a plugin's state are a Rust port of Lua 5.4's matcher (`lstrlib.c`), installed over the standard library's in the `string` table, which is also every string's `__index`. It answers as Lua's does, held to that by a differential test against the stock library, and charges each position it tries, every 4096 steps, to the running handler's instruction budget, which also checks the wall time. A function or table replacement in `gsub` runs Lua, which the instruction hook charges itself."
 why = "Lua's matcher is C, where the instruction hook never fires, so one backtracking match ran until the daemon was killed and held the worker every plugin shares. The card suggested bounding the work in the prelude's Lua wrappers, but a wrapper cannot see inside the C call: it could only refuse long subjects or patterns with several quantifiers, which also refuses ordinary uses, and still not bound the worst case. Porting the matcher counts the work exactly and costs about 600 lines that change only when Lua's pattern syntax does. A matcher written in Lua would also be charged by the hook, but runs many times slower on every plugin's ordinary matching."
 review = "The card's direction named the prelude's wrappers; the port is a choice made during the work."
+
+[[revisions]]
+id = "q611b4px"
+base = "szw60z04"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "`string.find`, `string.match`, `string.gmatch` and `string.gsub` in a plugin's state are a Rust port of Lua 5.4's matcher (`lstrlib.c`), installed over the standard library's in the `string` table, which is also every string's `__index`. It answers as Lua's does, held to that by a differential test against the stock library, and charges what it examines, a step per byte of pattern class or capture compared, to the running handler's instruction budget in chunks of 4096, which also checks the wall time. `gsub` builds its result outside Lua's allocator, so it refuses to grow it past what is left of the state's memory cap. A function or table replacement in `gsub` runs Lua, which the instruction hook charges itself."
+why = "Lua's matcher is C, where the instruction hook never fires, so one backtracking match ran until the daemon was killed and held the worker every plugin shares. The card suggested bounding the work in the prelude's Lua wrappers, but a wrapper cannot see inside the C call: it could only refuse long subjects or patterns with several quantifiers, which also refuses ordinary uses, and still not bound the worst case. Porting the matcher counts the work exactly and costs about 600 lines that change only when Lua's pattern syntax does. A matcher written in Lua would also be charged by the hook, but runs many times slower on every plugin's ordinary matching."
+change = "Review fixes: the matcher charges each byte it examines, not each position, and gsub's result counts against the memory cap."

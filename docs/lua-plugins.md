@@ -621,14 +621,14 @@ and cannot interrupt native code. Every host function is non-blocking by contrac
 snapshot or pushes onto a queue, and takes no lock another thread holds for long (section 4.5).
 Lua's own pattern matcher is native code the hook cannot interrupt, and a pattern that backtracks
 over a long subject would run for minutes. So `string.find`, `match`, `gmatch` and `gsub` in a
-plugin are Muster's port of Lua 5.4's matcher, which answers as Lua's does and charges each
-position it tries to the handler's instruction budget, checking the wall time as it goes. The rest
-of the standard library's native code does work in proportion to what it is given, which the
-memory cap bounds.
+plugin are Muster's port of Lua 5.4's matcher, which answers as Lua's does and charges what it
+examines, a byte at a time, to the handler's instruction budget, checking the wall time as it
+goes; `gsub`'s result counts against the memory cap as it grows. The rest of the standard
+library's native code does work in proportion to what it is given, which the memory cap bounds.
 
 All plugins on a daemon share one worker thread. A daemon notes on disk which plugin it is
 loading, and one that finds a plugin noted at start, because the daemon before it stopped during
-that load, starts the plugin turned off until `muster plugin enable`. A `muster plugin disable`
+that load, starts the plugin turned off until `muster plugin enable` or the start after. A `muster plugin disable`
 the worker does not answer within 30 s is kept on disk too, and the next daemon to start starts
 that plugin turned off.
 

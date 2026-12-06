@@ -1052,7 +1052,7 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
         let now = charged.env.clock.monotonic();
         charged.state().budget.charge(steps, now).map_or(Ok(()), Err)
     });
-    crate::pattern::install(&lua, &charge)?;
+    crate::pattern::install(&lua, &charge, shared.env.limits().memory_bytes)?;
 
     let raw = raw_table(&lua, shared)?;
     lua.load(include_str!("prelude.lua"))

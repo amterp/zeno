@@ -397,6 +397,8 @@ fn a_package_plugin_replaces_a_built_in_one_only_when_its_package_lists_it() {
 #[test]
 fn a_plugin_the_last_daemon_was_loading_when_it_stopped_starts_turned_off() {
     let mut daemon = daemon();
+    // Killed once its plugins have loaded, so no load of the first start is left unfinished.
+    pushed(&mut daemon.connect(), Vec::new(), &Value::Null);
     daemon.kill();
     let mark = daemon.socket_path().with_extension("plugins").join("loading");
     std::fs::create_dir_all(mark.parent().unwrap()).unwrap();
@@ -422,6 +424,8 @@ fn a_plugin_the_last_daemon_was_loading_when_it_stopped_starts_turned_off() {
 #[test]
 fn a_disable_the_worker_did_not_answer_holds_at_the_next_start() {
     let mut daemon = daemon();
+    // Killed once its plugins have loaded, so no load of the first start is left unfinished.
+    pushed(&mut daemon.connect(), Vec::new(), &Value::Null);
     daemon.kill();
     let recorded = daemon.socket_path().with_extension("plugins").join("turned-off");
     std::fs::create_dir_all(recorded.parent().unwrap()).unwrap();

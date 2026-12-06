@@ -70,16 +70,21 @@ impl<'a> Matcher<'a> {
     }
 
     fn step(&mut self) -> Found<()> {
-        self.steps += 1;
-        if self.steps.is_multiple_of(STEPS_PER_CHARGE) {
-            (self.charge)(STEPS_PER_CHARGE)?;
+        self.step_by(1)
+    }
+
+    /// Counts `steps` of work, a byte examined each, and charges them once enough are counted.
+    fn step_by(&mut self, steps: usize) -> Found<()> {
+        self.steps += steps as u64;
+        if self.steps >= STEPS_PER_CHARGE {
+            (self.charge)(std::mem::take(&mut self.steps))?;
         }
         Ok(())
     }
 
     /// Charges what was counted since the last charge, once a call is done.
-    fn settle(&self) -> Result<(), String> {
-        (self.charge)(self.steps % STEPS_PER_CHARGE)
+    fn settle(&mut self) -> Result<(), String> {
+        (self.charge)(std::mem::take(&mut self.steps))
     }
 
     /// The pattern's byte at `at`, or 0 past its end, as C reads the terminating NUL.
@@ -151,17 +156,20 @@ impl<'a> Matcher<'a> {
         !matched
     }
 
-    fn single(&self, s: usize, p: usize, ep: usize) -> bool {
+    /// Whether the class from `p` to `ep` matches the subject's byte at `s`, charged for the
+    /// class's length, which a set scans.
+    fn single(&mut self, s: usize, p: usize, ep: usize) -> Found<bool> {
+        self.step_by(ep - p)?;
         if s >= self.subject.len() {
-            return false;
+            return Ok(false);
         }
         let c = self.subject[s];
-        match self.p(p) {
+        Ok(match self.p(p) {
             b'.' => true,
             ESCAPE => class(c, self.p(p + 1)),
             b'[' => self.bracket_class(c, p, ep - 1),
             other => other == c,
-        }
+        })
     }
 
     fn matches(&mut self, s: usize, p: usize) -> Found<Option<usize>> {
@@ -204,6 +212,7 @@ impl<'a> Matcher<'a> {
                         return Err(error("missing '[' after '%f' in pattern"));
                     }
                     let ep = self.class_end(p)?;
+                    self.step_by(2 * (ep - p))?;
                     let previous = if s == 0 { 0 } else { self.s(s - 1) };
                     let current = self.s(s);
                     if !self.bracket_class(previous, p, ep - 1)
@@ -224,7 +233,7 @@ impl<'a> Matcher<'a> {
                 _ => {
                     let ep = self.class_end(p)?;
                     let next = self.p(ep);
-                    if !self.single(s, p, ep) {
+                    if !self.single(s, p, ep)? {
                         if matches!(next, b'*' | b'?' | b'-') {
                             p = ep + 1;
                             continue;
@@ -253,8 +262,7 @@ impl<'a> Matcher<'a> {
 
     fn max_expand(&mut self, s: usize, p: usize, ep: usize) -> Found<Option<usize>> {
         let mut count = 0;
-        while self.single(s + count, p, ep) {
-            self.step()?;
+        while self.single(s + count, p, ep)? {
             count += 1;
         }
         loop {
@@ -273,7 +281,7 @@ impl<'a> Matcher<'a> {
             if let Some(found) = self.matches(s, ep + 1)? {
                 return Ok(Some(found));
             }
-            if !self.single(s, p, ep) {
+            if !self.single(s, p, ep)? {
                 return Ok(None);
             }
             s += 1;
@@ -334,9 +342,10 @@ impl<'a> Matcher<'a> {
 
     fn match_capture(&mut self, s: usize, digit: u8) -> Found<Option<usize>> {
         let at = self.check_capture(digit)?;
-        let Length::Bytes(length) = self.captures[at].length else {
-            return Err(error(&format!("invalid capture index %{}", at + 1)));
-        };
+        // Lua reads a position capture's length as a size no subject has left, so it matches
+        // nothing.
+        let Length::Bytes(length) = self.captures[at].length else { return Ok(None) };
+        self.step_by(length)?;
         let start = self.captures[at].start;
         let captured = &self.subject[start..start + length];
         Ok(self.subject.get(s..s + length).filter(|here| *here == captured).map(|_| s + length))
@@ -568,7 +577,14 @@ enum Replacement {
     Function(Function),
 }
 
-fn gsub(lua: &Lua, args: &MultiValue, charge: &Charge) -> mlua::Result<MultiValue> {
+/// `string.gsub`. Its result is built outside Lua's allocator, so it is held to what is left of
+/// the state's `memory_bytes`, as Lua's own buffer would be.
+fn gsub(
+    lua: &Lua,
+    args: &MultiValue,
+    charge: &Charge,
+    memory_bytes: usize,
+) -> mlua::Result<MultiValue> {
     let subject = text(lua, args.front(), 1, "gsub")?;
     let pattern = text(lua, args.get(1), 2, "gsub")?;
     let replacement = match args.get(2) {
@@ -599,7 +615,6 @@ fn gsub(lua: &Lua, args: &MultiValue, charge: &Charge) -> mlua::Result<MultiValu
                 count += 1;
                 // A function or table replacement runs Lua, which the hook charges itself.
                 matcher.settle().map_err(mlua::Error::runtime)?;
-                matcher.steps = 0;
                 replace(lua, &matcher, &replacement, s, e, &mut out)?;
                 s = e;
                 last = Some(e);
@@ -609,6 +624,9 @@ fn gsub(lua: &Lua, args: &MultiValue, charge: &Charge) -> mlua::Result<MultiValu
                 s += 1;
             }
             _ => break,
+        }
+        if out.len() > memory_bytes.saturating_sub(lua.used_memory()) {
+            return Err(mlua::Error::runtime("not enough memory"));
         }
         if anchored {
             break;
@@ -686,7 +704,7 @@ fn replace(
 
 /// Puts the four functions in the state's `string` table, which is also the `__index` of every
 /// string, so `s:find(p)` reaches them too.
-pub(crate) fn install(lua: &Lua, charge: &Charge) -> mlua::Result<()> {
+pub(crate) fn install(lua: &Lua, charge: &Charge, memory_bytes: usize) -> mlua::Result<()> {
     let string: Table = lua.globals().get("string")?;
     let charging = Arc::clone(charge);
     string.set(
@@ -710,7 +728,9 @@ pub(crate) fn install(lua: &Lua, charge: &Charge) -> mlua::Result<()> {
     let charging = Arc::clone(charge);
     string.set(
         "gsub",
-        lua.create_function(move |lua, args: MultiValue| gsub(lua, &args, &charging))?,
+        lua.create_function(move |lua, args: MultiValue| {
+            gsub(lua, &args, &charging, memory_bytes)
+        })?,
     )?;
     Ok(())
 }
@@ -787,6 +807,8 @@ mod tests {
         r#"("abc"):find("%fa")"#,
         r#"("abc"):find("%1")"#,
         r#"("abc"):find("(a)%2")"#,
+        r#"("aa"):find("()%1")"#,
+        r#"("xaa"):match("()a%1")"#,
         "(12345):find(34)",
         r#"("abc"):find("b", 1.0)"#,
         r#"("abc"):find(nil)"#,
@@ -820,26 +842,43 @@ mod tests {
         let stock = Lua::new();
         let ported = Lua::new();
         let free: Charge = Arc::new(|_| Ok(()));
-        install(&ported, &free).unwrap();
+        install(&ported, &free, usize::MAX).unwrap();
         for call in CALLS {
             assert_eq!(render(&ported, call), render(&stock, call), "{call}");
         }
     }
 
     #[test]
-    fn a_spent_budget_stops_a_match_that_backtracks() {
+    fn a_substitution_stops_at_the_memory_left() {
+        let lua = Lua::new();
+        let free: Charge = Arc::new(|_| Ok(()));
+        install(&lua, &free, lua.used_memory() + 1024 * 1024).unwrap();
+        let error =
+            lua.load(r#"return ("x"):rep(1000):gsub("x", ("y"):rep(10000))"#).exec().unwrap_err();
+        assert!(error.to_string().contains("not enough memory"), "{error}");
+    }
+
+    /// A state whose matcher fails once it has been charged a million steps.
+    fn budgeted() -> Lua {
         let lua = Lua::new();
         let charged = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let counting = Arc::clone(&charged);
         let charge: Charge = Arc::new(move |steps| {
-            let total = counting.fetch_add(steps, std::sync::atomic::Ordering::Relaxed) + steps;
+            let total = charged.fetch_add(steps, std::sync::atomic::Ordering::Relaxed) + steps;
             if total > 1_000_000 { Err("spent".to_string()) } else { Ok(()) }
         });
-        install(&lua, &charge).unwrap();
-        let error = lua
-            .load(r#"return ("a"):rep(200000):find(("(.-)"):rep(8) .. "x")"#)
-            .exec()
-            .unwrap_err();
-        assert!(error.to_string().contains("spent"), "{error}");
+        install(&lua, &charge, usize::MAX).unwrap();
+        lua
+    }
+
+    #[test]
+    fn a_spent_budget_stops_a_match_that_backtracks() {
+        for slow in [
+            r#"("a"):rep(200000):find(("(.-)"):rep(8) .. "x")"#,
+            // A long set costs its length at every position it is tried.
+            r#"("a"):rep(20000):find("[" .. ("b"):rep(20000) .. "]*x")"#,
+        ] {
+            let error = budgeted().load(format!("return {slow}")).exec().unwrap_err();
+            assert!(error.to_string().contains("spent"), "{slow}: {error}");
+        }
     }
 }
