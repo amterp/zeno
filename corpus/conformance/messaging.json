@@ -1195,13 +1195,13 @@
       ] },
       "expect": { "said": [
         "p1 idle",
-        "@human made council (#3)",
+        "@human made council, which changed nothing",
         "director joined council",
-        "@human changed the members of council (#5); added p1",
-        "director posted #6 to council; woke p1 [council #6-6 x1 to-you:1 from director] rung p1",
-        "p1 read council: #6 director->p1: brief",
+        "@human changed the members of council (#4); added p1",
+        "director posted #5 to council; woke p1 [council #5-5 x1 to-you:1 from director] rung p1",
+        "p1 read council: #5 director->p1: brief",
         "tracer joined council",
-        "tracer posted #9 to council; woke director [council #9-9 x1 to-you:0 from tracer]",
+        "tracer posted #8 to council; woke director [council #8-8 x1 to-you:0 from tracer]",
         "restarted",
         "@human human, director alive, tracer alive (idle)"
       ] }
@@ -1216,7 +1216,7 @@
         {"do": "who"}
       ] },
       "expect": { "said": [
-        "@human made council (#3)",
+        "@human made council, which changed nothing",
         "scout registered",
         "refused not_permitted tracer join council (only director,@human)",
         "@human human, scout alive"
@@ -1232,7 +1232,7 @@
         {"session": "s1", "do": "read", "group": "council"}
       ] },
       "expect": { "said": [
-        "@human made council (#3)",
+        "@human made council, which changed nothing",
         "scout registered",
         "refused not_a_member scout council, added by director,@human",
         "refused not_a_member scout council, added by director,@human"
@@ -1256,16 +1256,16 @@
         {"session": "sb", "do": "read"}
       ] },
       "expect": { "said": [
-        "@human made council (#3)",
+        "@human made council, which changed nothing",
         "director joined council",
         "builder registered",
-        "@human changed the members of council (#5); added builder",
-        "director posted #6 to council; woke builder [council #6-6 x1 to-you:1 from director]",
-        "@human changed the members of council (#7); removed builder",
-        "director posted #8 to council",
-        "ready council #6-6 x1 to-you:1 from director",
+        "@human changed the members of council (#4); added builder",
+        "director posted #5 to council; woke builder [council #5-5 x1 to-you:1 from director]",
+        "@human changed the members of council (#6); removed builder",
+        "director posted #7 to council",
+        "ready council #5-5 x1 to-you:1 from director",
         "restarted",
-        "builder read council: #6 director->builder: you are done",
+        "builder read council: #5 director->builder: you are done",
         "refused not_a_member builder council, added by director,@human",
         "builder read nothing"
       ] }
@@ -1338,14 +1338,14 @@
         {"do": "members", "group": "council", "remove": ["builder"]}
       ] },
       "expect": { "said": [
-        "@human made council (#3)",
+        "@human made council, which changed nothing",
         "director joined council",
         "builder registered",
         "critic registered",
-        "@human changed the members of council (#6); added builder,critic",
+        "@human changed the members of council (#5); added builder,critic",
         "refused not_permitted builder leave council (only director,@human)",
         "refused not_permitted builder leave council (only director,@human)",
-        "@human changed the members of council (#7); removed builder"
+        "@human changed the members of council (#6); removed builder"
       ] }
     },
     {
@@ -1361,7 +1361,7 @@
         "planner registered",
         "refused not_permitted planner make council (only director,@human)",
         "director registered",
-        "director made council (#3)"
+        "director made council, which changed nothing"
       ] }
     },
     {
@@ -1397,13 +1397,13 @@
         {"session": "sb", "do": "post", "group": "council", "to": ["director"], "body": "done"}
       ] },
       "expect": { "said": [
-        "@human made council (#3)",
+        "@human made council, which changed nothing",
         "director joined council",
         "builder registered",
         "critic registered",
-        "@human changed the members of council (#6); added builder,critic",
+        "@human changed the members of council (#5); added builder,critic",
         "refused not_allowed critic council (may address director,@human)",
-        "builder posted #7 to council; woke director [council #7-7 x1 to-you:1 from builder]"
+        "builder posted #6 to council; woke director [council #6-6 x1 to-you:1 from builder]"
       ] }
     },
     {
@@ -1420,14 +1420,14 @@
         {"session": "sb", "do": "post", "group": "council", "body": "done"}
       ] },
       "expect": { "said": [
-        "@human made council (#3)",
+        "@human made council, which changed nothing",
         "director joined council",
         "builder registered",
         "critic registered",
-        "@human changed the members of council (#6); added builder,critic",
-        "director posted #7 to council; woke builder [council #7-7 x1 to-you:0 from director], critic [council #7-7 x1 to-you:0 from director]",
-        "builder read council: #6 critic joined | #7 director: plan",
-        "builder posted #8 to council; woke director [council #8-8 x1 to-you:0 from builder]"
+        "@human changed the members of council (#5); added builder,critic",
+        "director posted #6 to council; woke builder [council #6-6 x1 to-you:0 from director], critic [council #6-6 x1 to-you:0 from director]",
+        "builder read council: #5 critic joined | #6 director: plan",
+        "builder posted #7 to council; woke director [council #7-7 x1 to-you:0 from builder]"
       ] }
     },
     {
@@ -1446,16 +1446,16 @@
         {"session": "sd", "do": "post", "group": "council", "to": ["@human"], "body": "ship it?"}
       ] },
       "expect": { "said": [
-        "@human made council (#3)",
+        "@human made council, which changed nothing",
         "director joined council",
         "builder registered",
         "critic registered",
-        "@human changed the members of council (#6); added builder,critic",
-        "director posted #7 to council; woke builder [council #7-7 x1 to-you:0 from director], critic [council #7-7 x1 to-you:0 from director]",
-        "critic read council: #7 director: builder takes the lexer, critic the tests",
-        "@human posted #8 to council; woke critic [council #8-8 x1 to-you:1 from @human]",
-        "director read council: #5 builder joined | #6 critic joined | #8 @human->critic: check the fuzz cases too",
-        "director posted #9 to council; waiting @human [council #9-9 x1 to-you:1 from director] for the windows"
+        "@human changed the members of council (#5); added builder,critic",
+        "director posted #6 to council; woke builder [council #6-6 x1 to-you:0 from director], critic [council #6-6 x1 to-you:0 from director]",
+        "critic read council: #6 director: builder takes the lexer, critic the tests",
+        "@human posted #7 to council; woke critic [council #7-7 x1 to-you:1 from @human]",
+        "director read council: #4 builder joined | #5 critic joined | #7 @human->critic: check the fuzz cases too",
+        "director posted #8 to council; waiting @human [council #8-8 x1 to-you:1 from director] for the windows"
       ] }
     },
     {
@@ -1538,16 +1538,16 @@
         {"session": "sd", "do": "resume", "group": "council"}
       ] },
       "expect": { "said": [
-        "@human made council (#3)",
+        "@human made council, which changed nothing",
         "director joined council",
         "builder registered",
         "critic registered",
-        "@human changed the members of council (#6); added builder,critic",
+        "@human changed the members of council (#5); added builder,critic",
         "refused not_permitted stranger join council (only director,@human)",
         "refused not_permitted builder set the policy of council (only director,@human)",
         "refused not_permitted builder pause council (only director,@human)",
-        "director paused council (#7)",
-        "director resumed council (#8)"
+        "director paused council (#6)",
+        "director resumed council (#7)"
       ] }
     },
     {
@@ -1872,18 +1872,18 @@
       ] },
       "expect": { "said": [
         "p1 working",
-        "@human made chatter (#3)",
+        "@human made chatter, which changed nothing",
         "b joined chatter",
         "a joined chatter",
-        "a posted #6 to chatter; woke b [chatter #6-6 x1 to-you:0 when-idle:1 from a] rung p1",
-        "a posted #7 to chatter; woke b [chatter #6-7 x2 to-you:0 when-idle:1 from a] rung p1",
-        "b read chatter: #5 a joined | #6 a (when idle): when you are done | #7 a: now, please",
+        "a posted #5 to chatter; woke b [chatter #5-5 x1 to-you:0 when-idle:1 from a] rung p1",
+        "a posted #6 to chatter; woke b [chatter #5-6 x2 to-you:0 when-idle:1 from a] rung p1",
+        "b read chatter: #4 a joined | #5 a (when idle): when you are done | #6 a: now, please",
         "refused policy chatter (only a)",
-        "@human made urgent (#3)",
+        "@human made urgent, which changed nothing",
         "b joined urgent",
         "a joined urgent",
-        "b posted #6 to urgent; woke a [urgent #6-6 x1 to-you:0 when-idle:1 from b]",
-        "b posted #7 to urgent; woke a [urgent #6-7 x2 to-you:0 when-idle:1 from b]"
+        "b posted #5 to urgent; woke a [urgent #5-5 x1 to-you:0 when-idle:1 from b]",
+        "b posted #6 to urgent; woke a [urgent #5-6 x2 to-you:0 when-idle:1 from b]"
       ] }
     },
     {
@@ -1900,14 +1900,14 @@
         {"do": "post", "group": "council", "body": "me too", "delivery": "now"}
       ] },
       "expect": { "said": [
-        "@human made council (#3)",
+        "@human made council, which changed nothing",
         "director joined council",
         "builder joined council",
         "refused policy council (only director,@human)",
-        "builder posted #6 to council; woke director [council #6-6 x1 to-you:0 when-idle:1 from builder]; waiting @human [council #6-6 x1 to-you:0 when-idle:1 from builder] for the windows",
-        "director read council: #5 builder joined | #6 builder (when idle): look when you can",
-        "director posted #7 to council; woke builder [council #7-7 x1 to-you:0 from director]; waiting @human [council #6-7 x2 to-you:0 when-idle:1 from builder,director] for the windows",
-        "@human posted #8 to council; woke director [council #8-8 x1 to-you:0 from @human]; already woken builder"
+        "builder posted #5 to council; woke director [council #5-5 x1 to-you:0 when-idle:1 from builder]; waiting @human [council #5-5 x1 to-you:0 when-idle:1 from builder] for the windows",
+        "director read council: #4 builder joined | #5 builder (when idle): look when you can",
+        "director posted #6 to council; woke builder [council #6-6 x1 to-you:0 from director]; waiting @human [council #5-6 x2 to-you:0 when-idle:1 from builder,director] for the windows",
+        "@human posted #7 to council; woke director [council #7-7 x1 to-you:0 from @human]; already woken builder"
       ] }
     },
     {
@@ -1978,13 +1978,13 @@
         {"do": "groups"}
       ] },
       "expect": { "said": [
-        "@human made council (#3)",
+        "@human made council, which changed nothing",
         "director joined council",
         "builder registered",
-        "@human changed the members of council (#5); added builder",
+        "@human changed the members of council (#4); added builder",
         "refused not_permitted builder delete council (only director,@human)",
         "refused no_such_group nothing",
-        "director deleted council (5 entries); let go @human,builder,director",
+        "director deleted council (4 entries); let go @human,builder,director",
         ""
       ] }
     },

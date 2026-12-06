@@ -1001,7 +1001,7 @@ impl<S: Store> Messaging<S> {
             {
                 self.permitted(group, &name, Action::Join)?;
             }
-            let initial = self.group_defaults.get(Some(group)).cloned();
+            let initial = self.group_defaults.resolve(Some(group));
             created = self.ensure_group(group, &name, initial, now_ms)?;
             let after = self.groups[group].head();
             self.add_member(group, &name, now_ms)?;
@@ -1035,10 +1035,8 @@ impl<S: Store> Messaging<S> {
     }
 
     fn may_join_new(&self, group: &str, name: &str) -> Result<(), Refusal> {
-        if !self.groups.contains_key(group)
-            && let Some(policy) = self.group_defaults.get(Some(group))
-        {
-            policy.member(group, name, Action::Join)?;
+        if !self.groups.contains_key(group) {
+            self.group_defaults.resolve(Some(group)).member(group, name, Action::Join)?;
         }
         Ok(())
     }
@@ -1452,7 +1450,7 @@ impl<S: Store> Messaging<S> {
             group
         } else {
             let group = self.pair_name(&[&to])?;
-            let initial = self.group_defaults.get(None).cloned();
+            let initial = self.group_defaults.resolve(None);
             self.ensure_group(&group, MUSTER, initial, now_ms)?;
             self.add_member(&group, &to, now_ms)?;
             group
@@ -1560,7 +1558,7 @@ impl<S: Store> Messaging<S> {
             return Ok(group);
         }
         let group = self.pair_name(&[one, other])?;
-        let initial = self.group_defaults.get(None).cloned();
+        let initial = self.group_defaults.resolve(None);
         self.ensure_group(&group, MUSTER, initial, now_ms)?;
         self.add_member(&group, one, now_ms)?;
         self.add_member(&group, other, now_ms)?;
@@ -2099,18 +2097,14 @@ impl<S: Store> Messaging<S> {
         let by = self.identify(caller, presence)?;
         // Its maker is its only member, so a policy that gives the maker no say would leave a
         // group nobody in it can add to, leave or change.
-        let initial = policy.is_none().then(|| self.group_defaults.get(Some(group))).flatten();
-        if let Some(effective) = policy.as_ref().or(initial) {
-            effective.member(group, &by, Action::Make)?;
-        }
-        self.ensure_group(group, &by, initial.cloned(), now_ms)?;
+        // An explicit policy wins over every declaration, and is the creation entry's own, so the
+        // group never exists under any other.
+        let initial = policy.unwrap_or_else(|| self.group_defaults.resolve(Some(group)));
+        initial.member(group, &by, Action::Make)?;
+        self.ensure_group(group, &by, initial, now_ms)?;
         self.add_member(group, &by, now_ms)?;
-        let mut seq = None;
-        if let Some(policy) = policy.filter(|policy| *policy != Policy::default()) {
-            seq = Some(self.set_policy(group, &by, policy, now_ms)?);
-        }
         self.save()?;
-        Ok(Changed::by(&by, group, seq))
+        Ok(Changed::by(&by, group, None))
     }
 
     /// Replaces a group's policy but for whether it is paused, which only `pause` and `resume`
@@ -3321,7 +3315,7 @@ impl<S: Store> Messaging<S> {
         &mut self,
         name: &str,
         by: &str,
-        initial: Option<Policy>,
+        initial: Policy,
         now_ms: u64,
     ) -> Result<bool, Refusal> {
         if self.groups.contains_key(name) {
@@ -3346,7 +3340,7 @@ impl<S: Store> Messaging<S> {
         }
         // Written whole, whatever it is: a policy read back from fewer fields would take today's
         // default for the rest, and change when that default does.
-        let policy = initial.unwrap_or_default();
+        let policy = initial;
         let initial_policy = Some(Box::new(policy.clone()));
         let group = Group { policy, members: BTreeSet::new(), log: Vec::new(), home: None, after };
         self.groups.insert(name.to_string(), group);
@@ -3472,14 +3466,12 @@ impl<S: Store> Messaging<S> {
                 let group = self.pair_name(&everyone)?;
                 let initial = if let Some(kept) = self.groups.get(&group) {
                     kept.policy.delivery_for(&group, author, addressees, delivery)?;
-                    None
+                    kept.policy.clone()
                 } else {
-                    let initial = self.group_defaults.get(None);
-                    if let Some(policy) = initial {
-                        policy.member(&group, author, Action::Make)?;
-                        policy.delivery_for(&group, author, addressees, delivery)?;
-                    }
-                    initial.cloned()
+                    let initial = self.group_defaults.resolve(None);
+                    initial.member(&group, author, Action::Make)?;
+                    initial.delivery_for(&group, author, addressees, delivery)?;
+                    initial
                 };
                 self.ensure_group(&group, author, initial, now_ms)?;
                 for name in everyone {

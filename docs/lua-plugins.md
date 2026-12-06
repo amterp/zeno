@@ -1054,39 +1054,41 @@ and a prompt typed twice is visible to the person where a wake that never came i
 
 ### 11.8 Policies for new conversations
 
-This is how declarations work today. [`contracts.md`](contracts.md), section 5.10, changes three
-things: declarations merge field by field, a plugin may declare again when its settings change,
-and the daemon's fallback is the `conversation` plugin's declaration.
-
-Declare group defaults once during plugin initialization. Both `default` and `named` are optional.
-The named rules apply when `group new` or `join` creates a group with that name, ignoring ASCII
-case. A group an addressed post or a Muster notice creates uses the general default.
+A plugin declares the policy new groups start with in `init.lua`, and may declare again from a
+`config.changed` listener, so a changed setting reaches the next group without a reload. Each call
+replaces the plugin's earlier one. Calling it from any other handler is an error. Both `default`
+and `named` are optional. A named rule applies when `group new` or `join` creates a group with that
+name, ignoring ASCII case. A group an addressed post or a Muster notice creates uses the default.
 
 ```lua
 muster.group_defaults{
   default = { delivery = "when_idle" },
-  named = { review = { delivery = "when_idle", may_override = { "director", "@human" } } },
+  named = { review = { may_override = { "director", "@human" } } },
 }
 ```
 
-Each policy takes the same fields as a policy file. Lua spells the deferred delivery mode
-`when_idle`. An omitted field takes the daemon's default for that field. An empty list of recipients, roles or members is allowed. A misspelled field,
-invalid name, or duplicate group name in a declaration fails to load the plugin. Write names as
-the group's home sees them, including `name@machine` for a remote participant. Use `*` and
-`@human` as in a policy file.
+Each policy takes the fields of a policy file, and only the fields given count. Lua spells the
+deferred delivery mode `when_idle`. An empty table stands for an empty list of recipients, roles
+or members, and an empty list given replaces the one under it. A misspelled field, invalid name, or
+duplicate group name in a declaration fails the call.
 
-The most recently loaded provider in plugin order wins for each named rule and for the general
-default. A named rule takes precedence over the general default. An explicit `group new --policy`
-takes precedence over all declarations. Group creation uses the daemon's default before the first
-declaration is published or when no running plugin supplies a policy. A fresh remote daemon receives
-user plugins and settings when a window attaches. Declarations read root plugin settings during
-initialization. To update a declaration from changed settings, let the runtime reload the plugin.
-A plugin that listens for `config.changed` keeps the declaration it made when it loaded.
+A new group's policy is built in layers: the daemon's own fallback (every member rings and may
+address everyone and the person, anyone manages the group, delivery is `now`), then every running
+plugin's `default` laid over it field by field, then the named rule for the group's name laid over
+that. Plugins are merged built-in first, then from packages, `~/.muster/plugins/` and `init.lua`,
+and in name order within a layer, a later one's field replacing an earlier one's. So a rule that
+gives only `may_override` keeps the default's `delivery`. The built-in `conversation` plugin
+declares nothing unless `[plugins.conversation]` sets `delivery`, so a group made before any plugin
+loads starts as one made after. An explicit `group new --policy` wins over every declaration.
+
+Write names as the group's home sees them, including `name@machine` for a remote participant. Use
+`*` and `@human` as in a policy file. A fresh remote daemon receives user plugins and settings when
+a window attaches.
 
 The home daemon checks admission and the first post against the chosen policy before creating a
-group. It records the starting policy with the group, so a reload or restart of a plugin changes
-only the settings of future groups. To change a group that exists, use `group set`, `pause`, or
-`resume`. Replicas use the policy committed by the group's home.
+group. It records the whole starting policy with the group, so a later declaration changes only
+future groups. To change a group that exists, use `group set`, `pause`, or `resume`. Replicas use
+the policy committed by the group's home.
 
 ## 12. The three UI slots
 
@@ -1213,7 +1215,7 @@ end)
 | Call | |
 |---|---|
 | `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane. |
-| `t.group_default([name])` | Reads the plugin's declared policy for that group or the general default. Returns nil when neither is declared. |
+| `t.group_default([name])` | Returns the policy a new group of that name, or with no name, would start with: the daemon's fallback with the plugin's declaration laid over it. |
 | `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.session(pane, id, change)`, `t.turn(pane, {...})`, `t.orphan(pane, maker)` | Change a pane. |
 | `t.lifecycle(pane, {...})` | Change a helper's observed facts, update its lifecycle revision and deliver the observation. |
 | `t.post{...}`, `t.read(member, group, through)`, `t.holding(member, group, {...})`, `t.busy(participant, answer)`, `t.reach(in_reach)` | Change messaging. `t.read` part way moves a member's first unread message. |

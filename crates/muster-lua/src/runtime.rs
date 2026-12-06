@@ -313,6 +313,8 @@ pub struct Runtime {
     slots: Vec<Slot>,
     action_revision: u64,
     group_defaults_revision: u64,
+    /// Set while a `config.changed` listener runs.
+    reconfiguring: bool,
     shadowed: Vec<LoadReport>,
     settings: Settings,
     quiesced: bool,
@@ -388,6 +390,7 @@ impl Runtime {
             slots: Vec::new(),
             action_revision: 0,
             group_defaults_revision: 0,
+            reconfiguring: false,
             shadowed: Vec::new(),
             settings: Settings::default(),
             quiesced: false,
@@ -1026,7 +1029,10 @@ impl Runtime {
                     }
                 };
                 total.ran += 1;
-                if self.run(index, &Handler::Listener(at), &func, event).is_err() {
+                self.reconfiguring = observation.kind == Kind::ConfigChanged;
+                let failed = self.run(index, &Handler::Listener(at), &func, event).is_err();
+                self.reconfiguring = false;
+                if failed {
                     total.failed += 1;
                 }
             }
@@ -1141,12 +1147,13 @@ impl Runtime {
             return Err("the plugin is not loaded".to_string());
         };
         let shared = Arc::clone(&loaded.shared);
-        shared.begin(Phase::Handling, self.env.limits().handler_instructions, others_bytes);
+        let phase = if self.reconfiguring { Phase::Reconfiguring } else { Phase::Handling };
+        shared.begin(phase, self.env.limits().handler_instructions, others_bytes);
         let started = self.env.clock.monotonic();
         let result = func.call::<MultiValue>(args);
         let now = self.env.clock.monotonic();
 
-        let (spent, out_of_memory, save, emitted) = {
+        let (spent, out_of_memory, save, emitted, declared) = {
             let mut state = shared.state();
             state.phase = Phase::Idle;
             (
@@ -1154,8 +1161,12 @@ impl Runtime {
                 std::mem::take(&mut state.out_of_memory),
                 std::mem::take(&mut state.save_now),
                 std::mem::take(&mut state.emitted),
+                std::mem::take(&mut state.defaults_declared),
             )
         };
+        if declared {
+            self.group_defaults_revision += 1;
+        }
         let id = shared.id().clone();
         self.emitted.extend(emitted.into_iter().map(|observation| (id.clone(), observation)));
 
@@ -1529,9 +1540,13 @@ impl Runtime {
         self.group_defaults_revision
     }
 
+    /// Every running plugin's declaration, merged field by field: built-in plugins first, then
+    /// pushed, then the user's, and by plugin name within a layer, so a later one's field wins.
     pub fn group_defaults(&self) -> GroupDefaults {
+        let mut running: Vec<&Loaded> = self.running().collect();
+        running.sort_by_key(|loaded| (loaded.shared.source.layer, loaded.shared.id().as_str()));
         let mut combined = GroupDefaults::default();
-        for loaded in self.running() {
+        for loaded in running {
             if let Some(defaults) = &loaded.shared.state().group_defaults {
                 combined.overlay(defaults);
             }

@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use muster_msg::{
     Action, Answering, Call, Caller, Caught, Delivery, Draft, Entry, Found, GroupDefaults, HUMAN,
     Inbox, Joined, Liveness, MUSTER, Member, Memory, Messaging, MusterPost, Operation, Participant,
-    Peer, Policy, Posted, Presence, Reach, Refusal, Reply, Route, Settled, Tell, Unread, Via, Wake,
-    What,
+    Peer, Policy, PolicyFields, Posted, Presence, Reach, Refusal, Reply, Route, Settled, Tell,
+    Unread, Via, Wake, What,
 };
 
 #[derive(Default)]
@@ -2359,12 +2359,15 @@ fn a_replica_reads_lua_group_defaults_before_a_later_policy_change() {
             ..Policy::default()
         };
         wire.laptop.set_group_defaults(
-            GroupDefaults::new(None, BTreeMap::from([("Review".to_string(), initial.clone())]))
-                .unwrap(),
+            GroupDefaults::new(
+                PolicyFields::default(),
+                BTreeMap::from([("Review".to_string(), initial.clone().into())]),
+            )
+            .unwrap(),
         );
         let local = Policy { ring: BTreeMap::new(), ..Policy::default() };
         wire.devenv
-            .set_group_defaults(GroupDefaults::new(Some(local.clone()), BTreeMap::new()).unwrap());
+            .set_group_defaults(GroupDefaults::new(local.clone().into(), BTreeMap::new()).unwrap());
         wire.join(Side::Laptop, &builder, Some("builder"), "review");
         wire.join(Side::Devenv, &critic, Some("critic"), "review");
         assert_eq!(wire.devenv.policy("review@lap").unwrap().ring["*"], ["critic"]);
@@ -2438,7 +2441,7 @@ fn a_replica_of_a_recreated_group_drops_the_previous_lua_policy() {
     let mut wire = Wire::new();
     let (builder, critic) = (session("builder"), session("critic"));
     let quiet = Policy { ring: BTreeMap::new(), ..Policy::default() };
-    wire.laptop.set_group_defaults(GroupDefaults::new(Some(quiet), BTreeMap::new()).unwrap());
+    wire.laptop.set_group_defaults(GroupDefaults::new(quiet.into(), BTreeMap::new()).unwrap());
     wire.join(Side::Laptop, &builder, Some("builder"), "review");
     wire.join(Side::Devenv, &critic, Some("critic"), "review");
     let head = wire.devenv.log("review@lap", 0).unwrap().last().unwrap().seq;

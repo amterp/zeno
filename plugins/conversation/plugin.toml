@@ -1,5 +1,8 @@
 name = "conversation"
 version = "1.0.0"
 api = "0.2"
-summary = "Sets the starting policy for new group conversations."
-impact = "New groups use the default from another provider or the daemon."
+summary = "Sets the delivery new group conversations start with."
+impact = "New groups start with the daemon's own delivery, now, whatever [plugins.conversation] says."
+
+[settings]
+delivery = { type = "enum", values = ["now", "when_idle"], optional = true }

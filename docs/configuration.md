@@ -703,6 +703,20 @@ Before Muster 0.31 the two were root keys called `compact_at` and `compact_nudge
 keys inside `[harness.<name>]` and `[[directory]]`. A file that still has them is refused, saying
 what to write instead.
 
+**`[plugins.conversation]` sets how new groups deliver.** The `conversation` plugin reads its
+one key and declares it as the default every new group starts with (`muster docs plugins`):
+
+```toml
+[plugins.conversation]
+delivery = "when_idle"         # or "now", the daemon's own default
+```
+
+`delivery` says whether a post reaches an agent at once or once it is idle, as `muster msg group
+set` does for one group (`muster docs msg`). It applies to groups made after the change, without
+a restart; a group keeps the policy it was made with. Left out, new groups take the daemon's
+fallback. The rest of a starting policy, who rings whom and who may override, takes a Lua
+declaration (`muster.group_defaults`, section 11.8 of `docs/lua-plugins.md`).
+
 **`[plugins.<name>]` holds a Lua plugin's settings, and the `init.lua` beside this file is a
 plugin of your own** (`muster docs plugins`). Each table takes the keys its plugin's `plugin.toml`
 declares, with a value of the type it declares, and every plugin takes `enabled`.

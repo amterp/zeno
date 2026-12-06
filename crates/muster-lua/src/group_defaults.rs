@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use muster_msg::{GroupDefaults, Policy};
+use muster_msg::{GroupDefaults, PolicyFields};
 use serde::Deserialize;
 
 use crate::host::{Json, JsonMap};
@@ -14,50 +14,44 @@ struct Declaration {
 
 pub(crate) fn parse(value: Json) -> Result<GroupDefaults, String> {
     let declaration: Declaration = serde_json::from_value(value).map_err(|err| err.to_string())?;
-    let default = declaration.default.map(policy).transpose()?;
+    let default = declaration.default.map(fields).transpose()?.unwrap_or_default();
     let named = declaration
         .named
         .into_iter()
         .map(|(name, value)| {
-            let policy = policy(value).map_err(|error| format!("policy for `{name}`: {error}"))?;
-            Ok((name, policy))
+            let fields = fields(value).map_err(|error| format!("policy for `{name}`: {error}"))?;
+            Ok((name, fields))
         })
         .collect::<Result<_, String>>()?;
     GroupDefaults::new(default, named)
 }
 
-fn policy(value: Json) -> Result<Policy, String> {
-    let Json::Object(fields) = value else {
+/// A Lua table of policy fields, where an empty table is an empty list and `delivery` is spelled
+/// as `muster msg group policy` spells it.
+fn fields(value: Json) -> Result<PolicyFields, String> {
+    let Json::Object(mut fields) = value else {
         return Err("expected a table of policy fields".to_string());
     };
-    let Json::Object(mut merged) =
-        serde_json::to_value(Policy::default()).expect("a policy serializes")
-    else {
-        unreachable!("a policy serializes as an object");
-    };
-    for (key, mut value) in fields {
-        let default =
-            merged.get_mut(&key).ok_or_else(|| format!("unknown policy field `{key}`"))?;
-        if default.is_array() || key == "may_override" {
-            empty_list(&mut value);
-        }
-        if key == "delivery" {
-            value = match value.as_str() {
-                Some("now") => value,
-                Some("when_idle") => Json::from("when-idle"),
-                _ => return Err("delivery is 'now' or 'when_idle'".to_string()),
-            };
-        }
-        if default.is_object()
-            && let Json::Object(roles) = &mut value
-        {
-            for recipients in roles.values_mut() {
-                empty_list(recipients);
+    for (key, value) in &mut fields {
+        match key.as_str() {
+            "membership" | "may_override" => empty_list(value),
+            "ring" | "allow" => {
+                if let Json::Object(roles) = value {
+                    roles.values_mut().for_each(empty_list);
+                }
             }
+            "delivery" => {
+                *value = match value.as_str() {
+                    Some("now") => Json::from("now"),
+                    Some("when_idle") => Json::from("when-idle"),
+                    _ => return Err("delivery is 'now' or 'when_idle'".to_string()),
+                };
+            }
+            "paused" => {}
+            _ => return Err(format!("unknown policy field `{key}`")),
         }
-        *default = value;
     }
-    serde_json::from_value(Json::Object(merged)).map_err(|err| err.to_string())
+    serde_json::from_value(Json::Object(fields)).map_err(|err| err.to_string())
 }
 
 fn empty_list(value: &mut Json) {

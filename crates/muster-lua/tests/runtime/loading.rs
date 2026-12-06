@@ -110,7 +110,7 @@ fn a_group_defaults_declaration_with_invalid_rules_fails_to_load() {
 }
 
 #[test]
-fn group_defaults_follow_load_order_and_fall_back_when_a_provider_is_lost() {
+fn group_defaults_merge_field_by_field_and_fall_back_when_a_provider_is_lost() {
     let mut bench = Bench::new();
     let builtin = plugin_in(
         Layer::Builtin,
@@ -124,29 +124,89 @@ fn group_defaults_follow_load_order_and_fall_back_when_a_provider_is_lost() {
         builtin.clone(),
         plugin(
             "mine",
-            "muster.group_defaults{ default = {}, named = { review = { may_override = {} } } }",
+            r#"muster.group_defaults{
+                default = { membership = { "director" } },
+                named = { review = { may_override = {} } },
+            }"#,
         ),
     ]);
     let defaults = bench.runtime.group_defaults();
-    assert_eq!(defaults.get(None).unwrap().delivery, Delivery::Now);
-    assert!(defaults.get(Some("REVIEW")).unwrap().may_override.as_ref().unwrap().is_empty());
-    assert!(defaults.get(Some("audit")).unwrap().may_override.as_ref().unwrap().is_empty());
+    let default = defaults.resolve(None);
+    assert_eq!(default.delivery, Delivery::WhenIdle, "a field left out does not replace");
+    assert_eq!(default.membership, ["director"]);
+    let review = defaults.resolve(Some("REVIEW"));
+    assert_eq!(review.may_override, Some(Vec::new()), "an empty list replaces");
+    assert_eq!(review.delivery, Delivery::WhenIdle, "a named rule keeps the default's fields");
+    assert_eq!(review.membership, ["director"]);
+    assert_eq!(defaults.resolve(Some("audit")).may_override, Some(Vec::new()));
 
     let mine = PluginId::new("mine").unwrap();
     let revision = bench.runtime.group_defaults_revision();
     bench.runtime.disable(&mine);
     assert_ne!(bench.runtime.group_defaults_revision(), revision);
     let defaults = bench.runtime.group_defaults();
-    assert_eq!(defaults.get(None).unwrap().delivery, Delivery::WhenIdle);
-    assert_eq!(defaults.get(Some("review")).unwrap().may_override, Some(vec!["maker".to_string()]));
+    assert_eq!(defaults.resolve(None).membership, ["*"]);
+    assert_eq!(defaults.resolve(Some("review")).may_override, Some(vec!["maker".to_string()]));
 
     bench.runtime.enable(&mine);
-    assert_eq!(bench.runtime.group_defaults().get(None).unwrap().delivery, Delivery::Now);
+    assert_eq!(bench.runtime.group_defaults().resolve(None).membership, ["director"]);
     bench.load(&[
         builtin,
-        plugin("mine", "muster.group_defaults{ default = {} }; error('broken plugin')"),
+        plugin("mine", "muster.group_defaults{ default = { delivery = 'now' } }; error('broken')"),
     ]);
-    assert_eq!(bench.runtime.group_defaults().get(None).unwrap().delivery, Delivery::WhenIdle);
+    let default = bench.runtime.group_defaults().resolve(None);
+    assert_eq!(default.delivery, Delivery::WhenIdle);
+    assert_eq!(default.membership, ["*"]);
+}
+
+#[test]
+fn within_a_layer_the_plugin_later_in_name_order_wins_a_field() {
+    let mut bench = Bench::new();
+    bench.load(&[
+        plugin("zebra", "muster.group_defaults{ default = { delivery = 'now' } }"),
+        plugin("aardvark", "muster.group_defaults{ default = { delivery = 'when_idle' } }"),
+        plugin_in(Layer::Builtin, "zz", "muster.group_defaults{ default = { paused = true } }"),
+    ]);
+    let default = bench.runtime.group_defaults().resolve(None);
+    assert_eq!(default.delivery, Delivery::Now);
+    assert!(default.paused);
+}
+
+#[test]
+fn a_config_changed_listener_may_declare_again_and_no_other_handler_may() {
+    let mut bench = Bench::running(
+        r#"local declared = 0
+        local function declare()
+          declared = declared + 1
+          muster.group_defaults{ default = { delivery = declared > 1 and "when_idle" or "now" } }
+        end
+        declare()
+        muster.on("config.changed", declare)
+        muster.on("pane.facts", function()
+          local ok, error = pcall(muster.group_defaults, { default = {} })
+          print(ok, error)
+        end)"#,
+    );
+    assert_eq!(bench.runtime.group_defaults().resolve(None).delivery, Delivery::Now);
+    let mut settings = Settings::default();
+    settings.plugins.insert(
+        "subject".into(),
+        PluginSettings {
+            root: json!({ "enabled": true }).as_object().unwrap().clone(),
+            ..PluginSettings::default()
+        },
+    );
+    let revision = bench.runtime.group_defaults_revision();
+    bench.runtime.configure(&settings);
+    assert_ne!(bench.runtime.group_defaults_revision(), revision);
+    assert_eq!(bench.runtime.group_defaults().resolve(None).delivery, Delivery::WhenIdle);
+
+    let otter = bench.pane("otter");
+    bench.facts(&otter, json!({}));
+    let printed = bench.printed();
+    let refused = printed.last().unwrap();
+    assert!(refused.starts_with("false") && refused.contains("config.changed"), "{printed:?}");
+    assert_eq!(bench.runtime.group_defaults().resolve(None).delivery, Delivery::WhenIdle);
 }
 
 #[test]

@@ -61,43 +61,125 @@ impl Default for Policy {
     }
 }
 
+/// Some of a policy's fields: what a declaration of defaults for new groups gives. A field left
+/// out takes what is laid under it; one given, an empty list included, replaces it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PolicyFields {
+    pub ring: Option<BTreeMap<String, Vec<String>>>,
+    pub allow: Option<BTreeMap<String, Vec<String>>>,
+    pub membership: Option<Vec<String>>,
+    pub may_override: Option<Vec<String>>,
+    pub delivery: Option<Delivery>,
+    pub paused: Option<bool>,
+}
+
+impl PolicyFields {
+    /// `later`'s fields laid over these, field by field.
+    fn overlay(&mut self, later: &PolicyFields) {
+        let PolicyFields { ring, allow, membership, may_override, delivery, paused } = later;
+        if ring.is_some() {
+            self.ring.clone_from(ring);
+        }
+        if allow.is_some() {
+            self.allow.clone_from(allow);
+        }
+        if membership.is_some() {
+            self.membership.clone_from(membership);
+        }
+        if may_override.is_some() {
+            self.may_override.clone_from(may_override);
+        }
+        self.delivery = delivery.or(self.delivery);
+        self.paused = paused.or(self.paused);
+    }
+
+    /// `policy` with these fields laid over it.
+    fn over(&self, mut policy: Policy) -> Policy {
+        let PolicyFields { ring, allow, membership, may_override, delivery, paused } = self;
+        if let Some(ring) = ring {
+            policy.ring.clone_from(ring);
+        }
+        if let Some(allow) = allow {
+            policy.allow.clone_from(allow);
+        }
+        if let Some(membership) = membership {
+            policy.membership.clone_from(membership);
+        }
+        if may_override.is_some() {
+            policy.may_override.clone_from(may_override);
+        }
+        policy.delivery = delivery.unwrap_or(policy.delivery);
+        policy.paused = paused.unwrap_or(policy.paused);
+        policy
+    }
+}
+
+impl From<Policy> for PolicyFields {
+    /// Every field of `policy`, so it replaces whatever lies under it, except a `may_override`
+    /// that restricts nobody, which a declaration cannot give and is left out.
+    fn from(policy: Policy) -> Self {
+        let Policy { ring, allow, membership, may_override, delivery, paused } = policy;
+        PolicyFields {
+            ring: Some(ring),
+            allow: Some(allow),
+            membership: Some(membership),
+            may_override,
+            delivery: Some(delivery),
+            paused: Some(paused),
+        }
+    }
+}
+
+/// What new groups start with, as plugins declared it (`docs/contracts.md`, section 5.10): a
+/// default for every group and rules for groups of given names, each only the fields declared.
+/// [`Policy::default`] lies under them all, so a group made before any declaration starts as one
+/// made after a declaration that sets nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GroupDefaults {
-    default: Option<Policy>,
-    named: BTreeMap<String, Policy>,
+    default: PolicyFields,
+    named: BTreeMap<String, PolicyFields>,
 }
 
 impl GroupDefaults {
-    pub fn new(default: Option<Policy>, named: BTreeMap<String, Policy>) -> Result<Self, String> {
-        let check = |policy: &Policy| {
-            policy.check().map_err(|error| match error {
+    pub fn new(
+        default: PolicyFields,
+        named: BTreeMap<String, PolicyFields>,
+    ) -> Result<Self, String> {
+        let check = |fields: &PolicyFields| {
+            fields.over(Policy::default()).check().map_err(|error| match error {
                 Refusal::BadName { name } => format!("invalid participant `{name}`"),
                 other => other.code().to_string(),
             })
         };
-        if let Some(policy) = &default {
-            check(policy).map_err(|error| format!("default policy: {error}"))?;
-        }
+        check(&default).map_err(|error| format!("default policy: {error}"))?;
         let mut groups = BTreeMap::new();
-        for (name, policy) in named {
+        for (name, fields) in named {
             check_group(&name).map_err(|_| format!("invalid group name `{name}`"))?;
-            check(&policy).map_err(|error| format!("policy for `{name}`: {error}"))?;
-            if groups.insert(name.to_ascii_lowercase(), policy).is_some() {
+            check(&fields).map_err(|error| format!("policy for `{name}`: {error}"))?;
+            if groups.insert(name.to_ascii_lowercase(), fields).is_some() {
                 return Err(format!("`{name}` is the same group name as another rule"));
             }
         }
         Ok(Self { default, named: groups })
     }
 
+    /// `later`'s declaration laid over this one, field by field and rule by rule.
     pub fn overlay(&mut self, later: &Self) {
-        if later.default.is_some() {
-            self.default.clone_from(&later.default);
+        self.default.overlay(&later.default);
+        for (name, fields) in &later.named {
+            self.named.entry(name.clone()).or_default().overlay(fields);
         }
-        self.named.extend(later.named.iter().map(|(name, policy)| (name.clone(), policy.clone())));
     }
 
-    pub fn get(&self, name: Option<&str>) -> Option<&Policy> {
-        name.and_then(|name| self.named.get(&name.to_ascii_lowercase())).or(self.default.as_ref())
+    /// The policy a new group called `name` starts with: the built-in default, the declared
+    /// default over it, and the rule for its name over that.
+    pub fn resolve(&self, name: Option<&str>) -> Policy {
+        let policy = self.default.over(Policy::default());
+        match name.and_then(|name| self.named.get(&name.to_ascii_lowercase())) {
+            Some(rule) => rule.over(policy),
+            None => policy,
+        }
     }
 }
 
@@ -290,6 +372,40 @@ mod tests {
         assert_eq!(asks(&policy, "builder", Delivery::WhenIdle), Ok(Delivery::WhenIdle));
         let policy = Policy { may_override: None, delivery: Delivery::WhenIdle, ..policy };
         assert_eq!(asks(&policy, "builder", Delivery::Now), Ok(Delivery::Now));
+    }
+
+    fn named(names: &[&str]) -> Vec<String> {
+        names.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn declarations_merge_field_by_field_and_a_named_rule_lies_over_the_default() {
+        let mut merged = GroupDefaults::new(
+            PolicyFields {
+                delivery: Some(Delivery::WhenIdle),
+                may_override: Some(named(&["director"])),
+                ..PolicyFields::default()
+            },
+            BTreeMap::new(),
+        )
+        .unwrap();
+        let later = GroupDefaults::new(
+            PolicyFields { may_override: Some(Vec::new()), ..PolicyFields::default() },
+            BTreeMap::from([(
+                "Review".to_string(),
+                PolicyFields { delivery: Some(Delivery::Now), ..PolicyFields::default() },
+            )]),
+        )
+        .unwrap();
+        merged.overlay(&later);
+
+        let default = merged.resolve(None);
+        assert_eq!(default.delivery, Delivery::WhenIdle, "a field left out is not replaced");
+        assert_eq!(default.may_override, Some(Vec::new()), "an empty list replaces");
+        let review = merged.resolve(Some("review"));
+        assert_eq!(review.delivery, Delivery::Now);
+        assert_eq!(review.may_override, Some(Vec::new()), "the rule keeps the default's field");
+        assert_eq!(GroupDefaults::default().resolve(Some("review")), Policy::default());
     }
 
     #[test]

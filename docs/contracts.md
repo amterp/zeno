@@ -1194,14 +1194,11 @@ and `membership`, with `paused` for a group that starts paused.
   a group made before any plugin has loaded starts as one made after.
 - Declarations from several plugins merge field by field, a later layer's field replacing an
   earlier one's, and within one layer the plugin later in name order replacing the earlier. A field
-  given as an empty list replaces, and a field left out does not. Today the later plugin replaces
-  the earlier one's whole policy.
+  given as an empty list replaces, and a field left out does not.
 - A named group starts with the merged `default`, with the fields of its merged named rule laid
-  over it. So a rule that gives only `delivery` keeps the default's `may_override`. Today a named
-  rule is a whole policy and takes nothing from the default.
+  over it. So a rule that gives only `delivery` keeps the default's `may_override`.
 - A plugin may call it at load and from a `config.changed` listener, and its last call replaces
-  its earlier one. So a changed setting reaches the next group without a reload, which today it
-  does not.
+  its earlier one. So a changed setting reaches the next group without a reload.
 - An explicit `muster msg group new --policy` wins over every declaration, and the group is made
   with its policy in one log entry.
 - The `conversation` plugin reads its defaults from `[plugins.conversation]`, so a person changes

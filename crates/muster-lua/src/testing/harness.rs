@@ -356,8 +356,8 @@ impl Harness {
         Ok(pane)
     }
 
-    pub(super) fn group_default(&self, name: Option<&str>) -> Option<muster_msg::Policy> {
-        self.runtime.group_defaults().get(name).cloned()
+    pub(super) fn group_default(&self, name: Option<&str>) -> muster_msg::Policy {
+        self.runtime.group_defaults().resolve(name)
     }
 
     pub fn group(&mut self, given: &JsonMap) -> Result<Group, String> {

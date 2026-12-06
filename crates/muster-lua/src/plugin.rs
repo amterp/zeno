@@ -130,6 +130,9 @@ pub(crate) enum Phase {
     Loading,
     Idle,
     Handling,
+    /// A `config.changed` listener is running, the one handler that may declare again what
+    /// it declared at load.
+    Reconfiguring,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -254,6 +257,8 @@ pub(crate) struct State {
     pub(crate) actions: Vec<Action>,
     pub(crate) commands: Vec<Command>,
     pub(crate) group_defaults: Option<GroupDefaults>,
+    /// Set when `muster.group_defaults` declared, for the runtime to republish.
+    pub(crate) defaults_declared: bool,
     /// One breaker for the `after` timers armed at each place in the source, since each of
     /// them runs once and a chain that keeps failing must still stop.
     pub(crate) after_breakers: HashMap<String, Breaker>,
@@ -297,6 +302,7 @@ impl Shared {
             actions: Vec::new(),
             commands: Vec::new(),
             group_defaults: None,
+            defaults_declared: false,
             after_breakers: HashMap::new(),
             next_ticker: 0,
             kept,
@@ -1331,14 +1337,18 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "group_defaults",
         located(lua, move |_, value: Value| {
             let what = "muster.group_defaults";
-            registering(&this, what)?;
+            let allowed = { matches!(this.state().phase, Phase::Loading | Phase::Reconfiguring) };
+            if !allowed {
+                return Err(wrong(format!(
+                    "{what} is called from init.lua as the plugin loads, or from a \
+                     config.changed listener, and not from another handler"
+                )));
+            }
             let defaults = crate::group_defaults::parse(json_arg(what, &value)?)
                 .map_err(|error| wrong(format!("{what}: {error}")))?;
             let mut state = this.state();
-            if state.group_defaults.is_some() {
-                return Err(wrong(format!("{what}: declare defaults once per plugin")));
-            }
             state.group_defaults = Some(defaults);
+            state.defaults_declared = true;
             Ok(())
         })?,
     )?;

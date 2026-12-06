@@ -960,7 +960,7 @@ fn a_directed_council_holds_its_members_to_its_policy() {
     let plan = ["msg", "--as", "director-council", "post", "--group", "council", "the", "plan"];
     assert_eq!(
         ok(&muster(&daemon, &plan)),
-        "posted #8 to council\nheld while council is paused: builder, critic"
+        "posted #7 to council\nheld while council is paused: builder, critic"
     );
     assert_eq!(
         ok(&muster(&daemon, &["msg", "resume", "council"])),
@@ -973,11 +973,11 @@ fn a_directed_council_holds_its_members_to_its_policy() {
     );
     assert_eq!(
         ok(&muster(&daemon, &["msg", "--as", "builder", "read"])),
-        "--- council #6 | critic joined ---\n\
-         --- council #7 | @human paused it ---\n\
-         --- council #8 | director-council ---\nthe plan\n\
-         --- end council #8 | director-council ---\n\
-         --- council #9 | @human resumed it ---"
+        "--- council #5 | critic joined ---\n\
+         --- council #6 | @human paused it ---\n\
+         --- council #7 | director-council ---\nthe plan\n\
+         --- end council #7 | director-council ---\n\
+         --- council #8 | @human resumed it ---"
     );
 }
 
@@ -1066,7 +1066,7 @@ fn a_group_is_deleted_by_whoever_its_policy_lets_change_it() {
     let deleted = ["msg", "--as", "director-council", "group", "delete", "council"];
     assert_eq!(
         ok(&muster(&daemon, &deleted)),
-        "deleted council (5 entries); let go: @human, builder, director-council"
+        "deleted council (4 entries); let go: @human, builder, director-council"
     );
     let groups = ok(&muster(&daemon, &["msg", "groups"]));
     assert!(!groups.contains("council"), "{groups}");

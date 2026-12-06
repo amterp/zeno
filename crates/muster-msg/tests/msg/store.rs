@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use muster_msg::{
-    Activity, Caller, Delivery, GroupDefaults, HUMAN, Inbox, Memory, Messaging, Participant,
-    Policy, Presence, Refusal, Saved, Via, What,
+    Activity, Caller, Change, Delivery, Entry, GroupDefaults, HUMAN, Inbox, Memory, Messaging,
+    Participant, Policy, PolicyFields, Presence, Refusal, Saved, Via, What,
 };
 
 struct Everyone;
@@ -162,7 +162,8 @@ fn a_policy_and_a_pause_the_saved_state_missed_are_read_back_from_the_log() {
 fn a_lua_policy_is_durable_with_the_first_entry_and_restored_from_it() {
     let mut service = Messaging::new(Memory::default());
     let initial = Policy { paused: true, delivery: Delivery::WhenIdle, ..Policy::default() };
-    service.set_group_defaults(GroupDefaults::new(Some(initial.clone()), BTreeMap::new()).unwrap());
+    service
+        .set_group_defaults(GroupDefaults::new(initial.clone().into(), BTreeMap::new()).unwrap());
     service.store_mut().failing = true;
     let caller = session("a");
     assert!(matches!(
@@ -208,6 +209,35 @@ fn a_group_made_under_the_default_keeps_its_whole_policy_in_its_first_entry() {
     }
 }
 
+/// An explicit policy is the creation entry's own, so the group never exists under the
+/// declared default, even for the moment between two entries.
+#[test]
+fn a_group_made_with_a_policy_is_made_with_it_in_one_entry() {
+    let mut service = Messaging::new(Memory::default());
+    service.set_group_defaults(
+        GroupDefaults::new(
+            PolicyFields { delivery: Some(Delivery::WhenIdle), ..PolicyFields::default() },
+            BTreeMap::new(),
+        )
+        .unwrap(),
+    );
+    let given = Policy { paused: true, ..Policy::default() };
+    service.group_new(&session("a"), "g", Some(given.clone()), &Everyone, 1).unwrap();
+    let logs = service.store().logs();
+    let entries = &logs["g"].entries;
+    assert!(
+        matches!(
+            &entries[0].what,
+            What::Created { initial_policy: Some(policy), .. } if **policy == given
+        ),
+        "{entries:?}"
+    );
+    let set_policy =
+        |entry: &&Entry| matches!(entry.what, What::Changed { change: Change::SetPolicy, .. });
+    assert!(!entries.iter().any(|entry| set_policy(&entry)), "{entries:?}");
+    assert_eq!(service.policy("g"), Some(&given));
+}
+
 #[test]
 fn a_join_refused_by_a_new_groups_policy_preserves_the_callers_name() {
     let mut service = Messaging::new(Memory::default());
@@ -215,7 +245,11 @@ fn a_join_refused_by_a_new_groups_policy_preserves_the_callers_name() {
     service.join(&caller, Some("worker"), Some("team"), &Everyone, 1).unwrap();
     let restricted = Policy { membership: vec!["director".into()], ..Policy::default() };
     service.set_group_defaults(
-        GroupDefaults::new(None, BTreeMap::from([("Council".into(), restricted)])).unwrap(),
+        GroupDefaults::new(
+            PolicyFields::default(),
+            BTreeMap::from([("Council".into(), restricted.into())]),
+        )
+        .unwrap(),
     );
 
     for name in [Some("rename"), None] {
@@ -344,15 +378,12 @@ fn a_pane_means_whoever_holds_it_over_a_participant_named_after_it() {
         "groups": [],
     }))
     .unwrap();
-    let joined = |seq, who: &str| muster_msg::Entry {
-        seq,
-        at_ms: 0,
-        what: What::Joined { who: who.to_string() },
-    };
+    let joined =
+        |seq, who: &str| Entry { seq, at_ms: 0, what: What::Joined { who: who.to_string() } };
     let logs = BTreeMap::from([(
         "g".to_string(),
         muster_msg::Log::from(vec![
-            muster_msg::Entry {
+            Entry {
                 seq: 1,
                 at_ms: 0,
                 what: What::Created { by: "p1".to_string(), initial_policy: None },

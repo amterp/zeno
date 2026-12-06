@@ -323,9 +323,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
         lua.create_function(move |lua, name: Option<String>| {
             let policy = with(lua, &this, |harness| Ok(harness.group_default(name.as_deref())))?;
             let mut value = serde_json::to_value(&policy).map_err(mlua::Error::external)?;
-            if let Some(policy) = policy {
-                value["delivery"] = policy.delivery.word().into();
-            }
+            value["delivery"] = policy.delivery.word().into();
             json_to_lua(lua, &value)
         })?,
     )?;
