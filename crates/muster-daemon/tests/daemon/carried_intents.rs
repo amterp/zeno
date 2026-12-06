@@ -291,6 +291,33 @@ fn a_plugin_compacts_an_agent_on_the_linked_machine_and_hears_it_end_once() {
     assert_eq!(heard(&near, 2)[1], "stale:line:refused:guard:context_generation");
 }
 
+/// A verb that types, about a pane on the linked machine that is no terminal, is carried there
+/// and refused by the daemon that owns the pane, for a reason the plugin reads.
+#[test]
+fn a_compaction_of_a_canvas_on_the_linked_machine_is_refused_cannot() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
+    let canvas = proto::pane_request::CreateCanvas {
+        pane: "notes".into(),
+        placement: Some(in_new_tab("t2")),
+        document: Some(proto::CanvasDocument {
+            kind: proto::CanvasKind::Markdown.into(),
+            title: "Notes".into(),
+            body: b"# Notes".to_vec(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let asked = pane(proto::pane_request::Request::CreateCanvas(canvas));
+    expect(&mut far.connect(), asked, proto::Outcome::Done);
+    until_some("the near daemon to read the canvas from the far one", || {
+        let subscribed = near.api().subscribe(&[api::Topic::Panes]);
+        subscribed.snapshot().panes.iter().any(|pane| pane.pane == "notes").then_some(())
+    });
+
+    tell(&mut near_control, "plain notes canvas");
+    assert_eq!(heard(&near, 1), ["canvas:line:refused:cannot"]);
+}
+
 /// A plugin's wake of a member on the linked machine, about what it holds unread in a group kept
 /// here, is judged by the far daemon: refused by its `holding` guard when the plugin expects
 /// another first message, and otherwise refused `woken` because the post already woke the member

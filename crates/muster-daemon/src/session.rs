@@ -6553,7 +6553,7 @@ impl Session {
         queueing: Queueing,
     ) -> Result<(), Refused> {
         let pane = asked.pane();
-        let index = self.terminal_index(pane).map_err(|reply| Refused::of("no_pane", reply))?;
+        let index = self.typed_index(pane)?;
         let what = asked.what();
         let Some(agent) = self.panes[index].record.harness.clone() else {
             return Err(Refused::said(
@@ -6908,7 +6908,7 @@ impl Session {
         asked: ready_line::Asked,
         unless_pending: bool,
     ) -> Result<(), Refused> {
-        let index = self.terminal_index(pane).map_err(|reply| Refused::of("no_pane", reply))?;
+        let index = self.typed_index(pane)?;
         let record = &self.panes[index].record;
         let Some(agent) = record.harness.clone() else {
             return Err(Refused::said(
@@ -8076,6 +8076,13 @@ impl Session {
             .ok_or_else(|| Reply::not_there(format!("no pane {name} on this daemon")))?;
         Self::need_terminal(&self.panes[index])?;
         Ok(index)
+    }
+
+    /// The terminal pane a verb that types names. A canvas or a conversation is a pane, and one
+    /// nothing can be typed at.
+    fn typed_index(&self, pane: &str) -> Result<usize, Refused> {
+        let word = if self.pane_index(pane).is_some() { "cannot" } else { "no_pane" };
+        self.terminal_index(pane).map_err(|reply| Refused::of(word, reply))
     }
 
     fn terminal_mut(&mut self, name: &str) -> Option<&mut TerminalPane> {
