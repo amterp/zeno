@@ -62,7 +62,7 @@ impl Facts {
             let orphan = Orphan {
                 maker: maker.clone(),
                 since_ms: closed.at_ms,
-                maker_closing: closed.closing,
+                maker_closing: Some(closed.closing.unwrap_or(0)),
                 called: Some(closed.called.clone()),
                 ..Orphan::default()
             };

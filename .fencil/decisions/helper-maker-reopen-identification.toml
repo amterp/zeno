@@ -36,3 +36,46 @@ An open maker has reopened after every earlier closing. A helper that remembered
 closings can return even if its daemon missed several closes and reopens. A snapshot from before
 the helper's closing does not undo it.'''
 change = "Handle a linked maker closing and reopening several times while its helpers cannot see it."
+
+[[revisions]]
+id = "v46oo9m7"
+base = "31ydoick"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each closing of a pane gets a number from its daemon. An open pane's `reopened_after` names the
+latest closing it undid. The helper's daemon reconciles helpers whose maker closing is at or below
+that number. A close reported without its number still begins an orphan episode, with
+`maker_closing = 0`, and the maker can reclaim that helper when it is known to have reopened.'''
+why = '''
+An open maker has reopened after every earlier closing. A helper that remembered one of those
+closings can return even if its daemon missed several closes and reopens. A snapshot from before
+a known helper's closing does not undo it. When the report supplies no closing number, the
+daemon still knows the helper is orphaned and can close it at rest, while a reopened maker can
+take it back.'''
+change = "Represent an orphan even when a window missed the maker's closing number."
+
+[[revisions]]
+id = "tt1y6mqc"
+base = "v46oo9m7"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each closing of a pane gets a number from its daemon. An open pane's `reopened_after` names the
+latest closing it undid. The helper's daemon reconciles helpers whose maker closing is at or below
+that number. A close without its number begins a numbered orphan episode with `maker_closing = 0`.
+A local reopen can reclaim such a helper. A linked reopen can reclaim it when its number is newer
+than the one already in the linked mirror when the unnumbered close was accepted.'''
+why = '''
+A reopened maker has undone its earlier closings. A helper holding an earlier closing's number
+can return even if its daemon missed several closes and reopens. With no closing number, the
+previous open record cannot prove the maker reopened again. The daemon remembers that number
+only while it holds the mirror. Both restart and handoff build a new mirror from the linked
+daemon's current feed.'''
+change = "Require a new linked reopening when the maker's closing number was unknown."

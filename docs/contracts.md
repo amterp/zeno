@@ -233,8 +233,10 @@ Notes on single rows:
   `since_ms` is when it closed, and `maker_closing` says which closing of that maker this is, a
   number the maker never reuses, so every helper orphaned by one closing carries the same one.
   Reopening the maker ends the episode, and a later closing begins another. The maker's daemon
-  gives the closing its number, and every notice of the closing carries it, the app's to another
-  daemon included. A helper's daemon that learns of the reopening late, after a lost link returns,
+  gives the closing its number. If a window reports a closing whose number it no longer has,
+  `maker_closing` is zero. The numbered orphan episode still begins. A linked maker can reclaim the
+  helper once its reopen number advances past the one already in the mirror when the report arrived.
+  A helper's daemon that learns of the reopening late, after a lost link returns,
   ends the episode then and reopens a helper it closed `with_maker` under that closing, as a
   reopening on one daemon does today. An orphan closes once at rest unless a person took it over,
   which sets `kept` and publishes the change, where today it publishes nothing.

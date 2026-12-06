@@ -217,6 +217,7 @@ impl Shared {
                     settled,
                     deferred: Vec::new(),
                     orphans: Vec::new(),
+                    linked_reopens_before_orphan: HashMap::new(),
                     reopens: Vec::new(),
                     carried_stalls: Vec::new(),
                     prompt_reports: Vec::new(),
@@ -503,6 +504,9 @@ pub(crate) struct Session {
     /// Makers that closed with helpers still open here, for the doorbell's thread to tell the
     /// person of ([`Session::take_orphans`]).
     orphans: Vec<Orphaned>,
+    /// Reopen numbers already present in the live mirror when an unnumbered close arrived.
+    /// A successor starts with a fresh mirror and needs no earlier numbers.
+    linked_reopens_before_orphan: HashMap<String, u64>,
     /// The helpers that closed with a maker reopened since, for the doorbell's thread to reopen
     /// after it ([`Session::take_reopens`]).
     reopens: Vec<String>,
@@ -1866,7 +1870,6 @@ impl Session {
             P::Unseen(unseen) => self.unseen(&unseen.pane),
             P::Quiet(quiet) => self.quiet(&quiet),
             P::SetPluginSettings(set) => self.set_plugin_settings(&set),
-            P::MakerClosed(closed) => self.maker_closed(&closed),
             P::Restart(restart) => match self.restart(&restart) {
                 Ok(restarting) => return Handled::Restart(Box::new(restarting)),
                 Err(refused) => refused,
@@ -1885,6 +1888,7 @@ impl Session {
             | P::ReadCanvas(_)
             | P::StoreImage(_)
             | P::Send(_)
+            | P::MakerClosed(_)
             | P::Delegate(_)
             | P::RevokeDelegation(_) => Reply::unsupported(),
         };
@@ -3350,9 +3354,30 @@ impl Session {
     /// Joins `maker`, open here again, with its helpers here that its close left marked: each
     /// is its helper again, with the quiet it had, and the person is not told of a close that has
     /// been undone.
-    pub(crate) fn adopt_helpers(&mut self, maker: &str, reopened_after: Option<u64>) {
-        let reopened = |closing: Option<u64>| {
-            closing.is_none_or(|closing| reopened_after.is_some_and(|after| closing <= after))
+    fn adopt_helpers(&mut self, maker: &str, reopened_after: Option<u64>) {
+        self.adopt_helpers_after(maker, reopened_after, true);
+    }
+
+    pub(crate) fn adopt_linked_helpers(&mut self, maker: &str, reopened_after: u64) {
+        let newer = self
+            .linked_reopens_before_orphan
+            .get(maker)
+            .is_none_or(|prior| reopened_after > *prior);
+        self.adopt_helpers_after(maker, Some(reopened_after), newer);
+    }
+
+    fn adopt_helpers_after(
+        &mut self,
+        maker: &str,
+        reopened_after: Option<u64>,
+        allow_unknown: bool,
+    ) {
+        if allow_unknown {
+            self.linked_reopens_before_orphan.remove(maker);
+        }
+        let reopened = |closing| match closing {
+            None | Some(0) => allow_unknown,
+            Some(closing) => reopened_after.is_some_and(|after| closing <= after),
         };
         let mut adopted = Vec::new();
         for helper in &mut self.panes {
@@ -3382,8 +3407,9 @@ impl Session {
         self.reopens.extend(with_it.map(|closed| closed.pane.name.clone()));
     }
 
-    pub(crate) fn orphaned_by(&self) -> BTreeSet<&str> {
-        self.panes
+    pub(crate) fn orphaned_by(&mut self) -> BTreeSet<&str> {
+        let makers: BTreeSet<_> = self
+            .panes
             .iter()
             .filter_map(|pane| pane.record.orphan.as_ref().map(|orphan| orphan.maker.as_str()))
             .chain(
@@ -3393,7 +3419,9 @@ impl Session {
                     .filter_map(|closed| closed.pane.episodes.orphan.as_ref())
                     .map(|orphan| orphan.maker.as_str()),
             )
-            .collect()
+            .collect();
+        self.linked_reopens_before_orphan.retain(|maker, _| makers.contains(maker.as_str()));
+        makers
     }
 
     /// Watches a pane whose process has started, and announces it. It is in no tab yet.
@@ -5638,15 +5666,13 @@ impl Session {
             let callsign = record.callsign.as_deref().unwrap_or(&record.pane).to_string();
             helpers.push((record.pane.clone(), callsign));
             record.maker_closed = true;
-            if let Some(number) = closing {
-                record.orphan = Some(helper.episodes.orphan(
-                    maker.to_string(),
-                    called.map(str::to_string),
-                    number,
-                    at_ms,
-                    helper.kept_after_maker_closed,
-                ));
-            }
+            record.orphan = Some(helper.episodes.orphan(
+                maker.to_string(),
+                called.map(str::to_string),
+                closing.unwrap_or(0),
+                at_ms,
+                helper.kept_after_maker_closed,
+            ));
             record.quiet = false;
             let record = record.clone();
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
@@ -5670,7 +5696,14 @@ impl Session {
     }
 
     /// A maker on another machine has closed, as a window saw ([`Self::orphan`]).
-    fn maker_closed(&mut self, closed: &pane_request::MakerClosed) -> Reply {
+    pub(crate) fn maker_closed(
+        &mut self,
+        closed: &pane_request::MakerClosed,
+        last_reopen: Option<u64>,
+    ) -> Reply {
+        if self.replacing != Replacing::No {
+            return Reply::refused(HANDING_OVER);
+        }
         if self.pane_index(&closed.maker).is_some() {
             return Reply::refused(format!(
                 "pane {} is open on this daemon, so it has not closed",
@@ -5680,9 +5713,12 @@ impl Session {
         if self.orphan(
             &closed.maker,
             closed.called.as_deref(),
-            closed.number,
+            closed.number.filter(|number| *number != 0),
             closed.at_ms.unwrap_or_else(state_since::now_ms),
         ) {
+            if let Some(number) = last_reopen {
+                self.linked_reopens_before_orphan.insert(closed.maker.clone(), number);
+            }
             Reply::done()
         } else {
             Reply::already()

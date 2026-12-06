@@ -1892,6 +1892,93 @@ fn a_pane_named_with_this_machines_name_keeps_its_posts_once_linked() {
     assert!(human.starts_with("@human"), "a label took the person's post: {human}");
 }
 
+fn report_unnumbered_maker_close(control: &mut Control) {
+    expect(
+        control,
+        pane(proto::pane_request::Request::MakerClosed(proto::pane_request::MakerClosed {
+            maker: "p1".into(),
+            called: Some("the maker".into()),
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+}
+
+#[test]
+fn an_unnumbered_maker_close_still_closes_its_helper_at_rest() {
+    let near = Daemon::start_detecting();
+    configure_policies(&near, serde_json::json!({"helpers": {"settle": "1s"}}));
+    let mut control = near.connect();
+    let mut window = near.connect();
+    expect(&mut window, attending_request(), proto::Outcome::Done);
+    make(&mut control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
+    near.run_agent("p2");
+    near.set_agent_state("p2", proto::AgentState::Working);
+
+    report_unnumbered_maker_close(&mut control);
+    let orphan = crate::api_panes::current_pane(&near, "p2").orphan.expect("orphan episode");
+    assert!(orphan.number > 0);
+    assert_eq!(orphan.maker_closing, 0);
+    assert_eq!(orphan.maker_label.as_deref(), Some("the maker"));
+    assert_eq!(snapshot(&mut control).panes[0].pane, "p2");
+
+    let mut logging = following(&near);
+    logging.logged_until(r#""event":"plugin.helpers.orphans_told""#, LINKING);
+    let human = snapshot(&mut control).human;
+    assert!(human.iter().any(|notice| notice.said.contains("the maker closed")), "{human:?}");
+    near.set_agent_state("p2", proto::AgentState::Idle);
+    logging.logged_until(r#""event":"daemon.helper.closed_with_maker""#, LINKING);
+    let closed = snapshot(&mut control).closed;
+    assert!(closed.iter().any(|closed| closed.pane == "p2" && closed.closed_with_maker));
+}
+
+#[test]
+fn a_reopened_maker_reclaims_helpers_from_an_unnumbered_close() {
+    let near = Daemon::start_detecting();
+    let far = Daemon::start_detecting();
+    configure_policies(&near, serde_json::json!({"helpers": {"settle": "1s"}}));
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    make(&mut far_control, create("p1", in_new_tab("t1")));
+    far.run_agent("p1");
+    for (pane, tab) in [("p2", "t2"), ("p3", "t3")] {
+        make(&mut near_control, helper(pane, "p1", among_helpers(tab, "p1's helpers")));
+        near.run_agent(pane);
+    }
+    near.set_agent_state("p3", proto::AgentState::Working);
+
+    expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
+    crate::reopen::reopened(&mut far_control, "p1", "t1");
+    let mut logging = following(&near);
+    let _holding = link(&near, &far, &mut logging, 1);
+    until_some("the near daemon to see the earlier reopening", || {
+        near.api()
+            .subscribe(&[api::Topic::Panes])
+            .snapshot()
+            .panes
+            .iter()
+            .find(|pane| pane.pane == "p1")?
+            .reopened_after
+    });
+
+    report_unnumbered_maker_close(&mut near_control);
+    logging.logged_until(r#""event":"daemon.helper.closed_with_maker""#, LINKING);
+    let left = snapshot(&mut near_control).panes;
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0].pane, "p3");
+    let orphan = crate::api_panes::current_pane(&near, "p3").orphan.expect("open orphan");
+    assert_eq!(orphan.maker_closing, 0);
+
+    expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
+    crate::reopen::reopened(&mut far_control, "p1", "t1");
+    until_some("the maker to reclaim both helpers", || {
+        let panes = snapshot(&mut near_control).panes;
+        ["p2", "p3"]
+            .iter()
+            .all(|name| panes.iter().any(|pane| pane.pane == *name && !pane.maker_closed))
+            .then_some(())
+    });
+}
+
 /// A maker that closes on the far machine while no link is up leaves its helpers' notice for
 /// the person waiting there, since the person is homed on the near machine; once the link is
 /// back the near daemon has it, with Muster's words for the banner (MIP-7, section 6).

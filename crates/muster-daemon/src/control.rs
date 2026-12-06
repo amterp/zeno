@@ -582,6 +582,16 @@ pub(crate) fn serve(
                     }
                 }
             }
+            Some(Service::Pane(proto::PaneRequest {
+                request: Some(pane_request::Request::MakerClosed(closed)),
+            })) => {
+                let last_reopen = if closed.number.unwrap_or(0) == 0 {
+                    shared.api.linked.pane(&closed.maker).and_then(|(pane, _)| pane.reopened_after)
+                } else {
+                    None
+                };
+                Handled::Reply(locked().maker_closed(&closed, last_reopen))
+            }
             Some(mut service) => {
                 // Authenticate any delegated token on a report before pane resolution so the
                 // token overrides `MUSTER_PANE` and an invalid token is refused immediately.

@@ -104,7 +104,7 @@ pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
     let (fresh, any_helpers, attended) = {
         let mut session = shared.lock();
         for (maker, number) in reopened {
-            session.adopt_helpers(&maker, Some(number));
+            session.adopt_linked_helpers(&maker, number);
         }
         for helper in session.take_reopens() {
             reopen_with_maker(shared, &mut session, &helper);
