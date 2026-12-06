@@ -529,7 +529,9 @@ end)
         command(daemon.socket_path(), home, &["action", "list", "--json"]).output().unwrap();
     assert!(listing.status.success(), "{listing:?}");
     let published: Value = serde_json::from_slice(&listing.stdout).unwrap();
-    assert_eq!(published["actions"][0]["id"], "test.publish");
+    // With no window, the listing also holds every core action, marked as needing one.
+    let listed = published["actions"].as_array().expect("a list of actions");
+    assert!(listed.iter().any(|action| action["id"] == "test.publish"), "{published}");
 
     let mut stream = command(daemon.socket_path(), home, &["events", "--json"])
         .stdout(Stdio::piped())

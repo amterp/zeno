@@ -99,11 +99,11 @@ fn the_omni_bar_finds_a_hidden_pane_and_offers_only_its_own_actions() {
     let actions = omni_bar(
         ">",
         &[
-            ("split_right", "Split Right"),
-            ("send_message", "Send"),
-            ("numbered_chord_1", "1"),
-            ("omni_bar", "Omni Bar"),
-            ("no_such_action", "Nothing"),
+            ("core.split_right", "Split Right"),
+            ("core.send_message", "Send"),
+            ("core.numbered_chord_1", "1"),
+            ("core.omni_bar", "Omni Bar"),
+            ("core.no_such_action", "Nothing"),
         ],
     );
     let names: Vec<_> = actions
@@ -113,7 +113,7 @@ fn the_omni_bar_finds_a_hidden_pane_and_offers_only_its_own_actions() {
             _ => None,
         })
         .collect();
-    assert_eq!(names, ["split_right"]);
+    assert_eq!(names, ["core.split_right"]);
     assert_eq!(actions.len(), 1, "a > search listed a pane: {actions:?}");
 
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
