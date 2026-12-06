@@ -1295,14 +1295,10 @@ mod tests {
             }
             other => panic!("expected the machine, got {other:?}"),
         }
-        linked.caught_up(
-            &hub,
-            &feeding,
-            vec![pane("p1", api::PaneState::Idle)],
-            None,
-            api::SourceState::Current,
-            6,
-        );
+        let mut opening = pane("p1", api::PaneState::Idle);
+        opening.harness = Some("claude".into());
+        opening.directory = "/first".into();
+        linked.caught_up(&hub, &feeding, vec![opening], None, api::SourceState::Current, 6);
         assert!(linked.owner("p9").is_none(), "a pane no machine knows stays here");
         let closed = api::Event {
             source: Some(far_source(1)),
@@ -1311,6 +1307,33 @@ mod tests {
         };
         linked.heard(&hub, &feeding, closed, None, 7);
         assert_eq!(linked.owner("p1").unwrap().called(), "devenv (dfar)");
+        assert!(linked.pane("p1").is_none(), "the pane has closed");
+        let placements = linked.plugin_placements();
+        let [placement] = placements.as_slice() else {
+            panic!("expected one closed placement, got {placements:?}");
+        };
+        assert_eq!(placement.pane, "p1");
+        assert_eq!(placement.harness.as_deref(), Some("claude"));
+        assert_eq!(placement.directory, "/first");
+
+        let mut reopened = pane("p1", api::PaneState::Idle);
+        reopened.harness = Some("codex".into());
+        reopened.directory = "/second".into();
+        let appeared = api::Event {
+            source: Some(far_source(1)),
+            event: Some(api::event::Event::PaneAppeared(api::PaneAppeared {
+                pane: Some(Box::new(reopened)),
+            })),
+            ..api::Event::default()
+        };
+        linked.heard(&hub, &feeding, appeared, None, 8);
+        let placements = linked.plugin_placements();
+        let [placement] = placements.as_slice() else {
+            panic!("the reopen should replace the closed placement: {placements:?}");
+        };
+        assert_eq!(placement.pane, "p1");
+        assert_eq!(placement.harness.as_deref(), Some("codex"));
+        assert_eq!(placement.directory, "/second");
     }
 
     #[test]
