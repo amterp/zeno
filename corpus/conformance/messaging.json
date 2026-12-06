@@ -2162,7 +2162,7 @@
         "b read g: #3 a joined | #4 a: one",
         "b read g: #3 a joined | #4 a: one",
         "a posted #5 to g; already woken b",
-        "moved to #4 in g",
+        "moved to #4 in g, handing over a",
         "b read g: #5 a: two",
         "stayed at #4 in g"
       ] }
@@ -2189,8 +2189,36 @@
         "b read g: #3 a joined | #4 a: one",
         "a posted #5 to g; already woken b",
         "a changed the members of g (#6); removed b",
-        "moved to #4 in g",
+        "moved to #4 in g, handing over a",
         "b read g: #5 a: two"
+      ] }
+    },
+    {
+      "name": "a hook's ack names the authors of only what it moved its place past",
+      "why": "The ack ends the agent's waits on whoever wrote what it handed over. A read that came before it already counted its messages read and ended those waits, so an ack past them must not name their authors again: an agent that declared a wait on that sender since would have it ended by a message it had already read.",
+      "given": { "steps": [
+        {"do": "agent", "pane": "p1", "state": "working"},
+        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
+        {"session": "a", "do": "join", "name": "a", "group": "g"},
+        {"session": "c", "do": "join", "name": "c", "group": "g"},
+        {"session": "a", "do": "post", "body": "one", "delivery": "now"},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work", "held": true},
+        {"session": "s1", "do": "read", "group": "g"},
+        {"session": "c", "do": "read", "group": "g"},
+        {"session": "c", "do": "post", "body": "two", "delivery": "now"},
+        {"session": "s1", "do": "hook ack", "pane": "p1", "group": "g", "through": 6}
+      ] },
+      "expect": { "said": [
+        "p1 working",
+        "b joined g (created)",
+        "a joined g",
+        "c joined g",
+        "a posted #5 to g; woke b [g #5-5 x1 to-you:0 from a] rung p1, c [g #5-5 x1 to-you:0 from a]",
+        "b read g: #3 a joined | #4 c joined | #5 a: one",
+        "b read g: #3 a joined | #4 c joined | #5 a: one",
+        "c read g: #5 a: one",
+        "c posted #6 to g; woke a [g #6-6 x1 to-you:0 from c]; next tool call b",
+        "moved to #6 in g, handing over c"
       ] }
     }
   ]

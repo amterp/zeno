@@ -788,10 +788,7 @@ fn step(service: &mut Messaging<Memory>, sessions: &Sessions, step: &Value, now:
         "hook ack" => {
             let group = text("group").unwrap_or_default();
             let through = step["through"].as_u64().expect("a hook ack says through which entry");
-            service.ack_for_hook(&who, sessions, group, through).map(|acked| {
-                let moved = if acked.moved { "moved to" } else { "stayed at" };
-                format!("{moved} #{} in {}", acked.place, acked.group)
-            })
+            service.ack_for_hook(&who, sessions, group, through).map(|acked| acked_text(&acked))
         }
         "read" => service.read(&who, text("group"), sessions).map(|read| read_text(&read)),
         "wait" => service.wait(&who, text("group"), sessions).map(|waited| waited_text(&waited)),
@@ -903,4 +900,17 @@ fn every_failure_of_council_v1_is_answered_by_a_case_or_says_where_it_is() {
         listed, table,
         "messaging.json's v1 rows and MIP-4's table of what council v1 got wrong disagree"
     );
+}
+
+/// A hook's ack as a case says it: where the place is, and whose messages it handed over.
+fn acked_text(acked: &muster_msg::Acked) -> String {
+    if !acked.moved {
+        return format!("stayed at #{} in {}", acked.place, acked.group);
+    }
+    let from = if acked.handed_over.is_empty() {
+        "nobody".to_string()
+    } else {
+        acked.handed_over.join(", ")
+    };
+    format!("moved to #{} in {}, handing over {from}", acked.place, acked.group)
 }

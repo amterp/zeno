@@ -930,14 +930,21 @@ fn from_agent(
         return Ok(request);
     }
     // A post that names a pane not the sender's own would otherwise be the person's once the
-    // service finds no agent there; the walk's pane is the sender's, when it found one.
-    if nested.is_none()
-        && posting
-        && as_name.is_none()
-        && let Some(own) = shared.lock().pane_of_agent(nearest)
-    {
-        request.caller.get_or_insert_default().pane = Some(own);
-        return Ok(request);
+    // service finds no agent there; the walk's pane is the sender's, when it found one. When
+    // detection has not placed the agent in a pane, there is none to mark the post with: unless
+    // an inbox of its own or an agent in the pane it names makes it somebody's, it is refused.
+    if nested.is_none() && posting && as_name.is_none() {
+        let own = shared.lock().pane_of_agent(nearest);
+        let caller = request.caller.get_or_insert_default();
+        if let Some(own) = own {
+            caller.pane = Some(own);
+            return Ok(request);
+        }
+        let somebodys = caller.inbox.is_some()
+            || named.as_deref().is_some_and(|pane| messages::agent_in_pane(shared, pane).is_some());
+        if !somebodys {
+            return Err(unplaced_as_the_person());
+        }
     }
     let Some((pane, own)) = nested else {
         return Ok(request);
@@ -973,6 +980,18 @@ fn unmarked_as_the_person() -> Reply {
         "this post as @human comes from under an agent this daemon has in no pane, so it could \
          not be marked as that agent's and would read as the person's own. Post it from the \
          agent's pane, or without --as @human",
+    )
+}
+
+/// The refusal of a post that names nobody to post as, from under an agent detection has not
+/// found in any pane: the service would take it as the person's, with no pane to mark it with.
+fn unplaced_as_the_person() -> Reply {
+    messages::refused_as(
+        "",
+        "not_the_human",
+        "this post names nobody to post as and comes from under an agent this daemon has not \
+         found in any pane yet, so it would read as the person's own. Post it with --as NAME, or \
+         again once `muster window` shows the agent in its pane",
     )
 }
 

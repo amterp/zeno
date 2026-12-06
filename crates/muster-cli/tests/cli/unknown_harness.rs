@@ -347,6 +347,42 @@ fn a_post_as_the_human_from_under_it_names_its_pane_without_muster_pane() {
     assert!(posted.contains(r#""via_pane":"p1""#), "{posted}");
 }
 
+/// A post that names nobody to post as, from under an agent detection has not placed in a pane,
+/// would read as the person's own and could not be marked as the agent's: it is refused, even
+/// when its `MUSTER_PANE` names another pane. The agent here is a background job of p1's shell,
+/// which the walk up from the post finds and detection, watching the foreground, never does.
+#[test]
+fn a_post_from_an_agent_no_pane_shows_is_refused_rather_than_the_persons() {
+    let mut sprocket = Sprocket::started(&[]);
+    make(&mut sprocket.control, create("p2", in_new_tab("t2")));
+    ok(&sprocket.muster(&["msg", "--as", "lead", "join", "--group", "crew"]));
+    let root = sprocket.daemon.root().to_path_buf();
+    let muster = root.join("muster");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_muster"), &muster).unwrap();
+    let agent = root.join("unplaced").join(ID);
+    std::fs::create_dir_all(agent.parent().unwrap()).unwrap();
+    std::fs::write(
+        &agent,
+        format!(
+            "#!/bin/sh\nMUSTER_PANE=p2 {} msg post --to lead approved 2>{}\necho $? >{}\n",
+            muster.display(),
+            root.join("unplaced-said").display(),
+            root.join("unplaced-status").display(),
+        ),
+    )
+    .unwrap();
+    sprocket.daemon.type_into("p1", &format!("/bin/sh {} &", agent.display()));
+
+    let status = until_some("the background agent's post to finish", || {
+        std::fs::read_to_string(root.join("unplaced-status")).ok().filter(|s| !s.is_empty())
+    });
+    let said = std::fs::read_to_string(root.join("unplaced-said")).unwrap_or_default();
+    assert_ne!(status.trim(), "0", "the post was taken: {said}");
+    assert!(said.contains("not found in any pane"), "exit {status}: {said}");
+    let read = ok(&sprocket.muster(&["msg", "--as", "lead", "read"]));
+    assert!(!read.contains("approved"), "the post reached lead as the person's: {read}");
+}
+
 #[test]
 fn renaming_its_pane_names_its_session() {
     let sprocket = Sprocket::running();

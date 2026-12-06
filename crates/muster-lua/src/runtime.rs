@@ -331,7 +331,8 @@ pub struct Runtime {
     /// Plugins whose load the daemon before this one never finished, off until enabled.
     unfinished: BTreeSet<PluginId>,
     /// Every command name a built-in plugin has registered in this runtime, kept after that
-    /// plugin is turned off or replaced, so a package still needs `replaces` to take one.
+    /// plugin is turned off or replaced, so a package still needs `replaces` to take one, and
+    /// the names the daemon claims for its built-in plugins before any has loaded.
     builtin_commands: BTreeSet<String>,
     /// Told the plugin about to load, and none once it has, so a daemon can keep that on disk.
     loading_mark: Option<LoadingMark>,
@@ -406,6 +407,13 @@ impl Runtime {
     /// plugin whose load kills the process can be named by the next one.
     pub fn set_loading_mark(&mut self, mark: LoadingMark) {
         self.loading_mark = Some(mark);
+    }
+
+    /// Claims `names` for the built-in plugins, as if one had registered each: a built-in
+    /// plugin that never loads registers nothing, and its commands are still not a package's to
+    /// take without `replaces`.
+    pub fn claim_builtin_commands(&mut self, names: impl IntoIterator<Item = String>) {
+        self.builtin_commands.extend(names);
     }
 
     /// Keeps `plugin` from loading until [`Runtime::enable`], as [`Runtime::disable`] does for a

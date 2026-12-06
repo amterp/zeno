@@ -639,12 +639,17 @@ pub struct Waiting {
     pub delivery: PostedDelivery,
 }
 
-/// An acknowledgement: the human's place in `group` now, and whether it moved.
+/// An acknowledgement: the reader's place in `group` now, and whether it moved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Acked {
     pub group: String,
     pub place: u64,
     pub moved: bool,
+    /// Who wrote the messages a hook's ack counted read, which ends its agent's waits on them:
+    /// found by the same call that moved the place, so a read in between cannot add to them.
+    pub handed_over: Vec<String>,
+    /// The participant a hook's ack read for; empty for the human's ack.
+    pub reader: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1752,6 +1757,13 @@ impl<S: Store> Messaging<S> {
                 && entry.author() != Some(name.as_str())
                 && entry.subject() != Some(name.as_str())
         });
+        let handed_over: Vec<String> = self
+            .unread_in(&name, &group)
+            .into_iter()
+            .filter(|entry| entry.seq <= through)
+            .filter(|entry| matches!(entry.what, What::Message { .. }))
+            .filter_map(|entry| entry.author().map(str::to_string))
+            .collect();
         let before = self.participants[&name].clone();
         let participant = self.participants.get_mut(&name).expect("found above");
         // A removed member is left what came before its removal, so passing the last of that on
@@ -1778,7 +1790,7 @@ impl<S: Store> Messaging<S> {
             }
         }
         if !moved {
-            return Ok(Acked { group, place, moved: false });
+            return Ok(Acked { group, place, moved: false, handed_over: Vec::new(), reader: name });
         }
         if let Err(refusal) = self.save() {
             self.participants.insert(name, before);
@@ -1787,29 +1799,7 @@ impl<S: Store> Messaging<S> {
         if emptied {
             self.drop_unheld_replica(&group);
         }
-        Ok(Acked { group, place: through.max(place), moved: true })
-    }
-
-    /// Who wrote the messages a hook's ack through `through` in `group` counts read, with the
-    /// name of the agent the hook reads for: what ends that agent's waits on them.
-    pub fn handed_over(
-        &self,
-        caller: &Caller,
-        presence: &dyn Presence,
-        group: &str,
-        through: u64,
-    ) -> Option<(String, Vec<String>)> {
-        let name = self.hook_reader(caller, presence)?;
-        let group = self.locate(group).ok()?;
-        let (place, _) = self.span(&name, &group);
-        let authors = self
-            .unread_in(&name, &group)
-            .into_iter()
-            .filter(|entry| entry.seq > place && entry.seq <= through)
-            .filter(|entry| matches!(entry.what, What::Message { .. }))
-            .filter_map(|entry| entry.author().map(str::to_string))
-            .collect();
-        Some((name, authors))
+        Ok(Acked { group, place: through.max(place), moved: true, handed_over, reader: name })
     }
 
     /// The group's log, moving nothing.
@@ -4125,7 +4115,13 @@ impl<S: Store> Messaging<S> {
         }
         let place = self.cursor(HUMAN, &group);
         if through <= place {
-            return Ok(Acked { group, place, moved: false });
+            return Ok(Acked {
+                group,
+                place,
+                moved: false,
+                handed_over: Vec::new(),
+                reader: String::new(),
+            });
         }
         let before = self.participants.get(HUMAN).cloned();
         let human =
@@ -4143,7 +4139,13 @@ impl<S: Store> Messaging<S> {
             };
             return Err(refusal);
         }
-        Ok(Acked { group, place: through, moved: true })
+        Ok(Acked {
+            group,
+            place: through,
+            moved: true,
+            handed_over: Vec::new(),
+            reader: String::new(),
+        })
     }
 
     /// The number of the newest entry in `group`'s log.

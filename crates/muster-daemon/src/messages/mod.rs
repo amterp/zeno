@@ -199,6 +199,9 @@ pub(crate) struct Messages {
     /// What waits for the human, changed by the request being handled, for the windows to be
     /// told once this lock is let go.
     told: Vec<msg_answer::Notice>,
+    /// Each hook's ack that moved a place, with the agent it read for and who wrote what it
+    /// handed over, for that agent's waits to be ended once this lock is let go.
+    handed: Vec<(String, Vec<String>)>,
     /// How many times the human's notices have been handed out, which orders them.
     tellings: u64,
     /// The groups the human is in, as the windows were last told: one joined since is told of
@@ -270,6 +273,7 @@ impl Messages {
             waits: HashMap::new(),
             delegated_waits: HashMap::new(),
             told: Vec::new(),
+            handed: Vec::new(),
             tellings: 0,
             human_groups,
             human_who,
@@ -568,6 +572,9 @@ impl Messages {
             }
             Asked::Ack(ack) if ack.hook => {
                 self.service.ack_for_hook(caller, panes, &ack.group, ack.through).map(|acked| {
+                    if acked.moved {
+                        self.handed.push((acked.reader, acked.handed_over));
+                    }
                     let answer = msg_answer::Acked {
                         group: acked.group,
                         place: acked.place,
@@ -803,21 +810,9 @@ fn handle_inner(
     let kept = carriable.then(|| asked.clone());
     // A hook's held read hands nothing over yet: its ack, once the messages are printed, does.
     let reading = matches!(&asked, Asked::Read(read) if !read.held);
-    let handed = match &asked {
-        Asked::Ack(ack) if ack.hook => {
-            shared.messages().service.handed_over(&caller, &panes, &ack.group, ack.through)
-        }
-        _ => None,
-    };
     let reply = respond(shared, &caller, asked, hung_up, &panes, cause, delegated);
-    // Only an ack that moved the place handed anything over; one a read overtook did not.
-    let moved = matches!(
-        reply.detail.as_deref(),
-        Some(Detail::Msg(answer)) if matches!(&answer.answer, Some(Answer::Acked(acked)) if acked.moved)
-    );
-    if let Some((name, authors)) = handed
-        && moved
-    {
+    let handed = std::mem::take(&mut shared.messages().handed);
+    for (name, authors) in handed {
         waits::heard(shared, &name, &authors);
     }
     if reading
@@ -1042,7 +1037,7 @@ fn inbox_among<'a>(
 }
 
 /// The agent detected in `pane`, by id.
-fn agent_in_pane(shared: &Shared, pane: &str) -> Option<String> {
+pub(crate) fn agent_in_pane(shared: &Shared, pane: &str) -> Option<String> {
     let session = shared.lock();
     let agents = session.each_pane(|held| {
         (held.record.pane == pane).then(|| held.record.harness.clone()).flatten()

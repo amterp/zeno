@@ -77,6 +77,11 @@ impl Started {
     }
 }
 
+/// The command names the built-in plugins register, claimed before any has loaded: one turned
+/// off, replaced or failed from the start registers nothing, and its commands must still not be
+/// a package's to take without `replaces`. A test holds this to the plugins in the repository.
+pub(crate) const BUILTIN_COMMANDS: &[&str] = &["wake"];
+
 pub(crate) const ASK_TIMED_OUT: &str =
     "this daemon's plugins did not answer within 30 s; the queued request's outcome is unknown";
 
@@ -486,6 +491,37 @@ impl Plugins {
                     "impact" => "what a plugin wrote in its last second may not be saved",
                     "check" => "plugin.handler.timeout records just before this",
                 },
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod builtin_commands {
+    use muster_lua::loader::{Layer, PluginSource};
+    use muster_lua::testing::Harness;
+
+    /// Every command a built-in plugin registers is one the daemon claims for them.
+    #[test]
+    fn the_claimed_names_cover_every_built_in_command() {
+        let plugins = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+        let mut registered = Vec::new();
+        for entry in std::fs::read_dir(&plugins).expect("the repository's plugins/") {
+            let directory = entry.unwrap().path();
+            if !directory.join("plugin.toml").is_file() {
+                continue;
+            }
+            let source = PluginSource::from_dir(&directory, Layer::Builtin)
+                .unwrap_or_else(|error| panic!("{}: {error}", directory.display()));
+            let harness = Harness::new(&source)
+                .unwrap_or_else(|error| panic!("{}: {error}", directory.display()));
+            registered.extend(harness.command_names());
+        }
+        assert!(!registered.is_empty(), "no built-in plugin registered a command");
+        for name in registered {
+            assert!(
+                super::BUILTIN_COMMANDS.contains(&name.as_str()),
+                "a built-in plugin registers `{name}`, which BUILTIN_COMMANDS does not claim"
             );
         }
     }

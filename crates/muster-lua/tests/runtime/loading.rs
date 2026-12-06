@@ -337,3 +337,24 @@ fn a_package_plugin_takes_a_built_in_command_only_when_listed() {
     bench.runtime.disable(&PluginId::new("greeter").unwrap());
     assert!(bench.runtime.commands().is_empty(), "{:?}", bench.runtime.commands());
 }
+
+/// A built-in plugin that never loaded has registered nothing, so the command names a daemon
+/// claims for its built-in plugins stand in for it: a package still needs `replaces` to take one.
+#[test]
+fn a_claimed_built_in_command_is_kept_from_a_package_when_its_plugin_never_loaded() {
+    let init =
+        "muster.command('hello', { summary = 'package', run = function() print('widget') end })";
+    let package = plugin_in(Layer::Package, "widget", init);
+    let mut bench = Bench::new();
+    bench.runtime.leave_turned_off(PluginId::new("greeter").unwrap());
+    bench.runtime.claim_builtin_commands(["hello".to_string()]);
+    bench.load(&[plugin_in(Layer::Builtin, "greeter", ""), package.clone()]);
+    assert!(bench.runtime.commands().is_empty(), "{:?}", bench.runtime.commands());
+
+    let mut listed = package;
+    listed.replaces = vec!["hello".to_string()];
+    let mut bench = Bench::new();
+    bench.runtime.claim_builtin_commands(["hello".to_string()]);
+    bench.load(&[listed]);
+    assert_eq!(bench.runtime.commands().len(), 1, "listed in `replaces`, it takes the name");
+}

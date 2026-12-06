@@ -235,6 +235,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     };
     let mut runtime =
         Runtime::new(Box::new(host), clock, Box::new(store.clone()), Limits::default());
+    runtime.claim_builtin_commands(super::BUILTIN_COMMANDS.iter().map(ToString::to_string));
     mark_loading(&mut runtime, &state.with_file_name(LOADING));
     let mut worker = Worker {
         runtime,

@@ -995,6 +995,11 @@ impl Harness {
         Ok(())
     }
 
+    /// The names of the commands the plugin registered.
+    pub fn command_names(&self) -> Vec<String> {
+        self.runtime.commands().into_iter().map(|command| command.name).collect()
+    }
+
     /// Every message the plugin asked to have posted, in order.
     pub fn posted(&self) -> Vec<JsonMap> {
         self.host
