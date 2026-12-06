@@ -1265,7 +1265,7 @@ end)
 | `t.expect_intent{...}`, `t.expect_no_intent()`, `t.intents()` | Assert on what the plugin asked for since the last assertion. |
 | `t.expect_cancel(operation)`, `t.cancels()` | Assert on what the plugin cancelled since the last assertion. |
 | `t.answer_banner(operation, { answer \| reply })` | The person answers the banner raised under `operation`, with one of its options or with words of their own, delivering `banner.answered`. |
-| `t.finish(which, outcome, [why])` | End a try, delivering `intent.ended`. `which` is an operation, a submission number or an intent `t.expect_intent` returned; `why` is a reason or a table of `reason`, `guard` and `step`. |
+| `t.finish(which, outcome, [why])` | End a try, delivering `intent.ended`. `which` is an operation, a submission number or an intent `t.expect_intent` returned; `why` is a reason or a table of `reason`, `guard` and `step`. A try that ended `no_answer` delivers no event; `pane:intent` then reads the ending given. |
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.logged()` | Read what the plugin published. |
 | `t.restart([downtime])` | Restart with the same store and a new daemon instance. The clock advances by the optional duration while the daemon is down. Each pane's `context_generation` rises once. |
 | `t.run_action(name, args)`, `t.run_command(argv)` | Invoke as a person would. |

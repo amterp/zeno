@@ -160,8 +160,14 @@ muster.on("pane.closed", function(ev) projected[ev.pane] = nil end)
 muster.watch({ "intent.ended", "pane.closed" }, function()
   for _, timer in ipairs(muster.scheduled()) do
     if timer.data.deadline_ms and not muster.pane(timer.pane) then
-      local ended, why = terminal(muster.intent(operation(timer)))
-      if ended then finish(timer, why) end
+      local known = muster.intent(operation(timer))
+      local ended, why = terminal(known)
+      if ended then
+        finish(timer, why)
+      elseif known and known.reason == "no_answer" then
+        -- The line's real ending may be recorded after the pane closes, with no event.
+        muster.again{ after = "30s" }
+      end
     end
   end
 end)

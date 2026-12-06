@@ -205,6 +205,11 @@ impl Ending {
             )
     }
 
+    /// No ending came by the try's deadline, so its work may still end.
+    pub fn is_unanswered(&self) -> bool {
+        self.outcome == Outcome::Unknown && self.reason == Some(Reason::NoAnswer)
+    }
+
     /// The use acted or may have, so the try is the use's last and every repeat is answered with
     /// this ending: `done`, `unknown` with `interrupted`, and every ending at step `then`.
     pub fn is_last(&self) -> bool {

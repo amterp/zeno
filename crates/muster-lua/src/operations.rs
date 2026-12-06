@@ -90,17 +90,26 @@ pub struct Operation {
     pub watch: Option<WatchRun>,
 }
 
-fn unanswered(ending: &Ending) -> bool {
-    ending.outcome == Outcome::Unknown && ending.reason == Some(Reason::NoAnswer)
-}
-
 impl Operation {
     pub(crate) fn may_have_queued_work(&self) -> bool {
-        self.ending.as_ref().is_none_or(unanswered)
+        self.ending.as_ref().is_none_or(Ending::is_unanswered)
     }
 
     pub fn in_flight(&self) -> bool {
         self.ending.is_none()
+    }
+
+    /// This operation, whose last try went unanswered, with the ending the daemon's record has for
+    /// that try.
+    pub(crate) fn with_recorded(mut self, ending: Ending) -> Operation {
+        if ending.outcome == Outcome::Done {
+            self.attempt = 0;
+        }
+        if ending.is_last() {
+            self.retry_at_ms = None;
+        }
+        self.ending = Some(ending);
+        self
     }
 
     /// An operation known only from the daemon's binding, for a read by name.
@@ -152,7 +161,7 @@ impl Operation {
             return Some(ended_at_ms.saturating_add(RATE_WINDOW_MS));
         }
         match self.retry {
-            Retry::Never if !unanswered(ending) => None,
+            Retry::Never if !ending.is_unanswered() => None,
             Retry::AfterMs(after_ms) => Some(ended_at_ms.saturating_add(after_ms)),
             Retry::AtMs(at_ms) => Some(at_ms.max(ended_at_ms)),
             Retry::Backoff | Retry::Never => {

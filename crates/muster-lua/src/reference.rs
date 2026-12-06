@@ -53,7 +53,7 @@ const FUNCTIONS: &[Item] = items![
     V02 "muster.ring" "(opts)" "Ring a member again about what holds them in a group. Returns an intent.";
     V02 "muster.cancel" "(operation)" "Cancel queued work for an operation.";
     V02 "muster.forget" "(operation)" "Cancel and forget an operation so its name may be used again.";
-    V02 "muster.intent" "(operation)" "Read the runtime's standing of an operation, or nil if it is unknown.";
+    V02 "muster.intent" "(operation)" "Read how an operation stands, or nil if it is unknown. One that ended `no_answer` reads as it really ended once this daemon knows.";
     V01 "muster.store" "" "This plugin's durable store.";
     V01 "muster.schedule" "(opts)" "Schedule a durable timer.";
     V01 "muster.unschedule" "(key)" "Remove a durable timer.";
@@ -108,7 +108,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.intents" "()" "Everything it asked for since the last assertion, which counts as asserting on it.";
     V02 "t.calls" "()" "Count calls that reached the daemon, including refusals and answers from existing bindings.";
     V02 "t.refuse" "([reason])" "Refuse calls that would begin a try. Omit reason to clear the refusal.";
-    V02 "t.finish" "(which, outcome, [why])" "End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard` and `step`: `t.finish(asked, \"refused\", { guard = \"session\" })`. A try that was never sent, because its machine's link is down, cannot be finished.";
+    V02 "t.finish" "(which, outcome, [why])" "End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard` and `step`: `t.finish(asked, \"refused\", { guard = \"session\" })`. A try that was never sent, because its machine's link is down, cannot be finished. One that ended `no_answer` delivers no event: its late ending is read with `pane:intent`.";
     V01 "t.posted" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.records" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.decorations" "(pane)" "What the plugin posted, published, drew, emitted and logged.";
@@ -132,7 +132,7 @@ const PANE_METHODS: &[Item] = items![
     V02 "type" "(text, opts)" "Type a line when the pane's agent is ready. Returns an intent.";
     V02 "cancel" "(operation)" "Cancel queued work for an operation.";
     V02 "forget" "(operation)" "Cancel and forget an operation. Operation names are shared across the plugin.";
-    V02 "intent" "(operation)" "Read a remembered operation by name, or nil.";
+    V02 "intent" "(operation)" "Read how an operation stands, as `muster.intent` does.";
     V02 "close" "(opts)" "Close this pane. Returns an intent.";
     V02 "expect" "(...)" "Build an intent guard from the named fields of this pane.";
     V01 "store" "()" "This plugin's durable store for the pane.";

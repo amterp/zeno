@@ -1029,8 +1029,11 @@ wants another try hears `intent.ended` and calls again at the ending's `retry_at
 `muster.at`.
 
 `pane:intent(operation)` and `muster.intent(operation)` read an intent back without submitting
-anything, or nil when nothing is known under that name. `pane:expect(...)` builds an `expect` table
-(4.3).
+anything, or nil when nothing is known under that name. A try that ended `unknown` with `no_answer`
+may have acted since. When this daemon is also the daemon that acts, the read gives the ending its
+record has for that try, so a plugin learns that its line was typed though the pane has closed. The
+read tells no `intent.ended` and changes nothing: a repeat still begins the next try.
+`pane:expect(...)` builds an `expect` table (4.3).
 
 `pane:forget(operation)` and `muster.forget(operation)` end the plugin's use of a name (4.4): they
 cancel the use as `cancel` does, and the name is free at once. The next call under that name

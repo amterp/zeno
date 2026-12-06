@@ -253,6 +253,25 @@ t.case("a line that finishes after its pane closes removes the wake", function()
   t.expect_no_intent()
 end)
 
+for _, order in ipairs{ "before", "after" } do
+  t.case("an unanswered line typed late, " .. order .. " its pane closes, removes the wake", function()
+    local otter = agent()
+    local wake = schedule(otter, "1s", "delivered late")
+    t.advance("1001ms")
+    local line = t.expect_intent{ intent = "type", pane = otter, operation = wake.id }
+    t.advance("30m")
+    if order == "before" then t.finish(line, "done") end
+    t.close(otter)
+    if order == "after" then
+      t.eq(t.run_command{ "wake", "list" }.json.wakes[1].state, "closed")
+      t.finish(line, "done")
+    end
+    t.advance("31s")
+    assert(t.run_command{ "wake", "list" }.stdout:find("No pending wakes.", 1, true))
+    t.expect_no_intent()
+  end)
+end
+
 t.case("a reload waits for the queued line's ending", function()
   local otter = agent()
   local wake = schedule(otter, "1s", "keep the queued line")

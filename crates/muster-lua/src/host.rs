@@ -40,7 +40,8 @@ pub trait Host: Send {
     /// try it was aimed at ends once, as it really ended.
     fn cancel(&self, plugin: &PluginId, operation: &str);
     /// How the binding under an operation's name stands, read without submitting anything. None
-    /// when the name is bound to nothing.
+    /// when the name is bound to nothing. A try that ended `no_answer` and that this daemon acted
+    /// on reads with the ending its record has since, if it has one.
     fn read(&self, plugin: &PluginId, operation: &str) -> Option<Bound>;
     /// Ends the plugin's use of a name: a cancel, as above, and the name is free at once, so the
     /// next call under it begins a new use. Returns once the name is free.

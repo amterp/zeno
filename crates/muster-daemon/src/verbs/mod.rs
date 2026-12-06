@@ -21,6 +21,7 @@
 
 mod carry;
 mod far;
+mod reading;
 pub(crate) mod store;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -946,7 +947,7 @@ impl Verbs {
     pub(crate) fn read(&self, plugin: &PluginId, operation: &str) -> Option<host::Bound> {
         let caller = Caller::Plugin { name: plugin.to_string(), source: String::new() };
         let state = self.state();
-        state.as_ref()?.bindings.named(&caller, operation).map(host::Bound::of)
+        reading::for_plugin(state.as_ref()?, &caller, operation)
     }
 
     /// A plugin ends its use of a name. The name is free when this returns, so the plugin's next

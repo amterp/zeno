@@ -2027,8 +2027,22 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |lua, (what, operation): (String, Value)| {
             let operation = operation_arg(&what, &operation)?;
             let remembered = this.state().kept.operations().get(&operation).cloned();
-            let known = remembered
-                .or_else(|| this.env.host().read(this.id(), &operation).map(Operation::from_bound));
+            let read = || this.env.host().read(this.id(), &operation);
+            let known = match remembered {
+                Some(known)
+                    if known.ending.as_ref().is_some_and(muster_verbs::Ending::is_unanswered) =>
+                {
+                    let of_this_try = read()
+                        .filter(|bound| Some(bound.submission) == known.submission)
+                        .and_then(|bound| bound.ending);
+                    Some(match of_this_try {
+                        Some(ending) => known.with_recorded(ending),
+                        None => known,
+                    })
+                }
+                Some(known) => Some(known),
+                None => read().map(Operation::from_bound),
+            };
             match known {
                 Some(known) => Ok(Value::Table(intent_table(lua, &operation, &known, true)?)),
                 None => Ok(Value::Nil),

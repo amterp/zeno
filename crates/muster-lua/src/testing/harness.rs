@@ -977,11 +977,16 @@ impl Harness {
             let mut recorded = self.host.recorded();
             let id = match which {
                 Finishing::Operation(operation) => {
-                    recorded.in_flight(operation).ok_or_else(|| {
+                    let unanswered = || recorded.unanswered(operation);
+                    recorded.in_flight(operation).or_else(unanswered).ok_or_else(|| {
                         format!("t.finish: no try is in flight under the operation `{operation}`")
                     })?
                 }
-                Finishing::Submission(id) if recorded.is_in_flight(*id) => *id,
+                Finishing::Submission(id)
+                    if recorded.is_in_flight(*id) || recorded.is_unanswered(*id) =>
+                {
+                    *id
+                }
                 Finishing::Submission(id) => {
                     return Err(format!("t.finish: no submission {id} is in flight"));
                 }

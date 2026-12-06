@@ -22,3 +22,31 @@ remembered an ending. A later try keeps the same operation and can learn the ear
 from the acting daemon's record. Using the default delay avoids a tight loop and preserves
 `retry_after = false` for a compaction that really had its one try.'''
 review = "Clarifies the no-answer exception to retry_after = false in the approved design."
+
+[[revisions]]
+id = "igigldl9"
+base = "z4oras5t"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+An `unknown` ending with `no_answer` still permits retry when a plugin chose
+`retry_after = false`. Use the runtime's default exponential delay in that case. A cancel
+after this ending still goes to the daemon. Its binding decides whether the acting daemon
+may still have work queued. An ending that leaves nothing queued still costs no cancel.
+`muster.intent` and `pane:intent` read such a try with the ending the acting daemon's record has
+for it, when that daemon is the plugin's own. The read changes nothing and is told as no event. A
+record on another machine is not read.
+'''
+why = '''
+Contracts sections 4.4 and 5.4 distinguish an unanswered try from a refusal. The daemon that
+acts may still owe its answer, so the plugin can withdraw that try even though its own runtime
+remembered an ending. A later try keeps the same operation and can learn the earlier result
+from the acting daemon's record. Using the default delay avoids a tight loop and preserves
+`retry_after = false` for a compaction that really had its one try. A closed pane leaves nothing to
+repeat the operation against, so without the read a plugin could never learn that its line was
+typed. Reading another machine's record would make every plugin on the daemon wait on a link.
+'''
+change = "A read of an unanswered operation shows how its try ended, when this daemon's own record knows."

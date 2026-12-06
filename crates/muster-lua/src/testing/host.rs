@@ -111,6 +111,8 @@ pub struct Recorded {
     pub banner_answers: Vec<(PluginId, crate::host::BannerAnswer)>,
     /// What a daemon that was asked keeps for each operation, under the rules a daemon follows.
     bindings: Bindings,
+    /// How a try that ended unanswered really ended, by its submission.
+    late: BTreeMap<u64, Ending>,
     next_use: u64,
     pub now_ms: u64,
 }
@@ -137,6 +139,7 @@ impl Default for Recorded {
             completions: VecDeque::new(),
             banner_answers: Vec::new(),
             bindings: Bindings::new(Rules::DESIGN),
+            late: BTreeMap::new(),
             next_use: 0,
             now_ms: 0,
         }
@@ -179,14 +182,19 @@ impl Recorded {
         }
     }
 
-    /// Ends a try as the daemon that acts would, and queues its `intent.ended`. A try that was
-    /// never sent, or has ended, is not that daemon's to end, and nothing happens.
+    /// Ends a try as the daemon that acts would, and queues its `intent.ended`. The ending of one
+    /// that ended unanswered is only kept, to be read and to answer the next try. A try that was
+    /// never sent, or has ended otherwise, is not that daemon's to end, and nothing happens.
     pub fn finish(&mut self, id: u64, ending: Ending) {
         let Some(submission) = self.submissions.iter().find(|submission| submission.id == id)
         else {
             return;
         };
         let (use_id, try_number) = (submission.use_id.clone(), submission.try_number);
+        if self.is_unanswered(id) {
+            self.late.insert(id, ending);
+            return;
+        }
         let change = self.bindings.heard(&use_id, try_number, ending, self.now_ms);
         self.carry_out(change);
     }
@@ -195,6 +203,18 @@ impl Recorded {
     pub fn in_flight(&self, operation: &str) -> Option<u64> {
         let named = self.bindings.iter().filter(|binding| binding.operation == operation);
         named.filter(|binding| binding.in_flight()).map(|binding| binding.submission).min()
+    }
+
+    /// The last try under an operation's name, if it ended unanswered.
+    pub fn unanswered(&self, operation: &str) -> Option<u64> {
+        let named = self.bindings.iter().filter(|binding| binding.operation == operation);
+        named.map(|binding| binding.submission).find(|id| self.is_unanswered(*id))
+    }
+
+    pub fn is_unanswered(&self, id: u64) -> bool {
+        self.bindings.iter().any(|binding| {
+            binding.submission == id && binding.ending().is_some_and(Ending::is_unanswered)
+        })
     }
 
     pub fn is_in_flight(&self, id: u64) -> bool {
@@ -314,6 +334,8 @@ impl Host for RecordingHost {
             fresh: UseId(format!("use-{}", recorded.next_use)),
         };
         let now_ms = recorded.now_ms;
+        let before = recorded.bindings.named(&call.caller, operation).map(|bound| bound.submission);
+        let recorded_ending = before.and_then(|id| recorded.late.remove(&id));
         let (answer, change) = recorded.bindings.call(call, now_ms);
         recorded.carry_out(change);
         match answer {
@@ -339,6 +361,10 @@ impl Host for RecordingHost {
                     let change = recorded.bindings.send(&use_id);
                     recorded.carry_out(change);
                 }
+                // The record answers a try of a use that acted.
+                if let Some(ending) = recorded_ending.filter(|ending| !ending.did_nothing()) {
+                    recorded.finish(submission, ending.again());
+                }
                 Called { submission: Some(submission), ending: None }
             }
         }
@@ -360,7 +386,10 @@ impl Host for RecordingHost {
     }
 
     fn read(&self, plugin: &PluginId, operation: &str) -> Option<Bound> {
-        self.recorded().bindings.named(&caller(plugin), operation).map(Bound::of)
+        let recorded = self.recorded();
+        let bound = Bound::of(recorded.bindings.named(&caller(plugin), operation)?);
+        let late = recorded.late.get(&bound.submission).cloned();
+        Some(Bound { ending: late.or(bound.ending), ..bound })
     }
 
     fn banner_answers(&self, plugin: &PluginId) -> Vec<crate::host::BannerAnswer> {
