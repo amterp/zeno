@@ -645,9 +645,9 @@ client can run `muster events --json`. It connects directly to this machine's da
 and prints one JSON object per line (NDJSON), flushed per line, until stopped:
 
 - The first line is the snapshot: `{"type":"snapshot","api":"0.8","daemon_api":"0.8","epoch":...,
-  "through":...,"sources":[...],"panes":[...],"plugin_records":[...]}`. `api` is the API schema
-  version of the JSON projection this CLI emits. `daemon_api` is the version the daemon reported
-  in `Welcome`.
+  "through":...,"sources":[...],"panes":[...],"machine_links":[...],"plugin_records":[...]}`. `api`
+  is the API schema version of the JSON projection this CLI emits. `daemon_api` is the version the
+  daemon reported in `Welcome`.
 - Each subsequent line is one API event: `pane_appeared`, `pane_changed`, `pane_closed`,
   `source_changed`, `machine_link_changed`, or `machine_removed`, carrying `epoch`, `number`,
   `source`, and the event's payload. Each `pane` object carries the full `muster.api.Pane` record,

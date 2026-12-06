@@ -375,6 +375,12 @@ fn events_json_snapshot_api_tracks_client_schema_across_mixed_minor_daemons() {
                         epoch: 1,
                         through: 0,
                         topics: subscribe.topics,
+                        machine_links: vec![api::MachineLink {
+                            name: "devenv".into(),
+                            state: api::MachineLinkState::Connected.into(),
+                            detail: String::new(),
+                            source: Some(api::Source { daemon: "d2".into(), instance: 2 }),
+                        }],
                         ..api::Snapshot::default()
                     })),
                     ..api::Answer::default()
@@ -604,6 +610,82 @@ end)
     stream.wait().unwrap();
 }
 
+fn serve_machine_link_stream(listener: &UnixListener) {
+    let (mut stream, _) = listener.accept().unwrap();
+    let _ = connection::receive::<api::Hello>(&mut stream).unwrap().unwrap();
+    let welcome = api::HelloAnswer {
+        answer: Some(api::hello_answer::Answer::Welcome(api::Welcome {
+            api: Some(api::version::API),
+            machine: Some(api::Machine {
+                source: Some(api::Source { daemon: "d1".into(), instance: 1 }),
+                name: "local".into(),
+                version: "0.0.0".into(),
+                features: None,
+            }),
+        })),
+    };
+    connection::send(&mut stream, &welcome).unwrap();
+    let req = connection::receive::<api::Request>(&mut stream).unwrap().unwrap();
+    let Some(api::request::Request::Api(api::ApiRequest {
+        request: Some(api::api_request::Request::Subscribe(subscribe)),
+    })) = req.request
+    else {
+        panic!("expected a subscribe request, got {:?}", req.request);
+    };
+    assert!(
+        subscribe.topics.contains(&i32::from(api::Topic::Machines)),
+        "expected TOPIC_MACHINES in {:?}",
+        subscribe.topics
+    );
+    let answer = api::DaemonMessage {
+        message: Some(api::daemon_message::Message::Answer(api::Answer {
+            correlation: req.correlation,
+            outcome: api::Outcome::Done.into(),
+            epoch: 1,
+            through: 0,
+            detail: Some(api::answer::Detail::Snapshot(api::Snapshot {
+                epoch: 1,
+                through: 0,
+                topics: subscribe.topics,
+                machine_links: vec![api::MachineLink {
+                    name: "devenv".into(),
+                    state: api::MachineLinkState::Connected.into(),
+                    detail: String::new(),
+                    source: Some(api::Source { daemon: "d2".into(), instance: 2 }),
+                }],
+                ..api::Snapshot::default()
+            })),
+            ..api::Answer::default()
+        })),
+    };
+    connection::send(&mut stream, &answer).unwrap();
+    let link_event = api::DaemonMessage {
+        message: Some(api::daemon_message::Message::Event(api::Event {
+            epoch: 1,
+            number: 1,
+            source: Some(api::Source { daemon: "d1".into(), instance: 1 }),
+            event: Some(api::event::Event::MachineLinkChanged(api::MachineLinkChanged {
+                link: Some(api::MachineLink {
+                    name: "devenv".into(),
+                    state: api::MachineLinkState::Unreachable.into(),
+                    detail: "connection lost".into(),
+                    source: Some(api::Source { daemon: "d2".into(), instance: 2 }),
+                }),
+                removed: false,
+            })),
+            ..api::Event::default()
+        })),
+    };
+    connection::send(&mut stream, &link_event).unwrap();
+    let mut ended = api::Ended { epoch: 1, reached: 1, ..api::Ended::default() };
+    ended.set_reason(api::ended::Reason::Stopping);
+    connection::send(
+        &mut stream,
+        &api::DaemonMessage { message: Some(api::daemon_message::Message::Ended(ended)) },
+    )
+    .unwrap();
+}
+
 #[test]
 fn events_streams_machine_link_changed_in_json_and_text() {
     for json_mode in [true, false] {
@@ -614,75 +696,7 @@ fn events_streams_machine_link_changed_in_json_and_text() {
         let socket = dir.join("fake-api.sock");
         let listener = UnixListener::bind(&socket).unwrap();
 
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let _ = connection::receive::<api::Hello>(&mut stream).unwrap().unwrap();
-            let welcome = api::HelloAnswer {
-                answer: Some(api::hello_answer::Answer::Welcome(api::Welcome {
-                    api: Some(api::version::API),
-                    machine: Some(api::Machine {
-                        source: Some(api::Source { daemon: "d1".into(), instance: 1 }),
-                        name: "local".into(),
-                        version: "0.0.0".into(),
-                        features: None,
-                    }),
-                })),
-            };
-            connection::send(&mut stream, &welcome).unwrap();
-            let req = connection::receive::<api::Request>(&mut stream).unwrap().unwrap();
-            let Some(api::request::Request::Api(api::ApiRequest {
-                request: Some(api::api_request::Request::Subscribe(subscribe)),
-            })) = req.request
-            else {
-                panic!("expected a subscribe request, got {:?}", req.request);
-            };
-            assert!(
-                subscribe.topics.contains(&i32::from(api::Topic::Machines)),
-                "expected TOPIC_MACHINES in {:?}",
-                subscribe.topics
-            );
-            let answer = api::DaemonMessage {
-                message: Some(api::daemon_message::Message::Answer(api::Answer {
-                    correlation: req.correlation,
-                    outcome: api::Outcome::Done.into(),
-                    epoch: 1,
-                    through: 0,
-                    detail: Some(api::answer::Detail::Snapshot(api::Snapshot {
-                        epoch: 1,
-                        through: 0,
-                        topics: subscribe.topics,
-                        ..api::Snapshot::default()
-                    })),
-                    ..api::Answer::default()
-                })),
-            };
-            connection::send(&mut stream, &answer).unwrap();
-            let link_event = api::DaemonMessage {
-                message: Some(api::daemon_message::Message::Event(api::Event {
-                    epoch: 1,
-                    number: 1,
-                    source: Some(api::Source { daemon: "d1".into(), instance: 1 }),
-                    event: Some(api::event::Event::MachineLinkChanged(api::MachineLinkChanged {
-                        link: Some(api::MachineLink {
-                            name: "devenv".into(),
-                            state: api::MachineLinkState::Unreachable.into(),
-                            detail: "connection lost".into(),
-                            source: Some(api::Source { daemon: "d2".into(), instance: 2 }),
-                        }),
-                        removed: false,
-                    })),
-                    ..api::Event::default()
-                })),
-            };
-            connection::send(&mut stream, &link_event).unwrap();
-            let mut ended = api::Ended { epoch: 1, reached: 1, ..api::Ended::default() };
-            ended.set_reason(api::ended::Reason::Stopping);
-            connection::send(
-                &mut stream,
-                &api::DaemonMessage { message: Some(api::daemon_message::Message::Ended(ended)) },
-            )
-            .unwrap();
-        });
+        let server = std::thread::spawn(move || serve_machine_link_stream(&listener));
 
         let args: &[&str] = if json_mode { &["events", "--json"] } else { &["events"] };
         let output = command(&socket, &dir, args).output().expect("runs");
@@ -691,8 +705,13 @@ fn events_streams_machine_link_changed_in_json_and_text() {
 
         assert_eq!(output.status.code(), Some(3));
         let stdout = String::from_utf8_lossy(&output.stdout);
+        let first = stdout.lines().next().expect("snapshot line");
         let second = stdout.lines().nth(1).expect("machine_link_changed line");
         if json_mode {
+            let snapshot: Value = serde_json::from_str(first).unwrap();
+            assert_eq!(snapshot["machine_links"][0]["name"], "devenv", "{snapshot}");
+            assert_eq!(snapshot["machine_links"][0]["state"], "connected", "{snapshot}");
+            assert_eq!(snapshot["machine_links"][0]["source"]["daemon"], "d2", "{snapshot}");
             let value: Value = serde_json::from_str(second).unwrap();
             assert_eq!(value["type"], "machine_link_changed", "{value}");
             assert_eq!(value["machine_link"]["link"]["name"], "devenv", "{value}");

@@ -17,7 +17,11 @@ fn recorded_snapshot(
     api::Snapshot {
         epoch,
         through,
-        topics: vec![api::Topic::Panes.into(), api::Topic::Plugins.into()],
+        topics: vec![
+            api::Topic::Panes.into(),
+            api::Topic::Machines.into(),
+            api::Topic::Plugins.into(),
+        ],
         sources: vec![
             api::SourceStatus {
                 source: source.cloned(),
@@ -34,6 +38,12 @@ fn recorded_snapshot(
             pane: "p0".into(),
             source: source.cloned(),
             ..api::Pane::default()
+        }],
+        machine_links: vec![api::MachineLink {
+            name: "devenv".into(),
+            state: api::MachineLinkState::Connected.into(),
+            detail: String::new(),
+            source: linked.cloned(),
         }],
         ..api::Snapshot::default()
     }

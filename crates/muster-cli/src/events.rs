@@ -411,6 +411,15 @@ pub(crate) fn snapshot_json(snapshot: &api::Snapshot, daemon_api: api::Version) 
         "sources": snapshot.sources.iter().map(source_status_json).collect::<Vec<_>>(),
         "panes": snapshot.panes.iter().map(pane_json).collect::<Vec<_>>(),
     });
+    if snapshot.topics.contains(&api::Topic::Machines.into()) {
+        document["machine_links"] = json!(
+            snapshot
+                .machine_links
+                .iter()
+                .map(|link| message_json("muster.api.MachineLink", link))
+                .collect::<Vec<_>>()
+        );
+    }
     if snapshot.topics.contains(&api::Topic::Plugins.into()) {
         document["plugin_records"] = json!(
             snapshot
@@ -703,8 +712,15 @@ mod tests {
         let snapshot = api::Snapshot {
             epoch: 3,
             through: 12,
+            topics: vec![api::Topic::Panes.into(), api::Topic::Machines.into()],
             sources: vec![status],
             panes: vec![sample_pane()],
+            machine_links: vec![api::MachineLink {
+                name: "devenv".to_string(),
+                state: api::MachineLinkState::Unreachable.into(),
+                detail: "connection lost".to_string(),
+                source: Some(api::Source { daemon: "d2".to_string(), instance: 8 }),
+            }],
             ..api::Snapshot::default()
         };
         let value = snapshot_json(&snapshot, api::Version { major: 0, minor: 7 });
@@ -714,6 +730,10 @@ mod tests {
         assert_eq!(value["epoch"], 3);
         assert_eq!(value["through"], 12);
         assert_eq!(value["sources"][0]["state"], "current");
+        assert_eq!(value["machine_links"][0]["name"], "devenv");
+        assert_eq!(value["machine_links"][0]["state"], "unreachable");
+        assert_eq!(value["machine_links"][0]["detail"], "connection lost");
+        assert_eq!(value["machine_links"][0]["source"]["daemon"], "d2");
         let pane = &value["panes"][0];
         assert_eq!(pane["pane"], "p1");
         assert_eq!(pane["state"], "idle");

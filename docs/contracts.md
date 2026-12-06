@@ -1431,7 +1431,7 @@ today's:
 
 | Line | Keys |
 |---|---|
-| snapshot | `type` (`snapshot`), `api`, `daemon_api`, `epoch`, `through`, `sources`, `panes`, and `plugin_records` when the subscription includes plugins, which `muster events --json` always asks for |
+| snapshot | `type` (`snapshot`), `api`, `daemon_api`, `epoch`, `through`, `sources`, `panes`, `machine_links` when the subscription includes machines, and `plugin_records` when it includes plugins, both of which `muster events --json` always asks for |
 | an event | `type` (the event's name in snake case), `epoch`, `number`, `source`, and one more key, which the table below gives |
 | the end | `type` (`ended`), the fields of the API's `Ended`, and `resubscribe` |
 
