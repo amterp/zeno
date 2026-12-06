@@ -249,6 +249,9 @@ impl Store {
     /// version it replaces stays until [`Store::finish`], so [`Store::restore`] can put it back.
     pub(crate) fn publish(&self, prepared: Prepared) -> Result<Published, String> {
         let Prepared { name, commit, staged, .. } = prepared;
+        // Checked again here, against what an update of several has put in use since this one
+        // was prepared.
+        self.refuse_shared_names(&name, &staged.0)?;
         let link = self.link(&name);
         let version = self.versions(&name).join(&commit);
         let previous = std::fs::read_link(&link).ok();

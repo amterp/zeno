@@ -654,3 +654,27 @@ fn a_package_offering_a_name_another_package_offers_is_refused() {
     assert!(format!("{out}{errors}").contains("plugin `greeter`"), "{out}{errors}");
     assert_eq!(scratch.installed_at("gadgets"), first, "the refused commit was put in use");
 }
+
+/// Two packages that each gain the same name between updates: one `update` of both puts the first
+/// in use and refuses the second.
+#[test]
+fn one_update_of_two_packages_puts_only_one_of_a_new_shared_name_in_use() {
+    let scratch = Scratch::new();
+    let repos = ["left", "right"].map(|name| {
+        let manifest = format!("name = \"{name}\"\n");
+        let path = format!("harnesses/{name}/manifest.toml");
+        let files = [("muster-package.toml", manifest.as_str()), (&path, &harness(name))];
+        let repo = scratch.repo(name, &files);
+        assert_eq!(scratch.muster(&["add", &repo.source()]).0, 0);
+        (name, repo)
+    });
+    for (_, repo) in &repos {
+        repo.commit("Add a theme", &[("themes/Evening.toml", THEME)]);
+    }
+    let (code, out, errors) = scratch.muster(&["update"]);
+    assert_ne!(code, 0, "{out}{errors}");
+    assert!(format!("{out}{errors}").contains("theme `evening`"), "{out}{errors}");
+    let moved =
+        repos.iter().filter(|(name, repo)| scratch.installed_at(name) == repo.head()).count();
+    assert_eq!(moved, 1, "{out}{errors}");
+}
