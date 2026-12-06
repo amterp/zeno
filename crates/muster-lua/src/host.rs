@@ -240,6 +240,22 @@ impl World {
         })
     }
 
+    pub(crate) fn apply_local_facts(&mut self, report: &muster_api::Pane) {
+        if let Some(pane) = self.panes.iter_mut().find(|pane| {
+            let live = &pane.record;
+            pane.owned
+                && live.pane == report.pane
+                && live.reopened_after == report.reopened_after
+                && live.harness == report.harness
+                && live.directory == report.directory
+                && live.session == report.session
+                && live.context_generation == report.context_generation
+        }) {
+            pane.record.facts.clone_from(&report.facts);
+            pane.record.compacting_itself = report.compacting_itself;
+        }
+    }
+
     pub fn knows_pane(&self, id: &str) -> bool {
         self.panes.iter().any(|pane| pane.record.pane == id)
             || self.closed.iter().any(|closed| closed == id)

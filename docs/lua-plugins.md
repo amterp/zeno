@@ -377,10 +377,10 @@ two records in the mirror. Lua runs on its worker without holding either produce
 pane listeners, the daemon skips the comparison.
 
 A report can change both facts and session. Its events go into the queue as one batch after the
-daemon has applied the report. For a local facts change, `muster.pane(ev.pane)` gives the
-reported facts and whether the agent was compacting, while the same pane is open in the same
-context, harness, and directory. Listener filters and the other pane fields use the current
-record. For a linked change, listeners and watches read the published pane record through the
+daemon has applied the report. In a local facts batch, listeners and watches read the reported
+facts and whether the agent was compacting while that pane is open in the same context, harness,
+and directory. Listener filters and the other pane fields use the current record. For a linked
+change, listeners and watches read the published pane record through the
 end of its batch. The observer uses that record's harness and directory to resolve both whether
 the plugin runs and what `pane:config()` returns. A linked close removes the pane from that
 batch's open panes and carries the closed record in `last`. The event table gives its kind,
@@ -403,12 +403,11 @@ session lock must never wait on Lua. `effects::Reports` drops the same way, but 
 again; nothing sends an observation again. So the worker, on finding the flag set, clears it,
 delivers the observations that were queued at that moment and no more, and then delivers one
 `resync` observation to every plugin. Counting the queue once bounds the wait: producers that keep
-filling it cannot put `resync` off. A plugin's `resync` listener judges every subject again from
-the snapshot. For that to be enough, a plugin must keep nothing that only an event can tell it. The
-`compaction` plugin stores the context generation its flags are for and compares it with the
-pane's, so a lost `pane.session` costs nothing (section 11.6). Before `resync`
-is delivered the runtime drops store entries, timers and records for panes that are neither open
-nor reopenable, which is what a lost `pane.forgotten` would have done.
+filling it cannot put `resync` off. A resync reruns watches from the current records. Compaction
+names each operation for its pane and context generation. The watch reads that generation from
+the pane, so a missed `pane.session` cannot tie the current context to an earlier operation.
+Before delivering `resync`, the runtime drops store entries, timers and records for panes that
+are neither open nor reopenable, which is what a missed `pane.forgotten` would have done.
 
 A `resync` repairs what a snapshot holds: each pane's state, facts and context generation
 (`muster.panes()`), each group and its members (`muster.groups()`), and what members hold unread
@@ -1044,9 +1043,8 @@ group, member and first unread post it identifies. A restart of the member's dae
 changes the revision even if the same messages are still unread.
 
 The unported built-ins still read selected older fields. Helpers uses the legacy activity,
-episode dates, notice facts and maker reachability. Helpers and wake still use `id`. Compaction
-still reads `facts.compacting`. Their port removes those fields. See [the contract](contracts.md),
-sections 3.2 through 3.5 and 5.3, for the supported names.
+episode dates, notice facts and maker reachability. Helpers and wake still use `id`. See
+[the contract](contracts.md), sections 3.2 through 3.5 and 5.3, for the supported names.
 
 ### 11.3 Acting
 
@@ -1630,10 +1628,10 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    these ways. `pane.can` gains `compact_focus`,
    whether the compact line takes what to keep, which the nudge's wording needs. The decision is
    made on the plugins thread after the report is answered rather than inside it, and a change of
-   threshold is judged at once rather than at the agent's next report. `nudged` crosses a
-   handoff in the plugin's store, so the daemon protocol's `Pane.nudged` is gone. A restart
-   raises every pane's context, so an agent past `nudge_at` is nudged once more after one, as
-   before. The gate checks and tests every plugin in `plugins/` through a Rust
+   threshold is judged at once rather than at the agent's next report. The current port follows
+   section 8.1 of [the contracts](contracts.md). It remembers completed operations across a
+   handoff. A restart raises every pane's context generation, so a pane past `nudge_at` is nudged
+   once more after the agent reports its context. The gate checks every plugin in `plugins/` through a Rust
    test in `crates/muster-lua` rather than with `muster plugin check`, so a shipped plugin with
    no tests of its own fails it.
 6. **Records, events and actions on the API** (`a_3B7OTP69P`), with `muster action`.

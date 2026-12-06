@@ -98,12 +98,13 @@ fn an_event_has_its_own_fields_and_the_pane_has_its_session_and_context() {
 }
 
 #[test]
-fn a_local_facts_listener_reads_each_report_after_two_are_queued() {
+fn local_facts_listeners_and_watches_read_each_report_after_two_are_queued() {
     let mut bench = Bench::running(
-        "muster.on('pane.facts', function(ev) \
-           local pane = muster.pane(ev.pane) \
-           print(math.floor(pane.facts.context_used), pane.facts.compacting or false, pane.compacting_itself) \
-         end)",
+        "local function report(from, pane) \n\
+           print(from, math.floor(pane.facts.context_used), pane.facts.compacting or false, pane.compacting_itself) \n\
+         end \n\
+         muster.on('pane.facts', function(ev) report('listener', muster.pane(ev.pane)) end) \n\
+         muster.watch_panes('pane.facts', { owned = true }, function(pane) report('watch', pane) end)",
     );
     let mut pane = bench.pane_like(Pane {
         callsign: "otter".into(),
@@ -130,7 +131,16 @@ fn a_local_facts_listener_reads_each_report_after_two_are_queued() {
         })
         .collect();
     bench.runtime.deliver_all(observations);
-    assert_eq!(bench.printed(), ["30\tfalse\tfalse", "61\ttrue\ttrue"]);
+    assert_eq!(
+        bench.printed(),
+        [
+            "watch\t70\tfalse\tfalse",
+            "listener\t30\tfalse\tfalse",
+            "watch\t30\tfalse\tfalse",
+            "listener\t61\ttrue\ttrue",
+            "watch\t61\ttrue\ttrue",
+        ]
+    );
 }
 
 #[test]

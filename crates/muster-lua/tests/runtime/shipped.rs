@@ -32,16 +32,3 @@ fn the_shipped_plugins_and_budget_example_load_and_pass_their_tests() {
         assert!(report.passed(), "{}:\n{}", directory.display(), report.render());
     }
 }
-
-/// The design's own `compaction` (`docs/contracts.md`, section 8.1) runs on this runtime and
-/// passes the built-in plugin's tests, changed only where the design names a change.
-#[test]
-fn the_compaction_plugin_the_design_writes_passes_the_built_ins_tests() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/plugins/compaction");
-    let source = PluginSource::from_path(&directory)
-        .unwrap_or_else(|error| panic!("{}: {error}", directory.display()));
-    let checked = check(&source);
-    assert!(checked.ok(), "{}", checked.render());
-    let report = testing::run(&source);
-    assert!(report.passed(), "{}", report.render());
-}

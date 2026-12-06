@@ -400,6 +400,7 @@ pub struct Runtime {
     /// The world as watches compare it within one delivery, read when first wanted.
     world: OnceCell<Arc<World>>,
     linked_batch: Option<LinkedBatch>,
+    local_fact_reports: Vec<Arc<muster_api::Pane>>,
     /// What a plugin held when it was unloaded and its save failed, for its next load.
     unsaved: HashMap<PluginId, Stored>,
     /// Plugins [`Runtime::disable`] turned off, which no load runs until [`Runtime::enable`].
@@ -497,6 +498,7 @@ impl Runtime {
             emitted: VecDeque::new(),
             world: OnceCell::new(),
             linked_batch: None,
+            local_fact_reports: Vec::new(),
             unsaved: HashMap::new(),
             turned_off: BTreeSet::new(),
             user_off: false,
@@ -1150,13 +1152,19 @@ impl Runtime {
         }
         self.world.take();
         self.linked_batch = self.prepare_linked_batch(&observations);
+        for report in observations.iter().filter_map(|event| event.pane_after.as_ref()) {
+            if !self.local_fact_reports.last().is_some_and(|last| Arc::ptr_eq(last, report)) {
+                self.local_fact_reports.push(Arc::clone(report));
+            }
+        }
         for mut observation in observations {
             self.take_in(&mut observation);
             self.deliver_now(&observation);
         }
         self.settle();
-        if self.linked_batch.take().is_some() {
+        if self.linked_batch.take().is_some() || !self.local_fact_reports.is_empty() {
             self.world.take();
+            self.local_fact_reports.clear();
         }
     }
 
@@ -1270,7 +1278,10 @@ impl Runtime {
     /// The world as it stands in this delivery, read from the host once.
     fn world_now(&self) -> &Arc<World> {
         self.world.get_or_init(|| {
-            let current = self.env.host().world();
+            let mut current = self.env.host().world();
+            for report in &self.local_fact_reports {
+                current.apply_local_facts(report);
+            }
             Arc::new(if let Some(batch) = &self.linked_batch {
                 batch.world(current)
             } else {

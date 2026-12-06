@@ -473,20 +473,8 @@ impl Shared {
             return Arc::clone(world);
         }
         let mut world = self.env.host().world();
-        if let HandlerWorld::Report(report) = &state.world
-            && let Some(pane) = world.panes.iter_mut().find(|pane| {
-                let live = &pane.record;
-                pane.owned
-                    && live.pane == report.pane
-                    && live.reopened_after == report.reopened_after
-                    && live.harness == report.harness
-                    && live.directory == report.directory
-                    && live.session == report.session
-                    && live.context_generation == report.context_generation
-            })
-        {
-            pane.record.facts.clone_from(&report.facts);
-            pane.record.compacting_itself = report.compacting_itself;
+        if let HandlerWorld::Report(report) = &state.world {
+            world.apply_local_facts(report);
         }
         let world = Arc::new(world);
         state.world = HandlerWorld::Read(Arc::clone(&world));
@@ -1963,6 +1951,15 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     (state.kept.operations_mut().called(&operation, call, &called, now_ms), false)
                 }
             };
+            // A remembered retry or an immediate refusal may have no ending event to arm it.
+            if calling != Calling::Reused
+                && !unnamed
+                && let Some(at_ms) = left.retry_at_ms.filter(|at_ms| *at_ms > now_ms)
+                && let Some(run) = &left.watch
+                && let Some(watch) = this.state().watches.get_mut(run.watch)
+            {
+                watch.retry_at(run.pane.clone(), at_ms);
+            }
             intent_table(lua, &operation, &left, repeat)
         })?,
     )?;

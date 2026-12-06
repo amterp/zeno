@@ -277,12 +277,16 @@ impl Watch {
     /// the intent would next be submitted.
     pub(crate) fn intent_ended(&mut self, run: Run, retry_at_ms: Option<u64>) {
         if let Some(at_ms) = retry_at_ms {
-            let times = self.retry_at_ms.entry(run.clone()).or_default();
-            if times.len() < RETRY_TIMES {
-                times.insert(at_ms);
-            }
+            self.retry_at(run.clone(), at_ms);
         }
         self.marked.insert(run);
+    }
+
+    pub(crate) fn retry_at(&mut self, run: Run, at_ms: u64) {
+        let times = self.retry_at_ms.entry(run).or_default();
+        if times.len() < RETRY_TIMES {
+            times.insert(at_ms);
+        }
     }
 
     /// The next time a run comes due by the clock.

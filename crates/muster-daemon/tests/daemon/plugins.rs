@@ -294,7 +294,7 @@ fn ticking(fault: &str) -> Daemon {
 }
 
 /// The daemon log's records, those of the daemon at `pid` alone if given.
-fn logged_by(daemon: &Daemon, pid: Option<i32>) -> Vec<Value> {
+pub(super) fn logged_by(daemon: &Daemon, pid: Option<i32>) -> Vec<Value> {
     std::fs::read_to_string(daemon.root().join("daemon.log"))
         .unwrap_or_default()
         .lines()
@@ -303,7 +303,7 @@ fn logged_by(daemon: &Daemon, pid: Option<i32>) -> Vec<Value> {
         .collect()
 }
 
-fn submission(record: &Value) -> u64 {
+pub(super) fn submission(record: &Value) -> u64 {
     let id = &record["submission"];
     id.as_u64().or_else(|| id.as_str()?.parse().ok()).unwrap_or_else(|| panic!("{record}"))
 }

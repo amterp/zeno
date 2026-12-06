@@ -9,6 +9,7 @@ use std::time::Duration;
 use prost::Message as _;
 use serde_json::{Map, Value as Json, json};
 
+use crate::plugins::{logged_by, submission};
 use crate::support::*;
 
 /// Long enough for a compaction the daemon would type to have been typed: past the quiet period
@@ -729,6 +730,46 @@ fn a_rename_and_a_compaction_are_both_typed_in_turn() {
         .map(str::to_string)
         .collect();
     assert_eq!(lines, ["/rename builder", "/compact"]);
+}
+
+#[test]
+fn crossing_again_while_a_compaction_is_queued_types_one_compaction() {
+    let submissions = |records: &[Json]| {
+        records
+            .iter()
+            .filter(|record| {
+                record["event"] == "plugin.intent"
+                    && record["plugin"] == "compaction"
+                    && record["intent"] == "compact"
+                    && !record["submission"].is_null()
+            })
+            .map(submission)
+            .collect::<Vec<_>>()
+    };
+    let mut p1 = Pane::with_an_agent();
+    p1.daemon.set_agent_state("p1", proto::AgentState::Working);
+    p1.compact_at(Some(80.0));
+    p1.reports(90.0);
+    p1.until_pending(&[proto::PanePending::Compaction]);
+    let first = until_some("the queued threshold compaction's submission", || {
+        submissions(&logged_by(&p1.daemon, None)).first().copied()
+    });
+    p1.reports(30.0);
+    p1.reports(90.0);
+    until_some("the first compaction to be cancelled and a new one to be submitted", || {
+        let records = logged_by(&p1.daemon, None);
+        let cancelled = records.iter().any(|record| {
+            record["event"] == "verb.ended"
+                && record["outcome"] == "cancelled"
+                && submission(record) == first
+        });
+        (cancelled && submissions(&records).iter().any(|&id| id != first)).then_some(())
+    });
+
+    p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    p1.until_heard(1);
+    p1.until_pending(&[]);
+    assert_eq!(p1.compactions_heard(), ["/compact"]);
 }
 
 #[test]

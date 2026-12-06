@@ -32,7 +32,7 @@ t.case("nudges once per crossing", function()
   t.facts(otter, { context_used = 62 })
   local first = t.expect_intent{
     intent = "post", pane = otter, unless = { "pending" },
-    expect = { context_generation = otter.context_generation },
+    expect = { context_generation = otter.context_generation, compacting_itself = false },
   }
   t.finish(first, "done")
   t.facts(otter, { context_used = 70 })
@@ -40,7 +40,8 @@ t.case("nudges once per crossing", function()
   t.facts(otter, { context_used = 30 })
   t.facts(otter, { context_used = 61 })
   local second = t.expect_intent{ intent = "post", pane = otter }
-  assert(second.operation ~= first.operation, "each crossing is an operation of its own")
+  t.eq(second.operation, first.operation)
+  assert(second.submission ~= first.submission, "the crossing submits a new use of the name")
 end)
 
 -- a_nudge_that_could_not_be_posted_is_owed_again_and_said_once
@@ -61,6 +62,20 @@ t.case("a refused nudge is tried again in a minute and logged once", function()
   t.eq(said, 1)
 end)
 
+t.case("a refused nudge keeps its retry time across a handoff", function()
+  t.config{ nudge_at = 60 }
+  local otter = agent()
+  t.facts(otter, { context_used = 62 })
+  local asked = t.expect_intent{ intent = "post", pane = otter }
+  t.finish(asked, "gave_up", "unreachable")
+  t.advance("20s")
+  t.handoff()
+  t.advance("39s")
+  t.expect_no_intent()
+  t.advance("1s")
+  t.expect_intent{ intent = "post", pane = otter, operation = asked.operation }
+end)
+
 -- no_nudge_is_owed_while_a_compaction_waits_or_with_no_threshold
 t.case("no nudge at or past compact_at, or with no threshold", function()
   t.config{ compact_at = 85, nudge_at = 60 }
@@ -73,18 +88,48 @@ t.case("no nudge at or past compact_at, or with no threshold", function()
   t.eq(#nudges(), 0, "the threshold went")
 end)
 
--- a_compaction_asked_for_takes_back_a_nudge_not_yet_posted: the daemon refuses the post while a
--- compaction is pending, and that refusal neither counts as the nudge nor is tried on a timer.
-t.case("a nudge refused while a compaction is pending is judged again by what frees it", function()
+t.case("a nudge refused while a compaction is pending is tried again after a minute", function()
   t.config{ nudge_at = 60 }
   local otter = agent()
   t.facts(otter, { context_used = 62 })
   local asked = t.expect_intent{ intent = "post" }
   t.finish(asked, "refused", { guard = "pending" })
-  t.advance("2m")
-  t.expect_no_intent()
+  t.advance("59s")
   t.facts(otter, { context_used = 63 })
-  t.expect_intent{ intent = "post" }
+  t.expect_no_intent()
+  t.advance("1s")
+  t.expect_intent{ intent = "post", operation = asked.operation }
+end)
+
+t.case("an agent compacting by itself takes back a nudge not yet posted", function()
+  t.config{ nudge_at = 60 }
+  local otter = agent()
+  t.facts(otter, { context_used = 62 })
+  local asked = t.expect_intent{ intent = "post" }
+  t.facts(otter, { context_used = 63, compacting = true })
+  t.expect_cancel(asked.operation)
+  t.finish(asked, "cancelled")
+  t.expect_no_intent()
+end)
+
+t.case("the compaction threshold cancels a queued nudge and remembers a posted one", function()
+  t.config{ compact_at = 85, nudge_at = 60 }
+  local otter = agent()
+  t.facts(otter, { context_used = 62 })
+  local queued = t.expect_intent{ intent = "post", pane = otter }
+  t.facts(otter, { context_used = 90 })
+  local compact = t.expect_intent{ intent = "compact", pane = otter }
+  t.expect_cancel(queued.operation)
+  t.finish(queued, "cancelled")
+  t.finish(compact, "done")
+  t.facts(otter, { context_used = 70 })
+  local posted = t.expect_intent{ intent = "post", pane = otter, operation = queued.operation }
+  t.finish(posted, "done")
+  t.facts(otter, { context_used = 90 })
+  local again = t.expect_intent{ intent = "compact", pane = otter }
+  t.finish(again, "done")
+  t.facts(otter, { context_used = 70 })
+  t.expect_no_intent()
 end)
 
 -- a_threshold_raised_past_the_context_can_be_crossed_and_nudged_again
@@ -137,9 +182,6 @@ t.case("an agent nudged before a restart is nudged again", function()
   t.expect_intent{ intent = "post" }
 end)
 
--- A daemon that stops closes its panes before its plugins hear the last answers, so a nudge's
--- answer can find its pane gone and leave the nudge marked in flight in the store a restart
--- brings back.
 t.case("a nudge answered after its pane closed is posted again once the pane comes back", function()
   t.config{ nudge_at = 60 }
   local otter = agent()
