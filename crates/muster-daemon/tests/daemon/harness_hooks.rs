@@ -817,18 +817,70 @@ const OPENCODE_PLUGIN: &str =
 /// Loads the plugin as OpenCode does, with a client that knows one model's context window, and
 /// hands it each step in `events`, a JSON line each, waiting for each to be handled. A line with
 /// `"shell_env": true` invokes the plugin's `shell.env` hook and appends the resulting
-/// `MUSTER_PANE_TOKEN` (or `<unset>`) to `process.argv[4]`.
+/// `MUSTER_PANE_TOKEN` (or `<unset>`) to `process.argv[7]`.
 const OPENCODE_DRIVER: &str = r#"
 import { appendFileSync, readFileSync } from "node:fs";
 const { Muster } = await import(process.argv[2]);
+const [eventsPath, saidPath, reportTokensPath, delegationsPath, shellOut] = process.argv.slice(3);
 const models = { "big-pickle": { limit: { context: 200000 } } };
 const client = { config: { providers: async () => ({ data: { providers: [{ id: "opencode", models }] } }) } };
 const initialEnvToken = Object.prototype.hasOwnProperty.call(process.env, "MUSTER_PANE_TOKEN")
   ? process.env.MUSTER_PANE_TOKEN
   : undefined;
-const plugin = await Muster({ client });
-const shellOut = process.argv[4];
-for (const line of readFileSync(process.argv[3], "utf8").split("\n").filter(Boolean)) {
+
+let attempts = 0;
+let minted = 0;
+const failUntil = process.env.FAKE_MINT_FAIL_UNTIL ? Number(process.env.FAKE_MINT_FAIL_UNTIL) : 0;
+const failOn = process.env.FAKE_MINT_FAIL_ON ? Number(process.env.FAKE_MINT_FAIL_ON) : 0;
+const mintMode = process.env.FAKE_MINT_MODE ?? "";
+
+const _musterExec = async (_daemon, args, env) => {
+  if (args[0] === "delegate" && args[1] === "mint") {
+    attempts += 1;
+    if (mintMode === "unsupported") {
+      return {
+        ok: false,
+        stdout: "",
+        stderr: "muster-daemon delegate: the daemon speaks protocol 1.19, which cannot manage delegated attachments",
+      };
+    }
+    if (failUntil > 0 && attempts <= failUntil) {
+      return {
+        ok: false,
+        stdout: "",
+        stderr: "muster-daemon delegate: pane has no identified foreground agent",
+      };
+    }
+    if (failOn > 0 && attempts === failOn) {
+      return {
+        ok: false,
+        stdout: "",
+        stderr: `muster-daemon delegate: refused on attempt ${attempts}`,
+      };
+    }
+    minted += 1;
+    const tok = `mdt_fixture_${minted}`;
+    appendFileSync(delegationsPath, `[delegate][mint]->${tok}\n`);
+    return { ok: true, stdout: tok, stderr: "" };
+  }
+  if (args[0] === "delegate" && args[1] === "revoke") {
+    const tok = Object.prototype.hasOwnProperty.call(env, "MUSTER_PANE_TOKEN")
+      ? env.MUSTER_PANE_TOKEN
+      : "<unset>";
+    const rest = args.slice(2).map((a) => `[${a}]`).join("");
+    appendFileSync(delegationsPath, `[delegate][revoke][token=${tok}]${rest}\n`);
+    return { ok: true, stdout: "", stderr: "" };
+  }
+  const tok = Object.prototype.hasOwnProperty.call(env, "MUSTER_PANE_TOKEN")
+    ? env.MUSTER_PANE_TOKEN
+    : "<unset>";
+  appendFileSync(reportTokensPath, `${tok}\n`);
+  appendFileSync(saidPath, `${args.map((a) => `[${a}]`).join("")}\n`);
+  return { ok: true, stdout: "", stderr: "" };
+};
+
+const plugin = await Muster({ client, _musterExec });
+for (const line of readFileSync(eventsPath, "utf8").split("\n").filter(Boolean)) {
   const item = JSON.parse(line);
   if (item.shell_env) {
     const output = { env: {} };
@@ -866,8 +918,9 @@ struct OpencodeRun {
     shell_env: Vec<String>,
 }
 
-/// Runs OpenCode's plugin against a fixture daemon script that handles `delegate mint`,
-/// `delegate revoke`, and `report`, recording every report, delegated token, and `shell.env` result.
+/// Runs OpenCode's plugin against an in-process Node fake daemon runner that handles
+/// `delegate mint`, `delegate revoke`, and `report`, recording every report, delegated token, and
+/// `shell.env` result without spawning shell subprocesses.
 fn run_opencode_plugin(
     name: &str,
     events: &str,
@@ -880,63 +933,6 @@ fn run_opencode_plugin(
     let report_tokens = scratch.0.join("report_tokens");
     let delegations = scratch.0.join("delegations");
     let shell_env = scratch.0.join("shell_env");
-    let attempts = scratch.0.join("attempts");
-    let minted = scratch.0.join("minted");
-    let daemon = scratch.0.join("daemon");
-    let script = format!(
-        r#"#!/bin/sh
-if [ "$1" = "delegate" ] && [ "$2" = "mint" ]; then
-  n=$(cat '{attempts}' 2>/dev/null || echo 0)
-  n=$((n + 1))
-  echo "$n" > '{attempts}'
-  if [ "$FAKE_MINT_MODE" = "unsupported" ]; then
-    echo "muster-daemon delegate: the daemon speaks protocol 1.19, which cannot manage delegated attachments" >&2
-    exit 1
-  fi
-  if [ -n "$FAKE_MINT_FAIL_UNTIL" ] && [ "$n" -le "$FAKE_MINT_FAIL_UNTIL" ]; then
-    echo "muster-daemon delegate: pane has no identified foreground agent" >&2
-    exit 1
-  fi
-  if [ -n "$FAKE_MINT_FAIL_ON" ] && [ "$n" -eq "$FAKE_MINT_FAIL_ON" ]; then
-    echo "muster-daemon delegate: refused on attempt $n" >&2
-    exit 1
-  fi
-  m=$(cat '{minted}' 2>/dev/null || echo 0)
-  m=$((m + 1))
-  echo "$m" > '{minted}'
-  printf '[delegate][mint]->mdt_fixture_%s\n' "$m" >> '{delegations}'
-  echo "mdt_fixture_$m"
-  exit 0
-fi
-if [ "$1" = "delegate" ] && [ "$2" = "revoke" ]; then
-  if [ "${{MUSTER_PANE_TOKEN+set}}" = "set" ]; then
-    tok="$MUSTER_PANE_TOKEN"
-  else
-    tok="<unset>"
-  fi
-  printf '[delegate][revoke][token=%s]' "$tok" >> '{delegations}'
-  shift 2
-  for a in "$@"; do printf '[%s]' "$a" >> '{delegations}'; done
-  echo >> '{delegations}'
-  exit 0
-fi
-if [ "${{MUSTER_PANE_TOKEN+set}}" = "set" ]; then
-  tok="$MUSTER_PANE_TOKEN"
-else
-  tok="<unset>"
-fi
-printf '%s\n' "$tok" >> '{report_tokens}'
-printf '[%s]' "$@" >> '{said}'
-echo >> '{said}'
-"#,
-        attempts = attempts.display(),
-        minted = minted.display(),
-        delegations = delegations.display(),
-        report_tokens = report_tokens.display(),
-        said = said.display(),
-    );
-    std::fs::write(&daemon, script).unwrap();
-    std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o755)).unwrap();
     let driver = scratch.0.join("driver.mjs");
     std::fs::write(&driver, OPENCODE_DRIVER).unwrap();
     // As `.mjs`: OpenCode loads the `.js` as a module, and a node before 22 does so only by the
@@ -949,11 +945,14 @@ echo >> '{said}'
     node.arg(&driver)
         .arg(&plugin)
         .arg(&events_file)
+        .arg(&said)
+        .arg(&report_tokens)
+        .arg(&delegations)
         .arg(&shell_env)
         .env_remove("MUSTER_DAEMON")
         .env_remove("MUSTER_PANE_TOKEN");
     if in_a_pane {
-        node.env("MUSTER_DAEMON", &daemon);
+        node.env("MUSTER_DAEMON", "/fake/muster-daemon");
     }
     for (key, value) in extra_env {
         node.env(key, value);

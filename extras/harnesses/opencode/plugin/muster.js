@@ -206,7 +206,7 @@ function delegationUnsupported(stderr) {
   );
 }
 
-export const Muster = async ({ client }) => {
+export const Muster = async ({ client, _musterExec = execDaemon }) => {
   const daemon = process.env.MUSTER_DAEMON;
   if (!daemon) {
     return {};
@@ -223,7 +223,7 @@ export const Muster = async ({ client }) => {
     if (external || unsupported) {
       return token;
     }
-    const result = await execDaemon(daemon, ["delegate", "mint"], envWithoutToken());
+    const result = await _musterExec(daemon, ["delegate", "mint"], envWithoutToken());
     if (result.ok && result.stdout) {
       return result.stdout;
     }
@@ -237,7 +237,7 @@ export const Muster = async ({ client }) => {
     if (!oldToken) {
       return;
     }
-    await execDaemon(daemon, ["delegate", "revoke"], {
+    await _musterExec(daemon, ["delegate", "revoke"], {
       ...envWithoutToken(),
       MUSTER_PANE_TOKEN: oldToken,
     });
@@ -275,7 +275,7 @@ export const Muster = async ({ client }) => {
         : external
           ? process.env
           : envWithoutToken();
-    await execDaemon(daemon, ["report", ...args], env);
+    await _musterExec(daemon, ["report", ...args], env);
   };
 
   // Serialize token lifecycle and reports so a report or shell hook never races with minting or a
