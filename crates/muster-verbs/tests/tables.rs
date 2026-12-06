@@ -166,13 +166,21 @@ fn a_higher_try_after_the_use_acted_is_answered_that_ending_with_done_marked_alr
         let mut records = standing_at(1, &ended(ending.clone()));
         assert_eq!(records.on_try(&numbered(2), NOW_MS), Tried::Answer(ending.clone().again()));
         let record = records.get(&use_id()).expect("a record");
-        assert_eq!((record.try_number, &record.standing), (2, &ended(ending)));
+        assert_eq!((record.try_number, &record.standing), (2, &ended(ending.again())));
     }
     assert!(Ending::done().again().already);
     assert!(!Ending::unknown(Reason::Interrupted).again().already);
 }
 
 // ---- a cancel -------------------------------------------------------------------------------
+
+#[test]
+fn a_second_copy_of_a_higher_try_is_answered_as_the_first_copy_was() {
+    let mut records = standing_at(1, &ended(Ending::done()));
+    let first = records.on_try(&numbered(2), NOW_MS);
+    assert_eq!(first, Tried::Answer(Ending::done().again()));
+    assert_eq!(records.on_try(&numbered(2), NOW_MS), first, "one answer for one try");
+}
 
 #[test]
 fn a_cancel_numbered_below_the_record_does_nothing() {

@@ -123,8 +123,10 @@ mod since {
                     Type::Enum => format!("Kind::Enum({:?})", bare(field.type_name())),
                     _ => "Kind::Plain".to_string(),
                 };
+                let own = self.since(&here, None).is_some();
                 let row = format!(
-                    "Field {{ message: {name:?}, number: {}, name: {:?}, since: {}, kind: {kind} }}",
+                    "Field {{ message: {name:?}, number: {}, name: {:?}, since: {}, own: {own}, \
+                     kind: {kind} }}",
                     field.number(),
                     field.name(),
                     option(self.since(&here, around)),

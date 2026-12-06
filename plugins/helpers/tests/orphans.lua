@@ -12,11 +12,14 @@ end
 
 t.case("an orphan closes only after resting for the settle", function()
   t.reach(true)
+  local orphaned_at_ms = t.now_ms()
   local pane = helper(true)
   t.advance("9s")
   t.expect_no_intent()
   t.advance("1s")
-  t.expect_intent{ intent = "close_orphan", pane = pane, operation = "close:" .. pane.id }
+  t.expect_intent{
+    intent = "close_orphan", pane = pane, operation = "close:" .. pane.id .. ":" .. orphaned_at_ms,
+  }
 end)
 
 t.case("the person hears once about all the maker's helpers that are still running", function()

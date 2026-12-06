@@ -147,13 +147,15 @@ pub(crate) struct By {
     pub(crate) name: String,
     /// A plugin's request never replaces what a pane has queued.
     pub(crate) plugin: bool,
+    /// The linked machine the try came from, whose copy of a holding its guard was read from.
+    pub(crate) from: Option<String>,
 }
 
 impl By {
     fn of(caller: &Caller) -> By {
         match caller {
-            Caller::Plugin { name, .. } => By { name: name.clone(), plugin: true },
-            Caller::Program { name } => By { name: name.clone(), plugin: false },
+            Caller::Plugin { name, .. } => By { name: name.clone(), plugin: true, from: None },
+            Caller::Program { name } => By { name: name.clone(), plugin: false, from: None },
         }
     }
 }
@@ -265,6 +267,27 @@ impl State {
 
     /// Writes each binding a change touched as it now stands, before the change's effects are
     /// carried out. `record` names the kind of change, for a fault.
+    /// A person's request is bound, sent and recorded in one step (`bind_for_person`), and its
+    /// binding keeps a stand-in for what was asked. One the last daemon bound and stopped before
+    /// recording queued nothing, and sending it again would carry the stand-in out, with no
+    /// guard. It ends here, given up for the restart.
+    fn end_unrecorded_person_requests(&mut self) {
+        let person = Caller::Program { name: PERSON.to_string() };
+        let unrecorded: Vec<(UseId, u32)> = self
+            .bindings
+            .iter()
+            .filter(|binding| binding.in_flight() && binding.caller == person)
+            .filter(|binding| self.records.get(&binding.use_id).is_none())
+            .map(|binding| (binding.use_id.clone(), binding.try_number))
+            .collect();
+        let now_ms = now_ms();
+        for (use_id, try_number) in unrecorded {
+            let ending = Ending::gave_up(Reason::Restarted);
+            let heard = self.bindings.heard(&use_id, try_number, ending, now_ms);
+            self.keep_asked(&heard, "ending");
+        }
+    }
+
     fn keep_asked(&mut self, change: &Change, record: &str) {
         for use_id in &change.touched {
             match (self.bindings.get(use_id), self.intents.get(use_id)) {
@@ -379,6 +402,9 @@ pub(crate) struct Verbs {
     rates: Mutex<Rates>,
     /// The thread carries nothing out, as for a handoff.
     frozen: AtomicBool,
+    /// Stopped after a handoff succeeded, so the thread carries out nothing more.
+    handed_over: AtomicBool,
+    outbox: far::Outbox,
     /// Held by the thread while it carries one job out, so a freeze can wait for it.
     carrying: Mutex<()>,
 }
@@ -402,6 +428,8 @@ impl Verbs {
             thread: Mutex::new(None),
             rates: Mutex::default(),
             frozen: AtomicBool::new(false),
+            handed_over: AtomicBool::new(false),
+            outbox: far::Outbox::default(),
             carrying: Mutex::new(()),
         }
     }
@@ -419,7 +447,8 @@ impl Verbs {
     pub(crate) fn start(self: &Arc<Self>, shared: Weak<Shared>) {
         let Some(inbox) = poison::lock(&self.inbox, "daemon.verbs.inbox").take() else { return };
         let _ = self.shared.set(shared.clone());
-        let (state, told) = State::open(&self.directory);
+        let (mut state, told) = State::open(&self.directory);
+        state.end_unrecorded_person_requests();
         let in_flight: Vec<UseId> = state
             .bindings
             .iter()
@@ -435,6 +464,12 @@ impl Verbs {
                 for told in told {
                     verbs.tell_asker(&shared, told);
                 }
+            }
+            // The saved panes come back on a thread of their own. A try carried out before its
+            // pane is back would end `no_pane` for a pane that is on its way, so nothing is
+            // carried out until they are.
+            while shared.upgrade().is_some_and(|shared| shared.lock().restoring()) {
+                std::thread::sleep(Duration::from_millis(10));
             }
             for use_id in in_flight {
                 verbs.queue(Job::Send(use_id));
@@ -493,6 +528,12 @@ impl Verbs {
     /// to end.
     pub(crate) fn stop(&self) {
         self.queue(Job::Stop);
+        // Stopped while frozen is stopped after a handoff: the daemon that took over read the
+        // journals and carries out what they hold, so a job this thread took before the freeze
+        // is left to it.
+        if self.frozen.load(Ordering::SeqCst) {
+            self.handed_over.store(true, Ordering::SeqCst);
+        }
         self.frozen.store(false, Ordering::SeqCst);
         let Some(thread) = poison::lock(&self.thread, "daemon.verbs.thread").take() else {
             return;
@@ -633,16 +674,21 @@ impl Verbs {
     }
 
     /// A person takes back what an operation of theirs has queued and not typed. False when
-    /// the operation has nothing in flight, and so nothing to take back.
+    /// the operation has no try that could still have work queued.
     pub(crate) fn cancel_for_person(&self, operation: &str) -> bool {
         let caller = Caller::Program { name: PERSON.to_string() };
-        let in_flight = self.state().as_ref().is_some_and(|state| {
-            state.bindings.named(&caller, operation).is_some_and(Binding::in_flight)
+        // A try that ran out of time unanswered may still have its work queued: a person's
+        // compaction waits as long as the agent's turn does, and is taken back all the same.
+        let may_be_queued = self.state().as_ref().is_some_and(|state| {
+            state
+                .bindings
+                .named(&caller, operation)
+                .is_some_and(|binding| binding.in_flight() || binding.owed())
         });
-        if in_flight {
+        if may_be_queued {
             self.queue(Job::Cancel { caller, operation: operation.to_string() });
         }
-        in_flight
+        may_be_queued
     }
 
     /// Binds a person's operation to work this daemon queues itself, under the session's lock:
@@ -756,6 +802,9 @@ impl Verbs {
                     break carrying;
                 }
             };
+            if self.handed_over.load(Ordering::SeqCst) {
+                return;
+            }
             let Some(shared) = shared.upgrade() else { return };
             if let Some(job) = job {
                 self.carry_out(&shared, job);
@@ -973,8 +1022,11 @@ impl Verbs {
             let mut state = self.state();
             let Some(state) = state.as_mut() else { return };
             let tried = state.records.on_try(arrival, now_ms());
-            if !matches!(tried, Tried::Nothing | Tried::Underway) {
-                state.keep_record(&arrival.use_id, "queued");
+            // A later try raises the record's number and deadline even when it starts nothing.
+            match tried {
+                Tried::Nothing => {}
+                Tried::TakeUp => state.keep_record(&arrival.use_id, "queued"),
+                Tried::Underway | Tried::Answer(_) => state.keep_record(&arrival.use_id, "tried"),
             }
             // A post whose home never answered is asked for again by the next try.
             let again = match (&tried, state.underway.get_mut(&arrival.use_id)) {
@@ -1070,8 +1122,12 @@ impl Verbs {
             let mut state = self.state();
             let Some(state) = state.as_mut() else { return };
             let cancelled = state.records.on_cancel(arrival);
-            if !matches!(cancelled, Cancelled::Nothing | Cancelled::Underway) {
-                state.keep_record(&arrival.use_id, "ended");
+            match cancelled {
+                Cancelled::Nothing => {}
+                Cancelled::Underway => state.keep_record(&arrival.use_id, "tried"),
+                Cancelled::Drop(_) | Cancelled::Answer(_) => {
+                    state.keep_record(&arrival.use_id, "ended");
+                }
             }
             let pane = match state.underway.get(&arrival.use_id) {
                 Some(Underway::Pane(pane)) => Some(pane.clone()),

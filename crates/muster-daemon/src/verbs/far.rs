@@ -5,7 +5,7 @@
 //! the receiving machine's names.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, mpsc};
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
@@ -42,16 +42,80 @@ fn link(shared: &Shared, machine: &str) -> Option<Arc<Link>> {
     shared.peers.speaking(proto::version::VERBS).into_iter().find(|link| link.peer.name == machine)
 }
 
-fn send(shared: &Shared, machine: &str, frame: Frame, what: &'static str, use_id: &UseId) {
-    let sent = link(shared, machine).map(|link| link.send_frames(vec![frame]));
+/// A frame on its way to a link, with what to say of it if it cannot be written.
+struct Outgoing {
+    link: Option<Arc<Link>>,
+    machine: String,
+    frame: Frame,
+    what: &'static str,
+    use_id: UseId,
+}
+
+/// Writes verb frames to links on a thread of its own, in the order they were given. A link
+/// whose far end has stopped reading blocks a write once its buffer is full, and written from
+/// the `verbs` thread that would hold up every verb and deadline on this daemon.
+#[derive(Default)]
+pub(super) struct Outbox {
+    sender: OnceLock<Option<mpsc::Sender<Outgoing>>>,
+}
+
+impl Outbox {
+    fn push(&self, outgoing: Outgoing) {
+        let sender = self.sender.get_or_init(|| {
+            let (sender, frames) = mpsc::channel::<Outgoing>();
+            let writing = move || frames.into_iter().for_each(|outgoing| write(&outgoing));
+            match std::thread::Builder::new().name("verbs-far".to_string()).spawn(writing) {
+                Ok(_) => Some(sender),
+                Err(error) => {
+                    log::error(
+                        "verb.far.no_thread",
+                        fields! {
+                            "error" => error,
+                            "impact" => "no verb reaches a pane or a member on another \
+                                         machine; each is given up when its time runs out",
+                            "check" => "whether the daemon is out of threads",
+                        },
+                    );
+                    None
+                }
+            }
+        });
+        if let Some(sender) = sender {
+            let _ = sender.send(outgoing);
+        }
+    }
+}
+
+fn write(outgoing: &Outgoing) {
+    let sent = outgoing.link.as_ref().map(|link| link.send_frames(vec![outgoing.frame.clone()]));
     if !matches!(sent, Some(Ok(()))) {
         // Nothing more to do here: a try or a cancel is sent again when the link returns, and
         // an ending is answered from the record when the asking daemon sends its try again.
         log::info(
             "verb.far.unsent",
-            fields! { "machine" => machine, "frame" => what, "use" => use_id.0 },
+            fields! {
+                "machine" => outgoing.machine, "frame" => outgoing.what, "use" => outgoing.use_id.0
+            },
         );
     }
+}
+
+fn send(shared: &Shared, machine: &str, frame: Frame, what: &'static str, use_id: &UseId) {
+    send_on(shared, link(shared, machine), machine, frame, what, use_id);
+}
+
+/// Sends on `link` and no other, for a frame judged against what that link speaks.
+fn send_on(
+    shared: &Shared,
+    link: Option<Arc<Link>>,
+    machine: &str,
+    frame: Frame,
+    what: &'static str,
+    use_id: &UseId,
+) {
+    let outgoing =
+        Outgoing { link, machine: machine.to_string(), frame, what, use_id: use_id.clone() };
+    shared.plugins.verbs().outbox.push(outgoing);
 }
 
 /// Test-only: minors to take for fields of the schema in place of its own, as
@@ -165,7 +229,7 @@ pub(super) fn send_try(
         ended_here(Ending::refused(Reason::PeerTooOld));
         return;
     }
-    send(shared, machine, Frame::VerbTry(frame), "try", &arrival.use_id);
+    send_on(shared, Some(link), machine, Frame::VerbTry(frame), "try", &arrival.use_id);
 }
 
 pub(super) fn send_cancel(shared: &Shared, arrival: &Arrival, left_ms: u64) {
@@ -204,7 +268,11 @@ pub(crate) fn received(shared: &Arc<Shared>, link: &Link, frame: Frame) {
                 deadline_at_ms: tried.deadline_at_ms,
                 asker: machine.clone(),
             };
-            let by = By { name: tried.caller.clone(), plugin: tried.by_plugin };
+            let by = By {
+                name: tried.caller.clone(),
+                plugin: tried.by_plugin,
+                from: Some(link.peer.name.clone()),
+            };
             let left_ms = tried.left_ms;
             if let Some(intent) = intent_in(tried) {
                 let arrived = Arrived { arrival, by, intent, left_ms };

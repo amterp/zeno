@@ -140,8 +140,11 @@ impl Records {
                     return Tried::Answer(ending.clone());
                 }
                 Standing::Ended(ending) if !ending.did_nothing() => {
+                    // Kept marked, so a second copy of this try is answered as the first was.
+                    let again = ending.clone().again();
                     record.try_number = number;
-                    return Tried::Answer(ending.clone().again());
+                    record.standing = Standing::Ended(again.clone());
+                    return Tried::Answer(again);
                 }
                 Standing::Ended(_) => {}
                 _ => {

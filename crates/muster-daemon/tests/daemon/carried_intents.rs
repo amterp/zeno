@@ -467,17 +467,22 @@ fn the_acting_daemon_restarted_with_a_try_queued_answers_restarted_once_relinked
 /// plugin, loaded afresh, hears the one ending.
 #[test]
 fn the_asked_daemon_restarted_before_the_answer_sends_the_try_again_and_hears_it_end() {
-    let Linked { mut near, far, mut near_control, holding, .. } = linked();
+    let pump = VerbPump::new();
+    let (Linked { mut near, far, mut near_control, holding, .. }, relay) = linked_through(&pump);
     tell(&mut near_control, "plain f1 nudge");
     until_some("the far daemon to queue the compaction", || {
         (far_pending(&far) == proto::PendingCompaction::Queued).then_some(())
     });
+    assert_eq!(pump.seen(VerbFrame::Try), 1);
     drop((holding, near_control));
     near.kill();
     near.restart();
 
     let mut near_log = following(&near);
-    let _holding = link(&near, &far, &mut near_log, 1);
+    let _holding = link_at(&near, relay.socket_path(), &mut near_log, 1);
+    until_some("the restarted daemon to send the try again", || {
+        (pump.seen(VerbFrame::Try) == 2).then_some(())
+    });
     far.set_agent_state("f1", proto::AgentState::Idle);
     assert_eq!(heard(&near, 1), ["nudge:line:done:"]);
     assert_eq!(compactions_typed(&far), 1, "typed once");

@@ -481,11 +481,12 @@ lets a client show a host that has never connected. Authentication and host key 
 SSH's last error line and wait for an explicit config reload. Unreachable connections retry.
 
 A link whose far daemon is from a Muster too old to share its panes and groups with this one reads
-`MACHINE_LINK_STATE_TOO_OLD`, and its `detail` says which protocol that daemon speaks. None of its
-panes or groups are in this daemon's API, and nothing is asked of it, until a newer Muster app
-attaches to that machine and takes its panes over, which replaces the daemon. A machine that was
-read before, and whose daemon was since replaced by one that old, has the source state
-`SOURCE_STATE_TOO_OLD` in place of unreachable.
+`MACHINE_LINK_STATE_TOO_OLD`, and its `detail` says which protocol that daemon speaks. This daemon
+reads nothing from it and asks nothing of it until a newer Muster app attaches to that machine and
+takes its panes over, which replaces the daemon. A machine never read is not in this daemon's API
+at all. A machine that was read before, and whose daemon was since replaced by one that old, keeps
+its last known panes and groups, each pane `unreachable`, and its source state is
+`SOURCE_STATE_TOO_OLD` where a dropped link's would be unreachable.
 
 On a config reload that removes a machine, `MachineLinkChanged.removed` removes the named link.
 `MachineRemoved` tells subscriptions that include linked sources to clear the far daemon's

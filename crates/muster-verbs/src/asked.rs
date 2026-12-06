@@ -89,7 +89,7 @@ impl Binding {
         }
     }
 
-    fn owed(&self) -> bool {
+    pub fn owed(&self) -> bool {
         self.owed_since_deadline_at_ms.is_some()
     }
 

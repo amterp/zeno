@@ -165,6 +165,15 @@ pub fn reachable(set: &FileDescriptorSet, roots: &[&str]) -> BTreeSet<String> {
     found
 }
 
+/// The numbers of the fields of the message named `message` in full, or `None` when `set` has no
+/// such message.
+pub fn field_numbers(set: &FileDescriptorSet, message: &str) -> Option<BTreeSet<i32>> {
+    let (messages, _) = declarations(set);
+    messages
+        .get(message)
+        .map(|found| found.field.iter().map(prost_types::FieldDescriptorProto::number).collect())
+}
+
 /// Every message in `set`, nested ones included, by full name.
 pub fn messages(set: &FileDescriptorSet) -> BTreeSet<String> {
     declarations(set).0.into_keys().collect()

@@ -748,6 +748,7 @@ pub(crate) fn wake_again(
     member: &str,
     group: &str,
     expect_first: Option<u64>,
+    expect_holding: Option<(&HoldingGuard, Option<&str>)>,
 ) -> Said {
     if split_machine(member).is_some() {
         return Said::Refused("unreachable");
@@ -763,6 +764,14 @@ pub(crate) fn wake_again(
         let first = held.as_ref().map(|held| held.first);
         if expect_first.is_some_and(|expected| first != Some(expected)) {
             return Said::Refused("first_changed");
+        }
+        // A plugin's guard is the whole holding it read, here or in the copy this daemon sent
+        // the machine it asked from: the same first post at the same revision, and never a
+        // stale copy (`docs/contracts.md`, section 4.3).
+        if let Some((guard, read_on)) = expect_holding
+            && messages.holdings.local_matches(guard, read_on).is_none()
+        {
+            return Said::Refused("holding_changed");
         }
         let Some(held) = held else {
             return Said::Refused("nothing_held");

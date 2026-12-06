@@ -65,6 +65,14 @@ impl Line for ReadyLine {
         if !begun {
             return Dispatched::NotWanted;
         }
+        // An episode is read under other locks than the session's, so the session's own check as
+        // it types cannot see one. Syncing the record took time: look once more.
+        if !starting.expect.episodes.is_empty()
+            && let Err(word) = crate::verbs::pane_is(shared, pane, &starting.expect)
+        {
+            shared.lock().ready_line_failed(pane, step.serial, word);
+            return Dispatched::NotWanted;
+        }
         shared.lock().ready_line_dispatching(pane, step.serial, type_it)
     }
 

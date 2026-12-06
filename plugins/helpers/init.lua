@@ -241,7 +241,8 @@ local function close_orphan(pane, now_ms)
     return false
   end
   local closing = pane:close_orphan{
-    operation = "close:" .. pane.id, expect = pane:expect("orphan", "rest"),
+    operation = "close:" .. pane.id .. ":" .. pane.orphan.since_ms,
+    expect = pane:expect("orphan", "rest"),
   }
   if closing.submission and not closing.outcome then
     pending[closing.submission] = { pane = pane.id, kind = "close" }

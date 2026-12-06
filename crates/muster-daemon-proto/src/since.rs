@@ -15,6 +15,8 @@ pub(crate) struct Field {
     number: i32,
     name: &'static str,
     since: Option<u32>,
+    /// Whether the field's own comment says its minor, where `since` may be its message's.
+    own: bool,
     kind: Kind,
 }
 
@@ -102,6 +104,14 @@ pub fn newest_minor(message: &str, bytes: &[u8], instead: Instead<'_>) -> u32 {
         }
     }
     newest
+}
+
+/// The fields of `message` itself that take their minor from the message around them, having
+/// no `Since` comment of their own: each as its number and name. Right for a field that came
+/// with its message, and wrong for one added to a message a daemon already ships.
+pub fn dated_by_message(message: &str) -> Vec<(i32, &'static str)> {
+    let fields = FIELDS.iter().filter(|field| field.message == message && !field.own);
+    fields.map(|field| (field.number, field.name)).collect()
 }
 
 /// The fields a message of `message` can hold, nested messages included, that record no minor:

@@ -309,7 +309,10 @@ fn post(
             messages::tell_person(shared, carriers, &tell, ended())
         }
         Intent::WakeAgain { member, group, .. } => {
-            messages::wake_again(shared, member, group, holding.map(|holding| holding.first))
+            // A program's request names only the first post held; a plugin read the whole
+            // holding.
+            let whole = holding.filter(|_| by.plugin).map(|held| (held, by.from.as_deref()));
+            messages::wake_again(shared, member, group, holding.map(|held| held.first), whole)
         }
         Intent::Compact { .. }
         | Intent::Clear { .. }

@@ -11,12 +11,36 @@
 //! One baseline is kept, so this holds the feed to the last published schema and not to every
 //! older daemon still linked.
 
+use std::collections::BTreeSet;
+
 use muster_baseline::{breaks_within, compile, proto_dir, reachable, recorded_version};
 use muster_daemon_proto::version::{API_OVER_LINK, PROTOCOL};
 
-/// What a daemon reading another is sent: the answer to its Hello, the snapshot it subscribes to
-/// and every event after it.
-const FEED: [&str; 3] = ["muster.api.HelloAnswer", "muster.api.Snapshot", "muster.api.Event"];
+/// What crosses a link whole: the handshake each way, everything a daemon says after it, and
+/// the requests one daemon sends another: its subscription and pane reads, every pane request
+/// (a program's request about a pane there is carried as it was asked), a page of a group's
+/// history and a plugin's action.
+const FEED: [&str; 8] = [
+    "muster.api.Hello",
+    "muster.api.HelloAnswer",
+    "muster.api.DaemonMessage",
+    "muster.api.ApiRequest",
+    "muster.api.PaneRequest",
+    "muster.api.History",
+    "muster.api.RunPluginAction",
+    "muster.api.RunPluginCommand",
+];
+
+/// The messages those requests are wrapped in. Their own fields cross a link, and the other
+/// requests they can hold do not: a daemon is refused every `msg` request that writes.
+const ENVELOPES: [&str; 3] =
+    ["muster.api.Request", "muster.api.MsgRequest", "muster.api.PluginRequest"];
+
+/// `fed`, with the envelopes' own fields.
+fn with_envelopes(mut fed: BTreeSet<String>) -> BTreeSet<String> {
+    fed.extend(ENVELOPES.iter().map(|name| (*name).to_string()));
+    fed
+}
 
 /// Whether `breaks`, found in the feed's messages against the API's baseline, may stand, when
 /// the daemon published with that baseline spoke protocol minor `baseline_minor`.
@@ -46,7 +70,7 @@ fn the_feed_between_daemons_reads_everything_the_baseline_fed() {
     let api_baseline = format!("muster_api.v{}.baseline.proto", muster_api::version::API.major);
     let before = compile(&proto_dir(), &api_baseline);
     let after = compile(&proto_dir(), "muster_api.proto");
-    let fed = reachable(&before, &FEED);
+    let fed = with_envelopes(reachable(&before, &FEED));
     if let Err(why) = feed_rule(baseline_minor, &breaks_within(&before, &after, &fed)) {
         panic!("{why}");
     }
@@ -60,7 +84,7 @@ fn a_break_in_the_feed_stands_only_against_a_daemon_from_before_the_feed() {
     assert!(feed_rule(API_OVER_LINK + 3, &[]).is_ok());
 }
 
-/// The filter finds a break in a message the feed carries and passes over one it does not.
+/// The filter finds a break in a message the feed carries, the envelope of a request included.
 #[test]
 fn only_breaks_in_messages_the_feed_carries_are_counted() {
     let before = compile(&proto_dir(), "muster_api.proto");
@@ -70,8 +94,9 @@ fn only_breaks_in_messages_the_feed_carries_are_counted() {
         let message = api.message_type.iter_mut().find(|message| message.name() == name).unwrap();
         message.field.remove(0);
     }
-    let fed = reachable(&before, &FEED);
+    let fed = with_envelopes(reachable(&before, &FEED));
     let found = breaks_within(&before, &after, &fed);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].starts_with("muster.api.Pane."), "{found:?}");
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.iter().any(|line| line.starts_with("muster.api.Pane.")), "{found:?}");
+    assert!(found.iter().any(|line| line.starts_with("muster.api.Request.")), "{found:?}");
 }

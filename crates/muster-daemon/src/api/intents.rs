@@ -216,6 +216,12 @@ fn guarded(asked: Option<&api::Guards>) -> Result<Guards, String> {
     })
 }
 
+/// An ending in a line: `gave_up not_ready`.
+fn said(ending: &Ending) -> String {
+    let reason = ending.reason.map(Reason::as_str).unwrap_or_default();
+    format!("{} {reason}", ending.outcome.as_str()).trim_end().to_string()
+}
+
 fn answered(correlation: String, ending: Option<&Ending>) -> api::Answer {
     let (outcome, refusal, reason) = match ending {
         Some(ending) if ending.outcome == Outcome::Refused => {
@@ -231,7 +237,18 @@ fn answered(correlation: String, ending: Option<&Ending>) -> api::Answer {
             };
             (api::Outcome::Refused, kind, reason)
         }
-        _ => (api::Outcome::Done, api::Refusal::Unspecified, String::new()),
+        // Queued, or it happened now.
+        None => (api::Outcome::Done, api::Refusal::Unspecified, String::new()),
+        Some(ending) if ending.outcome == Outcome::Done => {
+            let outcome = if ending.already { api::Outcome::AlreadySo } else { api::Outcome::Done };
+            (outcome, api::Refusal::Unspecified, String::new())
+        }
+        Some(ending) if ending.outcome == Outcome::Unknown => {
+            (api::Outcome::Unknown, api::Refusal::Unspecified, said(ending))
+        }
+        // Not taken up, or a repeat of work remembered with another ending, which the detail
+        // carries (`docs/contracts.md`, section 6.1).
+        Some(ending) => (api::Outcome::Refused, api::Refusal::Unspecified, said(ending)),
     };
     let detail = api::IntentOutcome {
         steps: ending
@@ -287,6 +304,18 @@ mod tests {
     }
 
     #[test]
+    fn a_repeat_of_work_that_happened_is_already_so_and_one_given_up_is_refused() {
+        let repeat = Ending { already: true, ..Ending::done() };
+        assert_eq!(answered("c".into(), Some(&repeat)).outcome(), api::Outcome::AlreadySo);
+        assert_eq!(answered("c".into(), Some(&Ending::done())).outcome(), api::Outcome::Done);
+        let gave_up = answered("c".into(), Some(&Ending::gave_up(Reason::NotReady)));
+        assert_eq!(
+            (gave_up.outcome(), gave_up.reason.as_str()),
+            (api::Outcome::Refused, "gave_up not_ready")
+        );
+    }
+
+    #[test]
     fn work_still_to_end_is_done_and_pending_and_an_ending_names_its_step() {
         let answer = answered("c".into(), None);
         let Some(api::answer::Detail::IntentOutcome(outcome)) = &answer.detail else {
@@ -300,7 +329,10 @@ mod tests {
         let Some(api::answer::Detail::IntentOutcome(outcome)) = &answer.detail else {
             panic!("{answer:?}")
         };
-        assert_eq!(answer.outcome(), api::Outcome::Done);
+        assert_eq!(
+            (answer.outcome(), answer.reason.as_str()),
+            (api::Outcome::Unknown, "unknown interrupted")
+        );
         let step = &outcome.steps[0];
         assert_eq!(
             (step.step.as_str(), step.outcome.as_str(), step.reason.as_str(), outcome.pending),

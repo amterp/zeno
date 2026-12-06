@@ -5437,7 +5437,11 @@ impl Session {
         let Some(index) = self.pane_index(pane) else { return };
         let mut removed = self.panes.remove(index);
         self.plugin_placements.remove(pane);
-        if let Some(terminal) = removed.body.terminal_mut() {
+        // A pane closed by a daemon that stops or hands over comes back, so what it has queued
+        // is not ended `no_pane`: the record of each stays as it is, for the next daemon to end
+        // as a restart does.
+        let closing_for_good = !self.stopping && self.replacing == Replacing::No;
+        if closing_for_good && let Some(terminal) = removed.body.terminal_mut() {
             terminal.compaction.pane_closed();
             terminal.ready.pane_closed();
             let events = terminal.compaction.take_events();
@@ -6583,6 +6587,12 @@ impl Session {
             give_up_at: queueing.give_up_at,
         };
         let terminal = self.panes[index].body.terminal_mut().expect("request checked terminal");
+        if queued.unless_pending && terminal.ready.holds() {
+            return Err(Refused::guard(
+                GuardWord::Pending,
+                format!("pane {pane} already has a line waiting to be typed"),
+            ));
+        }
         match terminal.compaction.ask(queued) {
             Ok(()) => {}
             Err(NotQueued::UnlessPending) => {
