@@ -30,6 +30,12 @@
       "body": "Two additions after the director's read of the model against the prose, 2026-12-05. (1) A deadline on two clocks: a try crosses with its deadline and the time it has left. The daemon that acts counts the time left on its own clock for a queue's wait, and uses the deadline only for record keeping and for `late`, now 12 hours past the deadline. A clock up to 12 hours ahead, or behind by any amount, changes nothing a caller sees; safety needs only that neither daemon's own clock is set back by 12 hours or more. This is prose: the model has no clocks. (2) A cancel or `forget` after a try ended `no_answer` sends one cancel under that try's number while the acting daemon owes an answer. It is in the model, with a witness. Rechecked with TLC, every state visited: 1 use of 2 tries (18,188), 1 use of 3 tries (362,920), 2 uses of 1 try (171,082, a new instance), all ten rule-off instances still fail. The 2 uses of 2 tries instance (69.8M states, 57 minutes) was not rerun with the new action. The two build cards and Fencil `carried-intent-completions-pushed` are amended.",
       "author": "Alexander Terp",
       "created_at_millis": 1796514431849
+    },
+    {
+      "id": "c_3CFaW4yFm",
+      "body": "2026-12-05 19:18: the largest instance (`design`, 2 uses of 2 tries) was checked again with the cancel after `no_answer` in the model: 105,351,500 distinct states, every one visited, in 89 minutes, no violation of the six properties. `docs/models/README.md` has the row. Before that, the agent that filed this card read the model against sections 4.4 to 4.6 and the changed parts of 5.4, 6.1 and 6.5, reran five of the checks with the same results, and sent back two gaps the model cannot express (a wall-clock deadline judged on another machine's clock; no way to withdraw queued work after `no_answer`), both fixed in 400b446e1. Nothing is open on this card. It waits only for the owner to move it to done, which releases a_3C3Ii5jKK and a_3C3IhDXGf.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796519898209
     }
   ],
   "created_at_millis": 1796498779733,
@@ -46,7 +52,7 @@
   ],
   "title": "Model how a verb is repeated, cancelled and ended across two machines, and rewrite contracts.md 4.3 to 4.6 from the model",
   "type": "chore",
-  "updated_at_millis": 1796514431849,
+  "updated_at_millis": 1796519898209,
   "history": [
     {"field":"column","value":"in-progress","at":1796498779733},
     {"field":"column","value":"review","at":1796513811814}
