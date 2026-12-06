@@ -19,7 +19,7 @@ use muster_verbs::{
 
 use super::{Caller, refused};
 use crate::session::Shared;
-use crate::verbs::{Calling, Heard};
+use crate::verbs::{Admitted, Calling, Heard};
 
 /// How long a connection waits for the work to be taken up or, for a ring, to end.
 const ANSWERING: Duration = Duration::from_mins(1);
@@ -255,13 +255,17 @@ fn queued(
     match (calling.hearing, calling.called.ending) {
         // A try began: answered once its work is queued, or it ends first.
         (Some(hearing), _) => match hearing.recv_timeout(ANSWERING) {
-            Ok(Heard::TakenUp) => {
+            Ok(Heard::Admitted(Admitted::TakenUp)) => {
                 answer(correlation, api::Outcome::Done, standing(api::Standing::Queued, None))
+            }
+            Ok(Heard::Admitted(Admitted::InFlight { started })) => {
+                let now = if started { api::Standing::Started } else { api::Standing::Queued };
+                answer(correlation, api::Outcome::AlreadySo, standing(now, None))
             }
             Ok(Heard::Ended(ending)) => from_ending(correlation, &ending, submission),
             Err(RecvTimeoutError::Timeout) => {
-                let reason = "the work was sent and not yet taken up; api.operation reads how it \
-                              stands, and asking again under the operation is safe"
+                let reason = "nothing has said yet whether the work was taken up; api.operation \
+                              reads how it stands, and asking again under the operation is safe"
                     .to_string();
                 api::Answer {
                     reason,
@@ -328,7 +332,7 @@ fn ended(correlation: String, (calling, _): &(Calling, String), wait: Duration) 
                 return None;
             }
             match hearing.recv_timeout(left) {
-                Ok(Heard::TakenUp) => {}
+                Ok(Heard::Admitted(_)) => {}
                 Ok(Heard::Ended(ending)) => return Some(ending),
                 Err(RecvTimeoutError::Timeout) => return None,
                 Err(RecvTimeoutError::Disconnected) => {
@@ -629,7 +633,7 @@ mod tests {
     #[test]
     fn a_repeat_of_an_in_flight_close_or_ring_waits_for_its_ending_or_answers_unknown() {
         let (tx, rx) = std::sync::mpsc::channel();
-        tx.send(Heard::TakenUp).unwrap();
+        tx.send(Heard::Admitted(Admitted::TakenUp)).unwrap();
         tx.send(Heard::Ended(Ending::done())).unwrap();
         let calling = Calling {
             called: muster_lua::host::Called { submission: Some(1), ending: None },

@@ -1,8 +1,8 @@
 //! A link between two real daemons that loses, repeats, holds and reorders the verbs on it.
 //!
 //! A verb for a pane on another machine crosses the link as a try, perhaps a cancel, and an
-//! ending back (`PeerFrame.verb_try`, `verb_cancel`, `verb_ended`). What a dropped VPN does to
-//! those is what `docs/contracts.md`, section 4.4, is written against: a try that arrives twice,
+//! admission and an ending back (`PeerFrame.verb_try`, `verb_cancel`, `verb_admitted`,
+//! `verb_ended`). What a dropped VPN does to those is what `docs/contracts.md`, section 4.4, is written against: a try that arrives twice,
 //! an ending that never arrives, a cancel that overtakes its try. No request asks a daemon to
 //! lose a frame, so a [`Relay`](crate::Relay) carrying the link through a [`VerbPump`] does it.
 //! Every other frame passes as it came, and every frame delivered is one a real daemon sent.
@@ -26,6 +26,8 @@ pub enum VerbFrame {
     /// The same way as its try.
     Cancel,
     /// From the daemon that acts back to the one that was asked.
+    Admitted,
+    /// The same way as an admission.
     Ended,
 }
 
@@ -34,6 +36,7 @@ impl VerbFrame {
         match frame.frame {
             Some(Frame::VerbTry(_)) => Some(VerbFrame::Try),
             Some(Frame::VerbCancel(_)) => Some(VerbFrame::Cancel),
+            Some(Frame::VerbAdmitted(_)) => Some(VerbFrame::Admitted),
             Some(Frame::VerbEnded(_)) => Some(VerbFrame::Ended),
             _ => None,
         }

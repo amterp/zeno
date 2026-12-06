@@ -165,7 +165,7 @@ mod tests {
     /// would skip it.
     #[test]
     fn every_field_of_a_verb_between_daemons_records_its_minor() {
-        for message in ["VerbTry", "VerbCancel", "VerbEnded"] {
+        for message in ["VerbTry", "VerbCancel", "VerbAdmitted", "VerbEnded"] {
             assert_eq!(unrecorded(message), Vec::<String>::new(), "{message}");
         }
     }

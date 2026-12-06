@@ -297,7 +297,10 @@ A pane no daemon this one reaches runs is NOT_FOUND, and a request during a hand
 the ending gives. The endings are a plugin's: `done`, `refused`, `gave_up`, `cancelled`,
 `superseded` and `unknown`, the last for a line that was typed and whose taking nobody saw. A
 request about a pane on a linked machine is sent to that machine's daemon by the daemon asked, and
-is answered the same way.
+is answered the same way, once that machine's daemon has queued or refused it. Until it has, the
+request waits for its `give_up_after_ms` or for a minute, whichever is shorter. Past the minute it
+is UNKNOWN with no `ending`: the work may still be taken up, and `api.operation` reads how it
+stands.
 
 How a queued verb ends later is an `intentEnded` event on the panes topic, which every subscriber
 hears, whoever asked: the pane, the verb, the operation, the submission, the client, and the

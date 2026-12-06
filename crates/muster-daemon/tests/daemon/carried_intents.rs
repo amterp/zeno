@@ -588,3 +588,95 @@ fn the_asked_daemon_restarted_before_the_answer_sends_the_try_again_and_hears_it
     assert_eq!(heard(&near, 1), ["nudge:line:done:"]);
     assert_eq!(compactions_typed(&far), 1, "typed once");
 }
+
+/// Asks the near daemon to compact `f1` as a program does, from a thread of its own, since the
+/// request is answered only once the far daemon says what became of it.
+fn program_compacts(near: &Daemon, guards: api::Guards) -> std::thread::JoinHandle<ApiAsked> {
+    let mut program = near.api();
+    std::thread::spawn(move || {
+        program.ask(on_pane(api::pane_request::Request::Compact(api::CompactAgent {
+            pane: "f1".to_string(),
+            guards: Some(guards),
+            ..api::CompactAgent::default()
+        })))
+    })
+}
+
+fn under(operation: &str) -> api::Guards {
+    api::Guards { operation: Some(operation.to_string()), ..api::Guards::default() }
+}
+
+fn answered(asking: std::thread::JoinHandle<ApiAsked>) -> (api::Outcome, api::VerbStanding) {
+    let asked = asking.join().expect("the program is answered");
+    match &asked.answer.detail {
+        Some(api::answer::Detail::Standing(standing)) => (asked.outcome(), standing.clone()),
+        _ => panic!("the answer says no standing: {:?}", asked.answer),
+    }
+}
+
+/// A guard fails on the machine that acts, and the program's own request is refused for it.
+#[test]
+fn a_programs_guard_that_fails_on_the_linked_machine_refuses_its_request() {
+    let Linked { near, far, holding: _holding, .. } = linked();
+    let expect = api::Expect { context_generation: Some(99), ..api::Expect::default() };
+    let guarded = api::Guards { expect: Some(expect), ..under("stale") };
+    let (outcome, standing) = answered(program_compacts(&near, guarded));
+    assert_eq!(outcome, api::Outcome::Refused);
+    let ending = standing.ending.expect("why it was refused");
+    assert_eq!((ending.reason.as_str(), ending.guard.as_str()), ("guard", "context_generation"));
+    assert!(far_pending(&far).is_empty());
+}
+
+/// A program is told its work is queued once the machine that acts says so, and not before.
+#[test]
+fn a_programs_request_is_answered_queued_once_the_linked_machine_admits_it() {
+    let pump = VerbPump::new();
+    let (Linked { near, far: _far, holding: _holding, .. }, _relay) = linked_through(&pump);
+    pump.hold(VerbFrame::Admitted);
+    let asking = program_compacts(&near, under("tidy"));
+    until_some("the far daemon to admit it", || {
+        (pump.held(VerbFrame::Admitted) == 1).then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!asking.is_finished(), "answered before the far daemon was heard");
+    pump.release(VerbFrame::Admitted);
+    let (outcome, standing) = answered(asking);
+    assert_eq!((outcome, standing.standing()), (api::Outcome::Done, api::Standing::Queued));
+}
+
+/// The link drops with the admission on it. The try is sent again when the link returns, and
+/// the far daemon, which has it queued, admits that copy as it did the first.
+#[test]
+fn an_admission_lost_with_the_link_is_told_again_once_it_returns() {
+    let pump = VerbPump::new();
+    let (linked, relay) = linked_through(&pump);
+    let Linked { near, far, mut near_log, mut far_log, holding, .. } = linked;
+    pump.lose(VerbFrame::Admitted, 1);
+    let asking = program_compacts(&near, under("tidy"));
+    until_some("the admission to be lost", || (pump.seen(VerbFrame::Admitted) == 1).then_some(()));
+    cut(holding, &mut near_log, &mut far_log, 1);
+    assert!(!asking.is_finished(), "answered with the link down");
+    let _holding = link_at(&near, relay.socket_path(), &mut near_log, 2);
+    let (outcome, standing) = answered(asking);
+    assert_eq!((outcome, standing.standing()), (api::Outcome::Done, api::Standing::Queued));
+    assert_eq!(far_pending(&far), [i32::from(proto::PanePending::Compaction)], "queued once");
+}
+
+/// A try reaches the far daemon after its program was told `no_answer`. The program's next try
+/// finds that work queued there, and is answered as a repeat of it.
+#[test]
+fn a_programs_next_try_that_finds_its_work_queued_on_the_linked_machine_is_already_so() {
+    let pump = VerbPump::new();
+    let (Linked { near, far, holding: _holding, .. }, _relay) = linked_through(&pump);
+    pump.hold(VerbFrame::Try);
+    let hurried = api::Guards { give_up_after_ms: 5000, ..under("tidy") };
+    let (outcome, standing) = answered(program_compacts(&near, hurried));
+    assert_eq!(outcome, api::Outcome::Unknown);
+    assert_eq!(standing.ending.expect("why").reason, "no_answer");
+    pump.release(VerbFrame::Try);
+    until_some("the far daemon to queue the first try", || {
+        (far_pending(&far) == [i32::from(proto::PanePending::Compaction)]).then_some(())
+    });
+    let (outcome, standing) = answered(program_compacts(&near, under("tidy")));
+    assert_eq!((outcome, standing.standing()), (api::Outcome::AlreadySo, api::Standing::Queued));
+}

@@ -3979,6 +3979,7 @@ message PeerFrame {
     VerbTry verb_try = 28;
     VerbCancel verb_cancel = 29;
     VerbEnded verb_ended = 30;
+    VerbAdmitted verb_admitted = 70;
   }
   // An unreleased frame that told a submission's step, which VerbEnded replaced.
   reserved 8;
@@ -4126,6 +4127,18 @@ message VerbCancel {
   uint32 try_number = 2;
   uint64 deadline_at_ms = 3;
   uint64 left_ms = 4;
+}
+
+// A try the receiving machine sent was taken up here, or found the use's work in flight already
+// (`docs/contracts.md`, section 4.4). A try that was not taken up gets a VerbEnded alone. A
+// receiver that waits on another try of the use, or on none, ignores it. Since 1.20.
+message VerbAdmitted {
+  string use_id = 1;
+  uint32 try_number = 2;
+  // `queued` or `started`.
+  string standing = 3;
+  // An earlier try's work was in flight, and this try began none.
+  bool already = 4;
 }
 
 // How a try the receiving machine sent ended here, in the words of `docs/contracts.md`, section

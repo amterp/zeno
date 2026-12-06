@@ -12,8 +12,12 @@ use muster_daemon_proto::since::{dated_by_enum, dated_by_message};
 use muster_daemon_proto::version::PROTOCOL;
 
 /// What crosses a link for a verb.
-const VERBS: [&str; 3] =
-    ["muster.daemon.VerbTry", "muster.daemon.VerbCancel", "muster.daemon.VerbEnded"];
+const VERBS: [&str; 4] = [
+    "muster.daemon.VerbTry",
+    "muster.daemon.VerbCancel",
+    "muster.daemon.VerbAdmitted",
+    "muster.daemon.VerbEnded",
+];
 
 #[test]
 fn a_field_added_to_a_shipped_verb_message_says_its_own_minor() {

@@ -155,9 +155,17 @@ impl By {
 /// What a caller that waits on a use hears.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Heard {
-    /// The try was taken up, and its work is queued or was sent to the machine that acts.
-    TakenUp,
+    Admitted(Admitted),
     Ended(Ending),
+}
+
+/// What the daemon that acts made of a try it did not end at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Admitted {
+    /// The try was taken up, and its work is queued.
+    TakenUp,
+    /// An earlier try's work was in flight, and this one began none.
+    InFlight { started: bool },
 }
 
 /// What a person's cancel of an operation found.
@@ -447,6 +455,12 @@ enum Job {
     Unrecorded {
         use_id: UseId,
         step: muster_verbs::Step,
+    },
+    /// The machine that acts admitted a try sent to it.
+    Admitted {
+        use_id: UseId,
+        try_number: u32,
+        admitted: Admitted,
     },
     /// The machine that acts said how a try sent to it ended.
     HeardFrom {
@@ -1159,6 +1173,11 @@ impl Verbs {
                 }
                 self.work_ended(shared, &use_id, unrecorded().at(step));
             }
+            Job::Admitted { use_id, try_number, admitted } => {
+                if let Some(state) = self.state().as_mut() {
+                    state.tell(&use_id, try_number, &Heard::Admitted(admitted));
+                }
+            }
             Job::HeardFrom { use_id, try_number, ending } => {
                 let effects = self.changed("ending", |state| {
                     state.bindings.heard(&use_id, try_number, ending, now_ms())
@@ -1223,11 +1242,6 @@ impl Verbs {
                     } else {
                         let arrival = Arrival { use_id, try_number, deadline_at_ms, asker: acting };
                         far::send_try(self, shared, &arrival, &by, &intent, left_ms);
-                        // A program that waits is answered once the try has left: when the
-                        // far daemon takes it up is not told, only how it ends.
-                        if let Some(state) = self.state().as_mut() {
-                            state.tell(&arrival.use_id, arrival.try_number, &Heard::TakenUp);
-                        }
                     }
                 }
                 Effect::SendCancel { acting, use_id, try_number, deadline_at_ms } => {
@@ -1330,9 +1344,10 @@ impl Verbs {
         intent: &Intent,
         left_ms: u64,
     ) {
-        let (tried, again) = {
+        let (tried, again, in_flight) = {
             let mut state = self.state();
             let Some(state) = state.as_mut() else { return };
+            let seen = state.records.get(&arrival.use_id).map(|record| record.try_number);
             let tried = state.records.on_try(arrival, now_ms());
             // A later try raises the record's number and deadline even when it starts nothing.
             let tried = match tried {
@@ -1357,13 +1372,26 @@ impl Verbs {
                 }
                 _ => false,
             };
-            (tried, again)
+            // A copy of the try whose work this is was itself taken up.
+            let in_flight = if seen.is_some_and(|seen| arrival.try_number > seen) {
+                let record = state.records.get(&arrival.use_id);
+                let started = record.is_some_and(|record| {
+                    record.standing != muster_verbs::acting::Standing::Queued
+                });
+                Admitted::InFlight { started }
+            } else {
+                Admitted::TakenUp
+            };
+            (tried, again, in_flight)
         };
         let use_id = &arrival.use_id;
         match tried {
             Tried::Underway if again => {
                 let carried = carry::post_again(self, shared, use_id, by, intent);
-                self.carried(shared, use_id, arrival.try_number, carried);
+                self.carried(shared, arrival, carried);
+            }
+            Tried::Underway if arrival.asker != HERE => {
+                far::send_admitted(shared, arrival, in_flight);
             }
             Tried::Nothing | Tried::Underway => {}
             Tried::Answer(ending) => {
@@ -1377,33 +1405,33 @@ impl Verbs {
             }
             Tried::TakeUp => {
                 let carried = carry::carry(self, shared, use_id, by, intent, left_ms);
-                self.carried(shared, use_id, arrival.try_number, carried);
+                self.carried(shared, arrival, carried);
             }
         }
     }
 
-    fn carried(
-        self: &Arc<Self>,
-        shared: &Arc<Shared>,
-        use_id: &UseId,
-        try_number: u32,
-        carried: carry::Carried,
-    ) {
-        match carried {
-            carry::Carried::Queued { pane } => {
-                if let Some(state) = self.state().as_mut() {
-                    state.underway.insert(use_id.clone(), Underway::Pane(pane));
-                    state.tell(use_id, try_number, &Heard::TakenUp);
-                }
-                shared.doorbell.nudge();
+    fn carried(self: &Arc<Self>, shared: &Arc<Shared>, arrival: &Arrival, carried: carry::Carried) {
+        let underway = match carried {
+            carry::Carried::Queued { pane } => Underway::Pane(pane),
+            carry::Carried::AtHome => Underway::AtHome { answered: false },
+            carry::Carried::Ended(ending) => {
+                self.work_ended(shared, &arrival.use_id, ending);
+                return;
             }
-            carry::Carried::AtHome => {
-                if let Some(state) = self.state().as_mut() {
-                    state.underway.insert(use_id.clone(), Underway::AtHome { answered: false });
-                    state.tell(use_id, try_number, &Heard::TakenUp);
-                }
+        };
+        let typed_here = matches!(underway, Underway::Pane(_));
+        if let Some(state) = self.state().as_mut() {
+            state.underway.insert(arrival.use_id.clone(), underway);
+            if arrival.asker == HERE {
+                let heard = Heard::Admitted(Admitted::TakenUp);
+                state.tell(&arrival.use_id, arrival.try_number, &heard);
             }
-            carry::Carried::Ended(ending) => self.work_ended(shared, use_id, ending),
+        }
+        if arrival.asker != HERE {
+            far::send_admitted(shared, arrival, Admitted::TakenUp);
+        }
+        if typed_here {
+            shared.doorbell.nudge();
         }
     }
 

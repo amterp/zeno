@@ -450,8 +450,8 @@ under the use's id, and ends when it answers.
 The daemon binds the operation and writes the binding to its journal before it sends the try, and
 the daemon that acts writes its record of the use before each step it takes
 ([`contracts.md`](contracts.md), section 4.4; `docs/architecture.md`, extensibility). A try for
-another machine is answered with `PeerFrame.verb_ended` when it ends there, which may be many
-minutes later for a compaction. A try that could not be sent waits for the link and is sent when it
+another machine is answered with `PeerFrame.verb_admitted` when it is taken up there, and with
+`PeerFrame.verb_ended` when it ends, which may be many minutes later for a compaction. A try that could not be sent waits for the link and is sent when it
 returns; one still unsent at its deadline ends `gave_up` with `unreachable`, since it did not run.
 A try that was sent and never answered ends `unknown` with `no_answer` at its deadline, since it
 may have run. The daemon that carries a try out for another machine skips the rate limits and the
@@ -1451,11 +1451,13 @@ message MemberHolding {
 }
 message MemberHoldingsEnd { uint64 epoch = 1; uint32 count = 2; }   // also a PeerFrame
 
-// PeerFrame: a try of a verb for the receiving machine, its cancel, and how it ended there
+// PeerFrame: a try of a verb for the receiving machine, its cancel, that it was taken up there,
+// and how it ended
 // (section 4.5)
 VerbTry verb_try = <n>;         // use_id, try_number, deadline_at_ms, left_ms, caller, by_plugin,
                                 // expect, unless, and the verb with its fields
 VerbCancel verb_cancel = <n>;   // use_id, try_number, deadline_at_ms, left_ms
+VerbAdmitted verb_admitted = <n>;   // use_id, try_number, standing, already
 VerbEnded verb_ended = <n>;     // use_id, try_number, outcome, reason, guard, step, already
 
 // PeerCall.Muster: a plugin's post, under its use's id (section 6.2)

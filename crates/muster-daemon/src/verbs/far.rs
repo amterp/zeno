@@ -1,5 +1,5 @@
 //! Verbs across a link: a try sent to the machine that runs the pane or keeps the member, and
-//! the ending that comes back (`PeerFrame.verb_try`, `verb_cancel`, `verb_ended`).
+//! what comes back (`PeerFrame.verb_try`, `verb_cancel`, `verb_admitted`, `verb_ended`).
 //!
 //! A pane is called the same on both machines. A member, and a group, is not: each is sent in
 //! the receiving machine's names.
@@ -20,7 +20,7 @@ use muster_verbs::{
 };
 use prost::Message;
 
-use super::{By, Job, Verbs};
+use super::{Admitted, By, Job, Verbs};
 use crate::messages::peer::Link;
 use crate::session::Shared;
 
@@ -228,6 +228,25 @@ pub(super) fn send_cancel(shared: &Shared, arrival: &Arrival, left_ms: u64) {
     send(shared, &arrival.asker, frame, "cancel", &arrival.use_id);
 }
 
+const QUEUED: &str = "queued";
+const STARTED: &str = "started";
+
+/// Tells the machine that sent a try that it was admitted.
+pub(super) fn send_admitted(shared: &Shared, arrival: &Arrival, admitted: Admitted) {
+    let (standing, already) = match admitted {
+        Admitted::TakenUp => (QUEUED, false),
+        Admitted::InFlight { started: false } => (QUEUED, true),
+        Admitted::InFlight { started: true } => (STARTED, true),
+    };
+    let frame = Frame::VerbAdmitted(proto::VerbAdmitted {
+        use_id: arrival.use_id.0.clone(),
+        try_number: arrival.try_number,
+        standing: standing.to_string(),
+        already,
+    });
+    send(shared, &arrival.asker, frame, "admitted", &arrival.use_id);
+}
+
 pub(super) fn send_ended(shared: &Shared, told: &Told) {
     let ending = &told.ending;
     let frame = Frame::VerbEnded(proto::VerbEnded {
@@ -290,6 +309,15 @@ pub(crate) fn received(shared: &Arc<Shared>, link: &Link, frame: Frame) {
             deadline_at_ms: cancel.deadline_at_ms,
             asker: machine.clone(),
         })),
+        Frame::VerbAdmitted(admitted) => verbs.queue(Job::Admitted {
+            use_id: UseId(admitted.use_id),
+            try_number: admitted.try_number,
+            admitted: if admitted.already {
+                Admitted::InFlight { started: admitted.standing == STARTED }
+            } else {
+                Admitted::TakenUp
+            },
+        }),
         Frame::VerbEnded(ended) => {
             let Some(ending) = ending_in(&ended) else {
                 log::warn(

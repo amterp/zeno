@@ -712,7 +712,12 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
             Some(frame @ (Frame::MemberHolding(_) | Frame::MemberHoldingsEnd(_))) => {
                 super::holding::received(shared, link, frame);
             }
-            Some(frame @ (Frame::VerbTry(_) | Frame::VerbCancel(_) | Frame::VerbEnded(_))) => {
+            Some(
+                frame @ (Frame::VerbTry(_)
+                | Frame::VerbCancel(_)
+                | Frame::VerbAdmitted(_)
+                | Frame::VerbEnded(_)),
+            ) => {
                 crate::verbs::received(shared, link, frame);
             }
             Some(Frame::Introduce(_)) | None => {}
