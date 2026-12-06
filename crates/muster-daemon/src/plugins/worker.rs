@@ -69,6 +69,16 @@ pub(crate) enum ToWorker {
     },
     /// An intent's `intent.done`, for the one plugin that submitted it.
     Completed(Observation),
+    /// Answers to banners plugins here raised in groups `home`, another machine, keeps. `all`
+    /// says these are every answer `home` holds for this machine's plugins.
+    BannerAnswers {
+        home: String,
+        answers: Vec<(PluginId, muster_lua::host::BannerAnswer)>,
+        all: bool,
+    },
+    /// The person answered a banner a plugin on another machine raised in a group kept here.
+    /// Sent here because the messaging service, which sees the answer, has no way to the links.
+    CarryBannerAnswer(Box<muster_msg::BannerAnswer>),
 }
 
 impl std::fmt::Debug for ToWorker {
@@ -82,6 +92,8 @@ impl std::fmt::Debug for ToWorker {
             ToWorker::Resume => "Resume",
             ToWorker::Stop { .. } => "Stop",
             ToWorker::Completed(_) => "Completed",
+            ToWorker::BannerAnswers { .. } => "BannerAnswers",
+            ToWorker::CarryBannerAnswer(_) => "CarryBannerAnswer",
         })
     }
 }
@@ -716,6 +728,17 @@ impl Worker {
                 Phase::Quiesced => self.held.push(done),
                 Phase::Stopping => {}
             },
+            ToWorker::BannerAnswers { home, answers, all } => {
+                // A plugin that resumes asks every home again.
+                if self.phase == Phase::Serving {
+                    self.runtime.banner_answers_from(Some(&home), &answers, all);
+                }
+            }
+            ToWorker::CarryBannerAnswer(answer) => {
+                if let Some(shared) = self.shared.upgrade() {
+                    crate::messages::carry_banner_answer(&shared, *answer);
+                }
+            }
             ToWorker::Stop { save } => {
                 if save {
                     self.save_everything();

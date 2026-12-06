@@ -270,8 +270,8 @@ fn the_persons_answer_to_a_raised_banner_rings_nobody_and_is_kept_for_its_plugin
     };
     assert_eq!(messaging.take_banner_answers(), std::slice::from_ref(&answer));
     assert!(messaging.take_banner_answers().is_empty(), "handed on once");
-    assert_eq!(messaging.banner_answers("budget"), [answer]);
-    assert!(messaging.banner_answers("stalls").is_empty());
+    assert_eq!(messaging.banner_answers_raised_from(None, Some("budget")), [answer]);
+    assert!(messaging.banner_answers_raised_from(None, Some("stalls")).is_empty());
 }
 
 /// A resume wakes each member for what it has unread. The person's answer to a banner is for

@@ -3980,6 +3980,10 @@ message PeerFrame {
     VerbCancel verb_cancel = 29;
     VerbEnded verb_ended = 30;
     VerbAdmitted verb_admitted = 70;
+    // Since 1.20, and sent only to a peer at `BANNER_ANSWERS` or later. From a group's home to
+    // the machine whose plugin raised a banner in it: the person answered. It has no reply. A
+    // machine that misses it asks with `PeerCall.banner_answers`.
+    BannerAnswer banner_answered = 90;
   }
   // An unreleased frame that told a submission's step, which VerbEnded replaced.
   reserved 8;
@@ -4305,6 +4309,37 @@ message Introduce {
   bool home_attended = 5;
 }
 
+// The person's answer to a banner a plugin raised, as the group's home tells the machine the
+// plugin runs on (`docs/contracts.md`, section 5.9). Since 1.20.
+message BannerAnswer {
+  string plugin = 1;
+  // What the banner was raised with, which the home kept in the banner's entry.
+  string operation = 2;
+  optional string pane = 3;
+  string data_json = 4;
+  // The group as its home names it, and the numbers of the banner's entry and of the answer's.
+  string group = 5;
+  uint64 question = 6;
+  uint64 entry = 7;
+  // The option picked, or empty when the person answered in words, which `reply` holds.
+  string answer = 8;
+  string reply = 9;
+}
+
+// Asks for a page of answers, in order of group and then entry, after the one named. Both left
+// out asks from the first. Since 1.20.
+message BannerAnswersAsk {
+  string after_group = 1;
+  uint64 after_entry = 2;
+}
+
+// Since 1.20.
+message BannerAnswersPage {
+  repeated BannerAnswer answers = 1;
+  // More answers follow the last of these: ask again after it.
+  bool more = 2;
+}
+
 message PeerCall {
   uint64 id = 1;
   // Since 1.6. The callsign of each of the sender's pane participants the call names, by the
@@ -4340,6 +4375,11 @@ message PeerCall {
     // try. Answered with `verb_record`, or `found` false when it holds no record of the use for
     // the asking machine.
     VerbRecordRead verb_record = 100;
+    // Since 1.20, and sent only to a peer at `BANNER_ANSWERS` or later. To a machine that keeps
+    // groups: every answer its groups hold to a banner a plugin on the asking machine raised,
+    // which the asker's plugins may have missed while the link was down or they were not
+    // running. Answered with `banner_answers`.
+    BannerAnswersAsk banner_answers = 120;
   }
 
   message VerbRecordRead {
@@ -4386,6 +4426,11 @@ message PeerCall {
     string operation = 2;
     optional string pane = 3;
     string data_json = 4;
+    // Since 1.20. The machine whose daemon runs the plugin, as the asker names it, when that is
+    // not the asker: a banner with a guard is posted by the daemon that runs its pane, for a
+    // plugin on another machine. Left out, the plugin runs on the asker. The home turns the
+    // asker's name for the home itself into "here".
+    optional string machine = 24;
   }
 
   message Forget {
@@ -4479,6 +4524,8 @@ message PeerReply {
     Repeated repeated = 20;
     // Since 1.20.
     VerbRecord verb_record = 60;
+    // Since 1.20.
+    BannerAnswersPage banner_answers = 80;
   }
 
   message Repeated {

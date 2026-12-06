@@ -75,6 +75,7 @@ pub(super) fn call_to(call: &Call) -> Called {
                 operation: raised.operation,
                 pane: raised.pane,
                 data_json: raised.data_json,
+                machine: raised.machine,
             }),
         }),
     }
@@ -124,7 +125,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
                 no_reply: muster.no_reply,
                 raised: muster.raised.map(|raised| muster_msg::Raised {
                     plugin: raised.plugin,
-                    machine: None,
+                    machine: raised.machine,
                     operation: raised.operation,
                     pane: raised.pane,
                     data_json: raised.data_json,
@@ -135,7 +136,11 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
             head: muster.head,
             replay_only: muster.replay_only,
         },
-        Called::Replicate(_) | Called::Carried(_) | Called::Forget(_) | Called::VerbRecord(_) => {
+        Called::Replicate(_)
+        | Called::Carried(_)
+        | Called::Forget(_)
+        | Called::VerbRecord(_)
+        | Called::BannerAnswers(_) => {
             return None;
         }
     })
@@ -363,7 +368,10 @@ pub(super) fn reply_from(replied: Replied) -> Option<Reply> {
             Reply::Refused { refusal: refusal_from(refused), caught }
         }
         Replied::Named(named) => Reply::Named(named.name),
-        Replied::Applied(_) | Replied::Carried(_) | Replied::VerbRecord(_) => return None,
+        Replied::Applied(_)
+        | Replied::Carried(_)
+        | Replied::VerbRecord(_)
+        | Replied::BannerAnswers(_) => return None,
     })
 }
 

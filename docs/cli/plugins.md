@@ -299,8 +299,10 @@ since. An answer is told again after a reload or a restart until every `banner.a
 has run for it without an error, so a listener can hear one answer twice. It waits while the
 plugin is turned off for the pane, and is dropped once the pane is forgotten.
 
-An answer reaches only a plugin on the daemon that keeps the conversation. A banner raised from
-another machine can be answered, and its plugin does not hear the answer.
+The plugin hears the answer on whichever machine it runs. When another machine's daemon keeps the
+conversation, that daemon sends the answer over the link as the person gives it, and `group` then
+ends in that machine's name (`review@devenv`). An answer given while the link is down, or while
+the plugin's daemon is, is told once the two are linked again. Both daemons need protocol 1.20.
 
 ## What an intent comes to
 

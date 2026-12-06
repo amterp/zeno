@@ -139,7 +139,7 @@ mod delivery {
     //! When an answer is told, marked and dropped, which the Lua test library cannot stage: a
     //! handler stopped by its breaker, a feed that lost an answer, a plugin turned off.
 
-    use muster_lua::host::{Kind, PluginId};
+    use muster_lua::host::{BannerAnswer, Json, Kind, PluginId};
     use serde_json::json;
 
     use crate::bench::Bench;
@@ -215,5 +215,42 @@ mod delivery {
 
         bench.runtime.enable(&subject);
         assert_eq!(heard(&bench), ["heard 2"]);
+    }
+
+    /// Answers from groups a linked machine keeps are marked by group, whose name carries the
+    /// machine. The complete list from one machine drops the marks of answers that machine no
+    /// longer holds, and no list from one machine touches another's marks or this machine's.
+    #[test]
+    fn marks_of_answers_from_a_linked_machine_are_dropped_only_by_that_machines_list() {
+        let mut bench = Bench::running(HEARS);
+        let id = PluginId::new("subject").unwrap();
+        let from = |group: &str, entry: u64| {
+            let answer = BannerAnswer {
+                operation: "asked".to_string(),
+                pane: None,
+                data: Json::Null,
+                group: group.to_string(),
+                question: entry - 1,
+                entry,
+                answer: Some("Yes".to_string()),
+                reply: None,
+            };
+            vec![(id.clone(), answer)]
+        };
+        bench.runtime.banner_answers_from(Some("far"), &from("g@far", 2), false);
+        bench.runtime.banner_answers_from(Some("box"), &from("g@box", 4), false);
+        assert_eq!(heard(&bench), ["heard 2", "heard 4"]);
+
+        // This machine's own list, at a reload, and the other machine's, leave far's mark.
+        bench.runtime.reload(&id);
+        bench.runtime.banner_answers_from(Some("box"), &from("g@box", 4), true);
+        bench.runtime.banner_answers_from(Some("far"), &from("g@far", 2), true);
+        assert_eq!(heard(&bench), ["heard 2", "heard 4"], "an answer was told again");
+
+        // Far's own list without the answer drops its mark, so that answer alone is told again.
+        bench.runtime.banner_answers_from(Some("far"), &Vec::new(), true);
+        bench.runtime.banner_answers_from(Some("far"), &from("g@far", 2), false);
+        bench.runtime.banner_answers_from(Some("box"), &from("g@box", 4), false);
+        assert_eq!(heard(&bench), ["heard 2", "heard 4", "heard 2"]);
     }
 }

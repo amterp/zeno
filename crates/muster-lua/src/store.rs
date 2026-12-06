@@ -418,6 +418,12 @@ pub fn banner_mark(group: &str, entry: u64) -> Json {
     Json::Array(vec![group.into(), entry.into()])
 }
 
+/// The machine that keeps the group a mark names, as this machine names it. None is this one.
+pub fn banner_mark_home(mark: &Json) -> Option<&str> {
+    let group = mark.get(0)?.as_str()?;
+    muster_msg::split_machine(group).map(|(_, machine)| machine)
+}
+
 /// The size the store's limit is checked against: the file without what the runtime keeps in
 /// it for itself, the remembered operations and the marks of answered banners. The plugin can
 /// delete neither, and each has a limit of its own.

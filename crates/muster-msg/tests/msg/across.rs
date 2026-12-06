@@ -681,6 +681,44 @@ fn musters_notice_in_a_replica_holds_nobody_up() {
     assert!(holding.is_empty(), "{holding:?}");
 }
 
+/// A banner's entry names the machine its plugin runs on, as the group's home names it. The
+/// machine that asks the home to post it is the plugin's unless it says otherwise, as it does
+/// for a banner whose guard it checked for a plugin elsewhere: the home's own, or a third
+/// machine's.
+#[test]
+fn a_banner_posted_for_another_machines_plugin_keeps_that_machine() {
+    let mut wire = Wire::new();
+    wire.join(Side::Laptop, &human(), None, "review");
+    let raised_from = |machine: Option<&str>| Call::Muster {
+        group: "review".to_string(),
+        to: vec![format!("{HUMAN}@lap")],
+        post: MusterPost {
+            answers: vec!["Yes".to_string(), "No".to_string()],
+            raised: Some(muster_msg::Raised {
+                plugin: "budget".to_string(),
+                machine: machine.map(str::to_string),
+                operation: format!("over:{machine:?}"),
+                ..muster_msg::Raised::default()
+            }),
+            ..MusterPost::new("Go on?")
+        },
+        head: 0,
+        replay_only: false,
+    };
+    for machine in [None, Some("lap"), Some("box")] {
+        wire.send(Side::Devenv, &raised_from(machine)).unwrap();
+    }
+    let log = wire.service(Side::Laptop).log("review", 0).unwrap();
+    let kept: Vec<Option<String>> = log
+        .iter()
+        .filter_map(|entry| match &entry.what {
+            What::Message { raised: Some(raised), .. } => Some(raised.machine.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kept, [Some("devenv".to_string()), None, Some("box".to_string())]);
+}
+
 /// A plugin's notice asked again under its submission, as a retry after a lost answer asks it,
 /// is answered with the post the home made rather than posted twice, and still is once the home
 /// has restarted with nothing but its logs.

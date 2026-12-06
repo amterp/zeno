@@ -5,6 +5,7 @@
 //! wait on another agent, and neither has anything to do with panes. Wakes are delivered with
 //! that lock let go, so a session slow to take one delays only the post that woke it.
 
+mod banner_answers;
 mod busy;
 mod carry;
 mod compacts;
@@ -89,6 +90,9 @@ pub(crate) fn declare_human_home(shared: &Shared, peer: Option<&muster_msg::Peer
     }
 }
 
+pub(crate) use banner_answers::{
+    ask_every_home as ask_banner_answers, carry as carry_banner_answer,
+};
 pub(crate) use peer::Peers;
 pub(crate) use plugin_posts::{
     Also, Answered, Carriers, Ended as PostEnded, Holds, Post as PluginPost, Said, TellBetween,
@@ -381,27 +385,14 @@ impl Messages {
         }
     }
 
-    /// Tells the plugin that raised a banner how the person answered it. A plugin that misses
-    /// this asks for its answers again when it next loads (`Host::banner_answers`).
+    /// Tells the plugin that raised a banner how the person answered it, on this machine or the
+    /// one its entry names. A plugin that misses this asks for its answers again
+    /// (`Host::banner_answers`, and `banner_answers::ask` for a group kept on another machine).
     fn banner_answered(&self, answer: muster_msg::BannerAnswer) {
-        if let Some(machine) = &answer.raised.machine {
-            log::warn(
-                "msg.banner.answer_not_carried",
-                fields! {
-                    "plugin" => answer.raised.plugin,
-                    "machine" => machine,
-                    "group" => answer.group,
-                    "entry" => answer.entry,
-                    "impact" => "the plugin that raised the banner runs on another machine and \
-                                 never hears `banner.answered` for this answer",
-                    "solution" => "answers are told only to plugins on the daemon that keeps the \
-                                   group; raise the banner from a plugin on this machine",
-                },
-            );
-            return;
-        }
         let Some(plugins) = &self.plugins else { return };
-        if let Some((plugin, answer)) = crate::plugins::banner_answer(answer) {
+        if answer.raised.machine.is_some() {
+            plugins.carry_banner_answer(answer);
+        } else if let Some((plugin, answer)) = crate::plugins::banner_answer(answer) {
             plugins.push(muster_lua::host::banner_answered(&plugin, &answer, now_ms()));
         }
     }
@@ -424,7 +415,12 @@ impl Messages {
 
     /// Every answer to a banner `plugin` raised from this daemon.
     pub(crate) fn banner_answers(&self, plugin: &str) -> Vec<muster_msg::BannerAnswer> {
-        self.service.banner_answers(plugin)
+        self.service.banner_answers_raised_from(None, Some(plugin))
+    }
+
+    /// Every answer to a banner a plugin on `machine` raised in a group kept here.
+    fn banner_answers_raised_from(&self, machine: &str) -> Vec<muster_msg::BannerAnswer> {
+        self.service.banner_answers_raised_from(Some(machine), None)
     }
 
     /// What each member holds unread, as a plugin reads it.

@@ -32,6 +32,11 @@ muster.on("msg.posted", function(ev)
     muster.post{ group = words[2], to = { words[3] }, operation = words[4], body = "posted once" }
     return
   end
+  if verb == "ask-far" then
+    ui.banner{ group = words[2], operation = words[3], body = "over budget",
+      options = { "Yes", "No" }, data = { limit = 3 } }
+    return
+  end
   if verb == "wake" or verb == "wake-stale" then
     for _, each in ipairs(muster.holding()) do
       local operation = verb .. ":" .. each.member
@@ -69,6 +74,9 @@ muster.on("msg.posted", function(ev)
     local expect = verb == "post-stale" and { context_generation = 99 }
       or pane:expect("context_generation")
     muster.post{ to = pane, operation = op, body = "posted where the pane is", expect = expect }
+  elseif verb == "ask-about" then
+    ui.banner{ group = "g", about = pane, expect = pane:expect("context_generation"),
+      operation = op, body = "over budget", options = { "Yes", "No" }, data = { limit = 3 } }
   elseif verb == "guarded" then
     local called = pane:compact{ operation = op, expect = { context_generation = 99 } }
     if called.outcome then
@@ -80,6 +88,11 @@ muster.on("msg.posted", function(ev)
 end)
 muster.on("msg.holding", function()
   muster.store:set("holdings", #muster.holding())
+end)
+muster.on("banner.answered", function(ev)
+  local heard = muster.store:get("banner") or {}
+  heard[#heard + 1] = table.concat({ ev.operation, ev.answer or ev.reply, ev.data.limit, ev.group }, ":")
+  muster.store:set("banner", heard)
 end)
 muster.on("intent.ended", function(ev)
   local done = muster.store:get("done") or {}
@@ -807,4 +820,86 @@ fn a_linked_machine_that_stops_reading_holds_up_no_other_machines_verbs() {
     let (outcome, _) = answered(program_compacts(&near, under("after")));
     assert_eq!(outcome, api::Outcome::Done);
     assert_eq!(pump.seen(VerbFrame::Try), left + 1, "what left before, and the compaction");
+}
+
+/// The number of the `nth` banner that offers answers in `group`, once the daemon that keeps the
+/// group holds it.
+fn banner_in(home: &mut Control, group: &str, nth: usize) -> u64 {
+    use proto::msg_answer::entry::What;
+    until_some("the banner to be posted in its group", || {
+        let entries = crate::claude_code_inbox::entries_of(home, group);
+        let mut banners = entries.into_iter().filter(|entry| {
+            matches!(&entry.what, Some(What::Post(post))
+                if post.author == "@muster" && !post.options.is_empty())
+        });
+        banners.nth(nth).map(|entry| entry.number)
+    })
+}
+
+/// The person picks `Yes` on the banner `question` of `group`, at the daemon that keeps the group.
+fn answer_yes(home: &mut Control, group: &str, question: u64) {
+    let answer = Asked::Post(msg_request::Post {
+        group: Some(group.to_string()),
+        body: "Answer: Yes".to_string(),
+        answering: Some(msg_request::Answering { question, answer: "Yes".to_string() }),
+        ..Default::default()
+    });
+    expect(home, msg(&msg_request::Caller::default(), answer), proto::Outcome::Done);
+}
+
+/// The answers the plugin has heard to its banners, once it has heard `count`.
+fn answers_heard(near: &Daemon, count: usize) -> Vec<String> {
+    written(near, "banner", &format!("{count} answers"), |heard| heard.len() >= count)
+}
+
+/// A plugin raises banners in a group the linked machine keeps. The person's answer there reaches
+/// the plugin with the banner's operation and data. One given while the link is down, or while
+/// the plugin's daemon is, is told once the two are linked again, and none is told twice.
+#[test]
+fn the_persons_answer_reaches_a_plugin_on_a_machine_that_does_not_keep_the_group() {
+    let Linked { mut near, far, mut near_control, mut near_log, mut far_log, holding } = linked();
+    let mut far_control = far.connect();
+    join(&mut far_control, &named("c"), "c", "h");
+    join(&mut far_control, &msg_request::Caller::default(), "@human", "h");
+    assert_eq!(join(&mut near_control, &named("b"), "b", "h"), "h@far");
+
+    for operation in ["first", "second", "third"] {
+        tell(&mut near_control, &format!("ask-far h@far {operation}"));
+    }
+    let posted = ["first:line:done:", "second:line:done:", "third:line:done:"];
+    assert_eq!(heard(&near, 3), posted);
+    let asked: Vec<u64> = (0..3).map(|nth| banner_in(&mut far_control, "h", nth)).collect();
+    answer_yes(&mut far_control, "h", asked[0]);
+    assert_eq!(answers_heard(&near, 1), ["first:Yes:3:h@far"]);
+
+    cut(holding, &mut near_log, &mut far_log, 1);
+    answer_yes(&mut far_control, "h", asked[1]);
+    let holding = link(&near, &far, &mut near_log, 2);
+    assert_eq!(answers_heard(&near, 2)[1], "second:Yes:3:h@far");
+
+    near.kill();
+    drop(holding);
+    answer_yes(&mut far_control, "h", asked[2]);
+    near.restart();
+    let _holding = link(&near, &far, &mut following(&near), 1);
+    let all = ["first:Yes:3:h@far", "second:Yes:3:h@far", "third:Yes:3:h@far"];
+    assert_eq!(answers_heard(&near, 3), all);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(answers_heard(&near, 3), all, "an answer was told again");
+}
+
+/// A banner with a guard on a pane of the linked machine is posted by that machine's daemon, here
+/// in a group the plugin's own daemon keeps. The entry still names the plugin's machine, which is
+/// the group's home, so the person's answer reaches the plugin.
+#[test]
+fn an_answer_to_a_banner_the_linked_machine_posted_reaches_the_plugin_at_the_groups_home() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
+    join(&mut near_control, &msg_request::Caller::default(), "@human", "g");
+    // The far daemon posts in a group it holds a copy of.
+    join(&mut far.connect(), &named("c"), "c", "g");
+    tell(&mut near_control, "ask-about f1 guarded");
+    assert_eq!(heard(&near, 1), ["guarded:line:done:"]);
+    let asked = banner_in(&mut near_control, "g", 0);
+    answer_yes(&mut near_control, "g", asked);
+    assert_eq!(answers_heard(&near, 1), ["guarded:Yes:3:g"]);
 }

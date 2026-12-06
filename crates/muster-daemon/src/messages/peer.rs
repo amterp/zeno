@@ -674,6 +674,7 @@ fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool, home: Home) {
     let _ = std::thread::Builder::new().name("peer-refetch".to_string()).spawn(move || {
         refold(&shared, &link);
         refetch(&shared, &link);
+        super::banner_answers::ask(&shared, &link.peer.name);
         let told = shared.messages().take_told();
         super::tell_human(&shared, told);
     });
@@ -738,6 +739,9 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
             Some(frame @ (Frame::MemberHolding(_) | Frame::MemberHoldingsEnd(_))) => {
                 super::holding::received(shared, link, frame);
             }
+            Some(Frame::BannerAnswered(answer)) => {
+                super::banner_answers::received(shared, link, answer);
+            }
             Some(
                 frame @ (Frame::VerbTry(_)
                 | Frame::VerbCancel(_)
@@ -748,6 +752,18 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
             }
             Some(Frame::Introduce(_)) | None => {}
         }
+    }
+}
+
+/// Asks the machine at the other end for a page of the answers it holds to banners raised from
+/// here. None when no page came back.
+pub(super) fn banner_answers(
+    link: &Link,
+    ask: proto::BannerAnswersAsk,
+) -> Option<proto::BannerAnswersPage> {
+    match link.call(Called::BannerAnswers(ask), Callsigns::new(), POSTING) {
+        Ok((Replied::BannerAnswers(page), _)) => Some(page),
+        Ok(_) | Err(_) => None,
     }
 }
 
@@ -1071,6 +1087,9 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
         Called::Carried(request) => return (carried(shared, link, id, request), Callsigns::new()),
         Called::VerbRecord(asked) => {
             return (crate::verbs::record_for(shared, link, asked), Callsigns::new());
+        }
+        Called::BannerAnswers(ask) => {
+            return (super::banner_answers::page_for(shared, link, &ask), Callsigns::new());
         }
         _ => {}
     }

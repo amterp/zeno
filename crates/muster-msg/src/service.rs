@@ -1316,16 +1316,21 @@ impl<S: Store> Messaging<S> {
         std::mem::take(&mut self.banners_answered)
     }
 
-    /// Every answer the groups kept here hold to a banner `plugin` raised from this machine,
-    /// oldest first in each group: what the plugin is told again until it marks each.
-    pub fn banner_answers(&self, plugin: &str) -> Vec<BannerAnswer> {
+    /// Every answer the groups kept here hold to a banner raised from `machine`, as this machine
+    /// names it, with none for this machine itself, and by `plugin` when one is named. Oldest
+    /// first in each group: what a plugin is told again until it marks each.
+    pub fn banner_answers_raised_from(
+        &self,
+        machine: Option<&str>,
+        plugin: Option<&str>,
+    ) -> Vec<BannerAnswer> {
+        let asked_for = |raised: &Raised| {
+            raised.machine.as_deref() == machine && plugin.is_none_or(|name| raised.plugin == name)
+        };
         let mut answers = Vec::new();
         for (name, group) in self.groups.iter().filter(|(_, group)| group.home.is_none()) {
-            let raised_here = |entry: &Entry| {
-                matches!(&entry.what, What::Message { raised: Some(raised), .. }
-                    if raised.plugin == plugin && raised.machine.is_none())
-            };
-            if !group.log.iter().any(raised_here) {
+            let raised_there = |entry: &Entry| matches!(&entry.what, What::Message { raised: Some(raised), .. } if asked_for(raised));
+            if !group.log.iter().any(raised_there) {
                 continue;
             }
             let answering = group
@@ -1333,9 +1338,9 @@ impl<S: Store> Messaging<S> {
                 .iter()
                 .filter(|entry| matches!(&entry.what, What::Message { answering: Some(_), .. }));
             answers.extend(
-                answering.filter_map(|entry| self.banner_answer(name, entry.seq)).filter(
-                    |answer| answer.raised.plugin == plugin && answer.raised.machine.is_none(),
-                ),
+                answering
+                    .filter_map(|entry| self.banner_answer(name, entry.seq))
+                    .filter(|answer| asked_for(&answer.raised)),
             );
         }
         answers

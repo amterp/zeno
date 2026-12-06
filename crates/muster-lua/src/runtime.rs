@@ -15,8 +15,8 @@ use crate::breaker::{self, Breaker};
 use crate::command::{ActionSpec, CommandSpec, PaneUse, Parsed};
 use crate::convert::{lua_to_json, map_to_lua};
 use crate::host::{
-    Clock, Host, Json, JsonMap, Kind, Observation, Pane, PanePlacement, PluginId, PluginStore,
-    Publication, Settings, Subject, Wanted, World, ending_of,
+    BannerAnswer, Clock, Host, Json, JsonMap, Kind, Observation, Pane, PanePlacement, PluginId,
+    PluginStore, Publication, Settings, Subject, Wanted, World, ending_of,
 };
 use crate::loader::{Layer, PluginSource};
 use crate::operations::{HeldEnding, WatchRun};
@@ -941,40 +941,20 @@ impl Runtime {
 
     /// Asks the host for the answers to each plugin's banners and tells the plugin those its
     /// listeners have not all run for: after a load, a restart and a change of settings, which
-    /// is when an answer may have waited (`docs/contracts.md`, section 5.9).
+    /// is when an answer may have waited (`docs/contracts.md`, section 5.9). The answers groups
+    /// on linked machines hold are asked for too, and arrive later.
     fn deliver_banner_answers(&mut self) {
-        let mut waiting = Vec::new();
-        for loaded in self.slots.iter().filter_map(|slot| slot.loaded.as_ref()) {
-            let listens = loaded
-                .shared
-                .state()
-                .listeners
-                .iter()
-                .any(|listener| listener.pattern.matches(Kind::BannerAnswered.name()));
-            if !listens {
-                continue;
-            }
-            let id = loaded.shared.id().clone();
-            let answers = self.env.host().banner_answers(&id);
-            let mut state = loaded.shared.state();
-            let marks: Vec<Json> = answers
-                .iter()
-                .map(|answer| crate::store::banner_mark(&answer.group, answer.entry))
-                .collect();
-            state.kept.keep_banner_answers(|mark| marks.contains(mark));
-            let untold = answers
-                .into_iter()
-                .filter(|answer| !state.kept.banner_answer_told(&answer.group, answer.entry));
-            waiting.extend(untold.map(|answer| (id.clone(), answer)));
-        }
-        if waiting.is_empty() {
+        let listening = self.banner_listeners();
+        if listening.is_empty() {
             return;
         }
-        let now_ms = self.env.clock.now_ms();
-        for (id, answer) in waiting {
-            self.deliver_except(&crate::host::banner_answered(&id, &answer, now_ms), None, false);
+        let mut answers = Vec::new();
+        for id in listening {
+            let theirs = self.env.host().banner_answers(&id);
+            answers.extend(theirs.into_iter().map(|answer| (id.clone(), answer)));
         }
-        self.settle();
+        self.banner_answers_from(None, &answers, true);
+        self.env.host().ask_linked_banner_answers();
     }
 
     /// Asks for the answers to every plugin's banners again and tells those not yet told. For a
@@ -985,6 +965,57 @@ impl Runtime {
             self.world.take();
             self.deliver_banner_answers();
         }
+    }
+
+    /// The loaded plugins with a `banner.answered` listener.
+    fn banner_listeners(&self) -> Vec<PluginId> {
+        let loaded = self.slots.iter().filter_map(|slot| slot.loaded.as_ref());
+        let listening = loaded.filter(|loaded| {
+            let state = loaded.shared.state();
+            state.listeners.iter().any(|each| each.pattern.matches(Kind::BannerAnswered.name()))
+        });
+        listening.map(|loaded| loaded.shared.id().clone()).collect()
+    }
+
+    /// Tells each plugin the answers to its banners among `answers` that its listeners have not
+    /// all run for. They are from groups `home` keeps: a linked machine, or with none this one.
+    /// `all` says they are every answer `home` holds for these plugins, and then a plugin's marks
+    /// for answers `home` no longer holds are dropped. Marks for other homes are left alone.
+    pub fn banner_answers_from(
+        &mut self,
+        home: Option<&str>,
+        answers: &[(PluginId, BannerAnswer)],
+        all: bool,
+    ) {
+        let listening = self.banner_listeners();
+        let mut waiting = Vec::new();
+        for loaded in self.slots.iter().filter_map(|slot| slot.loaded.as_ref()) {
+            let id = loaded.shared.id();
+            if !listening.contains(id) {
+                continue;
+            }
+            let mut state = loaded.shared.state();
+            let theirs = || answers.iter().filter(|(plugin, _)| plugin == id);
+            if all {
+                let held: Vec<Json> = theirs()
+                    .map(|(_, answer)| crate::store::banner_mark(&answer.group, answer.entry))
+                    .collect();
+                state.kept.keep_banner_answers(|mark| {
+                    crate::store::banner_mark_home(mark) != home || held.contains(mark)
+                });
+            }
+            let untold = theirs()
+                .filter(|(_, answer)| !state.kept.banner_answer_told(&answer.group, answer.entry));
+            waiting.extend(untold.cloned());
+        }
+        if waiting.is_empty() {
+            return;
+        }
+        let now_ms = self.env.clock.now_ms();
+        for (id, answer) in waiting {
+            self.deliver_except(&crate::host::banner_answered(&id, &answer, now_ms), None, false);
+        }
+        self.settle();
     }
 
     /// After a plugin's settings changed: takes back what it has in flight for each pane it is

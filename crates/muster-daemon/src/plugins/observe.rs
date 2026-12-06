@@ -10,7 +10,7 @@ use muster_api as api;
 use muster_lua::host::{Kind, Observation, Subject};
 use muster_msg::{Messaging, Store, What};
 
-use super::{Feed, pane_deltas};
+use super::{Feed, ToWorker, pane_deltas};
 
 const POSTED_BODY_BYTES: usize = 4 * 1024;
 
@@ -143,6 +143,12 @@ impl MessageObserver {
     /// Queues an observation some plugin wants.
     pub(crate) fn push(&self, observation: Observation) {
         self.feed.push(observation);
+    }
+
+    /// Has the worker send the person's answer to the machine whose plugin raised its banner.
+    /// Never waits: the messaging lock is held.
+    pub(crate) fn carry_banner_answer(&self, answer: muster_msg::BannerAnswer) {
+        self.feed.tell_worker(ToWorker::CarryBannerAnswer(Box::new(answer)));
     }
 
     /// Takes the service as it stands as what the plugins know.

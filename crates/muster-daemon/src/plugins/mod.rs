@@ -235,6 +235,10 @@ impl Feed {
         }
     }
 
+    fn tell_worker(&self, message: ToWorker) {
+        let _ = self.wake.send(message);
+    }
+
     /// Has the worker read every plugin's settings again before its next batch. Never waits.
     pub(crate) fn settings_changed(&self) {
         if !self.settings_stale.swap(true, Ordering::AcqRel) {
@@ -336,6 +340,17 @@ impl Plugins {
 
     pub(crate) fn verbs(&self) -> Arc<Verbs> {
         Arc::clone(&self.verbs)
+    }
+
+    /// Tells the plugins answers to their banners that `home`, another machine, keeps. `all` says
+    /// these are every answer `home` holds for this machine's plugins.
+    pub(crate) fn banner_answers(
+        &self,
+        home: String,
+        answers: Vec<(PluginId, muster_lua::host::BannerAnswer)>,
+        all: bool,
+    ) {
+        let _ = self.sender.send(ToWorker::BannerAnswers { home, answers, all });
     }
 
     /// Starts the worker, which writes `carried` over the store files, loads the built-in

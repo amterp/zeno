@@ -1640,9 +1640,8 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
 7. **Plugin CLI commands.** Built on daemon 1.20 and API 0.8.
 8. **Decorations**. Built on daemon 1.20 and API 0.8. The shell draws badges, subtitles and statuses.
 9. **`ui.banner`, `ui.pick`, and `ui.input`.** `ui.banner` and `banner.answered` are built on
-   daemon 1.20, for a plugin on the daemon that keeps the conversation: an answer is not carried
-   to a plugin on another machine yet. `ui.pick` and `ui.input` are not built yet
-   (`docs/contracts.md`, section 5.9).
+   daemon 1.20, and an answer reaches its plugin on the daemon that keeps the conversation or on
+   a linked one. `ui.pick` and `ui.input` are not built yet (`docs/contracts.md`, section 5.9).
 10. **Generated reference docs.**
 11. **The wake plugin** (`a_3B65QbqKN`).
 12. **Helpers, stall notices, then group conversation policy** (`a_3B7OSzarP`).
@@ -1670,5 +1669,5 @@ Steps 6 to 10 do not depend on each other.
 - **Doorbell timings as settings.** They are mechanism (section 3.4).
 - **Reopening helpers with their maker in Lua.** It stays in Rust (section 3.2).
 - **Per-plugin budgets.**
-- **Prompts in the omni bar (`ui.pick`, `ui.input`), and a banner's answer for a plugin on another machine.** Designed in `docs/contracts.md`, section 5.9, and not built yet.
+- **Prompts in the omni bar (`ui.pick`, `ui.input`).** Designed in `docs/contracts.md`, section 5.9, and not built yet.
 - **Merging two users' pushed plugins on one daemon.** The last push wins.

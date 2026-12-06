@@ -69,6 +69,12 @@ impl Host for DaemonHost {
         answers.into_iter().filter_map(banner_answer).map(|(_, answer)| answer).collect()
     }
 
+    fn ask_linked_banner_answers(&self) {
+        if let Some(shared) = self.shared.upgrade() {
+            crate::messages::ask_banner_answers(&shared);
+        }
+    }
+
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused> {
         if let Publication::Decoration { pane, key, decoration } = publication {
             let shared = self.shared.upgrade().ok_or_else(|| Refused::because("unavailable"))?;

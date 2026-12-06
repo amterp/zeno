@@ -1987,9 +1987,14 @@ impl<S: Store> Messaging<S> {
         let Noticed { group, to, mut post, head, replay_only } = notice;
         let refused = |refusal| Reply::Refused { refusal, caught: None };
         post.operation = plugin_operation(peer, &post);
-        // The plugin runs on the machine that asked.
+        // The plugin runs on the machine that asked unless the post names another: the asker
+        // posts a guarded banner for the plugin of whichever machine carried it there.
         if let Some(raised) = &mut post.raised {
-            raised.machine = Some(peer.name.clone());
+            raised.machine = match raised.machine.take() {
+                None => Some(peer.name.clone()),
+                Some(here) if here == peer.calls_us => None,
+                Some(third) => Some(third),
+            };
         }
         if let Some(repeated) = self.repeated_post(post.operation.as_ref(), now_ms) {
             return repeated;

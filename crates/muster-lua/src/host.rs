@@ -50,6 +50,10 @@ pub trait Host: Send {
     fn banner_answers(&self, _plugin: &PluginId) -> Vec<BannerAnswer> {
         Vec::new()
     }
+    /// Asks every linked machine for the answers its groups hold to banners raised from this
+    /// one, and returns at once: each machine's come later, through
+    /// [`crate::Runtime::banner_answers_from`].
+    fn ask_linked_banner_answers(&self) {}
     /// Queues a record, an event or a decoration and returns at once. Returns the cap it broke,
     /// if it broke one.
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused>;
