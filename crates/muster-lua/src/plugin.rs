@@ -37,6 +37,9 @@ use crate::watch::Watch;
 /// How often the instruction hook runs.
 const HOOK_EVERY: u32 = 10_000;
 
+/// What a handler stopped because its plugin was turned off meanwhile raises.
+pub(crate) const TURNED_OFF: &str = "the plugin was turned off while this handler ran";
+
 /// The budgets every plugin runs under (section 7.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Limits {
@@ -87,6 +90,49 @@ pub(crate) struct Env {
     pub(crate) clock: Arc<dyn Clock>,
     limits: Mutex<Limits>,
     captured: Mutex<Option<Captured>>,
+    interrupts: Mutex<Arc<Interrupts>>,
+}
+
+/// Plugins another thread turned off while this runtime's thread may be running one of their
+/// handlers. The instruction hook stops a running handler of one at its next hook, and the
+/// runtime runs no more of its handlers, so a disable or a push takes effect while a handler
+/// runs rather than once the queue in front of it is done.
+#[derive(Debug, Default)]
+pub struct Interrupts {
+    plugins: Mutex<std::collections::HashSet<PluginId>>,
+    /// Every plugin that is not built in, as `disable --all-user` turns off and a push replaces.
+    not_built_in: std::sync::atomic::AtomicUsize,
+}
+
+impl Interrupts {
+    /// Stops `plugin`'s handlers until [`Interrupts::release`].
+    pub fn stop(&self, plugin: &PluginId) {
+        poison::lock(&self.plugins, "plugin.interrupts").insert(plugin.clone());
+    }
+
+    pub fn release(&self, plugin: &PluginId) {
+        poison::lock(&self.plugins, "plugin.interrupts").remove(plugin);
+    }
+
+    /// Stops the handlers of every plugin that is not built in, until as many
+    /// [`Interrupts::release_not_built_in`] calls.
+    pub fn stop_not_built_in(&self) {
+        self.not_built_in.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn release_not_built_in(&self) {
+        let _ = self.not_built_in.fetch_update(
+            std::sync::atomic::Ordering::SeqCst,
+            std::sync::atomic::Ordering::SeqCst,
+            |held| held.checked_sub(1),
+        );
+    }
+
+    pub(crate) fn stops(&self, plugin: &PluginId, layer: crate::loader::Layer) -> bool {
+        (layer != crate::loader::Layer::Builtin
+            && self.not_built_in.load(std::sync::atomic::Ordering::SeqCst) > 0)
+            || poison::lock(&self.plugins, "plugin.interrupts").contains(plugin)
+    }
 }
 
 impl Env {
@@ -96,6 +142,7 @@ impl Env {
             clock,
             limits: Mutex::new(limits),
             captured: Mutex::new(None),
+            interrupts: Mutex::default(),
         }
     }
 
@@ -103,6 +150,14 @@ impl Env {
     /// reaches a plugin only when the plugin loads again.
     pub(crate) fn limits(&self) -> Limits {
         poison::lock(&self.limits, "plugin.limits").clone()
+    }
+
+    pub(crate) fn interrupts(&self) -> Arc<Interrupts> {
+        Arc::clone(&poison::lock(&self.interrupts, "plugin.interrupts"))
+    }
+
+    pub(crate) fn set_interrupts(&self, interrupts: Arc<Interrupts>) {
+        *poison::lock(&self.interrupts, "plugin.interrupts") = interrupts;
     }
 
     pub(crate) fn set_limits(&self, limits: Limits) {
@@ -1199,10 +1254,13 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
     let hooked = Arc::clone(shared);
     lua.set_global_hook(HookTriggers::new().every_nth_instruction(HOOK_EVERY), move |_, _| {
         let now = hooked.env.clock.thread_cpu();
-        match hooked.state().budget.charge(u64::from(HOOK_EVERY), now) {
-            Some(message) => Err(mlua::Error::runtime(message)),
-            None => Ok(VmState::Continue),
+        if let Some(message) = hooked.state().budget.charge(u64::from(HOOK_EVERY), now) {
+            return Err(mlua::Error::runtime(message));
         }
+        if hooked.env.interrupts().stops(hooked.id(), hooked.source.layer) {
+            return Err(mlua::Error::runtime(TURNED_OFF));
+        }
+        Ok(VmState::Continue)
     })?;
     // Lua's pattern matcher is C, where the hook above never fires; this one charges the same
     // budget a step per position it tries.

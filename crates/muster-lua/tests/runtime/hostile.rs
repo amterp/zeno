@@ -196,3 +196,52 @@ fn a_load_has_more_cpu_time_than_a_handler() {
     let timeout = log.iter().find(|record| record.event == "plugin.handler.timeout").unwrap();
     assert_eq!(timeout.fields["limit"], "cpu");
 }
+
+/// A plugin another thread turns off has its running handler stopped at the next instruction
+/// hook and none of its queued handlers run, so a disable takes effect while the handler runs.
+#[test]
+fn a_plugin_turned_off_from_another_thread_stops_mid_handler() {
+    let mut runtime = Runtime::new(
+        Box::new(RecordingHost::new()),
+        Arc::new(muster_lua::host::SystemClock::new()),
+        Box::new(MemoryStore::new()),
+        Limits {
+            handler_instructions: u64::MAX,
+            handler_cpu: Duration::from_hours(1),
+            ..Limits::default()
+        },
+    );
+    let interrupts = Arc::new(muster_lua::Interrupts::default());
+    runtime.use_interrupts(Arc::clone(&interrupts));
+    let log = runtime.capture_log();
+    runtime.load(
+        &[plugin(
+            "slow",
+            "muster.on('resync', function() while true do end end) \
+             muster.on('resync', function() print('second') end)",
+        )],
+        &Settings::default(),
+    );
+    let slow = muster_lua::host::PluginId::new("slow").unwrap();
+    let stopping = {
+        let interrupts = Arc::clone(&interrupts);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            interrupts.stop(&slow);
+        })
+    };
+    let started = std::time::Instant::now();
+    runtime.deliver(muster_lua::host::Observation::new(
+        muster_lua::host::Kind::Resync,
+        muster_lua::host::Subject::None,
+        0,
+    ));
+    stopping.join().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(10), "the loop was stopped");
+    let log = log.lock().unwrap();
+    assert!(log.iter().all(|record| record.event != "plugin.handler.error"), "not a failure");
+    assert!(
+        log.iter().all(|record| record.fields.get("text").is_none_or(|text| text != "second")),
+        "the queued handler did not run"
+    );
+}

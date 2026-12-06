@@ -21,7 +21,7 @@ pub mod store;
 pub mod testing;
 mod watch;
 
-pub use plugin::{Captured, Limits, Logged};
+pub use plugin::{Captured, Interrupts, Limits, Logged};
 pub use runtime::Runtime;
 
 pub use muster_core::plugin_manifest::{ApiVersion, PLUGIN_API, PLUGIN_API_MINIMUM};

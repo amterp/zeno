@@ -45,6 +45,8 @@ pub(crate) enum ToWorker {
     Ask {
         asked: Asked,
         reply: Sender<Reply>,
+        /// The plugins the asker stopped, which the worker releases once it has answered.
+        interrupting: super::Interrupting,
     },
     CommandTarget {
         argv: Vec<String>,
@@ -86,6 +88,7 @@ pub(super) struct Starting {
     pub(super) how: Started,
     pub(super) carried: Vec<(PluginId, Vec<u8>)>,
     pub(super) verbs: Arc<Verbs>,
+    pub(super) interrupts: Arc<muster_lua::Interrupts>,
 }
 
 /// A built-in plugin that is installed and could not be loaded.
@@ -121,6 +124,7 @@ struct Worker {
     builtin: PathBuf,
     /// Built-in plugins whose directory could not be read.
     unreadable: Vec<Unreadable>,
+    interrupts: Arc<muster_lua::Interrupts>,
     /// The plugins the last push held that the daemon would not take. Kept only in memory: a
     /// daemon started with no app reports none of them until the next push.
     rejected: Vec<Rejected>,
@@ -208,7 +212,18 @@ fn mark_loading(runtime: &mut Runtime, mark: &Path) {
 }
 
 pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
-    let Starting { shared, feed, state, builtin, code, no_scripts, how, carried, verbs } = starting;
+    let Starting {
+        shared,
+        feed,
+        state,
+        builtin,
+        code,
+        no_scripts,
+        how,
+        carried,
+        verbs,
+        interrupts,
+    } = starting;
     let store = FilePluginStore::in_directory(state.clone());
     if !carried.is_empty() {
         let plugins = carried.len();
@@ -239,6 +254,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     let mut runtime =
         Runtime::new(Box::new(host), clock, Box::new(store.clone()), Limits::default());
     runtime.claim_builtin_commands(super::BUILTIN_COMMANDS.iter().map(ToString::to_string));
+    runtime.use_interrupts(Arc::clone(&interrupts));
     mark_loading(&mut runtime, &state.with_file_name(LOADING));
     let mut worker = Worker {
         runtime,
@@ -249,6 +265,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         shared,
         builtin,
         unreadable: Vec::new(),
+        interrupts,
         rejected: Vec::new(),
         phase: Phase::Serving,
         user_disabled: false,
@@ -685,8 +702,9 @@ impl Worker {
     fn handle(&mut self, message: ToWorker) {
         match message {
             ToWorker::Wake => {}
-            ToWorker::Ask { asked, reply } => {
+            ToWorker::Ask { asked, reply, interrupting } => {
                 let answer = self.answer(asked);
+                interrupting.release(&self.interrupts);
                 self.publish();
                 let _ = reply.send(answer);
             }
@@ -1174,6 +1192,7 @@ end)
             unreadable: Vec::new(),
             rejected: Vec::new(),
             phase: Phase::Serving,
+            interrupts: Arc::new(muster_lua::Interrupts::default()),
             user_disabled: false,
             restored: false,
             owed_resync: None,

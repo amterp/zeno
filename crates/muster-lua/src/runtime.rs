@@ -19,7 +19,9 @@ use crate::host::{
 };
 use crate::loader::{Layer, PluginSource};
 use crate::operations::WatchRun;
-use crate::plugin::{self, Captured, Env, HandlerWorld, Limits, Pattern, Phase, Settled, Shared};
+use crate::plugin::{
+    self, Captured, Env, HandlerWorld, Interrupts, Limits, Pattern, Phase, Settled, Shared,
+};
 use crate::store::{Kept, StoreError, Stored};
 use crate::watch::Watch;
 use crate::{ApiVersion, PLUGIN_API, PLUGIN_API_MINIMUM};
@@ -1635,6 +1637,10 @@ impl Runtime {
             return Err("the plugin is not loaded".to_string());
         };
         let shared = Arc::clone(&loaded.shared);
+        let interrupts = self.env.interrupts();
+        if interrupts.stops(shared.id(), shared.source.layer) {
+            return Err(plugin::TURNED_OFF.to_string());
+        }
         let phase = if self.reconfiguring { Phase::Reconfiguring } else { Phase::Handling };
         let world = match handler {
             Handler::Listener(_, Some(report)) => HandlerWorld::Report(Arc::clone(report)),
@@ -1665,6 +1671,10 @@ impl Runtime {
         }
         let id = shared.id().clone();
         self.emitted.extend(emitted.into_iter().map(|observation| (id.clone(), observation)));
+        // Turned off, not broken: the handler is not charged a failure.
+        if interrupts.stops(&id, shared.source.layer) {
+            return Err(plugin::TURNED_OFF.to_string());
+        }
 
         if out_of_memory || result.as_ref().is_err_and(is_memory_error) {
             self.stop_for_memory(index);
@@ -2060,6 +2070,11 @@ impl Runtime {
 
     pub fn action_revision(&self) -> u64 {
         self.action_revision
+    }
+
+    /// What another thread sets to stop plugins' handlers while this runtime runs them.
+    pub fn use_interrupts(&mut self, interrupts: Arc<Interrupts>) {
+        self.env.set_interrupts(interrupts);
     }
 
     pub fn group_defaults_revision(&self) -> u64 {

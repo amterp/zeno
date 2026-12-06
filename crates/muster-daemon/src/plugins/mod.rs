@@ -287,6 +287,9 @@ pub(crate) struct Plugins {
     builtin: PathBuf,
     /// Where the plugins an app pushed are kept.
     code: PathBuf,
+    /// Set here, on the thread a request arrives on, so a disable or a push stops the plugins it
+    /// turns off or replaces while one of their handlers runs on the worker.
+    interrupts: Arc<muster_lua::Interrupts>,
 }
 
 /// Set by `muster-daemon --no-scripts`: only the built-in plugins run, as they do with
@@ -314,6 +317,7 @@ impl Plugins {
             state: socket.with_extension("plugins").join("state"),
             code: socket.with_extension("plugins").join("code"),
             builtin,
+            interrupts: Arc::default(),
         }
     }
 
@@ -366,6 +370,7 @@ impl Plugins {
             no_scripts: no_scripts(),
             how,
             carried,
+            interrupts: Arc::clone(&self.interrupts),
         };
         let spawned = std::thread::Builder::new()
             .name("plugins".to_string())
@@ -412,8 +417,13 @@ impl Plugins {
             }
             _ => None,
         };
+        let interrupting = Interrupting::of(&asked);
+        interrupting.stop(&self.interrupts);
         let (reply, answer) = mpsc::channel();
-        if self.sender.send(ToWorker::Ask { asked, reply }).is_err() {
+        if let Err(unsent) = self.sender.send(ToWorker::Ask { asked, reply, interrupting }) {
+            if let ToWorker::Ask { interrupting, .. } = unsent.0 {
+                interrupting.release(&self.interrupts);
+            }
             return Reply::refused("this daemon's plugins have stopped");
         }
         answer.recv_timeout(ASKING).unwrap_or_else(|_| match turning_off {
@@ -562,6 +572,44 @@ mod builtin_commands {
                 super::BUILTIN_COMMANDS.contains(&name.as_str()),
                 "a built-in plugin registers `{name}`, which BUILTIN_COMMANDS does not claim"
             );
+        }
+    }
+}
+
+/// Which plugins a request stops while it waits for the worker: the one a disable names, every
+/// plugin that is not built in for `disable --all-user`, and every pushed one for a push, which
+/// replaces them all. The worker releases them once it has carried the request out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Interrupting {
+    Nothing,
+    Plugin(PluginId),
+    NotBuiltIn,
+}
+
+impl Interrupting {
+    fn of(asked: &Asked) -> Interrupting {
+        match asked {
+            Asked::Disable { all_user: true, .. } | Asked::Push(_) => Interrupting::NotBuiltIn,
+            Asked::Disable { name, all_user: false } => {
+                PluginId::new(name).map_or(Interrupting::Nothing, Interrupting::Plugin)
+            }
+            _ => Interrupting::Nothing,
+        }
+    }
+
+    fn stop(&self, interrupts: &muster_lua::Interrupts) {
+        match self {
+            Interrupting::Nothing => {}
+            Interrupting::Plugin(plugin) => interrupts.stop(plugin),
+            Interrupting::NotBuiltIn => interrupts.stop_not_built_in(),
+        }
+    }
+
+    pub(crate) fn release(&self, interrupts: &muster_lua::Interrupts) {
+        match self {
+            Interrupting::Nothing => {}
+            Interrupting::Plugin(plugin) => interrupts.release(plugin),
+            Interrupting::NotBuiltIn => interrupts.release_not_built_in(),
         }
     }
 }

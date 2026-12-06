@@ -628,7 +628,11 @@ All plugins on a daemon share one worker thread. A daemon notes on disk which pl
 loading, and one that finds a plugin noted at start, because the daemon before it stopped during
 that load, starts the plugin turned off until `muster plugin enable` or the start after. A `muster plugin disable`
 the worker does not answer within 30 s is kept on disk too, and the next daemon to start starts
-that plugin turned off.
+that plugin turned off. A disable, and a push, which replaces every pushed plugin, takes effect
+while a handler runs: the thread the request arrives on marks the plugins it turns off, the
+instruction hook stops a running handler of one at its next check, and none of their queued
+handlers runs until the worker has carried the request out. A handler stopped that way is not
+counted against its breaker.
 
 The budget covers every way a handler can run code. A coroutine has its own hook in Lua, so the
 runtime wraps `coroutine.create` and `coroutine.wrap` to install the hook on each new coroutine,
