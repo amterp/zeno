@@ -4,7 +4,7 @@
 //! The panes are read once per request, with the session held and then let go, before the
 //! message service's own lock is taken: the two locks are never held together.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -110,7 +110,7 @@ pub(crate) struct Panes {
     /// maker may be on another machine.
     makers: HashMap<String, String>,
     /// The helpers whose maker has closed and that nobody has taken over, which close once idle.
-    closing: HashMap<String, String>,
+    closing: HashSet<String>,
 }
 
 impl Panes {
@@ -172,7 +172,7 @@ impl Panes {
             });
             let maker = record.maker.clone().filter(|_| !record.maker_closed);
             let former = record.former_names.clone();
-            let closing = record.maker.clone().filter(|_| Session::closes_once_idle(pane));
+            let closing = Session::closes_once_idle(pane);
             (record.pane.clone(), seen, young, given, callsign, title, maker, former, closing)
         });
         let mut panes = Panes {
@@ -183,8 +183,8 @@ impl Panes {
         };
         drop(session);
         for (pane, seen, young, given, callsign, title, maker, former, closing) in read {
-            if let Some(maker) = closing {
-                panes.closing.insert(pane.clone(), maker);
+            if closing {
+                panes.closing.insert(pane.clone());
             }
             if let Some(maker) = maker {
                 panes.makers.insert(pane.clone(), maker);
@@ -236,17 +236,13 @@ impl Panes {
     /// Every helper open here that closes once idle, with whether it is at rest now: its agent
     /// idle and reading its input, or no agent in it and none still expected.
     pub(crate) fn closing(&self) -> impl Iterator<Item = (&String, bool)> {
-        self.closing.keys().map(|pane| {
+        self.closing.iter().map(|pane| {
             let at_rest = match self.agents.get(pane) {
                 Some(seen) => seen.activity == Some(Activity::Idle) && seen.stopped.is_none(),
                 None => self.open.get(pane) == Some(&false),
             };
             (pane, at_rest && !self.restoring)
         })
-    }
-
-    pub(super) fn orphaned_maker(&self, pane: &str) -> Option<&str> {
-        self.closing.get(pane).map(String::as_str)
     }
 
     /// The pane that made `pane`, when it is a helper open here whose maker has not closed.

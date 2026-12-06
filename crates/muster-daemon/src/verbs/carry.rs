@@ -89,11 +89,7 @@ pub(super) fn carry(
         matches!(intent, Intent::Compact { .. } | Intent::Clear { .. } | Intent::Type { .. });
     let unless = |word: Unless| guards.unless.contains(&word);
     if let Some(pane) = intent.pane() {
-        // A notice about a maker that closed names a pane that is no longer one. Its `orphan`
-        // guard says which closing, and the post holds the notice to that.
-        let about_closed_maker =
-            intent.tells_person() && maker_closing(intent).is_some() && !shared.lock().runs(pane);
-        if !about_closed_maker && let Err(word) = pane_is(shared, pane, &guards.expect) {
+        if let Err(word) = pane_is(shared, pane, &guards.expect) {
             return Carried::Ended(Ending::guard(word));
         }
         // A line's own queue is checked as it is queued, under the lock that queues it.
@@ -215,11 +211,6 @@ fn number(intent: &Intent, episode: Episode) -> Option<u64> {
     }
 }
 
-/// The closing of a maker that an `orphan` guard names.
-fn maker_closing(intent: &Intent) -> Option<u64> {
-    field(intent, Episode::Orphan, "maker_closing")
-}
-
 /// Closes an orphan as part of its maker's closing. The session checks under its lock that the
 /// pane is one nobody took over, at rest, with no agent starting in it, whatever the guard says.
 fn close_with_maker(
@@ -322,7 +313,6 @@ fn post(
                 options,
                 said: also,
                 block: number(intent, Episode::Block),
-                maker_closing: maker_closing(intent),
                 delivery_key: key,
                 expect_holding: holding,
                 unless_holding: unless(Unless::Holding),

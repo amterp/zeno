@@ -621,7 +621,6 @@ pub(crate) struct TellPerson<'a> {
     pub(crate) options: &'a [String],
     pub(crate) said: Also<'a>,
     pub(crate) block: Option<u64>,
-    pub(crate) maker_closing: Option<u64>,
     pub(crate) delivery_key: Option<&'a str>,
     pub(crate) expect_holding: Option<&'a HoldingGuard>,
     pub(crate) unless_holding: bool,
@@ -678,7 +677,8 @@ fn person_operation(tell: &TellPerson<'_>) -> Operation {
         (true, Some(guard)) => {
             ("", format!("{:?}/{:?}/{:?}/{}", tell.about, guard.group, guard.member, guard.first))
         }
-        _ => (tell.body, format!("{:?}/{:?}/{:?}", tell.about, tell.block, tell.maker_closing)),
+        // Keep the fingerprint of a pending notice a predecessor may have posted.
+        _ => (tell.body, format!("{:?}/{:?}/None", tell.about, tell.block)),
     };
     with_key(under(tell.plugin, tell.submission, body, tell.options), tell.delivery_key, &scope)
 }
@@ -705,23 +705,15 @@ fn send_person_about(
         return Said::Refused(why);
     }
     let mut marked = None;
-    let called = if let Some(closing) = tell.maker_closing {
-        let called = shared.messages().helper_facts.orphan_name(pane, closing, &panes);
-        if called.is_none() {
-            return Said::Refused("orphan");
+    if rejected.is_none() {
+        match shared.lock().tell_person_about(pane, tell.block) {
+            Ok(told_at_ms) => marked = told_at_ms,
+            Err(refused) if !tell.retry => return Said::Refused(refused.word),
+            Err(refused) if guarded => rejected = Some(refused.word),
+            Err(_) => {}
         }
-        called
-    } else {
-        if rejected.is_none() {
-            match shared.lock().tell_person_about(pane, tell.block) {
-                Ok(told_at_ms) => marked = told_at_ms,
-                Err(refused) if !tell.retry => return Said::Refused(refused.word),
-                Err(refused) if guarded => rejected = Some(refused.word),
-                Err(_) => {}
-            }
-        }
-        panes.name_of(pane)
-    };
+    }
+    let called = panes.name_of(pane);
     let untold = {
         let (shared, pane) = (Arc::downgrade(shared), pane.to_string());
         move || {
@@ -1191,7 +1183,6 @@ mod tests {
             delivery_key: Some("review/agent/4/person"),
             options: &[],
             said: Also::default(),
-            maker_closing: None,
             expect_holding: Some(&holding),
             unless_holding: false,
             retry: false,

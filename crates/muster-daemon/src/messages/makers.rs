@@ -36,7 +36,7 @@ pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
                 .map(|number| (maker, number))
         })
         .collect();
-    let (fresh, any_helpers, attended) = {
+    let (any_helpers, attended) = {
         let mut session = shared.lock();
         for (maker, number) in reopened {
             session.adopt_linked_helpers(&maker, number);
@@ -44,7 +44,7 @@ pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
         for helper in session.take_reopens() {
             reopen_with_maker(shared, &mut session, &helper);
         }
-        (session.take_orphans(), session.has_helpers(), session.attended())
+        (session.has_helpers(), session.attended())
     };
     let feed = shared.plugins.feed();
     let all = Panes::of(shared);
@@ -59,7 +59,6 @@ pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
     let hooks = {
         let mut messages = shared.messages();
         let super::Messages { service, helper_facts, .. } = &mut *messages;
-        helper_facts.orphaned(&fresh);
         helper_facts.observe(panes, service, &feed, now);
         all.open()
             .filter_map(|pane| {

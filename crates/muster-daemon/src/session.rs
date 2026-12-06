@@ -216,7 +216,7 @@ impl Shared {
                     settings,
                     settled,
                     deferred: Vec::new(),
-                    orphans: Vec::new(),
+                    orphaned_helpers: false,
                     linked_reopens_before_orphan: HashMap::new(),
                     reopens: Vec::new(),
                     carried_stalls: Vec::new(),
@@ -433,7 +433,7 @@ impl Drop for Locked<'_> {
     fn drop(&mut self) {
         let Some(mut session) = self.session.take() else { return };
         let deferred = std::mem::take(&mut session.deferred);
-        let wake_doorbell = !session.orphans.is_empty()
+        let wake_doorbell = std::mem::take(&mut session.orphaned_helpers)
             || !session.reopens.is_empty()
             || !session.closes.is_empty();
         drop(session);
@@ -444,15 +444,6 @@ impl Drop for Locked<'_> {
             self.doorbell.nudge();
         }
     }
-}
-
-/// A maker whose pane closed with helpers still open on this daemon.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Orphaned {
-    pub(crate) maker: String,
-    pub(crate) closing: Option<u64>,
-    /// What the maker was called as it closed.
-    pub(crate) called: String,
 }
 
 /// The most prompt reports kept for the doorbell's thread between its looks.
@@ -498,9 +489,8 @@ pub(crate) struct Session {
     settled: Arc<Settled>,
     /// Work on panes' terminals to do once the lock is let go ([`Locked`]).
     deferred: Vec<Deferred>,
-    /// Makers that closed with helpers still open here, for the doorbell's thread to tell the
-    /// person of ([`Session::take_orphans`]).
-    orphans: Vec<Orphaned>,
+    /// Wake the doorbell when helpers become orphans.
+    orphaned_helpers: bool,
     /// Reopen numbers already present in the live mirror when an unnumbered close arrived.
     /// A successor starts with a fresh mirror and needs no earlier numbers.
     linked_reopens_before_orphan: HashMap<String, u64>,
@@ -3390,7 +3380,6 @@ impl Session {
             }
             adopted.push(helper.record.clone());
         }
-        self.orphans.retain(|orphaned| orphaned.maker != maker || !reopened(orphaned.closing));
         for record in adopted {
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
@@ -5660,11 +5649,7 @@ impl Session {
             "daemon.maker.closed",
             fields! { "maker" => maker, "helpers" => helpers.join(",") },
         );
-        self.orphans.push(Orphaned {
-            maker: maker.to_string(),
-            closing,
-            called: called.unwrap_or(maker).to_string(),
-        });
+        self.orphaned_helpers = true;
         true
     }
 
@@ -5701,11 +5686,6 @@ impl Session {
     /// The helpers to reopen after their maker, reopened since this was last asked.
     pub(crate) fn take_reopens(&mut self) -> Vec<String> {
         std::mem::take(&mut self.reopens)
-    }
-
-    /// The makers that closed with helpers open here since this was last asked.
-    pub(crate) fn take_orphans(&mut self) -> Vec<Orphaned> {
-        std::mem::take(&mut self.orphans)
     }
 
     /// Keeps each helper in the tab at `index` whose maker has closed: somebody brought it on
