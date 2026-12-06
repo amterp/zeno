@@ -32,7 +32,6 @@ use muster_lua::host::PluginId;
 
 use crate::daemon_log::DaemonLog;
 use crate::data::Data;
-use crate::descriptors::Sealing;
 use crate::effects::Reported;
 use crate::messages::{Block, Need, StallTold};
 use crate::pane::{Turns, TypedBy};
@@ -42,6 +41,7 @@ use crate::server::Socket;
 use crate::session::{
     HandedPane, Handing, Places, Replacement, Reply, Resuming, Saved, Shared, Stop,
 };
+use muster_descriptors::Sealing;
 
 /// How long either side waits for the other at one step before giving the handoff up.
 const STEP: Duration = Duration::from_secs(10);

@@ -9,8 +9,8 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
-use crate::descriptors::Sealing;
 use crate::program_resume::{Pending, TOKEN_ENV, Token};
+use muster_descriptors::Sealing;
 
 /// A pane's size in cells, and the pixels those cells cover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

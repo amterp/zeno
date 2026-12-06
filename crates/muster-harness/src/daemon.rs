@@ -471,6 +471,10 @@ impl Daemon {
             .open(self.root.join("stderr.log"))
             .expect("could not open the harness's stderr log");
         let mut command = Command::new(&self.binary);
+        // Before the dup2 below, which leaks its descriptor on purpose. Without this, a socket
+        // or pipe another test in this process opened a moment before stays open in the daemon,
+        // and that test's peer never sees it close.
+        muster_descriptors::seal_on_exec(&mut command);
         if let Some(descriptor) = held {
             let null = std::fs::File::open("/dev/null").expect("/dev/null opens");
             // SAFETY: dup2 in the child between fork and exec is async-signal-safe, and the

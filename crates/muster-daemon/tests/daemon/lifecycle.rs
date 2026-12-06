@@ -259,3 +259,27 @@ fn a_log_that_keeps_only_warnings_still_tells_a_stop_from_a_kill() {
         Some(log_of(&daemon)).filter(|log| log.contains("daemon.previous.unclean"))
     });
 }
+
+/// A socket this test process holds without close-on-exec when a daemon starts, as another
+/// test's can be for a moment on macOS, is not kept open inside that daemon.
+#[test]
+fn a_daemon_holds_none_of_the_test_processes_descriptors() {
+    use std::io::Read;
+    use std::os::fd::AsRawFd;
+
+    let (leaked, peer) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+    // SAFETY: fcntl on a descriptor this test holds open.
+    let cleared = unsafe { libc::fcntl(leaked.as_raw_fd(), libc::F_SETFD, 0) };
+    assert_ne!(cleared, -1, "close-on-exec could not be cleared");
+    // Before the drop: macOS refuses a timeout on a socket whose other end has closed.
+    peer.set_read_timeout(Some(muster_harness::PATIENCE)).expect("a read timeout");
+    let daemon = daemon();
+
+    drop(leaked);
+    let read = (&peer).read(&mut [0; 1]);
+    assert!(
+        matches!(read, Ok(0)),
+        "the peer should see its end closed, but read {read:?}: the daemon kept a copy"
+    );
+    drop(daemon);
+}

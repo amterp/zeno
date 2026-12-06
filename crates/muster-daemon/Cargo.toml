@@ -18,6 +18,7 @@ muster-api.workspace = true
 muster-core.workspace = true
 muster-daemon-client.workspace = true
 muster-daemon-proto = { workspace = true, features = ["serde"] }
+muster-descriptors.workspace = true
 muster-detect.workspace = true
 muster-lua.workspace = true
 muster-msg.workspace = true

@@ -13,6 +13,7 @@ members = [
     "crates/muster-daemon-client",
     "crates/muster-daemon-launch",
     "crates/muster-daemon-proto",
+    "crates/muster-descriptors",
     "crates/muster-detect",
     "crates/muster-frame",
     "crates/muster-harness",
@@ -45,6 +46,7 @@ muster-core = { path = "crates/muster-core" }
 muster-daemon-client = { path = "crates/muster-daemon-client" }
 muster-daemon-launch = { path = "crates/muster-daemon-launch" }
 muster-daemon-proto = { path = "crates/muster-daemon-proto" }
+muster-descriptors = { path = "crates/muster-descriptors" }
 muster-detect = { path = "crates/muster-detect" }
 muster-frame = { path = "crates/muster-frame" }
 muster-harness = { path = "crates/muster-harness" }

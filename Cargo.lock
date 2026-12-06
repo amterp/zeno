@@ -786,6 +786,7 @@ dependencies = [
  "muster-core",
  "muster-daemon-client",
  "muster-daemon-proto",
+ "muster-descriptors",
  "muster-detect",
  "muster-frame",
  "muster-harness",
@@ -847,6 +848,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "muster-descriptors"
+version = "0.30.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "muster-detect"
 version = "0.30.0"
 dependencies = [
@@ -871,6 +879,7 @@ dependencies = [
  "libc",
  "muster-api",
  "muster-daemon-proto",
+ "muster-descriptors",
  "muster-frame",
  "prost",
 ]
