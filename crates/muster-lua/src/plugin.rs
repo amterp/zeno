@@ -280,6 +280,12 @@ impl Settled {
     }
 }
 
+pub(crate) enum HandlerWorld {
+    Unread,
+    Report(Arc<muster_api::Pane>),
+    Read(Arc<World>),
+}
+
 /// Everything one plugin holds that its Lua functions reach.
 pub(crate) struct State {
     pub(crate) phase: Phase,
@@ -309,7 +315,7 @@ pub(crate) struct State {
     /// Which `schedule` call each durable timer's entry came from.
     pub(crate) generations: HashMap<String, u64>,
     next_generation: u64,
-    pub(crate) world: Option<Arc<World>>,
+    world: HandlerWorld,
     pub(crate) settings: Settled,
     pub(crate) budget: Budget,
     pub(crate) out_of_memory: bool,
@@ -348,7 +354,7 @@ impl Shared {
             timers_before: None,
             generations: HashMap::new(),
             next_generation: 0,
-            world: None,
+            world: HandlerWorld::Unread,
             settings,
             budget: Budget {
                 limit: 0,
@@ -371,13 +377,12 @@ impl Shared {
         poison::lock(&self.state, "plugin.state")
     }
 
-    /// Starts a handler's budget, using the snapshot already read to select a watch run, if any.
     pub(crate) fn begin(
         &self,
         phase: Phase,
         instructions: u64,
         others_bytes: usize,
-        world: Option<Arc<World>>,
+        world: HandlerWorld,
     ) {
         let mut state = self.state();
         state.phase = phase;
@@ -391,11 +396,22 @@ impl Shared {
 
     pub(crate) fn world(&self) -> Arc<World> {
         let mut state = self.state();
-        if let Some(world) = &state.world {
+        if let HandlerWorld::Read(world) = &state.world {
             return Arc::clone(world);
         }
-        let world = Arc::new(self.env.host().world());
-        state.world = Some(Arc::clone(&world));
+        let mut world = self.env.host().world();
+        if let HandlerWorld::Report(report) = &state.world
+            && let Some(pane) =
+                world.panes.iter_mut().find(|pane| pane.owned && pane.record.pane == report.pane)
+        {
+            let title = std::mem::take(&mut pane.record.title);
+            let last_input_at_ms = pane.record.last_input_at_ms;
+            pane.record.clone_from(report);
+            pane.record.title = title;
+            pane.record.last_input_at_ms = last_input_at_ms;
+        }
+        let world = Arc::new(world);
+        state.world = HandlerWorld::Read(Arc::clone(&world));
         world
     }
 

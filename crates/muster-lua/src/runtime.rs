@@ -19,7 +19,7 @@ use crate::host::{
 };
 use crate::loader::{Layer, PluginSource};
 use crate::operations::WatchRun;
-use crate::plugin::{self, Captured, Env, Limits, Pattern, Phase, Settled, Shared};
+use crate::plugin::{self, Captured, Env, HandlerWorld, Limits, Pattern, Phase, Settled, Shared};
 use crate::store::{Kept, StoreError, Stored};
 use crate::watch::Watch;
 use crate::{ApiVersion, PLUGIN_API, PLUGIN_API_MINIMUM};
@@ -292,7 +292,7 @@ struct Slot {
 /// Which of a plugin's handlers a call is, to find its breaker and to name it in the log.
 #[derive(Clone)]
 enum Handler {
-    Listener(usize),
+    Listener(usize, Option<Arc<muster_api::Pane>>),
     Watch(usize),
     Ticker { label: String, at: String },
     Action(usize),
@@ -940,7 +940,12 @@ impl Runtime {
         }
 
         let others_bytes = self.others_bytes(usize::MAX);
-        shared.begin(Phase::Loading, self.env.limits().init_instructions, others_bytes, None);
+        shared.begin(
+            Phase::Loading,
+            self.env.limits().init_instructions,
+            others_bytes,
+            HandlerWorld::Unread,
+        );
         let init = source.files.get("init.lua").map(String::as_str).unwrap_or_default();
         let ran = lua.load(init).set_name("@init.lua").set_mode(ChunkMode::Text).exec();
         let (spent, out_of_memory) = {
@@ -1308,7 +1313,8 @@ impl Runtime {
                 };
                 total.ran += 1;
                 self.reconfiguring = observation.kind == Kind::ConfigChanged;
-                let failed = self.run(index, &Handler::Listener(at), &func, event).is_err();
+                let handler = Handler::Listener(at, observation.pane_after.clone());
+                let failed = self.run(index, &handler, &func, event).is_err();
                 self.reconfiguring = false;
                 if failed {
                     total.failed += 1;
@@ -1357,6 +1363,8 @@ impl Runtime {
                     last.get("callsign").and_then(Json::as_str),
                     last.get("harness").and_then(Json::as_str),
                 )
+            } else if let Some(pane) = &observation.pane_after {
+                (pane.callsign.as_deref(), pane.harness.as_deref())
             } else {
                 let world = world.get_or_insert_with(|| self.env.host().world());
                 let pane = subject_pane.and_then(|id| world.pane(id));
@@ -1500,7 +1508,13 @@ impl Runtime {
         };
         let shared = Arc::clone(&loaded.shared);
         let phase = if self.reconfiguring { Phase::Reconfiguring } else { Phase::Handling };
-        let world = if matches!(handler, Handler::Watch(_)) { self.world.clone() } else { None };
+        let world = match handler {
+            Handler::Listener(_, Some(report)) => HandlerWorld::Report(Arc::clone(report)),
+            Handler::Watch(_) => {
+                self.world.clone().map_or(HandlerWorld::Unread, HandlerWorld::Read)
+            }
+            _ => HandlerWorld::Unread,
+        };
         shared.begin(phase, self.env.limits().handler_instructions, others_bytes, world);
         let started = self.env.clock.monotonic();
         let result = func.call::<MultiValue>(args);
@@ -1575,7 +1589,7 @@ impl Runtime {
         let Some(loaded) = &slot.loaded else { return };
         let mut state = loaded.shared.state();
         let (label, at, breaker): (String, String, &mut Breaker) = match handler {
-            Handler::Listener(at) => match state.listeners.get_mut(*at) {
+            Handler::Listener(at, _) => match state.listeners.get_mut(*at) {
                 Some(listener) => {
                     (listener.label.clone(), listener.at.clone(), &mut listener.breaker)
                 }

@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use crate::host::{Json, Kind, Observation, Subject};
 use muster_api as api;
@@ -63,7 +63,9 @@ pub fn changed(before: &api::Pane, after: &api::Pane, owned: bool, at_ms: u64) -
     if fields.is_empty() {
         return Vec::new();
     }
-    let about = |kind| about(kind, after, owned, at_ms);
+    let pane_after = owned.then(|| Arc::new(after.clone()));
+    let about =
+        |kind| Observation { pane_after: pane_after.clone(), ..about(kind, after, owned, at_ms) };
     let any = |names: &[&str]| names.iter().any(|name| fields.contains(name));
     let from_to = |kind, field: &str| {
         about(kind).with("from", old[field].clone()).with("to", now[field].clone())

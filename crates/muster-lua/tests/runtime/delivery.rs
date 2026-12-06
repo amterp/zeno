@@ -98,6 +98,40 @@ fn an_event_has_its_own_fields_and_the_pane_has_its_session_and_context() {
 }
 
 #[test]
+fn a_local_facts_listener_reads_each_report_after_two_are_queued() {
+    let mut bench = Bench::running(
+        "muster.on('pane.facts', function(ev) \
+           print(math.floor(muster.pane(ev.pane).facts.context_used)) \
+         end)",
+    );
+    let mut pane = bench.pane_like(Pane {
+        callsign: "otter".into(),
+        facts: JsonMap::from_iter([("context_used".into(), 70.into())]),
+        ..Pane::default()
+    });
+    let before = pane.project().unwrap().record;
+    pane.facts.insert("context_used".into(), 30.into());
+    let below = pane.project().unwrap().record;
+    pane.facts.insert("context_used".into(), 61.into());
+    let above = pane.project().unwrap().record;
+    bench.host.recorded().world.panes[0] = pane;
+
+    let observations = [(1, &before, &below), (2, &below, &above)]
+        .into_iter()
+        .flat_map(|(batch_id, before, after)| {
+            muster_lua::pane_events::changed(before, after, true, bench.now_ms()).into_iter().map(
+                move |mut event| {
+                    event.batch_id = batch_id;
+                    event
+                },
+            )
+        })
+        .collect();
+    bench.runtime.deliver_all(observations);
+    assert_eq!(bench.printed(), ["30", "61"]);
+}
+
+#[test]
 fn a_kind_nobody_sends_is_refused_when_the_plugin_loads() {
     let mut bench = Bench::new();
     for wrong in

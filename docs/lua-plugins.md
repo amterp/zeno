@@ -377,10 +377,11 @@ two records in the mirror. Lua runs on its worker without holding either produce
 pane listeners, the daemon skips the comparison.
 
 A report can change both facts and session. Its events go into the queue as one batch after the
-daemon has applied the report. A listener reads a pane's current record with
-`muster.pane(ev.pane)`. The event table gives its kind, time, subject and the fields for that
-kind. For example, `pane.facts` gives `changed`, the names of the facts that changed. A listener
-reads their values from the pane.
+daemon has applied the report. For a local change, `muster.pane(ev.pane)` reads the record that
+announced the change while the pane is still open, with the current title and input time. For
+a linked change it reads the current mirror. The event table gives its kind, time, subject and
+the fields for that kind. For example, `pane.facts` gives `changed`, the names of the facts that
+changed. A listener reads their values from the pane.
 
 `pane.changed` lists the top-level fields that changed, with `title` and `last_input_at_ms`
 kept quiet. Narrower events fire once per batch when their fields change. A `pane.session`
