@@ -13,7 +13,7 @@
 use std::path::PathBuf;
 
 use muster::proto::{
-    OpenWindow, ReadWindow, Request, Response, SplitPane, Startup, request, response,
+    EqualizePanes, OpenWindow, ReadWindow, Request, Response, SplitPane, Startup, request, response,
 };
 use muster_daemon_proto::{self as daemon_proto, input_event, pane_request, placement};
 use muster_harness::requests::snapshot;
@@ -86,6 +86,48 @@ fn makes_a_split(request: &daemon_proto::Request) -> bool {
         create.placement.as_ref().and_then(|placement| placement.r#where.as_ref()),
         Some(placement::Where::Beside(_))
     )
+}
+
+fn sets_a_split_ratio(request: &daemon_proto::Request) -> bool {
+    matches!(
+        &request.service,
+        Some(daemon_proto::request::Service::Tab(daemon_proto::TabRequest {
+            request: Some(daemon_proto::tab_request::Request::SetSplitRatio(_)),
+        }))
+    )
+}
+
+#[test]
+fn an_equalize_whose_divider_reply_is_lost_answers_unanswered() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let relay = open_a_window_through(daemon.withholding_answers_where(sets_a_split_ratio));
+    let pane = the_only_pane();
+
+    // Three panes in one row give ratios 0.5 / 0.5, so evening out moves the root divider to 1/3.
+    for expected in [2, 3] {
+        assert_ok(&answer(request::Payload::SplitPane(SplitPane {
+            pane_id: pane.clone(),
+            side: "right".to_string(),
+            ..SplitPane::default()
+        })));
+        until(
+            "the window to list the split panes before evening out",
+            || listed_panes().len() == expected,
+            || format!("listed {:?}", listed_panes()),
+        );
+    }
+
+    let reply = answer(request::Payload::EqualizePanes(EqualizePanes::default()));
+    let Some(response::Payload::Unanswered(unanswered)) = reply.payload else {
+        panic!("an equalize whose divider reply was lost answered {:?}", reply.payload);
+    };
+    assert!(
+        unanswered.reason.contains("did not answer about divider"),
+        "expected divider timeout reason, got {}",
+        unanswered.reason
+    );
+    drop(relay);
 }
 
 /// A window attached to a daemon through `relay`.

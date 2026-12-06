@@ -3918,7 +3918,7 @@ pub(crate) fn equalize(
     daemon: &DaemonId,
     pane: &PaneId,
     evenly: Evenly,
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     // A tab written as one tree is evened out across every machine in it, in one write to each
     // part, rather than one machine's part at a time: its parts refuse a divider asked of them.
     let held_in = {
@@ -3931,43 +3931,43 @@ pub(crate) fn equalize(
         && let Some(evened) =
             rearrange(window, &tab, &spanning::Change::Even { pane: pane.clone(), evenly })
     {
-        return evened.map(drop).map_err(|refusal| refusal.to_string());
+        return evened.map(drop);
     }
     let (tab, dividers) = {
         let session = poison::lock(&SESSION, "session");
         let backend = session.backends.get(daemon).ok_or_else(|| {
-            format!(
+            Refusal::Declined(format!(
                 "this window is not following the daemon {daemon}, so it holds no arrangement to \
                  even out and nothing moved. This is a bug in the core rather than a state to \
                  recover from - a pane was resolved to a machine the session does not have."
-            )
+            ))
         })?;
         let held = poison::lock(&backend.mirror, "mirror");
         let tab = held
             .pane(pane)
             .ok_or_else(|| {
-                format!(
+                Refusal::Declined(format!(
                     "the daemon {daemon} no longer holds the pane {pane}, so there is no tab to \
                      even out and nothing moved. A pane that closed while the request was in \
                      flight looks like this; `muster window` says what is still there."
-                )
+                ))
             })?
             .tab
             .clone();
         let layout = held.tree(&tab).ok_or_else(|| {
-            format!(
+            Refusal::Declined(format!(
                 "the daemon {daemon} no longer holds the tab {tab}, so there is no tree to even \
                  out and nothing moved. A tab that closed while the request was in flight looks \
                  like this; `muster window` says what is still there."
-            )
+            ))
         })?;
         let dividers = equalize::dividers(layout, pane, evenly).ok_or_else(|| {
-            format!(
+            Refusal::Declined(format!(
                 "the pane {pane} sits in no {} that could be evened out, so nothing moved. A pane \
                  with nothing beside it is in no row and a pane with nothing above or below it is \
                  in no column; `tabs[].layout` in `muster window --json` says which.",
                 evenly.as_str()
-            )
+            ))
         })?;
         (tab, dividers)
     };
@@ -4036,20 +4036,24 @@ fn stopped_evening(
     nth: usize,
     asked: usize,
     refusal: &Refusal,
-) -> String {
+) -> Refusal {
     match refusal {
-        Refusal::Unanswered { detail, .. } => format!(
-            "the daemon {daemon} did not answer about divider {nth} of {asked} while evening out \
-             the tab {tab} ({detail}), so that divider may or may not have moved and the rest \
-             were not sent. `muster window --json` says where every pane ended up; asking again \
-             from what it now holds is safe, because a divider is sent as a position."
-        ),
-        refusal => format!(
+        Refusal::Unanswered { detail, .. } => Refusal::Unanswered {
+            detail: format!(
+                "the daemon {daemon} did not answer about divider {nth} of {asked} while evening \
+                 out the tab {tab} ({detail}), so that divider may or may not have moved and the \
+                 rest were not sent. `muster window --json` says where every pane ended up; \
+                 asking again from what it now holds is safe, because a divider is sent as a \
+                 position."
+            ),
+            made: None,
+        },
+        refusal => Refusal::Declined(format!(
             "the daemon {daemon} refused divider {nth} of {asked} while evening out the tab \
              {tab} ({refusal}), so the tab is part way there and the rest were not sent. \
              `muster window --json` says where every pane ended up; asking again from what it \
              now holds is safe."
-        ),
+        )),
     }
 }
 
@@ -9410,5 +9414,28 @@ mod tests {
             }
         }
         assert_eq!(lost, 0, "lost one of two concurrent sidebar toggles in {lost}/{rounds} rounds");
+    }
+
+    #[test]
+    fn stopped_evening_preserves_unanswered_and_declines_refusals() {
+        let daemon = DaemonId::new("local");
+        let tab = TabId::new("t1");
+        let unanswered = stopped_evening(
+            &daemon,
+            &tab,
+            1,
+            2,
+            &Refusal::Unanswered { detail: "timed out".to_string(), made: None },
+        );
+        assert!(
+            matches!(unanswered, Refusal::Unanswered { ref detail, made: None } if detail.contains("did not answer about divider 1 of 2")),
+            "expected Refusal::Unanswered, got {unanswered:?}"
+        );
+        let declined =
+            stopped_evening(&daemon, &tab, 1, 2, &Refusal::Declined("bad path".to_string()));
+        assert!(
+            matches!(declined, Refusal::Declined(ref detail) if detail.contains("refused divider 1 of 2")),
+            "expected Refusal::Declined, got {declined:?}"
+        );
     }
 }

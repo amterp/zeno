@@ -1253,7 +1253,8 @@ fn equalize_panes(window: WindowId, even: &proto::EqualizePanes) -> Response {
     // reporting those as a change a daemon would not make names the wrong culprit.
     match session::equalize(window, &target.daemon, &pane, evenly) {
         Ok(()) => Response::ok(),
-        Err(detail) => Response::failure(detail),
+        Err(Refusal::Unanswered { detail, .. }) => Response::unanswered(detail),
+        Err(refusal) => Response::failure(refusal.to_string()),
     }
 }
 
