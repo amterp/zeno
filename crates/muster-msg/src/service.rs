@@ -469,6 +469,8 @@ pub struct Holding {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reach {
     Woken,
+    /// Mid-turn, its hooks have read lately and will hand this over at its next tool call.
+    NextToolCall,
     /// To be woken once its host's guards allow: an agent in a pane that is busy, at a dialog,
     /// or being typed into. The host decides this, not the service.
     Deferred,
@@ -1806,8 +1808,10 @@ impl<S: Store> Messaging<S> {
             .as_ref()
             .and_then(|pane| self.fetching_ms.get(pane))
             .is_some_and(|fetched| now_ms.saturating_sub(*fetched) < HOOKS_LIVE_MS);
-        let idle =
-            matches!(presence.activity(participant), Some(Activity::Idle | Activity::Waiting));
+        let idle = matches!(
+            presence.activity(participant),
+            Some(Activity::Idle | Activity::Waiting | Activity::Blocked)
+        );
         lately && !idle
     }
 
@@ -3854,7 +3858,7 @@ impl<S: Store> Messaging<S> {
             }
             participant.woken.insert(group.to_string());
             self.left_to_hooks(name, group);
-            return Reach::Woken;
+            return Reach::NextToolCall;
         }
         let via = match via {
             Ok(via) => via,

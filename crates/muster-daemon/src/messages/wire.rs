@@ -202,6 +202,7 @@ pub(super) fn reached_from(reached: Vec<msg_answer::Reached>) -> Vec<(String, Re
 pub(super) fn reach_from(reached: &msg_answer::Reached) -> Reach {
     match reached.reach() {
         msg_answer::Reach::Woken => Reach::Woken,
+        msg_answer::Reach::NextToolCall => Reach::NextToolCall,
         msg_answer::Reach::AlreadyWoken => Reach::AlreadyWoken,
         msg_answer::Reach::Waiting => Reach::Waiting,
         msg_answer::Reach::Deferred => Reach::Deferred,

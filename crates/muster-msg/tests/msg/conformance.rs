@@ -343,6 +343,7 @@ fn reached(
 ) {
     for (label, wanted) in [
         ("woke", Reach::Woken),
+        ("next tool call", Reach::NextToolCall),
         ("deferred", Reach::Deferred),
         ("already woken", Reach::AlreadyWoken),
         ("waiting", Reach::Waiting),

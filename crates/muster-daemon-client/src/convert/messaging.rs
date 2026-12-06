@@ -91,6 +91,7 @@ pub fn reached(reached: &msg_answer::Reached) -> Reached {
     use msg_answer::Reach as Wire;
     let reach = match reached.reach() {
         Wire::Woken => Reach::Woken,
+        Wire::NextToolCall => Reach::NextToolCall,
         Wire::AlreadyWoken => Reach::AlreadyWoken,
         // A reach this build is too old to know is one it cannot claim anybody heard.
         Wire::Waiting | Wire::Unspecified => Reach::Waiting,

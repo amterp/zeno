@@ -2375,6 +2375,7 @@ fn told(event: &'static str, bytes: Option<usize>, delivered: &Delivered) -> msg
             "seq" => posted.seq,
             "bytes" => bytes.unwrap_or_default(),
             "woke" => named(Reach::Woken),
+            "next_tool_call" => named(Reach::NextToolCall),
             "deferred" => named(Reach::Deferred),
             "already_woken" => named(Reach::AlreadyWoken),
             "waiting" => named(Reach::Waiting),
@@ -3201,6 +3202,7 @@ pub(super) fn member_of(member: muster_msg::Member) -> msg_answer::Member {
 pub(super) fn reach_of(reach: Reach) -> msg_answer::Reach {
     match reach {
         Reach::Woken => msg_answer::Reach::Woken,
+        Reach::NextToolCall => msg_answer::Reach::NextToolCall,
         Reach::Deferred => msg_answer::Reach::Deferred,
         Reach::NoAgent => msg_answer::Reach::NoAgent,
         Reach::NoDoorbell => msg_answer::Reach::NoDoorbell,

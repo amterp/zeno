@@ -103,7 +103,7 @@ fn recipient_outcome(reached: &proto::msg_answer::Reached) -> api::RecipientOutc
 
     let disposition = if reached.outcome_known {
         match reached.reach() {
-            Reach::Woken => Disposition::Woken,
+            Reach::Woken | Reach::NextToolCall => Disposition::Woken,
             Reach::AlreadyWoken => Disposition::AlreadyWoken,
             Reach::Waiting => Disposition::Waiting,
             Reach::Gone => Disposition::Gone,

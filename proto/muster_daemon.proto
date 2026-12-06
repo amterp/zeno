@@ -1720,6 +1720,8 @@ message MsgAnswer {
     REACH_PAUSED = 8;
     // On another machine, which could not be told.
     REACH_UNREACHABLE = 9;
+    // Mid-turn, its hooks have read lately and will hand this over at its next tool call.
+    REACH_NEXT_TOOL_CALL = 39;
   }
 
   // What an agent in a pane is doing, as detection reads the pane.

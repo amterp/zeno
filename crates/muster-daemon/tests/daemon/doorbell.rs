@@ -855,7 +855,7 @@ fn at_work_with_a_post_left_to_its_hooks() -> Agent {
     });
     expect(&mut agent.control, from_the_pane(at_work), proto::Outcome::Done);
     let posted = agent.post("worker", "a brief");
-    assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Woken);
+    assert_eq!(posted.reached[0].reach(), msg_answer::Reach::NextToolCall);
     agent
 }
 
@@ -1015,7 +1015,7 @@ fn claude_codes_tool_call_hook_hands_the_model_an_urgent_post_and_its_pane_is_no
 
     assert_eq!(tool_call(), (Some(0), String::new()), "nothing was posted");
     let posted = agent.post_urgently("worker", "stop: the schema changed");
-    assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Woken);
+    assert_eq!(posted.reached[0].reach(), msg_answer::Reach::NextToolCall);
     let (status, told) = tool_call();
     assert_eq!(status, Some(2), "{told}");
     assert!(told.contains("\nstop: the schema changed\n"), "{told}");

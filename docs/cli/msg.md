@@ -378,6 +378,7 @@ reason.
 
     posted #42 to review
     woke: builder (idle), director (working, already woken)
+    at its next tool call: researcher (working)
     rung once idle: critic (blocked)
     rung once its prompt is empty: lexer (idle, its prompt holds something typed and not sent)
     rung once it is not blocked: scout (blocked)
@@ -397,13 +398,17 @@ a menu. A ring typed into an agent whose program then stops reading is not count
 woken it: the ring ends, and the next post rings again. A pane with no agent past that, or whose agent's prompt cannot be
 read, is not woken.
 
-A post that woke nobody live - nobody woken, to be rung, already woken, held until a group is
-resumed or a machine can be reached, or the human - is still kept, and exits 6: whoever you meant
-to tell is not there to hear it, and no answer is coming. With `--json` the same answer is lists
-of names under `woke`, `deferred`, `already_woken`, `waiting`, `gone`, `no_agent`, `no_doorbell`,
-`paused` and `unreachable`, what each agent in a pane is doing under
-`doing`, what each deferred ring waits for under `until`: `idle`, `unblocked`, `prompt`,
-`reading` or `agent`, and what held a ring under `held`.
+A post that woke nobody live - nobody woken, reached at its next tool call, to be rung, already
+woken, held until a group is resumed or a machine can be reached, or the human - is still kept, and
+exits 6: whoever you meant to tell is not there to hear it, and no answer is coming. With `--json`
+the same answer is lists of names under `woke`, `next_tool_call`, `deferred`, `already_woken`,
+`waiting`, `gone`, `no_agent`, `no_doorbell`, `paused` and `unreachable`, what each agent in a pane
+is doing under `doing`, what each deferred ring waits for under `until`: `idle`, `unblocked`,
+`prompt`, `reading` or `agent`, and what held a ring under `held`.
+
+"at its next tool call" means the agent is working and its hooks read recently, so its next tool
+call hook will hand over the message without ringing its pane. An idle, waiting, or blocked agent
+is not treated as hooked and is rung in its pane instead.
 
 **A group held up on a member is said so, once.** When a message by somebody else has waited
 unread for 2 minutes on an agent in a pane that is not working, the group's home daemon

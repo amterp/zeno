@@ -1152,6 +1152,7 @@ fn reached(reached: &msg_answer::Reached) -> posting::Reached {
     use msg_answer::Reach;
     let reach = match reached.reach() {
         Reach::Woken => posting::Reach::Woken,
+        Reach::NextToolCall => posting::Reach::NextToolCall,
         Reach::AlreadyWoken => posting::Reach::AlreadyWoken,
         // A reach this CLI is too old to know is one it cannot claim anybody heard.
         Reach::Waiting | Reach::Unspecified => posting::Reach::Waiting,
@@ -1173,7 +1174,8 @@ fn posted_text(posted: &msg_answer::Posted, json: bool, shown: &Shown) -> Result
     let named = |wanted: Reach| -> Vec<&msg_answer::Reached> {
         posted.reached.iter().filter(|reached| reached.reach() == wanted).collect()
     };
-    let (woke, deferred) = (named(Reach::Woken), named(Reach::Deferred));
+    let (woke, next_tool_call, deferred) =
+        (named(Reach::Woken), named(Reach::NextToolCall), named(Reach::Deferred));
     let (already, waiting, gone) =
         (named(Reach::AlreadyWoken), named(Reach::Waiting), named(Reach::Gone));
     let (no_agent, no_doorbell) = (named(Reach::NoAgent), named(Reach::NoDoorbell));
@@ -1192,6 +1194,7 @@ fn posted_text(posted: &msg_answer::Posted, json: bool, shown: &Shown) -> Result
             "group": posted.group,
             "seq": posted.seq,
             "woke": listed(&woke),
+            "next_tool_call": listed(&next_tool_call),
             "deferred": listed(&deferred),
             "already_woken": listed(&already),
             "waiting": listed(&waiting),
@@ -1222,6 +1225,11 @@ fn posted_text(posted: &msg_answer::Posted, json: bool, shown: &Shown) -> Result
         woken.extend(already.iter().map(|reached| with(reached, Some("already woken"))));
         if !woken.is_empty() {
             lines.push(format!("woke: {}", woken.join(", ")));
+        }
+        if !next_tool_call.is_empty() {
+            let hooked: Vec<String> =
+                next_tool_call.iter().map(|reached| with(reached, None)).collect();
+            lines.push(format!("at its next tool call: {}", hooked.join(", ")));
         }
         for until in [Until::Idle, Until::Unblocked, Until::Prompt, Until::Agent, Until::Reading] {
             let later: Vec<String> = deferred
@@ -2286,6 +2294,32 @@ mod tests {
             "posted #7 to review\nnot woken: critic@devenv (its machine cannot be reached; it \
              sees this once it can), @human@lap (notified when a window opens)"
         );
+    }
+
+    #[test]
+    fn a_hooked_post_reports_at_its_next_tool_call_and_counts_as_heard() {
+        let posted = msg_answer::Posted {
+            group: "review".to_string(),
+            seq: 9,
+            reached: vec![msg_answer::Reached {
+                name: "otter".to_string(),
+                reach: msg_answer::Reach::NextToolCall.into(),
+                activity: msg_answer::Activity::Working.into(),
+                ..msg_answer::Reached::default()
+            }],
+            already: false,
+        };
+        let text = posted_text(&posted, false, &Shown::default())
+            .expect("next_tool_call counts as live reach");
+        assert_eq!(text, "posted #9 to review\nat its next tool call: otter (working)");
+
+        let json: serde_json::Value = serde_json::from_str(
+            &posted_text(&posted, true, &Shown::default())
+                .expect("next_tool_call json counts as live reach"),
+        )
+        .unwrap();
+        assert_eq!(json["next_tool_call"], serde_json::json!(["otter"]));
+        assert_eq!(json["woke"], serde_json::json!([]));
     }
 
     #[test]

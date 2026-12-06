@@ -37,6 +37,7 @@ impl Sent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reach {
     Woken,
+    NextToolCall,
     AlreadyWoken,
     Waiting,
     Gone,
@@ -107,6 +108,7 @@ fn is_named(name: &str, base: &str) -> bool {
 pub fn heard(reached: &[Reached]) -> bool {
     reached.iter().any(|reached| match reached.reach {
         Reach::Woken
+        | Reach::NextToolCall
         | Reach::Deferred
         | Reach::AlreadyWoken
         | Reach::Paused
@@ -133,6 +135,7 @@ pub fn said(reached: &[Reached], called: &std::collections::BTreeMap<String, Str
     let mut parts = Vec::new();
     for (reaches, words) in [
         (&[Reach::Woken, Reach::AlreadyWoken][..], "woke "),
+        (&[Reach::NextToolCall][..], "at next tool call for "),
         (&[Reach::Deferred][..], "will ring "),
         (&[Reach::Paused][..], "held while paused for "),
         (&[Reach::Unreachable][..], "machine unreachable for "),

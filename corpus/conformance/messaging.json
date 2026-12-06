@@ -1632,7 +1632,7 @@
           "b joined g (created)",
           "b read nothing",
           "a joined g",
-          "a posted #4 to g; woke b",
+          "a posted #4 to g; next tool call b",
           "p1 idle",
           "rewoke b [g #4-4 x1 to-you:0 from a] rung p1",
           "watching nobody",
@@ -1663,7 +1663,7 @@
           "b joined g (created)",
           "b read nothing",
           "a joined g",
-          "a posted #4 to g; woke b",
+          "a posted #4 to g; next tool call b",
           "rang nobody",
           "rang b [g #4-4 x1 to-you:0 from a] rung p1",
           "rang nobody"
@@ -1687,7 +1687,7 @@
         "b joined g (created)",
         "b read nothing",
         "a joined g",
-        "a posted #4 to g; woke b",
+        "a posted #4 to g; next tool call b",
         "b read g: #3 a joined | #4 a: one",
         "a posted #5 to g; woke b [g #5-5 x1 to-you:0 from a] rung p1"
       ] }
@@ -1710,7 +1710,7 @@
         "b joined g (created)",
         "b read nothing",
         "a joined g",
-        "a posted #4 to g; woke b",
+        "a posted #4 to g; next tool call b",
         "b read nothing",
         "p1 idle",
         "rewoke b [g #4-4 x1 to-you:0 when-idle:1 from a] rung p1"
@@ -1761,6 +1761,26 @@
       ] }
     },
     {
+      "name": "a blocked agent whose hooks read lately is rung for a post",
+      "why": "A blocked agent is waiting at a dialog or prompt and is not making tool calls, so its hooks having read lately will not deliver the post; the doorbell takes over instead.",
+      "given": { "steps": [
+        {"do": "agent", "pane": "p1", "state": "working"},
+        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work"},
+        {"session": "a", "do": "join", "name": "a", "group": "g"},
+        {"do": "agent", "pane": "p1", "state": "blocked"},
+        {"session": "a", "do": "post", "body": "one"}
+      ] },
+      "expect": { "said": [
+        "p1 working",
+        "b joined g (created)",
+        "b read nothing",
+        "a joined g",
+        "p1 blocked",
+        "a posted #4 to g; woke b [g #4-4 x1 to-you:0 from a] rung p1"
+      ] }
+    },
+    {
       "name": "a read at work reads for nobody it does not find, and makes nobody a participant",
       "why": "Every session's hooks read at each of its tool calls, and most sessions take part in no group, so such a read must cost a lookup and nothing more. A pane with no agent found in it is a person's shell, and its read is never taken as the human's, whose place it would move (MIP-4, sections 3 and 6).",
       "given": { "steps": [
@@ -1800,7 +1820,7 @@
         "b read nothing",
         "c joined g",
         "a joined g",
-        "a posted #5 to g; woke b, c [g #5-5 x1 to-you:0 from a]",
+        "a posted #5 to g; woke c [g #5-5 x1 to-you:0 from a]; next tool call b",
         "b read g: #3 c joined | #4 a joined | #5 a: the lexer drops a token"
       ] }
     },
@@ -1906,7 +1926,7 @@
         "b joined g (created)",
         "b read nothing",
         "a joined g",
-        "a posted #4 to g; woke b",
+        "a posted #4 to g; next tool call b",
         "a posted #5 to g; already woken b"
       ] }
     },
