@@ -104,6 +104,8 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.expect_no_intent" "()" "The plugin asked for nothing and cancelled nothing since the last assertion.";
     V02 "t.expect_cancel" "(operation)" "The next operation the plugin cancelled must be this one. Forgetting an in-flight operation counts as a cancel.";
     V01 "t.intents" "()" "Everything it asked for since the last assertion, which counts as asserting on it.";
+    V02 "t.calls" "()" "Count calls that reached the daemon, including refusals and answers from existing bindings.";
+    V02 "t.refuse" "([reason])" "Refuse calls that would begin a try. Omit reason to clear the refusal.";
     V02 "t.finish" "(which, outcome, [why])" "End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard` and `step`: `t.finish(asked, \"refused\", { guard = \"session\" })`. A try that was never sent, because its machine's link is down, cannot be finished.";
     V01 "t.posted" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.records" "()" "What the plugin posted, published, drew, emitted and logged.";
@@ -111,6 +113,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.emitted" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.logged" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.restart" "()" "Load the plugin again over the same store and clock, as a daemon restart does, raising each pane's `context_generation` once.";
+    V02 "t.reload" "()" "Reload the plugin in the same runtime, keeping its store and the daemon's in-flight work.";
     V01 "t.handoff" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
     V01 "t.handoff_refused" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
     V01 "t.run_action" "(name, [args], [{ pane }])" "Run an action. Returns `stdout`, `stderr`, `exit` and `json`.";

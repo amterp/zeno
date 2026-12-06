@@ -24,9 +24,9 @@ fn a_watch_runs_for_each_pane_it_matches_at_the_load_and_as_each_opens() {
         "t.case('opens', function()
            t.pane{ callsign = 'otter', harness = 'claude' }
            t.pane{ callsign = 'heron', harness = 'codex' }
-           t.eq(said(), { { 'ran', { pane = 'otter' } } })
+           t.eq(said(), { { 'ran', { pane = 'otter', model = '' } } })
            t.reload()
-           t.eq(said(), { { 'ran', { pane = 'otter' } } })
+           t.eq(said(), { { 'ran', { pane = 'otter', model = '' } } })
          end)",
     );
 }
@@ -257,7 +257,7 @@ fn what_one_change_produced_runs_each_listener_and_then_the_watch_once() {
     bench.runtime.deliver_batch(vec![facts("a"), facts("b")]);
     assert_eq!(
         bench.printed()[heard..],
-        ["heard\tid-otter", "heard\tid-otter", "ran\totter\tnil"],
+        ["heard\tid-otter", "heard\tid-otter", "ran\totter\t"],
         "{:?}",
         bench.logged("plugin.handler.error")
     );

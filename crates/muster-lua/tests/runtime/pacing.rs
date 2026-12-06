@@ -9,18 +9,19 @@ use crate::harness::{SAID, passes};
 
 /// Calls `compact` for each `pane.facts`, with what the facts name, and says what came back.
 const PACED: &str = "muster.on('pane.facts', { scope = 'all' }, function(ev)
-    local pane, facts = muster.pane(ev.pane), ev.facts
-    if facts.model == 'forget' then return pane:forget('c') end
-    if facts.model == 'read' then
+    local pane = muster.pane(ev.pane)
+    local model = pane.facts.model
+    if model == 'forget' then return pane:forget('c') end
+    if model == 'read' then
       local known = pane:intent('c')
       return muster.emit('test', 'read', known and
         { submission = known.submission, outcome = known.outcome, attempt = known.attempt } or {})
     end
-    local opts = { operation = facts.model or 'c' }
-    if facts.model == 'flat' then opts.retry_after = '30s' end
-    if facts.model == 'never' then opts.retry_after = false end
-    if facts.model == 'data' then opts.data = { crossing = 3 } end
-    if facts.model == 'big' then opts.data = { text = string.rep('x', 4096) } end
+    local opts = { operation = model ~= '' and model or 'c' }
+    if model == 'flat' then opts.retry_after = '30s' end
+    if model == 'never' then opts.retry_after = false end
+    if model == 'data' then opts.data = { crossing = 3 } end
+    if model == 'big' then opts.data = { text = string.rep('x', 4096) } end
     local ok, intent = pcall(pane.compact, pane, opts)
     if not ok then return muster.emit('test', 'raised', { why = tostring(intent) }) end
     muster.emit('test', 'called', {
@@ -302,23 +303,24 @@ fn a_plugin_turned_off_for_a_pane_takes_back_what_it_has_in_flight_there() {
 }
 
 const NAMED: &str = "muster.on('pane.facts', function(ev) \
-     muster.pane(ev.pane):compact{ operation = ev.facts.operation } end)";
+     local pane = muster.pane(ev.pane) \
+     pane:compact{ operation = pane.facts.model } end)";
 
 #[test]
 fn past_64_for_a_pane_the_oldest_ending_goes_and_status_counts_it() {
     let mut bench = Bench::running(NAMED);
     let otter = bench.pane("otter");
     for at in 1..=65_u64 {
-        bench.facts(&otter, json!({ "operation": format!("o{at}") }));
+        bench.facts(&otter, json!({ "model": format!("o{at}") }));
         bench.finish(at, muster_verbs::Ending::done());
     }
     let status = bench.status("subject");
     assert_eq!((status.operations, status.operations_forgotten), (64, 1));
     // The daemon is asked again about the one that went, and not about the newest.
     assert_eq!(bench.host.recorded().calls, 65);
-    bench.facts(&otter, json!({ "operation": "o65" }));
+    bench.facts(&otter, json!({ "model": "o65" }));
     assert_eq!(bench.host.recorded().calls, 65);
-    bench.facts(&otter, json!({ "operation": "o1" }));
+    bench.facts(&otter, json!({ "model": "o1" }));
     assert_eq!(bench.host.recorded().calls, 66);
 }
 
@@ -330,7 +332,7 @@ fn past_2048_for_a_plugin_the_oldest_ending_goes() {
         let pane = bench.pane(&format!("pane{pane}"));
         for at in 0..64 {
             submission += 1;
-            bench.facts(&pane, json!({ "operation": format!("{}:{at}", pane.id) }));
+            bench.facts(&pane, json!({ "model": format!("{}:{at}", pane.id) }));
             bench.finish(submission, muster_verbs::Ending::done());
         }
     }
