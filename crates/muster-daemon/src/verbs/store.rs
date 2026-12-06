@@ -4,7 +4,8 @@
 //! A journal is one JSON line for each change, appended and synced before the step the change
 //! covers, so a daemon that goes down between the two finds the line when it starts again. A
 //! line holds the whole binding or record as it stood after the change, and the last line for a
-//! use wins. Each start rewrites the file with what is still kept.
+//! use wins. The file is rewritten with what is still kept at each start, and while the daemon
+//! runs once it has grown (`Journal::needs_rewrite`).
 
 use std::collections::BTreeMap;
 use std::fs::{DirBuilder, OpenOptions};
@@ -27,6 +28,14 @@ const FAULT: &str = "MUSTER_DAEMON_VERBS_FAULT";
 
 /// The exit status of a daemon that a fault ended.
 const FAULT_EXIT: i32 = 70;
+
+/// A journal smaller than this is never rewritten while the daemon runs: rewriting it would cost
+/// more than reading it at the next start.
+const REWRITE_FROM_BYTES: u64 = 256 * 1024;
+
+/// How many times its size after the last rewrite a journal grows before it is rewritten again,
+/// so that one keeping much is not rewritten for every few lines it gains.
+const REWRITE_GROWTH: u64 = 4;
 
 /// Something a journal keeps one of for each use.
 pub(crate) trait Kept: Serialize + DeserializeOwned {
@@ -55,6 +64,11 @@ pub(crate) struct Journal<T> {
     /// A daemon handing off writes nothing more: its successor has read the file.
     sealed: bool,
     faults: Vec<String>,
+    /// How long the file is, as this daemon has written it.
+    bytes: u64,
+    /// How long the file was after its last rewrite.
+    rewritten_bytes: u64,
+    rewrite_from_bytes: u64,
     holds: PhantomData<T>,
 }
 
@@ -73,8 +87,34 @@ impl<T: Kept> Journal<T> {
         } else {
             Vec::new()
         };
-        let found = read(&path);
-        (Journal { path, sealed: false, faults, holds: PhantomData }, found)
+        let (found, bytes) = read(&path);
+        let journal = Journal {
+            path,
+            sealed: false,
+            faults,
+            bytes,
+            rewritten_bytes: 0,
+            rewrite_from_bytes: REWRITE_FROM_BYTES,
+            holds: PhantomData,
+        };
+        (journal, found)
+    }
+
+    /// Whether the file has grown enough since its last rewrite to be rewritten now.
+    pub(crate) fn needs_rewrite(&self) -> bool {
+        let threshold =
+            self.rewrite_from_bytes.max(self.rewritten_bytes.saturating_mul(REWRITE_GROWTH));
+        !self.sealed && self.bytes > threshold
+    }
+
+    #[cfg(test)]
+    pub(crate) fn rewrite_from(&mut self, bytes: u64) {
+        self.rewrite_from_bytes = bytes;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bytes(&self) -> u64 {
+        self.bytes
     }
 
     /// Writes `item` as it now stands. `record` names the kind of change, for a fault. An error
@@ -117,9 +157,13 @@ impl<T: Kept> Journal<T> {
         // power loss leaves.
         let written =
             ensure_directory(&self.path).and_then(|()| persist::write(&self.path, &bytes));
-        if let Err(error) = written {
-            self.failed(&error.to_string());
+        match written {
+            Ok(()) => self.bytes = bytes.len() as u64,
+            Err(error) => self.failed(&error.to_string()),
         }
+        // A rewrite that failed waits for the same growth as one that succeeded before it is
+        // tried again, rather than being tried on every pass.
+        self.rewritten_bytes = self.bytes;
     }
 
     pub(crate) fn seal(&mut self) {
@@ -137,8 +181,10 @@ impl<T: Kept> Journal<T> {
         let written =
             serde_json::to_vec(line).map_err(|error| error.to_string()).and_then(|mut bytes| {
                 bytes.push(b'\n');
-                append(&self.path, &bytes).map_err(|error| error.to_string())
+                append(&self.path, &bytes).map_err(|error| error.to_string())?;
+                Ok(bytes.len() as u64)
             });
+        let written = written.map(|appended| self.bytes += appended);
         if let Err(error) = &written {
             self.failed(error);
         }
@@ -185,14 +231,15 @@ fn append(path: &Path, line: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-fn read<T: Kept>(path: &Path) -> Found<T> {
+/// What the file kept, and how long it is once a torn last line is cut.
+fn read<T: Kept>(path: &Path) -> (Found<T>, u64) {
     let mut found = Found { kept: Vec::new(), mark: 0 };
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return found,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return (found, 0),
         Err(error) => {
             unreadable(path, &error.to_string());
-            return found;
+            return (found, 0);
         }
     };
     let whole = bytes.iter().rposition(|byte| *byte == b'\n').map_or(0, |at| at + 1);
@@ -233,7 +280,7 @@ fn read<T: Kept>(path: &Path) -> Found<T> {
         }
     }
     found.kept = kept.into_values().collect();
-    found
+    (found, whole as u64)
 }
 
 fn unreadable(path: &Path, error: &str) {
@@ -317,6 +364,33 @@ mod tests {
         let _ = journal.put("queued", &item("u3", "queued"));
         let (_, found) = Journal::<Item>::open(path);
         assert_eq!(found.kept, vec![item("u1", "queued"), item("u3", "queued")]);
+    }
+
+    #[test]
+    fn a_journal_asks_for_a_rewrite_once_it_outgrows_both_the_floor_and_its_last_rewrite() {
+        let path = scratch("growth");
+        let (mut journal, _) = Journal::<Item>::open(path.clone());
+        journal.rewrite_from(200);
+        while journal.bytes() <= 200 {
+            assert!(!journal.needs_rewrite());
+            journal.put("queued", &item("u1", "queued")).unwrap();
+        }
+        assert!(journal.needs_rewrite(), "past the floor");
+        assert_eq!(journal.bytes(), std::fs::metadata(&path).unwrap().len());
+
+        let kept: Vec<Item> = (0..8).map(|n| item(&format!("u{n}"), "queued")).collect();
+        journal.rewrite(&kept, 7);
+        let rewritten = journal.bytes();
+        assert_eq!(rewritten, std::fs::metadata(&path).unwrap().len());
+        assert!(rewritten > 200 / 4, "a rewrite that keeps much: {rewritten}");
+        while journal.bytes() <= 4 * rewritten {
+            assert!(!journal.needs_rewrite(), "{} of {}", journal.bytes(), 4 * rewritten);
+            journal.put("queued", &item("u1", "queued")).unwrap();
+        }
+        assert!(journal.needs_rewrite(), "four times what the last rewrite kept");
+
+        let (reopened, _) = Journal::<Item>::open(path);
+        assert_eq!(reopened.bytes(), journal.bytes());
     }
 
     #[test]

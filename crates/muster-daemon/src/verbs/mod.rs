@@ -296,6 +296,15 @@ impl State {
         self.acting.rewrite(&records, 0);
     }
 
+    /// Rewrites both journals with what is kept once either has grown enough, so that a daemon
+    /// that runs for weeks does not append without end. Only on this thread, which no session
+    /// lock is held on.
+    fn shrink_if_grown(&mut self) {
+        if self.asked.needs_rewrite() || self.acting.needs_rewrite() {
+            self.rewrite();
+        }
+    }
+
     /// A person's request is bound, sent and recorded in one step (`bind_for_person`), and its
     /// binding keeps a stand-in for what was asked. One the last daemon bound and stopped before
     /// recording queued nothing, and sending it again would carry the stand-in out, with no
@@ -1045,6 +1054,7 @@ impl Verbs {
                 state.underway.remove(&use_id);
                 let _ = state.acting.dropped(&use_id);
             }
+            state.shrink_if_grown();
             due.effects
         };
         self.effects(shared, effects);
@@ -1489,6 +1499,55 @@ mod tests {
         let mut rates = Rates::default();
         let admitted = (0..100).filter(|_| rates.admit(&plugin, None, now)).count();
         assert_eq!(admitted, 40, "the burst");
+    }
+
+    #[test]
+    fn a_running_daemons_journal_is_rewritten_to_what_it_keeps_once_it_has_grown() {
+        let directory =
+            std::env::temp_dir().join(format!("muster-verbs-{}-grown", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let (mut state, _) = State::open(&directory);
+        state.asked.rewrite_from(4096);
+        let caller = Caller::Program { name: "dashboard".to_string() };
+        let bind = |state: &mut State, operation: &str| {
+            let call = Call {
+                caller: caller.clone(),
+                operation: operation.to_string(),
+                work: Work { verb: Verb::Compact, target: "p1".to_string() },
+                acting: HERE.to_string(),
+                give_up_after_ms: asked::GIVE_UP_AFTER_MS,
+                fresh: fresh_use(),
+            };
+            let (answer, change) = state.bindings.call(call, now_ms());
+            let asked::Called::Began { use_id, .. } = answer else { panic!("{answer:?}") };
+            let intent = Intent::Compact {
+                pane: "p1".to_string(),
+                focus: None,
+                then: None,
+                guards: host::Guards::default(),
+            };
+            state.intents.insert(use_id.clone(), intent);
+            assert!(state.keep_asked(&change, "binding"));
+            use_id
+        };
+        let live = bind(&mut state, "kept");
+        let mut largest = 0;
+        for n in 0..300 {
+            let use_id = bind(&mut state, &format!("op-{n}"));
+            let ended = state.bindings.ended_here(&use_id, unrecorded(), now_ms());
+            assert!(state.keep_asked(&ended, "ending"));
+            let forgotten = state.bindings.forget(&caller, &format!("op-{n}"), now_ms());
+            assert!(state.keep_asked(&forgotten, "forgotten"));
+            state.shrink_if_grown();
+            largest = largest.max(state.asked.bytes());
+        }
+        assert!(largest < 2 * 4096, "the journal grew to {largest} bytes");
+
+        drop(state);
+        let (state, _) = State::open(&directory);
+        let kept: Vec<&UseId> = state.bindings.iter().map(|binding| &binding.use_id).collect();
+        assert_eq!(kept, vec![&live]);
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]

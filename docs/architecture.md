@@ -1777,8 +1777,9 @@ that arrives twice acts once. Each keeps its side in a journal beside its socket
 before it is sent, queued before its work is, and marked started before its line is typed. So a daemon that stops
 between a line in the journal and the step finds the line when it starts again, and ends what it finds: work still
 queued ends `gave_up` with `restarted`, and a line marked started ends `unknown` with `interrupted`, since it may
-have been typed. A handoff seals both journals before the new daemon reads them. One thread, `verbs`, carries
-everything out and never holds the session's lock while it writes. A line is typed in three steps for that reason:
+have been typed. A handoff seals both journals before the new daemon reads them. Each journal is rewritten to what
+it still keeps when the daemon starts, and while it runs once the file passes 256 KiB and four times its length after
+the last rewrite. One thread, `verbs`, carries everything out and never holds the session's lock while it writes. A line is typed in three steps for that reason:
 under the session's lock the typist checks the line's guards, with no lock it has the start recorded, and under the
 lock again it rechecks and types. A try for a pane on a linked machine crosses the link as `PeerFrame.verb_try`,
 waits while the link is down, and is sent again when the link returns; the far daemon's record answers a repeat.
