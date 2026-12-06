@@ -75,7 +75,7 @@ impl Outbox {
     fn push(&self, link: &Arc<Link>, outgoing: Outgoing) {
         let mut writers = poison::lock(&self.writers, "daemon.verbs.writers");
         if link.is_closed() {
-            unsent(link, &outgoing);
+            unsent(link, outgoing.what, &outgoing.use_id);
             return;
         }
         let at = writers.iter().position(|writer| Arc::ptr_eq(&writer.link, link));
@@ -197,20 +197,20 @@ impl Tries {
     }
 }
 
-fn write(link: &Link, tries: &Tries, mut outgoing: Outgoing) {
-    let now_ms = super::now_ms();
-    if link.is_closed() {
-        unsent(link, &outgoing);
-        return;
-    }
-    if let Frame::VerbTry(tried) = &outgoing.frame
-        && !tries.leaves(tried, now_ms)
-    {
-        return;
-    }
-    set_time_left(&mut outgoing.frame, now_ms);
-    if link.send_frames(vec![outgoing.frame.clone()]).is_err() {
-        unsent(link, &outgoing);
+fn write(link: &Link, tries: &Tries, outgoing: Outgoing) {
+    let Outgoing { mut frame, what, use_id } = outgoing;
+    let sent = link.send_made(|| {
+        let now_ms = super::now_ms();
+        if let Frame::VerbTry(tried) = &frame
+            && (link.is_closed() || !tries.leaves(tried, now_ms))
+        {
+            return None;
+        }
+        set_time_left(&mut frame, now_ms);
+        Some(frame)
+    });
+    if sent.is_err() {
+        unsent(link, what, &use_id);
     }
 }
 
@@ -228,12 +228,10 @@ fn set_time_left(frame: &mut Frame, now_ms: u64) {
 /// Nothing more is done about a frame that could not be written: a try or a cancel is sent again
 /// when the link returns, and an ending is answered from the record when the asking daemon sends
 /// its try again.
-fn unsent(link: &Link, outgoing: &Outgoing) {
+fn unsent(link: &Link, what: &str, use_id: &UseId) {
     log::info(
         "verb.far.unsent",
-        fields! {
-            "machine" => link.peer.name, "frame" => outgoing.what, "use" => outgoing.use_id.0
-        },
+        fields! { "machine" => link.peer.name, "frame" => what, "use" => use_id.0 },
     );
 }
 

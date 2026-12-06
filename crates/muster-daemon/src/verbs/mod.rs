@@ -19,7 +19,7 @@ mod carry;
 mod far;
 pub(crate) mod store;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -181,6 +181,8 @@ pub(crate) enum PersonCancel {
 
 /// How an operation stands at the daemon that was asked (`api.operation`).
 pub(crate) struct Read {
+    /// The number of the last try.
+    pub(crate) submission: u64,
     /// What the caller was told of the last try; none while it is in flight.
     pub(crate) ending: Option<Ending>,
     /// What the daemon that acts holds for the use.
@@ -265,6 +267,8 @@ struct State {
     /// What each binding's try asks for.
     intents: HashMap<UseId, Intent>,
     underway: HashMap<UseId, Underway>,
+    /// The uses whose work a try later than the one it was taken up for has found in flight.
+    joined: HashSet<UseId>,
     hearing: HashMap<UseId, Vec<(u32, Sender<Heard>)>>,
 }
 
@@ -289,6 +293,7 @@ impl State {
             acting,
             intents,
             underway: HashMap::new(),
+            joined: HashSet::new(),
             hearing: HashMap::new(),
         };
         // Nothing queued in memory outlived the daemon that queued it, and a line it had begun
@@ -870,8 +875,14 @@ impl Verbs {
     /// call under it begins a new use; what the cancel asks for is carried out after.
     pub(crate) fn forget(&self, plugin: &PluginId, operation: &str) {
         let caller = Caller::Plugin { name: plugin.to_string(), source: String::new() };
-        let effects =
-            self.changed("forget", |state| state.bindings.forget(&caller, operation, now_ms()));
+        let effects = self.changed("forget", |state| {
+            let binding = state.bindings.named(&caller, operation);
+            let current = binding.map(|binding| (binding.use_id.clone(), binding.try_number));
+            if let Some((use_id, try_number)) = current {
+                self.withdraw(state, &use_id, try_number);
+            }
+            state.bindings.forget(&caller, operation, now_ms())
+        });
         if !effects.is_empty() {
             self.queue(Job::Effects(effects));
         }
@@ -950,8 +961,9 @@ impl Verbs {
                 self.queue(Job::Effects(change.effects));
             }
         }
-        let ending = state.bindings.named(&caller, operation)?.ending().cloned();
-        Some(Read { ending, record })
+        let binding = state.bindings.named(&caller, operation)?;
+        let (submission, ending) = (binding.submission, binding.ending().cloned());
+        Some(Read { submission, ending, record })
     }
 
     /// The record of a use that `asker`, another machine, sent here.
@@ -1134,6 +1146,13 @@ impl Verbs {
         }
     }
 
+    /// Takes a try that still waits for its link back from it, so that it was never sent.
+    fn withdraw(&self, state: &mut State, use_id: &UseId, try_number: u32) {
+        if self.outbox.withdraw(use_id, try_number) {
+            state.bindings.never_left(use_id, try_number);
+        }
+    }
+
     /// Ends each try whose deadline has passed, and forgets what has been kept long enough.
     fn pass_time(self: &Arc<Self>, shared: &Arc<Shared>) {
         let effects = {
@@ -1148,9 +1167,7 @@ impl Verbs {
                 .map(|binding| (binding.use_id.clone(), binding.try_number))
                 .collect();
             for (use_id, try_number) in sent_far {
-                if self.outbox.withdraw(&use_id, try_number) {
-                    state.bindings.never_left(&use_id, try_number);
-                }
+                self.withdraw(state, &use_id, try_number);
             }
             let underway = &state.underway;
             let due = state.bindings.deadlines_unless(now_ms, |binding| {
@@ -1162,6 +1179,7 @@ impl Verbs {
             let _ = state.keep_asked(&over, "forgotten");
             for use_id in state.records.expire(now_ms) {
                 state.underway.remove(&use_id);
+                state.joined.remove(&use_id);
                 let _ = state.acting.dropped(&use_id);
             }
             state.rewrite_if_needed();
@@ -1176,6 +1194,7 @@ impl Verbs {
             Job::Send(use_id) => self.send(shared, &use_id),
             Job::CancelTry { use_id, try_number } => {
                 let effects = self.changed("cancel", |state| {
+                    self.withdraw(state, &use_id, try_number);
                     state.bindings.cancel_try(&use_id, try_number, now_ms())
                 });
                 self.effects(shared, effects);
@@ -1418,8 +1437,16 @@ impl Verbs {
                 }
                 _ => false,
             };
-            // A copy of the try whose work this is was itself taken up.
-            let in_flight = if seen.is_some_and(|seen| arrival.try_number > seen) {
+            match tried {
+                Tried::Underway if seen.is_some_and(|seen| arrival.try_number > seen) => {
+                    state.joined.insert(arrival.use_id.clone());
+                }
+                Tried::TakeUp => {
+                    state.joined.remove(&arrival.use_id);
+                }
+                _ => {}
+            }
+            let in_flight = if state.joined.contains(&arrival.use_id) {
                 let record = state.records.get(&arrival.use_id);
                 let started = record.is_some_and(|record| {
                     record.standing != muster_verbs::acting::Standing::Queued
@@ -1502,6 +1529,7 @@ impl Verbs {
             if told.is_some() {
                 let _ = state.keep_record(use_id, "ended");
                 state.underway.remove(use_id);
+                state.joined.remove(use_id);
             }
             told
         };

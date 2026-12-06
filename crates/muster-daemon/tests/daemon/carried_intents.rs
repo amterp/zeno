@@ -11,7 +11,7 @@ use muster_harness::{Relay, VerbFrame, VerbPump};
 use crate::linked::{cut, in_pane, join, link, link_at, msg, named, read};
 use crate::plugins::saved_when;
 use crate::support::*;
-use crate::verbs::{operation_standing, read_operation};
+use crate::verbs::{cancel, operation_standing, read_operation};
 use proto::msg_request::{self, Request as Asked};
 
 const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
@@ -664,13 +664,15 @@ fn an_admission_lost_with_the_link_is_told_again_once_it_returns() {
 }
 
 /// A try reaches the far daemon after its program was told `no_answer`. The program's next try
-/// finds that work queued there, and is answered as a repeat of it.
+/// finds that work queued there, and is answered as a repeat of it, though the far daemon's first
+/// word of that is lost with the link.
 #[test]
 fn a_programs_next_try_that_finds_its_work_queued_on_the_linked_machine_is_already_so() {
     let pump = VerbPump::new();
-    let (Linked { near, far, holding: _holding, .. }, _relay) = linked_through(&pump);
+    let (linked, relay) = linked_through(&pump);
+    let Linked { near, far, mut near_log, mut far_log, holding, .. } = linked;
     pump.hold(VerbFrame::Try);
-    let hurried = api::Guards { give_up_after_ms: 5000, ..under("tidy") };
+    let hurried = api::Guards { give_up_after_ms: 10_000, ..under("tidy") };
     let (outcome, standing) = answered(program_compacts(&near, hurried));
     assert_eq!(outcome, api::Outcome::Unknown);
     assert_eq!(standing.ending.expect("why").reason, "no_answer");
@@ -678,7 +680,15 @@ fn a_programs_next_try_that_finds_its_work_queued_on_the_linked_machine_is_alrea
     until_some("the far daemon to queue the first try", || {
         (far_pending(&far) == [i32::from(proto::PanePending::Compaction)]).then_some(())
     });
-    let (outcome, standing) = answered(program_compacts(&near, under("tidy")));
+    until_some("the first try's admission", || (pump.seen(VerbFrame::Admitted) == 1).then_some(()));
+    pump.lose(VerbFrame::Admitted, 1);
+    let asking = program_compacts(&near, under("tidy"));
+    until_some("the second try's admission to be lost", || {
+        (pump.seen(VerbFrame::Admitted) == 2).then_some(())
+    });
+    cut(holding, &mut near_log, &mut far_log, 1);
+    let _holding = link_at(&near, relay.socket_path(), &mut near_log, 2);
+    let (outcome, standing) = answered(asking);
     assert_eq!((outcome, standing.standing()), (api::Outcome::AlreadySo, api::Standing::Queued));
 }
 
@@ -784,6 +794,12 @@ fn a_linked_machine_that_stops_reading_holds_up_no_other_machines_verbs() {
     assert!(left > 0, "a large line left, at least in part: {large:?}");
     let queued = typing("f1", "never sent".into(), "queued", 1000);
     assert_eq!(queued, (api::Outcome::Refused, "unreachable".to_string()));
+    let patient = api::Guards { give_up_after_ms: 15_000, ..under("cancelled") };
+    let asking = program_compacts(&near, patient);
+    std::thread::sleep(Duration::from_millis(500));
+    near.api().ask(cancel("cancelled"));
+    let (_, standing) = answered(asking);
+    assert_eq!(standing.ending.expect("it ended").outcome, "cancelled", "never sent");
     let elsewhere = typing("o1", "hello".into(), "elsewhere", 10_000);
     assert_eq!(elsewhere, (api::Outcome::Done, String::new()));
 

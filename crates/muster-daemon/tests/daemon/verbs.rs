@@ -241,7 +241,7 @@ fn about_operation(asked: api::api_request::Request) -> api::request::Request {
     api::request::Request::Api(api::ApiRequest { request: Some(asked) })
 }
 
-fn cancel(operation: &str) -> api::request::Request {
+pub(crate) fn cancel(operation: &str) -> api::request::Request {
     about_operation(api::api_request::Request::Cancel(api::CancelOperation {
         operation: operation.to_string(),
     }))

@@ -284,8 +284,11 @@ fn queued(
         // A repeat while the work is in flight.
         (None, None) => {
             let read = shared.plugins.verbs().read_for_program(program, &operation);
-            if let Some(ending) = read.as_ref().and_then(|read| read.ending.as_ref()) {
-                return from_ending(correlation, &ending.clone().again(), submission);
+            // The read may wait on another machine, and another try begin meanwhile.
+            if let Some(read) = &read
+                && let Some(ending) = &read.ending
+            {
+                return from_ending(correlation, &ending.clone().again(), read.submission);
             }
             let started = read
                 .and_then(|read| read.record)

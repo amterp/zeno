@@ -138,8 +138,16 @@ impl Link {
     }
 
     fn send(&self, frame: Frame) -> std::io::Result<()> {
+        self.send_made(|| Some(frame))
+    }
+
+    /// Sends the frame `make` gives, if any, once the link is free to write it.
+    pub(crate) fn send_made(&self, make: impl FnOnce() -> Option<Frame>) -> std::io::Result<()> {
         let mut writer = poison::lock(&self.writer, "daemon.peer.writer");
-        connection::send(&mut *writer, &PeerFrame { frame: Some(frame) })
+        match make() {
+            Some(frame) => connection::send(&mut *writer, &PeerFrame { frame: Some(frame) }),
+            None => Ok(()),
+        }
     }
 
     /// Sends `call`, saying what the pane participants it names are called, and returns the
