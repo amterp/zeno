@@ -1,0 +1,17 @@
+[package]
+name = "muster-verbs"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# How a verb is repeated, cancelled and ended (docs/contracts.md, sections 4.3 to 4.5): the
+# binding kept by the daemon that was asked and the record kept by the daemon that acts. No IO
+# and no clock, so the rules run against every order of events in a test with no daemon.
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

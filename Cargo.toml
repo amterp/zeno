@@ -23,6 +23,7 @@ members = [
     "crates/muster-proto",
     "crates/muster-seam",
     "crates/muster-ssh",
+    "crates/muster-verbs",
     "crates/muster-vt",
 ]
 
@@ -52,6 +53,7 @@ muster-msg = { path = "crates/muster-msg" }
 muster-proto = { path = "crates/muster-proto" }
 muster-seam = { path = "crates/muster-seam" }
 muster-ssh = { path = "crates/muster-ssh" }
+muster-verbs = { path = "crates/muster-verbs" }
 muster-vt = { path = "crates/muster-vt" }
 # The Linux daemons' allocator (MIP-3, section 12).
 mimalloc = "0.1"
