@@ -185,6 +185,29 @@ fn a_lua_policy_is_durable_with_the_first_entry_and_restored_from_it() {
     assert_eq!(restored.policy("g"), Some(&Policy { paused: false, ..initial }));
 }
 
+/// A group's first entry holds its whole starting policy, the default included, with every
+/// field named: a field left out would be read back as whatever the default is by then, so a
+/// later change of default would change every group that started under the old one.
+#[test]
+fn a_group_made_under_the_default_keeps_its_whole_policy_in_its_first_entry() {
+    let mut service = Messaging::new(Memory::default());
+    service.group_new(&session("a"), "g", None, &Everyone, 1).unwrap();
+    let logs = service.store().logs();
+    let created = &logs["g"].entries[0];
+    assert!(
+        matches!(
+            &created.what,
+            What::Created { initial_policy: Some(policy), .. } if **policy == Policy::default()
+        ),
+        "{created:?}"
+    );
+    let written = serde_json::to_value(created).unwrap();
+    let policy = &written["initial_policy"];
+    for field in ["ring", "allow", "membership", "may_override", "delivery", "paused"] {
+        assert!(policy.get(field).is_some(), "the entry leaves out `{field}`: {written}");
+    }
+}
+
 #[test]
 fn a_join_refused_by_a_new_groups_policy_preserves_the_callers_name() {
     let mut service = Messaging::new(Memory::default());

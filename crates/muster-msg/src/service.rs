@@ -3344,11 +3344,10 @@ impl<S: Store> Messaging<S> {
             }
             after = self.retired.remove(&old).unwrap_or(0);
         }
-        let (policy, initial_policy) = match initial {
-            Some(policy) if policy != Policy::default() => (policy.clone(), Some(Box::new(policy))),
-            Some(policy) => (policy, None),
-            None => (Policy::default(), None),
-        };
+        // Written whole, whatever it is: a policy read back from fewer fields would take today's
+        // default for the rest, and change when that default does.
+        let policy = initial.unwrap_or_default();
+        let initial_policy = Some(Box::new(policy.clone()));
         let group = Group { policy, members: BTreeSet::new(), log: Vec::new(), home: None, after };
         self.groups.insert(name.to_string(), group);
         let created = What::Created { by: by.to_string(), initial_policy };
