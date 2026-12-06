@@ -442,12 +442,14 @@ pub(super) fn run_action(
             asked
                 .pane
                 .as_deref()
-                .filter(|pane| !pane.is_empty())
                 .map(|pane| session.resolve_pane_name(pane))
                 .transpose()
                 .map_err(|reply| (api::Refusal::NotFound, reply.reason))?
         };
         if let Some(core) = muster_core::input::Action::parse_catalog(&asked.action) {
+            // An empty pane is none here, or the window would act on the one in front of the
+            // person. A plugin's runtime judges an empty pane itself.
+            let pane = pane.filter(|pane| !pane.is_empty());
             if let Some(refused) = core_unrunnable(core, &asked.action, pane.as_deref()) {
                 return Err(refused);
             }
