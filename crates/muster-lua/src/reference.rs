@@ -560,7 +560,7 @@ mod tests {
         };
         let status = serde_json::to_value(status).unwrap();
         let actual = status.as_object().unwrap().keys().cloned().collect();
-        assert_eq!(table_fields(&render(), "MachineStatus"), actual);
+        assert_eq!(table_fields(&render(), "MachineStatus (Lua)"), actual);
     }
 
     fn changed_at_same_version(

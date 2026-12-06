@@ -9768,6 +9768,50 @@ mod tests {
         dir
     }
 
+    #[test]
+    fn a_save_keeps_the_work_log_of_a_reopen_that_outlasts_expiry() {
+        let dir = scratch("log-reopen");
+        let path = dir.join("daemon.state.json");
+        let log = crate::post_history::Log::default();
+        log.changed(crate::episodes::Post { group: "pair".into(), number: 3 }, true);
+        let staged = log.snapshot().unwrap().stage(&path).unwrap();
+        let history =
+            crate::post_history::directory(&path).join(format!("{}.jsonl", staged.after.id));
+        let now_ms = state_since::now_ms();
+        let mut closed: persist::ClosedPane = serde_json::from_value(serde_json::json!({
+            "pane": {"pane": "p1", "cwd": dir, "grid": Grid::FALLBACK,
+                     "episodes": {"post_log": staged.after}},
+            "closed_at_ms": now_ms, "until_ms": now_ms + 60_000,
+            "tab": {"tab": "t1", "label": proto::Label::default()}
+        }))
+        .unwrap();
+        staged.confirm();
+        closed.pane.episodes.read_posts(&path).unwrap();
+
+        let (shared, _events) = session(&path);
+        let mut held = shared.lock();
+        held.restoring = false;
+        held.closed.push(closed);
+        let reopening = held
+            .prepare_reopen(pane_request::Reopen { pane: "p1".into(), tab: "t2".into() }, false)
+            .unwrap();
+        assert!(matches!(reopening, Handled::Start(_)));
+        held.closed[0].until_ms = 0;
+        let state = held.persisted();
+        assert!(state.closed_panes.is_empty());
+        let persister = Arc::clone(&held.persister);
+        drop(held);
+
+        persister.arm();
+        persister.stopping(state);
+        persister.wait_until_stopped(std::time::Duration::from_secs(5));
+        assert!(path.exists(), "the intervening save completed");
+        assert!(history.exists(), "a reopen still needs this log");
+        drop(reopening);
+        drop(shared);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     fn mixed_tab(dir: &Path) -> (Arc<Shared>, UnixStream, i32) {
         let (shared, events) = session(&dir.join("daemon.state.json"));
         let argv = [

@@ -78,6 +78,30 @@ fn a_copied_state_restores_its_layout_without_the_work_history_log() {
     assert!(!written(&path).contains("work_history_fixture_1"));
 }
 
+#[test]
+fn a_work_log_that_cannot_be_read_is_kept_for_recovery() {
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    stop(&mut daemon, &mut control);
+    let path = state_file(&daemon);
+    let layout = include_bytes!("../fixtures/state-v6-work-history.json");
+    std::fs::write(&path, layout).unwrap();
+    let directory = path.with_extension("work-posts");
+    std::fs::create_dir(&directory).unwrap();
+    let log = directory.join("work_history_fixture_1.jsonl");
+    std::fs::write(&log, [b'x'; 77]).unwrap();
+
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 4);
+    stop(&mut daemon, &mut control);
+
+    assert_eq!(std::fs::read(&log).unwrap(), [b'x'; 77]);
+    let recovery = kept_aside(daemon.root()).expect("the original state was kept for recovery");
+    assert_eq!(std::fs::read(recovery).unwrap(), layout);
+    assert!(!written(&path).contains("work_history_fixture_1"));
+}
+
 /// Every setting but the palette, each away from its default.
 fn set_the_other_settings(control: &mut Control) {
     let shell = proto::Shell {
