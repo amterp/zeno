@@ -403,7 +403,9 @@ fn every_public_event_kind_has_a_producer() {
     ];
     let production: Vec<String> = sources
         .iter()
-        .map(|source| source.split("#[cfg(test)]").next().unwrap().split_whitespace().collect())
+        .map(|source| {
+            source.split("#[cfg(test)]\nmod ").next().unwrap().split_whitespace().collect()
+        })
         .collect();
     for kind in Kind::NAMED {
         let produced = ["Observation::new", "about", "from_to"].iter().any(|constructor| {
