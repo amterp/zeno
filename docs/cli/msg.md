@@ -352,7 +352,8 @@ for the human, whom every post that wakes them notifies at once.
 `extras/harnesses/claude` and `extras/harnesses/codex` report every tool call with `muster-daemon
 report --read-messages at-work`, which also reads the agent's messages from each group holding one
 delivered at once and hands them to the model: Claude Code's hook as feedback the model reads
-before going on, Codex's as added context. A group whose unread posts all wait for idle is left
+before going on, Codex's as added context. They count as read only once the report has printed
+them, so a hook that gives up before then leaves them unread. A group whose unread posts all wait for idle is left
 unread, and the agent is rung for it once idle. A sub-agent's tool call reads nothing, since the
 messages are the session's. While a pane's hooks have reported a tool call in the last five
 minutes and its agent is not idle, nothing is typed into the pane; an agent that makes no tool

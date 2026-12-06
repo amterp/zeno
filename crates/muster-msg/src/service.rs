@@ -1656,17 +1656,9 @@ impl<S: Store> Messaging<S> {
         let mut read = Read { name: name.clone(), groups: Vec::new() };
         let mut emptied = Vec::new();
         for group in groups {
-            let (cursor, until) = self.span(&name, &group);
-            let log = &self.groups[&group].log;
+            let (cursor, _) = self.span(&name, &group);
             let head = self.groups[&group].head();
-            let entries: Vec<Entry> = log
-                .iter()
-                .filter(|entry| entry.seq > cursor && entry.seq < until)
-                .filter(|entry| {
-                    entry.author() != Some(name.as_str()) && entry.subject() != Some(name.as_str())
-                })
-                .cloned()
-                .collect();
+            let entries = self.unread_in(&name, &group);
             let participant = self.participants.get_mut(&name).expect("identified");
             if participant.removed.remove(&group).is_some() {
                 emptied.push(group.clone());
@@ -1695,6 +1687,68 @@ impl<S: Store> Messaging<S> {
             self.drop_unheld_replica(&group);
         }
         Ok(read)
+    }
+
+    /// What `name` has not read in `group`: entries past its place, and before its removal when
+    /// it was removed, other than its own.
+    fn unread_in(&self, name: &str, group: &str) -> Vec<Entry> {
+        let (cursor, until) = self.span(name, group);
+        self.groups[group]
+            .log
+            .iter()
+            .filter(|entry| entry.seq > cursor && entry.seq < until)
+            .filter(|entry| entry.author() != Some(name) && entry.subject() != Some(name))
+            .cloned()
+            .collect()
+    }
+
+    /// Moves the place in `group` of the agent a hook reads for ([`Self::read_for_hook`]) on to
+    /// `through`, the last entry its hook handed the model, and never back: what a held read
+    /// gave, counted read once the hook has passed it on. Unlike a read, what came after
+    /// `through` stays unread, and its wakes stand until the place reaches the newest entry.
+    pub fn ack_for_hook(
+        &mut self,
+        caller: &Caller,
+        presence: &dyn Presence,
+        group: &str,
+        through: u64,
+    ) -> Result<Acked, Refusal> {
+        let group = self.locate(group)?;
+        let Some(name) = self.hook_reader(caller, presence) else {
+            let name = caller.pane.clone().unwrap_or_default();
+            return Err(Refusal::NotAMember { name, group, permitted: None });
+        };
+        let newest = self.groups[&group].head();
+        if through > newest {
+            return Err(Refusal::PastNewest { group, through, newest });
+        }
+        let (place, _) = self.span(&name, &group);
+        let before = self.participants[&name].clone();
+        let participant = self.participants.get_mut(&name).expect("found above");
+        // A removed member's one read is all it is left, so passing it on ends it.
+        let emptied = participant.removed.remove(&group).is_some();
+        let moved = emptied || through > place;
+        if !emptied && moved {
+            participant.cursors.insert(group.clone(), through);
+        }
+        if through >= newest || emptied {
+            participant.woken.remove(&group);
+            participant.rewoken.remove(&group);
+            if let Some(silent) = self.told_nothing.get_mut(&name) {
+                silent.remove(&group);
+            }
+        }
+        if !moved {
+            return Ok(Acked { group, place, moved: false });
+        }
+        if let Err(refusal) = self.save() {
+            self.participants.insert(name, before);
+            return Err(refusal);
+        }
+        if emptied {
+            self.drop_unheld_replica(&group);
+        }
+        Ok(Acked { group, place: through.max(place), moved: true })
     }
 
     /// The group's log, moving nothing.
@@ -1799,24 +1853,20 @@ impl<S: Store> Messaging<S> {
     /// Makes nobody a participant, and reads for nobody but an agent found by its pane or its
     /// inbox: a session in no group, which is most of them, pays a lookup and reads nothing, and
     /// a pane with no agent found in it is never read for as the human. Such a read names nobody.
+    ///
+    /// A `held` read moves nothing: the hook moves the place with [`Self::ack_for_hook`] once it
+    /// has handed the entries over, so a hook that never does leaves them unread.
     pub fn read_for_hook(
         &mut self,
         caller: &Caller,
         presence: &dyn Presence,
         at_work_only: bool,
+        held: bool,
     ) -> Result<Read, Refusal> {
         if let Some(pane) = caller.pane.as_ref().filter(|pane| !pane.is_empty()) {
             self.fetching_ms.insert(pane.clone(), caller.at_ms);
         }
-        let addressed = self.addressed(caller, presence);
-        let found = addressed
-            .inbox
-            .as_ref()
-            .and_then(|inbox| self.by_inbox(inbox))
-            .or_else(|| addressed.pane.as_deref().and_then(|pane| self.by_pane(pane)));
-        let Some(name) = found.filter(|name| {
-            self.participants.get(name).is_some_and(|participant| !participant.gone)
-        }) else {
+        let Some(name) = self.hook_reader(caller, presence) else {
             return Ok(Read { name: String::new(), groups: Vec::new() });
         };
         let groups: Vec<String> = self
@@ -1829,7 +1879,29 @@ impl<S: Store> Messaging<S> {
         if groups.is_empty() {
             return Ok(Read { name, groups: Vec::new() });
         }
+        if held {
+            let groups = groups
+                .into_iter()
+                .map(|group| {
+                    let entries = self.unread_in(&name, &group);
+                    (group, entries)
+                })
+                .collect();
+            return Ok(Read { name, groups });
+        }
         self.read_groups(name, groups)
+    }
+
+    /// The participant a hook reads for: the agent found by the caller's inbox or its pane, while
+    /// its session has not gone.
+    fn hook_reader(&self, caller: &Caller, presence: &dyn Presence) -> Option<String> {
+        let addressed = self.addressed(caller, presence);
+        addressed
+            .inbox
+            .as_ref()
+            .and_then(|inbox| self.by_inbox(inbox))
+            .or_else(|| addressed.pane.as_deref().and_then(|pane| self.by_pane(pane)))
+            .filter(|name| self.participants.get(name).is_some_and(|participant| !participant.gone))
     }
 
     /// Answers `name`'s wait with a wake the host was holding for its pane, when the wait fits

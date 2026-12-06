@@ -164,8 +164,11 @@ fn answer_of(
 }
 
 pub(super) fn ack(shared: &Arc<Shared>, caller: &Caller, correlation: String, asked: &api::Ack) {
-    let ack =
-        Asked::Ack(proto::msg_request::Ack { group: asked.group.clone(), through: asked.through });
+    let ack = Asked::Ack(proto::msg_request::Ack {
+        group: asked.group.clone(),
+        through: asked.through,
+        hook: false,
+    });
     let handled = handled(shared, caller, &correlation, HUMAN.to_string(), ack, true);
     let Ok((reply, reached)) = handled else { unreachable!("an acknowledgement may be carried") };
     let answer = outcome(correlation, reply, reached, |said| match said {

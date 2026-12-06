@@ -1,0 +1,14 @@
+id = "hook-reads-count-once-printed"
+question = "When does a message a harness hook reads for its agent count as read?"
+tags = ["messaging", "harnesses"]
+paths = ["crates/muster-daemon/src/report.rs", "crates/muster-msg/src/service.rs"]
+
+[[revisions]]
+id = "briu413o"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Once `muster-daemon report --read-messages` has printed it. The hook's read is held: it moves no place. The report prints what it read on stdout, flushes, and then acknowledges each group through the last entry it printed (`Ack.hook`), which moves the agent's place and never back. A report that gave up before printing, or could not print, acknowledges nothing, and the messages stay unread for the next tool call or the doorbell. The read shares the report's own deadline."
+why = "The daemon used to move the place as it answered, so a report that gave up waiting, or a hook that dropped its output, lost the messages with nothing ringing for them again. The card proposed committing the read on the session's next report, as the carried wake does; acknowledging right after the print was chosen instead, because the next report proves only that the session went on, not that the text reached the model, and the print is the last point the report itself can see. What happens after the print, such as Codex's hook failing in `jq`, is still outside it."

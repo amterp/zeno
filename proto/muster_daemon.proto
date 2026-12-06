@@ -1452,6 +1452,10 @@ message MsgRequest {
       HOOK_ALL = 2;
     }
     Hook hook = 3;
+    // Since 1.20. A hook's read that moves no place: the hook moves it with `Ack.hook` once it
+    // has handed the messages to its model, so messages it never handed over stay unread and
+    // are rung for again. Not read without `hook`.
+    bool held = 13;
   }
 
   // A group's entries after `since`, moving nothing.
@@ -1547,6 +1551,10 @@ message MsgRequest {
   message Ack {
     string group = 1;
     uint64 through = 2;
+    // Since 1.20. Moves the place of the agent a hook reads for, found as a hook's read finds
+    // it, instead of the human's: what a `held` read gave, once the hook has handed it over.
+    // Refused as `not_a_member` when the caller is no agent a hook reads for.
+    bool hook = 12;
   }
 
   // Answered once the caller has unread messages that would wake it: at once if it already

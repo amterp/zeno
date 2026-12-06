@@ -779,7 +779,16 @@ fn step(service: &mut Messaging<Memory>, sessions: &Sessions, step: &Value, now:
                 Some("all") => false,
                 other => panic!("a hook read is at-work or all, not {other:?}"),
             };
-            service.read_for_hook(&who, sessions, at_work_only).map(|read| read_text(&read))
+            let held = step.get("held").and_then(Value::as_bool).unwrap_or(false);
+            service.read_for_hook(&who, sessions, at_work_only, held).map(|read| read_text(&read))
+        }
+        "hook ack" => {
+            let group = text("group").unwrap_or_default();
+            let through = step["through"].as_u64().expect("a hook ack says through which entry");
+            service.ack_for_hook(&who, sessions, group, through).map(|acked| {
+                let moved = if acked.moved { "moved to" } else { "stayed at" };
+                format!("{moved} #{} in {}", acked.place, acked.group)
+            })
         }
         "read" => service.read(&who, text("group"), sessions).map(|read| read_text(&read)),
         "wait" => service.wait(&who, text("group"), sessions).map(|waited| waited_text(&waited)),

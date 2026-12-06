@@ -491,7 +491,8 @@ impl Messages {
             return refused_as("", "handing_over", HANDING_OVER);
         }
         // An agent acknowledging would move the human's place, believing it read its own.
-        if matches!(asked, Asked::Ack(_)) && !self.service.is_person(caller, panes) {
+        if matches!(&asked, Asked::Ack(ack) if !ack.hook) && !self.service.is_person(caller, panes)
+        {
             let read = messaging::command(READ, "");
             let reason = format!(
                 "`ack` marks the human's messages read, and this came from an agent, so nothing \
@@ -513,8 +514,8 @@ impl Messages {
             Asked::Read(read) => {
                 use proto::msg_request::read::Hook;
                 let reading = match read.hook() {
-                    Hook::AtWork => self.service.read_for_hook(caller, panes, true),
-                    Hook::All => self.service.read_for_hook(caller, panes, false),
+                    Hook::AtWork => self.service.read_for_hook(caller, panes, true, read.held),
+                    Hook::All => self.service.read_for_hook(caller, panes, false, read.held),
                     Hook::None => {
                         exact_group(&self.service, read.group.as_deref(), read.exact_group)
                             .and_then(|()| self.service.read(caller, read.group.as_deref(), panes))
@@ -547,6 +548,16 @@ impl Messages {
             }),
             Asked::Groups(_) | Asked::GroupNew(_) | Asked::GroupSet(_) | Asked::Pause(_) => {
                 self.group(caller, asked, panes)
+            }
+            Asked::Ack(ack) if ack.hook => {
+                self.service.ack_for_hook(caller, panes, &ack.group, ack.through).map(|acked| {
+                    let answer = msg_answer::Acked {
+                        group: acked.group,
+                        place: acked.place,
+                        moved: acked.moved,
+                    };
+                    (String::new(), Answer::Acked(answer))
+                })
             }
             Asked::Ack(ack) => self.service.ack(&ack.group, ack.through, panes).map(|acked| {
                 if acked.moved {

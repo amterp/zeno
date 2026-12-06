@@ -2118,6 +2118,34 @@
         "integrator joined crew (created)",
         "@human changed the members of crew (#3); added p1"
       ] }
+    },
+    {
+      "name": "a hook's held read leaves its messages unread until the hook says it handed them over",
+      "why": "A hook's read reaches the model only once the hook prints it. Moving the place as the daemon answered lost the messages whenever the hook gave up or failed after the read, and nothing rang for them again. A held read moves nothing, so asking again gives the same messages, and the hook's ack after it printed moves the place through what it printed and no further: a message posted in between stays unread.",
+      "given": { "steps": [
+        {"do": "agent", "pane": "p1", "state": "working"},
+        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
+        {"session": "a", "do": "join", "name": "a", "group": "g"},
+        {"session": "a", "do": "post", "body": "one", "delivery": "now"},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work", "held": true},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work", "held": true},
+        {"session": "a", "do": "post", "body": "two", "delivery": "now"},
+        {"session": "s1", "do": "hook ack", "pane": "p1", "group": "g", "through": 4},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work", "held": true},
+        {"session": "s1", "do": "hook ack", "pane": "p1", "group": "g", "through": 4}
+      ] },
+      "expect": { "said": [
+        "p1 working",
+        "b joined g (created)",
+        "a joined g",
+        "a posted #4 to g; woke b [g #4-4 x1 to-you:0 from a] rung p1",
+        "b read g: #3 a joined | #4 a: one",
+        "b read g: #3 a joined | #4 a: one",
+        "a posted #5 to g; already woken b",
+        "moved to #4 in g",
+        "b read g: #5 a: two",
+        "stayed at #4 in g"
+      ] }
     }
   ]
 }

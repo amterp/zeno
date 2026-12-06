@@ -63,9 +63,9 @@ const PATIENCE: Duration = Duration::from_secs(2);
 /// and was not leaves it asleep with nothing to wake it.
 const WAITING_PATIENCE: Duration = Duration::from_secs(10);
 
-/// How much longer than its patience a report waits once a read of messages it asked for is on
-/// its way: the daemon marks them read as it answers, so giving up then loses them.
-const READ_PATIENCE: Duration = Duration::from_secs(10);
+/// How long a report that ran out of patience while printing the messages it read waits for the
+/// print, and for the daemon to count them read, to finish.
+const PRINT_PATIENCE: Duration = Duration::from_secs(2);
 
 /// Why a report was not confirmed, by what its sender should do next.
 #[derive(Debug)]
@@ -668,16 +668,16 @@ fn send_within(
                 "no messages were read, since the report took longer than {patience:?}; they stay \
                  unread for the next tool call or the doorbell"
             )))
-        } else if race.reading() {
-            // The daemon moves the reader's place as it answers, so an answer left behind here
-            // would be messages marked read that the model never saw.
-            finished.recv_timeout(READ_PATIENCE).unwrap_or_else(|_| {
-                Ok(Err(format!(
-                    "the daemon did not answer the read of messages within {:?}, so any it read \
-                     are not shown here: `muster msg log` lists them",
-                    patience + READ_PATIENCE
-                )))
-            })
+        } else if race.abandon_read() {
+            // The read moved nothing, so giving up on it loses nothing.
+            Ok(Err(format!(
+                "the daemon did not answer the read of messages within {patience:?}; they stay \
+                 unread for the next tool call or the doorbell"
+            )))
+        } else if race.printing() {
+            // Printed or being printed: the messages are the model's, and what is left is the
+            // daemon counting them read. Cut short, they are handed over again later.
+            finished.recv_timeout(PRINT_PATIENCE).unwrap_or(Ok(Ok(String::new())))
         } else {
             Err(Unreported::AnswerLost(format!(
                 "the daemon took the report and did not answer within {patience:?}"
@@ -700,6 +700,8 @@ impl Race {
     const READING: u8 = 4;
     const READ_SKIPPED: u8 = 5;
     const ABANDONED: u8 = 6;
+    const PRINTING: u8 = 7;
+    const READ_ABANDONED: u8 = 8;
 
     /// Claims the report for writing; false once the deadline has given it up.
     fn write(&self) -> bool {
@@ -737,8 +739,19 @@ impl Race {
         self.claim(Self::LANDED, Self::READ_SKIPPED)
     }
 
-    fn reading(&self) -> bool {
-        self.0.load(Ordering::Acquire) == Self::READING
+    /// Claims the messages read for printing; false once the deadline has given up on the read.
+    fn print(&self) -> bool {
+        self.claim(Self::READING, Self::PRINTING)
+    }
+
+    /// Claims the read, sent and not yet printed, for the deadline, so nothing it read is
+    /// printed or counted read; false once printing has started.
+    fn abandon_read(&self) -> bool {
+        self.claim(Self::READING, Self::READ_ABANDONED)
+    }
+
+    fn printing(&self) -> bool {
+        self.0.load(Ordering::Acquire) == Self::PRINTING
     }
 
     fn claim(&self, from: u8, to: u8) -> bool {
@@ -842,18 +855,88 @@ fn send(
     if welcome.protocol.unwrap_or_default().minor < proto::version::HOOK_READS || !race.read() {
         return Ok(Ok(String::new()));
     }
-    Ok(read(&mut stream, caller, hook))
+    let held = match read(&mut stream, caller.clone(), hook) {
+        Ok(Some(held)) => held,
+        Ok(None) => return Ok(Ok(String::new())),
+        Err(problem) => return Ok(Err(problem)),
+    };
+    Ok(hand_over(&mut stream, &caller, &held, race).map(|()| String::new()))
 }
 
-/// Reads the messages a hook hands its model, as `muster msg read` prints them, or nothing when
-/// the read found no message: joins and leaves alone are not worth interrupting a model with.
-fn read(stream: &mut UnixStream, caller: msg_request::Caller, hook: Hook) -> Messages {
+/// What a hook's held read gave: the text to hand the model, and how far it reached in each
+/// group, which the daemon counts read once the text is handed over.
+struct Held {
+    text: String,
+    through: Vec<(String, u64)>,
+}
+
+/// Prints what `held` read on this process's stdout, which is what the hook hands its model,
+/// and only then has the daemon count it read. Prints nothing once the deadline has given up on
+/// the read, and counts nothing read that could not be printed: either way the messages stay
+/// unread, for the next tool call or the doorbell.
+fn hand_over(
+    stream: &mut UnixStream,
+    caller: &msg_request::Caller,
+    held: &Held,
+    race: &Race,
+) -> Result<(), String> {
+    use std::io::Write;
+    if !race.print() {
+        return Ok(());
+    }
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{}", held.text).and_then(|()| out.flush()).map_err(|error| {
+        format!("the messages read could not be printed ({error}); they stay unread")
+    })?;
+    drop(out);
+    for (id, (group, through)) in (3..).zip(&held.through) {
+        let request = proto::Request {
+            id,
+            service: Some(proto::request::Service::Msg(proto::MsgRequest {
+                caller: Some(caller.clone()),
+                request: Some(msg_request::Request::Ack(msg_request::Ack {
+                    group: group.clone(),
+                    through: *through,
+                    hook: true,
+                })),
+            })),
+        };
+        let unacked = |why: String| {
+            format!(
+                "the messages were printed, and the daemon did not count those in {group} read \
+                 ({why}), so they may be handed over again"
+            )
+        };
+        connection::send(stream, &request).map_err(|error| unacked(error.to_string()))?;
+        match connection::receive::<proto::ControlMessage>(stream) {
+            Ok(Some(proto::ControlMessage {
+                message: Some(proto::control_message::Message::Answer(answer)),
+            })) if answer.outcome() != proto::Outcome::Refused => {}
+            Ok(Some(proto::ControlMessage {
+                message: Some(proto::control_message::Message::Answer(answer)),
+            })) => return Err(unacked(answer.reason)),
+            Ok(_) => return Err(unacked("it hung up without answering".to_string())),
+            Err(error) => return Err(unacked(error)),
+        }
+    }
+    Ok(())
+}
+
+/// Reads, holding them unread, the messages a hook hands its model, as `muster msg read` prints
+/// them, or nothing when the read found no message: joins and leaves alone are not worth
+/// interrupting a model with.
+fn read(
+    stream: &mut UnixStream,
+    caller: msg_request::Caller,
+    hook: Hook,
+) -> Result<Option<Held>, String> {
     let request = proto::Request {
         id: 2,
         service: Some(proto::request::Service::Msg(proto::MsgRequest {
             caller: Some(caller),
             request: Some(msg_request::Request::Read(msg_request::Read {
                 hook: hook.into(),
+                held: true,
                 ..msg_request::Read::default()
             })),
         })),
@@ -877,9 +960,17 @@ fn read(stream: &mut UnixStream, caller: msg_request::Caller, hook: Hook) -> Mes
     }
     match &msg.answer {
         Some(proto::msg_answer::Answer::Entries(entries)) if reading::holds_a_message(entries) => {
-            Ok(reading::entries_text(entries, false, &Shown::of(msg)))
+            let through = entries
+                .groups
+                .iter()
+                .filter_map(|group| {
+                    let last = group.entries.iter().map(|entry| entry.seq).max()?;
+                    Some((group.group.clone(), last))
+                })
+                .collect();
+            Ok(Some(Held { text: reading::entries_text(entries, false, &Shown::of(msg)), through }))
         }
-        _ => Ok(String::new()),
+        _ => Ok(None),
     }
 }
 
@@ -1299,9 +1390,8 @@ mod tests {
         assert!(retried.give_up(), "a refused write leaves the report for the deadline");
     }
 
-    /// The daemon marks what a hook reads read as it answers, so a read must never be sent once
-    /// the deadline has passed: not after the report landed late, nor after a report the
-    /// deadline abandoned unanswered lands. A read already sent is the deadline's to wait for.
+    /// A read must never be sent once the deadline has passed: not after the report landed late,
+    /// nor after a report the deadline abandoned unanswered lands.
     #[test]
     fn a_read_is_sent_only_before_the_deadline_claims_it() {
         let landed_late = Race::default();
@@ -1320,7 +1410,26 @@ mod tests {
         assert!(reading.write());
         reading.land();
         assert!(reading.read());
-        assert!(!reading.skip_read() && !reading.abandon() && reading.reading());
+        assert!(!reading.skip_read() && !reading.abandon());
+    }
+
+    /// What a held read gave is printed, and counted read, only if the deadline has not given up
+    /// on the read first; once printing has started, the deadline waits for it instead.
+    #[test]
+    fn what_was_read_is_printed_only_before_the_deadline_gives_up_on_it() {
+        let given_up = Race::default();
+        assert!(given_up.write());
+        given_up.land();
+        assert!(given_up.read());
+        assert!(given_up.abandon_read());
+        assert!(!given_up.print(), "printed after the deadline gave up on the read");
+
+        let printing = Race::default();
+        assert!(printing.write());
+        printing.land();
+        assert!(printing.read());
+        assert!(printing.print());
+        assert!(!printing.abandon_read() && printing.printing());
     }
 
     /// A daemon that answers each step just inside a per-step timeout would hold a hook up for

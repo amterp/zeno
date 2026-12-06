@@ -472,7 +472,7 @@ pub fn parse(
 }
 
 fn acking(group: &str, through: u64) -> Asked {
-    Asked::Ack(msg_request::Ack { group: group.to_string(), through })
+    Asked::Ack(msg_request::Ack { group: group.to_string(), through, hook: false })
 }
 
 /// Sends the request to this machine's daemon and renders its answer.

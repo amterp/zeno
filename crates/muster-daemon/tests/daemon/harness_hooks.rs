@@ -1216,6 +1216,71 @@ fn opencodes_plugin_revokes_previous_token_if_switch_mint_fails() {
     assert_eq!(run.shell_env, ["ses_b=mdt_fixture_2"]);
 }
 
+/// A tool call's report counts the messages it read as read only once it has printed them for
+/// its hook: one whose output goes nowhere leaves them unread, and the next report hands them
+/// over and counts them read.
+#[test]
+fn a_hooks_read_counts_messages_read_only_once_it_printed_them() {
+    use proto::msg_request::{self, Request as Asked};
+    use proto::request::Service;
+
+    let daemon = crate::support::Daemon::start_detecting();
+    let mut control = daemon.connect();
+    crate::support::make(
+        &mut control,
+        crate::support::create("p1", crate::support::in_new_tab("t1")),
+    );
+    daemon.run_agent("p1");
+    let mut ask = |caller: msg_request::Caller, request: Asked| {
+        let asked = control
+            .ask(Service::Msg(proto::MsgRequest { caller: Some(caller), request: Some(request) }));
+        assert_eq!(asked.answer.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+    };
+    let worker = msg_request::Caller { pane: Some("p1".to_string()), ..Default::default() };
+    let lead = msg_request::Caller { as_name: Some("lead".to_string()), ..Default::default() };
+    for caller in [worker, lead.clone()] {
+        let join = msg_request::Join { name: None, group: Some("crew".to_string()) };
+        ask(caller, Asked::Join(join));
+    }
+    let post = msg_request::Post {
+        group: Some("crew".to_string()),
+        body: "take the lexer".to_string(),
+        urgent: true,
+        ..Default::default()
+    };
+    ask(lead, Asked::Post(post));
+
+    let report = |stdout: Stdio| {
+        Command::new(env!("CARGO_BIN_EXE_muster-daemon"))
+            .args(["report", "--agent", "claude", "--state", "working", "--read-messages"])
+            .arg("at-work")
+            .env_clear()
+            .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+            .env("MUSTER_PANE", "p1")
+            .stdin(Stdio::null())
+            .stdout(stdout)
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap()
+    };
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let unprinted = report(Stdio::from(writer));
+    let said = String::from_utf8_lossy(&unprinted.stderr);
+    assert!(unprinted.status.success(), "{said}");
+    assert!(said.contains("could not be printed"), "{said}");
+
+    let handed = report(Stdio::piped());
+    let printed = String::from_utf8_lossy(&handed.stdout);
+    assert!(
+        printed.contains("take the lexer"),
+        "{printed}{}",
+        String::from_utf8_lossy(&handed.stderr)
+    );
+    let again = report(Stdio::piped());
+    assert_eq!(String::from_utf8_lossy(&again.stdout), "", "printed messages count as read");
+}
+
 /// The calls a run of [`a_tool_calls_report_and_read_within_budget`] averages over.
 const TOOL_CALLS: u32 = 50;
 

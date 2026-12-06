@@ -392,8 +392,9 @@ reports and reads nothing. The read looks its caller up and never registers it, 
 no group pays a lookup per tool call: about 3 ms for the report and 0.15 ms for the read,
 measured by `./dev --perf`.
 
-Because the hook runs the read itself, this is the one adapter that delivers bodies, and the
-cursor moves because the text did reach the model. A hook is the session's own child, so Claude
+Because the hook runs the read itself, this is the one adapter that delivers bodies. The read
+moves nothing: the report prints what it read and only then asks the daemon to move the cursor
+through it, so messages a slow or failed hook never printed stay unread and are rung for again. A hook is the session's own child, so Claude
 Code does not hold its output for approval, as it may hold an inbox message ("What is not yet
 verified").
 

@@ -1283,7 +1283,8 @@ section 6).
 
 **An agent whose own hooks fetch its messages is never rung while it works.** Claude Code's and Codex's plugin hooks
 report every tool call with `muster-daemon report --read-messages at-work`, which reads, on the same connection, the
-agent's messages from each group holding one delivered at once, and hands them to the model. The daemon notes the pane
+agent's messages from each group holding one delivered at once, and hands them to the model. The read moves nothing; the
+report moves the agent's place only once it has printed them, so a hook that gave up or failed leaves them unread. The daemon notes the pane
 each such read comes from: while a pane's hooks read in the last five minutes and its agent is not idle, a post marks it
 woken and types nothing, and if the agent goes idle unread it is rung as for a new wake. The read looks its caller up
 and never registers it, so a session in no group pays one lookup per tool call (MIP-4, section 6).

@@ -166,7 +166,8 @@ fn older_message_waits(group: &GroupKey, seq: u64) -> bool {
 /// Moves the human's place in `group` on through message `seq`, so the group stops asking for what
 /// the human has now seen and answered. A kept reply stays kept when this fails.
 fn read_through(group: &GroupKey, seq: u64) -> Result<(), String> {
-    let ack = Asked::Ack(msg_request::Ack { group: group.group.clone(), through: seq });
+    let ack =
+        Asked::Ack(msg_request::Ack { group: group.group.clone(), through: seq, hook: false });
     let acked =
         answer_as_human(&group.daemon, ack).map(|_| ()).map_err(|why| why.detail().to_string());
     if let Err(why) = &acked {
