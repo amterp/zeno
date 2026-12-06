@@ -12,3 +12,15 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = "The daemon that was asked sends the group's home a read-only lookup (`PeerCall.look_up`, a `Call::LookUp` carrying the post's group and operation), only to a home speaking protocol 1.20 or later. The home answers from the operation it keeps in the post's own log entry: `repeated` when it posted it, `found` false when it holds no post under the operation. When it posted it, the repeat goes on as any repeat does and is answered ALREADY_SO with the first post, which the home dedupes. Otherwise, or when the home cannot be asked, the repeat is UNKNOWN and not sent again: the home runs each call on a thread of its own, so a lookup can overtake an earlier send still on its way, and \"not posted\" is not final."
 why = "Recording the home's answer beside the send would leave a repeat unanswerable whenever that answer was lost, including when the asking daemon restarted between the send and the answer. Both halves a lookup needs already survive a restart: the asker keeps where it sent the post in its saved state, and the home keeps the operation in the post's log entry. No ordering is added to the link for this."
+
+[[revisions]]
+id = "2yhv9ej4"
+base = "o7lams2m"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The daemon that was asked sends the group's home a read-only lookup (`PeerCall.look_up`, a `Call::LookUp` carrying the post's group and operation), only to a home speaking protocol 1.20 or later. The home answers from the operation it keeps in the post's own log entry: `repeated` with the post's group and number when it posted it, `found` false when it holds no post under the operation. When it posted it, the repeat is answered ALREADY_SO with that group and number, and nothing is sent again: a resend reaching the home after the operation expired there would post a second time, past the failed guard. Otherwise, or when the home cannot be asked, the repeat is UNKNOWN and not sent again: the home runs each call on a thread of its own, so a lookup can overtake an earlier send still on its way, and \"not posted\" is not final."
+why = "Recording the home's answer beside the send would leave a repeat unanswerable whenever that answer was lost, including when the asking daemon restarted between the send and the answer. Both halves a lookup needs already survive a restart: the asker keeps where it sent the post in its saved state, and the home keeps the operation in the post's log entry. No ordering is added to the link for this."
+change = "A repeat the home says it posted is answered from the lookup, not sent again: a resend reaching the home after the operation expired there would post a second time past the failed guard. Found in review."
