@@ -172,7 +172,10 @@ impl Banner {
 
     /// What the banner calls `message`'s author: named, with the program that posted it beside.
     pub fn author(&self, message: &Message) -> String {
-        let via = message.via.clone().or_else(|| message.via_pane.as_deref().map(|pane| self.named(pane)));
+        let via = message
+            .via
+            .clone()
+            .or_else(|| message.via_pane.as_deref().map(|pane| self.named(pane)));
         posting::with_via(self.named(&message.author), via.as_deref())
     }
 }
