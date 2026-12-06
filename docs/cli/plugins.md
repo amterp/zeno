@@ -22,10 +22,12 @@ every daemon it attaches whenever it reads `config.toml`, and again when one of 
 (`muster docs configuration`); a daemon keeps what it was sent last and runs it after a restart too.
 A plugin can listen, read panes and groups, keep a store and run timers, and ask the daemon to
 compact or clear a pane, type a line at an idle agent, close an orphaned helper, or post as Muster,
-and it hears how each ended in `intent.done`. Each of those calls returns the submission's id, which
-`intent.done` carries as `id`, or `nil` and the reason it was refused. A call whose `op` is still in
-flight for the same pane returns that submission's id and asks for nothing again. What it asks about
-a pane on another machine is carried to that machine's daemon, which checks its guards there.
+and it hears how each try ended in `intent.ended`. Each of those calls takes an `operation`, the
+plugin's own name for the work, and returns a table: the `operation`, the `intent`, the `pane`, and
+the try's number as `submission`. A call the daemon refused outright has no `submission`, and has
+`outcome = "refused"` and a `reason` instead. A call whose operation is still in flight returns that
+try's `submission` and asks for nothing again. What it asks about a pane on another machine is
+carried to that machine's daemon, which checks its guards there.
 `docs/contracts.md` in the repository is the design the Lua API is being changed to, and
 `docs/lua-plugins.md` the design of the runtime underneath it.
 
@@ -163,7 +165,7 @@ file and line of each:
 It exits 0 when the plugin loads and 1 when it does not, with an `error:` line for each problem:
 a syntax error in any file, an error `init.lua` raised, a `plugin.toml` key that is wrong.
 `init.lua` runs against a daemon that refuses everything, so a plugin that acts while loading
-gets `nil, "disabled"` back from the call and nothing happens.
+gets an intent that ended `refused` with `queue_full` back from the call and nothing happens.
 
 ## `muster plugin test`
 
@@ -219,16 +221,16 @@ and what it was told cannot disagree.
 | `t.holding(member, group, {...})` | What a member holds unread. `nil` in place of the table means nothing. |
 | `t.busy(participant, answer)` | `busy`, `free` or `unknown`. |
 | `t.reach(in_reach)` | Whether the person can be reached. |
-| `t.link(machine, up)` | Take the link to a machine down or bring it up. While it is down that machine's panes read `unreachable`, and an intent for one ends `refused` with `unreachable`. |
-| `t.lose_next()` | The next intent for a machine whose link is down ends `lost` instead. |
+| `t.link(machine, up)` | Take the link to a machine down or bring it up. While it is down that machine's panes read `unreachable`, and a try for one waits unsent, until the link is back or its deadline ends it `gave_up` with `unreachable`. |
 | `t.emit(name, payload)` | Another plugin's event, named `plugin.<id>.<namespace>.<name>`. |
 | `t.drop_observations(n)` | Lose the next `n` events, then deliver `resync`. |
-| `t.advance(duration)` | Move the clock, running each timer when it comes due. |
+| `t.advance(duration)` | Move the clock, running each timer when it comes due and ending each try whose deadline passes. |
 | `t.config{...}`, `t.pane_config(pane, {...})` | Set the plugin's settings, for every pane or for one. |
 | `t.expect_intent{...}` | The next thing the plugin asked for must have these fields. Returns all of its fields. |
-| `t.expect_no_intent()` | The plugin asked for nothing since the last assertion. |
+| `t.expect_no_intent()` | The plugin asked for nothing and cancelled nothing since the last assertion. |
+| `t.expect_cancel(operation)` | The next operation the plugin cancelled must be this one. `t.cancels()` returns every one since the last assertion. |
 | `t.intents()` | Everything it asked for since the last assertion, which counts as asserting on it. |
-| `t.finish(op or id, outcome, [reason])` | Answer an intent, which delivers `intent.done`. An `op` answers the oldest submission still in flight under it, and an id, as the plugin's call returned it, answers that one. A compaction or clear with `then_prompt` ends twice, for its `line` and then its `then`, as a daemon's does. |
+| `t.finish(which, outcome, [why])` | End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard` and `step`: `t.finish(asked, "refused", { guard = "session" })`. A try that was never sent, because its machine's link is down, cannot be finished. |
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.emitted()`, `t.logged()` | What the plugin posted, published, drew, emitted and logged. |
 | `t.restart()` | Load the plugin again over the same store and clock, as a daemon restart does, raising each pane's `context_generation` once. |
 | `t.handoff()`, `t.handoff_refused()` | Hand the plugin's state to a newer daemon, or have that refused. |
@@ -238,9 +240,13 @@ and what it was told cannot disagree.
 | `t.now_ms()` | The fake clock's time. |
 
 An intent is matched by the fields the plugin's call was given, plus `intent`, the call's name
-(`compact`, `clear`, `type_when_ready`, `cancel`, `close_orphan`, `tell_maker`, `post`,
-`tell_person`, `wake_again`), and `op`. Where a field is a pane, pass the pane `t.pane`
+(`compact`, `clear`, `type_when_ready`, `close_orphan`, `tell_maker`, `post`, `tell_person`,
+`wake_again`), `operation`, and `submission`. Where a field is a pane, pass the pane `t.pane`
 returned.
+
+The test host keeps the rule for a repeated operation that a daemon keeps, described under "What an
+intent comes to". A cancel is recorded and ends nothing by itself in a test: to say the daemon took
+the work back, finish the try with `"cancelled"`.
 
 A test file may `require` the plugin's own modules, such as `require("lib.thresholds")`, to
 test a function directly. It gets its own copy: the plugin under test is loaded separately for
@@ -262,22 +268,57 @@ These hold in a daemon as they do under both commands.
 
 ## What an intent comes to
 
-`intent.done` comes once for each intent, and twice for a compaction or clear with
-`then_prompt`: `step = "line"` when the agent took its line, then `step = "then"` for the
-follow-up. `done` means the agent took the line; for a post, that it was stored in its group and
-rung; for `wake_again`, that the wake was queued to ring; for `close_orphan`, that the pane closed;
-and for `cancel`, that none of the operation's queued work remains.
+Every intent takes four options besides its own:
 
-`lost` means the intent went to another machine and no answer came, so it may have run.
-`muster.retry(ev)` sends it again under the same id. That machine answers from what it remembers,
-or carries it out if it never saw it, so it runs once. It remembers an intent for 10 minutes after
-it ends, though not across its own restart, and a post for a day. While no link to it is up, a
-retry returns `nil, "unreachable"`, and once the id is forgotten, or after this daemon restarts or
-hands over, `nil, "unknown_submission"`. The outcome
-can no longer be learned then, and the plugin judges again from the state as it is.
+- `operation` names the work, and the name is the plugin's alone across every pane. A call that
+  leaves it out gets a random name no other call has.
+- `expect` is a table of what must still be true of the pane when the daemon acts: `session`,
+  `harness`, `maker`, `state`, `compacting_itself`, `context_generation`, an episode (`turn`,
+  `work`, `rest`, `block`, `wait`, `unread_input`, `orphan`) and `holding`. A value is what the
+  field must be, and `false` means it must be absent. An episode is `false`, a number, or a table
+  of its fields, and `holding` is a holding from `muster.holding()`. `pane:expect("session",
+  "rest")` returns that table for the named fields as the pane is now.
+- `unless` is a list of `"pending"`, `"out_of_reach"` and `"holding"`: do nothing while a
+  compaction is pending for the pane, while whoever is told cannot be reached, or while the pane
+  holds a message unread.
+- `give_up_after`, a duration such as `"10m"`, or `give_up_at_ms`, says when a try that has not
+  ended is given up. It is 10 minutes when left out.
+
+Not every intent takes every guard, and a guard an intent does not take is an error at the call,
+as a misspelled option is. So are the options these replaced, such as `op` and `expect_session`.
+
+`intent.ended` comes once for each try, carrying `operation`, `submission`, `intent`, `pane`,
+`outcome`, `step`, and `reason`, `guard` and `already` when they apply. The outcomes are `done`,
+`refused`, `gave_up`, `cancelled`, `superseded` and `unknown`. `done` means the agent took the
+line; for a post, that it was stored in its group and rung; for `wake_again`, that the wake was
+queued to ring; and for `close_orphan`, that the pane closed. A guard that failed ends the try
+`refused` with `reason = "guard"` and `guard` naming the field or the `unless` word. A compaction or
+clear with `then_prompt` ends once: `step` is `line` when it ended before its follow-up was typed
+and `then` when it ended after.
+
+What a call does when its operation was called before depends on how that try ended:
+
+| The earlier try | The call |
+|---|---|
+| is still in flight | returns that try's `submission` and asks for nothing |
+| ended `done` | returns it as ended, with `already = true`, and asks for nothing |
+| ended `unknown` with `interrupted`, or at step `then` | returns it as ended: the work may have happened, and the daemon will not do it twice |
+| ended `refused`, `gave_up`, `cancelled` or `superseded` at step `line`, or `unknown` with `no_answer` | begins the next try, with a new `submission` |
+| was for other work, such as another pane | returns `refused` with `operation_reused` |
+
+So a plugin that wants something done once for each occasion puts the occasion in the name, as
+`"threshold:" .. pane.id .. ":" .. crossing`, and a plugin that wants it done at least once calls
+again under a new name after `interrupted`.
+
+A try for another machine is sent again by the daemon when the link returns, and the plugin does
+nothing. A try nobody answered by its deadline ends `unknown` with `no_answer`, and one that was
+never sent ends `gave_up` with `unreachable`.
+
+`pane:cancel(operation)` and `muster.cancel(operation)` take back an operation's queued work and
+return nothing. A cancel is not an intent: if it stops the try, that try ends `cancelled`.
 
 A guarded post is checked just before it is stored or sent to its group's home, and a context that
-changes after that is not caught. A retry of one that ended `lost` is not checked again.
+changes after that is not caught.
 
 `pane.facts` comes when a report changes the facts, not for every report. `resync` comes after
 events were dropped: what `muster.panes()`, `muster.groups()` and `muster.holding()` return is

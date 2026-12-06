@@ -16,7 +16,7 @@ t.case("an orphan closes only after resting for the settle", function()
   t.advance("9s")
   t.expect_no_intent()
   t.advance("1s")
-  t.expect_intent{ intent = "close_orphan", pane = pane, op = "close" }
+  t.expect_intent{ intent = "close_orphan", pane = pane, operation = "close:" .. pane.id }
 end)
 
 t.case("the person hears once about all the maker's helpers that are still running", function()
@@ -31,7 +31,7 @@ t.case("the person hears once about all the maker's helpers that are still runni
   assert(#intents == 1 and intents[1].intent == "tell_person")
   assert(intents[1].body:find("2 of its helpers", 1, true))
   assert(intents[1].body:find("beech, maple", 1, true))
-  t.finish("orphans", "done")
+  t.finish(intents[1], "done")
   t.advance("1m")
   t.expect_no_intent()
 end)
@@ -40,8 +40,8 @@ t.case("an orphan starting work before its guarded close gets another settle", f
   t.reach(false)
   local pane = helper(true)
   t.advance("10s")
-  t.expect_intent{ intent = "close_orphan", pane = pane }
-  t.finish("close", "refused", "not_at_rest")
+  local asked = t.expect_intent{ intent = "close_orphan", pane = pane }
+  t.finish(asked, "refused", { guard = "rest" })
   t.lifecycle(pane, { rest_since_ms = t.now_ms() })
   t.advance("9s")
   t.expect_no_intent()
@@ -55,14 +55,17 @@ t.case("an orphan notice is held while the person is out of reach", function()
   t.advance("15s")
   t.expect_no_intent()
   t.reach(true)
-  t.expect_intent{ intent = "tell_person", about = "p1", op = "orphans" }
+  local asked = t.expect_intent{ intent = "tell_person", about = "p1" }
+  assert(asked.operation:find("orphan:p1:", 1, true), asked.operation)
 end)
 
 t.case("the close names the rest episode that elapsed", function()
   local at_ms = t.now_ms()
   local pane = helper(true)
   t.advance("10s")
-  t.expect_intent{ intent = "close_orphan", pane = pane, expect_rest_since_ms = at_ms }
+  local asked = t.expect_intent{ intent = "close_orphan", pane = pane }
+  t.eq(asked.expect.rest, { since_ms = at_ms })
+  t.eq(asked.expect.orphan, { since_ms = at_ms, maker = "p1" })
 end)
 
 t.case("only helpers still running are named after the settle", function()

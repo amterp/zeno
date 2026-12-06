@@ -59,7 +59,26 @@ impl Line for Compaction {
         step: &Step,
         type_it: &mut dyn FnMut() -> bool,
     ) -> Dispatched {
+        let Some(starting) = shared.lock().compaction_starting(pane, step.serial) else {
+            return Dispatched::NotWanted;
+        };
+        if let Err(word) = crate::verbs::pane_is(shared, pane, &starting.expect) {
+            shared.lock().compaction_failed(pane, step.serial, word);
+            return Dispatched::NotWanted;
+        }
+        let begun = starting
+            .use_id
+            .is_none_or(|use_id| shared.plugins.verbs().started(&use_id, step.follow_up));
+        if !begun {
+            return Dispatched::NotWanted;
+        }
         shared.lock().compaction_dispatching(pane, step.serial, type_it)
+    }
+
+    fn press(shared: &Shared, pane: &str, step: &Step) -> bool {
+        let expect = shared.lock().compaction_expect(pane, step.serial);
+        let held = expect.is_none_or(|expect| crate::verbs::pane_is(shared, pane, &expect).is_ok());
+        shared.lock().compaction_may_press(pane, step.serial, held)
     }
 
     fn taken(shared: &Shared, pane: &str, step: &Step) {
@@ -102,8 +121,8 @@ impl Line for Compaction {
     }
 }
 
-/// Types each pane's compaction still wanted into its agent's prompt, and looks again at each
-/// typed earlier ([`typist::look`]).
+/// Gives up the compactions past their time, then types each pane's compaction still wanted
+/// into its agent's prompt and looks again at each typed earlier ([`typist::look`]).
 pub(crate) fn look(
     shared: &Shared,
     panes: &Panes,
@@ -113,5 +132,9 @@ pub(crate) fn look(
     moving: &mut Moving,
     next: &mut Option<Instant>,
 ) {
+    let typing: HashSet<String> = compacting.keys().cloned().collect();
+    if let Some(due) = shared.lock().give_up_compactions(now, &typing) {
+        super::doorbell::sooner(next, due);
+    }
     typist::look::<Compaction>(shared, panes, busy, now, compacting, moving, next);
 }

@@ -109,7 +109,12 @@ Muster's principles, adapted to that evidence:
   timing* is not injectable at all, so nothing may depend on it. *Transport faults* are the real case, and they
   enter at two places: a parser that takes a reader rather than a socket, fed recorded bytes cut wherever a test
   wants, covers truncation, split reads and malformed lines offline; and process control covers the rest, since
-  killing a real daemon ends a held-open subscription in 0.8 ms. A proxy that corrupted real traffic was
+  killing a real daemon ends a held-open subscription in 0.8 ms. A daemon that stops between writing a verb's
+  record and taking the step the record covers is the one case a kill cannot time, so a debug build reads
+  `MUSTER_DAEMON_VERBS_FAULT=exit-after:<record>` and exits as soon as a journal line of that kind is on the disk
+  (`binding`, `sent`, `queued`, `started`, `then`, `then-begun`, `ended`, `ending`); `tests/daemon/verbs.rs` restarts
+  it without the fault and reads how the verb ended. `MUSTER_DAEMON_CLOCK_OFFSET_MS` moves the clock bindings and
+  records are kept by, for two daemons whose clocks disagree. A proxy that corrupted real traffic was
   considered and rejected - it would reintroduce byte-level protocol emulation, which is the thing being deleted.
 - **Record reality, replay it as data.** Oracles come from capture, not belief: ANSI streams from real agent
   sessions, key encodings from real terminals, daemon event logs. Cases are text files a reviewer can read, in the

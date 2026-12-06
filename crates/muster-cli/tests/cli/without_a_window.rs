@@ -546,10 +546,10 @@ fn a_compaction_queued_says_what_it_waits_for(here: &Here) {
     assert_eq!(p3.map(|p3| &p3["compaction"]), Some(&json!("queued")), "{listed}");
     let behind = here.muster(&["pane", "compact", "--pane", "p3", "--unless-pending"]);
     let refused = refused_with(&behind, 1);
-    assert!(refused.contains("pending"), "{refused}");
+    assert!(refused.contains("guard pending"), "{refused}");
     let elsewhere = here.muster(&["pane", "clear", "p3", "--expect-session", "s-none"]);
     let refused = refused_with(&elsewhere, 1);
-    assert!(refused.contains("session_changed"), "{refused}");
+    assert!(refused.contains("guard session"), "{refused}");
     let nothing =
         ok(&here.muster(&["pane", "compact", "--pane", "p3", "--operation", "never", "--cancel"]));
     assert_eq!(nothing, "(nothing was queued under that operation)");

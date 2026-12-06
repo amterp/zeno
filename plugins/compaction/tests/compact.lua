@@ -18,14 +18,18 @@ t.case("compacts once per crossing", function()
   t.facts(otter, { context_used = 70 })
   t.expect_no_intent()
   t.facts(otter, { context_used = 80 })
-  t.expect_intent{ intent = "compact", pane = otter, op = "threshold", unless_pending = true }
-  t.finish("threshold", "done")
+  local first = t.expect_intent{
+    intent = "compact", pane = otter, unless = { "pending" },
+    expect = { context_generation = otter.context_generation },
+  }
+  t.finish(first, "done")
   t.facts(otter, { context_used = 95 })
   t.expect_no_intent()
   t.facts(otter, { context_used = 30 })
   t.expect_no_intent()
   t.facts(otter, { context_used = 85 })
-  t.expect_intent{ intent = "compact", pane = otter, op = "threshold" }
+  local second = t.expect_intent{ intent = "compact", pane = otter }
+  assert(second.operation ~= first.operation, "each crossing is an operation of its own")
 end)
 
 t.case("a threshold under 1 is off, and a fraction is rounded as the daemon shows it", function()
@@ -35,7 +39,7 @@ t.case("a threshold under 1 is off, and a fraction is rounded as the daemon show
   t.expect_no_intent()
   t.config{ compact_at = 80.4 }
   t.facts(otter, { context_used = 80 })
-  t.expect_intent{ intent = "compact", pane = otter, op = "threshold" }
+  t.expect_intent{ intent = "compact", pane = otter }
 end)
 
 t.case("asking again while the compaction is in flight asks nothing", function()
@@ -72,9 +76,9 @@ t.case("turning compact_at off takes back only the plugin's own compaction", fun
   t.config{ compact_at = 50 }
   local otter = agent()
   t.facts(otter, { context_used = 60 })
-  t.expect_intent{ intent = "compact", pane = otter, op = "threshold" }
+  local asked = t.expect_intent{ intent = "compact", pane = otter }
   t.config{ compact_at = "none" }
-  t.expect_intent{ intent = "cancel", pane = otter }
+  t.expect_cancel(asked.operation)
   t.config{ compact_at = 90 }
   t.expect_no_intent()
 end)
@@ -83,8 +87,8 @@ t.case("a person's compaction that replaced the plugin's counts as the crossing"
   t.config{ compact_at = 80 }
   local otter = agent()
   t.facts(otter, { context_used = 85 })
-  t.expect_intent{ intent = "compact", pane = otter }
-  t.finish("threshold", "superseded")
+  local asked = t.expect_intent{ intent = "compact", pane = otter }
+  t.finish(asked, "superseded")
   t.facts(otter, { context_used = 86 })
   t.expect_no_intent()
 end)
@@ -93,20 +97,20 @@ t.case("a compaction refused because one is pending counts as the crossing", fun
   t.config{ compact_at = 80 }
   local otter = agent()
   t.facts(otter, { context_used = 85 })
-  t.expect_intent{ intent = "compact", pane = otter }
-  t.finish("threshold", "refused", "pending")
+  local asked = t.expect_intent{ intent = "compact", pane = otter }
+  t.finish(asked, "refused", "pending")
   t.facts(otter, { context_used = 86 })
   t.expect_no_intent()
 end)
 
-t.case("a lost compaction is asked again", function()
+t.case("a compaction nobody answered is asked again under its name", function()
   t.config{ compact_at = 80 }
   local otter = agent()
   t.facts(otter, { context_used = 85 })
-  t.expect_intent{ intent = "compact", pane = otter }
-  t.finish("threshold", "lost")
-  t.eq(#t.intents(), 0, "a retry is the same submission, not a new one")
-  t.finish("threshold", "done")
+  local first = t.expect_intent{ intent = "compact", pane = otter }
+  t.advance("10m")
+  local again = t.expect_intent{ intent = "compact", pane = otter, operation = first.operation }
+  t.finish(again, "done")
   t.facts(otter, { context_used = 86 })
   t.expect_no_intent()
 end)
@@ -136,8 +140,8 @@ t.case("a pane crossing twice in ten minutes is compacted twice", function()
   t.config{ compact_at = 80 }
   local otter = agent()
   t.facts(otter, { context_used = 85 })
-  t.expect_intent{ intent = "compact", pane = otter }
-  t.finish("threshold", "done")
+  local asked = t.expect_intent{ intent = "compact", pane = otter }
+  t.finish(asked, "done")
   t.session(otter, "s1", "compacted")
   t.facts(otter, { context_used = 20 })
   t.advance("5m")
@@ -149,8 +153,8 @@ t.case("a clear that kept its session id starts afresh even when its event was l
   t.config{ compact_at = 80 }
   local otter = agent()
   t.facts(otter, { context_used = 85 })
-  t.expect_intent{ intent = "compact", pane = otter }
-  t.finish("threshold", "done")
+  local asked = t.expect_intent{ intent = "compact", pane = otter }
+  t.finish(asked, "done")
   t.drop_observations(1)
   t.session(otter, "s1", "cleared")
   t.facts(otter, { context_used = 90 })
@@ -170,8 +174,8 @@ t.case("a compaction refused for the pane's rate is asked again a minute later",
   t.config{ compact_at = 80 }
   local otter = agent()
   t.facts(otter, { context_used = 90 })
-  t.expect_intent{ intent = "compact", pane = otter }
-  t.finish("threshold", "refused", "rate_limited")
+  local asked = t.expect_intent{ intent = "compact", pane = otter }
+  t.finish(asked, "refused", "rate_limited")
   t.expect_no_intent()
   t.advance("1m")
   t.expect_intent{ intent = "compact", pane = otter }
@@ -181,13 +185,13 @@ t.case("a threshold back under the context while its cancel is on its way compac
   t.config{ compact_at = 80 }
   local otter = agent()
   t.facts(otter, { context_used = 90 })
-  t.expect_intent{ intent = "compact", pane = otter }
+  local asked = t.expect_intent{ intent = "compact", pane = otter }
   t.config{ compact_at = 95 }
-  t.expect_intent{ intent = "cancel", pane = otter }
+  t.expect_cancel(asked.operation)
   t.config{ compact_at = 80 }
   t.expect_no_intent()
-  t.finish("threshold", "cancelled")
-  t.expect_intent{ intent = "compact", pane = otter }
+  t.finish(asked, "cancelled")
+  t.expect_intent{ intent = "compact", pane = otter, operation = asked.operation }
 end)
 
 t.case("a pane the plugin is turned off for is not compacted, even when settings change", function()
@@ -204,7 +208,7 @@ t.case("turning the plugin off for a pane takes back its compaction not yet type
   t.config{ compact_at = 80 }
   local otter = agent()
   t.facts(otter, { context_used = 90 })
-  t.expect_intent{ intent = "compact", pane = otter }
+  local asked = t.expect_intent{ intent = "compact", pane = otter }
   t.pane_config(otter, { enabled = false })
-  t.expect_intent{ intent = "cancel", pane = otter }
+  t.expect_cancel(asked.operation)
 end)

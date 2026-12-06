@@ -1,0 +1,15 @@
+id = "program-requests-bind-operations"
+question = "How do a program's pane.compact, pane.clear, pane.type_when_ready and msg.wake_again requests relate to operations before api.operation and api.cancel exist?"
+tags = ["api", "daemon"]
+paths = ["crates/muster-daemon/src/api/intents.rs", "proto/muster_api.proto"]
+
+[[revisions]]
+id = "yzs5d3dm"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Each binds an operation under the name the program's Hello gave, with the name `guards.operation` gives or one generated for a request that names none, and is answered with `IntentOutcome`: pending once the acting daemon took the work up, or the one step it ended at. A program's compaction ranks as a person's: it replaces one already queued, which ends `superseded`. `Guards` carries `operation`, `expect`, `unless` and `give_up_after_ms`; its `cancel` and the `Submission` message are gone, as are `pane.close_orphan` and `msg.tell_person`, which only another machine's daemon sent. `PaneRequest.Guards` in the daemon protocol and the CLI's flags keep their shape and are mapped onto the same vocabulary by the daemon. Episode guards and `expect.holding` are not in the API's `Expect`."
+why = "One path for every caller is what makes a repeat safe the same way everywhere. The requests another daemon sent became `PeerFrame.verb_try`, so keeping them in the public schema would promise programs something no program uses. The CLI's grammar is outside the design's scope, so its flags stay."
+review = "Removes unreleased API requests and changes the answer of pane.compact and pane.clear from DONE once queued to an IntentOutcome."

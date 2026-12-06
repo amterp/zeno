@@ -19,7 +19,8 @@ muster.on("pane.facts", function(ev)
   local tokens = ev.facts.context_tokens
   if pane and pane.can.compact and pane.state == "idle" and tokens and tokens >= 120000 then
     pane:compact{
-      op = "tokens", focus = "the plan", expect_context = ev.context, unless_pending = true,
+      operation = "tokens:" .. pane.id .. ":" .. pane.context_generation, focus = "the plan",
+      expect = pane:expect("context_generation"), unless = { "pending" },
     }
   end
 end)

@@ -1,8 +1,11 @@
-use std::time::Duration;
+use std::collections::BTreeMap;
 
-use muster_lua::host::{Delivery, Expect, Group, Guards, Intent, Kind, Member, TypedAs};
+use muster_lua::host::{
+    Delivery, Group, Guards, Holding, HoldingPane, Intent, Kind, Member, Pane, TypedAs,
+};
 use muster_lua::runtime::Health;
 use muster_lua::testing::RecordingHost;
+use muster_verbs::{Ending, Episode, EpisodeWant, Expect, GuardWord, Reason, Scalar, Unless, Want};
 use serde_json::json;
 
 use crate::bench::Bench;
@@ -11,27 +14,40 @@ fn asked(bench: &Bench) -> Vec<Intent> {
     bench.host.recorded().submissions.iter().map(|submission| submission.intent.clone()).collect()
 }
 
+fn errors(bench: &Bench) -> Vec<BTreeMap<String, String>> {
+    bench.logged("plugin.handler.error")
+}
+
 #[test]
+#[expect(clippy::too_many_lines, reason = "one intent after another, each compared whole")]
 fn each_call_that_acts_reaches_the_host_as_its_intent() {
     let mut bench = Bench::running(
         "muster.on('pane.opened', function(ev) \
            local pane = muster.pane(ev.pane) \
-           pane:compact{ focus = 'the plan', then_prompt = 'carry on', expect_session = 's1', \
-                         expect_context = 4, unless_pending = true } \
-           pane:clear{ expect_session = false } \
-           pane:type_when_ready('wake up', { as = 'chore', give_up_after = '2m', op = 'wake' }) \
+           pane:compact{ focus = 'the plan', then_prompt = 'carry on', \
+                         expect = { session = 's1', context_generation = 4 }, unless = { 'pending' } } \
+           pane:clear{ expect = { session = false } } \
+           pane:type_when_ready('wake up', { as = 'chore', give_up_after = '2m', operation = 'wake' }) \
            pane:cancel('wake') \
-           pane:close_orphan() \
-           pane:tell_maker{ body = 'stuck' } \
+           pane:close_orphan{ expect = { rest = { since_ms = 5 }, orphan = false }, unless = { 'holding' } } \
+           pane:tell_maker{ body = 'stuck', expect = { state = 'idle', turn = 3 } } \
            muster.post{ to = pane, body = 'hello', delivery = 'when-idle' } \
-           muster.post{ group = 'g1', to = { 'otter', 'heron' }, body = 'all', alone = true, options = { 'yes', 'no' } } \
-           muster.tell_person{ body = 'look', about = pane, key = 'k', block = 77, options = { 'ok' } } \
-           muster.wake_again{ member = 'otter', group = 'g1', expect_first = 12 } \
+           muster.post{ group = 'g1', to = { 'otter', 'heron' }, body = 'all', alone = true, \
+                        options = { 'yes', 'no' }, unless = { 'out_of_reach' } } \
+           muster.tell_person{ body = 'look', about = pane, options = { 'ok' }, \
+                               give_up_at_ms = muster.now_ms() + 5000 } \
+           muster.wake_again{ member = 'otter', group = 'g1', expect = { holding = { \
+             group = 'g1', member = 'otter', first = 12, revision = 3, epoch = 1 } } } \
          end)",
     );
     bench.pane("otter");
     let pane = || "id-otter".to_string();
     let any = Guards::default;
+    let expecting = |expect: Expect| Guards { expect, ..any() };
+    let episodes = |wanted: Vec<(Episode, EpisodeWant)>| Expect {
+        episodes: wanted.into_iter().collect(),
+        ..Expect::default()
+    };
     assert_eq!(
         asked(&bench),
         [
@@ -40,30 +56,50 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 focus: Some("the plan".into()),
                 then: Some("carry on".into()),
                 guards: Guards {
-                    expect_session: Expect::Is("s1".into()),
-                    expect_context: Some(4),
-                    unless_pending: true
+                    expect: Expect {
+                        session: Some(Want::Is("s1".into())),
+                        context_generation: Some(Want::Is(4)),
+                        ..Expect::default()
+                    },
+                    unless: vec![Unless::Pending],
+                    give_up_after_ms: None,
                 },
             },
             Intent::Clear {
                 pane: pane(),
                 then: None,
-                guards: Guards { expect_session: Expect::NoSession, ..any() }
+                guards: expecting(Expect { session: Some(Want::Absent), ..Expect::default() }),
             },
             Intent::TypeWhenReady {
                 pane: pane(),
                 text: "wake up".into(),
                 typed_as: TypedAs::Chore,
-                guards: any(),
-                give_up_after: Duration::from_mins(2),
+                guards: Guards { give_up_after_ms: Some(120_000), ..any() },
             },
-            Intent::Cancel { pane: pane(), op: "wake".into() },
-            Intent::CloseOrphan { pane: pane(), expect_rest_since_ms: None },
+            Intent::CloseOrphan {
+                pane: pane(),
+                guards: Guards {
+                    expect: episodes(vec![
+                        (
+                            Episode::Rest,
+                            EpisodeWant::Fields(BTreeMap::from([(
+                                "since_ms".to_string(),
+                                Scalar::Int(5),
+                            )])),
+                        ),
+                        (Episode::Orphan, EpisodeWant::Absent),
+                    ]),
+                    unless: vec![Unless::Holding],
+                    give_up_after_ms: None,
+                },
+            },
             Intent::TellMaker {
                 helper: pane(),
                 body: "stuck".into(),
-                expect_lifecycle_revision: None,
-                delivery_key: None,
+                guards: expecting(Expect {
+                    state: Some(Want::Is("idle".into())),
+                    ..episodes(vec![(Episode::Turn, EpisodeWant::Number(3))])
+                }),
             },
             Intent::Post {
                 pane: Some(pane()),
@@ -73,9 +109,6 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 delivery: Some(Delivery::WhenIdle),
                 alone: false,
                 options: vec![],
-                expect_holding: None,
-                delivery_key: None,
-                unless_busy: false,
                 guards: any(),
             },
             Intent::Post {
@@ -86,91 +119,139 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 delivery: None,
                 alone: true,
                 options: vec!["yes".into(), "no".into()],
-                expect_holding: None,
-                delivery_key: None,
-                unless_busy: false,
-                guards: any(),
+                guards: Guards { unless: vec![Unless::OutOfReach], ..any() },
             },
             Intent::TellPerson {
                 body: "look".into(),
                 about: Some(pane()),
                 options: vec!["ok".into()],
-                key: Some("k".into()),
-                block: Some(77),
-                orphaned_at_ms: None,
-                delivery_key: None,
-                expect_holding: None,
-                unless_holding: false,
+                guards: Guards { give_up_after_ms: Some(5000), ..any() },
             },
-            Intent::WakeAgain { member: "otter".into(), group: "g1".into(), expect_first: 12 },
+            Intent::WakeAgain {
+                member: "otter".into(),
+                group: "g1".into(),
+                guards: expecting(Expect {
+                    holding: Some(Want::Is(muster_verbs::Holding {
+                        group: "g1".into(),
+                        member: "otter".into(),
+                        first: 12,
+                        revision: 3,
+                        epoch: 1,
+                        stale: false,
+                    })),
+                    ..Expect::default()
+                }),
+            },
         ],
         "{:?}",
-        bench.logged("plugin.handler.error")
+        errors(&bench)
     );
-    assert_eq!(bench.logged("plugin.intent").len(), 10);
+    assert_eq!(bench.logged("plugin.intent").len(), 9);
+    assert_eq!(bench.host.recorded().cancelled, ["wake"], "a cancel is no intent");
 }
 
-#[test]
-fn an_operation_still_in_flight_is_not_submitted_twice() {
-    let mut bench = Bench::running(
-        "muster.on('pane.facts', function(ev) \
-           print(muster.pane(ev.pane):compact{ op = 'threshold' }) end) \
-         muster.on('intent.done', function(ev) print(ev.op, ev.intent, ev.outcome, ev.reason, ev.pane, ev.id) end)",
-    );
-    let (otter, heron) = (bench.pane("otter"), bench.pane("heron"));
-    bench.facts(&otter, json!({}));
-    bench.facts(&otter, json!({}));
-    bench.facts(&heron, json!({}));
-    assert_eq!(asked(&bench).len(), 2, "the same op on two panes is two operations");
-
-    let done = {
-        let mut recorded = bench.host.recorded();
-        recorded.finish(1, "refused", Some("pending"));
-        recorded.completions.pop_front().unwrap()
-    };
-    bench.runtime.deliver(done);
-    bench.facts(&otter, json!({}));
-    assert_eq!(asked(&bench).len(), 3);
-    assert_eq!(
-        bench.printed(),
-        // Each call returns its submission's id; the repeat while in flight returns the same.
-        ["1", "1", "2", "threshold\tcompact\trefused\tpending\tid-otter\t1", "3"]
-    );
-}
+const REPEATS: &str = "muster.on('pane.facts', function(ev) \
+     local intent = muster.pane(ev.pane):compact{ operation = ev.facts.operation or 'threshold' } \
+     print(intent.submission, intent.operation, intent.intent, intent.pane, intent.outcome, \
+           intent.reason, intent.already) end) \
+   muster.on('intent.ended', function(ev) \
+     print('ended', ev.operation, ev.submission, ev.intent, ev.pane, ev.outcome, ev.reason, \
+           ev.guard, ev.step, ev.already, ev.session, ev.context_generation, ev.id, ev.op) end)";
 
 #[test]
-fn two_panes_nudged_under_one_op_are_two_submissions_each_ending_for_its_own_pane() {
-    let mut bench = Bench::running(
-        "muster.on('pane.facts', function(ev) \
-           print(muster.post{ to = ev.pane, op = 'nudge', unless_pending = true, body = 'soon' }) end) \
-         muster.on('intent.done', function(ev) print(ev.op, ev.id, ev.pane, ev.outcome) end)",
-    );
-    let (otter, heron) = (bench.pane("otter"), bench.pane("heron"));
+fn a_call_while_a_try_is_in_flight_returns_the_same_intent_and_submits_nothing() {
+    let mut bench = Bench::running(REPEATS);
+    let otter = bench.pane("otter");
     bench.facts(&otter, json!({}));
-    bench.facts(&heron, json!({}));
     bench.facts(&otter, json!({}));
-    let about: Vec<Option<String>> =
-        asked(&bench).into_iter().map(|intent| intent.pane().map(str::to_string)).collect();
-    assert_eq!(about, [Some("id-otter".to_string()), Some("id-heron".to_string())]);
-
-    let finish = |bench: &mut Bench, id: u64| {
-        let done = {
-            let mut recorded = bench.host.recorded();
-            recorded.finish(id, "done", None);
-            recorded.completions.pop_front().unwrap()
-        };
-        bench.runtime.deliver(done);
-    };
-    finish(&mut bench, 2);
-    bench.facts(&heron, json!({}));
-    // The first nudge ends after a second went out for the other pane under the same op.
-    finish(&mut bench, 1);
+    assert_eq!(asked(&bench).len(), 1);
     assert_eq!(
         bench.printed(),
-        ["1", "2", "1", "nudge\t2\tid-heron\tdone", "3", "nudge\t1\tid-otter\tdone"],
+        ["1\tthreshold\tcompact\tid-otter\tnil\tnil\tnil"; 2],
         "{:?}",
-        bench.logged("plugin.handler.error")
+        errors(&bench)
     );
+}
+
+#[test]
+fn an_operations_name_is_the_plugins_whatever_the_pane() {
+    let mut bench = Bench::running(REPEATS);
+    let (otter, heron) = (bench.pane("otter"), bench.pane("heron"));
+    bench.facts(&otter, json!({}));
+    bench.facts(&heron, json!({}));
+    bench.facts(&heron, json!({ "operation": "threshold:heron" }));
+    assert_eq!(asked(&bench).len(), 2, "the name used for another pane began nothing");
+    assert_eq!(
+        bench.printed(),
+        [
+            "1\tthreshold\tcompact\tid-otter\tnil\tnil\tnil",
+            // Refused at the call: no try began, so there is no submission.
+            "nil\tthreshold\tcompact\tid-heron\trefused\toperation_reused\tnil",
+            "2\tthreshold:heron\tcompact\tid-heron\tnil\tnil\tnil",
+        ],
+        "{:?}",
+        errors(&bench)
+    );
+}
+
+#[test]
+fn a_try_ends_once_and_what_a_repeat_does_follows_from_how() {
+    let mut bench = Bench::running(REPEATS);
+    let otter = bench.pane("otter");
+    bench.facts(&otter, json!({}));
+    bench.finish(1, Ending::guard(GuardWord::Pending));
+    // An ending that did nothing lets the repeat begin the next try.
+    bench.facts(&otter, json!({}));
+    bench.finish(2, Ending::done());
+    // The operation acted, so every repeat is answered from what is remembered.
+    bench.facts(&otter, json!({}));
+    assert_eq!(asked(&bench).len(), 2);
+    assert_eq!(
+        bench.printed(),
+        [
+            "1\tthreshold\tcompact\tid-otter\tnil\tnil\tnil",
+            "ended\tthreshold\t1\tcompact\tid-otter\trefused\tguard\tpending\tline\tnil\tnil\tnil\tnil\tnil",
+            "2\tthreshold\tcompact\tid-otter\tnil\tnil\tnil",
+            "ended\tthreshold\t2\tcompact\tid-otter\tdone\tnil\tnil\tline\tnil\tnil\tnil\tnil\tnil",
+            "2\tthreshold\tcompact\tid-otter\tdone\tnil\ttrue",
+        ],
+        "{:?}",
+        errors(&bench)
+    );
+}
+
+#[test]
+fn a_compaction_with_a_prompt_after_it_ends_once() {
+    let mut bench = Bench::running(
+        "muster.on('pane.facts', function(ev) \
+           muster.pane(ev.pane):compact{ operation = 'c', then_prompt = 'carry on' } end) \
+         muster.on('intent.ended', function(ev) print(ev.outcome, ev.reason, ev.step) end)",
+    );
+    let otter = bench.pane("otter");
+    bench.facts(&otter, json!({}));
+    bench.finish(1, Ending::unknown(Reason::Interrupted).at(muster_verbs::Step::Then));
+    assert_eq!(bench.printed(), ["unknown\tinterrupted\tthen"], "{:?}", errors(&bench));
+}
+
+#[test]
+fn a_call_with_no_operation_gets_a_name_no_other_call_has() {
+    let mut bench = Bench::running(
+        "muster.on('pane.facts', function(ev) print(muster.pane(ev.pane):clear().operation) end)",
+    );
+    let otter = bench.pane("otter");
+    bench.facts(&otter, json!({}));
+    bench.facts(&otter, json!({}));
+    // The names of a plugin loaded again must not meet the ones still in flight.
+    bench.load(&[crate::bench::plugin(
+        "subject",
+        "muster.on('pane.facts', function(ev) print(muster.pane(ev.pane):clear().operation) end)",
+    )]);
+    bench.facts(&otter, json!({}));
+    let names = bench.printed();
+    assert_eq!(names.len(), 3, "{:?}", errors(&bench));
+    assert!(names.iter().all(|name| name.starts_with('#') && name.len() == 17), "{names:?}");
+    assert!(names[0] != names[1] && names[1] != names[2] && names[0] != names[2], "{names:?}");
+    assert_eq!(asked(&bench).len(), 3);
 }
 
 /// A guarded post to a member of a group, named as the group names it, is about the member's
@@ -179,9 +260,8 @@ fn two_panes_nudged_under_one_op_are_two_submissions_each_ending_for_its_own_pan
 fn a_guarded_post_to_a_group_member_by_name_is_about_the_members_pane() {
     let mut bench = Bench::running(
         "muster.on('pane.facts', function(ev) \
-           print(muster.post{ group = 'g', to = 'builder', expect_session = 's1', body = 'a' }) \
-           print(muster.post{ group = 'g', to = { 'builder' }, unless_pending = true, \
-                              body = 'b' }) end)",
+           muster.post{ group = 'g', to = 'builder', expect = { session = 's1' }, body = 'a' } \
+           muster.post{ group = 'g', to = { 'builder' }, unless = { 'pending' }, body = 'b' } end)",
     );
     let otter = bench.pane("otter");
     bench.host.recorded().world.groups.push(Group {
@@ -197,22 +277,117 @@ fn a_guarded_post_to_a_group_member_by_name_is_about_the_members_pane() {
     bench.facts(&otter, json!({}));
     let about: Vec<Option<String>> =
         asked(&bench).into_iter().map(|intent| intent.pane().map(str::to_string)).collect();
+    assert_eq!(about, [Some(otter.id.clone()), Some(otter.id)], "{:?}", errors(&bench));
+}
+
+#[test]
+fn pane_expect_builds_the_guard_from_the_panes_record() {
+    let mut bench = Bench::running(
+        "muster.on('pane.facts', function(ev) \
+           local pane = muster.pane(ev.pane) \
+           pane:close_orphan{ expect = pane:expect('session', 'maker', 'state', 'context_generation', \
+             'compacting_itself', 'rest', 'block', 'wait') } \
+           local ok, why = pcall(pane.expect, pane, 'colour') \
+           print(ok, why) \
+         end)",
+    );
+    let otter = bench.pane_like(Pane {
+        callsign: "otter".into(),
+        session: Some("s1".into()),
+        context_generation: 4,
+        rest_since_ms: Some(77),
+        wait: Some(muster_lua::host::Wait { reason: "ci".into(), since_ms: 50, ran_out: true }),
+        ..Pane::default()
+    });
+    bench.facts(&otter, json!({}));
+    let fields = |fields: Vec<(&str, Scalar)>| {
+        EpisodeWant::Fields(
+            fields.into_iter().map(|(name, value)| (name.to_string(), value)).collect(),
+        )
+    };
     assert_eq!(
-        about,
-        [Some(otter.id.clone()), Some(otter.id)],
+        asked(&bench),
+        [Intent::CloseOrphan {
+            pane: otter.id,
+            guards: Guards {
+                expect: Expect {
+                    session: Some(Want::Is("s1".into())),
+                    maker: Some(Want::Absent),
+                    state: Some(Want::Is("unknown".into())),
+                    compacting_itself: Some(false),
+                    context_generation: Some(Want::Is(4)),
+                    episodes: BTreeMap::from([
+                        (Episode::Rest, fields(vec![("since_ms", Scalar::Int(77))])),
+                        (Episode::Block, EpisodeWant::Absent),
+                        (
+                            Episode::Wait,
+                            fields(vec![
+                                ("since_ms", Scalar::Int(50)),
+                                ("reason", Scalar::Text("ci".into())),
+                                ("ran_out", Scalar::Bool(true)),
+                            ]),
+                        ),
+                    ]),
+                    ..Expect::default()
+                },
+                ..Guards::default()
+            },
+        }],
         "{:?}",
-        bench.logged("plugin.handler.error")
+        errors(&bench)
+    );
+    let printed = bench.printed();
+    assert!(printed[0].starts_with("false\t"), "{printed:?}");
+    assert!(printed[0].contains("`colour` is not a field of a pane a guard names"), "{printed:?}");
+}
+
+#[test]
+fn a_holding_a_plugin_read_is_a_guard_as_it_is() {
+    let mut bench = Bench::running(
+        "muster.on('pane.facts', function() \
+           local held = muster.holding()[1] \
+           muster.wake_again{ member = held.member, group = held.group, expect = { holding = held } } \
+           muster.tell_person{ body = 'gone', expect = { holding = false } } \
+         end)",
+    );
+    let otter = bench.pane("otter");
+    bench.host.recorded().holdings.push(Holding {
+        member: "otter".into(),
+        group: "g1".into(),
+        first: 12,
+        stale: true,
+        pane_facts: Some(HoldingPane { revision: 3, epoch: 2, ..HoldingPane::default() }),
+        ..Holding::default()
+    });
+    bench.facts(&otter, json!({}));
+    let guards: Vec<Option<Want<muster_verbs::Holding>>> =
+        asked(&bench).iter().map(|intent| intent.guards().expect.holding.clone()).collect();
+    assert_eq!(
+        guards,
+        [
+            Some(Want::Is(muster_verbs::Holding {
+                group: "g1".into(),
+                member: "otter".into(),
+                first: 12,
+                revision: 3,
+                epoch: 2,
+                stale: true,
+            })),
+            Some(Want::Absent),
+        ],
+        "{:?}",
+        errors(&bench)
     );
 }
 
 #[test]
-fn a_refusal_is_returned_as_nil_and_its_reason() {
+fn a_call_that_is_refused_returns_an_intent_and_a_publication_nil_and_its_reason() {
     let mut bench = Bench::running(
         "muster.on('pane.opened', function(ev) \
            local pane = muster.pane(ev.pane) \
            for n = 1, 257 do \
-             local op, why = pane:compact{ op = 'op' .. n } \
-             if not op then print(n, op, why) end \
+             local intent = pane:compact{ operation = 'op' .. n } \
+             if intent.outcome then print(n, intent.submission, intent.outcome, intent.reason) end \
            end \
            for n = 1, 5 do \
              local ok, why = pane:decorate('badge' .. n, { badge = 'b' .. n }) \
@@ -221,40 +396,138 @@ fn a_refusal_is_returned_as_nil_and_its_reason() {
            print(pane:decorate('long', { badge = string.rep('x', 25) })) \
            print(muster.set_record('big', 'k', string.rep('x', 17000))) \
            print(muster.emit('test', 'big', { text = string.rep('x', 17000) })) \
-           print(muster.retry{ id = 99999 }) \
+           print(muster.retry) \
          end)",
     );
     bench.pane("otter");
     assert_eq!(
         bench.printed(),
         [
-            "257\tnil\tqueue_full",
+            "257\tnil\trefused\tqueue_full",
             "5\tnil\ttoo_many_decorations",
             "nil\tdecoration_too_long",
             "nil\trecord_too_large",
             "nil\tevent_too_large",
-            "nil\tunknown_submission",
+            "nil",
         ],
         "{:?}",
-        bench.logged("plugin.handler.error")
+        errors(&bench)
     );
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "a table of calls and the error each raises")]
 fn a_wrong_argument_raises_and_counts_against_the_handler() {
-    for (wrong, says) in [
-        ("pane:compact{ focus = 5 }", "pane:compact: `focus` must be a string, and is 5"),
-        ("pane:compact{ colour = 'red' }", "pane:compact: `colour` is not an option it takes"),
-        ("pane:type_when_ready('x', { as = 'person' })", "`as` must be \"ring\" or \"chore\""),
-        ("pane:type_when_ready('x', { give_up_after = 30 })", "a duration is a string with a unit"),
-        ("muster.post{ body = 'nobody' }", "muster.post: `to` or `group` is required"),
-        ("muster.wake_again{ member = 'a', group = 'g' }", "`expect_first` is required"),
-        ("pane:decorate('k', { badge = 'a', status = 'b' })", "and this has two"),
-        ("pane:decorate('k', { badge = 'a', progress_percent = 50 })", "goes with a status"),
-        ("muster.schedule{ key = 'k' }", "give `after`, a duration, or `at_ms`"),
-        ("muster.emit('test', 'Not A Name')", "is not an event name"),
-        ("muster.set_record('ns', 'k', nil)", "a record needs a value"),
-    ] {
+    let mut cases = vec![
+        (
+            "pane:compact{ focus = 5 }",
+            "pane:compact: `focus` must be a string, and is 5".to_string(),
+        ),
+        (
+            "pane:compact{ colour = 'red' }",
+            "pane:compact: `colour` is not an option it takes".into(),
+        ),
+        (
+            "pane:type_when_ready('x', { as = 'person' })",
+            "`as` must be \"ring\" or \"chore\"".into(),
+        ),
+        (
+            "pane:type_when_ready('x', { give_up_after = 30 })",
+            "a duration is a string with a unit".into(),
+        ),
+        (
+            "pane:compact{ give_up_after = '1m', give_up_at_ms = 5 }",
+            "give `give_up_after`, a duration, or `give_up_at_ms`, a time, and not both".into(),
+        ),
+        ("pane:compact{ operation = '' }", "`operation` is a name, and is empty".into()),
+        ("muster.post{ body = 'nobody' }", "muster.post: `to` or `group` is required".into()),
+        (
+            "pane:compact{ expect = 'idle' }",
+            "`expect` must be a table of the fields expected".into(),
+        ),
+        (
+            "pane:compact{ expect = { colour = 'red' } }",
+            "`expect.colour` is not a field a guard names".into(),
+        ),
+        (
+            "pane:compact{ expect = { session = 5 } }",
+            "`expect.session` must be a string, or false for none".into(),
+        ),
+        (
+            "pane:compact{ expect = { rest = 'long' } }",
+            "`expect.rest` must be the episode's number".into(),
+        ),
+        (
+            "pane:compact{ unless = { 'busy' } }",
+            "`unless` takes pending, out_of_reach and holding".into(),
+        ),
+        // A guard the verb does not take is a mistake in the call, and is named.
+        (
+            "pane:compact{ unless = { 'out_of_reach' } }",
+            "pane:compact: it takes no `out_of_reach` guard".into(),
+        ),
+        (
+            "pane:close_orphan{ unless = { 'pending' } }",
+            "pane:close_orphan: it takes no `pending` guard".into(),
+        ),
+        (
+            "muster.wake_again{ member = 'a', group = 'g', expect = { session = 's' } }",
+            "muster.wake_again: it takes no `session` guard".into(),
+        ),
+        (
+            "pane:compact{ expect = { holding = { group = 'g', member = 'a', first = 1, revision = 1, epoch = 1 } } }",
+            "pane:compact: it takes no `holding` guard".into(),
+        ),
+        (
+            "muster.tell_person{ body = 'b', expect = { holding = { group = 'g' } } }",
+            "`expect.holding` has no `member`".into(),
+        ),
+        (
+            "muster.tell_person{ body = 'b', unless = { 'holding' } }",
+            "a guard on a pane needs `about`".into(),
+        ),
+        (
+            "muster.post{ to = { 'a', 'b' }, body = 'b', expect = { session = 's' } }",
+            "a guard on a pane needs `to` to be one pane".into(),
+        ),
+        ("pane:cancel(5)", "pane:cancel: expected the operation's name".into()),
+        ("pane:expect()", "pane:expect: name the fields to expect".into()),
+        ("pane:decorate('k', { badge = 'a', status = 'b' })", "and this has two".into()),
+        ("pane:decorate('k', { badge = 'a', progress_percent = 50 })", "goes with a status".into()),
+        ("muster.schedule{ key = 'k' }", "give `after`, a duration, or `at_ms`".into()),
+        ("muster.emit('test', 'Not A Name')", "is not an event name".into()),
+        ("muster.set_record('ns', 'k', nil)", "a record needs a value".into()),
+    ];
+    // Muster is before version one: an option that is gone is an error, and is not kept working.
+    let gone = [
+        "op",
+        "cancels",
+        "expect_session",
+        "expect_context",
+        "expect_no_session",
+        "unless_pending",
+        "unless_busy",
+        "unless_holding",
+        "expect_holding",
+        "expect_first",
+        "expect_rest_since_ms",
+        "expect_lifecycle_revision",
+        "delivery_key",
+        "key",
+        "block",
+        "orphaned_at_ms",
+    ];
+    let calls: Vec<String> = gone
+        .iter()
+        .map(|option| format!("muster.tell_person{{ body = 'b', about = pane, {option} = 1 }}"))
+        .collect();
+    for (option, call) in gone.iter().zip(&calls) {
+        cases.push((
+            call.as_str(),
+            format!("muster.tell_person: `{option}` is not an option it takes"),
+        ));
+    }
+    for (wrong, says) in cases {
         let mut bench = Bench::running(&format!(
             "muster.on('pane.facts', function(ev) local pane = muster.pane(ev.pane) {wrong} end)"
         ));
@@ -265,7 +538,7 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
         let status = bench.status("subject");
         assert_eq!(status.health, Health::Degraded, "{wrong}");
         assert!(
-            status.disabled[0].last_error.contains(says),
+            status.disabled[0].last_error.contains(&says),
             "{wrong}: {}",
             status.disabled[0].last_error
         );
@@ -274,7 +547,7 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
 }
 
 #[test]
-fn a_host_that_refuses_everything_says_disabled() {
+fn a_host_that_refuses_everything_refuses_each_call() {
     let mut bench = Bench::running("");
     bench.host = RecordingHost::refusing();
     let mut runtime = muster_lua::Runtime::new(
@@ -287,7 +560,9 @@ fn a_host_that_refuses_everything_says_disabled() {
     runtime.load(
         &[crate::bench::plugin(
             "subject",
-            "muster.on('resync', function() print(muster.post{ to = 'otter', body = 'hi' }) end)",
+            "muster.on('resync', function() \
+               local intent = muster.post{ to = 'otter', body = 'hi' } \
+               print(intent.submission, intent.outcome) end)",
         )],
         &muster_lua::host::Settings::default(),
     );
@@ -303,7 +578,7 @@ fn a_host_that_refuses_everything_says_disabled() {
         .filter(|record| record.event == "plugin.print")
         .map(|record| record.fields["text"].clone())
         .collect();
-    assert_eq!(printed, ["nil\tdisabled"]);
+    assert_eq!(printed, ["nil\trefused"]);
 }
 
 #[test]
@@ -321,7 +596,7 @@ fn what_a_plugin_reads_in_one_handler_is_one_snapshot() {
         recorded.world.machine.name = "mini".into();
         recorded.world.machine.home = "/home/me".into();
     }
-    let dir = |callsign: &str, directory: &str| muster_lua::host::Pane {
+    let dir = |callsign: &str, directory: &str| Pane {
         callsign: callsign.into(),
         directory: directory.into(),
         ..Default::default()

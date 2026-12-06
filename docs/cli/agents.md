@@ -317,9 +317,11 @@ asks for none. `--expect-context` names the pane's context generation, a number 
 time its agent starts a new context, which the API gives as `Pane.context` (`muster docs api`).
 `--unless-pending` refuses when a compaction, a clear or the prompt after one already waits. Each
 is checked when the daemon takes the request and again just before it types it: a request
-refused says which guard failed, `session_changed`, `context_changed` or `pending`, and one whose
-pane moved on before it was typed is dropped. `--operation` names the work, and the same command
-with `--cancel` takes it back if it has not been typed yet, leaving whatever somebody else queued.
+refused says which guard failed, as `guard session`, `guard context_generation` or
+`guard pending`, and one whose pane moved on before it was typed is dropped. `--operation` names
+the work, and the same command with `--cancel` takes it back if it has not been typed yet, leaving
+whatever somebody else queued. A repeat under the name while the work is queued queues nothing,
+and after it was typed says so and types nothing again.
 `pane clear` takes the same flags. A request with any of them is refused, saying so, on a daemon
 too old to check them, rather than typed regardless.
 

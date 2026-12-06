@@ -116,20 +116,22 @@
 // group kept on another machine is also remembered by the daemon that sent it, which sends a
 // retry to the same home; that record, like the panes', may lose its last second to a crash.
 //
-// ## Submissions
+// ## Operations on verbs
 //
-// Since 0.8, a plugin's intents can be asked for as requests, so that a daemon can carry one to
-// the machine that owns its pane: `pane.type_when_ready`, `pane.close_orphan`, `msg.wake_again`,
-// `msg.tell_person`, and `pane.compact` and `pane.clear` with a `submission`. Each carries a
-// Submission, which plays an operation id's part with a shorter memory: the daemon keeps it for 10
-// minutes after the intent ends, and not across a restart. A repeat under it is never carried out
-// twice while it is kept, and is answered with what the first came to so far.
+// Since 0.8, a program can ask for what a plugin's intents do: `pane.compact`, `pane.clear`,
+// `pane.type_when_ready` and `msg.wake_again`. Each may name an `operation`, which the daemon
+// binds, under the name the program's Hello gave, to the pane or member the request is for. While
+// the work it began has not ended, a repeat under the name is answered as the first was and
+// queues nothing; once it has ended `done`, a repeat does nothing more and says so with
+// `already`; after any other ending a repeat tries again. A name bound to one pane is INVALID,
+// `operation_reused`, for another. The daemon keeps a name for 24 hours after its work ended, and
+// across a restart. A request that names no operation is given one no other request has.
 //
-// Each is answered with an IntentOutcome once the daemon has carried the intent as far as it goes
-// at once: DONE, or REFUSED with the reason word in `reason` when its first step was refused, and
-// NOT_FOUND for a pane this daemon does not run. A step that ends later, such as a compaction
-// typed once its agent is idle, is learned by asking again. Each acts on what the daemon asked
-// holds, and is never carried to another machine for a program: ask the daemon running the pane.
+// Each is answered with an IntentOutcome once the daemon that runs the pane has taken the work
+// up or ended it: DONE, or REFUSED with the reason word in `reason` when it was refused, and
+// NOT_FOUND for a pane no daemon this one reaches runs. A request for a pane on a linked machine
+// is sent to that machine's daemon by this one. Work that ends later, such as a compaction typed
+// once its agent is idle, is learned by asking again under the same operation.
 //
 // ## Subscribing
 //
@@ -450,13 +452,13 @@ message PaneRequest {
     SendToPane send = 2;
     // "pane.close": answered DONE, or REFUSED NOT_FOUND for a pane already gone.
     ClosePane close = 3;
-    // "pane.compact": answered DONE once the compaction is queued.
+    // "pane.compact": answered with IntentOutcome.
     CompactAgent compact = 4;
     // "pane.restart": answered with RestartedAgent.
     RestartAgent restart = 5;
     // "pane.reopen", since 0.3: answered with MadePane.
     ReopenPane reopen = 6;
-    // "pane.clear", since 0.5: answered DONE once the clear is queued.
+    // "pane.clear", since 0.5: answered with IntentOutcome.
     ClearAgent clear = 7;
     // "pane.new_canvas", since 0.6: answered with MadePane.
     NewCanvas new_canvas = 8;
@@ -466,9 +468,9 @@ message PaneRequest {
     ReadCanvas read_canvas = 10;
     // "pane.type_when_ready", since 0.8: answered with IntentOutcome.
     TypeWhenReady type_when_ready = 11;
-    // "pane.close_orphan", since 0.8: answered with IntentOutcome.
-    CloseOrphan close_orphan = 12;
   }
+  // An unreleased request, which only another machine's daemon sent.
+  reserved 12;
 }
 
 // A pane running a command in a directory, as `muster pane new --run` makes one. It gets a tab
@@ -649,32 +651,44 @@ message CompactAgent {
   // A prompt typed once the compaction has run. Empty is none.
   string then = 3;
   // Since 0.8, on a daemon whose features list "pane.guards": what must still hold for it to be
-  // queued, and the name it is queued under.
+  // typed, and the operation it is queued under.
   Guards guards = 4;
-  // Since 0.8, on a daemon whose features list the option "pane.compact.submission": answered
-  // with IntentOutcome, as the header's "Submissions" says, rather than DONE once queued.
-  Submission submission = 5;
+  reserved 5;
 }
 
-// What a compaction or a clear asks of the pane before it is queued, checked by the daemon that
-// owns the pane against the pane as it is then. A guard that fails is REFUSED, its reason starting
-// with the guard's word: `session_changed`, `context_changed` or `pending`. The session and
-// context are checked again before the line is typed, and a line whose pane moved meanwhile is
-// dropped.
+// What a request asks of its pane, checked by the daemon that runs the pane as the work is taken
+// up and again before each line is typed. A guard that fails is REFUSED, its reason `guard` and
+// the word of what failed beside it: a field of `expect`, or a word of `unless`.
 message Guards {
-  // The session the pane's agent must still be in (`Pane.session`).
-  optional string expect_session = 1;
-  // The pane's agent must be in no session.
-  bool expect_no_session = 2;
-  // The pane's context generation (`Pane.context_generation`) must still be this one.
-  optional uint64 expect_context = 3;
-  // Refused while the pane already has a compaction, a clear, or the prompt after one queued.
-  bool unless_pending = 4;
-  // The name the work is queued under, which `cancel` takes back by. A client names its own.
+  reserved 1, 2, 3, 4, 6;
+  // The operation the work is bound to, as the header's "Operations on verbs" says.
   optional string operation = 5;
-  // Takes back the work queued under `operation` instead of queuing any, if it is not typed yet:
-  // DONE whether or not there was any. Work queued by somebody else is never taken back.
-  bool cancel = 6;
+  // What the pane must still be.
+  Expect expect = 26;
+  // Conditions that refuse the work as it is taken up: `pending`, while the pane has a
+  // compaction, a clear, a line or the prompt after one queued; `holding`, while the member in
+  // the pane holds a message unread.
+  repeated string unless = 27;
+  // How long the daemon tries before it gives the work up. 0 is 10 minutes.
+  uint64 give_up_after_ms = 28;
+}
+
+// Fields of a pane with the values the client read from it. A field left out is not compared.
+message Expect {
+  // `Pane.session`.
+  optional string session = 1;
+  // `Pane.harness`.
+  optional string harness = 2;
+  // The pane that made this one, by its id.
+  optional string maker = 3;
+  // `Pane.state`, as `muster window` prints it.
+  optional string state = 4;
+  // The agent's harness is compacting its context by itself.
+  optional bool compacting_itself = 5;
+  // `Pane.context_generation`.
+  optional uint64 context_generation = 6;
+  // The fields above the pane must not have, by name: `session` for an agent in no session.
+  repeated string absent = 7;
 }
 
 // Clearing the context of the agent in a pane, which begins a new session in its harness, typed
@@ -690,37 +704,21 @@ message ClearAgent {
   string then = 2;
   // Since 0.8, as CompactAgent's.
   Guards guards = 3;
-  // Since 0.8, as CompactAgent's, with the option "pane.clear.submission".
-  Submission submission = 4;
-}
-
-// One submission of a plugin's intent, which a daemon carries out once however often it is asked:
-// a repeat under the same submission is answered from what the first came to. The daemon keeps
-// each by the program that sent it, for 10 minutes after it ends, and forgets them all when it
-// restarts. A repeat after that is carried out again.
-message Submission {
-  // Chosen by the sender, and not 0.
-  uint64 id = 1;
-  // The plugin that asked, honored only from another machine's daemon. From any other program
-  // the work is the program's own, under the name its Hello gave, which must not be empty.
-  string plugin = 2;
+  reserved 4;
 }
 
 // Typing a line into a pane once its agent is idle at an empty prompt, as a plugin's
-// `pane:type_when_ready` does. Its line step ends `done` once the agent takes the line, and
-// `gave_up` when `give_up_after_ms` passes first.
+// `pane:type_when_ready` does. It ends `done` once the agent takes the line, and `gave_up` when
+// its guards' `give_up_after_ms` passes first.
 message TypeWhenReady {
   // The pane's id.
   string pane = 1;
   // One line.
   string text = 2;
   TypedAs typed_as = 3;
-  // How long to wait for the agent. 0 is 10 minutes.
-  uint64 give_up_after_ms = 4;
-  // As CompactAgent's, but for `cancel`, which a TypeWhenReady never asks.
+  // As CompactAgent's.
   Guards guards = 5;
-  // Required.
-  Submission submission = 6;
+  reserved 4, 6;
 }
 
 enum TypedAs {
@@ -731,31 +729,26 @@ enum TypedAs {
   TYPED_AS_CHORE = 2;
 }
 
-// Closing a helper whose maker has gone, as a plugin's `pane:close_orphan` does. Refused
-// `not_orphan` for a pane whose maker still runs.
-message CloseOrphan {
-  // The pane's id.
-  string pane = 1;
-  // Required.
-  Submission submission = 2;
-}
-
-// What a submitted intent came to: each step that has ended, in order, and whether one is still
-// to end. A compaction or a clear with a prompt after it has a `line` step and then a `then` step;
-// every other intent has a `line` step alone. A request answered `pending` is asked again under
-// the same submission to learn the rest.
+// What the work a request asked for came to so far: how it ended, or that it is still to end. A
+// request answered `pending` is asked again under the same operation to learn the rest.
 message IntentOutcome {
   repeated IntentStep steps = 1;
   bool pending = 2;
 }
 
 message IntentStep {
-  // "line" or "then".
+  // "line", or "then" for the prompt typed after a compaction or a clear.
   string step = 1;
-  // "done", "refused", "gave_up", "dropped" or "lost", as a plugin's `intent.done` says.
+  // "done", "refused", "gave_up", "cancelled", "superseded" or "unknown", as a plugin's
+  // `intent.ended` says.
   string outcome = 2;
-  // For "refused", the word a plugin reads: "no_pane", "context_changed" and the rest.
+  // Why, as the word a plugin reads: "no_pane", "guard", "not_ready" and the rest. Empty for an
+  // outcome that has none.
   string reason = 3;
+  // The guard that failed, when the reason is "guard": "session", "pending" and the rest.
+  string guard = 23;
+  // The work had ended "done" before this request, which did nothing more.
+  bool already = 24;
 }
 
 // Ending the agent in a pane and starting its session again, with the flags it ran with, as
@@ -844,8 +837,7 @@ message Answer {
     ClosedPane closed = 16;
     CanvasWritten canvas_written = 17;
     CanvasRead canvas_read = 18;
-    // "pane.type_when_ready", "pane.close_orphan", "msg.wake_again", "msg.tell_person", and
-    // "pane.compact" and "pane.clear" with a submission.
+    // "pane.compact", "pane.clear", "pane.type_when_ready" and "msg.wake_again".
     IntentOutcome intent_outcome = 19;
     PluginActionOutcome plugin_action_outcome = 20;
     PluginActionOutcome plugin_command_outcome = 21;
@@ -1129,7 +1121,7 @@ message Pane {
   repeated ProgramStatus program_status = 28;
   // Raised each time the agent's context starts over: an agent arriving or leaving, another
   // session, a clear or a compaction, and once when the pane comes back after a restart or a
-  // reopen. Never falls. CompactAgent and ClearAgent take it as expect_context.
+  // reopen. Never falls. CompactAgent and ClearAgent take it as `guards.expect.context_generation`.
   uint64 context_generation = 29;
   oneof body {
     // Since 0.8. Earlier daemons omit the body for a terminal.
@@ -1339,51 +1331,23 @@ message MsgRequest {
     Ack ack = 3;
     // "msg.wake_again", since 0.8: answered with IntentOutcome.
     WakeAgain wake_again = 4;
-    // "msg.tell_person", since 0.8: answered with IntentOutcome.
-    TellPerson tell_person = 5;
   }
+  // An unreleased request, which only another machine's daemon sent.
+  reserved 5;
 }
 
 // Ringing a member again about what it holds unread, as a plugin's `msg.wake_again` does: only
-// while the first message it holds in `group` is still `expect_first`, else refused
-// `first_changed`. Its line step ends `done` once the wake is queued to ring.
+// while the first message it holds in `group` is still `expect_first`, else refused with the
+// guard `holding`. It ends `done` once the wake is queued to ring.
 message WakeAgain {
   // The group, as this daemon names it.
   string group = 1;
   // The member, as the group names it, held on this daemon.
   string member = 2;
   uint64 expect_first = 3;
-  // Required.
-  Submission submission = 4;
-}
-
-// A notice to the person from Muster, as a plugin's `muster.tell_person` makes one: in the group
-// of the person and the agent in `about`, or alone with the person for none. Its line step ends
-// `done` once the notice is stored in its group, here or at its home.
-message TellPerson {
-  string body = 1;
-  // The pane the notice is about, by its id.
-  optional string about = 2;
-  // Answers to offer, as NewPost's `answers`.
-  repeated string options = 3;
-  // The `block_since_ms` of the pane that this notice is about, which marks its dialog as told.
-  optional uint64 block_since_ms = 4;
-  // Required.
-  Submission submission = 5;
-  // The same member must still hold this observation unread.
-  HoldingGuard expect_holding = 6;
-  // Refuse while a message waits on the pane.
-  bool unless_holding = 7;
-  // Identifies the notice to its group home through retries and handoffs.
-  optional string delivery_key = 8;
-
-  message HoldingGuard {
-    string group = 1;
-    string member = 2;
-    uint64 first = 3;
-    uint64 revision = 4;
-    uint64 epoch = 5;
-  }
+  reserved 4;
+  // The operation the wake is bound to, as the header's "Operations on verbs" says.
+  optional string operation = 24;
 }
 
 // A post, made as `muster msg post` makes one: as the human unless `as` names another

@@ -215,36 +215,46 @@ Welcome lists the option `pane.reopen.machine`.
 ### pane.compact
 
 Compacts the context of the agent in a pane, as `muster pane compact` does, with an optional focus
-and a prompt to carry on with, each one line. DONE means the compaction is queued: the daemon types
-it once the agent is idle at an empty prompt, never in the middle of a turn. A pane running no
-agent, or one whose harness Muster cannot compact, is refused.
+and a prompt to carry on with, each one line. The daemon types it once the agent is idle at an
+empty prompt, never in the middle of a turn. A pane running no agent, or one whose harness Muster
+cannot compact, is refused. A compaction already queued for the pane is replaced, and ends
+`superseded`.
 
-Since 0.8, `guards` on `pane.compact` and `pane.clear` (`pane.guards` in `features.requests`) say
-what must still hold, so a client that decided from an earlier read acts only if nothing has moved
-since: `expect_session` or `expect_no_session`, `expect_context` (the pane's
-`context_generation`), and
-`unless_pending`, which refuses while a compaction or its follow-up is already queued. A guard that
-fails is answered REFUSED, with a reason starting `session_changed`, `context_changed` or
-`pending`. `operation` names the request so that `cancel` can take it back while it is still
-queued.
+Since 0.8, `guards` (`pane.guards` in `features.requests`) say what must still hold, so a client
+that decided from an earlier read acts only if nothing has moved since. `expect` names fields of
+the pane with the values the client read: `session`, `harness`, `maker`, `state`,
+`compacting_itself` and `context_generation`, and `absent` lists the ones the pane must not have.
+`unless` takes `pending`, which refuses while the pane has a compaction, a clear, a line or the
+prompt after one queued, and `holding`, which refuses while the member in the pane holds a message
+unread. `give_up_after_ms` is how long the daemon tries, 10 minutes when it is 0. The daemon that
+runs the pane checks `expect` when it takes the work up and again before each line it types, and
+`unless` when it takes the work up. A guard that fails is answered REFUSED with the reason
+`guard <word>`, the word being the field or the condition that failed.
 
-### A plugin's intents
+### Operations on verbs
 
-Since 0.8, a plugin's intents can be asked for as requests, which is how a daemon has one carried
-out on the machine that owns its pane: `pane.type_when_ready`, `pane.close_orphan`,
-`msg.wake_again` and `msg.tell_person`, and `pane.compact` and `pane.clear` with a `submission`
-(the options `pane.compact.submission` and `pane.clear.submission`). Each needs a `submission`
-whose `id` is not 0. From a program, the work is kept under the name its Hello gave, which must
-then be a plugin's: lowercase letters, digits and `_`, starting with a letter, at most 32.
+Since 0.8, `pane.compact`, `pane.clear`, `pane.type_when_ready` and `msg.wake_again` are each
+bound to an operation, as a plugin's intents are (`docs/contracts.md`, section 4.4). `operation`
+in `guards`, or on `msg.wake_again` itself, names it; a request that names none is given a name no
+other request has. The daemon keeps the name under the name the program's Hello gave, with the
+pane or member it was first used for:
 
-The answer is DONE with an `IntentOutcome`: each step that has ended so far, with its outcome and
-reason, and whether one is still pending. It is REFUSED with the reason word when the first step
-was refused, NOT_FOUND for `no_pane`, and UNAVAILABLE when the daemon stopped or handed over
-before carrying it out. A pending step is learned by asking again under the same submission,
-which is answered from memory and never carried out twice. The memory lasts 10 minutes after the
-intent ends and does not survive a restart. What `done` means for each is the plugin's
-(`docs/contracts.md`, section 4.1): the agent took the line, the pane closed, or the wake was
-queued. A request about a pane on another machine is not carried there, and is answered NOT_FOUND.
+| A repeat under the name, when the work | is answered |
+|---|---|
+| has not ended | as the first request was, pending, and queues nothing |
+| ended `done` | `done` with `already`, and does nothing more |
+| ended any other way | by trying again |
+| was for another pane or member | INVALID, `operation_reused` |
+
+The daemon keeps a name for 24 hours after its work ended, and across a restart and a handoff.
+
+The answer is DONE with an `IntentOutcome`: `pending` while the work has not ended, and otherwise
+one step saying how it ended, with its `outcome`, `reason`, `guard` and `already`, at step `line`
+or, for the prompt after a compaction or a clear, `then`. It is REFUSED with the reason word when
+the work was refused, NOT_FOUND for `no_pane`, and UNAVAILABLE during a handoff. The outcomes are
+a plugin's: `done`, `refused`, `gave_up`, `cancelled`, `superseded` and `unknown`, the last for a
+line that was typed and whose taking nobody saw. A request about a pane on a linked machine is
+sent to that machine's daemon by the daemon asked, and is answered the same way.
 
 ### plugin.run_action
 

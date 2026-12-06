@@ -18,10 +18,11 @@ use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_daemon_proto::version;
 use muster_lua::host::{
-    Activity, Closed, HeldGrid, HeldInput, Holding, HoldingGuard, HoldingPane, Kind, Observation,
+    Activity, Closed, HeldGrid, HeldInput, Holding, HoldingPane, Kind, Observation,
     PromptDiagnosis, PromptRead, Subject, WakeState,
 };
 use muster_msg::{Peer, Presence, Ringable};
+use muster_verbs::Holding as HoldingGuard;
 use proto::member_holding::{
     PaneClosed, PaneFacts, PromptDiagnosis as WireDiagnosis, PromptRead as WirePrompt,
     WakeState as WireWake,

@@ -1,0 +1,319 @@
+//! Carrying a verb out on this daemon, as the daemon that acts: its guards are checked against
+//! the pane and the group as they are now, and its work is queued or done.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use muster_daemon_proto::pane_request;
+use muster_lua::host::{Delivery, Intent, TypedAs};
+use muster_verbs::{Ending, Episode, EpisodeWant, GuardWord, Reason, Scalar, Unless, UseId, Want};
+
+use super::{By, Job, Verbs, ending_for, pane_is};
+use crate::compaction::{Rank, Ticket};
+use crate::messages::{self, Answered, PluginPost, PostEnded, Said, TellMaker, TellPerson};
+use crate::ready_line;
+use crate::session::{Asking, Queueing, Shared};
+
+/// What carrying a verb out came to at once.
+pub(super) enum Carried {
+    /// Its line is queued for this pane's prompt, and ends as the typist sees it.
+    Queued {
+        pane: String,
+    },
+    /// A post asked of the home of its group on another machine, which ends it when it answers.
+    AtHome,
+    Ended(Ending),
+}
+
+/// Which daemon carries `intent` out: this one, named by the empty string, or the machine a link
+/// reaches. An error says why no daemon this one can ask is able to.
+pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, &'static str> {
+    let linked = |machine: &str| {
+        shared
+            .api
+            .linked
+            .named(machine)
+            .map(|reaching| reaching.peer.name)
+            .ok_or("no link to the machine it is about is known here")
+    };
+    // Statements of their own, so each lock is let go before the next is taken.
+    let far = |pane: &str| {
+        let here = shared.lock().runs(pane);
+        if here { None } else { shared.api.linked.holding(pane).map(|reaching| reaching.peer.name) }
+    };
+    let here = || Ok(super::HERE.to_string());
+    let guards = intent.guards();
+    let guarded = !guards.expect.is_empty() || !guards.unless.is_empty();
+    let stale = matches!(&guards.expect.holding, Some(Want::Is(holding)) if holding.stale);
+    match intent {
+        Intent::TellPerson { .. } if stale => Err("a holding must be current to tell the person"),
+        Intent::WakeAgain { member, .. } => match muster_msg::split_machine(member) {
+            Some((_, machine)) => linked(machine),
+            None => here(),
+        },
+        Intent::TellPerson { about: None, .. } => {
+            messages::human_home_elsewhere(shared).map_or_else(here, |machine| linked(&machine))
+        }
+        // A post to a group kept elsewhere goes to the group's home as messages do; the home
+        // checks no guard and makes no group for one recipient on its machine.
+        Intent::Post { pane: Some(pane), group, .. } => {
+            if far(pane).is_some() && (group.is_none() || guarded) {
+                Err("a post naming no group, or guarded, to a pane elsewhere")
+            } else {
+                here()
+            }
+        }
+        // A maker elsewhere is found by `messages::tell_maker`; a helper elsewhere is not.
+        Intent::TellMaker { helper, .. } => {
+            if far(helper).is_some() {
+                Err("a helper on another machine tells its maker from there")
+            } else {
+                here()
+            }
+        }
+        _ => intent.pane().and_then(far).map_or_else(here, Ok),
+    }
+}
+
+/// Carries out a try the record of its use said to take up.
+pub(super) fn carry(
+    verbs: &Arc<Verbs>,
+    shared: &Arc<Shared>,
+    use_id: &UseId,
+    by: &By,
+    intent: &Intent,
+    left_ms: u64,
+) -> Carried {
+    let guards = intent.guards();
+    if muster_verbs::admits(intent.verb(), &guards.expect, &guards.unless).is_err() {
+        return Carried::Ended(Ending::refused(Reason::Invalid));
+    }
+    let typed = matches!(
+        intent,
+        Intent::Compact { .. } | Intent::Clear { .. } | Intent::TypeWhenReady { .. }
+    );
+    let unless = |word: Unless| guards.unless.contains(&word);
+    // A notice about a maker that closed names a pane that is no longer one. Its `orphan` guard
+    // says when the maker closed, and the post holds the notice to that.
+    let about_closed_maker =
+        matches!(intent, Intent::TellPerson { .. }) && since_ms(intent, Episode::Orphan).is_some();
+    if let Some(pane) = intent.pane() {
+        if !about_closed_maker && let Err(word) = pane_is(shared, pane, &guards.expect) {
+            return Carried::Ended(Ending::guard(word));
+        }
+        // A line's own queue is checked as it is queued, under the lock that queues it.
+        if !typed && unless(Unless::Pending) && shared.lock().has_pending(pane) {
+            return Carried::Ended(Ending::guard(GuardWord::Pending));
+        }
+        let told_apart = matches!(intent, Intent::TellPerson { .. });
+        if !told_apart && unless(Unless::Holding) && holds_unread(shared, pane) {
+            return Carried::Ended(Ending::guard(GuardWord::Holding));
+        }
+    }
+    let give_up_at = Instant::now() + Duration::from_millis(left_ms);
+    let ticket = || Ticket {
+        use_id: use_id.clone(),
+        rank: if by.plugin { Rank::Plugin } else { Rank::Person },
+    };
+    let queueing = || Queueing {
+        ticket: Some(ticket()),
+        expect: guards.expect.clone(),
+        unless_pending: unless(Unless::Pending),
+        give_up_at: Some(give_up_at),
+    };
+    let queued = |pane: &str, asked: Result<(), crate::session::Refused>| match asked {
+        Ok(()) => Carried::Queued { pane: pane.to_string() },
+        Err(refused) => Carried::Ended(refused.ending()),
+    };
+    match intent {
+        Intent::Compact { pane, focus, then, .. } => {
+            let compact = pane_request::Compact {
+                pane: pane.clone(),
+                focus: focus.clone(),
+                then: then.clone(),
+                guards: None,
+            };
+            let asked = shared.lock().ask_compaction(&Asking::Compact(&compact), queueing());
+            queued(pane, asked)
+        }
+        Intent::Clear { pane, then, .. } => {
+            let clear =
+                pane_request::Clear { pane: pane.clone(), then: then.clone(), guards: None };
+            let asked = shared.lock().ask_compaction(&Asking::Clear(&clear), queueing());
+            queued(pane, asked)
+        }
+        Intent::TypeWhenReady { pane, text, typed_as, .. } => {
+            let asked = ready_line::Asked {
+                text: text.clone(),
+                chore: *typed_as == TypedAs::Chore,
+                use_id: use_id.clone(),
+                expect: guards.expect.clone(),
+                give_up_at,
+            };
+            let asked = shared.lock().ask_ready_line(pane, asked, unless(Unless::Pending));
+            queued(pane, asked)
+        }
+        Intent::CloseOrphan { pane, .. } => close_orphan(verbs, shared, use_id, pane, intent),
+        Intent::Post { .. }
+        | Intent::TellMaker { .. }
+        | Intent::TellPerson { .. }
+        | Intent::WakeAgain { .. } => {
+            if !verbs.begin(use_id) {
+                return Carried::Ended(Ending::cancelled());
+            }
+            said(&post(verbs, shared, use_id, by, intent, false))
+        }
+    }
+}
+
+/// Asks the home of a post's group for it again, after an answer that never came: the home
+/// answers a post it already has from its log, by the use's id.
+pub(super) fn post_again(
+    verbs: &Arc<Verbs>,
+    shared: &Arc<Shared>,
+    use_id: &UseId,
+    by: &By,
+    intent: &Intent,
+) -> Carried {
+    said(&post(verbs, shared, use_id, by, intent, true))
+}
+
+fn said(said: &Said) -> Carried {
+    match *said {
+        Said::Done => Carried::Ended(Ending::done()),
+        Said::Asked { .. } => Carried::AtHome,
+        Said::Refused(word) => Carried::Ended(ending_for(word, None)),
+    }
+}
+
+/// Whether the member in `pane` holds a message unread, which `unless = holding` refuses for.
+fn holds_unread(shared: &Shared, pane: &str) -> bool {
+    messages::plugin_holdings(shared).iter().any(|held| held.pane.as_deref() == Some(pane))
+}
+
+/// The time an episode a guard names began, when the guard compares it.
+fn since_ms(intent: &Intent, episode: Episode) -> Option<u64> {
+    let EpisodeWant::Fields(fields) = intent.guards().expect.episodes.get(&episode)? else {
+        return None;
+    };
+    match fields.get("since_ms")? {
+        Scalar::Int(since_ms) => u64::try_from(*since_ms).ok(),
+        Scalar::Bool(_) | Scalar::Text(_) => None,
+    }
+}
+
+fn close_orphan(
+    verbs: &Arc<Verbs>,
+    shared: &Arc<Shared>,
+    use_id: &UseId,
+    pane: &str,
+    intent: &Intent,
+) -> Carried {
+    // The rest the caller saw is held to under the session's lock as the pane closes, by the
+    // idle time and turn the watch read with it.
+    let expected = match since_ms(intent, Episode::Rest) {
+        Some(since_ms) => {
+            let witness = shared.messages().helper_facts.rest_witness(pane, since_ms);
+            let Some(witness) = witness else {
+                return Carried::Ended(Ending::guard(GuardWord::Rest));
+            };
+            Some(witness)
+        }
+        None => None,
+    };
+    if !verbs.begin(use_id) {
+        return Carried::Ended(Ending::cancelled());
+    }
+    match shared.lock().close_with_maker(pane, expected) {
+        Ok(()) => Carried::Ended(Ending::done()),
+        Err(word) => Carried::Ended(ending_for(word, None)),
+    }
+}
+
+/// Carries out a verb that has Muster post a message or ring a member. A post is made under
+/// the use's id, by which the home of its group answers a repeat from the post it has.
+fn post(
+    verbs: &Arc<Verbs>,
+    shared: &Arc<Shared>,
+    use_id: &UseId,
+    by: &By,
+    intent: &Intent,
+    again: bool,
+) -> Said {
+    // Ends the verb once the group's home on another machine has answered.
+    let ended = || -> PostEnded {
+        let (verbs, use_id) = (Arc::clone(verbs), use_id.clone());
+        Box::new(move |answered| {
+            let ending = match answered {
+                Answered::Posted => Some(Ending::done()),
+                Answered::Refused(word) => Some(ending_for(word, None)),
+                Answered::Lost => None,
+            };
+            verbs.queue(Job::HomeAnswered { use_id, ending });
+        })
+    };
+    let guards = intent.guards();
+    let unless = |word: Unless| guards.unless.contains(&word);
+    let holding = match &guards.expect.holding {
+        Some(Want::Is(holding)) => Some(holding),
+        Some(Want::Absent) | None => None,
+    };
+    let carriers = shared.plugins.carriers();
+    let key = Some(use_id.0.as_str());
+    match intent {
+        Intent::Post { to, group, body, delivery, alone, options, .. } => {
+            let post = PluginPost {
+                plugin: &by.name,
+                submission: 0,
+                to,
+                group: group.as_deref(),
+                body,
+                delivery: delivery.map(|delivery| match delivery {
+                    Delivery::Now => muster_msg::Delivery::Now,
+                    Delivery::WhenIdle => muster_msg::Delivery::WhenIdle,
+                }),
+                alone: *alone,
+                options,
+                expect_holding: holding,
+                delivery_key: key,
+                unless_busy: unless(Unless::OutOfReach),
+            };
+            messages::plugin_post(shared, carriers, &post, ended())
+        }
+        Intent::TellMaker { helper, body, .. } => {
+            let tell = TellMaker {
+                plugin: &by.name,
+                submission: 0,
+                helper,
+                body,
+                expect: &guards.expect,
+                unless_busy: unless(Unless::OutOfReach),
+                delivery_key: key,
+            };
+            messages::tell_maker(shared, carriers, &tell, ended())
+        }
+        Intent::TellPerson { body, about, options, .. } => {
+            let tell = TellPerson {
+                plugin: &by.name,
+                submission: 0,
+                body,
+                about: about.as_deref(),
+                options,
+                block: since_ms(intent, Episode::Block),
+                orphaned_at_ms: since_ms(intent, Episode::Orphan),
+                delivery_key: key,
+                expect_holding: holding,
+                unless_holding: unless(Unless::Holding),
+                retry: again,
+            };
+            messages::tell_person(shared, carriers, &tell, ended())
+        }
+        Intent::WakeAgain { member, group, .. } => {
+            messages::wake_again(shared, member, group, holding.map(|holding| holding.first))
+        }
+        Intent::Compact { .. }
+        | Intent::Clear { .. }
+        | Intent::TypeWhenReady { .. }
+        | Intent::CloseOrphan { .. } => Said::Refused("invalid"),
+    }
+}

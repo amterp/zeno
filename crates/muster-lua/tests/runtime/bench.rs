@@ -101,6 +101,17 @@ impl Bench {
         self.runtime.deliver(reported);
     }
 
+    /// Ends a try as the daemon that acts on it would, and delivers its `intent.ended`.
+    pub(crate) fn finish(&mut self, submission: u64, ending: muster_verbs::Ending) {
+        let ended = {
+            let mut recorded = self.host.recorded();
+            recorded.now_ms = self.clock.now_ms();
+            recorded.finish(submission, ending);
+            recorded.completions.pop_front().expect("the try was in flight, and ended")
+        };
+        self.runtime.deliver(ended);
+    }
+
     pub(crate) fn tell(&mut self, kind: Kind) {
         self.runtime.deliver(Observation::new(kind, Subject::None, self.now_ms()));
     }

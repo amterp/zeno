@@ -1,7 +1,7 @@
-//! A plugin's intent about a pane on a linked machine, carried to the daemon that owns the pane
-//! (`docs/lua-plugins.md`, section 4.5; `docs/contracts.md`, sections 4 and 5.4): its steps as
-//! that daemon ends them, a submission whose answer was lost asked again and answered from that
-//! daemon's memory, and the plugin's own daemon going on while the other stops answering.
+//! A plugin's verb about a pane on a linked machine, carried to the daemon that owns the pane
+//! (`docs/contracts.md`, sections 4.4 to 4.6): its ending as that daemon ends it, a try in flight
+//! across a dropped link or a stopped daemon ending once and acting once, and the plugin's own
+//! daemon going on while the other stops answering.
 
 use std::time::Duration;
 
@@ -12,22 +12,30 @@ use proto::msg_request::{self, Request as Asked};
 
 const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
 
-/// Carries out what a message tells it, `<verb> <pane> [op]`, and writes down every
-/// `intent.done` it hears as `op:step:outcome:reason`. A submission that ends `lost` is retried
-/// every 200 ms until a retry is taken, each answer written down; and every tick is counted.
+/// Carries out what a message tells it, `<verb> <pane> [label]`, and writes down every
+/// `intent.ended` it hears as `label:step:outcome:reason[:guard]`; and every tick is counted.
 const INIT: &str = r#"
+local labels = {}
+local function holding_guard(held, first)
+  local facts = held.pane_facts or {}
+  return { group = held.group, member = held.member, first = first or held.first,
+    revision = facts.revision or 0, epoch = facts.epoch or 0, stale = held.stale }
+end
 muster.on("msg.posted", function(ev)
   local words = {}
   for word in ev.body:gmatch("%S+") do words[#words + 1] = word end
   local verb, pane, op = words[1], muster.pane(words[2] or ""), words[3]
   if verb == "post-far" then
-    muster.post{ group = words[2], to = { words[3] }, op = words[4], body = "posted once" }
+    muster.post{ group = words[2], to = { words[3] }, operation = words[4], body = "posted once" }
     return
   end
   if verb == "wake" or verb == "wake-stale" then
     for _, each in ipairs(muster.holding()) do
-      muster.wake_again{ member = each.member, group = each.group, op = verb,
-        expect_first = verb == "wake" and each.first or 999 }
+      local operation = verb .. ":" .. each.member
+      labels[operation] = verb
+      local first = verb == "wake-stale" and 999 or nil
+      muster.wake_again{ member = each.member, group = each.group, operation = operation,
+        expect = { holding = holding_guard(each, first) } }
     end
     return
   end
@@ -36,34 +44,26 @@ muster.on("msg.posted", function(ev)
     return
   end
   if verb == "compact" then
-    pane:compact{ op = op, then_prompt = "carry on" }
+    pane:compact{ operation = op, then_prompt = "carry on" }
   elseif verb == "plain" then
-    pane:compact{ op = op }
+    pane:compact{ operation = op }
+  elseif verb == "hurry" then
+    pane:compact{ operation = op, give_up_after = "2s" }
   elseif verb == "guarded" then
-    pane:compact{ op = op, expect_context = 99 }
+    pane:compact{ operation = op, expect = { context_generation = 99 } }
   end
 end)
 muster.on("msg.holding", function()
   muster.store:set("holdings", #muster.holding())
 end)
-muster.on("intent.done", function(ev)
+muster.on("intent.ended", function(ev)
   local done = muster.store:get("done") or {}
-  done[#done + 1] = ev.op .. ":" .. ev.step .. ":" .. ev.outcome .. ":" .. (ev.reason or "")
+  done[#done + 1] = (labels[ev.operation] or ev.operation) .. ":" .. ev.step .. ":" .. ev.outcome
+    .. ":" .. (ev.reason or "") .. (ev.guard and (":" .. ev.guard) or "")
   muster.store:set("done", done)
-  if ev.outcome == "lost" then muster.store:set("lost", { id = ev.id }) end
 end)
 muster.every("200ms", function()
   muster.store:set("ticks", (muster.store:get("ticks") or 0) + 1)
-  local lost = muster.store:get("lost")
-  if not lost then return end
-  local ok, why = muster.retry(lost)
-  local retries = muster.store:get("retries") or {}
-  local said = ok and "taken" or why
-  if retries[#retries] ~= said then
-    retries[#retries + 1] = said
-    muster.store:set("retries", retries)
-  end
-  if ok then muster.store:set("lost", nil) end
 end)
 "#;
 
@@ -152,11 +152,18 @@ fn compactions_typed(far: &Daemon) -> usize {
         .count()
 }
 
-/// The link drops while a carried compaction waits on a busy agent: the plugin hears it `lost`,
-/// its retry is declined `unreachable` while it cannot be asked, and once the link is back the
-/// retry is answered from what the far daemon remembers, which typed the compaction once.
+/// What the plugin has written down so far, without waiting for more.
+fn heard_now(near: &Daemon) -> Vec<String> {
+    written(near, "done", "the plugin's store", |_| true)
+}
+
+/// The link drops while a carried compaction waits on a busy agent, and the far agent takes it
+/// meanwhile. The plugin hears nothing while unlinked, and once the link is back the near daemon
+/// sends the try again and is answered from what the far daemon remembers: one ending, and the
+/// compaction typed once. A compaction asked while unlinked waits for the link and is sent then,
+/// and one whose time runs out first is given up, never sent.
 #[test]
-fn a_lost_compaction_retried_after_a_relink_is_answered_from_the_far_daemons_memory() {
+fn a_compaction_in_flight_across_a_dropped_link_ends_once_and_is_typed_once() {
     let Linked { near, far, mut near_control, mut near_log, mut far_log, holding } = linked();
     tell(&mut near_control, "plain f1 nudge");
     until_some("the far daemon to queue the compaction", || {
@@ -164,22 +171,27 @@ fn a_lost_compaction_retried_after_a_relink_is_answered_from_the_far_daemons_mem
     });
 
     cut(holding, &mut near_log, &mut far_log, 1);
-    assert_eq!(heard(&near, 1), ["nudge:line:lost:"]);
-    written(&near, "retries", "a retry declined while unlinked", |retries| {
-        retries.first().is_some_and(|said| said == "unreachable")
-    });
-
+    tell(&mut near_control, "hurry f1 brief");
+    assert_eq!(heard(&near, 1), ["brief:line:gave_up:unreachable"]);
+    tell(&mut near_control, "plain f1 later");
     far.set_agent_state("f1", proto::AgentState::Idle);
     until_some("the far agent to take its compaction", || {
-        (compactions_typed(&far) == 1).then_some(())
+        (compactions_typed(&far) == 1 && far_pending(&far) == proto::PendingCompaction::None)
+            .then_some(())
     });
+    assert_eq!(heard_now(&near), ["brief:line:gave_up:unreachable"], "heard while unlinked");
+
     let _holding = link(&near, &far, &mut near_log, 2);
-    assert_eq!(heard(&near, 2)[1], "nudge:line:done:");
-    let retries = written(&near, "retries", "the retry taken", |retries| {
-        retries.last().is_some_and(|said| said == "taken")
-    });
-    assert_eq!(retries.first().map(String::as_str), Some("unreachable"));
-    assert_eq!(compactions_typed(&far), 1, "answered from memory, not typed again");
+    let mut heard = heard(&near, 3);
+    heard.sort();
+    assert_eq!(
+        heard,
+        ["brief:line:gave_up:unreachable", "later:line:done:", "nudge:line:done:"],
+        "each ends once"
+    );
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(heard_now(&near).len(), 3, "{:?}", heard_now(&near));
+    assert_eq!(compactions_typed(&far), 2, "the first answered from memory, not typed again");
 }
 
 /// While the linked machine has stopped answering and a compaction carried there waits on it,
@@ -210,10 +222,10 @@ fn a_stopped_machine_holds_up_only_the_intents_carried_to_it() {
 }
 
 /// A compaction a plugin asks of an agent on the linked machine is queued there, and the plugin
-/// hears its line and then its prompt as the far agent takes each; a guard that no longer holds
-/// there refuses it as it would here.
+/// hears it end once, when the far agent has taken its prompt; a guard that no longer holds there
+/// refuses it as it would here.
 #[test]
-fn a_plugin_compacts_an_agent_on_the_linked_machine_and_hears_each_step() {
+fn a_plugin_compacts_an_agent_on_the_linked_machine_and_hears_it_end_once() {
     let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
     tell(&mut near_control, "compact f1 full");
     until_some("the far daemon to queue the compaction", || {
@@ -221,19 +233,21 @@ fn a_plugin_compacts_an_agent_on_the_linked_machine_and_hears_each_step() {
     });
 
     far.set_agent_state("f1", proto::AgentState::Idle);
-    assert_eq!(heard(&near, 1), ["full:line:done:"]);
+    until_some("the far agent to take its compaction and its prompt to be queued", || {
+        (far_pending(&far) == proto::PendingCompaction::FollowUp).then_some(())
+    });
     far.type_into("f1", "rest");
-    assert_eq!(heard(&near, 2), ["full:line:done:", "full:then:done:"]);
+    assert_eq!(heard(&near, 1), ["full:then:done:"]);
     assert_eq!(compactions_typed(&far), 1);
 
     tell(&mut near_control, "guarded f1 stale");
-    assert_eq!(heard(&near, 3)[2], "stale:line:refused:context_changed");
+    assert_eq!(heard(&near, 2)[1], "stale:line:refused:guard:context_generation");
 }
 
 /// A plugin's wake of a member on the linked machine, about what it holds unread in a group kept
-/// here, is judged by the far daemon under its own names: refused `first_changed` when the plugin
-/// expects another first message, and otherwise handed to its `Service::wake_again`, which
-/// refuses `cannot` because the post already woke the member and that wake has not ended.
+/// here, is judged by the far daemon: refused by its `holding` guard when the plugin expects
+/// another first message, and otherwise refused `woken` because the post already woke the member
+/// and that wake has not ended.
 #[test]
 fn a_plugin_wakes_a_member_on_the_linked_machine_again() {
     let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
@@ -254,30 +268,32 @@ fn a_plugin_wakes_a_member_on_the_linked_machine_again() {
     let heard = written(&near, "done", "the stale wake refused", |done| {
         done.iter().any(|line| line.starts_with("wake-stale:"))
     });
-    assert!(heard.contains(&"wake-stale:line:refused:first_changed".to_string()), "{heard:?}");
+    assert!(heard.contains(&"wake-stale:line:refused:guard:holding".to_string()), "{heard:?}");
     tell(&mut near_control, "wake");
     let heard = written(&near, "done", "the wake judged", |done| {
         done.iter().any(|line| line.starts_with("wake:"))
     });
-    assert!(heard.contains(&"wake:line:refused:cannot".to_string()), "{heard:?}");
+    assert!(heard.contains(&"wake:line:refused:woken".to_string()), "{heard:?}");
 }
 
-/// A plugin's post to a group kept on the linked machine, unanswered while that machine's daemon
-/// is stopped, ends lost. The plugin's retry goes there under the same submission, and once that
-/// daemon goes on it posts the first and answers the retry from it, so the post is made once.
+/// A plugin's post to a group kept on the linked machine, sent while that machine's daemon is
+/// stopped, waits for it rather than ending: once that daemon goes on it posts, and the plugin
+/// hears the post end once.
 #[test]
-fn a_lost_post_to_a_group_kept_on_the_linked_machine_is_posted_once_when_retried() {
-    let Linked { near, far, mut near_control, mut near_log, holding: _holding, .. } = linked();
+fn a_post_to_a_group_kept_on_a_stopped_linked_machine_is_posted_once_when_it_goes_on() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
     let mut far_control = far.connect();
     join(&mut far_control, &named("c"), "c", "h");
     assert_eq!(join(&mut near_control, &named("b"), "b", "h"), "h@far");
 
     signal(&far, "-STOP");
     tell(&mut near_control, "post-far h@far c@far kept");
-    near_log.logged_until("msg.plugin.unanswered", Duration::from_secs(45));
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(heard_now(&near), Vec::<String>::new(), "ended while the far daemon was stopped");
     signal(&far, "-CONT");
-    let heard = written(&near, "done", "the retry answered", |done| done.len() >= 2);
-    assert_eq!(heard, ["kept:line:lost:", "kept:line:done:"]);
+    assert_eq!(heard(&near, 1), ["kept:line:done:"]);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(heard_now(&near), ["kept:line:done:"], "ended once");
     let (messages, _) = read(&mut far_control, &named("c"));
     let posted: Vec<&String> =
         messages.iter().filter(|line| line.ends_with("posted once")).collect();

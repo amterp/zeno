@@ -1,7 +1,7 @@
 id = "plugin-runtime-paces-intents"
 question = "Who keeps track of what a plugin has asked for and not heard back about, retries it, and remembers that it was done?"
 tags = ["lua", "plugins", "daemon"]
-paths = ["docs/contracts.md", "crates/muster-lua/src/runtime.rs", "crates/muster-daemon/src/plugins/intents.rs"]
+paths = ["docs/contracts.md", "crates/muster-lua/src/runtime.rs", "crates/muster-daemon/src/verbs/mod.rs"]
 
 [[revisions]]
 id = "ebr6hfbv"

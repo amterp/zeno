@@ -1,0 +1,1151 @@
+//! Verbs: what a plugin, a program or a person asks this daemon to do to a pane or a group
+//! (`docs/contracts.md`, section 4), and how each ends exactly once.
+//!
+//! The daemon that is asked binds the operation's name to a use and counts the tries under it
+//! ([`muster_verbs::asked`]). The daemon that acts keeps a record of each use, so that a try sent
+//! again does nothing twice ([`muster_verbs::acting`]). Here both are one daemon unless the verb
+//! is for a pane or a group another machine runs, and then a try crosses the link ([`far`]).
+//!
+//! Every change to a binding or a record is written to its journal ([`store`]) before the step
+//! it covers: a try is bound before it is sent, queued before its work is, and started before
+//! its line is typed. A daemon that stops between the two finds the line when it starts again,
+//! and ends what it finds as the design says a restart does.
+//!
+//! One thread, `verbs`, carries everything out, so no caller waits on a journal or a link. It
+//! never holds the lock on [`State`] while it takes the session's, and the session never waits on
+//! it: what the session has to say goes through a channel.
+
+mod carry;
+mod far;
+pub(crate) mod store;
+
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use muster_core::diagnostics::{log, poison};
+use muster_core::fields;
+use muster_lua::host::{self, Intent, PluginId};
+use muster_verbs::acting::{Arrival, Cancelled, Record, Records, Told, Tried};
+use muster_verbs::asked::{self, Binding, Bindings, Call, Caller, Change, Effect, Work};
+use muster_verbs::{Ending, Expect, GuardWord, Reason, Rules, UseId, Verb};
+use serde::{Deserialize, Serialize};
+
+pub(crate) use far::received;
+
+use self::store::{Journal, Kept};
+use crate::plugins::ToWorker;
+use crate::session::{Bound, Shared};
+
+/// The name a person's request binds its operation under: one made from the command line, which
+/// names no program.
+const PERSON: &str = "person";
+
+/// The daemon that acts, as a binding names it, when it is this one.
+const HERE: &str = "";
+
+/// How many intents a plugin may call each second once its burst is spent.
+const PER_SECOND: f64 = 20.0;
+const BURST: f64 = 40.0;
+/// How many intents that type into one pane a plugin may call each minute.
+const TYPING_PER_MINUTE: usize = 4;
+const MINUTE: Duration = Duration::from_mins(1);
+
+/// How long past its deadline a try this daemon acts on itself is left for its own work to end,
+/// before it ends `unknown` with `no_answer`.
+const OWN_WORK_GRACE_MS: u64 = 2_000;
+
+/// How long the thread sleeps when nothing is in flight, before it looks for what to forget.
+const IDLE: Duration = Duration::from_mins(10);
+
+/// Test-only: milliseconds added to the clock bindings and records are kept by, so that a test
+/// can put two daemons' clocks hours apart. Debug builds only.
+const CLOCK_OFFSET: &str = "MUSTER_DAEMON_CLOCK_OFFSET_MS";
+
+/// The time bindings and records are kept by.
+fn now_ms() -> u64 {
+    static OFFSET_MS: OnceLock<i64> = OnceLock::new();
+    let offset_ms = *OFFSET_MS.get_or_init(|| {
+        let said = cfg!(debug_assertions).then(|| std::env::var(CLOCK_OFFSET).ok()).flatten();
+        said.and_then(|said| said.parse().ok()).unwrap_or(0)
+    });
+    crate::state_since::now_ms().saturating_add_signed(offset_ms)
+}
+
+/// A use id no other use will have, on this daemon or another: 128 random bits.
+fn fresh_use() -> UseId {
+    use std::hash::{BuildHasher, Hasher};
+    let random = || std::collections::hash_map::RandomState::new().build_hasher().finish();
+    UseId(format!("{:016x}{:016x}", random(), random()))
+}
+
+/// A name for the operation of a request that named none, which no other request will have.
+pub(crate) fn fresh_operation() -> String {
+    format!("#{}", fresh_use().0)
+}
+
+/// How a verb ends that the session or the message store refused with `word`: the design's
+/// reason for it, or the guard that failed.
+pub(crate) fn ending_for(word: &str, guard: Option<GuardWord>) -> Ending {
+    if let Some(guard) = guard {
+        return Ending::guard(guard);
+    }
+    match word {
+        "holding_changed" | "first_changed" | "holding" | "kept_elsewhere" => {
+            Ending::guard(GuardWord::Holding)
+        }
+        "recipient_busy" | "maker_busy" => Ending::guard(GuardWord::OutOfReach),
+        "block_changed" => Ending::guard(GuardWord::Block),
+        "pane_changed" => Ending::guard(GuardWord::Rest),
+        "already_told" => Ending::done().again(),
+        "not_at_rest" | "not_orphan" => Ending::refused(Reason::Busy),
+        "unreachable" => Ending::gave_up(Reason::Unreachable),
+        word => match (Reason::parse(word), GuardWord::parse(word)) {
+            (Some(reason), _) => Ending::refused(reason),
+            (None, Some(guard)) => Ending::guard(guard),
+            (None, None) => {
+                log::warn(
+                    "verb.reason.unknown",
+                    fields! {
+                        "word" => word,
+                        "impact" => "a verb ended refused with the reason `cannot` in place of \
+                                     a word the daemon has no reason for; its caller cannot tell \
+                                     why",
+                        "check" => "this is a bug in Muster: the word needs a reason in \
+                                    `verbs::ending_for`",
+                    },
+                );
+                Ending::refused(Reason::Cannot)
+            }
+        },
+    }
+}
+
+/// Whether `pane` is as `expect` says, in every fact of the pane the guard names. Called with no
+/// lock held: the facts a pane's own record holds are also checked under the session's lock by
+/// whoever types, and this adds the episodes, which the message store's watch keeps.
+pub(crate) fn pane_is(shared: &Shared, pane: &str, expect: &Expect) -> Result<(), GuardWord> {
+    let Some(first) = expect.pane_words().first().copied() else { return Ok(()) };
+    if expect.episodes.is_empty() {
+        let facts = shared.lock().record_facts(pane);
+        return facts.map_or(Err(first), |facts| expect.of_the_record().check(&facts));
+    }
+    let mut world = shared.lock().plugin_world(HERE);
+    world.panes.retain(|seen| seen.id == pane);
+    shared.messages().helper_facts.apply(&mut world);
+    world.panes.first().map_or(Err(first), |seen| expect.check(&host::pane_facts(seen)))
+}
+
+/// Who called a verb, as the daemon that acts needs to know it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct By {
+    /// The plugin or program, which a post is made in the name of.
+    pub(crate) name: String,
+    /// A plugin's request never replaces what a pane has queued.
+    pub(crate) plugin: bool,
+}
+
+impl By {
+    fn of(caller: &Caller) -> By {
+        match caller {
+            Caller::Plugin { name, .. } => By { name: name.clone(), plugin: true },
+            Caller::Program { name } => By { name: name.clone(), plugin: false },
+        }
+    }
+}
+
+/// What a caller that waits on a use hears.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Heard {
+    /// The try was taken up, and its work is queued or was sent to the machine that acts.
+    TakenUp,
+    Ended(Ending),
+}
+
+/// How a call stands as it returns, for a caller that may wait for more.
+pub(crate) struct Calling {
+    pub(crate) called: host::Called,
+    /// What becomes of the try the call began. None when it began none.
+    pub(crate) hearing: Option<Receiver<Heard>>,
+}
+
+/// A binding as its journal keeps it: with what the try asks for, so that a try can be sent
+/// again after a restart.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Asked {
+    binding: Binding,
+    intent: Intent,
+}
+
+impl Kept for Asked {
+    fn use_id(&self) -> &UseId {
+        &self.binding.use_id
+    }
+}
+
+impl Kept for Record {
+    fn use_id(&self) -> &UseId {
+        &self.use_id
+    }
+}
+
+/// The work a live record is for, which a cancel drops and a repeat may have to ask for again.
+#[derive(Debug, Clone)]
+enum Underway {
+    /// Queued to be typed at this pane's prompt.
+    Pane(String),
+    /// A post asked of the home of its group, on another machine, whose answer has not come.
+    AtHome { answered: bool },
+}
+
+struct State {
+    bindings: Bindings,
+    records: Records,
+    asked: Journal<Asked>,
+    acting: Journal<Record>,
+    /// What each binding's try asks for.
+    intents: HashMap<UseId, Intent>,
+    underway: HashMap<UseId, Underway>,
+    hearing: HashMap<UseId, Vec<Sender<Heard>>>,
+}
+
+impl State {
+    fn open(directory: &Path) -> (State, Vec<Told>) {
+        let (asked, found) = Journal::<Asked>::open(directory.join("asked.log"));
+        let mut intents = HashMap::new();
+        let mut bindings = Vec::new();
+        for kept in found.kept {
+            intents.insert(kept.binding.use_id.clone(), kept.intent);
+            bindings.push(kept.binding);
+        }
+        // Submission numbers start from the clock, so that one a plugin kept from before a
+        // restart is never given to another try even when the journal is gone.
+        let next = found.mark.max(crate::state_since::now_ms().saturating_mul(1000));
+        let next = bindings.iter().map(|binding| binding.submission + 1).fold(next, u64::max);
+        let (acting, found) = Journal::<Record>::open(directory.join("acting.log"));
+        let mut state = State {
+            bindings: Bindings::restored(Rules::DESIGN, bindings, next),
+            records: Records::restored(Rules::DESIGN, found.kept),
+            asked,
+            acting,
+            intents,
+            underway: HashMap::new(),
+            hearing: HashMap::new(),
+        };
+        // Nothing queued in memory outlived the daemon that queued it, and a line it had begun
+        // may or may not have been taken.
+        let told = state.records.restarted();
+        let now_ms = now_ms();
+        state.records.expire(now_ms);
+        let over = state.bindings.expire(now_ms);
+        for use_id in &over.touched {
+            state.intents.remove(use_id);
+        }
+        state.rewrite();
+        (state, told)
+    }
+
+    fn rewrite(&mut self) {
+        let asked: Vec<Asked> = self
+            .bindings
+            .iter()
+            .filter_map(|binding| {
+                let intent = self.intents.get(&binding.use_id)?.clone();
+                Some(Asked { binding: binding.clone(), intent })
+            })
+            .collect();
+        self.asked.rewrite(&asked, self.bindings.next_submission());
+        let records: Vec<Record> = self.records.iter().cloned().collect();
+        self.acting.rewrite(&records, 0);
+    }
+
+    /// Writes each binding a change touched as it now stands, before the change's effects are
+    /// carried out. `record` names the kind of change, for a fault.
+    fn keep_asked(&mut self, change: &Change, record: &str) {
+        for use_id in &change.touched {
+            match (self.bindings.get(use_id), self.intents.get(use_id)) {
+                (Some(binding), Some(intent)) => {
+                    let kept = Asked { binding: binding.clone(), intent: intent.clone() };
+                    self.asked.put(record, &kept);
+                }
+                (None, _) => {
+                    self.intents.remove(use_id);
+                    self.hearing.remove(use_id);
+                    self.asked.dropped(use_id);
+                }
+                (Some(_), None) => {}
+            }
+        }
+    }
+
+    /// Writes the record of `use_id` as it now stands, before the step it covers.
+    fn keep_record(&mut self, use_id: &UseId, record: &str) {
+        match self.records.get(use_id) {
+            Some(kept) => self.acting.put(record, &kept.clone()),
+            None => self.acting.dropped(use_id),
+        }
+    }
+
+    fn tell(&mut self, use_id: &UseId, heard: &Heard) {
+        let ended = matches!(heard, Heard::Ended(_));
+        if let Some(hearing) = self.hearing.get_mut(use_id) {
+            hearing.retain(|waiting| waiting.send(heard.clone()).is_ok());
+        }
+        if ended {
+            self.hearing.remove(use_id);
+        }
+    }
+}
+
+enum Job {
+    /// Sends what the use has in flight: its try, or its cancel.
+    Send(UseId),
+    Cancel {
+        caller: Caller,
+        operation: String,
+    },
+    /// The work of a record here ended.
+    Ended {
+        use_id: UseId,
+        ending: Ending,
+    },
+    /// The line of a record here was taken, and its prompt is still to be typed.
+    LineTaken(UseId),
+    /// The home of a post's group, on another machine, answered or never will.
+    HomeAnswered {
+        use_id: UseId,
+        ending: Option<Ending>,
+    },
+    Try(Box<far::Arrived>),
+    CancelArrived(Arrival),
+    /// The machine that acts said how a try sent to it ended.
+    HeardFrom {
+        use_id: UseId,
+        try_number: u32,
+        ending: Ending,
+    },
+    Linked(String),
+    Stop,
+}
+
+/// How often each plugin has called lately.
+#[derive(Debug, Default)]
+struct Rates {
+    /// Each plugin's tokens and when they were last topped up.
+    buckets: HashMap<PluginId, (f64, Instant)>,
+    /// When each plugin last called an intent that types to each pane.
+    typed: HashMap<(PluginId, String), VecDeque<Instant>>,
+}
+
+impl Rates {
+    /// Takes one call's room, unless the plugin is past its rate or past what one pane may be
+    /// sent.
+    fn admit(&mut self, plugin: &PluginId, typing_to: Option<&str>, now: Instant) -> bool {
+        let (tokens, topped) = self.buckets.entry(plugin.clone()).or_insert((BURST, now));
+        let refill = now.saturating_duration_since(*topped).as_secs_f64() * PER_SECOND;
+        *tokens = (*tokens + refill).min(BURST);
+        *topped = now;
+        if *tokens < 1.0 {
+            return false;
+        }
+        if let Some(pane) = typing_to {
+            let sent = self.typed.entry((plugin.clone(), pane.to_string())).or_default();
+            while sent.front().is_some_and(|at| now.saturating_duration_since(*at) >= MINUTE) {
+                sent.pop_front();
+            }
+            if sent.len() >= TYPING_PER_MINUTE {
+                return false;
+            }
+            sent.push_back(now);
+        }
+        *tokens -= 1.0;
+        true
+    }
+}
+
+pub(crate) struct Verbs {
+    /// None until the daemon serves, and so has the journals to itself.
+    state: Mutex<Option<State>>,
+    jobs: Mutex<Sender<Job>>,
+    inbox: Mutex<Option<Receiver<Job>>>,
+    worker: Mutex<Sender<ToWorker>>,
+    directory: PathBuf,
+    shared: OnceLock<Weak<Shared>>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+    rates: Mutex<Rates>,
+    /// The thread carries nothing out, as for a handoff.
+    frozen: AtomicBool,
+    /// Held by the thread while it carries one job out, so a freeze can wait for it.
+    carrying: Mutex<()>,
+}
+
+impl std::fmt::Debug for Verbs {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Verbs").field("directory", &self.directory).finish_non_exhaustive()
+    }
+}
+
+impl Verbs {
+    pub(crate) fn new(worker: Sender<ToWorker>, socket: &Path) -> Verbs {
+        let (jobs, inbox) = mpsc::channel();
+        Verbs {
+            state: Mutex::new(None),
+            jobs: Mutex::new(jobs),
+            inbox: Mutex::new(Some(inbox)),
+            worker: Mutex::new(worker),
+            directory: store::directory(socket),
+            shared: OnceLock::new(),
+            thread: Mutex::new(None),
+            rates: Mutex::default(),
+            frozen: AtomicBool::new(false),
+            carrying: Mutex::new(()),
+        }
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, Option<State>> {
+        poison::lock(&self.state, "daemon.verbs.state")
+    }
+
+    fn queue(&self, job: Job) {
+        let _ = poison::lock(&self.jobs, "daemon.verbs.jobs").send(job);
+    }
+
+    /// Reads the journals and starts the thread. Called once the daemon serves, when no other
+    /// daemon writes them; a second call does nothing.
+    pub(crate) fn start(self: &Arc<Self>, shared: Weak<Shared>) {
+        let Some(inbox) = poison::lock(&self.inbox, "daemon.verbs.inbox").take() else { return };
+        let _ = self.shared.set(shared.clone());
+        let (state, told) = State::open(&self.directory);
+        let in_flight: Vec<UseId> = state
+            .bindings
+            .iter()
+            .filter(|binding| binding.in_flight())
+            .map(|binding| binding.use_id.clone())
+            .collect();
+        *self.state() = Some(state);
+        let verbs = Arc::clone(self);
+        let spawned = std::thread::Builder::new().name("verbs".to_string()).spawn(move || {
+            // What the last daemon left: each record it ended by stopping is told, and each try
+            // still in flight is sent again, which its record answers.
+            if let Some(shared) = shared.upgrade() {
+                for told in told {
+                    verbs.tell_asker(&shared, told);
+                }
+            }
+            for use_id in in_flight {
+                verbs.queue(Job::Send(use_id));
+            }
+            verbs.serve(&shared, &inbox);
+        });
+        match spawned {
+            Ok(handle) => *poison::lock(&self.thread, "daemon.verbs.thread") = Some(handle),
+            Err(error) => log::error(
+                "verb.no_thread",
+                fields! {
+                    "error" => error,
+                    "impact" => "nothing a plugin or a program asks this daemon to do is carried \
+                                 out; each call is given up when its time runs out",
+                    "check" => "whether the daemon is out of threads",
+                },
+            ),
+        }
+    }
+
+    /// Stops carrying verbs out, for a handoff, and waits up to `within` for the one being
+    /// carried out. The journals are written no more, since the daemon taking over reads them.
+    /// False when the one being carried out did not finish in time.
+    pub(crate) fn freeze(&self, within: Duration) -> bool {
+        self.frozen.store(true, Ordering::SeqCst);
+        let deadline = Instant::now() + within;
+        loop {
+            if let Ok(_idle) = self.carrying.try_lock() {
+                break;
+            }
+            if Instant::now() >= deadline {
+                self.frozen.store(false, Ordering::SeqCst);
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if let Some(state) = self.state().as_mut() {
+            state.asked.seal();
+            state.acting.seal();
+        }
+        true
+    }
+
+    /// Carries verbs out again after a handoff that failed, and writes down what was called
+    /// meanwhile.
+    pub(crate) fn thaw(&self) {
+        if let Some(state) = self.state().as_mut() {
+            state.asked.unseal();
+            state.acting.unseal();
+            state.rewrite();
+        }
+        self.frozen.store(false, Ordering::SeqCst);
+    }
+
+    /// Ends the thread. What is queued stays in the journals, for the daemon that starts next
+    /// to end.
+    pub(crate) fn stop(&self) {
+        self.queue(Job::Stop);
+        self.frozen.store(false, Ordering::SeqCst);
+        let Some(thread) = poison::lock(&self.thread, "daemon.verbs.thread").take() else {
+            return;
+        };
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !thread.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if thread.is_finished() {
+            let _ = thread.join();
+        }
+    }
+
+    // ---- the daemon that is asked ---------------------------------------------------------
+
+    /// A plugin calls a verb under an operation's name (`muster_lua::host::Host::call`).
+    pub(crate) fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> host::Called {
+        let typing = matches!(
+            intent,
+            Intent::Compact { .. } | Intent::Clear { .. } | Intent::TypeWhenReady { .. }
+        );
+        let typing_to = intent.pane().filter(|_| typing);
+        let admitted = poison::lock(&self.rates, "daemon.verbs.rates").admit(
+            plugin,
+            typing_to,
+            Instant::now(),
+        );
+        if !admitted {
+            log::warn(
+                "verb.rate_limited",
+                fields! {
+                    "plugin" => plugin,
+                    "intent" => intent.name(),
+                    "pane" => intent.pane().unwrap_or_default(),
+                    "impact" => "the call is refused with rate_limited and nothing is done; the \
+                                 plugin may call again later",
+                    "check" => "whether the plugin calls in a loop: a plugin gets 20 calls a \
+                                second, and 4 a minute that type into one pane",
+                },
+            );
+            return host::Called::refused(Reason::RateLimited);
+        }
+        let caller = Caller::Plugin { name: plugin.to_string(), source: String::new() };
+        self.bind(caller, operation, intent, false).called
+    }
+
+    /// A program calls a verb under an operation's name, and may wait for what becomes of it.
+    pub(crate) fn call_for_program(
+        &self,
+        program: &str,
+        operation: &str,
+        intent: Intent,
+    ) -> Calling {
+        self.bind(Caller::Program { name: program.to_string() }, operation, intent, true)
+    }
+
+    fn bind(&self, caller: Caller, operation: &str, intent: Intent, hear: bool) -> Calling {
+        let refused = |reason| Calling { called: host::Called::refused(reason), hearing: None };
+        let guards = intent.guards();
+        if muster_verbs::admits(intent.verb(), &guards.expect, &guards.unless).is_err() {
+            return refused(Reason::Invalid);
+        }
+        let Some(shared) = self.shared.get().and_then(Weak::upgrade) else {
+            return Calling { called: unavailable(), hearing: None };
+        };
+        let acting = match carry::acting_daemon(&shared, &intent) {
+            Ok(acting) => acting,
+            Err(why) => {
+                log::info(
+                    "verb.unreachable",
+                    fields! { "intent" => intent.name(), "why" => why, "operation" => operation },
+                );
+                let ending = Some(Ending::gave_up(Reason::Unreachable));
+                return Calling {
+                    called: host::Called { submission: None, ending },
+                    hearing: None,
+                };
+            }
+        };
+        let mut state = self.state();
+        let Some(state) = state.as_mut() else {
+            return Calling { called: unavailable(), hearing: None };
+        };
+        if let Caller::Plugin { name, .. } = &caller {
+            let waiting = state
+                .bindings
+                .iter()
+                .filter(|binding| binding.in_flight())
+                .filter(|binding| matches!(&binding.caller, Caller::Plugin { name: other, .. } if other == name))
+                .count();
+            if waiting >= host::caps::INTENTS_WAITING_PER_PLUGIN {
+                return refused(Reason::QueueFull);
+            }
+        }
+        let call = Call {
+            caller,
+            operation: operation.to_string(),
+            work: intent.work(),
+            acting,
+            give_up_after_ms: guards.give_up_after_ms.unwrap_or(asked::GIVE_UP_AFTER_MS),
+            fresh: fresh_use(),
+        };
+        let (bound, change) = state.bindings.call(call, now_ms());
+        match bound {
+            asked::Called::Reused => refused(Reason::OperationReused),
+            // Its work was taken up when the first call was answered, or will be: a repeat
+            // waits on nothing.
+            asked::Called::InFlight { submission, .. } => Calling {
+                called: host::Called { submission: Some(submission), ending: None },
+                hearing: None,
+            },
+            asked::Called::Answered { submission, ending, .. } => Calling {
+                called: host::Called { submission: Some(submission), ending: Some(ending) },
+                hearing: None,
+            },
+            asked::Called::Began { use_id, submission, .. } => {
+                state.intents.insert(use_id.clone(), intent);
+                state.keep_asked(&change, "binding");
+                let hearing = hear.then(|| hearing(state, &use_id));
+                self.queue(Job::Send(use_id));
+                Calling {
+                    called: host::Called { submission: Some(submission), ending: None },
+                    hearing,
+                }
+            }
+        }
+    }
+
+    /// A plugin takes back what an operation has queued and not typed.
+    pub(crate) fn cancel(&self, plugin: &PluginId, operation: &str) {
+        let caller = Caller::Plugin { name: plugin.to_string(), source: String::new() };
+        self.queue(Job::Cancel { caller, operation: operation.to_string() });
+    }
+
+    /// A person takes back what an operation of theirs has queued and not typed. False when
+    /// the operation has nothing in flight, and so nothing to take back.
+    pub(crate) fn cancel_for_person(&self, operation: &str) -> bool {
+        let caller = Caller::Program { name: PERSON.to_string() };
+        let in_flight = self.state().as_ref().is_some_and(|state| {
+            state.bindings.named(&caller, operation).is_some_and(Binding::in_flight)
+        });
+        if in_flight {
+            self.queue(Job::Cancel { caller, operation: operation.to_string() });
+        }
+        in_flight
+    }
+
+    /// Binds a person's operation to work this daemon queues itself, under the session's lock:
+    /// the try is bound, sent and taken up in one step, each written down, and the session then
+    /// queues its work for the use this returns.
+    pub(crate) fn bind_for_person(&self, operation: &str, verb: Verb, pane: &str) -> Bound {
+        let mut state = self.state();
+        let Some(state) = state.as_mut() else { return Bound::Unavailable };
+        let call = Call {
+            caller: Caller::Program { name: PERSON.to_string() },
+            operation: operation.to_string(),
+            work: Work { verb, target: pane.to_string() },
+            acting: HERE.to_string(),
+            give_up_after_ms: asked::GIVE_UP_AFTER_MS,
+            fresh: fresh_use(),
+        };
+        let now_ms = now_ms();
+        let (called, change) = state.bindings.call(call, now_ms);
+        let (use_id, try_number, deadline_at_ms) = match called {
+            asked::Called::Reused => return Bound::Reused,
+            asked::Called::InFlight { .. } => return Bound::InFlight,
+            asked::Called::Answered { ending, .. } => return Bound::Ended(ending),
+            asked::Called::Began { use_id, try_number, deadline_at_ms, .. } => {
+                (use_id, try_number, deadline_at_ms)
+            }
+        };
+        // A person's request has no intent to send again: what it queues is gone with the
+        // daemon, and its record ends it then.
+        let placeholder = match verb {
+            Verb::Clear => Intent::Clear {
+                pane: pane.to_string(),
+                then: None,
+                guards: host::Guards::default(),
+            },
+            _ => Intent::Compact {
+                pane: pane.to_string(),
+                focus: None,
+                then: None,
+                guards: host::Guards::default(),
+            },
+        };
+        state.intents.insert(use_id.clone(), placeholder);
+        state.keep_asked(&change, "binding");
+        let sent = state.bindings.send(&use_id);
+        state.keep_asked(&sent, "sent");
+        let arrival =
+            Arrival { use_id: use_id.clone(), try_number, deadline_at_ms, asker: HERE.to_string() };
+        match state.records.on_try(&arrival, now_ms) {
+            Tried::TakeUp => {
+                state.keep_record(&use_id, "queued");
+                state.underway.insert(use_id.clone(), Underway::Pane(pane.to_string()));
+                Bound::Began(use_id)
+            }
+            Tried::Answer(ending) => {
+                let heard = state.bindings.heard(&use_id, try_number, ending.clone(), now_ms);
+                state.keep_asked(&heard, "ending");
+                Bound::Ended(ending)
+            }
+            Tried::Underway | Tried::Nothing => Bound::InFlight,
+        }
+    }
+
+    // ---- what the session and the typist say -----------------------------------------------
+
+    /// The work queued for a use ended. Called under the session's lock, so it only queues.
+    pub(crate) fn ended(&self, use_id: UseId, ending: Ending) {
+        self.queue(Job::Ended { use_id, ending });
+    }
+
+    /// The line queued for a use was taken, and its prompt is still to be typed.
+    pub(crate) fn line_taken(&self, use_id: UseId) {
+        self.queue(Job::LineTaken(use_id));
+    }
+
+    /// Records that the line of a use, or with `then` its prompt, is about to be typed: the
+    /// second of the three steps a line is typed in, taken with no lock held, and written down
+    /// before this returns. False when the use has ended meanwhile, and nothing may be typed.
+    pub(crate) fn started(&self, use_id: &UseId, then: bool) -> bool {
+        let mut state = self.state();
+        let Some(state) = state.as_mut() else { return false };
+        let begun =
+            if then { state.records.then_begun(use_id) } else { state.records.started(use_id) };
+        if begun {
+            state.keep_record(use_id, if then { "then-begun" } else { "started" });
+        }
+        begun
+    }
+
+    // ---- the link ----------------------------------------------------------------------------
+
+    /// A link to `machine` came up: what is in flight for it is sent again.
+    pub(crate) fn linked(&self, machine: &str) {
+        self.queue(Job::Linked(machine.to_string()));
+    }
+
+    // ---- the thread --------------------------------------------------------------------------
+
+    fn serve(self: &Arc<Self>, shared: &Weak<Shared>, inbox: &Receiver<Job>) {
+        loop {
+            let job = match inbox.recv_timeout(self.until_next_deadline()) {
+                Ok(Job::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+                Ok(job) => Some(job),
+                Err(RecvTimeoutError::Timeout) => None,
+            };
+            let carrying = loop {
+                while self.frozen.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let carrying = poison::lock(&self.carrying, "daemon.verbs.carrying");
+                if !self.frozen.load(Ordering::SeqCst) {
+                    break carrying;
+                }
+            };
+            let Some(shared) = shared.upgrade() else { return };
+            if let Some(job) = job {
+                self.carry_out(&shared, job);
+            }
+            self.pass_time(&shared);
+            drop(carrying);
+        }
+    }
+
+    fn until_next_deadline(&self) -> Duration {
+        let next = self.state().as_ref().and_then(|state| state.bindings.next_deadline_at_ms());
+        // A deadline already passed is one held for this daemon's own work to end.
+        next.map_or(IDLE, |at_ms| Duration::from_millis(at_ms.saturating_sub(now_ms()).max(20)))
+    }
+
+    /// Ends each try whose deadline has passed, and forgets what has been kept long enough.
+    fn pass_time(self: &Arc<Self>, shared: &Arc<Shared>) {
+        let effects = {
+            let mut state = self.state();
+            let Some(state) = state.as_mut() else { return };
+            let now_ms = now_ms();
+            let underway = &state.underway;
+            let due = state.bindings.deadlines_unless(now_ms, |binding| {
+                underway.contains_key(&binding.use_id)
+                    && now_ms < binding.deadline_at_ms.saturating_add(OWN_WORK_GRACE_MS)
+            });
+            state.keep_asked(&due, "ending");
+            let over = state.bindings.expire(now_ms);
+            state.keep_asked(&over, "forgotten");
+            for use_id in state.records.expire(now_ms) {
+                state.underway.remove(&use_id);
+                state.acting.dropped(&use_id);
+            }
+            due.effects
+        };
+        self.effects(shared, effects);
+    }
+
+    fn carry_out(self: &Arc<Self>, shared: &Arc<Shared>, job: Job) {
+        match job {
+            Job::Stop => {}
+            Job::Send(use_id) => self.send(shared, &use_id),
+            Job::Cancel { caller, operation } => {
+                let effects = self.changed("cancel", |state| {
+                    state.bindings.cancel(&caller, &operation, now_ms())
+                });
+                self.effects(shared, effects);
+            }
+            Job::Ended { use_id, ending } => self.work_ended(shared, &use_id, ending),
+            Job::LineTaken(use_id) => {
+                if let Some(state) = self.state().as_mut()
+                    && state.records.line_taken(&use_id)
+                {
+                    state.keep_record(&use_id, "then");
+                }
+            }
+            Job::HomeAnswered { use_id, ending: Some(ending) } => {
+                self.work_ended(shared, &use_id, ending);
+            }
+            // Its answer never came, and the post may be at its home all the same. The record
+            // stays begun, and the next try under the use asks the home again, which answers a
+            // post it already has from its log.
+            Job::HomeAnswered { use_id, ending: None } => {
+                if let Some(state) = self.state().as_mut()
+                    && let Some(Underway::AtHome { answered }) = state.underway.get_mut(&use_id)
+                {
+                    *answered = true;
+                }
+            }
+            Job::Try(arrived) => {
+                let far::Arrived { arrival, by, intent, left_ms } = *arrived;
+                self.take_up(shared, &arrival, &by, &intent, left_ms);
+            }
+            Job::CancelArrived(arrival) => self.cancel_here(shared, &arrival),
+            Job::HeardFrom { use_id, try_number, ending } => {
+                let effects = self.changed("ending", |state| {
+                    state.bindings.heard(&use_id, try_number, ending, now_ms())
+                });
+                self.effects(shared, effects);
+            }
+            Job::Linked(machine) => {
+                if !far::reaches(shared, &machine) {
+                    return;
+                }
+                let effects = self.changed("sent", |state| state.bindings.link_returned(&machine));
+                self.effects(shared, effects);
+            }
+        }
+    }
+
+    /// Makes a change to the bindings, writes it down, and hands back what to do about it.
+    fn changed(&self, record: &str, change: impl FnOnce(&mut State) -> Change) -> Vec<Effect> {
+        let mut state = self.state();
+        let Some(state) = state.as_mut() else { return Vec::new() };
+        let change = change(state);
+        state.keep_asked(&change, record);
+        change.effects
+    }
+
+    /// Sends what a use has in flight. A try for another machine waits unsent while no link to
+    /// it is up: one never sent is given up as `unreachable` when its time runs out, and one
+    /// sent before is sent again when the link returns.
+    fn send(self: &Arc<Self>, shared: &Arc<Shared>, use_id: &UseId) {
+        let acting = {
+            let state = self.state();
+            let Some(binding) = state.as_ref().and_then(|state| state.bindings.get(use_id)) else {
+                return;
+            };
+            binding.acting.clone()
+        };
+        if acting != HERE && !far::reaches(shared, &acting) {
+            return;
+        }
+        let effects = self.changed("sent", |state| state.bindings.send(use_id));
+        self.effects(shared, effects);
+    }
+
+    fn effects(self: &Arc<Self>, shared: &Arc<Shared>, effects: Vec<Effect>) {
+        for effect in effects {
+            match effect {
+                Effect::SendTry { acting, use_id, try_number, deadline_at_ms } => {
+                    let Some((by, intent)) = self.asked_for(&use_id) else { continue };
+                    let left_ms = deadline_at_ms.saturating_sub(now_ms());
+                    if acting == HERE {
+                        let arrival =
+                            Arrival { use_id, try_number, deadline_at_ms, asker: HERE.to_string() };
+                        self.take_up(shared, &arrival, &by, &intent, left_ms);
+                    } else {
+                        let arrival = Arrival { use_id, try_number, deadline_at_ms, asker: acting };
+                        far::send_try(self, shared, &arrival, &by, &intent, left_ms);
+                        // A program that waits is answered once the try has left: when the
+                        // far daemon takes it up is not told, only how it ends.
+                        if let Some(state) = self.state().as_mut() {
+                            state.tell(&arrival.use_id, &Heard::TakenUp);
+                        }
+                    }
+                }
+                Effect::SendCancel { acting, use_id, try_number, deadline_at_ms } => {
+                    if acting == HERE {
+                        let arrival =
+                            Arrival { use_id, try_number, deadline_at_ms, asker: HERE.to_string() };
+                        self.cancel_here(shared, &arrival);
+                    } else {
+                        let left_ms = deadline_at_ms.saturating_sub(now_ms());
+                        let arrival = Arrival { use_id, try_number, deadline_at_ms, asker: acting };
+                        far::send_cancel(shared, &arrival, left_ms);
+                    }
+                }
+                Effect::Tell { caller, operation, use_id, submission, ending, .. } => {
+                    self.tell_caller(&caller, &operation, &use_id, submission, &ending);
+                }
+            }
+        }
+    }
+
+    /// Who called the use's try, and what it asks for.
+    fn asked_for(&self, use_id: &UseId) -> Option<(By, Intent)> {
+        let state = self.state();
+        let state = state.as_ref()?;
+        let binding = state.bindings.get(use_id)?;
+        Some((By::of(&binding.caller), state.intents.get(use_id)?.clone()))
+    }
+
+    /// Tells whoever called a try how it ended: a plugin with `intent.ended`, once, and a
+    /// program that still waits on its request.
+    fn tell_caller(
+        &self,
+        caller: &Caller,
+        operation: &str,
+        use_id: &UseId,
+        submission: u64,
+        ending: &Ending,
+    ) {
+        let mut state = self.state();
+        let Some(state) = state.as_mut() else { return };
+        let described = state.intents.get(use_id).map(Intent::described).unwrap_or_default();
+        log::info(
+            "verb.ended",
+            fields! {
+                "caller" => By::of(caller).name,
+                "operation" => operation,
+                "use" => use_id.0,
+                "submission" => submission,
+                "intent" => described.get("intent").and_then(host::Json::as_str).unwrap_or_default(),
+                "outcome" => ending.outcome.as_str(),
+                "reason" => ending.reason.map(Reason::as_str).unwrap_or_default(),
+                "guard" => ending.guard.map(GuardWord::as_str).unwrap_or_default(),
+                "step" => ending.step.as_str(),
+            },
+        );
+        state.tell(use_id, &Heard::Ended(ending.clone()));
+        if let Caller::Plugin { name, .. } = caller
+            && let Ok(plugin) = PluginId::new(name)
+        {
+            let ended =
+                host::intent_ended(&plugin, operation, submission, &described, ending, now_ms());
+            let _ =
+                poison::lock(&self.worker, "daemon.verbs.worker").send(ToWorker::Completed(ended));
+        }
+    }
+
+    // ---- the daemon that acts ----------------------------------------------------------------
+
+    /// A try arrived, from this daemon or over a link: the record of its use says whether it is
+    /// carried out, answered from what an earlier try came to, or ignored.
+    fn take_up(
+        self: &Arc<Self>,
+        shared: &Arc<Shared>,
+        arrival: &Arrival,
+        by: &By,
+        intent: &Intent,
+        left_ms: u64,
+    ) {
+        let (tried, again) = {
+            let mut state = self.state();
+            let Some(state) = state.as_mut() else { return };
+            let tried = state.records.on_try(arrival, now_ms());
+            if !matches!(tried, Tried::Nothing | Tried::Underway) {
+                state.keep_record(&arrival.use_id, "queued");
+            }
+            // A post whose home never answered is asked for again by the next try.
+            let again = match (&tried, state.underway.get_mut(&arrival.use_id)) {
+                (Tried::Underway, Some(Underway::AtHome { answered })) if *answered => {
+                    *answered = false;
+                    true
+                }
+                _ => false,
+            };
+            (tried, again)
+        };
+        let use_id = &arrival.use_id;
+        match tried {
+            Tried::Underway if again => {
+                let carried = carry::post_again(self, shared, use_id, by, intent);
+                self.carried(shared, use_id, carried);
+            }
+            Tried::Nothing | Tried::Underway => {}
+            Tried::Answer(ending) => {
+                let told = Told {
+                    use_id: use_id.clone(),
+                    try_number: arrival.try_number,
+                    asker: arrival.asker.clone(),
+                    ending,
+                };
+                self.tell_asker(shared, told);
+            }
+            Tried::TakeUp => {
+                let carried = carry::carry(self, shared, use_id, by, intent, left_ms);
+                self.carried(shared, use_id, carried);
+            }
+        }
+    }
+
+    fn carried(self: &Arc<Self>, shared: &Arc<Shared>, use_id: &UseId, carried: carry::Carried) {
+        match carried {
+            carry::Carried::Queued { pane } => {
+                if let Some(state) = self.state().as_mut() {
+                    state.underway.insert(use_id.clone(), Underway::Pane(pane));
+                    state.tell(use_id, &Heard::TakenUp);
+                }
+                shared.doorbell.nudge();
+            }
+            carry::Carried::AtHome => {
+                if let Some(state) = self.state().as_mut() {
+                    state.underway.insert(use_id.clone(), Underway::AtHome { answered: false });
+                    state.tell(use_id, &Heard::TakenUp);
+                }
+            }
+            carry::Carried::Ended(ending) => self.work_ended(shared, use_id, ending),
+        }
+    }
+
+    /// Records that a verb with no line to type is about to act, and writes it down first.
+    /// False when the use has ended meanwhile, and nothing may be done.
+    fn begin(&self, use_id: &UseId) -> bool {
+        self.started(use_id, false)
+    }
+
+    /// The work of a record ended: the record is written, and then whoever asked is told.
+    fn work_ended(self: &Arc<Self>, shared: &Arc<Shared>, use_id: &UseId, ending: Ending) {
+        let told = {
+            let mut state = self.state();
+            let Some(state) = state.as_mut() else { return };
+            let told = state.records.ended(use_id, ending);
+            if told.is_some() {
+                state.keep_record(use_id, "ended");
+                state.underway.remove(use_id);
+            }
+            told
+        };
+        if let Some(told) = told {
+            self.tell_asker(shared, told);
+        }
+    }
+
+    /// Tells the daemon that was asked how a try ended here: this one, or the one a link reaches.
+    fn tell_asker(self: &Arc<Self>, shared: &Arc<Shared>, told: Told) {
+        if told.asker == HERE {
+            let effects = self.changed("ending", |state| {
+                state.bindings.heard(&told.use_id, told.try_number, told.ending, now_ms())
+            });
+            self.effects(shared, effects);
+        } else {
+            far::send_ended(shared, &told);
+        }
+    }
+
+    /// A cancel arrived for a use: what it has queued and not typed is dropped, and a try that
+    /// has begun is left to end as it really ends.
+    fn cancel_here(self: &Arc<Self>, shared: &Arc<Shared>, arrival: &Arrival) {
+        let (cancelled, pane) = {
+            let mut state = self.state();
+            let Some(state) = state.as_mut() else { return };
+            let cancelled = state.records.on_cancel(arrival);
+            if !matches!(cancelled, Cancelled::Nothing | Cancelled::Underway) {
+                state.keep_record(&arrival.use_id, "ended");
+            }
+            let pane = match state.underway.get(&arrival.use_id) {
+                Some(Underway::Pane(pane)) => Some(pane.clone()),
+                _ => None,
+            };
+            (cancelled, pane)
+        };
+        let ending = match cancelled {
+            Cancelled::Nothing | Cancelled::Underway => return,
+            Cancelled::Drop(ending) => {
+                if let Some(pane) = pane {
+                    shared.lock().cancel_use(&pane, &arrival.use_id);
+                }
+                if let Some(state) = self.state().as_mut() {
+                    state.underway.remove(&arrival.use_id);
+                }
+                ending
+            }
+            Cancelled::Answer(ending) => ending,
+        };
+        let told = Told {
+            use_id: arrival.use_id.clone(),
+            try_number: arrival.try_number,
+            asker: arrival.asker.clone(),
+            ending,
+        };
+        self.tell_asker(shared, told);
+    }
+}
+
+fn unavailable() -> host::Called {
+    host::Called { submission: None, ending: Some(Ending::gave_up(Reason::Restarted)) }
+}
+
+fn hearing(state: &mut State, use_id: &UseId) -> Receiver<Heard> {
+    let (heard, hearing) = mpsc::channel();
+    state.hearing.entry(use_id.clone()).or_default().push(heard);
+    hearing
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_word_ends_a_verb_with_the_designs_reason_or_the_guard_that_failed() {
+        assert_eq!(ending_for("no_pane", None), Ending::refused(Reason::NoPane));
+        assert_eq!(
+            ending_for("guard", Some(GuardWord::Session)),
+            Ending::guard(GuardWord::Session)
+        );
+        assert_eq!(ending_for("holding_changed", None), Ending::guard(GuardWord::Holding));
+        assert_eq!(ending_for("maker_busy", None), Ending::guard(GuardWord::OutOfReach));
+        assert_eq!(ending_for("not_at_rest", None), Ending::refused(Reason::Busy));
+        assert_eq!(ending_for("unreachable", None), Ending::gave_up(Reason::Unreachable));
+        let told = ending_for("already_told", None);
+        assert_eq!((told.outcome, told.already), (muster_verbs::Outcome::Done, true));
+    }
+
+    #[test]
+    fn a_plugin_is_held_to_its_rate_and_to_four_typed_lines_a_minute_for_each_pane() {
+        let plugin = PluginId::new("compaction").unwrap();
+        let mut rates = Rates::default();
+        let now = Instant::now();
+        for _ in 0..TYPING_PER_MINUTE {
+            assert!(rates.admit(&plugin, Some("p1"), now));
+        }
+        assert!(!rates.admit(&plugin, Some("p1"), now), "a fifth line for the pane");
+        assert!(rates.admit(&plugin, Some("p2"), now), "another pane has its own count");
+        assert!(rates.admit(&plugin, Some("p1"), now + MINUTE), "a minute on");
+
+        let mut rates = Rates::default();
+        let admitted = (0..100).filter(|_| rates.admit(&plugin, None, now)).count();
+        assert_eq!(admitted, 40, "the burst");
+    }
+
+    #[test]
+    fn two_use_ids_differ() {
+        assert_ne!(fresh_use(), fresh_use());
+        assert_eq!(fresh_use().0.len(), 32);
+    }
+}

@@ -77,6 +77,13 @@ pub(crate) trait Line {
         Dispatched::typed_if(type_it())
     }
 
+    /// Whether Return may be pressed again for the line, typed and left unsent in the prompt.
+    /// A kind that holds its lines to what they expected of the pane checks that again here, and
+    /// ends a line it says no for: nothing more is said of it.
+    fn press(_shared: &Shared, _pane: &str, _what: &Self::What) -> bool {
+        true
+    }
+
     /// The agent took it.
     fn taken(shared: &Shared, pane: &str, what: &Self::What);
 
@@ -193,7 +200,8 @@ fn second_looks<L: Line>(
             doorbell::sooner(next, due);
             return true;
         }
-        match second_look::<L>(shared, seen, typed) {
+        match second_look::<L>(shared, pane, seen, typed) {
+            Second::Dropped => false,
             Second::Taken => {
                 ended.push((pane.clone(), typed.what.clone(), None));
                 false
@@ -238,12 +246,19 @@ fn input_for<L: Line>(what: &L::What, text: String) -> Input {
 }
 
 enum Second {
+    /// Its kind ended it rather than have Return pressed again.
+    Dropped,
     Taken,
     Pressed,
     Ended(String),
 }
 
-fn second_look<L: Line>(shared: &Shared, seen: &Seen, typed: &mut Typed<L::What>) -> Second {
+fn second_look<L: Line>(
+    shared: &Shared,
+    pane: &str,
+    seen: &Seen,
+    typed: &mut Typed<L::What>,
+) -> Second {
     if seen.io.someone_typed_at().is_some_and(|at| at > typed.at) {
         return Second::Ended("something was typed into its pane after it".to_string());
     }
@@ -255,6 +270,9 @@ fn second_look<L: Line>(shared: &Shared, seen: &Seen, typed: &mut Typed<L::What>
         AtPrompt::Holds(held) if prompt::is_only(&held, &typed.line) => {
             if typed.presses >= doorbell::PRESSES {
                 return Second::Ended("Return was pressed for it as often as it may be".into());
+            }
+            if !L::press(shared, pane, &typed.what) {
+                return Second::Dropped;
             }
             if !seen.io.queue(input_for::<L>(&typed.what, String::new())) {
                 return Second::Ended("its pane would not take the Return".to_string());

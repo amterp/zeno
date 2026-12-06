@@ -5,17 +5,17 @@ use std::sync::{Arc, Mutex, Weak};
 use muster_core::diagnostics::poison;
 
 use muster_lua::host::{
-    Busy, Clock, Holding, Host, Intent, Machine, OpKey, PluginId, Publication, RecordPane, Refused,
-    World,
+    Busy, Called, Clock, Holding, Host, Intent, Machine, PluginId, Publication, RecordPane,
+    Refused, World,
 };
 
-use super::intents::{Intents, Subjected};
 use crate::session::Shared;
+use crate::verbs::Verbs;
 
 pub(super) struct DaemonHost {
     pub(super) shared: Weak<Shared>,
     pub(super) machine: Machine,
-    pub(super) intents: Arc<Intents>,
+    pub(super) verbs: Arc<Verbs>,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) cause: Arc<Mutex<Option<crate::api::Cause>>>,
 }
@@ -57,26 +57,12 @@ impl Host for DaemonHost {
             .map_or(Busy::Unknown, |shared| crate::messages::plugin_busy(&shared, participant))
     }
 
-    /// Reads the subject pane's session and context under the session lock, lets it go, and
-    /// queues.
-    fn submit(&self, plugin: &PluginId, op: OpKey, intent: Intent) -> Result<u64, Refused> {
-        let subjected = match (intent.pane(), self.shared.upgrade()) {
-            (Some(pane), Some(shared)) => {
-                let here = shared.lock().intent_subject(pane);
-                here.or_else(|| {
-                    let (mirrored, _) = shared.api.linked.pane(pane)?;
-                    let session = (!mirrored.session.is_empty()).then_some(mirrored.session);
-                    Some(Subjected { session, context: mirrored.context_generation })
-                })
-                .unwrap_or_default()
-            }
-            _ => Subjected::default(),
-        };
-        self.intents.submit(plugin, op, intent, subjected)
+    fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> Called {
+        self.verbs.call(plugin, operation, intent)
     }
 
-    fn retry(&self, plugin: &PluginId, id: u64) -> Result<(), Refused> {
-        self.intents.retry(plugin, id)
+    fn cancel(&self, plugin: &PluginId, operation: &str) {
+        self.verbs.cancel(plugin, operation);
     }
 
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused> {
@@ -129,7 +115,7 @@ impl DaemonHost {
         let visible = match &publication {
             Publication::Record { pane: Some(pane), value: Some(_), persist, .. } => {
                 let session = shared.lock();
-                if session.intent_subject(pane).is_some() {
+                if session.runs(pane) {
                     true
                 } else if *persist
                     && (session.reopen_until(pane).is_some() || (restore && session.restoring()))

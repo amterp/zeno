@@ -1,0 +1,518 @@
+//! Verbs across a link: a try sent to the machine that runs the pane or keeps the member, and
+//! the ending that comes back (`PeerFrame.verb_try`, `verb_cancel`, `verb_ended`).
+//!
+//! A pane is called the same on both machines. A member, and a group, is not: each is sent in
+//! the receiving machine's names.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use muster_core::diagnostics::log;
+use muster_core::fields;
+use muster_daemon_proto::peer_frame::Frame;
+use muster_daemon_proto::{self as proto, expect, verb_try};
+use muster_lua::host::{Guards, Intent, TypedAs};
+use muster_msg::Peer;
+use muster_verbs::acting::{Arrival, Told};
+use muster_verbs::{
+    Ending, Episode, EpisodeWant, Expect, GuardWord, Holding, Outcome, Reason, Scalar, Step,
+    Unless, UseId, Want,
+};
+
+use super::{By, Job, Verbs};
+use crate::messages::peer::Link;
+use crate::session::Shared;
+
+/// A try as it arrived over a link, in this machine's names.
+pub(super) struct Arrived {
+    pub(super) arrival: Arrival,
+    pub(super) by: By,
+    pub(super) intent: Intent,
+    pub(super) left_ms: u64,
+}
+
+/// Whether a link to `machine` is up whose daemon carries verbs out.
+pub(super) fn reaches(shared: &Shared, machine: &str) -> bool {
+    link(shared, machine).is_some()
+}
+
+fn link(shared: &Shared, machine: &str) -> Option<Arc<Link>> {
+    shared.peers.speaking(proto::version::VERBS).into_iter().find(|link| link.peer.name == machine)
+}
+
+fn send(shared: &Shared, machine: &str, frame: Frame, what: &'static str, use_id: &UseId) {
+    let sent = link(shared, machine).map(|link| link.send_frames(vec![frame]));
+    if !matches!(sent, Some(Ok(()))) {
+        // Nothing more to do here: a try or a cancel is sent again when the link returns, and
+        // an ending is answered from the record when the asking daemon sends its try again.
+        log::info(
+            "verb.far.unsent",
+            fields! { "machine" => machine, "frame" => what, "use" => use_id.0 },
+        );
+    }
+}
+
+pub(super) fn send_try(
+    verbs: &Arc<Verbs>,
+    shared: &Arc<Shared>,
+    arrival: &Arrival,
+    by: &By,
+    intent: &Intent,
+    left_ms: u64,
+) {
+    let machine = &arrival.asker;
+    let Some(link) = link(shared, machine) else { return };
+    let Some(verb) = verb_of(&link.peer, intent) else {
+        // Bound to a machine it cannot be sent to: ended here, so its caller is told.
+        log::warn(
+            "verb.far.not_carried",
+            fields! {
+                "intent" => intent.name(),
+                "machine" => machine,
+                "impact" => "the verb ends refused with `invalid` and nothing is done",
+                "check" => "this is a bug in Muster: `verbs::carry::acting_daemon` named a \
+                            machine for a verb that never crosses a link",
+            },
+        );
+        verbs.queue(Job::HeardFrom {
+            use_id: arrival.use_id.clone(),
+            try_number: arrival.try_number,
+            ending: Ending::refused(Reason::Invalid),
+        });
+        return;
+    };
+    let guards = intent.guards();
+    let frame = Frame::VerbTry(proto::VerbTry {
+        use_id: arrival.use_id.0.clone(),
+        try_number: arrival.try_number,
+        deadline_at_ms: arrival.deadline_at_ms,
+        left_ms,
+        caller: by.name.clone(),
+        by_plugin: by.plugin,
+        expect: Some(expect_out(&link.peer, &guards.expect)),
+        unless: guards.unless.iter().map(|unless| unless.word().as_str().to_string()).collect(),
+        verb: Some(verb),
+    });
+    send(shared, machine, frame, "try", &arrival.use_id);
+}
+
+pub(super) fn send_cancel(shared: &Shared, arrival: &Arrival, left_ms: u64) {
+    let frame = Frame::VerbCancel(proto::VerbCancel {
+        use_id: arrival.use_id.0.clone(),
+        try_number: arrival.try_number,
+        deadline_at_ms: arrival.deadline_at_ms,
+        left_ms,
+    });
+    send(shared, &arrival.asker, frame, "cancel", &arrival.use_id);
+}
+
+pub(super) fn send_ended(shared: &Shared, told: &Told) {
+    let ending = &told.ending;
+    let frame = Frame::VerbEnded(proto::VerbEnded {
+        use_id: told.use_id.0.clone(),
+        try_number: told.try_number,
+        outcome: ending.outcome.as_str().to_string(),
+        reason: ending.reason.map(Reason::as_str).unwrap_or_default().to_string(),
+        guard: ending.guard.map(GuardWord::as_str).unwrap_or_default().to_string(),
+        step: ending.step.as_str().to_string(),
+        already: ending.already,
+    });
+    send(shared, &told.asker, frame, "ended", &told.use_id);
+}
+
+/// A verb frame arrived over `link`.
+pub(crate) fn received(shared: &Arc<Shared>, link: &Link, frame: Frame) {
+    let verbs = shared.plugins.verbs();
+    let machine = &link.peer.name;
+    match frame {
+        Frame::VerbTry(tried) => {
+            let arrival = Arrival {
+                use_id: UseId(tried.use_id.clone()),
+                try_number: tried.try_number,
+                deadline_at_ms: tried.deadline_at_ms,
+                asker: machine.clone(),
+            };
+            let by = By { name: tried.caller.clone(), plugin: tried.by_plugin };
+            let left_ms = tried.left_ms;
+            if let Some(intent) = intent_in(tried) {
+                let arrived = Arrived { arrival, by, intent, left_ms };
+                verbs.queue(Job::Try(Box::new(arrived)));
+            } else {
+                log::warn(
+                    "verb.far.unreadable",
+                    fields! {
+                        "machine" => machine,
+                        "use" => arrival.use_id.0,
+                        "impact" => "the verb is answered refused with `invalid` and nothing \
+                                     is done here",
+                        "check" => "whether the other machine runs a newer Muster, whose verbs \
+                                    this one does not know",
+                    },
+                );
+                let told = Told {
+                    use_id: arrival.use_id,
+                    try_number: arrival.try_number,
+                    asker: arrival.asker,
+                    ending: Ending::refused(Reason::Invalid),
+                };
+                send_ended(shared, &told);
+            }
+        }
+        Frame::VerbCancel(cancel) => verbs.queue(Job::CancelArrived(Arrival {
+            use_id: UseId(cancel.use_id),
+            try_number: cancel.try_number,
+            deadline_at_ms: cancel.deadline_at_ms,
+            asker: machine.clone(),
+        })),
+        Frame::VerbEnded(ended) => {
+            let Some(ending) = ending_in(&ended) else {
+                log::warn(
+                    "verb.far.ending_unreadable",
+                    fields! {
+                        "machine" => machine,
+                        "use" => ended.use_id,
+                        "outcome" => ended.outcome,
+                        "reason" => ended.reason,
+                        "impact" => "the try is not ended by this answer; it ends `unknown` \
+                                     with `no_answer` when its time runs out",
+                        "check" => "whether the other machine runs a newer Muster, whose \
+                                    outcomes this one does not know",
+                    },
+                );
+                return;
+            };
+            verbs.queue(Job::HeardFrom {
+                use_id: UseId(ended.use_id),
+                try_number: ended.try_number,
+                ending,
+            });
+        }
+        _ => {}
+    }
+}
+
+fn ending_in(ended: &proto::VerbEnded) -> Option<Ending> {
+    fn word(word: &str) -> Option<&str> {
+        (!word.is_empty()).then_some(word)
+    }
+    Some(Ending {
+        outcome: Outcome::parse(&ended.outcome)?,
+        reason: match word(&ended.reason) {
+            Some(reason) => Some(Reason::parse(reason)?),
+            None => None,
+        },
+        guard: match word(&ended.guard) {
+            Some(guard) => Some(GuardWord::parse(guard)?),
+            None => None,
+        },
+        step: Step::parse(&ended.step)?,
+        already: ended.already,
+    })
+}
+
+fn verb_of(peer: &Peer, intent: &Intent) -> Option<verb_try::Verb> {
+    Some(match intent {
+        Intent::Compact { pane, focus, then, .. } => verb_try::Verb::Compact(verb_try::Compact {
+            pane: pane.clone(),
+            focus: focus.clone(),
+            then: then.clone(),
+        }),
+        Intent::Clear { pane, then, .. } => {
+            verb_try::Verb::Clear(verb_try::Clear { pane: pane.clone(), then: then.clone() })
+        }
+        Intent::TypeWhenReady { pane, text, typed_as, .. } => {
+            verb_try::Verb::TypeWhenReady(verb_try::TypeWhenReady {
+                pane: pane.clone(),
+                text: text.clone(),
+                chore: *typed_as == TypedAs::Chore,
+            })
+        }
+        Intent::CloseOrphan { pane, .. } => {
+            verb_try::Verb::CloseOrphan(verb_try::CloseOrphan { pane: pane.clone() })
+        }
+        Intent::TellPerson { body, about, options, .. } => {
+            verb_try::Verb::TellPerson(verb_try::TellPerson {
+                body: body.clone(),
+                about: about.clone(),
+                options: options.clone(),
+            })
+        }
+        Intent::WakeAgain { member, group, .. } => verb_try::Verb::WakeAgain(verb_try::WakeAgain {
+            member: peer.outward(member),
+            group: peer.outward(group),
+        }),
+        Intent::Post { .. } | Intent::TellMaker { .. } => return None,
+    })
+}
+
+fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
+    let unless: Option<Vec<Unless>> = tried.unless.iter().map(|word| Unless::parse(word)).collect();
+    let guards = Guards {
+        expect: expect_in(tried.expect.unwrap_or_default())?,
+        unless: unless?,
+        give_up_after_ms: None,
+    };
+    Some(match tried.verb? {
+        verb_try::Verb::Compact(compact) => {
+            Intent::Compact { pane: compact.pane, focus: compact.focus, then: compact.then, guards }
+        }
+        verb_try::Verb::Clear(clear) => {
+            Intent::Clear { pane: clear.pane, then: clear.then, guards }
+        }
+        verb_try::Verb::TypeWhenReady(line) => Intent::TypeWhenReady {
+            pane: line.pane,
+            text: line.text,
+            typed_as: if line.chore { TypedAs::Chore } else { TypedAs::Ring },
+            guards,
+        },
+        verb_try::Verb::CloseOrphan(close) => Intent::CloseOrphan { pane: close.pane, guards },
+        verb_try::Verb::TellPerson(tell) => {
+            Intent::TellPerson { body: tell.body, about: tell.about, options: tell.options, guards }
+        }
+        verb_try::Verb::WakeAgain(wake) => {
+            Intent::WakeAgain { member: wake.member, group: wake.group, guards }
+        }
+    })
+}
+
+const SESSION: &str = "session";
+const HARNESS: &str = "harness";
+const MAKER: &str = "maker";
+const STATE: &str = "state";
+const CONTEXT_GENERATION: &str = "context_generation";
+
+fn expect_out(peer: &Peer, expect: &Expect) -> proto::Expect {
+    let mut absent = Vec::new();
+    let mut plain = |name: &str, want: &Option<Want<String>>| match want {
+        Some(Want::Is(value)) => Some(value.clone()),
+        Some(Want::Absent) => {
+            absent.push(name.to_string());
+            None
+        }
+        None => None,
+    };
+    let session = plain(SESSION, &expect.session);
+    let harness = plain(HARNESS, &expect.harness);
+    let maker = plain(MAKER, &expect.maker);
+    let state = plain(STATE, &expect.state);
+    let context_generation = match &expect.context_generation {
+        Some(Want::Is(generation)) => Some(*generation),
+        Some(Want::Absent) => {
+            absent.push(CONTEXT_GENERATION.to_string());
+            None
+        }
+        None => None,
+    };
+    let episodes = expect.episodes.iter().map(|(episode, want)| {
+        let mut said = expect::Episode {
+            episode: episode.word().as_str().to_string(),
+            ..expect::Episode::default()
+        };
+        match want {
+            EpisodeWant::Absent => said.absent = true,
+            EpisodeWant::Number(number) => said.number = Some(*number),
+            EpisodeWant::Fields(fields) => {
+                said.fields = fields
+                    .iter()
+                    .map(|(name, value)| expect::Field {
+                        name: name.clone(),
+                        value: Some(match value {
+                            Scalar::Bool(flag) => expect::field::Value::Flag(*flag),
+                            Scalar::Int(number) => expect::field::Value::Number(*number),
+                            Scalar::Text(text) => expect::field::Value::Text(text.clone()),
+                        }),
+                    })
+                    .collect();
+            }
+        }
+        said
+    });
+    proto::Expect {
+        session,
+        harness,
+        maker,
+        state,
+        compacting_itself: expect.compacting_itself,
+        context_generation,
+        episodes: episodes.collect(),
+        holding: match &expect.holding {
+            Some(Want::Is(holding)) => Some(expect::Holding {
+                group: peer.outward(&holding.group),
+                member: peer.outward(&holding.member),
+                first: holding.first,
+                revision: holding.revision,
+                epoch: holding.epoch,
+                stale: holding.stale,
+            }),
+            Some(Want::Absent) | None => None,
+        },
+        no_holding: matches!(expect.holding, Some(Want::Absent)),
+        absent,
+    }
+}
+
+fn expect_in(said: proto::Expect) -> Option<Expect> {
+    let absent = |name: &str| said.absent.iter().any(|absent| absent == name);
+    let plain = |name: &str, value: Option<String>| match value {
+        Some(value) => Some(Want::Is(value)),
+        None => absent(name).then_some(Want::Absent),
+    };
+    let known = [SESSION, HARNESS, MAKER, STATE, CONTEXT_GENERATION];
+    if said.absent.iter().any(|name| !known.contains(&name.as_str())) {
+        return None;
+    }
+    let mut episodes = BTreeMap::new();
+    for episode in &said.episodes {
+        let want = if episode.absent {
+            EpisodeWant::Absent
+        } else if let Some(number) = episode.number {
+            EpisodeWant::Number(number)
+        } else {
+            let fields: Option<BTreeMap<String, Scalar>> = episode
+                .fields
+                .iter()
+                .map(|field| {
+                    let value = match field.value.clone()? {
+                        expect::field::Value::Flag(flag) => Scalar::Bool(flag),
+                        expect::field::Value::Number(number) => Scalar::Int(number),
+                        expect::field::Value::Text(text) => Scalar::Text(text),
+                    };
+                    Some((field.name.clone(), value))
+                })
+                .collect();
+            EpisodeWant::Fields(fields?)
+        };
+        episodes.insert(Episode::parse(&episode.episode)?, want);
+    }
+    Some(Expect {
+        session: plain(SESSION, said.session.clone()),
+        harness: plain(HARNESS, said.harness.clone()),
+        maker: plain(MAKER, said.maker.clone()),
+        state: plain(STATE, said.state.clone()),
+        compacting_itself: said.compacting_itself,
+        context_generation: match said.context_generation {
+            Some(generation) => Some(Want::Is(generation)),
+            None => absent(CONTEXT_GENERATION).then_some(Want::Absent),
+        },
+        episodes,
+        holding: match said.holding {
+            Some(holding) => Some(Want::Is(Holding {
+                group: holding.group,
+                member: holding.member,
+                first: holding.first,
+                revision: holding.revision,
+                epoch: holding.epoch,
+                stale: holding.stale,
+            })),
+            None => said.no_holding.then_some(Want::Absent),
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn peer() -> Peer {
+        Peer { name: "devenv".into(), calls_us: "laptop".into() }
+    }
+
+    fn holding(group: &str, member: &str) -> Holding {
+        Holding {
+            group: group.into(),
+            member: member.into(),
+            first: 4,
+            revision: 5,
+            epoch: 6,
+            stale: false,
+        }
+    }
+
+    #[test]
+    fn an_expect_crosses_a_link_whole_with_its_holding_in_the_other_machines_names() {
+        let rest = BTreeMap::from([
+            ("since_ms".to_string(), Scalar::Int(41)),
+            ("reported".to_string(), Scalar::Bool(true)),
+        ]);
+        let expect = Expect {
+            session: Some(Want::Is("s1".into())),
+            harness: Some(Want::Absent),
+            maker: None,
+            state: Some(Want::Is("idle".into())),
+            compacting_itself: Some(false),
+            context_generation: Some(Want::Absent),
+            episodes: BTreeMap::from([
+                (Episode::Rest, EpisodeWant::Fields(rest)),
+                (Episode::Block, EpisodeWant::Absent),
+                (Episode::Turn, EpisodeWant::Number(7)),
+            ]),
+            holding: Some(Want::Is(holding("review", "otter@devenv"))),
+        };
+        let there =
+            Expect { holding: Some(Want::Is(holding("review@laptop", "otter"))), ..expect.clone() };
+        assert_eq!(expect_in(expect_out(&peer(), &expect)), Some(there));
+    }
+
+    #[test]
+    fn an_expect_that_wants_no_holding_crosses_as_one() {
+        let expect = Expect { holding: Some(Want::Absent), ..Expect::default() };
+        assert_eq!(expect_in(expect_out(&peer(), &expect)), Some(expect));
+        assert_eq!(expect_in(proto::Expect::default()), Some(Expect::default()));
+    }
+
+    #[test]
+    fn an_absent_field_this_daemon_does_not_know_is_not_read_as_no_guard() {
+        let said = proto::Expect { absent: vec!["mood".into()], ..proto::Expect::default() };
+        assert_eq!(expect_in(said), None);
+    }
+
+    fn crossed(intent: &Intent) -> Option<Intent> {
+        let guards = intent.guards();
+        intent_in(proto::VerbTry {
+            expect: Some(expect_out(&peer(), &guards.expect)),
+            unless: guards.unless.iter().map(|u| u.word().as_str().to_string()).collect(),
+            verb: verb_of(&peer(), intent),
+            ..proto::VerbTry::default()
+        })
+    }
+
+    #[test]
+    fn a_verb_crosses_a_link_with_its_members_renamed_and_its_panes_as_they_are() {
+        let wake = |member: &str, group: &str| Intent::WakeAgain {
+            member: member.into(),
+            group: group.into(),
+            guards: Guards::default(),
+        };
+        assert_eq!(crossed(&wake("otter@devenv", "review")), Some(wake("otter", "review@laptop")));
+
+        let compact = Intent::Compact {
+            pane: "p1".into(),
+            focus: Some("the plan".into()),
+            then: Some("carry on".into()),
+            guards: Guards { unless: vec![Unless::Holding], ..Guards::default() },
+        };
+        assert_eq!(crossed(&compact), Some(compact));
+    }
+
+    #[test]
+    fn an_ending_crosses_a_link_with_its_guard_and_its_step() {
+        let told = |ending: &Ending| proto::VerbEnded {
+            outcome: ending.outcome.as_str().to_string(),
+            reason: ending.reason.map(Reason::as_str).unwrap_or_default().to_string(),
+            guard: ending.guard.map(GuardWord::as_str).unwrap_or_default().to_string(),
+            step: ending.step.as_str().to_string(),
+            already: ending.already,
+            ..proto::VerbEnded::default()
+        };
+        let endings = [
+            Ending::done().again(),
+            Ending::guard(GuardWord::Session),
+            Ending::unknown(Reason::Interrupted).at(Step::Then),
+        ];
+        for ending in endings {
+            assert_eq!(ending_in(&told(&ending)), Some(ending));
+        }
+        let unknown = proto::VerbEnded { outcome: "vanished".into(), ..told(&Ending::done()) };
+        assert_eq!(ending_in(&unknown), None);
+    }
+}

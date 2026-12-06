@@ -7,7 +7,11 @@ use std::fmt;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize, Serializer};
+use muster_verbs::asked::Work;
+use muster_verbs::{
+    Ending, Episode, EpisodeFacts, Expect, PaneFacts, Reason, Scalar, Unless, Verb,
+};
+use serde::{Deserialize, Serialize};
 
 use crate::store::{StoreError, Stored};
 
@@ -61,12 +65,14 @@ pub trait Host: Send {
     fn holding(&self) -> Vec<Holding>;
     /// Whether a participant is busy, as far as is known now.
     fn busy(&self, participant: &str) -> Busy;
-    /// Queues an intent and returns its submission's id at once. Its outcome arrives as an
-    /// `intent.done` observation carrying that id. An operation still in flight is not submitted
-    /// again: its id is returned. Fails only when the plugin's queue of intents is full.
-    fn submit(&self, plugin: &PluginId, op: OpKey, intent: Intent) -> Result<u64, Refused>;
-    /// Sends again the submission an `intent.done` with `lost` named by its id.
-    fn retry(&self, plugin: &PluginId, id: u64) -> Result<(), Refused>;
+    /// Calls a verb under an operation's name, which belongs to this plugin alone, and returns
+    /// at once with how the call stands (`docs/contracts.md`, sections 4.4 and 5.4). A try it
+    /// begins ends once, as an `intent.ended` observation carrying its submission. A call while
+    /// a try is in flight, or after the operation acted or may have, begins none.
+    fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> Called;
+    /// Takes back what the operation has queued and not typed. It has no ending of its own: the
+    /// try it was aimed at ends once, as it really ended.
+    fn cancel(&self, plugin: &PluginId, operation: &str);
     /// Queues a record, an event or a decoration and returns at once. Returns the cap it broke,
     /// if it broke one.
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused>;
@@ -605,7 +611,7 @@ kinds!(
     BusyChanged => "busy.changed",
     PersonReach => "person.reach",
     LinkChanged => "link.changed",
-    IntentDone => "intent.done",
+    IntentEnded => "intent.ended",
     Timer => "timer",
     Resync => "resync",
     BannerAnswered => "banner.answered",
@@ -721,13 +727,6 @@ impl Observation {
     }
 }
 
-/// The name of an operation within one plugin: the subject pane, if any, and the plugin's word.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct OpKey {
-    pub pane: Option<String>,
-    pub op: String,
-}
-
 /// When a plugin's post reaches an agent: at once, or once it is idle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -736,20 +735,23 @@ pub enum Delivery {
     WhenIdle,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HoldingGuard {
-    pub group: String,
-    pub member: String,
-    pub first: u64,
-    pub revision: u64,
-    pub epoch: u64,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub stale: bool,
+/// What every intent takes beside its own fields (`docs/contracts.md`, sections 4.3 and 4.5).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Guards {
+    /// What must still be as the caller saw it, checked by the daemon that owns each fact.
+    #[serde(skip_serializing_if = "Expect::is_empty")]
+    pub expect: Expect,
+    /// Conditions that refuse the intent as it is taken up.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unless: Vec<Unless>,
+    /// How long a try has before it is given up. Ten minutes when left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub give_up_after_ms: Option<u64>,
 }
 
 /// A request to change something (section 6.2).
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "intent", rename_all = "snake_case")]
 pub enum Intent {
     Compact {
@@ -774,18 +776,9 @@ pub enum Intent {
         typed_as: TypedAs,
         #[serde(flatten)]
         guards: Guards,
-        #[serde(rename = "give_up_after_ms", serialize_with = "as_ms")]
-        give_up_after: Duration,
-    },
-    /// Takes back this plugin's own queued Compact, Clear or TypeWhenReady, if not yet typed.
-    Cancel {
-        pane: String,
-        #[serde(rename = "cancels")]
-        op: String,
     },
     Post {
-        /// The pane the post is about, when it goes to the one agent in it: its subject, as a
-        /// pane intent's is, so two panes posted to under one `op` are two operations.
+        /// The pane the post is about, which its `expect` and `unless` are checked against.
         pane: Option<String>,
         to: Vec<String>,
         group: Option<String>,
@@ -796,12 +789,6 @@ pub enum Intent {
         delivery: Option<Delivery>,
         alone: bool,
         options: Vec<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        expect_holding: Option<HoldingGuard>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        delivery_key: Option<String>,
-        #[serde(skip_serializing_if = "std::ops::Not::not")]
-        unless_busy: bool,
         #[serde(flatten)]
         guards: Guards,
     },
@@ -809,56 +796,53 @@ pub enum Intent {
         #[serde(rename = "pane")]
         helper: String,
         body: String,
-        expect_lifecycle_revision: Option<u64>,
-        delivery_key: Option<String>,
+        #[serde(flatten)]
+        guards: Guards,
     },
     TellPerson {
         body: String,
         about: Option<String>,
         options: Vec<String>,
-        key: Option<String>,
-        /// The `block_since_ms` this notice is about.
-        block: Option<u64>,
-        orphaned_at_ms: Option<u64>,
-        delivery_key: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        expect_holding: Option<HoldingGuard>,
-        #[serde(skip_serializing_if = "std::ops::Not::not")]
-        unless_holding: bool,
+        #[serde(flatten)]
+        guards: Guards,
     },
     WakeAgain {
         member: String,
         group: String,
-        expect_first: u64,
+        #[serde(flatten)]
+        guards: Guards,
     },
     CloseOrphan {
         pane: String,
-        expect_rest_since_ms: Option<u64>,
+        #[serde(flatten)]
+        guards: Guards,
     },
 }
 
 impl Intent {
-    pub fn name(&self) -> &'static str {
+    pub fn verb(&self) -> Verb {
         match self {
-            Intent::Compact { .. } => "compact",
-            Intent::Clear { .. } => "clear",
-            Intent::TypeWhenReady { .. } => "type_when_ready",
-            Intent::Cancel { .. } => "cancel",
-            Intent::Post { .. } => "post",
-            Intent::TellMaker { .. } => "tell_maker",
-            Intent::TellPerson { .. } => "tell_person",
-            Intent::WakeAgain { .. } => "wake_again",
-            Intent::CloseOrphan { .. } => "close_orphan",
+            Intent::Compact { .. } => Verb::Compact,
+            Intent::Clear { .. } => Verb::Clear,
+            Intent::TypeWhenReady { .. } => Verb::TypeWhenReady,
+            Intent::Post { .. } => Verb::Post,
+            Intent::TellMaker { .. } => Verb::TellMaker,
+            Intent::TellPerson { .. } => Verb::TellPerson,
+            Intent::WakeAgain { .. } => Verb::WakeAgain,
+            Intent::CloseOrphan { .. } => Verb::CloseOrphan,
         }
     }
 
-    /// The pane the intent acts on, when it acts on one.
+    pub fn name(&self) -> &'static str {
+        self.verb().as_str()
+    }
+
+    /// The pane the intent acts on or is about, when there is one.
     pub fn pane(&self) -> Option<&str> {
         match self {
             Intent::Compact { pane, .. }
             | Intent::Clear { pane, .. }
             | Intent::TypeWhenReady { pane, .. }
-            | Intent::Cancel { pane, .. }
             | Intent::CloseOrphan { pane, .. }
             | Intent::TellMaker { helper: pane, .. } => Some(pane),
             Intent::TellPerson { about: pane, .. } | Intent::Post { pane, .. } => pane.as_deref(),
@@ -866,14 +850,48 @@ impl Intent {
         }
     }
 
-    /// Whether it completes a second time, with `step = "then"`, for the prompt its line is
-    /// followed by.
+    pub fn guards(&self) -> &Guards {
+        match self {
+            Intent::Compact { guards, .. }
+            | Intent::Clear { guards, .. }
+            | Intent::TypeWhenReady { guards, .. }
+            | Intent::Post { guards, .. }
+            | Intent::TellMaker { guards, .. }
+            | Intent::TellPerson { guards, .. }
+            | Intent::WakeAgain { guards, .. }
+            | Intent::CloseOrphan { guards, .. } => guards,
+        }
+    }
+
+    /// Whether its line is followed by a prompt, which is its step `then`.
     pub fn follows(&self) -> bool {
         let then = match self {
             Intent::Compact { then, .. } | Intent::Clear { then, .. } => then.as_deref(),
             _ => None,
         };
         then.is_some_and(|then| !then.trim().is_empty())
+    }
+
+    /// What an operation's name is bound to by this intent (`docs/contracts.md`, section 4.4):
+    /// its verb, and its pane, or its group and recipients, or its group and member. A call
+    /// under the name with any of these different is `operation_reused`, and no other field is
+    /// compared.
+    pub fn work(&self) -> Work {
+        let target = match self {
+            Intent::Compact { pane, .. }
+            | Intent::Clear { pane, .. }
+            | Intent::TypeWhenReady { pane, .. }
+            | Intent::CloseOrphan { pane, .. }
+            | Intent::TellMaker { helper: pane, .. } => pane.clone(),
+            Intent::Post { to, group, .. } => {
+                let mut to = to.clone();
+                to.sort();
+                format!("{}\n{}", group.as_deref().unwrap_or_default(), to.join("\n"))
+            }
+            Intent::TellPerson { .. } => String::new(),
+            Intent::WakeAgain { member, group, .. } => format!("{group}\n{member}"),
+        };
+        Work { verb: self.verb(), target }
     }
 
     /// The intent as the flat table a plugin's call was given, with `intent` naming it.
@@ -888,49 +906,121 @@ impl Intent {
     }
 }
 
-fn as_ms<S: Serializer>(duration: &Duration, serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.serialize_u64(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
+/// How a call of a verb stands as it returns (`docs/contracts.md`, section 5.4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Called {
+    /// The number the daemon gave the try this call began or found. None when the call itself
+    /// was refused, which begins no try.
+    pub submission: Option<u64>,
+    /// None while the try is in flight. Otherwise the refusal of the call, or the ending the
+    /// operation's binding remembers.
+    pub ending: Option<Ending>,
 }
 
-/// What an intent assumed when the handler asked, checked again by the daemon that owns the
-/// subject, under its lock.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
-pub struct Guards {
-    #[serde(skip_serializing_if = "Expect::is_any")]
-    pub expect_session: Expect,
-    /// Refuse unless the pane's context generation is still this one.
-    pub expect_context: Option<u64>,
-    /// Refuse if the pane already has a compaction, a clear or a follow-up queued.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub unless_pending: bool,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Expect {
-    #[default]
-    Any,
-    NoSession,
-    Is(String),
-}
-
-impl Expect {
-    pub fn is_any(&self) -> bool {
-        *self == Expect::Any
+impl Called {
+    /// A call refused before any try began.
+    pub fn refused(reason: Reason) -> Called {
+        Called { submission: None, ending: Some(Ending::refused(reason)) }
     }
 }
 
-impl Serialize for Expect {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Expect::Any => serializer.serialize_none(),
-            Expect::NoSession => serializer.serialize_bool(false),
-            Expect::Is(session) => serializer.serialize_str(session),
+/// The `intent.ended` a plugin hears once for each try that ends, built the same way by a
+/// daemon and by a test's host. `described` is [`Intent::described`] of the intent that was
+/// called, whose `intent` and `pane` the event repeats.
+pub fn intent_ended(
+    plugin: &PluginId,
+    operation: &str,
+    submission: u64,
+    described: &JsonMap,
+    ending: &Ending,
+    at_ms: u64,
+) -> Observation {
+    let word = |name: &str| described.get(name).and_then(Json::as_str).map(str::to_string);
+    let subject = word("pane").or_else(|| word("about")).map_or(Subject::None, Subject::Pane);
+    let mut ended = Observation::new(Kind::IntentEnded, subject, at_ms)
+        .only_for(plugin)
+        .with("operation", operation)
+        .with("submission", submission)
+        .with("intent", word("intent").unwrap_or_default())
+        .with("outcome", ending.outcome.as_str())
+        .with("step", ending.step.as_str());
+    if let Some(reason) = ending.reason {
+        ended = ended.with("reason", reason.as_str());
+    }
+    if let Some(guard) = ending.guard {
+        ended = ended.with("guard", guard.as_str());
+    }
+    if ending.already {
+        ended = ended.with("already", true);
+    }
+    ended
+}
+
+/// What `expect` is compared with, read off a pane's record. A daemon checks a guard against
+/// this, and `pane:expect(...)` builds a guard from it, so the two cannot name a fact
+/// differently.
+///
+/// An episode is a table of the fields the record has for it today, `since_ms` included: the
+/// record has no episode numbers yet, so the time an episode began is what tells it from the
+/// next one.
+pub fn pane_facts(pane: &Pane) -> PaneFacts {
+    let since = |since_ms: u64| {
+        let since_ms = i64::try_from(since_ms).unwrap_or(i64::MAX);
+        EpisodeFacts {
+            number: None,
+            fields: BTreeMap::from([("since_ms".to_string(), Scalar::Int(since_ms))]),
         }
+    };
+    let mut episodes = BTreeMap::new();
+    if let Some(since_ms) = pane.work_since_ms {
+        episodes.insert(Episode::Work, since(since_ms));
+    }
+    if let Some(since_ms) = pane.rest_since_ms {
+        episodes.insert(Episode::Rest, since(since_ms));
+    }
+    if let Some(since_ms) = pane.block_since_ms {
+        episodes.insert(Episode::Block, since(since_ms));
+    }
+    if let Some(wait) = &pane.wait {
+        let mut facts = since(wait.since_ms);
+        facts.fields.insert("reason".to_string(), Scalar::Text(wait.reason.clone()));
+        facts.fields.insert("ran_out".to_string(), Scalar::Bool(wait.ran_out));
+        episodes.insert(Episode::Wait, facts);
+    }
+    if let Some(orphan) = &pane.orphan {
+        let mut facts = since(orphan.since_ms);
+        facts.fields.insert("maker".to_string(), Scalar::Text(orphan.maker.clone()));
+        episodes.insert(Episode::Orphan, facts);
+    }
+    if pane.turn.serial > 0 {
+        let mut fields = BTreeMap::new();
+        fields.insert(
+            "serial".to_string(),
+            Scalar::Int(i64::try_from(pane.turn.serial).unwrap_or(i64::MAX)),
+        );
+        if let Some(typed_by) = &pane.turn.typed_by {
+            fields.insert("typed_by".to_string(), Scalar::Text(typed_by.clone()));
+        }
+        episodes.insert(Episode::Turn, EpisodeFacts { number: None, fields });
+    }
+    if let Some(unread) = &pane.unread {
+        let fields =
+            BTreeMap::from([("program".to_string(), Scalar::Text(unread.program.clone()))]);
+        episodes.insert(Episode::UnreadInput, EpisodeFacts { number: None, fields });
+    }
+    PaneFacts {
+        session: pane.session.clone(),
+        harness: pane.harness.clone(),
+        maker: pane.maker.clone(),
+        state: Some(pane.state.as_str().to_string()),
+        compacting_itself: pane.facts.get("compacting").and_then(Json::as_bool) == Some(true),
+        context_generation: Some(pane.context_generation),
+        episodes,
     }
 }
 
 /// Who a typed turn is attributed to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TypedAs {
     Ring,
@@ -1125,6 +1215,8 @@ pub struct PluginSettings {
 
 #[cfg(test)]
 mod tests {
+    use muster_verbs::Want;
+
     use super::*;
 
     #[test]
@@ -1151,9 +1243,13 @@ mod tests {
             focus: None,
             then: Some("carry on".into()),
             guards: Guards {
-                expect_session: Expect::Is("s1".into()),
-                expect_context: Some(4),
-                unless_pending: true,
+                expect: Expect {
+                    session: Some(Want::Is("s1".into())),
+                    context_generation: Some(Want::Is(4)),
+                    ..Expect::default()
+                },
+                unless: vec![Unless::Pending],
+                give_up_after_ms: None,
             },
         };
         let described = Json::Object(intent.described());
@@ -1161,7 +1257,8 @@ mod tests {
             described,
             serde_json::json!({
                 "intent": "compact", "pane": "p1", "then_prompt": "carry on",
-                "expect_session": "s1", "expect_context": 4, "unless_pending": true,
+                "expect": { "session": { "is": "s1" }, "context_generation": { "is": 4 } },
+                "unless": ["pending"],
             })
         );
         let unguarded = Intent::Clear { pane: "p1".into(), then: None, guards: Guards::default() };

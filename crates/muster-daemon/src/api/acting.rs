@@ -34,64 +34,6 @@ pub(super) fn close(shared: &Shared, caller: &Caller, correlation: String, asked
     answer_after(shared, caller, answer);
 }
 
-pub(super) fn compact(
-    shared: &Shared,
-    caller: &Caller,
-    correlation: String,
-    asked: &api::CompactAgent,
-) {
-    let said = |text: &str| (!text.is_empty()).then(|| text.to_string());
-    let compact = pane_request::Compact {
-        pane: asked.pane.clone(),
-        focus: said(&asked.focus),
-        then: said(&asked.then),
-        guards: asked.guards.as_ref().map(guards),
-    };
-    let answer = if let Err(refusal) = crate::session::compact_lines(&compact) {
-        refused(correlation, api::Refusal::Invalid, refusal.reason)
-    } else {
-        match handled(shared, caller, &correlation, pane_request::Request::Compact(compact)) {
-            Ok(handled) => answered(correlation, &replied(handled)),
-            Err(unavailable) => *unavailable,
-        }
-    };
-    answer_after(shared, caller, answer);
-}
-
-/// A compaction's or a clear's guards as the daemon's own request carries them.
-fn guards(asked: &api::Guards) -> pane_request::Guards {
-    pane_request::Guards {
-        expect_session: asked.expect_session.clone(),
-        expect_no_session: asked.expect_no_session,
-        expect_context: asked.expect_context,
-        unless_pending: asked.unless_pending,
-        operation: asked.operation.clone(),
-        cancel: asked.cancel,
-    }
-}
-
-pub(super) fn clear(
-    shared: &Shared,
-    caller: &Caller,
-    correlation: String,
-    asked: &api::ClearAgent,
-) {
-    let clear = pane_request::Clear {
-        pane: asked.pane.clone(),
-        then: (!asked.then.is_empty()).then(|| asked.then.clone()),
-        guards: asked.guards.as_ref().map(guards),
-    };
-    let answer = if let Err(refusal) = crate::session::then_line(clear.then.as_deref()) {
-        refused(correlation, api::Refusal::Invalid, refusal.reason)
-    } else {
-        match handled(shared, caller, &correlation, pane_request::Request::Clear(clear)) {
-            Ok(handled) => answered(correlation, &replied(handled)),
-            Err(unavailable) => *unavailable,
-        }
-    };
-    answer_after(shared, caller, answer);
-}
-
 pub(super) fn restart(
     shared: &Shared,
     caller: &Caller,

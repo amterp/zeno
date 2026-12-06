@@ -37,15 +37,15 @@ fn clear(pane: &str, then: &str) -> api::request::Request {
     }))
 }
 
-fn submission(id: u64) -> api::Submission {
-    api::Submission { id, plugin: String::new() }
+fn under(operation: &str) -> api::Guards {
+    api::Guards { operation: Some(operation.to_string()), ..api::Guards::default() }
 }
 
-fn type_when_ready(pane: &str, text: &str, id: u64) -> api::request::Request {
+fn type_when_ready(pane: &str, text: &str, operation: &str) -> api::request::Request {
     on_pane(Pane::TypeWhenReady(api::TypeWhenReady {
         pane: pane.to_string(),
         text: text.to_string(),
-        submission: Some(submission(id)),
+        guards: Some(under(operation)),
         ..api::TypeWhenReady::default()
     }))
 }
@@ -258,8 +258,8 @@ fn a_clear_asked_through_the_api_is_typed_once_the_agent_is_idle() {
     });
 }
 
-/// A plugin's intent asked for as a request is answered with what it came to at once, and a
-/// repeat under the same submission is answered from memory, typing nothing twice.
+/// A plugin's intent asked for as a request is answered once its work is taken up, and a repeat
+/// under the same operation is answered from its binding, typing nothing twice.
 #[test]
 fn a_line_typed_when_ready_is_pending_until_the_agent_takes_it_and_a_repeat_is_typed_once() {
     let daemon = Daemon::start_detecting();
@@ -269,10 +269,10 @@ fn a_line_typed_when_ready_is_pending_until_the_agent_takes_it_and_a_repeat_is_t
     daemon.set_agent_state("p1", proto::AgentState::Working);
     let mut api = daemon.api();
 
-    let asked = api.ask(type_when_ready("p1", "carry on with the parser", 41));
+    let asked = api.ask(type_when_ready("p1", "carry on with the parser", "carry-on"));
     assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
     assert!(asked.intent_outcome().pending && steps(&asked).is_empty(), "{:?}", asked.answer);
-    let again = api.ask(type_when_ready("p1", "carry on with the parser", 41));
+    let again = api.ask(type_when_ready("p1", "carry on with the parser", "carry-on"));
     assert!(again.intent_outcome().pending, "{:?}", again.answer);
 
     daemon.set_agent_state("p1", proto::AgentState::Idle);
@@ -281,29 +281,25 @@ fn a_line_typed_when_ready_is_pending_until_the_agent_takes_it_and_a_repeat_is_t
         let heard = std::fs::read_to_string(&heard).unwrap_or_default();
         heard.lines().any(|line| line == "carry on with the parser").then_some(())
     });
-    let ended = until_some("the line step to end", || {
-        let asked = api.ask(type_when_ready("p1", "carry on with the parser", 41));
+    let ended = until_some("the line to end", || {
+        let asked = api.ask(type_when_ready("p1", "carry on with the parser", "carry-on"));
         (!asked.intent_outcome().pending).then_some(asked)
     });
     assert_eq!(steps(&ended), vec![("line".into(), "done".into(), String::new())]);
+    let again = api.ask(type_when_ready("p1", "carry on with the parser", "carry-on"));
+    assert!(again.intent_outcome().steps[0].already, "{:?}", again.answer);
     let heard = std::fs::read_to_string(&heard).unwrap_or_default();
     assert_eq!(heard.lines().filter(|line| *line == "carry on with the parser").count(), 1);
 
-    refused_as(&api.ask(type_when_ready("p9", "hello", 42)), api::Refusal::NotFound);
-    refused_as(&api.ask(type_when_ready("p1", "hello", 0)), api::Refusal::Invalid);
-    let orphan = on_pane(Pane::CloseOrphan(api::CloseOrphan {
-        pane: "p1".to_string(),
-        submission: Some(submission(43)),
-    }));
-    let refused = api.ask(orphan);
-    refused_as(&refused, api::Refusal::Unspecified);
-    assert_eq!(refused.answer.reason, "not_orphan");
-    assert_eq!(steps(&refused), vec![("line".into(), "refused".into(), "not_orphan".into())]);
+    refused_as(&api.ask(type_when_ready("p9", "hello", "elsewhere")), api::Refusal::NotFound);
+    let reused = api.ask(type_when_ready("p9", "hello", "carry-on"));
+    refused_as(&reused, api::Refusal::Invalid);
+    assert_eq!(reused.answer.reason, "operation_reused");
 }
 
-/// A compaction with a submission is answered with each of its steps as the agent takes them.
+/// A compaction with a prompt after it ends once, when the prompt has been taken.
 #[test]
-fn a_submitted_compaction_with_a_prompt_after_it_ends_line_and_then_then() {
+fn a_compaction_with_a_prompt_after_it_ends_once_at_its_prompt() {
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
@@ -313,18 +309,17 @@ fn a_submitted_compaction_with_a_prompt_after_it_ends_line_and_then_then() {
         on_pane(Pane::Compact(api::CompactAgent {
             pane: "p1".to_string(),
             then: "read brief.md".to_string(),
-            submission: Some(submission(7)),
+            guards: Some(under("handover")),
             ..api::CompactAgent::default()
         }))
     };
     let asked = api.ask(compact());
     assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
-    let ended = until_some("both steps to end", || {
+    let ended = until_some("the compaction to end", || {
         let asked = api.ask(compact());
         (!asked.intent_outcome().pending).then_some(asked)
     });
-    let done = |step: &str| (step.to_string(), "done".to_string(), String::new());
-    assert_eq!(steps(&ended), vec![done("line"), done("then")]);
+    assert_eq!(steps(&ended), vec![("then".to_string(), "done".to_string(), String::new())]);
     let heard = std::fs::read_to_string(daemon.root().join("home/fake-agent-heard")).unwrap();
     assert_eq!(heard.lines().filter(|line| line.starts_with("/compact")).count(), 1, "{heard}");
 }

@@ -22,6 +22,7 @@ muster-detect.workspace = true
 muster-lua.workspace = true
 muster-msg.workspace = true
 muster-ssh.workspace = true
+muster-verbs.workspace = true
 muster-frame.workspace = true
 muster-vt.workspace = true
 prost.workspace = true

@@ -84,6 +84,13 @@ local function reschedule(timer, at_ms)
   refresh_after_save()
 end
 
+-- A wake is one operation, until a try of it is cut off partway. A wake is wanted at least once,
+-- and that operation is never tried again, so the next try goes out under another name.
+local function operation(timer)
+  local again = timer.data.again
+  return again and (timer.key .. "#" .. again) or timer.key
+end
+
 local function finish(timer, why)
   local id = timer.key
   in_flight[id] = nil
@@ -102,7 +109,7 @@ local function finish(timer, why)
         muster.tell_person{
           body = "Scheduled wake `" .. id .. "` did not run (" .. why .. ").",
           about = timer.pane,
-          op = "notice:" .. id,
+          operation = "notice:" .. id,
         }
       end
     end)
@@ -116,6 +123,26 @@ local function try_again(timer, why)
   timer.data.typing = nil
   local next_at_ms = muster.now_ms() + retry_ms
   reschedule(timer, math.min(next_at_ms, timer.data.deadline_ms or next_at_ms))
+end
+
+-- What became of a wake's line: an `intent.ended`, or a call that came back already ended.
+local function ended(timer, ev)
+  in_flight[timer.key] = nil
+  if ev.outcome == "done" or ev.outcome == "cancelled" then
+    finish(timer)
+  elseif ev.reason == "no_pane" and not muster.pane(timer.pane) then
+    -- The saved backstop follows a closed pane to reopen or expiry.
+    return
+  elseif ev.reason == "interrupted" then
+    timer.data.again = (timer.data.again or 0) + 1
+    try_again(timer, ev.reason)
+  elseif ev.reason == "pending" or ev.reason == "no_agent" or ev.reason == "rate_limited"
+    or ev.reason == "no_answer" or ev.reason == "restarted" or not ev.submission
+  then
+    try_again(timer, ev.reason or ev.outcome)
+  else
+    finish(timer, ev.guard == "session" and "its session changed" or ev.reason or ev.outcome)
+  end
 end
 
 local function fire(ev)
@@ -146,14 +173,14 @@ local function fire(ev)
     if not pane then return end
     local remaining_ms = data.deadline_ms - muster.now_ms()
     if remaining_ms <= 0 then return finish(timer, "the agent did not become ready") end
-    local submission, why = pane:type_when_ready(data.prompt, {
-      op = timer.key, give_up_after = remaining_ms .. "ms",
-      expect_session = data.session,
+    local line = pane:type_when_ready(data.prompt, {
+      operation = operation(timer), give_up_after = remaining_ms .. "ms",
+      expect = data.session and { session = data.session } or nil,
     })
-    if submission then
-      in_flight[timer.key] = submission
+    if line.outcome then
+      ended(timer, line)
     else
-      try_again(timer, why or "the readiness request was refused")
+      in_flight[timer.key] = line.submission
     end
   end)
 end
@@ -179,26 +206,13 @@ muster.on("pane.opened", function(ev)
 end)
 muster.on("pane.closed", function(ev) projected[ev.pane] = nil end)
 
-muster.on("intent.done", function(ev)
-  if in_flight[ev.op] ~= ev.id then return end
-  local timer = find(ev.op)
-  if not timer then
-    in_flight[ev.op] = nil
-    return
-  end
-  if ev.outcome == "lost" and muster.retry(ev) then return end
-  in_flight[ev.op] = nil
-  if ev.outcome == "done" or ev.outcome == "cancelled" then
-    finish(timer)
-  elseif ev.reason == "no_pane" and not muster.pane(timer.pane) then
-    -- The saved backstop follows a closed pane to reopen or expiry.
-    return
-  elseif ev.outcome == "lost" or ev.reason == "pending" or ev.reason == "no_agent"
-    or ev.reason == "rate_limited"
-  then
-    try_again(timer, ev.reason or ev.outcome)
-  else
-    finish(timer, ev.reason or ev.outcome)
+muster.on("intent.ended", function(ev)
+  for id, submission in pairs(in_flight) do
+    if submission == ev.submission then
+      local timer = find(id)
+      if timer then ended(timer, ev) else in_flight[id] = nil end
+      return
+    end
   end
 end)
 
@@ -287,7 +301,7 @@ local function cancel(ctx)
     muster.after("1ms", function()
       if find(id) then return end
       local pane = muster.pane(timer.pane)
-      if pane then pane:cancel(id) end
+      if pane then pane:cancel(operation(timer)) end
       in_flight[id] = nil
     end)
   end

@@ -82,7 +82,7 @@ One name per concept; docs and code use these terms. Alphabetical.
   `muster window` says when an installed copy differs from the directory's. Not the backend's **adapter** above.
 - **intent** - a requested mutation sent to a daemon (split, close, resize, zoom, input, spawn). Muster never
   mutates; it requests. A **plugin** sends its own, each with the conditions it must still meet when the daemon
-  carries it out, and hears the outcome as an `intent.done` **observation** (`contracts.md`, section 4).
+  carries it out, and hears how each try ended as an `intent.ended` **observation** (`contracts.md`, section 4).
 - **listener** - a function a **plugin** registers with `muster.on` to run on one kind of **observation**. It hears
   only subjects its own daemon owns unless it asks for `scope = "all"`.
 - **maker** - the pane a **helper** belongs to, by its id, kept by the helper's daemon for the helper's life. It may

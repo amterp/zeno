@@ -11,6 +11,9 @@
 -- flight nothing else is asked for the pane, since reports keep coming before it ends. Being in
 -- flight is about one context too: the answer can arrive after its pane closed, where it cannot
 -- reach the pane's store, and the pane can come back with that store.
+--
+-- Each crossing is an operation of its own, named for its pane, its context and its count: under
+-- one name a compaction that is done stays done, and the next crossing would compact nothing.
 
 -- A threshold is a whole percent from 1 to 100, rounded as the daemon rounds the one it shows
 -- (`muster pane compaction`); under 1 is off, since a threshold of 0 would compact every context
@@ -34,12 +37,22 @@ local function nudge_body(used, nudge_at, compact_at, takes_focus)
     used, math.floor(nudge_at), keep, backstop)
 end
 
+local function operation(kind, pane, s)
+  return table.concat({ kind, pane.id, s:get("context"), s:get(kind .. "_count") or 0 }, ":")
+end
+
+-- Ends a crossing that had its one try, so the next one is another operation.
+local function leave(kind, flag, s)
+  if s:get(flag) then s:set(kind .. "_count", (s:get(kind .. "_count") or 0) + 1) end
+  s:delete(flag)
+end
+
 -- Takes back a compaction this plugin asked for and nobody typed yet. Only while one is asked,
--- since a cancel spends the pane's rate like any request.
+-- and once.
 local function withdraw(pane, s)
   if s:get("asking") == true then
     s:set("asking", "cancelling")
-    pane:cancel("threshold")
+    pane:cancel(operation("threshold", pane, s))
   end
 end
 
@@ -54,7 +67,7 @@ local function judge(pane, used, context)
     s:delete("nudged")
     s:delete("nudge_said")
     -- A request still in flight for the old context is refused for the change, and its answer
-    -- fails the context check in `intent.done`.
+    -- is for an operation of that context, which `intent.ended` no longer takes.
     s:delete("asking")
     s:delete("nudging")
   end
@@ -66,14 +79,20 @@ local function judge(pane, used, context)
   local at, nudge = percent(cfg.compact_at), percent(cfg.nudge_at)
   if at and used >= at then
     if not s:get("crossed") and not s:get("asking") and pane.can.compact then
-      local asked = pane:compact{ op = "threshold", expect_context = context, unless_pending = true }
-      if asked then
+      local asked = pane:compact{
+        operation = operation("threshold", pane, s),
+        expect = { context_generation = context }, unless = { "pending" },
+      }
+      if not asked.outcome then
         s:set("asking", true)
         muster.log.info("compacting", { pane = pane.id, context_used = used, threshold = at })
+      elseif asked.submission then
+        -- Answered from what the daemon remembers of this crossing: it had its try.
+        s:set("crossed", true)
       end
     end
   else
-    s:delete("crossed")
+    leave("threshold", "crossed", s)
     -- The threshold moved or was turned off.
     withdraw(pane, s)
   end
@@ -82,14 +101,18 @@ local function judge(pane, used, context)
   if due then
     if not s:get("nudged") and not s:get("nudging") then
       local posting = muster.post{
-        to = pane.id, alone = true, op = "nudge",
-        expect_context = context, unless_pending = true,
+        to = pane.id, alone = true, operation = operation("nudge", pane, s),
+        expect = { context_generation = context }, unless = { "pending" },
         body = nudge_body(used, nudge, at, pane.can.compact_focus),
       }
-      if posting then s:set("nudging", true) end
+      if not posting.outcome then
+        s:set("nudging", true)
+      elseif posting.submission then
+        s:set("nudged", true)
+      end
     end
   elseif not nudge or used < nudge then
-    s:delete("nudged")
+    leave("nudge", "nudged", s)
     s:delete("nudge_said")
   end
 end
@@ -128,18 +151,21 @@ muster.on("daemon.started", function()
   everyone()
 end)
 
-muster.on("intent.done", function(ev)
-  if ev.op ~= "threshold" and ev.op ~= "nudge" then return end
-  if ev.outcome == "lost" then return muster.retry(ev) end
+muster.on("intent.ended", function(ev)
   local pane = muster.pane(ev.pane)
   if not pane then return end
   local s = pane:store()
-  s:delete(ev.op == "threshold" and "asking" or "nudging")
-  if s:get("context") ~= ev.context_generation then return end
+  -- An ending for another context or an earlier crossing names another operation.
+  local threshold = ev.operation == operation("threshold", pane, s)
+  if not threshold and ev.operation ~= operation("nudge", pane, s) then return end
+  s:delete(threshold and "asking" or "nudging")
+  local guard = ev.reason == "guard" and ev.guard
 
-  if ev.op == "threshold" then
-    if ev.outcome == "cancelled" then
-      -- The threshold may have come back under the context while the cancel was on its way.
+  if threshold then
+    if ev.outcome == "cancelled" or ev.reason == "no_answer" then
+      -- The threshold may have come back under the context while the cancel was on its way. A
+      -- try nobody answered is asked again under its name, and the daemon that acts answers
+      -- from what it remembers of it.
       from_pane(pane)
     elseif ev.outcome == "refused" and ev.reason == "rate_limited" then
       muster.after("1m", function() from_pane(muster.pane(ev.pane)) end)
@@ -149,8 +175,13 @@ muster.on("intent.done", function(ev)
     end
   elseif ev.outcome == "done" then
     s:set("nudged", true)
-    muster.log.info("nudged", { pane = pane.id, context_used = pane.facts.context_used })
-  elseif ev.reason ~= "pending" and ev.reason ~= "context_changed" then
+    if not ev.already then
+      muster.log.info("nudged", { pane = pane.id, context_used = pane.facts.context_used })
+    end
+  elseif ev.reason == "interrupted" then
+    -- It may have been posted, and a second copy is worse than none.
+    s:set("nudged", true)
+  elseif guard ~= "pending" and guard ~= "context_generation" then
     -- What frees a nudge refused for those two sends an event of its own: the compaction that
     -- was pending ends and changes the facts, and a new context changes the session. Nothing
     -- does for the rest, so it is judged again in a minute.

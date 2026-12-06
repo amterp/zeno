@@ -8,7 +8,7 @@ use mlua::{Function, HookTriggers, Lua, Table, Value, Variadic, VmState};
 use muster_core::diagnostics::poison;
 
 use super::CaseReport;
-use super::harness::{Finishing, Harness};
+use super::harness::{Finishing, Harness, ending};
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
 use crate::duration;
 use crate::host::{Clock, FakeClock, Json, JsonMap};
@@ -469,17 +469,6 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
-        "lose_next",
-        lua.create_function(move |lua, ()| {
-            with(lua, &this, |harness| {
-                harness.lose_next();
-                Ok(())
-            })
-        })?,
-    )?;
-
-    let this = Arc::clone(shared);
-    t.set(
         "emit",
         lua.create_function(move |lua, (name, payload): (String, Value)| {
             let payload = fields(lua, "t.emit", &payload)?;
@@ -577,24 +566,59 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
+        "expect_cancel",
+        lua.create_function(move |lua, operation: String| {
+            with(lua, &this, |harness| harness.expect_cancel(&operation))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "cancels",
+        lua.create_function(move |lua, ()| with(lua, &this, |harness| Ok(harness.cancels())))?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
         "finish",
-        lua.create_function(
-            move |lua, (which, outcome, reason): (Value, String, Option<String>)| {
-                let which = match which {
-                    Value::String(op) => Finishing::Op(op.to_str()?.to_string()),
-                    Value::Integer(id) => match u64::try_from(id) {
-                        Ok(id) => Finishing::Id(id),
-                        Err(_) => return Err(mlua::Error::runtime("t.finish: no such submission")),
-                    },
-                    _ => {
-                        return Err(mlua::Error::runtime(
-                            "t.finish: name the intent by its op, or by the id its call returned",
-                        ));
-                    }
-                };
-                with(lua, &this, |harness| harness.finish(&which, &outcome, reason.as_deref()))
-            },
-        )?,
+        lua.create_function(move |lua, (which, outcome, why): (Value, String, Value)| {
+            let which = match which {
+                Value::String(operation) => Finishing::Operation(operation.to_str()?.to_string()),
+                Value::Integer(id) => match u64::try_from(id) {
+                    Ok(id) => Finishing::Submission(id),
+                    Err(_) => return Err(failed(lua, "t.finish: no such submission")),
+                },
+                // The intent a call returned, which a test can only have been handed.
+                Value::Table(intent) => match intent.get::<Option<u64>>("submission")? {
+                    Some(id) => Finishing::Submission(id),
+                    None => return Err(failed(lua, "t.finish: the intent has no submission")),
+                },
+                _ => {
+                    return Err(failed(
+                        lua,
+                        "t.finish: name the try by its operation, or by its submission",
+                    ));
+                }
+            };
+            let why = match &why {
+                Value::String(reason) => {
+                    JsonMap::from_iter([("reason".to_string(), Json::from(reason.to_str()?.to_string()))])
+                }
+                other => fields(lua, "t.finish", other)?,
+            };
+            if let Some(unknown) =
+                why.keys().find(|key| !["reason", "guard", "step"].contains(&key.as_str()))
+            {
+                return Err(failed(
+                    lua,
+                    format!("t.finish: `{unknown}` is not a field. The fields are reason, guard and step"),
+                ));
+            }
+            let word = |key: &str| why.get(key).and_then(Json::as_str);
+            let ending = ending(&outcome, word("reason"), word("guard"), word("step"))
+                .map_err(|error| failed(lua, error))?;
+            with(lua, &this, |harness| harness.finish(&which, ending))
+        })?,
     )?;
 
     let this = Arc::clone(shared);

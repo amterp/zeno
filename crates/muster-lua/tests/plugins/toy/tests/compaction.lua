@@ -5,15 +5,19 @@ t.case("compacts once per crossing", function()
   local otter = t.pane{ callsign = "otter", harness = "claude", session = "s1", state = "idle" }
 
   t.facts(otter, { context_used = 81 })
-  t.expect_intent{ intent = "compact", pane = otter, expect_session = "s1", unless_pending = true }
+  local first = t.expect_intent{
+    intent = "compact", pane = otter, expect = { session = "s1" }, unless = { "pending" },
+  }
 
   t.facts(otter, { context_used = 85 })
   t.expect_no_intent()
 
   t.facts(otter, { context_used = 40 })
-  t.finish("threshold", "done")
+  t.finish(first.operation, "done")
+  t.eq(t.run_command("toy last").stdout, "done \n")
   t.facts(otter, { context_used = 82 })
-  t.expect_intent{ intent = "compact", pane = otter, op = "threshold" }
+  local second = t.expect_intent{ intent = "compact", pane = otter }
+  assert(second.operation ~= first.operation, "each crossing is an operation of its own")
 end)
 
 t.case("the threshold is a setting, and a pane can have its own", function()
@@ -41,17 +45,17 @@ t.case("a setting of the wrong type is refused", function()
   assert(why:find("compact_at", 1, true), why)
 end)
 
-t.case("the outcome of a compaction is remembered, and a lost one is asked about again", function()
+t.case("a compaction for a machine out of reach is given up at its deadline", function()
   local otter = t.pane{ callsign = "otter", machine = "devenv", owned = false }
   t.link("devenv", false)
-  t.lose_next()
   t.facts(otter, { context_used = 90 })
-  -- The first try was lost, so the plugin retried it, and that try was refused.
   local asked = t.intents()
   t.eq(#asked, 1)
   t.eq(asked[1].intent, "compact")
-  t.restart()
-  t.eq(t.run_command("toy ticks").stdout, "0 ticks\n")
+  t.advance("9m")
+  t.eq(t.run_command("toy last").stdout, "none \n")
+  t.advance("1m")
+  t.eq(t.run_command("toy last").stdout, "gave_up unreachable\n")
 end)
 
 t.case("a decoration follows the context", function()

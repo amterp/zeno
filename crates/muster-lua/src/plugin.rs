@@ -1,7 +1,9 @@
 //! One loaded plugin's side of the API: what its Lua state holds, and the Rust functions the
 //! prelude builds `muster` from (`docs/contracts.md`, section 5).
 
+use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, HashMap};
+use std::hash::BuildHasher;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -11,6 +13,9 @@ use muster_core::diagnostics::LogLevel;
 use muster_core::diagnostics::poison;
 use muster_core::diagnostics::sink::RECORD_KEYS;
 use muster_msg::GroupDefaults;
+use muster_verbs::{
+    Episode, EpisodeWant, Expect, Holding, PaneFacts, Scalar, Unless, Want, admits,
+};
 
 use crate::PLUGIN_API;
 use crate::breaker::Breaker;
@@ -18,8 +23,8 @@ use crate::command::{ActionSpec, CommandSpec};
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
 use crate::duration;
 use crate::host::{
-    Clock, Decoration, DecorationKind, Delivery, Expect, Guards, Host, Intent, Json, JsonMap, Kind,
-    OpKey, PluginId, Publication, Refused, Tone, TypedAs, World, caps,
+    Called, Clock, Decoration, DecorationKind, Delivery, Guards, Host, Intent, Json, JsonMap, Kind,
+    PluginId, Publication, Refused, Tone, TypedAs, World, caps, pane_facts,
 };
 use crate::loader::PluginSource;
 use crate::sandbox;
@@ -256,7 +261,6 @@ pub(crate) struct State {
     pub(crate) out_of_memory: bool,
     /// What `muster.emit` queued for the other plugins.
     pub(crate) emitted: Vec<(String, Json)>,
-    next_op: u64,
 }
 
 pub(crate) struct Shared {
@@ -298,7 +302,6 @@ impl Shared {
             },
             out_of_memory: false,
             emitted: Vec::new(),
-            next_op: 0,
         };
         Shared { env, source, state: Mutex::new(state) }
     }
@@ -353,9 +356,259 @@ fn done(value: Value) -> MultiValue {
     MultiValue::from_vec(vec![value])
 }
 
-/// A submission's id as Lua holds it: an integer, which `intent.done`'s `id` matches.
-fn submission_id(id: u64) -> mlua::Result<i64> {
-    i64::try_from(id).map_err(|_| wrong(format!("submission id {id} does not fit a Lua integer")))
+/// The intent a call of a verb returns: how that piece of work stands as the call returns.
+fn intent_table(
+    lua: &Lua,
+    operation: &str,
+    intent: &str,
+    pane: Option<&str>,
+    called: &Called,
+) -> mlua::Result<Table> {
+    let table = lua.create_table()?;
+    table.set("operation", operation)?;
+    table.set("intent", intent)?;
+    table.set("pane", pane)?;
+    table.set("submission", called.submission)?;
+    if let Some(ending) = &called.ending {
+        table.set("outcome", ending.outcome.as_str())?;
+        table.set("step", ending.step.as_str())?;
+        table.set("reason", ending.reason.map(muster_verbs::Reason::as_str))?;
+        table.set("guard", ending.guard.map(muster_verbs::GuardWord::as_str))?;
+        if ending.already {
+            table.set("already", true)?;
+        }
+    }
+    Ok(table)
+}
+
+/// A name for a call that gave none, which no other call will ever have: a counter would start
+/// over at a reload and name work that is still in flight.
+fn unnamed_operation(now_ms: u64) -> String {
+    format!("#{:016x}", RandomState::new().hash_one(now_ms))
+}
+
+/// The fields of a pane `expect` can name, in the order a message lists them.
+fn expect_fields() -> String {
+    let episodes = Episode::ALL.iter().map(|episode| episode.word().as_str());
+    ["session", "harness", "maker", "state", "compacting_itself", "context_generation"]
+        .into_iter()
+        .chain(episodes)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn scalar_from(value: &Json) -> Option<Scalar> {
+    match value {
+        Json::Bool(flag) => Some(Scalar::Bool(*flag)),
+        Json::String(text) => Some(Scalar::Text(text.clone())),
+        Json::Number(number) => number.as_i64().map(Scalar::Int),
+        _ => None,
+    }
+}
+
+fn scalar_to_json(scalar: &Scalar) -> Json {
+    match scalar {
+        Scalar::Bool(flag) => Json::Bool(*flag),
+        Scalar::Int(number) => Json::from(*number),
+        Scalar::Text(text) => Json::String(text.clone()),
+    }
+}
+
+/// The holding a guard names, from a holding `muster.holding()` returned or a table of the six
+/// fields compared. A holding read keeps its revision and epoch among its pane's facts.
+fn holding_from(what: &str, fields: &JsonMap) -> mlua::Result<Holding> {
+    let missing = |key: &str| {
+        wrong(format!(
+            "{what}: `expect.holding` has no `{key}`: it takes a holding `muster.holding()` returned"
+        ))
+    };
+    let text = |key: &str| {
+        fields.get(key).and_then(Json::as_str).map(str::to_string).ok_or_else(|| missing(key))
+    };
+    let facts = fields.get("pane_facts").and_then(Json::as_object);
+    let whole = |key: &str| {
+        let own = fields.get(key).or_else(|| facts.and_then(|facts| facts.get(key)));
+        own.and_then(Json::as_u64).ok_or_else(|| missing(key))
+    };
+    Ok(Holding {
+        group: text("group")?,
+        member: text("member")?,
+        first: whole("first")?,
+        revision: whole("revision")?,
+        epoch: whole("epoch")?,
+        stale: fields.get("stale").and_then(Json::as_bool).unwrap_or(false),
+    })
+}
+
+/// The `expect` guard a plugin wrote as a table: a value for a field, `false` for one that is
+/// absent, and for an episode its number or a table of its fields.
+fn expect_from(what: &str, value: Json) -> mlua::Result<Expect> {
+    let Json::Object(fields) = value else {
+        return Err(wrong(format!(
+            "{what}: `expect` must be a table of the fields expected, as `pane:expect` builds, \
+             and is {value}"
+        )));
+    };
+    let mut expect = Expect::default();
+    for (name, value) in fields {
+        let must_be = |wanted: &str| {
+            wrong(format!("{what}: `expect.{name}` must be {wanted}, and is {value}"))
+        };
+        let text = || match &value {
+            Json::String(text) => Ok(Want::Is(text.clone())),
+            Json::Bool(false) => Ok(Want::Absent),
+            _ => Err(must_be("a string, or false for none")),
+        };
+        match name.as_str() {
+            "session" => expect.session = Some(text()?),
+            "harness" => expect.harness = Some(text()?),
+            "maker" => expect.maker = Some(text()?),
+            "state" => expect.state = Some(text()?),
+            "compacting_itself" => {
+                let flag = value.as_bool().ok_or_else(|| must_be("true or false"))?;
+                expect.compacting_itself = Some(flag);
+            }
+            "context_generation" => {
+                expect.context_generation = Some(match (&value, value.as_u64()) {
+                    (_, Some(generation)) => Want::Is(generation),
+                    (Json::Bool(false), _) => Want::Absent,
+                    _ => return Err(must_be("a whole number, or false for none")),
+                });
+            }
+            "holding" => {
+                expect.holding = Some(match &value {
+                    Json::Bool(false) => Want::Absent,
+                    Json::Object(holding) => Want::Is(holding_from(what, holding)?),
+                    _ => return Err(must_be("a holding, or false for none")),
+                });
+            }
+            other => {
+                let Some(episode) = Episode::parse(other) else {
+                    return Err(wrong(format!(
+                        "{what}: `expect.{name}` is not a field a guard names. The fields are {}, \
+                         and holding",
+                        expect_fields()
+                    )));
+                };
+                let wanted = match (&value, value.as_u64()) {
+                    (_, Some(number)) => EpisodeWant::Number(number),
+                    (Json::Bool(false), _) => EpisodeWant::Absent,
+                    (Json::Object(fields), _) => {
+                        let mut wanted = BTreeMap::new();
+                        for (field, value) in fields {
+                            let scalar = scalar_from(value).ok_or_else(|| {
+                                wrong(format!(
+                                    "{what}: `expect.{name}.{field}` must be a string, a whole \
+                                     number, true or false, and is {value}"
+                                ))
+                            })?;
+                            wanted.insert(field.clone(), scalar);
+                        }
+                        EpisodeWant::Fields(wanted)
+                    }
+                    _ => {
+                        return Err(must_be(
+                            "the episode's number, a table of its fields, or false for none",
+                        ));
+                    }
+                };
+                expect.episodes.insert(episode, wanted);
+            }
+        }
+    }
+    Ok(expect)
+}
+
+/// An `expect` guard as the table a plugin writes, which [`expect_from`] reads back.
+pub(crate) fn expect_to_json(expect: &Expect) -> Json {
+    fn text(want: &Want<String>) -> Json {
+        match want {
+            Want::Is(text) => Json::String(text.clone()),
+            Want::Absent => Json::Bool(false),
+        }
+    }
+    let mut fields = JsonMap::new();
+    let named = [
+        ("session", &expect.session),
+        ("harness", &expect.harness),
+        ("maker", &expect.maker),
+        ("state", &expect.state),
+    ];
+    for (name, want) in named {
+        if let Some(want) = want {
+            fields.insert(name.to_string(), text(want));
+        }
+    }
+    if let Some(flag) = expect.compacting_itself {
+        fields.insert("compacting_itself".to_string(), Json::Bool(flag));
+    }
+    match &expect.context_generation {
+        Some(Want::Is(generation)) => {
+            fields.insert("context_generation".to_string(), Json::from(*generation));
+        }
+        Some(Want::Absent) => {
+            fields.insert("context_generation".to_string(), Json::Bool(false));
+        }
+        None => {}
+    }
+    for (episode, wanted) in &expect.episodes {
+        let wanted = match wanted {
+            EpisodeWant::Absent => Json::Bool(false),
+            EpisodeWant::Number(number) => Json::from(*number),
+            EpisodeWant::Fields(wanted) => Json::Object(
+                wanted.iter().map(|(name, value)| (name.clone(), scalar_to_json(value))).collect(),
+            ),
+        };
+        fields.insert(episode.word().as_str().to_string(), wanted);
+    }
+    match &expect.holding {
+        Some(Want::Is(holding)) => {
+            let holding = serde_json::to_value(holding).unwrap_or(Json::Null);
+            fields.insert("holding".to_string(), holding);
+        }
+        Some(Want::Absent) => {
+            fields.insert("holding".to_string(), Json::Bool(false));
+        }
+        None => {}
+    }
+    Json::Object(fields)
+}
+
+/// The guard `pane:expect(...)` builds: each named field as the pane's record has it now.
+fn expect_of(facts: &PaneFacts, names: &[String]) -> mlua::Result<Expect> {
+    let text = |now: &Option<String>| Some(now.clone().map_or(Want::Absent, Want::Is));
+    let mut expect = Expect::default();
+    for name in names {
+        match name.as_str() {
+            "session" => expect.session = text(&facts.session),
+            "harness" => expect.harness = text(&facts.harness),
+            "maker" => expect.maker = text(&facts.maker),
+            "state" => expect.state = text(&facts.state),
+            "compacting_itself" => expect.compacting_itself = Some(facts.compacting_itself),
+            "context_generation" => {
+                expect.context_generation =
+                    Some(facts.context_generation.map_or(Want::Absent, Want::Is));
+            }
+            other => {
+                let Some(episode) = Episode::parse(other) else {
+                    return Err(wrong(format!(
+                        "pane:expect: `{name}` is not a field of a pane a guard names. The \
+                         fields are {}",
+                        expect_fields()
+                    )));
+                };
+                let wanted = facts.episodes.get(&episode).map_or(EpisodeWant::Absent, |now| {
+                    let mut fields = now.fields.clone();
+                    if let Some(number) = now.number.and_then(|number| i64::try_from(number).ok()) {
+                        fields.insert("number".to_string(), Scalar::Int(number));
+                    }
+                    EpisodeWant::Fields(fields)
+                });
+                expect.episodes.insert(episode, wanted);
+            }
+        }
+    }
+    Ok(expect)
 }
 
 /// Where in the plugin's source the running call was made, as `init.lua:41`.
@@ -472,23 +725,40 @@ impl Opts {
         }
     }
 
-    fn guards(&mut self) -> mlua::Result<Guards> {
-        let expect_session = match self.take("expect_session") {
-            Some(Json::String(session)) => Expect::Is(session),
-            Some(Json::Bool(false)) => Expect::NoSession,
-            Some(other) => {
+    /// The guards and the deadline every intent takes. `now_ms` turns a deadline given as a
+    /// point in time into the length a try is carried with.
+    fn guards(&mut self, now_ms: u64) -> mlua::Result<Guards> {
+        let expect = match self.take("expect") {
+            Some(value) => expect_from(&self.what, value)?,
+            None => Expect::default(),
+        };
+        let mut unless = Vec::new();
+        for word in self.strings("unless")? {
+            let Some(parsed) = Unless::parse(&word) else {
                 return Err(wrong(format!(
-                    "{}: `expect_session` must be a session id, or false for no session, and is {other}",
+                    "{}: `unless` takes pending, out_of_reach and holding, and was given \
+                     \"{word}\"",
+                    self.what
+                )));
+            };
+            if !unless.contains(&parsed) {
+                unless.push(parsed);
+            }
+        }
+        let after = self.duration("give_up_after")?;
+        let give_up_after_ms = match (after, self.whole("give_up_at_ms")?) {
+            (Some(_), Some(_)) => {
+                return Err(wrong(format!(
+                    "{}: give `give_up_after`, a duration, or `give_up_at_ms`, a time, and not \
+                     both",
                     self.what
                 )));
             }
-            None => Expect::Any,
+            (Some(after), None) => Some(u64::try_from(after.as_millis()).unwrap_or(u64::MAX)),
+            (None, Some(at_ms)) => Some(at_ms.saturating_sub(now_ms)),
+            (None, None) => None,
         };
-        Ok(Guards {
-            expect_session,
-            expect_context: self.whole("expect_context")?,
-            unless_pending: self.flag("unless_pending")?,
-        })
+        Ok(Guards { expect, unless, give_up_after_ms })
     }
 
     fn done(self) -> mlua::Result<()> {
@@ -583,21 +853,26 @@ fn registering(shared: &Shared, what: &str) -> mlua::Result<()> {
     }
 }
 
-fn intent_from(name: &str, pane: Option<String>, opts: &mut Opts) -> mlua::Result<Intent> {
+fn intent_from(
+    name: &str,
+    pane: Option<String>,
+    opts: &mut Opts,
+    now_ms: u64,
+) -> mlua::Result<Intent> {
     let needs_pane = |pane: Option<String>| {
         pane.ok_or_else(|| wrong(format!("{}: there is no pane to act on", opts.what)))
     };
-    Ok(match name {
+    let intent = match name {
         "compact" => Intent::Compact {
             pane: needs_pane(pane)?,
             focus: opts.string("focus")?,
             then: opts.string("then_prompt")?,
-            guards: opts.guards()?,
+            guards: opts.guards(now_ms)?,
         },
         "clear" => Intent::Clear {
             pane: needs_pane(pane)?,
             then: opts.string("then_prompt")?,
-            guards: opts.guards()?,
+            guards: opts.guards(now_ms)?,
         },
         "type_when_ready" => Intent::TypeWhenReady {
             pane: needs_pane(pane)?,
@@ -612,54 +887,50 @@ fn intent_from(name: &str, pane: Option<String>, opts: &mut Opts) -> mlua::Resul
                     )));
                 }
             },
-            guards: opts.guards()?,
-            give_up_after: opts.duration("give_up_after")?.unwrap_or(Duration::from_mins(10)),
+            guards: opts.guards(now_ms)?,
         },
-        "cancel" => Intent::Cancel { pane: needs_pane(pane)?, op: opts.required("cancels")? },
-        "close_orphan" => Intent::CloseOrphan {
-            pane: needs_pane(pane)?,
-            expect_rest_since_ms: opts.whole("expect_rest_since_ms")?,
-        },
+        "close_orphan" => {
+            Intent::CloseOrphan { pane: needs_pane(pane)?, guards: opts.guards(now_ms)? }
+        }
         "tell_maker" => Intent::TellMaker {
             helper: needs_pane(pane)?,
             body: opts.required("body")?,
-            expect_lifecycle_revision: opts.whole("expect_lifecycle_revision")?,
-            delivery_key: opts.string("delivery_key")?,
+            guards: opts.guards(now_ms)?,
         },
-        "post" => post_intent(pane, opts)?,
+        "post" => post_intent(pane, opts, now_ms)?,
         "tell_person" => Intent::TellPerson {
             body: opts.required("body")?,
             about: opts.string("about")?,
             options: opts.strings("options")?,
-            key: opts.string("key")?,
-            block: opts.whole("block")?,
-            orphaned_at_ms: opts.whole("orphaned_at_ms")?,
-            delivery_key: opts.string("delivery_key")?,
-            expect_holding: holding_guard(opts)?,
-            unless_holding: opts.flag("unless_holding")?,
+            guards: opts.guards(now_ms)?,
         },
         "wake_again" => Intent::WakeAgain {
             member: opts.required("member")?,
             group: opts.required("group")?,
-            expect_first: opts
-                .whole("expect_first")?
-                .ok_or_else(|| wrong(format!("{}: `expect_first` is required", opts.what)))?,
+            guards: opts.guards(now_ms)?,
         },
         other => return Err(wrong(format!("`{other}` is not an intent"))),
-    })
+    };
+    let guards = intent.guards();
+    if let Err(guard) = admits(intent.verb(), &guards.expect, &guards.unless) {
+        return Err(wrong(format!("{}: it takes no `{guard}` guard", opts.what)));
+    }
+    // A guard on a pane's fields, or on what the pane has queued or holds, needs a pane to be
+    // checked against, and a post or a notice may be about none.
+    let about_pane = !guards.expect.pane_words().is_empty()
+        || guards.unless.iter().any(|unless| *unless != Unless::OutOfReach);
+    if about_pane && intent.pane().is_none() {
+        let how = if name == "post" { "`to` to be one pane" } else { "`about`" };
+        return Err(wrong(format!(
+            "{}: a guard on a pane needs {how}, the pane the guard is about",
+            opts.what
+        )));
+    }
+    Ok(intent)
 }
 
-fn holding_guard(opts: &mut Opts) -> mlua::Result<Option<crate::host::HoldingGuard>> {
-    opts.take("expect_holding")
-        .map(|value| {
-            serde_json::from_value(value)
-                .map_err(|error| wrong(format!("{}: invalid expect_holding: {error}", opts.what)))
-        })
-        .transpose()
-}
-
-/// The `post` intent: `to` is one pane, a name or a list of names, and a guard needs one pane.
-fn post_intent(pane: Option<String>, opts: &mut Opts) -> mlua::Result<Intent> {
+/// The `post` intent: `to` is one pane, a name or a list of names.
+fn post_intent(pane: Option<String>, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
     let to = match opts.take("to") {
         Some(Json::String(one)) => vec![one],
         Some(many) => {
@@ -671,13 +942,6 @@ fn post_intent(pane: Option<String>, opts: &mut Opts) -> mlua::Result<Intent> {
     let group = opts.string("group")?;
     if to.is_empty() && group.is_none() {
         return Err(wrong(format!("{}: `to` or `group` is required", opts.what)));
-    }
-    let guards = opts.guards()?;
-    if pane.is_none() && guards != Guards::default() {
-        return Err(wrong(format!(
-            "{}: a guard needs `to` to be one pane, whose agent the guard is about",
-            opts.what
-        )));
     }
     Ok(Intent::Post {
         pane,
@@ -697,10 +961,7 @@ fn post_intent(pane: Option<String>, opts: &mut Opts) -> mlua::Result<Intent> {
         },
         alone: opts.flag("alone")?,
         options: opts.strings("options")?,
-        expect_holding: holding_guard(opts)?,
-        delivery_key: opts.string("delivery_key")?,
-        unless_busy: opts.flag("unless_busy")?,
-        guards,
+        guards: opts.guards(now_ms)?,
     })
 }
 
@@ -1180,47 +1441,72 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     raw.set(
-        "submit",
+        "call",
         located(lua, move |lua, (name, pane, opts): (String, Option<String>, Value)| {
-            let what = match (name.as_str(), &pane) {
-                ("post" | "tell_person" | "wake_again", _) => format!("muster.{name}"),
+            let what = match name.as_str() {
+                "post" | "tell_person" | "wake_again" => format!("muster.{name}"),
                 _ => format!("pane:{name}"),
             };
             let mut opts = Opts::new(&what, &opts)?;
-            let op = opts.string("op")?;
-            let intent = intent_from(&name, pane.clone(), &mut opts)?;
+            let operation = opts.string("operation")?;
+            let now_ms = this.env.clock.now_ms();
+            let intent = intent_from(&name, pane, &mut opts, now_ms)?;
             opts.done()?;
-            let op = op.unwrap_or_else(|| {
-                let mut state = this.state();
-                state.next_op += 1;
-                format!("#{}", state.next_op)
-            });
-            let key = OpKey { pane, op: op.clone() };
+            if operation.as_deref() == Some("") {
+                return Err(wrong(format!("{what}: `operation` is a name, and is empty")));
+            }
+            let operation = operation.unwrap_or_else(|| unnamed_operation(now_ms));
+            let about = intent.pane().map(str::to_string);
             let mut fields = BTreeMap::from([
                 ("intent".to_string(), intent.name().to_string()),
-                ("op".to_string(), op.clone()),
+                ("operation".to_string(), operation.clone()),
             ]);
-            if let Some(pane) = intent.pane() {
-                fields.insert("pane".to_string(), pane.to_string());
+            if let Some(pane) = &about {
+                fields.insert("pane".to_string(), pane.clone());
             }
-            let submitted = this.env.host().submit(this.id(), key, intent);
-            match submitted {
-                Ok(id) => {
-                    fields.insert("id".to_string(), id.to_string());
-                    this.log(LogLevel::Info, "plugin.intent", fields);
-                    Ok(done(Value::Integer(submission_id(id)?)))
-                }
-                Err(reason) => refused(lua, reason),
+            let called = this.env.host().call(this.id(), &operation, intent);
+            if let Some(submission) = called.submission {
+                fields.insert("submission".to_string(), submission.to_string());
             }
+            if let Some(ending) = &called.ending {
+                fields.insert("outcome".to_string(), ending.outcome.as_str().to_string());
+            }
+            this.log(LogLevel::Info, "plugin.intent", fields);
+            intent_table(lua, &operation, &name, about.as_deref(), &called)
         })?,
     )?;
 
     let this = Arc::clone(shared);
     raw.set(
-        "retry",
-        located(lua, move |lua, id: u64| match this.env.host().retry(this.id(), id) {
-            Ok(()) => Ok(done(Value::Boolean(true))),
-            Err(reason) => refused(lua, reason),
+        "cancel_operation",
+        located(lua, move |_, (what, operation): (String, Value)| {
+            let Value::String(operation) = operation else {
+                return Err(wrong(format!(
+                    "{what}: expected the operation's name, and was given a {}",
+                    operation.type_name()
+                )));
+            };
+            this.env.host().cancel(this.id(), &operation.to_string_lossy());
+            Ok(())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "expect",
+        located(lua, move |lua, (pane, names): (String, Variadic<String>)| {
+            if names.is_empty() {
+                return Err(wrong(format!(
+                    "pane:expect: name the fields to expect. The fields are {}",
+                    expect_fields()
+                )));
+            }
+            let world = this.world();
+            let Some(pane) = world.pane(&pane) else {
+                return Err(wrong(format!("pane:expect: there is no pane `{pane}` any more")));
+            };
+            let expect = expect_of(&pane_facts(pane), &names)?;
+            json_to_lua(lua, &expect_to_json(&expect))
         })?,
     )?;
 

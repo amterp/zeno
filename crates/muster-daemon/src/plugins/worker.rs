@@ -18,11 +18,11 @@ use muster_lua::runtime::{Health, LoadOutcome, PluginStatus};
 use muster_lua::{Limits, Runtime};
 
 use super::host::DaemonHost;
-use super::intents::Intents;
 use super::pushed::{Code, Push, check};
 use super::store::FilePluginStore;
 use super::{Asked, Feed, Started};
 use crate::session::{Reply, Shared};
+use crate::verbs::Verbs;
 
 /// How many observations are delivered between looks at the requests waiting, which go first.
 const BATCH: usize = 64;
@@ -85,7 +85,7 @@ pub(super) struct Starting {
     pub(super) no_scripts: bool,
     pub(super) how: Started,
     pub(super) carried: Vec<(PluginId, Vec<u8>)>,
-    pub(super) intents: Arc<Intents>,
+    pub(super) verbs: Arc<Verbs>,
 }
 
 /// A built-in plugin that is installed and could not be loaded.
@@ -148,8 +148,7 @@ struct Worker {
 }
 
 pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
-    let Starting { shared, feed, state, builtin, code, no_scripts, how, carried, intents } =
-        starting;
+    let Starting { shared, feed, state, builtin, code, no_scripts, how, carried, verbs } = starting;
     let store = FilePluginStore::in_directory(state.clone());
     if !carried.is_empty() {
         let plugins = carried.len();
@@ -173,7 +172,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     let host = DaemonHost {
         shared: shared.clone(),
         machine: machine_of(&shared),
-        intents,
+        verbs,
         clock: clock.clone(),
         cause: Arc::clone(&cause),
     };

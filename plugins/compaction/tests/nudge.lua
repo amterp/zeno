@@ -12,10 +12,13 @@ local function agent(fields)
   return t.pane(pane)
 end
 
+-- The compaction among what `nudges` last looked through, for a case to end.
+local compaction
+
 local function nudges()
   local found = {}
   for _, asked in ipairs(t.intents()) do
-    if asked.intent == "post" then table.insert(found, asked) end
+    if asked.intent == "post" then table.insert(found, asked) else compaction = asked end
   end
   return found
 end
@@ -27,13 +30,17 @@ t.case("nudges once per crossing", function()
   t.facts(otter, { context_used = 50 })
   t.expect_no_intent()
   t.facts(otter, { context_used = 62 })
-  t.expect_intent{ intent = "post", pane = otter, op = "nudge", alone = true, unless_pending = true }
-  t.finish("nudge", "done")
+  local first = t.expect_intent{
+    intent = "post", pane = otter, alone = true, unless = { "pending" },
+    expect = { context_generation = otter.context_generation },
+  }
+  t.finish(first, "done")
   t.facts(otter, { context_used = 70 })
   t.expect_no_intent()
   t.facts(otter, { context_used = 30 })
   t.facts(otter, { context_used = 61 })
-  t.expect_intent{ intent = "post", pane = otter, op = "nudge" }
+  local second = t.expect_intent{ intent = "post", pane = otter }
+  assert(second.operation ~= first.operation, "each crossing is an operation of its own")
 end)
 
 -- a_nudge_that_could_not_be_posted_is_owed_again_and_said_once
@@ -41,12 +48,12 @@ t.case("a refused nudge is tried again in a minute and logged once", function()
   t.config{ nudge_at = 60 }
   local otter = agent()
   t.facts(otter, { context_used = 62 })
-  t.expect_intent{ intent = "post", op = "nudge" }
-  t.finish("nudge", "refused", "unreachable")
+  local asked = t.expect_intent{ intent = "post" }
+  t.finish(asked, "gave_up", "unreachable")
   t.expect_no_intent()
   t.advance("1m")
-  t.expect_intent{ intent = "post", op = "nudge" }
-  t.finish("nudge", "refused", "unreachable")
+  asked = t.expect_intent{ intent = "post", operation = asked.operation }
+  t.finish(asked, "gave_up", "unreachable")
   local said = 0
   for _, logged in ipairs(t.logged()) do
     if logged.event == "plugin.compaction.nudge_not_posted" then said = said + 1 end
@@ -60,7 +67,7 @@ t.case("no nudge at or past compact_at, or with no threshold", function()
   local otter = agent()
   t.facts(otter, { context_used = 90 })
   t.eq(#nudges(), 0, "about to be compacted")
-  t.finish("threshold", "done")
+  t.finish(compaction, "done")
   t.config{ compact_at = 85 }
   t.facts(otter, { context_used = 70 })
   t.eq(#nudges(), 0, "the threshold went")
@@ -72,12 +79,12 @@ t.case("a nudge refused while a compaction is pending is judged again by what fr
   t.config{ nudge_at = 60 }
   local otter = agent()
   t.facts(otter, { context_used = 62 })
-  t.expect_intent{ intent = "post", op = "nudge" }
-  t.finish("nudge", "refused", "pending")
+  local asked = t.expect_intent{ intent = "post" }
+  t.finish(asked, "refused", { guard = "pending" })
   t.advance("2m")
   t.expect_no_intent()
   t.facts(otter, { context_used = 63 })
-  t.expect_intent{ intent = "post", op = "nudge" }
+  t.expect_intent{ intent = "post" }
 end)
 
 -- a_threshold_raised_past_the_context_can_be_crossed_and_nudged_again
@@ -85,12 +92,12 @@ t.case("a threshold raised past the context can be crossed and nudged again", fu
   t.config{ nudge_at = 60 }
   local otter = agent()
   t.facts(otter, { context_used = 65 })
-  t.expect_intent{ intent = "post", op = "nudge" }
-  t.finish("nudge", "done")
+  local asked = t.expect_intent{ intent = "post" }
+  t.finish(asked, "done")
   t.config{ nudge_at = 80 }
   t.expect_no_intent()
   t.facts(otter, { context_used = 85 })
-  t.expect_intent{ intent = "post", op = "nudge" }
+  t.expect_intent{ intent = "post" }
 end)
 
 -- a_new_session_of_the_context_can_be_nudged_again
@@ -98,11 +105,11 @@ t.case("a new session of the context can be nudged again", function()
   t.config{ nudge_at = 60 }
   local otter = agent()
   t.facts(otter, { context_used = 62 })
-  t.expect_intent{ intent = "post", op = "nudge" }
-  t.finish("nudge", "done")
+  local asked = t.expect_intent{ intent = "post" }
+  t.finish(asked, "done")
   t.session(otter, "s2", "new")
   t.facts(otter, { context_used = 61 })
-  t.expect_intent{ intent = "post", op = "nudge" }
+  t.expect_intent{ intent = "post" }
 end)
 
 -- a_handover_carries_that_the_agent_was_nudged
@@ -110,8 +117,8 @@ t.case("a handoff carries that the agent was nudged", function()
   t.config{ nudge_at = 60 }
   local otter = agent()
   t.facts(otter, { context_used = 62 })
-  t.expect_intent{ intent = "post", op = "nudge" }
-  t.finish("nudge", "done")
+  local asked = t.expect_intent{ intent = "post" }
+  t.finish(asked, "done")
   t.handoff()
   t.facts(otter, { context_used = 63 })
   t.expect_no_intent()
@@ -123,11 +130,11 @@ t.case("an agent nudged before a restart is nudged again", function()
   t.config{ nudge_at = 60 }
   local otter = agent()
   t.facts(otter, { context_used = 62 })
-  t.expect_intent{ intent = "post", op = "nudge" }
-  t.finish("nudge", "done")
+  local asked = t.expect_intent{ intent = "post" }
+  t.finish(asked, "done")
   t.restart()
   t.facts(otter, { context_used = 63 })
-  t.expect_intent{ intent = "post", op = "nudge" }
+  t.expect_intent{ intent = "post" }
 end)
 
 -- A daemon that stops closes its panes before its plugins hear the last answers, so a nudge's
@@ -137,13 +144,13 @@ t.case("a nudge answered after its pane closed is posted again once the pane com
   t.config{ nudge_at = 60 }
   local otter = agent()
   t.facts(otter, { context_used = 62 })
-  t.expect_intent{ intent = "post", op = "nudge" }
+  local asked = t.expect_intent{ intent = "post" }
   t.close(otter)
-  t.finish("nudge", "done")
+  t.finish(asked, "done")
   t.restart()
   local back = agent{ id = otter.id, context_generation = otter.context_generation + 1 }
   t.facts(back, { context_used = 63 })
-  t.expect_intent{ intent = "post", op = "nudge" }
+  t.expect_intent{ intent = "post" }
 end)
 
 t.case("a harness that cannot compact is not nudged", function()

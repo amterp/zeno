@@ -1,7 +1,7 @@
 id = "carried-intent-completions-pushed"
 question = "How does a plugin's daemon learn the later steps of an intent carried to another machine?"
 tags = ["lua", "plugins", "daemon", "linked"]
-paths = ["crates/muster-daemon/src/plugins/intents.rs", "crates/muster-daemon/src/api/intents.rs", "proto/muster_daemon.proto"]
+paths = ["crates/muster-daemon/src/verbs/mod.rs", "crates/muster-daemon/src/api/intents.rs", "proto/muster_daemon.proto"]
 
 [[revisions]]
 id = "we3hqcek"

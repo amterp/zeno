@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use muster_verbs::{Ending, GuardWord, Reason, Step};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -19,16 +20,45 @@ use crate::plugin::{Captured, Limits, Logged};
 use crate::runtime::{Call, Caller, Health, LoadOutcome, Outcome, Runtime};
 use crate::store::MemoryStore;
 
-/// Which submission `t.finish` ends.
+/// Which try `t.finish` ends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Finishing {
-    /// The oldest in flight under this op.
-    Op(String),
-    /// The submission with this id, as the call that submitted it returned.
-    Id(u64),
+    /// The one in flight under this operation.
+    Operation(String),
+    /// The one with this number, as the call that began it returned in `submission`.
+    Submission(u64),
 }
 
-const OUTCOMES: [&str; 6] = ["done", "refused", "gave_up", "cancelled", "superseded", "lost"];
+/// An ending as a test writes it: the outcome, and whichever of the reason, the guard that
+/// failed and the step it gives. A guard alone is refused for the reason `guard`.
+pub(super) fn ending(
+    outcome: &str,
+    reason: Option<&str>,
+    guard: Option<&str>,
+    step: Option<&str>,
+) -> Result<Ending, String> {
+    fn word<T: Copy>(
+        what: &str,
+        given: Option<&str>,
+        parse: fn(&str) -> Option<T>,
+        all: &[T],
+        name: fn(T) -> &'static str,
+    ) -> Result<Option<T>, String> {
+        let Some(given) = given else { return Ok(None) };
+        parse(given).map(Some).ok_or_else(|| {
+            let known = all.iter().map(|one| name(*one)).collect::<Vec<_>>().join(", ");
+            format!("t.finish: `{given}` is not {what}. They are {known}")
+        })
+    }
+    use muster_verbs::Outcome as Ended;
+    let outcome = word("an outcome", Some(outcome), Ended::parse, Ended::ALL, Ended::as_str)?
+        .unwrap_or(Ended::Done);
+    let guard = word("a guard", guard, GuardWord::parse, GuardWord::ALL, GuardWord::as_str)?;
+    let reason = word("a reason", reason, Reason::parse, Reason::ALL, Reason::as_str)?
+        .or(guard.map(|_| Reason::Guard));
+    let step = word("a step", step, Step::parse, Step::ALL, Step::as_str)?.unwrap_or(Step::Line);
+    Ok(Ending { outcome, reason, guard, step, already: false })
+}
 
 #[derive(Debug)]
 pub struct Harness {
@@ -153,7 +183,7 @@ impl Harness {
             // What a plugin drew, and a record it did not ask to keep, go when it is unloaded.
             // The records it kept come back when the successor loads its store.
             let mut recorded = self.host.recorded();
-            recorded.forget_in_flight();
+            recorded.restart_acting();
             recorded.decorations.clear();
             recorded.records.clear();
         }
@@ -181,12 +211,14 @@ impl Harness {
         self.runtime.deliver(observation);
     }
 
-    /// Delivers every `intent.done` that is ready. A completion is never dropped.
+    /// Delivers every `intent.ended` that is ready, a try whose deadline has passed among them.
+    /// An ending is never dropped.
     fn settle(&mut self) {
         loop {
             let next = {
                 let mut recorded = self.host.recorded();
                 recorded.now_ms = self.clock.now_ms();
+                recorded.deadlines();
                 recorded.completions.pop_front()
             };
             match next {
@@ -662,9 +694,9 @@ impl Harness {
             let mut recorded = self.host.recorded();
             if up {
                 recorded.down.remove(machine);
+                recorded.link_returned(machine);
             } else {
                 recorded.down.insert(machine.to_string());
-                recorded.strand(machine);
             }
             let mirrored: Vec<String> = recorded
                 .world
@@ -724,11 +756,6 @@ impl Harness {
         self.settle();
     }
 
-    /// Makes the next intent for a machine whose link is down end `lost`, not `refused`.
-    pub fn lose_next(&mut self) {
-        self.host.recorded().lose_next = true;
-    }
-
     pub fn emit(&mut self, name: &str, payload: JsonMap) -> Result<(), String> {
         if !crate::plugin::is_plugin_event(name) {
             return Err(format!(
@@ -756,7 +783,18 @@ impl Harness {
         // Bounded, so that a timer which keeps arming itself for now cannot hang a test.
         for _ in 0..100_000 {
             self.settle();
-            match self.runtime.run_timers() {
+            let timer = self.runtime.run_timers();
+            // A try's deadline is no timer of the plugin's, and it ends the try at its own time.
+            let deadline = self
+                .host
+                .recorded()
+                .next_deadline_at_ms()
+                .map(|at_ms| Duration::from_millis(at_ms.saturating_sub(self.clock.now_ms())));
+            let next = match (timer, deadline) {
+                (Some(timer), Some(deadline)) => Some(timer.min(deadline)),
+                (timer, deadline) => timer.or(deadline),
+            };
+            match next {
                 Some(wait) if wait <= remaining => {
                     self.clock.advance(wait);
                     remaining -= wait;
@@ -832,41 +870,70 @@ impl Harness {
         unseen
     }
 
+    /// Every operation the plugin cancelled that no assertion has looked at, which this call
+    /// looks at.
+    pub fn cancels(&mut self) -> Vec<String> {
+        let mut recorded = self.host.recorded();
+        let unseen = recorded.cancelled[recorded.cancels_seen..].to_vec();
+        recorded.cancels_seen = recorded.cancelled.len();
+        unseen
+    }
+
+    /// The next cancel no assertion has looked at.
+    pub fn expect_cancel(&mut self, operation: &str) -> Result<(), String> {
+        let mut recorded = self.host.recorded();
+        let Some(next) = recorded.cancelled.get(recorded.cancels_seen).cloned() else {
+            return Err(format!(
+                "expected the plugin to cancel `{operation}`, and it cancelled nothing"
+            ));
+        };
+        recorded.cancels_seen += 1;
+        if next == operation {
+            Ok(())
+        } else {
+            Err(format!("expected the plugin to cancel `{operation}`, and it cancelled `{next}`"))
+        }
+    }
+
+    /// Fails when the plugin asked for anything no assertion has looked at, a cancel included.
     pub fn expect_no_intent(&mut self) -> Result<(), String> {
-        match self.intents().first() {
-            Some(asked) => Err(format!(
+        if let Some(asked) = self.intents().first() {
+            return Err(format!(
                 "expected no intent, and the plugin asked for {}",
                 Json::Object(asked.clone())
-            )),
+            ));
+        }
+        match self.cancels().first() {
+            Some(cancelled) => {
+                Err(format!("expected no intent, and the plugin cancelled `{cancelled}`"))
+            }
             None => Ok(()),
         }
     }
 
-    /// Ends the submission `which` names: its id, or the oldest in flight under that op.
-    pub fn finish(
-        &mut self,
-        which: &Finishing,
-        outcome: &str,
-        reason: Option<&str>,
-    ) -> Result<(), String> {
-        if !OUTCOMES.contains(&outcome) {
-            return Err(format!(
-                "t.finish: `{outcome}` is not an outcome. The outcomes are {}",
-                OUTCOMES.join(", ")
-            ));
-        }
+    /// Ends the try `which` names, as the daemon that acts on it would.
+    pub fn finish(&mut self, which: &Finishing, ending: Ending) -> Result<(), String> {
         {
             let mut recorded = self.host.recorded();
             let id = match which {
-                Finishing::Op(op) => recorded.in_flight(op).ok_or_else(|| {
-                    format!("t.finish: no intent is in flight under the op `{op}`")
-                })?,
-                Finishing::Id(id) if recorded.is_in_flight(*id) => *id,
-                Finishing::Id(id) => {
+                Finishing::Operation(operation) => {
+                    recorded.in_flight(operation).ok_or_else(|| {
+                        format!("t.finish: no try is in flight under the operation `{operation}`")
+                    })?
+                }
+                Finishing::Submission(id) if recorded.is_in_flight(*id) => *id,
+                Finishing::Submission(id) => {
                     return Err(format!("t.finish: no submission {id} is in flight"));
                 }
             };
-            recorded.finish(id, outcome, reason);
+            if !recorded.was_sent(id) {
+                return Err(format!(
+                    "t.finish: submission {id} was never sent, since the link to its machine is \
+                     down, so no daemon there can end it. It ends at its deadline, or once \
+                     t.link brings the machine back"
+                ));
+            }
+            recorded.finish(id, ending);
         }
         self.settle();
         Ok(())
@@ -972,7 +1039,7 @@ impl Harness {
     pub fn handoff_refused(&mut self) -> Result<(), String> {
         self.runtime.quiesce();
         self.store.export().map_err(|error| format!("t.handoff_refused: {error}"))?;
-        self.host.recorded().forget_in_flight();
+        self.host.recorded().restart_acting();
         self.runtime.resume();
         let resync =
             Observation::new(Kind::Resync, Subject::None, self.now_ms()).with("dropped", 0);

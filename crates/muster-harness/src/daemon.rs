@@ -363,6 +363,15 @@ impl Daemon {
         self.spawn(None)
     }
 
+    /// Changes what the daemon's next start has in its environment: `value` for `name`, or
+    /// nothing for it. For a test that starts a daemon with a fault and restarts it without.
+    pub fn set_environment(&mut self, name: &str, value: Option<&str>) {
+        self.environment.retain(|(held, _)| held != name);
+        if let Some(value) = value {
+            self.environment.push((name.to_string(), value.to_string()));
+        }
+    }
+
     /// Starts the daemon again on the same root, socket and home, once it has stopped or been
     /// killed, and waits for it to answer: what a machine does when its daemon comes back.
     pub fn restart(&mut self) {

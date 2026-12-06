@@ -1,0 +1,15 @@
+id = "verb-records-in-daemon-journals"
+question = "Where does a daemon keep its bindings and its records of verbs, and what code holds the rules for them?"
+tags = ["daemon", "plugins", "lua", "api"]
+paths = ["crates/muster-verbs/src/*.rs", "crates/muster-daemon/src/verbs/*.rs"]
+
+[[revisions]]
+id = "kbd32mho"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The rules of docs/contracts.md sections 4.3 to 4.5 live in a crate with no IO and no clock, `muster-verbs`, which the daemon and the Lua runtime both use; its `Rules` value has the ten switches of docs/models/verbs.qnt, and production passes `Rules::DESIGN`. Each daemon keeps its bindings and its records in two journals beside its socket, `<socket>.verbs/asked.log` and `acting.log`, keyed by caller: one JSON line for each change, appended and synced before the step the change covers, and rewritten whole at each start. One thread, `verbs`, carries every verb out. A line is typed in three steps so that the journal is never written under the session's lock: check under the lock, record the start with no lock, recheck and type under the lock. A handoff seals both journals before the new daemon reads them."
+why = "A plugin's own store is rewritten whole on the runtime's schedule and cannot be written ahead of a step, and a program and a person need bindings too, so the bindings are the daemon's and not each plugin's. A pure crate lets the model's properties be tested on the real code over dropped, repeated and reordered messages without a daemon. Rejected: syncing the journal under the session's lock, which would stall every pane on a slow disk."
+review = "Built overnight from the verbs cards; a persisted format the owner has not seen."

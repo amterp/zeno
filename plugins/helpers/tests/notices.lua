@@ -22,8 +22,9 @@ local function work(pane, serial, typed_by)
 end
 
 local function maker_notice(pane)
-  t.expect_intent{ intent = "tell_maker", pane = pane, op = "maker" }
-  t.finish("maker", "done")
+  local asked = t.expect_intent{ intent = "tell_maker", pane = pane, unless = { "out_of_reach" } }
+  assert(asked.operation:find("maker:" .. pane.id .. ":", 1, true), asked.operation)
+  t.finish(asked, "done")
 end
 
 t.case("a block settles and is told once per dialog including one that ignores a key", function()
@@ -67,8 +68,8 @@ t.case("a remote maker is asked only when a notice is due and retried if busy", 
   t.expect_no_intent()
   block(pane)
   t.advance("10s")
-  t.expect_intent{ intent = "tell_maker", pane = pane }
-  t.finish("maker", "refused", "maker_busy")
+  local asked = t.expect_intent{ intent = "tell_maker", pane = pane }
+  t.finish(asked, "refused", { guard = "out_of_reach" })
   t.advance("4s")
   t.expect_no_intent()
   t.advance("1s")
@@ -207,8 +208,9 @@ t.case("a dialog left for the person is told once even when the maker is busy", 
   t.advance("29m")
   t.expect_no_intent()
   t.advance("1m")
-  t.expect_intent{ intent = "tell_person", about = pane, op = "escalate" }
-  t.finish("escalate", "done")
+  local asked = t.expect_intent{ intent = "tell_person", about = pane }
+  assert(asked.operation:find("escalate:" .. pane.id .. ":", 1, true), asked.operation)
+  t.finish(asked, "done")
   t.handoff()
   t.advance("31m")
   t.expect_no_intent()
@@ -231,7 +233,7 @@ t.case("a blocked dialog retains its due time during a handoff", function()
   t.advance("20m")
   t.handoff()
   t.advance("10m")
-  t.expect_intent{ intent = "tell_person", about = pane, op = "escalate" }
+  t.expect_intent{ intent = "tell_person", about = pane }
 end)
 
 t.case("a completed maker notice survives handoff", function()
@@ -244,16 +246,15 @@ t.case("a completed maker notice survives handoff", function()
   t.expect_no_intent()
 end)
 
-t.case("a lost reply reuses the durable id and the exact post after handoff", function()
+t.case("a notice a handoff cut off reuses its operation and the exact post", function()
   local pane = helper()
   block(pane)
   t.advance("10s")
   local before = t.intents()
-  t.finish("maker", "lost")
   t.handoff()
   local after = t.intents()
   assert(#before == 1 and #after == 1)
-  assert(before[1].delivery_key == after[1].delivery_key)
+  assert(before[1].operation == after[1].operation)
   assert(before[1].body == after[1].body)
 end)
 
@@ -336,13 +337,16 @@ t.case("an expired wait that already told its maker does not tell them again", f
   t.expect_no_intent()
 end)
 
-t.case("a queued maker notice carries the revision of the episode it observed", function()
+t.case("a queued maker notice carries the episode it observed", function()
   local pane = helper()
-  block(pane)
+  local blocked_at_ms = t.now_ms()
+  block(pane, blocked_at_ms)
   t.advance("10s")
-  t.expect_intent{ intent = "tell_maker", pane = pane, expect_lifecycle_revision = 2 }
+  local asked = t.expect_intent{ intent = "tell_maker", pane = pane }
+  t.eq(asked.expect.block, { since_ms = blocked_at_ms })
+  t.eq(asked.expect.wait, false)
   state(pane, "idle")
-  t.finish("maker", "refused", "pane_changed")
+  t.finish(asked, "refused", { guard = "block" })
   t.advance("1m")
   t.expect_no_intent()
 end)
@@ -364,7 +368,7 @@ t.case("a quiet unreachable maker does not hold a person's dialog notice", funct
   t.advance("30m")
   t.expect_no_intent()
   t.reach(true)
-  t.expect_intent{ intent = "tell_person", about = pane, op = "escalate" }
+  t.expect_intent{ intent = "tell_person", about = pane }
 end)
 
 t.case("a busy maker hears a long wait only while that wait still holds", function()

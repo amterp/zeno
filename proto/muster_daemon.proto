@@ -671,9 +671,9 @@ message PaneRequest {
   // What a compaction or a clear asks of the pane before it is queued, checked under the
   // daemon's lock against the pane as it is then, so that a request decided on facts a moment old
   // does not act on a pane that has moved on. A guard that fails is REFUSED, the reason starting
-  // with its word: `session_changed`, `context_changed` or `pending`. The session and context
-  // guards are checked again before the line is typed, and a line whose pane moved meanwhile is
-  // dropped.
+  // with `guard` and its word: `guard session`, `guard context_generation` or `guard pending`.
+  // The session and context guards are checked again before the line is typed, and a line whose
+  // pane moved meanwhile is not typed.
   message Guards {
     // The session the pane's agent must still be in.
     optional string expect_session = 1;
@@ -3811,20 +3811,151 @@ message PeerFrame {
     // Since 1.20, and sent only to a peer at `PLUGINS` or later.
     MemberHolding member_holding = 6;
     MemberHoldingsEnd member_holdings_end = 7;
-    IntentEnded intent_ended = 8;
+    // Since 1.20, and sent only to a peer at `VERBS` or later.
+    VerbTry verb_try = 28;
+    VerbCancel verb_cancel = 29;
+    VerbEnded verb_ended = 30;
+  }
+  // An unreleased frame that told a submission's step, which VerbEnded replaced.
+  reserved 8;
+}
+
+// What a verb's caller expects of one pane, and of one holding, when the verb is carried out
+// (`docs/contracts.md`, section 4.3). A field left out is not compared. Since 1.20.
+message Expect {
+  optional string session = 1;
+  optional string harness = 2;
+  optional string maker = 3;
+  optional string state = 4;
+  optional bool compacting_itself = 5;
+  optional uint64 context_generation = 6;
+  // The fields above the caller expects the pane not to have, by name.
+  repeated string absent = 7;
+
+  // One field of an episode, with the value the caller read.
+  message Field {
+    string name = 1;
+    oneof value {
+      bool flag = 2;
+      int64 number = 3;
+      string text = 4;
+    }
+  }
+
+  // An episode of the pane: `turn`, `work`, `rest`, `block`, `wait`, `unread_input` or `orphan`.
+  message Episode {
+    string episode = 1;
+    // The pane must be in no episode of this kind.
+    bool absent = 2;
+    // The episode's number, when the caller compares by it.
+    optional uint64 number = 3;
+    // The fields the caller read, each of which must still have its value.
+    repeated Field fields = 4;
+  }
+  repeated Episode episodes = 8;
+
+  // What one member of one group held unread when the caller read it. The names are the
+  // receiving machine's.
+  message Holding {
+    string group = 1;
+    string member = 2;
+    uint64 first = 3;
+    uint64 revision = 4;
+    uint64 epoch = 5;
+    // The caller's copy was of a member whose machine could not be reached.
+    bool stale = 6;
+  }
+  Holding holding = 9;
+  // The member must hold nothing unread.
+  bool no_holding = 10;
+}
+
+// One try of a verb the sending daemon was asked for and the receiving daemon carries out
+// (`docs/contracts.md`, section 4.4). The receiver keeps a record of the use, so that a try sent
+// again does nothing twice, and answers each try it takes up with one VerbEnded. Since 1.20.
+message VerbTry {
+  // The use of the operation's name this try is under, which the sender chose and no other use
+  // has.
+  string use_id = 1;
+  // Counts the tries under the use from 1. A receiver ignores a number below the highest it has
+  // seen for the use.
+  uint32 try_number = 2;
+  // When the sender gives the try up, by the sender's clock.
+  uint64 deadline_at_ms = 3;
+  // How long the try had left when it was sent, which the receiver counts on its own clock.
+  uint64 left_ms = 4;
+  // The plugin or program that called the verb, which a post is made in the name of.
+  string caller = 5;
+  // A plugin called it. Otherwise a person or a program did, whose request replaces what a pane
+  // has queued.
+  bool by_plugin = 6;
+  Expect expect = 7;
+  // `pending`, `out_of_reach`, `holding`: conditions that refuse the verb as it is taken up.
+  repeated string unless = 8;
+
+  message Compact {
+    string pane = 1;
+    optional string focus = 2;
+    optional string then = 3;
+  }
+  message Clear {
+    string pane = 1;
+    optional string then = 2;
+  }
+  message TypeWhenReady {
+    string pane = 1;
+    string text = 2;
+    // Typed as a chore of Muster's rather than as a ring for somebody's work.
+    bool chore = 3;
+  }
+  message CloseOrphan {
+    string pane = 1;
+  }
+  message TellPerson {
+    string body = 1;
+    optional string about = 2;
+    repeated string options = 3;
+  }
+  // The names are the receiving machine's.
+  message WakeAgain {
+    string member = 1;
+    string group = 2;
+  }
+  oneof verb {
+    Compact compact = 9;
+    Clear clear = 10;
+    TypeWhenReady type_when_ready = 11;
+    CloseOrphan close_orphan = 12;
+    TellPerson tell_person = 13;
+    WakeAgain wake_again = 14;
   }
 }
 
-// A step of a plugin's intent that this daemon carried out for the receiving machine ended after
-// its request was answered: a compaction typed once its agent was idle, or the prompt after it
-// (`docs/lua-plugins.md`, section 4.5). `submission` is the receiver's own id, which the request
-// carried; the words are those of `muster_api.proto`'s IntentStep. A receiver that no longer waits
-// on the submission ignores it.
-message IntentEnded {
-  uint64 submission = 1;
-  string step = 2;
+// The caller took back what the use has queued and not typed. Numbered as the try it is aimed
+// at, and never an ending of its own: the receiver answers with the VerbEnded of the try, as it
+// really ended, once it has. Since 1.20.
+message VerbCancel {
+  string use_id = 1;
+  uint32 try_number = 2;
+  uint64 deadline_at_ms = 3;
+  uint64 left_ms = 4;
+}
+
+// How a try the receiving machine sent ended here, in the words of `docs/contracts.md`, section
+// 4.5. A receiver that waits on another try of the use, or on none, ignores it. Since 1.20.
+message VerbEnded {
+  string use_id = 1;
+  uint32 try_number = 2;
+  // `done`, `refused`, `gave_up`, `cancelled`, `superseded` or `unknown`.
   string outcome = 3;
+  // Empty when the outcome has none.
   string reason = 4;
+  // The guard that failed, when the reason is `guard`.
+  string guard = 5;
+  // `line` or `then`.
+  string step = 6;
+  // The use had ended `done` before this try, which did nothing more.
+  bool already = 7;
 }
 
 // What a member here holds unread in a group the receiving machine keeps, as this daemon works

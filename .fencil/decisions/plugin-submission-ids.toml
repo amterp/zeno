@@ -1,7 +1,7 @@
 id = "plugin-submission-ids"
 question = "Where does a plugin's submission id come from, how long is it remembered, and how is a plugin's post kept from posting twice?"
 tags = ["lua", "plugins", "daemon", "messages"]
-paths = ["crates/muster-daemon/src/plugins/intents.rs", "crates/muster-msg/src/across.rs", "crates/muster-daemon/src/messages/plugin_posts.rs"]
+paths = ["crates/muster-daemon/src/verbs/mod.rs", "crates/muster-msg/src/across.rs", "crates/muster-daemon/src/messages/plugin_posts.rs"]
 
 [[revisions]]
 id = "042rpse6"

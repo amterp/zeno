@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
-use muster_lua::host::{Activity as PaneActivity, HoldingGuard};
+use muster_lua::host::Activity as PaneActivity;
 use muster_msg::{
     Activity, Away, Delivery, HUMAN, Member, MusterPost, Operation, Posted, Presence, Refusal,
     Tell, split_machine,
@@ -27,8 +27,8 @@ use super::presence::Panes;
 use super::{Messages, peer, ring, storing, storing_checked, words};
 use muster_daemon_proto::version;
 
-use crate::compaction;
 use crate::session::Shared;
+use muster_verbs::Holding as HoldingGuard;
 
 /// How a plugin's message came out at once.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,14 +67,11 @@ pub(crate) struct Post<'a> {
     pub(crate) expect_holding: Option<&'a HoldingGuard>,
     pub(crate) delivery_key: Option<&'a str>,
     pub(crate) unless_busy: bool,
-    pub(crate) guards: &'a compaction::Guards,
-    /// A retry of one that ended `lost`: it may be at its home already, which answers from its
-    /// memory, so the guards checked when it was first sent are not checked again.
-    pub(crate) retry: bool,
 }
 
 /// Posts a plugin's message: to the one recipient alone when it names no group, or in its
-/// group. Guards apply only to a post with one recipient, an agent in a pane here.
+/// group. What the post expects of the pane it is about is checked by whoever carries the verb
+/// out, before this is called.
 pub(crate) fn post(
     shared: &Arc<Shared>,
     carriers: &Carriers,
@@ -102,8 +99,6 @@ pub(crate) fn post(
     if said.check().is_err() {
         return Said::Refused("invalid");
     }
-    let guarded = post.guards.session.is_some() || post.guards.context.is_some();
-    let guarded = (guarded || post.guards.unless_pending) && !post.retry;
     if post.alone && post.group.is_some() {
         return Said::Refused("invalid");
     }
@@ -115,35 +110,21 @@ pub(crate) fn post(
         if let Some(refused) = unreachable(shared, pane) {
             return refused;
         }
-        if let Err(refused) = shared.lock().post_guards_hold(pane, post.guards) {
-            return Said::Refused(refused.word);
-        }
         let panes = Panes::of(shared);
         return posted_here(shared, carriers, post.plugin, &panes, |service, now_ms| {
             service.tell_alone_as_muster(pane, &said, &panes, now_ms)
         });
     };
-    let (to, pane) = {
+    let to = {
         let messages = shared.messages();
         let to: Result<Vec<String>, Refusal> =
             post.to.iter().map(|name| messages.service.member_meant(group, name)).collect();
-        let to = match to {
+        match to {
             Ok(to) => to,
             Err(refusal) => return refused(post.plugin, &refusal),
-        };
-        let pane = match to.as_slice() {
-            [one] => messages.service.participant(one).and_then(|held| held.pane.clone()),
-            _ => None,
-        };
-        (to, pane)
+        }
     };
     let panes = Panes::of(shared);
-    if guarded {
-        let Some(pane) = pane else { return Said::Refused("invalid") };
-        if let Err(refused) = shared.lock().post_guards_hold(&pane, post.guards) {
-            return Said::Refused(refused.word);
-        }
-    }
     if post.expect_holding.is_some() || post.unless_busy {
         let [recipient] = to.as_slice() else { return Said::Refused("invalid") };
         if post.expect_holding.is_some_and(|holding| holding.group != group) {
@@ -375,7 +356,10 @@ pub(crate) struct TellMaker<'a> {
     pub(crate) submission: u64,
     pub(crate) helper: &'a str,
     pub(crate) body: &'a str,
-    pub(crate) expect_lifecycle_revision: Option<u64>,
+    /// What the caller expects of the helper, checked again once a maker on another machine
+    /// has been found.
+    pub(crate) expect: &'a muster_verbs::Expect,
+    pub(crate) unless_busy: bool,
     pub(crate) delivery_key: Option<&'a str>,
 }
 
@@ -386,15 +370,11 @@ pub(crate) fn tell_maker(
     tell: &TellMaker<'_>,
     ended: Ended,
 ) -> Said {
-    let TellMaker { plugin, submission, helper, body, expect_lifecycle_revision, delivery_key } =
-        *tell;
+    let TellMaker { plugin, submission, helper, body, expect, unless_busy, delivery_key } = *tell;
     let panes = Panes::of(shared);
     let Some(maker) = panes.maker_of(helper).map(str::to_string) else {
         return Said::Refused("no_pane");
     };
-    if !helper_unchanged(shared, &panes, helper, expect_lifecycle_revision) {
-        return Said::Refused("pane_changed");
-    }
     let said = told(plugin, submission, helper, &maker, body, delivery_key);
     if !panes.exists(&maker) {
         return tell_maker_elsewhere(
@@ -403,7 +383,7 @@ pub(crate) fn tell_maker(
             helper,
             maker,
             said,
-            expect_lifecycle_revision,
+            (expect.clone(), unless_busy),
             ended,
         );
     }
@@ -418,13 +398,6 @@ pub(crate) fn tell_maker(
     }
 }
 
-fn helper_unchanged(shared: &Shared, panes: &Panes, helper: &str, revision: Option<u64>) -> bool {
-    revision.is_none_or(|revision| {
-        let messages = shared.messages();
-        messages.helper_facts.helper_still_matches(helper, revision, panes, &messages.service)
-    })
-}
-
 /// [`tell_maker`] for a maker on another machine, on that machine's thread: which participant
 /// the maker is asks that machine, and the tell then goes to the group the two share, which may
 /// be kept on either.
@@ -434,7 +407,7 @@ fn tell_maker_elsewhere(
     helper: &str,
     maker: String,
     said: MusterPost,
-    revision: Option<u64>,
+    (expect, unless_busy): (muster_verbs::Expect, bool),
     ended: Ended,
 ) -> Said {
     let plugin = said.via_plugin.clone().unwrap_or_default();
@@ -466,7 +439,7 @@ fn tell_maker_elsewhere(
             );
             return end(Answered::Refused("unreachable"));
         };
-        if revision.is_some() {
+        if unless_busy {
             let group = shared.messages().service.group_told_in(there, &helper);
             if let Some(group) = group {
                 match super::busy::busy_there(shared, there, &group) {
@@ -476,10 +449,10 @@ fn tell_maker_elsewhere(
                 }
             }
         }
-        let panes = Panes::of(shared);
-        if !helper_unchanged(shared, &panes, &helper, revision) {
-            return end(Answered::Refused("pane_changed"));
+        if let Err(word) = crate::verbs::pane_is(shared, &helper, &expect) {
+            return end(Answered::Refused(word.as_str()));
         }
+        let panes = Panes::of(shared);
         let routed =
             shared.messages().service.route_tell_as_muster(there, &helper, None, &said, &panes);
         let later: Ended = Box::new(end.clone());
@@ -601,7 +574,7 @@ fn send_person_about(
     let called = if let Some(since_ms) = tell.orphaned_at_ms {
         let called = shared.messages().helper_facts.orphan_name(pane, since_ms, &panes);
         if called.is_none() {
-            return Said::Refused("pane_changed");
+            return Said::Refused("orphan");
         }
         called
     } else {
@@ -774,7 +747,7 @@ pub(crate) fn wake_again(
     shared: &Arc<Shared>,
     member: &str,
     group: &str,
-    expect_first: u64,
+    expect_first: Option<u64>,
 ) -> Said {
     if split_machine(member).is_some() {
         return Said::Refused("unreachable");
@@ -782,14 +755,20 @@ pub(crate) fn wake_again(
     let panes = Panes::of(shared);
     let holding = {
         let mut messages = shared.messages();
-        let first = messages
+        let held = messages
             .service
             .holding()
             .into_iter()
-            .find(|held| held.name == member && held.group == group)
-            .map(|held| held.first);
-        if first != Some(expect_first) {
+            .find(|held| held.name == member && held.group == group);
+        let first = held.as_ref().map(|held| held.first);
+        if expect_first.is_some_and(|expected| first != Some(expected)) {
             return Said::Refused("first_changed");
+        }
+        let Some(held) = held else {
+            return Said::Refused("nothing_held");
+        };
+        if held.woken {
+            return Said::Refused("woken");
         }
         let Some(wake) = messages.service.wake_again(member, group, &panes) else {
             return Said::Refused("cannot");
@@ -804,8 +783,7 @@ pub(crate) fn wake_again(
 /// Refused with `unreachable` when another machine holds `pane`: an intent is not yet carried to
 /// the machine that owns its pane.
 fn unreachable(shared: &Shared, pane: &str) -> Option<Said> {
-    let elsewhere =
-        shared.lock().intent_subject(pane).is_none() && shared.api.linked.holding(pane).is_some();
+    let elsewhere = !shared.lock().runs(pane) && shared.api.linked.holding(pane).is_some();
     elsewhere.then_some(Said::Refused("unreachable"))
 }
 
@@ -903,8 +881,9 @@ fn told(
 fn with_key(mut operation: Operation, key: Option<&str>, subject: &str) -> Operation {
     if let Some(key) = key {
         operation.id = format!("{}:{key}", operation.client);
-        operation.asked =
-            crate::operations::fingerprint(format!("{subject}/{}", operation.asked).as_bytes());
+        // A key names one use of a verb, and a later try under it may word the post another
+        // way: what is said is not compared, only whom it is for.
+        operation.asked = crate::operations::fingerprint(subject.as_bytes());
     }
     operation
 }
@@ -925,7 +904,7 @@ fn under(plugin: &str, submission: u64, body: &str, answers: &[String]) -> Opera
 fn refused(plugin: &str, refusal: &Refusal) -> Said {
     let reason = match refusal {
         Refusal::Unreachable { .. } => "unreachable",
-        Refusal::AddresseeNotInGroup { .. } => "no_pane",
+        Refusal::AddresseeNotInGroup { .. } => "not_member",
         Refusal::NoSuchGroup { .. } => "no_group",
         _ => "cannot",
     };

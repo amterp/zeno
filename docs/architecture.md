@@ -1740,6 +1740,21 @@ is written against: the Lua API, the API for programs, `muster events --json`, a
   SHA-256 hashes verified in constant time, carried across live daemon handoffs as hashes, and invalidated on client
   exit, pane close, revocation, or replacement).
 
+**What a plugin, a program or a person asks for ends once, and is written down first**
+(`contracts.md`, sections 4.2 to 4.5; `crates/muster-verbs` holds the rules with no IO, and
+`crates/muster-daemon/src/verbs/` applies them). The daemon that is asked binds the operation's name to a use and
+counts the tries under it. The daemon that runs the pane, or keeps the member, keeps a record of each use, so a try
+that arrives twice acts once. Each keeps its side in a journal beside its socket, `<socket>.verbs/asked.log` and
+`acting.log`: one JSON line for each change, appended and synced before the step the change covers. A try is bound
+before it is sent, queued before its work is, and marked started before its line is typed. So a daemon that stops
+between a line in the journal and the step finds the line when it starts again, and ends what it finds: work still
+queued ends `gave_up` with `restarted`, and a line marked started ends `unknown` with `interrupted`, since it may
+have been typed. A handoff seals both journals before the new daemon reads them. One thread, `verbs`, carries
+everything out and never holds the session's lock while it writes. A line is typed in three steps for that reason:
+under the session's lock the typist checks the line's guards, with no lock it has the start recorded, and under the
+lock again it rechecks and types. A try for a pane on a linked machine crosses the link as `PeerFrame.verb_try`,
+waits while the link is down, and is sent again when the link returns; the far daemon's record answers a repeat.
+
 Declarative settings stay in `config.toml` (including `[plugins.<name>]` tuning tables), read-only from Lua, with an
 optional `init.lua` beside it for user code. Built-in plugins ship in the daemon's data archive; user Lua pushes from
 the laptop over the daemon protocol and caches on disk, while durable plugin state lives behind a namespaced

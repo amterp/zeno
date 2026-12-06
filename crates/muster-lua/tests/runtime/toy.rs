@@ -23,9 +23,9 @@ fn check_lists_what_the_toy_plugin_registers() {
     assert_eq!(
         checked.render(),
         "toy 0.1.0\n  listeners: 7\n    on(\"daemon.started\") at init.lua:3\n    threshold at init.lua:8\n    \
-         on(\"intent.done\") at init.lua:22\n    on(\"pane.state\") at init.lua:32\n    \
-         on(\"timer\") at init.lua:46\n    on(\"pane.opened\") at init.lua:56\n    \
-         on(\"plugin.other.test.ping\") at init.lua:61\n  timers: 1\n    every(\"1m\") at init.lua:65\n  \
-         actions: 1\n    toy.greet at init.lua:69\n  commands: 1\n    toy at init.lua:79\nok\n"
+         on(\"intent.ended\") at init.lua:28\n    on(\"pane.state\") at init.lua:34\n    \
+         on(\"timer\") at init.lua:48\n    on(\"pane.opened\") at init.lua:58\n    \
+         on(\"plugin.other.test.ping\") at init.lua:63\n  timers: 1\n    every(\"1m\") at init.lua:67\n  \
+         actions: 1\n    toy.greet at init.lua:71\n  commands: 1\n    toy at init.lua:81\nok\n"
     );
 }

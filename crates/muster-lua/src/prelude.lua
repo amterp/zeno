@@ -64,11 +64,21 @@ local function readonly(value, what)
   })
 end
 
+-- What a read returned is a read-only view, which Rust cannot walk. A guard is often built from
+-- one, a holding above all, so `expect` is copied out of whatever views it holds.
+local function plain(value)
+  if type_(value) ~= "table" then return value end
+  local copy = {}
+  for key, held in pairs_(value) do copy[key] = plain(held) end
+  return copy
+end
+
 local function copied(opts, what)
   if opts == nil then return {} end
   if type_(opts) ~= "table" then error_(what .. ": expected a table of options", 3) end
   local copy = {}
   for key, value in pairs_(opts) do copy[key] = value end
+  copy.expect = plain(copy.expect)
   return copy
 end
 
@@ -129,20 +139,23 @@ local function pane_from(data)
   })
 end
 
-function pane_methods:compact(opts) return raw.submit("compact", self.id, copied(opts, "pane:compact")) end
-function pane_methods:clear(opts) return raw.submit("clear", self.id, copied(opts, "pane:clear")) end
+function pane_methods:compact(opts) return raw.call("compact", self.id, copied(opts, "pane:compact")) end
+function pane_methods:clear(opts) return raw.call("clear", self.id, copied(opts, "pane:clear")) end
 function pane_methods:type_when_ready(text, opts)
   opts = copied(opts, "pane:type_when_ready")
   opts.text = text
-  return raw.submit("type_when_ready", self.id, opts)
+  return raw.call("type_when_ready", self.id, opts)
 end
-function pane_methods:cancel(op) return raw.submit("cancel", self.id, { cancels = op }) end
+-- An operation's name is the plugin's and not the pane's, so this is `muster.cancel` said where
+-- the pane is at hand.
+function pane_methods:cancel(operation) raw.cancel_operation("pane:cancel", operation) end
 function pane_methods:close_orphan(opts)
-  return raw.submit("close_orphan", self.id, copied(opts, "pane:close_orphan"))
+  return raw.call("close_orphan", self.id, copied(opts, "pane:close_orphan"))
 end
 function pane_methods:tell_maker(opts)
-  return raw.submit("tell_maker", self.id, copied(opts, "pane:tell_maker"))
+  return raw.call("tell_maker", self.id, copied(opts, "pane:tell_maker"))
 end
+function pane_methods:expect(...) return raw.expect(self.id, ...) end
 function pane_methods:store() return store_for(self.id) end
 function pane_methods:config() return readonly(raw.config(self.id), "a plugin's settings") end
 function pane_methods:decorate(key, spec) return raw.decorate(self.id, key, spec, false) end
@@ -277,20 +290,15 @@ muster = setmetatable_({
   post = function(opts)
     opts = copied(opts, "muster.post")
     if type_(opts.to) == "table" and opts.to.id ~= nil then opts.to = opts.to.id end
-    return raw.submit("post", post_subject(opts.to, opts.group), opts)
+    return raw.call("post", post_subject(opts.to, opts.group), opts)
   end,
   tell_person = function(opts)
     opts = copied(opts, "muster.tell_person")
     opts.about = id_of(opts.about)
-    return raw.submit("tell_person", nil, opts)
+    return raw.call("tell_person", nil, opts)
   end,
-  wake_again = function(opts) return raw.submit("wake_again", nil, copied(opts, "muster.wake_again")) end,
-  retry = function(ev)
-    if type_(ev) ~= "table" or ev.id == nil then
-      error_("muster.retry: expected the event an `intent.done` listener was given", 2)
-    end
-    return raw.retry(ev.id)
-  end,
+  wake_again = function(opts) return raw.call("wake_again", nil, copied(opts, "muster.wake_again")) end,
+  cancel = function(operation) raw.cancel_operation("muster.cancel", operation) end,
 
   store = store_for(nil),
   schedule = function(opts)

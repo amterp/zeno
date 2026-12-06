@@ -273,7 +273,7 @@ muster.every("100ms", function()
   local pane = subject and muster.pane(subject)
   if not pane then return end
   ticks = ticks + 1
-  muster.post{ to = pane, op = "tick" .. ticks, body = "tick " .. ticks }
+  muster.post{ to = pane, operation = "tick" .. ticks, body = "tick " .. ticks }
 end)
 "#;
 
@@ -287,10 +287,7 @@ fn ticking(fault: &str) -> Daemon {
     );
     make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
     until_some("the ticker's first intent to be carried out", || {
-        logged_by(&daemon, None)
-            .iter()
-            .any(|record| record["event"] == "plugin.intent.done")
-            .then_some(())
+        logged_by(&daemon, None).iter().any(|record| record["event"] == "verb.ended").then_some(())
     });
     daemon
 }
@@ -306,7 +303,7 @@ fn logged_by(daemon: &Daemon, pid: Option<i32>) -> Vec<Value> {
 }
 
 fn submission(record: &Value) -> u64 {
-    let id = &record["id"];
+    let id = &record["submission"];
     id.as_u64().or_else(|| id.as_str()?.parse().ok()).unwrap_or_else(|| panic!("{record}"))
 }
 
@@ -314,13 +311,16 @@ fn submissions(records: &[Value], event: &str) -> Vec<u64> {
     records.iter().filter(|record| record["event"] == event).map(submission).collect()
 }
 
-/// The submissions the plugin logged after its daemon froze intents, and before it thawed them
-/// if it did.
-fn submitted_while_frozen(records: &[Value]) -> Vec<u64> {
-    let event = |name: &str| records.iter().position(|record| record["event"] == name);
-    let Some(from) = event("plugin.intents.frozen") else { return Vec::new() };
-    let to = event("plugin.intents.thawed").unwrap_or(records.len());
-    submissions(&records[from..to], "plugin.intent")
+/// Holds `daemon`'s handoff where its fault pauses it, once its intents are frozen, for long
+/// enough that the ticker submits some, and lets it go on. Answers the pid of the daemon that
+/// paused and the submissions its plugin logged meanwhile.
+fn submitted_while_frozen(daemon: &mut Daemon) -> (i32, Vec<u64>) {
+    let old = daemon.paused();
+    let from = logged_by(daemon, Some(old)).len();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let records = logged_by(daemon, Some(old));
+    daemon.resume();
+    (old, submissions(&records[from..], "plugin.intent"))
 }
 
 /// The old daemon's records after the commit are withheld from the log, so its dropping them
@@ -330,44 +330,41 @@ fn submitted_while_frozen(records: &[Value]) -> Vec<u64> {
 fn intents_submitted_while_a_handoff_exports_are_not_carried_out_by_the_old_daemon() {
     let mut daemon = ticking("pause-plugins-frozen");
     let replacing = daemon.start_replacing(None);
-    let old = daemon.paused();
-    // Ticks submitted while the handoff holds the intents.
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    daemon.resume();
+    let (old, frozen) = submitted_while_frozen(&mut daemon);
     let answer = daemon.finish_replacing(replacing);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
 
+    assert!(!frozen.is_empty(), "nothing was submitted while frozen");
     let records = logged_by(&daemon, Some(old));
-    let frozen = submitted_while_frozen(&records);
-    assert!(!frozen.is_empty(), "nothing was submitted while frozen: {records:?}");
-    let done = submissions(&records, "plugin.intent.done");
-    assert!(frozen.iter().all(|id| !done.contains(id)), "{frozen:?} against {done:?}");
+    let carried_out: Vec<&Value> = records
+        .iter()
+        .filter(|record| record["event"] == "verb.ended" && record["outcome"] == "done")
+        .filter(|record| frozen.contains(&submission(record)))
+        .collect();
+    assert!(
+        carried_out.is_empty(),
+        "submitted while frozen: {frozen:?}, and ended: {carried_out:?}"
+    );
 }
 
 #[test]
 fn intents_submitted_while_a_handoff_exports_are_carried_out_once_it_fails() {
     let mut daemon = ticking("pause-plugins-frozen,exit-before-ready");
     let replacing = daemon.start_replacing(None);
-    let old = daemon.paused();
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    daemon.resume();
+    let (old, frozen) = submitted_while_frozen(&mut daemon);
     let answer = daemon.finish_replacing(replacing);
     assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
+    assert!(!frozen.is_empty(), "nothing was submitted while frozen");
 
     let records = until_some("the frozen intents to be carried out", || {
         let records = logged_by(&daemon, Some(old));
-        let done = submissions(&records, "plugin.intent.done");
-        let frozen = submitted_while_frozen(&records);
-        let thawed = records.iter().any(|record| record["event"] == "plugin.intents.thawed");
-        (thawed && !frozen.is_empty() && frozen.iter().all(|id| done.contains(id)))
-            .then_some(records)
+        let done = submissions(&records, "verb.ended");
+        frozen.iter().all(|id| done.contains(id)).then_some(records)
     });
-    assert!(submissions(&records, "plugin.intent.dropped").is_empty(), "{records:?}");
     // Carried out once the daemon takes messages again, not refused as the handoff's.
-    let frozen = submitted_while_frozen(&records);
     let ended: Vec<&Value> = records
         .iter()
-        .filter(|record| record["event"] == "plugin.intent.done")
+        .filter(|record| record["event"] == "verb.ended")
         .filter(|record| frozen.contains(&submission(record)))
         .collect();
     assert!(ended.iter().all(|record| record["outcome"] == "done"), "{ended:?}");
@@ -480,66 +477,99 @@ fn a_restarted_daemon_tells_each_pane_it_brings_back_and_holds_their_timers_unti
 
 const INTENTS_MANIFEST: &str = "name = \"asker\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
 
-/// Carries out what a message tells it, `<verb> <pane> [op]`, and writes down every
-/// `intent.done` it hears as `op:step:outcome:reason`.
+/// Carries out what a message tells it, `<verb> <pane> [label]`, and writes down every
+/// `intent.ended` it hears as `label:step:outcome:reason[:guard][:already]`, and every call that
+/// ended as it returned, in the same form, under `answered`. The label is the operation's name
+/// unless the verb names its operation otherwise.
 const INTENTS_INIT: &str = r#"
+local labels = {}
+local function named(label, operation)
+  labels[operation] = label
+  return operation
+end
+local function said(label, ended)
+  return label .. ":" .. ended.step .. ":" .. ended.outcome .. ":" .. (ended.reason or "")
+    .. (ended.guard and (":" .. ended.guard) or "") .. (ended.already and ":already" or "")
+end
+local function answered(label, intent)
+  if not intent.outcome then return end
+  local list = muster.store:get("answered") or {}
+  list[#list + 1] = said(label, intent)
+  muster.store:set("answered", list)
+end
 muster.on("msg.posted", function(ev)
   local words = {}
   for word in ev.body:gmatch("%S+") do words[#words + 1] = word end
   local verb, pane, op = words[1], muster.pane(words[2] or ""), words[3]
   if not pane then return end
   if verb == "compact" then
-    pane:compact{ op = op, then_prompt = "carry on" }
+    answered(op, pane:compact{ operation = op, then_prompt = "carry on" })
   elseif verb == "plain" then
-    pane:compact{ op = op }
+    answered(op, pane:compact{ operation = op })
   elseif verb == "guarded" then
-    pane:compact{ op = op, expect_context = 99 }
+    answered(op, pane:compact{ operation = op, expect = { context_generation = 99 } })
   elseif verb == "cancel" then
     pane:cancel(op)
   elseif verb == "type" then
-    pane:type_when_ready("hello there", { op = op })
+    answered(op, pane:type_when_ready("hello there", { operation = op }))
   elseif verb == "hurry" then
-    pane:type_when_ready("too late", { op = op, give_up_after = "1s" })
+    answered(op, pane:type_when_ready("too late", { operation = op, give_up_after = "1s" }))
   elseif verb == "close" then
-    pane:close_orphan{ op = op }
+    answered(op, pane:close_orphan{ operation = op })
   elseif verb == "post" then
-    muster.post{ to = pane, op = op, delivery = 'now', body = "from a plugin, to its agent" }
+    answered(op, muster.post{ to = pane, operation = op, delivery = 'now',
+      body = "from a plugin, to its agent" })
   elseif verb == "nudge" then
     for _, each in ipairs({ pane, muster.pane(words[4] or "") }) do
-      muster.post{ to = each, op = op, unless_pending = true, body = "nudged" }
+      local operation = named(op, op .. ":" .. each.id)
+      answered(op, muster.post{ to = each, operation = operation, unless = { "pending" },
+        body = "nudged" })
+    end
+  elseif verb == "nudge-reused" then
+    for _, each in ipairs({ pane, muster.pane(words[4] or "") }) do
+      answered(op .. ":" .. each.id, muster.post{ to = each, operation = op, body = "reused" })
     end
   elseif verb == "post-stale" then
-    muster.post{ to = pane, op = op, expect_context = 99, body = "never posted" }
+    answered(op, muster.post{ to = pane, operation = op, expect = { context_generation = 99 },
+      body = "never posted" })
   elseif verb == "post-group" then
-    muster.post{ group = "g", to = { "b" }, op = op, options = { "Yes", "No" },
-      body = "from a plugin, to b" }
+    answered(op, muster.post{ group = "g", to = { "b" }, operation = op, options = { "Yes", "No" },
+      body = "from a plugin, to b" })
   elseif verb == "post-stranger" then
-    muster.post{ group = "g", to = { "stranger" }, op = op, body = "never posted" }
+    answered(op, muster.post{ group = "g", to = { "stranger" }, operation = op,
+      body = "never posted" })
   elseif verb == "maker" then
-    pane:tell_maker{ op = op, body = "your helper needs you" }
+    answered(op, pane:tell_maker{ operation = op, body = "your helper needs you" })
   elseif verb == "stale-maker" then
-    pane:tell_maker{ op = op, body = "obsolete notice",
-      expect_lifecycle_revision = muster.store:get("first_lifecycle") }
+    answered(op, pane:tell_maker{ operation = op, body = "obsolete notice",
+      expect = muster.store:get("first_expect") })
   elseif verb == "person" then
-    muster.tell_person{ about = pane, block = pane.block_since_ms or 1, op = op,
-      body = "an agent is at a dialog" }
+    -- Named for the dialog, so that the person is told of each dialog once.
+    local operation = named(op, "dialog:" .. pane.id .. ":" .. (pane.block_since_ms or "none"))
+    local expect = pane.block_since_ms and pane:expect("block") or { block = { since_ms = 1 } }
+    answered(op, muster.tell_person{ about = pane, expect = expect, operation = operation,
+      body = "an agent is at a dialog" })
   elseif verb == "wake" then
-    muster.wake_again{ member = "b", group = "g", expect_first = 1, op = op }
+    local stale = { group = "g", member = "b", first = 999, revision = 0, epoch = 0 }
+    answered(op, muster.wake_again{ member = "b", group = "g", expect = { holding = stale },
+      operation = op })
   end
 end)
 muster.on("pane.lifecycle", function(ev)
   if ev.pane ~= "h1" or not ev.revision then return end
   if not muster.store:get("first_lifecycle") then
     muster.store:set("first_lifecycle", ev.revision)
+    muster.store:set("first_expect", muster.pane("h1"):expect("rest", "block"))
   end
   muster.store:set("latest_lifecycle", ev.revision)
 end)
-muster.on("intent.done", function(ev)
+muster.on("intent.ended", function(ev)
+  local label = labels[ev.operation] or ev.operation
   local done = muster.store:get("done") or {}
-  done[#done + 1] = ev.op .. ":" .. ev.step .. ":" .. ev.outcome .. ":" .. (ev.reason or "")
+  done[#done + 1] = said(label, ev)
   muster.store:set("done", done)
   local about = muster.store:get("about") or {}
-  about[#about + 1] = ev.op .. ":" .. (ev.pane or "")
+  about[#about + 1] = label .. ":" .. (ev.pane or "")
   muster.store:set("about", about)
 end)
 "#;
@@ -592,6 +622,20 @@ fn asker_heard(daemon: &Daemon, count: usize) -> Vec<String> {
     serde_json::from_value(saved["global"]["done"].clone()).unwrap()
 }
 
+/// What the call `label` names answered as it returned, once it has answered with an ending.
+fn asker_answered(daemon: &Daemon, label: &str) -> String {
+    let prefix = format!("{label}:");
+    let found = |saved: &Value| -> Option<String> {
+        let answered: Vec<String> =
+            serde_json::from_value(saved["global"]["answered"].clone()).unwrap_or_default();
+        answered.into_iter().find(|said| said.starts_with(&prefix))
+    };
+    let saved = saved_when(daemon, "asker", &format!("the call {label} to answer"), |saved| {
+        found(saved).is_some()
+    });
+    found(&saved).unwrap_or_default()
+}
+
 fn heard_lines(daemon: &Daemon) -> Vec<String> {
     std::fs::read_to_string(daemon.root().join("home/fake-agent-heard"))
         .unwrap_or_default()
@@ -601,7 +645,7 @@ fn heard_lines(daemon: &Daemon) -> Vec<String> {
 }
 
 #[test]
-fn a_plugins_compaction_is_typed_and_ends_once_for_its_line_and_once_for_its_prompt() {
+fn a_plugins_compaction_is_typed_and_ends_once_when_its_prompt_is_taken() {
     let (daemon, mut control) = with_an_asker();
     daemon.set_agent_state("p1", proto::AgentState::Working);
     tell_asker(&mut control, "compact p1 full");
@@ -611,9 +655,12 @@ fn a_plugins_compaction_is_typed_and_ends_once_for_its_line_and_once_for_its_pro
     });
 
     daemon.set_agent_state("p1", proto::AgentState::Idle);
-    assert_eq!(asker_heard(&daemon, 1), ["full:line:done:"]);
+    until_some("the compaction to be taken and its prompt queued", || {
+        let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1")?;
+        (p1.pending_compaction() == proto::PendingCompaction::FollowUp).then_some(())
+    });
     daemon.type_into("p1", "rest");
-    assert_eq!(asker_heard(&daemon, 2), ["full:line:done:", "full:then:done:"]);
+    assert_eq!(asker_heard(&daemon, 1), ["full:then:done:"]);
     let heard = heard_lines(&daemon);
     assert!(heard.iter().any(|line| line == "/compact"), "{heard:?}");
     assert!(heard.iter().any(|line| line == "carry on"), "{heard:?}");
@@ -624,13 +671,11 @@ fn a_plugins_compaction_is_refused_cancelled_and_replaced_by_a_persons() {
     let (daemon, mut control) = with_an_asker();
     daemon.set_agent_state("p1", proto::AgentState::Working);
     tell_asker(&mut control, "guarded p1 stale");
-    assert_eq!(asker_heard(&daemon, 1), ["stale:line:refused:context_changed"]);
+    assert_eq!(asker_heard(&daemon, 1), ["stale:line:refused:guard:context_generation"]);
 
     tell_asker(&mut control, "plain p1 queued");
     tell_asker(&mut control, "cancel p1 queued");
-    let heard = asker_heard(&daemon, 3);
-    assert_eq!(heard[1], "queued:line:cancelled:", "{heard:?}");
-    assert!(heard[2].ends_with(":line:done:"), "the cancel itself: {heard:?}");
+    assert_eq!(asker_heard(&daemon, 2)[1], "queued:line:cancelled:");
 
     tell_asker(&mut control, "plain p1 mine");
     until_some("the plugin's compaction to be queued", || {
@@ -639,10 +684,10 @@ fn a_plugins_compaction_is_refused_cancelled_and_replaced_by_a_persons() {
     });
     let persons = pane_request::Compact { pane: "p1".to_string(), ..Default::default() };
     expect(&mut control, pane(pane_request::Request::Compact(persons)), proto::Outcome::Done);
-    assert_eq!(asker_heard(&daemon, 4)[3], "mine:line:superseded:");
+    assert_eq!(asker_heard(&daemon, 3)[2], "mine:line:superseded:");
 
     tell_asker(&mut control, "plain p1 behind");
-    assert_eq!(asker_heard(&daemon, 5)[4], "behind:line:refused:pending");
+    assert_eq!(asker_heard(&daemon, 4)[3], "behind:line:refused:pending");
 }
 
 #[test]
@@ -650,7 +695,7 @@ fn a_plugins_line_is_typed_once_its_agent_is_ready_or_given_up_when_it_never_is(
     let (daemon, mut control) = with_an_asker();
     daemon.set_agent_state("p1", proto::AgentState::Working);
     tell_asker(&mut control, "hurry p1 late");
-    assert_eq!(asker_heard(&daemon, 1), ["late:line:gave_up:"]);
+    assert_eq!(asker_heard(&daemon, 1), ["late:line:gave_up:not_ready"]);
 
     tell_asker(&mut control, "type p1 hello");
     std::thread::sleep(std::time::Duration::from_secs(2));
@@ -668,7 +713,7 @@ fn a_plugin_closes_only_a_helper_whose_maker_has_closed() {
     make(&mut control, helper("h1", "p1", in_new_tab("t2")));
     daemon.run_agent("h1");
     tell_asker(&mut control, "close h1 early");
-    assert_eq!(asker_heard(&daemon, 1), ["early:line:refused:not_orphan"]);
+    assert_eq!(asker_heard(&daemon, 1), ["early:line:refused:busy"]);
 
     expect(&mut control, close_request("p1"), proto::Outcome::Done);
     tell_asker(&mut control, "close h1 orphan");
@@ -698,13 +743,13 @@ fn musters_in(control: &mut Control, group: &str) -> Vec<String> {
 fn a_plugins_post_is_muster_saying_it_for_the_plugin_while_its_guards_hold() {
     let (daemon, mut control) = with_an_asker();
     tell_asker(&mut control, "post-stale p1 stale");
-    assert_eq!(asker_heard(&daemon, 1), ["stale:line:refused:context_changed"]);
+    assert_eq!(asker_heard(&daemon, 1), ["stale:line:refused:guard:context_generation"]);
     tell_asker(&mut control, "post p1 alone");
     assert_eq!(asker_heard(&daemon, 2)[1], "alone:line:done:");
     tell_asker(&mut control, "post-group p1 grouped");
     assert_eq!(asker_heard(&daemon, 3)[2], "grouped:line:done:");
     tell_asker(&mut control, "post-stranger p1 stranger");
-    assert_eq!(asker_heard(&daemon, 4)[3], "stranger:line:refused:no_pane");
+    assert_eq!(asker_heard(&daemon, 4)[3], "stranger:line:refused:not_member");
 
     assert_eq!(musters_in(&mut control, "g"), ["from a plugin, to b [asker]"]);
     let questions: Vec<Vec<String>> = crate::claude_code_inbox::entries_of(&mut control, "g")
@@ -722,8 +767,10 @@ fn a_plugins_post_is_muster_saying_it_for_the_plugin_while_its_guards_hold() {
     assert_eq!(musters_in(&mut control, &alone), ["from a plugin, to its agent [asker]"]);
 }
 
+/// Each pane is an operation of its own, so the plugin puts the pane in the name, and one name
+/// used for a second pane is refused.
 #[test]
-fn two_panes_nudged_in_one_handler_under_one_op_are_each_posted_and_end_for_their_own_pane() {
+fn two_panes_nudged_in_one_handler_are_each_posted_and_end_for_their_own_pane() {
     let (daemon, mut control) = with_an_asker();
     make(&mut control, create("p2", in_new_tab("t2")));
     daemon.run_agent("p2");
@@ -744,6 +791,9 @@ fn two_panes_nudged_in_one_handler_under_one_op_are_each_posted_and_end_for_thei
             .unwrap();
         assert_eq!(musters_in(&mut control, &callsign), ["nudged [asker]"], "{pane}");
     }
+
+    tell_asker(&mut control, "nudge-reused p1 reused p2");
+    assert_eq!(asker_answered(&daemon, "reused:p2"), "reused:p2:line:refused:operation_reused");
 }
 
 const NAMING_MANIFEST: &str = "name = \"naming\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
@@ -751,7 +801,7 @@ const NAMING_MANIFEST: &str = "name = \"naming\"\nversion = \"1.0.0\"\napi = \"0
 /// Once `builder` is in `g`, writes down its pane and posts it a guarded nudge by that name.
 const NAMING_INIT: &str = r#"
 local posted = false
-muster.on("intent.done", function(ev) muster.store:set("done", tostring(ev.pane)) end)
+muster.on("intent.ended", function(ev) muster.store:set("done", tostring(ev.pane)) end)
 muster.every("100ms", function()
   local group = muster.group("g")
   if posted or not group then return end
@@ -759,10 +809,12 @@ muster.every("100ms", function()
     if member.name == "builder" then
       posted = true
       muster.store:set("member", tostring(member.pane))
-      local ok, id = pcall(muster.post, {
-        group = "g", to = "builder", unless_pending = true, op = "nudge", body = "compact soon",
+      local ok, intent = pcall(muster.post, {
+        group = "g", to = "builder", unless = { "pending" }, operation = "nudge",
+        body = "compact soon",
       })
-      muster.store:set("posted", (ok and math.type(id) == "integer") and "id" or tostring(id))
+      local submitted = ok and type(intent) == "table" and math.type(intent.submission) == "integer"
+      muster.store:set("posted", submitted and "id" or tostring(intent))
     end
   end
 end)
@@ -809,6 +861,10 @@ fn guarded_notice_after_hook_read(post_before_read: bool) {
     use proto::msg_request::{Caller, Read, Request, read::Hook};
 
     let init = r#"
+local function said(ended)
+  return ended.outcome .. ":" .. (ended.reason or "") .. (ended.guard and (":" .. ended.guard) or "")
+    .. (ended.already and ":already" or "")
+end
 muster.on("msg.holding", function(ev)
   local held = ev.holding
   if ev.member ~= "worker" or not held or not held.pane_facts or muster.store:get("guard") then return end
@@ -818,13 +874,14 @@ end)
 muster.on("msg.posted", function(ev)
   if ev.body == "send the saved notice" or ev.body == "retry with new wording" then
     local body = ev.body == "send the saved notice" and "the old brief is still unread" or "a newer draft"
-    muster.post{ group = "g", to = "director", body = body,
-      expect_holding = muster.store:get("guard"), delivery_key = "old", op = "guarded" }
+    local intent = muster.post{ group = "g", to = "director", body = body,
+      expect = { holding = muster.store:get("guard") }, operation = "guarded:old" }
+    if intent.outcome then muster.store:set("answered", said(intent)) end
   end
 end)
-muster.on("intent.done", function(ev)
+muster.on("intent.ended", function(ev)
   local receipts = muster.store:get("receipts") or {}
-  receipts[#receipts + 1] = ev.outcome .. ":" .. (ev.reason or "")
+  receipts[#receipts + 1] = said(ev)
   muster.store:set("receipts", receipts)
 end)
 "#;
@@ -864,12 +921,19 @@ end)
         post(&director, Some("control"), &[], "retry with new wording"),
         proto::Outcome::Done,
     );
-    let receipt = usize::from(post_before_read);
-    let saved = saved_when(&daemon, "fixture", "the old notice to end", |saved| {
-        saved["global"]["receipts"][receipt].is_string()
-    });
-    let expected = if post_before_read { "done:" } else { "refused:holding_changed" };
-    assert_eq!(saved["global"]["receipts"][receipt], expected);
+    if post_before_read {
+        // The same operation, so answered from the post already made, guard or no guard.
+        let saved = saved_when(&daemon, "fixture", "the repeat to be answered", |saved| {
+            saved["global"]["answered"].is_string()
+        });
+        assert_eq!(saved["global"]["answered"], "done::already");
+        assert_eq!(saved["global"]["receipts"].as_array().map(Vec::len), Some(1), "{saved}");
+    } else {
+        let saved = saved_when(&daemon, "fixture", "the old notice to end", |saved| {
+            saved["global"]["receipts"][0].is_string()
+        });
+        assert_eq!(saved["global"]["receipts"][0], "refused:guard:holding");
+    }
     let notices = musters_in(&mut control, "g");
     if post_before_read {
         assert_eq!(notices, ["the old brief is still unread [fixture]"]);
@@ -951,7 +1015,7 @@ fn a_plugin_tells_a_helpers_maker_and_the_person_once_per_dialog() {
     assert_eq!(asker_heard(&daemon, 2)[1], "told:line:done:");
 
     tell_asker(&mut control, "person h1 idle");
-    assert_eq!(asker_heard(&daemon, 3)[2], "idle:line:refused:block_changed");
+    assert_eq!(asker_heard(&daemon, 3)[2], "idle:line:refused:guard:block");
     daemon.set_agent_state("h1", proto::AgentState::Blocked);
     until_some("the helper to read blocked", || {
         let h1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "h1")?;
@@ -959,11 +1023,13 @@ fn a_plugin_tells_a_helpers_maker_and_the_person_once_per_dialog() {
     });
     tell_asker(&mut control, "person h1 first");
     assert_eq!(asker_heard(&daemon, 4)[3], "first:line:done:");
+    // The same dialog, so the same operation: answered from what the first did, telling no one.
     tell_asker(&mut control, "person h1 second");
-    assert_eq!(asker_heard(&daemon, 5)[4], "second:line:refused:already_told");
+    assert_eq!(asker_answered(&daemon, "second"), "second:line:done::already");
 
     tell_asker(&mut control, "wake p1 stale");
-    assert_eq!(asker_heard(&daemon, 6)[5], "stale:line:refused:first_changed");
+    let heard = asker_heard(&daemon, 5);
+    assert_eq!(heard[4], "stale:line:refused:guard:holding", "{heard:?}");
 }
 
 #[test]
@@ -979,7 +1045,7 @@ fn a_plugin_cannot_tell_a_maker_after_its_observed_helper_revision_changes() {
         saved["global"]["latest_lifecycle"] != saved["global"]["first_lifecycle"]
     });
     tell_asker(&mut control, "stale-maker h1 expired");
-    assert_eq!(asker_heard(&daemon, 1), ["expired:line:refused:pane_changed"]);
+    assert_eq!(asker_heard(&daemon, 1), ["expired:line:refused:guard:block"]);
 }
 
 const THRESHOLDS_MANIFEST: &str = "name = \"compaction\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\n\

@@ -607,6 +607,7 @@ fn serve_in_background(
 fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool, home: Home) {
     shared.peers.links().push(Arc::clone(link));
     shared.messages().service.linked(&link.peer);
+    shared.plugins.verbs().linked(&link.peer.name);
     match home {
         Home::Unchanged => {}
         Home::Here => super::declare_human_home(shared, None),
@@ -652,7 +653,6 @@ fn ended(shared: &Shared, link: &Arc<Link>, why: &str) {
             messages.take_told()
         };
         super::tell_human(shared, told);
-        shared.plugins.intents().unlinked(&link.peer.name);
     }
     // What members here hold goes again over another link to the machine, if one is up.
     shared.doorbell.nudge();
@@ -691,8 +691,8 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
             Some(frame @ (Frame::MemberHolding(_) | Frame::MemberHoldingsEnd(_))) => {
                 super::holding::received(shared, &link.peer, frame);
             }
-            Some(Frame::IntentEnded(ended)) => {
-                shared.plugins.intents().carried_ended(&link.peer.name, &ended);
+            Some(frame @ (Frame::VerbTry(_) | Frame::VerbCancel(_) | Frame::VerbEnded(_))) => {
+                crate::verbs::received(shared, link, frame);
             }
             Some(Frame::Introduce(_)) | None => {}
         }

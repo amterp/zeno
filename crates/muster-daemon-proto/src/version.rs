@@ -45,6 +45,11 @@ pub const MACHINE_LINKS: u32 = 20;
 /// The first minor with daemon-owned SSH forwards.
 pub const SSH_FORWARDS: u32 = 20;
 
+/// The first minor whose daemon carries out a verb another machine's daemon sends it as a try
+/// (`PeerFrame.verb_try`), keeps a record of the use and answers with `VerbEnded`. An older one
+/// drops such frames unread, so none is sent to it.
+pub const VERBS: u32 = 20;
+
 /// The first minor whose daemon serves its API over a link to another machine's daemon
 /// (`PeerFrame.api`), so the daemon at the other end reads its panes and acts on them. An older
 /// one drops such frames unread, so neither side opens a channel to it.

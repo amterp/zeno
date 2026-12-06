@@ -162,7 +162,7 @@ fn a_compaction_reaches_the_agent_through_the_window(open: &Open) {
         muster(open, &["pane", "compact", "--pane", &open.pane, "--expect-context", "99"]);
     let refused = String::from_utf8_lossy(&guarded.stderr);
     assert_eq!(guarded.status.code(), Some(1), "{refused}");
-    assert!(refused.contains("context_changed"), "{refused}");
+    assert!(refused.contains("guard context_generation"), "{refused}");
     let nothing = muster(
         open,
         &["pane", "compact", "--pane", &open.pane, "--operation", "never", "--cancel"],

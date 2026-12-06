@@ -1,12 +1,15 @@
-//! A line a plugin asked to have typed at an agent's idle, empty prompt (`TypeWhenReady`,
+//! A line asked to be typed at an agent's idle, empty prompt (`TypeWhenReady`,
 //! `docs/contracts.md`, sections 4 and 5.4): one per pane at a time, typed after any rename or
 //! compaction the pane has waiting, and ended once whatever way it ends.
 //!
-//! Kept in memory only, as a compaction's queue is: neither crosses a restart or a handoff.
+//! The queue is in memory, as a compaction's is. What a restart finds is in the record of the
+//! verb the line was queued for (`verbs`), which ends it then.
 
 use std::time::Instant;
 
-use crate::compaction::{self, Guards, Outcome};
+use muster_verbs::{Ending, Expect, GuardWord, PaneFacts, Reason, UseId};
+
+use crate::compaction::{self, Starting};
 
 /// The line, as the typist types it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,15 +20,14 @@ pub(crate) struct Step {
     pub(crate) chore: bool,
 }
 
-/// A line asked for, and who asked.
+/// A line asked for, and the use of the verb it was asked by.
 #[derive(Debug, Clone)]
 pub(crate) struct Asked {
     pub(crate) text: String,
     pub(crate) chore: bool,
-    pub(crate) plugin: String,
-    pub(crate) operation: String,
-    pub(crate) submission: u64,
-    pub(crate) guards: Guards,
+    pub(crate) use_id: UseId,
+    /// What the pane must still be when the line is typed.
+    pub(crate) expect: Expect,
     /// When it is given up if it has not been typed by then.
     pub(crate) give_up_at: Instant,
 }
@@ -38,11 +40,11 @@ struct Waiting {
     dispatched: bool,
 }
 
-/// How a line ended: the submission it was, and its outcome.
+/// How a line ended: the use it was queued for, and its ending.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Ended {
-    pub(crate) submission: u64,
-    pub(crate) outcome: Outcome,
+    pub(crate) use_id: UseId,
+    pub(crate) ending: Ending,
 }
 
 /// A pane's ready line, if it has one, and what ended since it was last asked.
@@ -74,11 +76,13 @@ impl Ready {
         })
     }
 
-    /// Whether the line numbered `serial` still waits and is in time, and so may be typed.
-    pub(crate) fn wants(&self, serial: u64, now: Instant) -> bool {
-        self.waiting
-            .as_ref()
-            .is_some_and(|waiting| waiting.serial == serial && now < waiting.asked.give_up_at)
+    /// The line numbered `serial`, if it still waits and is in time, and so may be typed.
+    pub(crate) fn starting(&self, serial: u64, now: Instant) -> Option<Starting> {
+        let waiting = self.waiting.as_ref().filter(|waiting| waiting.serial == serial)?;
+        (now < waiting.asked.give_up_at).then(|| Starting {
+            use_id: Some(waiting.asked.use_id.clone()),
+            expect: waiting.asked.expect.clone(),
+        })
     }
 
     /// The line numbered `serial` was typed: past taking back, it ends as the typist sees it.
@@ -88,30 +92,62 @@ impl Ready {
         }
     }
 
-    /// Takes back the line `plugin` queued under `operation`, unless it is typed already; true
-    /// when there was one.
-    pub(crate) fn cancel(&mut self, plugin: &str, operation: &str) -> bool {
-        let theirs = self.waiting.as_ref().is_some_and(|waiting| {
-            !waiting.dispatched
-                && waiting.asked.plugin == plugin
-                && waiting.asked.operation == operation
-        });
+    /// Takes back the line the use queued, unless it is typed already; true when there was one.
+    pub(crate) fn cancel(&mut self, use_id: &UseId) -> bool {
+        let theirs = self
+            .waiting
+            .as_ref()
+            .is_some_and(|waiting| !waiting.dispatched && waiting.asked.use_id == *use_id);
         if theirs {
-            self.end(Outcome::Cancelled);
+            self.end(Ending::cancelled());
         }
         theirs
     }
 
-    /// Ends the line if the pane no longer meets what it expected.
-    pub(crate) fn recheck(&mut self, session: Option<&str>, context: u64) {
+    /// What the line numbered `serial` expects of its pane, typed or not.
+    pub(crate) fn expect_of(&self, serial: u64) -> Option<Expect> {
+        let waiting = self.waiting.as_ref().filter(|waiting| waiting.serial == serial)?;
+        Some(waiting.asked.expect.clone())
+    }
+
+    /// The pane stopped being as the line numbered `serial` expected, in a fact its record does
+    /// not hold, before the line was typed: it is not typed.
+    pub(crate) fn fail(&mut self, serial: u64, word: GuardWord) {
+        let waits = self
+            .waiting
+            .as_ref()
+            .is_some_and(|waiting| waiting.serial == serial && !waiting.dispatched);
+        if waits {
+            self.end(Ending::guard(word));
+        }
+    }
+
+    /// Ends a line not yet typed if the pane is no longer as it expected.
+    pub(crate) fn recheck(&mut self, pane: &PaneFacts) {
         let broken = self
             .waiting
             .as_ref()
             .filter(|waiting| !waiting.dispatched)
-            .and_then(|waiting| waiting.asked.guards.broken(session, context));
-        if let Some(why) = broken {
-            self.end(Outcome::Refused(why));
+            .and_then(|waiting| waiting.asked.expect.of_the_record().check(pane).err());
+        if let Some(word) = broken {
+            self.end(Ending::guard(word));
         }
+    }
+
+    /// Whether Return may be pressed again for the line numbered `serial`, typed and left in the
+    /// prompt. One whose pane has since stopped being as it expected is ended instead: its text
+    /// is in the prompt and may yet be taken.
+    ///
+    /// `held` says whether the facts its record does not hold are still as the line expected.
+    pub(crate) fn may_press(&mut self, serial: u64, pane: &PaneFacts, held: bool) -> bool {
+        let Some(waiting) = self.waiting.as_ref().filter(|waiting| waiting.serial == serial) else {
+            return false;
+        };
+        let holds = held && waiting.asked.expect.of_the_record().check(pane).is_ok();
+        if !holds {
+            self.end(Ending::unknown(Reason::Interrupted));
+        }
+        holds
     }
 
     /// Gives the line up once its time is out, unless `typing` says the typist has it already.
@@ -121,7 +157,7 @@ impl Ready {
             .as_ref()
             .is_some_and(|waiting| !waiting.dispatched && now >= waiting.asked.give_up_at);
         if due && !typing {
-            self.end(Outcome::GaveUp);
+            self.end(Ending::gave_up(Reason::NotReady));
         }
     }
 
@@ -131,34 +167,41 @@ impl Ready {
     }
 
     pub(crate) fn taken(&mut self, serial: u64) {
-        self.end_serial(serial, Outcome::Done);
+        self.end_serial(serial, Ending::done());
     }
 
     pub(crate) fn given_up(&mut self, serial: u64) {
-        self.end_serial(serial, Outcome::GaveUp);
+        self.end_serial(serial, Ending::gave_up(Reason::NotReady));
     }
 
     pub(crate) fn agent_left(&mut self) {
-        self.end(Outcome::Refused("no_agent"));
+        self.end(Ending::refused(Reason::NoAgent));
     }
 
     pub(crate) fn pane_closed(&mut self) {
-        self.end(Outcome::Refused("no_pane"));
+        self.end(Ending::refused(Reason::NoPane));
     }
 
     pub(crate) fn take_ended(&mut self) -> Vec<Ended> {
         std::mem::take(&mut self.ended)
     }
 
-    fn end_serial(&mut self, serial: u64, outcome: Outcome) {
+    fn end_serial(&mut self, serial: u64, ending: Ending) {
         if self.waiting.as_ref().is_some_and(|waiting| waiting.serial == serial) {
-            self.end(outcome);
+            self.end(ending);
         }
     }
 
-    fn end(&mut self, outcome: Outcome) {
+    /// Ends the line as `nothing` says when none of it was typed. Once its text is in the
+    /// prompt it may yet be taken, so every ending but `done` is `unknown`.
+    fn end(&mut self, nothing: Ending) {
         if let Some(waiting) = self.waiting.take() {
-            self.ended.push(Ended { submission: waiting.asked.submission, outcome });
+            let ending = if waiting.dispatched && nothing != Ending::done() {
+                Ending::unknown(Reason::Interrupted)
+            } else {
+                nothing
+            };
+            self.ended.push(Ended { use_id: waiting.asked.use_id, ending });
         }
     }
 }
@@ -167,24 +210,23 @@ impl Ready {
 mod tests {
     use std::time::Duration;
 
-    use super::*;
-    use crate::compaction::ExpectSession;
+    use muster_verbs::Want;
 
-    fn asked(guards: Guards, give_up_at: Instant) -> Asked {
+    use super::*;
+
+    fn asked(expect: Expect, give_up_at: Instant) -> Asked {
         Asked {
             text: "run the tests".to_string(),
             chore: false,
-            plugin: "helpers".to_string(),
-            operation: "nudge".to_string(),
-            submission: 7,
-            guards,
+            use_id: UseId("u1".into()),
+            expect,
             give_up_at,
         }
     }
 
     /// Types line `serial` as the typist does: only while it waits and is in time.
     fn type_now(ready: &mut Ready, serial: u64, now: Instant) -> bool {
-        let wanted = ready.wants(serial, now);
+        let wanted = ready.starting(serial, now).is_some();
         if wanted {
             ready.dispatched(serial);
         }
@@ -195,82 +237,111 @@ mod tests {
         Instant::now() + Duration::from_mins(10)
     }
 
-    fn ended(ready: &mut Ready) -> Vec<Outcome> {
-        ready.take_ended().into_iter().map(|ended| ended.outcome).collect()
+    fn ended(ready: &mut Ready) -> Vec<Ending> {
+        ready.take_ended().into_iter().map(|ended| ended.ending).collect()
+    }
+
+    fn pane(session: &str, generation: u64) -> PaneFacts {
+        PaneFacts {
+            session: Some(session.into()),
+            context_generation: Some(generation),
+            ..PaneFacts::default()
+        }
+    }
+
+    fn in_session(session: &str, generation: u64) -> Expect {
+        Expect {
+            session: Some(Want::Is(session.into())),
+            context_generation: Some(Want::Is(generation)),
+            ..Expect::default()
+        }
     }
 
     #[test]
     fn one_line_at_a_time_ends_done_once_taken_by_its_serial() {
         let mut ready = Ready::default();
-        assert!(ready.ask(asked(Guards::default(), later())));
-        assert!(!ready.ask(asked(Guards::default(), later())), "a second line waits on none");
+        assert!(ready.ask(asked(Expect::default(), later())));
+        assert!(!ready.ask(asked(Expect::default(), later())), "a second line waits on none");
         let serial = ready.step().unwrap().serial;
         ready.taken(serial + 1);
         assert!(ready.holds(), "another line's serial");
         ready.taken(serial);
-        assert_eq!(ended(&mut ready), [Outcome::Done]);
+        assert_eq!(ended(&mut ready), [Ending::done()]);
         assert!(!ready.holds());
     }
 
     #[test]
-    fn a_line_whose_pane_moved_on_is_refused_with_the_guard_it_broke() {
-        let guards = Guards {
-            session: Some(ExpectSession::Is("s1".to_string())),
-            context: Some(3),
-            unless_pending: false,
-        };
+    fn a_line_whose_pane_moved_on_is_refused_with_the_guard_that_failed() {
         let mut ready = Ready::default();
-        ready.ask(asked(guards.clone(), later()));
-        ready.recheck(Some("s1"), 3);
+        ready.ask(asked(in_session("s1", 3), later()));
+        ready.recheck(&pane("s1", 3));
         assert!(ready.holds());
-        ready.recheck(Some("s1"), 4);
-        assert_eq!(ended(&mut ready), [Outcome::Refused("context_changed")]);
-        ready.ask(asked(guards, later()));
-        ready.recheck(Some("s2"), 3);
-        assert_eq!(ended(&mut ready), [Outcome::Refused("session_changed")]);
+        ready.recheck(&pane("s1", 4));
+        assert_eq!(ended(&mut ready), [Ending::guard(GuardWord::ContextGeneration)]);
+        ready.ask(asked(in_session("s1", 3), later()));
+        ready.recheck(&pane("s2", 3));
+        assert_eq!(ended(&mut ready), [Ending::guard(GuardWord::Session)]);
     }
 
     #[test]
     fn a_line_is_given_up_when_its_time_is_out_unless_it_is_being_typed() {
         let mut ready = Ready::default();
         let now = Instant::now();
-        ready.ask(asked(Guards::default(), now));
+        ready.ask(asked(Expect::default(), now));
         ready.expire(now, true);
         assert!(ready.holds());
         ready.expire(now, false);
-        assert_eq!(ended(&mut ready), [Outcome::GaveUp]);
+        assert_eq!(ended(&mut ready), [Ending::gave_up(Reason::NotReady)]);
     }
 
     #[test]
     fn a_line_is_typed_only_while_it_waits_and_once_typed_is_left_to_the_typist() {
         let mut ready = Ready::default();
         let now = Instant::now();
-        ready.ask(asked(Guards::default(), now));
+        ready.ask(asked(Expect::default(), now));
         let serial = ready.step().unwrap().serial;
         assert!(!type_now(&mut ready, serial, now), "its time ran out since the typist looked");
 
         ready.expire(now, false);
         ready.take_ended();
-        let guards = Guards { context: Some(3), ..Guards::default() };
-        ready.ask(asked(guards, later()));
+        ready.ask(asked(in_session("s1", 3), later()));
         let serial = ready.step().unwrap().serial;
         assert!(!type_now(&mut ready, serial + 1, now), "another line's serial");
         assert!(type_now(&mut ready, serial, now));
-        ready.recheck(None, 4);
+        ready.recheck(&pane("s1", 4));
         ready.expire(later() + Duration::from_secs(1), false);
-        assert!(!ready.cancel("helpers", "nudge"));
+        assert!(!ready.cancel(&UseId("u1".into())));
         assert!(ready.holds(), "typed, it ends only as the typist sees it");
         ready.taken(serial);
-        assert_eq!(ended(&mut ready), [Outcome::Done]);
+        assert_eq!(ended(&mut ready), [Ending::done()]);
     }
 
     #[test]
-    fn only_its_own_plugin_and_operation_cancel_it() {
+    fn a_line_typed_and_not_taken_is_unknown() {
         let mut ready = Ready::default();
-        ready.ask(asked(Guards::default(), later()));
-        assert!(!ready.cancel("other", "nudge"));
-        assert!(!ready.cancel("helpers", "other"));
-        assert!(ready.cancel("helpers", "nudge"));
-        assert_eq!(ended(&mut ready), [Outcome::Cancelled]);
+        ready.ask(asked(in_session("s1", 3), later()));
+        let serial = ready.step().unwrap().serial;
+        assert!(type_now(&mut ready, serial, Instant::now()));
+        assert!(ready.may_press(serial, &pane("s1", 3), true));
+        assert!(
+            !ready.may_press(serial, &pane("s2", 3), true),
+            "its pane moved before a second Return"
+        );
+        assert_eq!(ended(&mut ready), [Ending::unknown(Reason::Interrupted)]);
+
+        ready.ask(asked(Expect::default(), later()));
+        let serial = ready.step().unwrap().serial;
+        assert!(type_now(&mut ready, serial, Instant::now()));
+        ready.given_up(serial);
+        assert_eq!(ended(&mut ready), [Ending::unknown(Reason::Interrupted)]);
+    }
+
+    #[test]
+    fn only_its_own_use_cancels_it() {
+        let mut ready = Ready::default();
+        ready.ask(asked(Expect::default(), later()));
+        assert!(!ready.cancel(&UseId("other".into())));
+        assert!(ready.cancel(&UseId("u1".into())));
+        assert_eq!(ended(&mut ready), [Ending::cancelled()]);
     }
 }

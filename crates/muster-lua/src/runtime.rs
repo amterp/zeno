@@ -12,7 +12,7 @@ use muster_msg::GroupDefaults;
 
 use crate::breaker::{self, Breaker};
 use crate::command::{ActionSpec, CommandSpec, PaneUse, Parsed};
-use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
+use crate::convert::{lua_to_json, map_to_lua};
 use crate::host::{
     Clock, Host, Json, JsonMap, Kind, Observation, PluginId, PluginStore, Publication, Settings,
     Subject, Wanted, World,
@@ -900,7 +900,7 @@ impl Runtime {
             let matching: Vec<(usize, Function)> = {
                 let state = loaded.shared.state();
                 let turned_off = subject_pane.is_some()
-                    && observation.kind != Kind::IntentDone
+                    && observation.kind != Kind::IntentEnded
                     && !state.settings.enabled_for(subject_pane);
                 let mut matching = Vec::new();
                 for (at, listener) in state.listeners.iter().enumerate() {
@@ -1935,6 +1935,11 @@ fn event_table(slot: &Slot, observation: &Observation) -> mlua::Result<Table> {
     event.set("kind", observation.kind_name())?;
     event.set("at_ms", observation.at_ms)?;
     match &observation.subject {
+        // An intent's ending is about the intent: the pane's session, context and revision
+        // belong to the events that say the pane changed.
+        Subject::Pane(pane) if observation.kind == Kind::IntentEnded => {
+            event.set("pane", pane.as_str())?;
+        }
         Subject::Pane(pane) => {
             event.set("pane", pane.as_str())?;
             event.set("owned", observation.owned)?;
@@ -1948,14 +1953,6 @@ fn event_table(slot: &Slot, observation: &Observation) -> mlua::Result<Table> {
         }
         Subject::Machine(machine) => event.set("machine", machine.as_str())?,
         Subject::None => {}
-    }
-    if observation.kind == Kind::IntentDone {
-        // The pane's session and context when the intent was submitted, which the body holds.
-        for field in ["session", "context_generation"] {
-            if let Some(value) = observation.body.get(field) {
-                event.set(field, json_to_lua(lua, value)?)?;
-            }
-        }
     }
     Ok(event)
 }

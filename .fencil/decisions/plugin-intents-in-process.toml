@@ -1,7 +1,7 @@
 id = "plugin-intents-in-process"
 question = "Does the daemon protocol get request arms for the intents only plugins make, such as TypeWhenReady and CloseOrphan?"
 tags = ["lua", "plugins", "daemon", "protocol"]
-paths = ["crates/muster-daemon/src/plugins/intents.rs", "proto/muster_daemon.proto"]
+paths = ["crates/muster-daemon/src/verbs/mod.rs", "proto/muster_daemon.proto"]
 
 [[revisions]]
 id = "56w30q3x"

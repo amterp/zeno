@@ -441,12 +441,20 @@ impl Bindings {
     /// Rule 6. A try whose deadline has passed ends here: `gave_up` with `unreachable` when it
     /// was never sent and no answer is owed, and `unknown` with `no_answer` otherwise.
     pub fn deadlines(&mut self, now_ms: u64) -> Change {
+        self.deadlines_unless(now_ms, |_| false)
+    }
+
+    /// As `deadlines`, leaving alone each due try `held` names. A daemon that acts on its own
+    /// try holds it briefly, so that the work's own ending at the deadline, `not_ready` say, is
+    /// the one the caller hears and not `no_answer`.
+    pub fn deadlines_unless(&mut self, now_ms: u64, held: impl Fn(&Binding) -> bool) -> Change {
         let rules = self.rules;
         let mut change = Change::default();
         let due: Vec<UseId> = self
             .uses
             .values()
             .filter(|binding| binding.in_flight() && binding.deadline_at_ms <= now_ms)
+            .filter(|binding| !held(binding))
             .map(|binding| binding.use_id.clone())
             .collect();
         for use_id in due {

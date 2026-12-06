@@ -1,25 +1,25 @@
-//! A plugin's intents asked for as requests (`proto/muster_api.proto`, "Submissions"): how
-//! another machine's daemon has one carried out for a pane here, and how a program may ask too.
+//! What a plugin's intents do, asked for as requests (`proto/muster_api.proto`, "Operations on
+//! verbs"): a program's `pane.compact`, `pane.clear`, `pane.type_when_ready` and
+//! `msg.wake_again`.
 //!
-//! Each request becomes the intent a plugin here would submit, and goes to the same
-//! `plugin-intents` thread, which remembers it by who asked and their submission's id. The
-//! connection waits for what the thread made of it at once, and answers with that.
+//! Each request becomes the intent a plugin here would call, bound under the program's name to
+//! the operation it names. The connection waits until the daemon that acts has taken the work up
+//! or ended it, and answers with that.
 
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 use muster_api as api;
-use muster_lua::host::{Expect, Guards, Intent, OpKey, PluginId, TypedAs};
+use muster_lua::host::{Guards, Intent, TypedAs};
+use muster_verbs::{Ending, Expect, Holding, Outcome, Reason, Unless, Want};
 
 use super::{Caller, refused};
-use crate::plugins::{Origin, Progress, Taken};
 use crate::session::Shared;
+use crate::verbs::{Calling, Heard};
 
-/// How long a connection waits for the thread to carry a submission as far as it goes at once.
-/// Past it the request is answered pending, and asking again under the submission learns more.
+/// How long a connection waits for the work to be taken up. Past it the request is answered
+/// pending, and asking again under the operation learns more.
 const ANSWERING: Duration = Duration::from_mins(1);
-
-/// What a plugin's `pane:type_when_ready` waits for its agent when it names no time.
-const GIVING_UP: Duration = Duration::from_mins(10);
 
 pub(super) fn compact(
     shared: &Shared,
@@ -36,19 +36,14 @@ pub(super) fn compact(
     };
     let checked = crate::session::compact_lines(&lines).map(|_| ());
     let intent = checked.map_err(|refusal| refusal.reason).and_then(|()| {
-        let guards = asked.guards.as_ref();
-        if guards.is_some_and(|guards| guards.cancel) {
-            return cancel(&asked.pane, guards);
-        }
         Ok(Intent::Compact {
             pane: asked.pane.clone(),
             focus: said(&asked.focus),
             then: said(&asked.then),
-            guards: guarded(guards)?,
+            guards: guarded(asked.guards.as_ref())?,
         })
     });
-    let op = operation(asked.guards.as_ref());
-    take(shared, caller, correlation, asked.submission.as_ref(), op, intent);
+    take(shared, caller, correlation, operation(asked.guards.as_ref()), intent);
 }
 
 pub(super) fn clear(
@@ -60,14 +55,13 @@ pub(super) fn clear(
     let then = (!asked.then.is_empty()).then(|| asked.then.clone());
     let checked = crate::session::then_line(then.as_deref()).map(|_| ());
     let intent = checked.map_err(|refusal| refusal.reason).and_then(|()| {
-        let guards = asked.guards.as_ref();
-        if guards.is_some_and(|guards| guards.cancel) {
-            return cancel(&asked.pane, guards);
-        }
-        Ok(Intent::Clear { pane: asked.pane.clone(), then, guards: guarded(guards)? })
+        Ok(Intent::Clear {
+            pane: asked.pane.clone(),
+            then,
+            guards: guarded(asked.guards.as_ref())?,
+        })
     });
-    let op = operation(asked.guards.as_ref());
-    take(shared, caller, correlation, asked.submission.as_ref(), op, intent);
+    take(shared, caller, correlation, operation(asked.guards.as_ref()), intent);
 }
 
 pub(super) fn type_when_ready(
@@ -79,8 +73,6 @@ pub(super) fn type_when_ready(
     let guards = asked.guards.as_ref();
     let intent = if asked.text.is_empty() {
         Err("a line to type is needed; nothing was queued".to_string())
-    } else if guards.is_some_and(|guards| guards.cancel) {
-        Err("a TypeWhenReady takes nothing back: send pane.compact with `cancel`".to_string())
     } else {
         guarded(guards).map(|guards| Intent::TypeWhenReady {
             pane: asked.pane.clone(),
@@ -91,23 +83,9 @@ pub(super) fn type_when_ready(
                 TypedAs::Ring
             },
             guards,
-            give_up_after: match asked.give_up_after_ms {
-                0 => GIVING_UP,
-                ms => Duration::from_millis(ms),
-            },
         })
     };
-    take(shared, caller, correlation, asked.submission.as_ref(), operation(guards), intent);
-}
-
-pub(super) fn close_orphan(
-    shared: &Shared,
-    caller: &Caller,
-    correlation: String,
-    asked: &api::CloseOrphan,
-) {
-    let intent = Ok(Intent::CloseOrphan { pane: asked.pane.clone(), expect_rest_since_ms: None });
-    take(shared, caller, correlation, asked.submission.as_ref(), String::new(), intent);
+    take(shared, caller, correlation, operation(guards), intent);
 }
 
 pub(super) fn wake_again(
@@ -116,172 +94,161 @@ pub(super) fn wake_again(
     correlation: String,
     asked: &api::WakeAgain,
 ) {
+    // Only the first message held is compared, so the rest of the holding is left empty.
+    let holding = Holding {
+        group: asked.group.clone(),
+        member: asked.member.clone(),
+        first: asked.expect_first,
+        revision: 0,
+        epoch: 0,
+        stale: false,
+    };
+    let expect = Expect { holding: Some(Want::Is(holding)), ..Expect::default() };
     let intent = Ok(Intent::WakeAgain {
         member: asked.member.clone(),
         group: asked.group.clone(),
-        expect_first: asked.expect_first,
+        guards: Guards { expect, ..Guards::default() },
     });
-    take(shared, caller, correlation, asked.submission.as_ref(), String::new(), intent);
+    take(shared, caller, correlation, asked.operation.clone(), intent);
 }
 
-pub(super) fn tell_person(
-    shared: &Shared,
-    caller: &Caller,
-    correlation: String,
-    asked: &api::TellPerson,
-) {
-    let intent = Ok(Intent::TellPerson {
-        body: asked.body.clone(),
-        about: asked.about.clone(),
-        options: asked.options.clone(),
-        key: None,
-        block: asked.block_since_ms,
-        orphaned_at_ms: None,
-        delivery_key: asked.delivery_key.clone(),
-        expect_holding: asked.expect_holding.as_ref().map(|guard| muster_lua::host::HoldingGuard {
-            group: guard.group.clone(),
-            member: guard.member.clone(),
-            first: guard.first,
-            revision: guard.revision,
-            epoch: guard.epoch,
-            stale: false,
-        }),
-        unless_holding: asked.unless_holding,
-    });
-    take(shared, caller, correlation, asked.submission.as_ref(), String::new(), intent);
-}
-
-/// Hands `intent` to the thread under `submission`, and answers with what it came to.
+/// Binds `intent` to its operation under the program's name, and answers with what became of
+/// the try that began.
 fn take(
     shared: &Shared,
     caller: &Caller,
     correlation: String,
-    submission: Option<&api::Submission>,
-    op: String,
+    operation: Option<String>,
     intent: Result<Intent, String>,
 ) {
-    let answer = match (submitter(caller, submission), intent) {
-        (Err(reason), _) | (_, Err(reason)) => refused(correlation, api::Refusal::Invalid, reason),
-        (Ok((origin, id, plugin)), Ok(intent)) => {
+    let answer = match intent {
+        Err(reason) => refused(correlation, api::Refusal::Invalid, reason),
+        Ok(_) if caller.client.is_empty() => refused(
+            correlation,
+            api::Refusal::Invalid,
+            "an operation is bound under the name the program's Hello gave, which is empty; \
+             nothing was done",
+        ),
+        Ok(intent) => {
             if let Some(why) = shared.lock().unavailable() {
                 let reason = format!("{why}; nothing was done, and asking again shortly is safe");
                 refused(correlation, api::Refusal::Unavailable, reason)
             } else {
-                let key = OpKey { pane: intent.pane().map(str::to_string), op };
-                let taken = shared.plugins.intents().take_carried(origin, id, &plugin, key, intent);
-                answered(correlation, progress(taken))
+                let verbs = shared.plugins.verbs();
+                let operation = operation.unwrap_or_else(crate::verbs::fresh_operation);
+                let calling = verbs.call_for_program(&caller.client, &operation, intent);
+                answered(correlation, heard(calling).as_ref())
             }
         }
     };
     shared.api.answer(caller.connection, answer);
 }
 
-/// What a submission came to once the thread has carried it as far as it goes at once: `None`
-/// when the thread dropped it, as a daemon stopping or handing over does.
-fn progress(taken: Taken) -> Option<Progress> {
-    match taken {
-        Taken::Known(progress) => Some(progress),
-        Taken::Queued(answer) => match answer.recv_timeout(ANSWERING) {
-            Ok(progress) => Some(progress),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                Some(Progress { steps: Vec::new(), pending: true })
-            }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => None,
-        },
+/// What became of a call: how its try ended, or `None` while it has not.
+fn heard(calling: Calling) -> Option<Ending> {
+    if let Some(ending) = calling.called.ending {
+        return Some(ending);
+    }
+    match calling.hearing?.recv_timeout(ANSWERING) {
+        Ok(Heard::Ended(ending)) => Some(ending),
+        Ok(Heard::TakenUp) | Err(RecvTimeoutError::Timeout) => None,
+        // The daemon forgot the try without ending it, which only stopping does.
+        Err(RecvTimeoutError::Disconnected) => Some(Ending::gave_up(Reason::Restarted)),
     }
 }
 
-/// Who asked, their id for the submission, and the plugin it is kept as: the one another
-/// machine's daemon names, or a program's own name.
-fn submitter(
-    caller: &Caller,
-    submission: Option<&api::Submission>,
-) -> Result<(Origin, u64, PluginId), String> {
-    let submission = submission.filter(|submission| submission.id != 0).ok_or_else(|| {
-        "a submission with an id other than 0 is needed, which makes asking again safe; nothing \
-         was done"
-            .to_string()
-    })?;
-    let (origin, plugin) = match &caller.machine {
-        Some(machine) => (Origin::Machine(machine.clone()), submission.plugin.as_str()),
-        None => (Origin::Program(caller.client.clone()), caller.client.as_str()),
-    };
-    let plugin = PluginId::new(plugin).map_err(|_| {
-        format!(
-            "a submission is kept under a plugin's name: lowercase letters, digits and _, \
-             starting with a letter, at most 32, which {plugin:?} is not; from a program it is \
-             the name its Hello gave. Nothing was done"
-        )
-    })?;
-    Ok((origin, submission.id, plugin))
+fn operation(guards: Option<&api::Guards>) -> Option<String> {
+    guards.and_then(|guards| guards.operation.clone()).filter(|operation| !operation.is_empty())
 }
 
-fn operation(guards: Option<&api::Guards>) -> String {
-    guards.and_then(|guards| guards.operation.clone()).unwrap_or_default()
-}
-
-fn cancel(pane: &str, guards: Option<&api::Guards>) -> Result<Intent, String> {
-    let op = operation(guards);
-    if op.is_empty() {
-        return Err("`cancel` takes back the work queued under `operation`, which is empty; \
-                    nothing was taken back"
-            .to_string());
-    }
-    Ok(Intent::Cancel { pane: pane.to_string(), op })
-}
+/// The fields of a pane `Expect.absent` may name.
+const FIELDS: [&str; 5] = ["session", "harness", "maker", "state", "context_generation"];
 
 /// The request's guards as a plugin's intent carries them.
 fn guarded(asked: Option<&api::Guards>) -> Result<Guards, String> {
     let Some(asked) = asked else { return Ok(Guards::default()) };
-    let expect_session = match (&asked.expect_session, asked.expect_no_session) {
-        (Some(_), true) => {
-            return Err("`expect_session` and `expect_no_session` cannot both hold; nothing was \
-                        queued"
-                .to_string());
-        }
-        (Some(session), false) => Expect::Is(session.clone()),
-        (None, true) => Expect::NoSession,
-        (None, false) => Expect::Any,
+    let unless: Result<Vec<Unless>, String> = asked
+        .unless
+        .iter()
+        .map(|word| {
+            Unless::parse(word).ok_or_else(|| {
+                format!("`unless` takes `pending` and `holding`, not {word:?}; nothing was queued")
+            })
+        })
+        .collect();
+    let said = asked.expect.clone().unwrap_or_default();
+    if let Some(unknown) = said.absent.iter().find(|name| !FIELDS.contains(&name.as_str())) {
+        return Err(format!(
+            "`expect.absent` names a field of the pane, one of {}, which {unknown:?} is not; \
+             nothing was queued",
+            FIELDS.join(", ")
+        ));
+    }
+    let absent = |name: &str| said.absent.iter().any(|absent| absent == name);
+    let plain = |name: &str, value: &Option<String>| match value {
+        Some(_) if absent(name) => Err(format!(
+            "`expect.{name}` cannot both have a value and be absent; nothing was queued"
+        )),
+        Some(value) => Ok(Some(Want::Is(value.clone()))),
+        None => Ok(absent(name).then_some(Want::Absent)),
+    };
+    let expect = Expect {
+        session: plain("session", &said.session)?,
+        harness: plain("harness", &said.harness)?,
+        maker: plain("maker", &said.maker)?,
+        state: plain("state", &said.state)?,
+        compacting_itself: said.compacting_itself,
+        context_generation: match said.context_generation {
+            Some(_) if absent("context_generation") => {
+                return Err("`expect.context_generation` cannot both have a value and be absent; \
+                            nothing was queued"
+                    .to_string());
+            }
+            Some(generation) => Some(Want::Is(generation)),
+            None => absent("context_generation").then_some(Want::Absent),
+        },
+        ..Expect::default()
     };
     Ok(Guards {
-        expect_session,
-        expect_context: asked.expect_context,
-        unless_pending: asked.unless_pending,
+        expect,
+        unless: unless?,
+        give_up_after_ms: (asked.give_up_after_ms != 0).then_some(asked.give_up_after_ms),
     })
 }
 
-fn answered(correlation: String, progress: Option<Progress>) -> api::Answer {
-    let Some(progress) = progress else {
-        return refused(
-            correlation,
-            api::Refusal::Unavailable,
-            "the daemon stopped or handed over before carrying this out, and nothing was done; \
-             asking again shortly under the same submission is safe",
-        );
+fn answered(correlation: String, ending: Option<&Ending>) -> api::Answer {
+    let (outcome, refusal, reason) = match ending {
+        Some(ending) if ending.outcome == Outcome::Refused => {
+            let kind = match ending.reason {
+                Some(Reason::NoPane) => api::Refusal::NotFound,
+                Some(Reason::Invalid | Reason::OperationReused) => api::Refusal::Invalid,
+                _ => api::Refusal::Unspecified,
+            };
+            let reason = match (ending.reason, ending.guard) {
+                (_, Some(guard)) => format!("guard {}", guard.as_str()),
+                (Some(reason), None) => reason.as_str().to_string(),
+                (None, None) => String::new(),
+            };
+            (api::Outcome::Refused, kind, reason)
+        }
+        _ => (api::Outcome::Done, api::Refusal::Unspecified, String::new()),
     };
-    let refusal = progress.steps.first().filter(|step| step.outcome == "refused").map(|step| {
-        let kind = if step.reason == "no_pane" {
-            api::Refusal::NotFound
-        } else {
-            api::Refusal::Unspecified
-        };
-        (kind, step.reason.clone())
-    });
     let detail = api::IntentOutcome {
-        steps: progress
-            .steps
-            .into_iter()
-            .map(|step| api::IntentStep {
-                step: step.step,
-                outcome: step.outcome,
-                reason: step.reason,
+        steps: ending
+            .iter()
+            .map(|ending| api::IntentStep {
+                step: ending.step.as_str().to_string(),
+                outcome: ending.outcome.as_str().to_string(),
+                reason: ending.reason.map(Reason::as_str).unwrap_or_default().to_string(),
+                guard: ending
+                    .guard
+                    .map(muster_verbs::GuardWord::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                already: ending.already,
             })
             .collect(),
-        pending: progress.pending,
-    };
-    let (outcome, refusal, reason) = match refusal {
-        Some((kind, reason)) => (api::Outcome::Refused, kind, reason),
-        None => (api::Outcome::Done, api::Refusal::Unspecified, String::new()),
+        pending: ending.is_none(),
     };
     api::Answer {
         correlation,
@@ -295,47 +262,80 @@ fn answered(correlation: String, progress: Option<Progress>) -> api::Answer {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::plugins::StepEnded;
+    use muster_verbs::{GuardWord, Step};
 
-    fn step(step: &str, outcome: &str, reason: &str) -> StepEnded {
-        StepEnded { step: step.into(), outcome: outcome.into(), reason: reason.into() }
+    use super::*;
+
+    #[test]
+    fn a_refusal_is_refused_with_its_word_and_a_pane_gone_is_not_found() {
+        let answer = answered("c".into(), Some(&Ending::guard(GuardWord::ContextGeneration)));
+        assert_eq!(
+            (answer.outcome(), answer.refusal(), answer.reason.as_str()),
+            (api::Outcome::Refused, api::Refusal::Unspecified, "guard context_generation")
+        );
+        let Some(api::answer::Detail::IntentOutcome(outcome)) = &answer.detail else {
+            panic!("{answer:?}")
+        };
+        assert_eq!(
+            (outcome.steps[0].reason.as_str(), outcome.steps[0].guard.as_str()),
+            ("guard", "context_generation")
+        );
+        let gone = answered("c".into(), Some(&Ending::refused(Reason::NoPane)));
+        assert_eq!((gone.refusal(), gone.reason.as_str()), (api::Refusal::NotFound, "no_pane"));
+        let reused = answered("c".into(), Some(&Ending::refused(Reason::OperationReused)));
+        assert_eq!(reused.refusal(), api::Refusal::Invalid);
     }
 
     #[test]
-    fn a_refused_first_step_is_refused_with_its_word_and_a_pane_gone_is_not_found() {
-        let refused = |reason| {
-            Some(Progress { steps: vec![step("line", "refused", reason)], pending: false })
-        };
-        let answer = answered("c".to_string(), refused("context_changed"));
-        assert_eq!(
-            (answer.outcome(), answer.refusal(), answer.reason.as_str()),
-            (api::Outcome::Refused, api::Refusal::Unspecified, "context_changed")
-        );
-        assert_eq!(answered("c".to_string(), refused("no_pane")).refusal(), api::Refusal::NotFound);
-
-        let pending = Progress { steps: vec![step("line", "done", "")], pending: true };
-        let answer = answered("c".to_string(), Some(pending));
+    fn work_still_to_end_is_done_and_pending_and_an_ending_names_its_step() {
+        let answer = answered("c".into(), None);
         let Some(api::answer::Detail::IntentOutcome(outcome)) = &answer.detail else {
             panic!("{answer:?}")
         };
         assert_eq!(answer.outcome(), api::Outcome::Done);
-        assert!(outcome.pending);
-        assert_eq!(outcome.steps[0].outcome, "done");
+        assert!(outcome.pending && outcome.steps.is_empty());
 
-        assert_eq!(answered("c".to_string(), None).refusal(), api::Refusal::Unavailable);
+        let ending = Ending::unknown(Reason::Interrupted).at(Step::Then);
+        let answer = answered("c".into(), Some(&ending));
+        let Some(api::answer::Detail::IntentOutcome(outcome)) = &answer.detail else {
+            panic!("{answer:?}")
+        };
+        assert_eq!(answer.outcome(), api::Outcome::Done);
+        let step = &outcome.steps[0];
+        assert_eq!(
+            (step.step.as_str(), step.outcome.as_str(), step.reason.as_str(), outcome.pending),
+            ("then", "unknown", "interrupted", false)
+        );
     }
 
     #[test]
-    fn guards_that_contradict_each_other_are_invalid() {
-        let both = api::Guards {
-            expect_session: Some("s".to_string()),
-            expect_no_session: true,
+    fn guards_name_fields_of_the_pane_as_values_or_as_absent() {
+        let asked = api::Guards {
+            expect: Some(api::Expect {
+                session: Some("s1".into()),
+                absent: vec!["context_generation".into()],
+                ..api::Expect::default()
+            }),
+            unless: vec!["pending".into()],
+            give_up_after_ms: 5000,
             ..api::Guards::default()
         };
+        let guards = guarded(Some(&asked)).unwrap();
+        assert_eq!(guards.expect.session, Some(Want::Is("s1".into())));
+        assert_eq!(guards.expect.context_generation, Some(Want::Absent));
+        assert_eq!((guards.unless, guards.give_up_after_ms), (vec![Unless::Pending], Some(5000)));
+
+        let both = api::Expect {
+            session: Some("s".into()),
+            absent: vec!["session".into()],
+            ..api::Expect::default()
+        };
+        let both = api::Guards { expect: Some(both), ..api::Guards::default() };
         assert!(guarded(Some(&both)).is_err());
-        let none = api::Guards { expect_no_session: true, ..api::Guards::default() };
-        assert_eq!(guarded(Some(&none)).unwrap().expect_session, Expect::NoSession);
-        assert!(cancel("p1", None).is_err(), "a cancel names what it takes back");
+        let unknown = api::Expect { absent: vec!["mood".into()], ..api::Expect::default() };
+        let unknown = api::Guards { expect: Some(unknown), ..api::Guards::default() };
+        assert!(guarded(Some(&unknown)).is_err());
+        let word = api::Guards { unless: vec!["busy".into()], ..api::Guards::default() };
+        assert!(guarded(Some(&word)).is_err());
     }
 }

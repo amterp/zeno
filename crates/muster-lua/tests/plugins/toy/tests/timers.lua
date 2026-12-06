@@ -6,7 +6,8 @@ t.case("a pane blocked for five minutes is brought to the person", function()
   t.advance("299s")
   t.expect_no_intent()
   t.advance("1s")
-  local told = t.expect_intent{ intent = "tell_person", about = otter, key = "nudge:" .. otter.id }
+  local told = t.expect_intent{ intent = "tell_person", about = otter }
+  assert(told.operation:find("nudge:" .. otter.id .. ":", 1, true), told.operation)
   assert(told.body:find("otter has been blocked", 1, true), told.body)
 end)
 

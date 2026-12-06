@@ -105,7 +105,7 @@ pub(crate) fn control(shared: &Shared, mut asked: Invocation) -> Reply {
 
 pub(crate) fn check_local_target(shared: &Shared, asked: &Invocation) -> Result<(), Reply> {
     if let Some(target) = &asked.target
-        && shared.lock().intent_subject(target).is_none()
+        && !shared.lock().runs(target)
     {
         return Err(Reply::not_there(format!("no pane {target} on this daemon")));
     }

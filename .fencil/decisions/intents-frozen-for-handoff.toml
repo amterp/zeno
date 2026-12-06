@@ -1,7 +1,7 @@
 id = "intents-frozen-for-handoff"
 question = "What happens to a plugin intent submitted while a handoff is exporting plugin state?"
 tags = ["lua", "plugins", "daemon", "handoff"]
-paths = ["crates/muster-daemon/src/plugins/intents.rs", "crates/muster-daemon/src/plugins/mod.rs"]
+paths = ["crates/muster-daemon/src/verbs/mod.rs", "crates/muster-daemon/src/plugins/mod.rs"]
 
 [[revisions]]
 id = "er23ttqt"
@@ -13,3 +13,15 @@ reversibility = "two-way"
 answer = "The handoff freezes the intent executor before it stops the plugins and exports their state: it waits for the intent being carried out and takes nothing more from the queue. Submissions are still accepted with an id and wait. On success the old daemon drops them, logging plugin.intent.dropped with why = handoff; on a rollback it thaws the executor and carries them out in order."
 why = "Without the freeze, a handler running during the handoff could have an intent carried out against panes already captured for the successor. Holding rather than refusing keeps the answer true on a rollback, where the old daemon goes on and can carry the intent out; a refusal would tell the plugin something false. On success the successor's daemon.started has every plugin judge again."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "q9yj4fwv"
+base = "er23ttqt"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The handoff freezes the `verbs` thread before it stops the plugins and exports their state: it waits for the verb being carried out, carries out nothing more, and seals both journals so the new daemon reads them as they stood. A call made meanwhile is still bound and answered with a submission, in memory only. On success the old daemon stops with those calls undone and unrecorded, and the new daemon reads the sealed journals: it ends what was queued `gave_up` with `restarted`, as a restart does, and sends again what was bound and not answered. On a rollback the old daemon unseals the journals, writes down what was called meanwhile and carries it out in order."
+why = "Without the freeze, a handler running during the handoff could have a verb carried out against panes already captured for the successor, and a journal line written after the successor read the file would be a record nobody holds. Holding rather than refusing keeps the answer true on a rollback. On success the successor's daemon.started has every plugin judge again."
+change = "Intents are bindings in a journal now: a successful handoff no longer logs plugin.intent.dropped, and what was called before the freeze is carried over in the journal."

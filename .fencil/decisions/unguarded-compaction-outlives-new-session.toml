@@ -1,0 +1,15 @@
+id = "unguarded-compaction-outlives-new-session"
+question = "What happens to a compaction or a clear queued with no guard when its pane's agent begins a new session before it is typed?"
+tags = ["daemon", "compaction"]
+paths = ["crates/muster-daemon/src/compaction.rs"]
+
+[[revisions]]
+id = "k88ne5w4"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "It stays queued and is typed once the agent is idle. Only a request that named `expect.session` or `expect.context_generation` is refused, with that guard, when the session or the context changes first."
+why = "The old code refused it `context_changed`, a reason docs/contracts.md section 4.5 removes without saying what replaces it. Under one guard vocabulary a caller that named no guard asked for no check, and inventing an implicit one would bring back a guard each verb has of its own."
+review = "The design is silent here; this picks the reading that adds no implicit guard."

@@ -1010,12 +1010,16 @@ fn a_guarded_compaction_is_refused_once_its_pane_has_moved_on() {
         ..Default::default()
     });
     assert_eq!(session.outcome(), proto::Outcome::Refused);
-    assert!(session.answer.reason.starts_with("session_changed"), "{}", session.answer.reason);
+    assert!(session.answer.reason.starts_with("guard session:"), "{}", session.answer.reason);
     let moved = guarded(proto::pane_request::Guards {
         expect_context: Some(context + 1),
         ..Default::default()
     });
-    assert!(moved.answer.reason.starts_with("context_changed"), "{}", moved.answer.reason);
+    assert!(
+        moved.answer.reason.starts_with("guard context_generation:"),
+        "{}",
+        moved.answer.reason
+    );
     let unnamed = guarded(proto::pane_request::Guards { cancel: true, ..Default::default() });
     assert_eq!(unnamed.outcome(), proto::Outcome::Refused, "a cancel names what it takes back");
     let still = guarded(proto::pane_request::Guards {

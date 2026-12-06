@@ -53,7 +53,25 @@ impl Line for ReadyLine {
         step: &Step,
         type_it: &mut dyn FnMut() -> bool,
     ) -> Dispatched {
+        let Some(starting) = shared.lock().ready_line_starting(pane, step.serial) else {
+            return Dispatched::NotWanted;
+        };
+        if let Err(word) = crate::verbs::pane_is(shared, pane, &starting.expect) {
+            shared.lock().ready_line_failed(pane, step.serial, word);
+            return Dispatched::NotWanted;
+        }
+        let begun =
+            starting.use_id.is_none_or(|use_id| shared.plugins.verbs().started(&use_id, false));
+        if !begun {
+            return Dispatched::NotWanted;
+        }
         shared.lock().ready_line_dispatching(pane, step.serial, type_it)
+    }
+
+    fn press(shared: &Shared, pane: &str, step: &Step) -> bool {
+        let expect = shared.lock().ready_line_expect(pane, step.serial);
+        let held = expect.is_none_or(|expect| crate::verbs::pane_is(shared, pane, &expect).is_ok());
+        shared.lock().ready_line_may_press(pane, step.serial, held)
     }
 
     fn taken(shared: &Shared, pane: &str, step: &Step) {

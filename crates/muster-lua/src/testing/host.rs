@@ -4,32 +4,40 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use muster_core::diagnostics::poison;
+use muster_verbs::asked::{self, Bindings, Caller, Change, Effect, Standing};
+use muster_verbs::{Ending, Reason, Rules, UseId};
 
 use crate::host::{
-    Busy, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap, Kind, Observation,
-    OpKey, PluginId, Publication, RecordPane, Refused, Subject, World, caps,
+    Busy, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap, Observation,
+    PluginId, Publication, RecordPane, Refused, World, caps, intent_ended,
 };
+use crate::plugin::expect_to_json;
 
-/// One call a plugin made that reached the host.
+/// One try of an operation that a plugin's call began.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Submission {
-    /// Unique for good, and what `intent.done` carries as `id`.
+    /// Unique for good, and what the call's intent and `intent.ended` carry as `submission`.
     pub id: u64,
     pub plugin: PluginId,
-    pub key: OpKey,
+    pub operation: String,
     pub intent: Intent,
-    /// The subject pane's session and context generation when the intent was submitted.
-    pub session: Option<String>,
-    pub context: u64,
-    /// How it ended, once it has: the outcome and the reason.
-    pub outcome: Option<(String, Option<String>)>,
+    use_id: UseId,
+    try_number: u32,
+    /// How it ended, once it has.
+    pub ending: Option<Ending>,
 }
 
 impl Submission {
-    /// The intent as a test matches on it: the call's own fields, `intent` and `op`.
+    /// The intent as a test matches on it: the call's own fields as the plugin wrote them,
+    /// `intent`, `operation` and the try's `submission`.
     pub fn described(&self) -> JsonMap {
         let mut fields = self.intent.described();
-        fields.insert("op".to_string(), Json::String(self.key.op.clone()));
+        let expect = &self.intent.guards().expect;
+        if !expect.is_empty() {
+            fields.insert("expect".to_string(), expect_to_json(expect));
+        }
+        fields.insert("operation".to_string(), Json::String(self.operation.clone()));
+        fields.insert("submission".to_string(), Json::from(self.id));
         fields
     }
 }
@@ -66,132 +74,154 @@ pub struct Drawn {
 }
 
 /// Everything the host knows and has been asked.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Recorded {
     pub world: World,
     pub holdings: Vec<Holding>,
     pub busy: HashMap<String, Busy>,
+    /// Every try a call began, in order.
     pub submissions: Vec<Submission>,
     /// How many submissions a test has already asserted on.
     pub asserted: usize,
+    /// The operations a plugin cancelled, in order, and how many a test has looked at.
+    pub cancelled: Vec<String>,
+    pub cancels_seen: usize,
     pub events: Vec<(PluginId, String, String, Json)>,
     rates: BTreeMap<PluginId, caps::PublicationRate>,
     pub records: Vec<Record>,
     pub decorations: Vec<Drawn>,
     /// Machines whose link is down.
     pub down: HashSet<String>,
-    /// Whether the next intent for a machine whose link is down ends `lost`, not `refused`.
-    pub lose_next: bool,
     /// Refuses every intent, as `muster plugin check` wants.
     pub refuse_all: bool,
-    /// `intent.done` observations that are ready and not yet delivered.
+    /// `intent.ended` observations that are ready and not yet delivered.
     pub completions: VecDeque<Observation>,
-    in_flight: BTreeMap<(PluginId, OpKey), u64>,
-    next_id: u64,
+    /// What a daemon that was asked keeps for each operation, under the rules a daemon follows.
+    bindings: Bindings,
+    next_use: u64,
     pub now_ms: u64,
 }
 
+impl Default for Recorded {
+    fn default() -> Recorded {
+        Recorded {
+            world: World::default(),
+            holdings: Vec::new(),
+            busy: HashMap::new(),
+            submissions: Vec::new(),
+            asserted: 0,
+            cancelled: Vec::new(),
+            cancels_seen: 0,
+            events: Vec::new(),
+            rates: BTreeMap::new(),
+            records: Vec::new(),
+            decorations: Vec::new(),
+            down: HashSet::new(),
+            refuse_all: false,
+            completions: VecDeque::new(),
+            bindings: Bindings::new(Rules::DESIGN),
+            next_use: 0,
+            now_ms: 0,
+        }
+    }
+}
+
+fn caller(plugin: &PluginId) -> Caller {
+    Caller::Plugin { name: plugin.to_string(), source: String::new() }
+}
+
 impl Recorded {
-    fn unreachable(&self, intent: &Intent) -> bool {
-        intent
-            .pane()
-            .and_then(|pane| self.world.pane(pane))
-            .is_some_and(|pane| !pane.owned && self.down.contains(&pane.machine))
+    /// The machine whose daemon acts on an intent: its pane's, or this one.
+    fn acting(&self, intent: &Intent) -> String {
+        let pane = intent.pane().and_then(|pane| self.world.pane(pane));
+        pane.map_or_else(|| self.world.machine.id.clone(), |pane| pane.machine.clone())
     }
 
-    /// Ends a submission and queues its `intent.done`.
-    pub fn finish(&mut self, id: u64, outcome: &str, reason: Option<&str>) {
-        let Some(submission) = self.submissions.iter_mut().find(|submission| submission.id == id)
+    fn reachable(&self, machine: &str) -> bool {
+        !self.down.contains(machine)
+    }
+
+    /// Carries out what a change to the bindings asks for. Only an ending is this host's to
+    /// carry: nothing listens for a try or a cancel that is sent.
+    fn carry_out(&mut self, change: Change) {
+        for effect in change.effects {
+            let Effect::Tell { operation, submission, ending, .. } = effect else { continue };
+            let Some(told) = self.submissions.iter_mut().find(|told| told.id == submission) else {
+                continue;
+            };
+            told.ending = Some(ending.clone());
+            let ended = intent_ended(
+                &told.plugin,
+                &operation,
+                submission,
+                &told.intent.described(),
+                &ending,
+                self.now_ms,
+            );
+            self.completions.push_back(ended);
+        }
+    }
+
+    /// Ends a try as the daemon that acts would, and queues its `intent.ended`. A try that was
+    /// never sent, or has ended, is not that daemon's to end, and nothing happens.
+    pub fn finish(&mut self, id: u64, ending: Ending) {
+        let Some(submission) = self.submissions.iter().find(|submission| submission.id == id)
         else {
             return;
         };
-        submission.outcome = Some((outcome.to_string(), reason.map(str::to_string)));
-        let submission = submission.clone();
-        self.in_flight.retain(|_, in_flight| *in_flight != id);
-        // A compaction or clear with a prompt after it ends twice, as the daemon's does when
-        // it ends before its line is typed: `line`, then `then`, with the one outcome.
-        let steps: &[&str] =
-            if submission.intent.follows() { &["line", "then"] } else { &["line"] };
-        for step in steps {
-            let done = self.completion(&submission, step, outcome, reason);
-            self.completions.push_back(done);
-        }
+        let (use_id, try_number) = (submission.use_id.clone(), submission.try_number);
+        let change = self.bindings.heard(&use_id, try_number, ending, self.now_ms);
+        self.carry_out(change);
     }
 
-    fn completion(
-        &self,
-        submission: &Submission,
-        step: &str,
-        outcome: &str,
-        reason: Option<&str>,
-    ) -> Observation {
-        let subject = match submission.intent.pane() {
-            Some(pane) => Subject::Pane(pane.to_string()),
-            None => Subject::None,
-        };
-        let mut done = Observation::new(Kind::IntentDone, subject, self.now_ms)
-            .only_for(&submission.plugin)
-            .with("op", submission.key.op.clone())
-            .with("id", submission.id)
-            .with("intent", submission.intent.name())
-            .with("step", step)
-            .with("outcome", outcome)
-            .with("context_generation", submission.context);
-        if let Some(reason) = reason {
-            done = done.with("reason", reason);
-        }
-        if let Some(session) = &submission.session {
-            done = done.with("session", session.clone());
-        }
-        done.owned = submission
-            .intent
-            .pane()
-            .and_then(|pane| self.world.pane(pane))
-            .is_none_or(|pane| pane.owned);
-        done
-    }
-
-    /// The submission still in flight under `op`, the oldest first.
-    pub fn in_flight(&self, op: &str) -> Option<u64> {
-        self.in_flight.iter().filter(|((_, key), _)| key.op == op).map(|(_, id)| *id).min()
+    /// The try in flight under an operation's name, whichever plugin's it is.
+    pub fn in_flight(&self, operation: &str) -> Option<u64> {
+        let named = self.bindings.iter().filter(|binding| binding.operation == operation);
+        named.filter(|binding| binding.in_flight()).map(|binding| binding.submission).min()
     }
 
     pub fn is_in_flight(&self, id: u64) -> bool {
-        self.in_flight.values().any(|in_flight| *in_flight == id)
+        self.bindings.iter().any(|binding| binding.submission == id && binding.in_flight())
     }
 
-    /// Forgets what was in flight, as a daemon restart and a handoff do.
-    pub fn forget_in_flight(&mut self) {
-        self.in_flight.clear();
-        self.completions.clear();
-    }
-
-    /// Ends every intent in flight for a machine whose link just went down.
-    pub fn strand(&mut self, machine: &str) {
-        let stranded: Vec<u64> = self
-            .submissions
+    /// Whether the daemon that acts was sent this try, and so is the one to end it.
+    pub fn was_sent(&self, id: u64) -> bool {
+        self.bindings
             .iter()
-            .filter(|submission| submission.outcome.is_none())
-            .filter(|submission| {
-                submission
-                    .intent
-                    .pane()
-                    .and_then(|pane| self.world.pane(pane))
-                    .is_some_and(|pane| !pane.owned && pane.machine == machine)
-            })
-            .map(|submission| submission.id)
+            .any(|binding| binding.submission == id && binding.standing != Standing::Unsent)
+    }
+
+    /// Ends each try whose deadline has passed, as the daemon that was asked does by itself.
+    pub fn deadlines(&mut self) {
+        let change = self.bindings.deadlines(self.now_ms);
+        self.carry_out(change);
+    }
+
+    /// When the next try in flight runs out of time.
+    pub fn next_deadline_at_ms(&self) -> Option<u64> {
+        self.bindings.next_deadline_at_ms()
+    }
+
+    /// What a restart or a handoff of this machine's daemon does to what it had queued: each
+    /// try it was sent ends `gave_up` with `restarted`. The bindings are kept, as a daemon's
+    /// are, and so is a try waiting on another machine.
+    pub fn restart_acting(&mut self) {
+        let here = self.world.machine.id.clone();
+        let queued: Vec<u64> = self
+            .bindings
+            .iter()
+            .filter(|binding| binding.acting == here && binding.in_flight())
+            .map(|binding| binding.submission)
             .collect();
-        for id in stranded {
-            self.end_unreachable(id);
+        for id in queued {
+            self.finish(id, Ending::gave_up(Reason::Restarted));
         }
     }
 
-    fn end_unreachable(&mut self, id: u64) {
-        if std::mem::take(&mut self.lose_next) {
-            self.finish(id, "lost", None);
-        } else {
-            self.finish(id, "refused", Some("unreachable"));
-        }
+    /// Sends what was waiting for a machine whose link just returned.
+    pub fn link_returned(&mut self, machine: &str) {
+        let change = self.bindings.link_returned(machine);
+        self.carry_out(change);
     }
 }
 
@@ -235,74 +265,70 @@ impl Host for RecordingHost {
         self.recorded().busy.get(participant).copied().unwrap_or(Busy::Unknown)
     }
 
-    fn submit(&self, plugin: &PluginId, op: OpKey, intent: Intent) -> Result<u64, Refused> {
+    fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> Called {
         let mut recorded = self.recorded();
+        // No reason says a host takes nothing at all, and a full queue is the nearest: the
+        // call was not taken, and nothing about the work is said.
         if recorded.refuse_all {
-            return Err(Refused::because("disabled"));
+            return Called::refused(Reason::QueueFull);
         }
-        let in_flight = (plugin.clone(), op.clone());
-        if let Some(id) = recorded.in_flight.get(&in_flight) {
-            return Ok(*id);
+        let caller = caller(plugin);
+        let in_flight = |binding: &&asked::Binding| binding.caller == caller && binding.in_flight();
+        let begins =
+            recorded.bindings.named(&caller, operation).is_none_or(|bound| !bound.in_flight());
+        if begins
+            && recorded.bindings.iter().filter(in_flight).count()
+                >= caps::INTENTS_WAITING_PER_PLUGIN
+        {
+            return Called::refused(Reason::QueueFull);
         }
-        let waiting = recorded.in_flight.keys().filter(|(waiting, _)| waiting == plugin).count();
-        if waiting >= caps::INTENTS_WAITING_PER_PLUGIN {
-            return Err(Refused::because("queue_full"));
+        recorded.next_use += 1;
+        let acting = recorded.acting(&intent);
+        let call = asked::Call {
+            caller,
+            operation: operation.to_string(),
+            work: intent.work(),
+            acting: acting.clone(),
+            give_up_after_ms: intent.guards().give_up_after_ms.unwrap_or(asked::GIVE_UP_AFTER_MS),
+            fresh: UseId(format!("use-{}", recorded.next_use)),
+        };
+        let now_ms = recorded.now_ms;
+        let (answer, change) = recorded.bindings.call(call, now_ms);
+        recorded.carry_out(change);
+        match answer {
+            asked::Called::Reused => Called::refused(Reason::OperationReused),
+            asked::Called::InFlight { submission, .. } => {
+                Called { submission: Some(submission), ending: None }
+            }
+            asked::Called::Answered { submission, ending, .. } => {
+                Called { submission: Some(submission), ending: Some(ending) }
+            }
+            asked::Called::Began { use_id, submission, try_number, .. } => {
+                recorded.submissions.push(Submission {
+                    id: submission,
+                    plugin: plugin.clone(),
+                    operation: operation.to_string(),
+                    intent,
+                    use_id: use_id.clone(),
+                    try_number,
+                    ending: None,
+                });
+                // A try for a machine whose link is down waits for the link, or its deadline.
+                if recorded.reachable(&acting) {
+                    let change = recorded.bindings.send(&use_id);
+                    recorded.carry_out(change);
+                }
+                Called { submission: Some(submission), ending: None }
+            }
         }
-        recorded.next_id += 1;
-        let id = recorded.next_id;
-        let subject = intent.pane().and_then(|pane| recorded.world.pane(pane));
-        let (session, context) =
-            subject.map_or((None, 0), |pane| (pane.session.clone(), pane.context_generation));
-        let unreachable = recorded.unreachable(&intent);
-        recorded.submissions.push(Submission {
-            id,
-            plugin: plugin.clone(),
-            key: op,
-            intent,
-            session,
-            context,
-            outcome: None,
-        });
-        recorded.in_flight.insert(in_flight, id);
-        if unreachable {
-            recorded.end_unreachable(id);
-        }
-        Ok(id)
     }
 
-    fn retry(&self, plugin: &PluginId, id: u64) -> Result<(), Refused> {
+    fn cancel(&self, plugin: &PluginId, operation: &str) {
         let mut recorded = self.recorded();
-        if recorded.refuse_all {
-            return Err(Refused::because("disabled"));
-        }
-        let Some(submission) = recorded
-            .submissions
-            .iter()
-            .find(|submission| submission.id == id && submission.plugin == *plugin)
-            .cloned()
-        else {
-            return Err(Refused::because("unknown_submission"));
-        };
-        match submission.outcome {
-            None => {}
-            // Asking again needs the machine that may have carried it out, and a handler that
-            // retries on `lost` would otherwise be answered `lost` at once, again and again.
-            Some((outcome, _)) if outcome == "lost" && recorded.unreachable(&submission.intent) => {
-                return Err(Refused::because("unreachable"));
-            }
-            // What happened is not known, so the intent goes out again under the same id, and
-            // the machine that carries it out answers from what it remembers.
-            Some((outcome, _)) if outcome == "lost" => {
-                if let Some(again) =
-                    recorded.submissions.iter_mut().find(|submission| submission.id == id)
-                {
-                    again.outcome = None;
-                }
-                recorded.in_flight.insert((plugin.clone(), submission.key), id);
-            }
-            Some((outcome, reason)) => recorded.finish(id, &outcome, reason.as_deref()),
-        }
-        Ok(())
+        recorded.cancelled.push(operation.to_string());
+        let now_ms = recorded.now_ms;
+        let change = recorded.bindings.cancel(&caller(plugin), operation, now_ms);
+        recorded.carry_out(change);
     }
 
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused> {

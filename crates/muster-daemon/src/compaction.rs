@@ -13,15 +13,18 @@
 //! which is after the compaction has run: a harness compacting reads as working.
 //!
 //! A clear (`muster pane clear`) is queued here too, as a line its manifest's `[session] clear`
-//! gives in place of the compaction's: both are typed at the idle, empty prompt, may carry a
-//! prompt to follow, and a later ask of either replaces the one not yet typed.
+//! gives in place of the compaction's: both are typed at the idle, empty prompt and may carry a
+//! prompt to follow.
 //!
-//! A request may name who asked for it (a [`Ticket`]) and what must still hold when it is typed
-//! (its [`Guards`]): a plugin acts on facts a moment old, and a person's script can too. Every
-//! request that names who asked ends exactly once per line, as an [`Ended`] the session hands on.
-//! A person's ask outranks a plugin's: a plugin cannot replace or cancel it.
+//! A request made as a verb (`docs/contracts.md`, section 4) names its use (a [`Ticket`]) and
+//! what must still hold when it is typed (`expect`). Such a request ends exactly once, as an
+//! [`Event`] the session hands on: after its prompt when it has one, or at the step that failed.
+//! A person's or a program's request replaces what is queued, and a plugin's never does.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
+use muster_verbs::{Ending, Expect, GuardWord, PaneFacts, Reason, Step as VerbStep, UseId};
 
 /// Numbers every line queued, so that what the typist took is told apart from an identical line
 /// asked for while it typed.
@@ -33,17 +36,48 @@ pub(crate) struct Compaction {
     wanted: Option<Wanted>,
     /// The prompt a compaction taken was asked to be followed by, still to be typed.
     follow_up: Option<FollowUp>,
-    /// How requests that named who asked ended, not yet handed on.
-    ended: Vec<Ended>,
+    /// What became of the requests that named their use, not yet handed on.
+    events: Vec<Event>,
+    /// Raised each time the agent's harness says a new session began, so a context that started
+    /// over is seen even where the generation on the pane's record did not move.
+    sessions_begun: u64,
+}
+
+/// Which context a pane's agent is in: the generation on its record, and how many sessions its
+/// harness has reported beginning.
+type Context = (u64, u64);
+
+/// The context a prompt owed is for: the one its line produced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Produced {
+    /// The context the line was typed in, once one has been seen.
+    typed_in: Option<Context>,
+    /// The first other context seen since, which is taken to be the line's own doing: no harness
+    /// says which line a new context came from.
+    own: Option<Context>,
+}
+
+impl Produced {
+    fn saw(&mut self, now: Context) {
+        match self.typed_in {
+            None => self.typed_in = Some(now),
+            Some(typed_in) if self.own.is_none() && now != typed_in => self.own = Some(now),
+            Some(_) => {}
+        }
+    }
+
+    fn is(&self, now: Context) -> bool {
+        self.own.or(self.typed_in).is_none_or(|context| context == now)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FollowUp {
     prompt: String,
     serial: u64,
-    /// It follows a clear, so the new session the clear began is the one it is for.
-    after_clear: bool,
     ticket: Option<Ticket>,
+    produced: Produced,
+    give_up_at: Option<Instant>,
     /// The typist has typed it.
     dispatched: bool,
 }
@@ -56,63 +90,27 @@ struct Wanted {
     /// It clears the context rather than compacting it, beginning a new session.
     clears: bool,
     ticket: Option<Ticket>,
-    guards: Guards,
-    /// The typist has typed it, and is waiting to see it taken. A typed line stays wanted until
-    /// then, and the boundary it may itself have caused does not undo it.
-    dispatched: bool,
+    expect: Expect,
+    give_up_at: Option<Instant>,
+    /// Set once the typist has typed it, and is waiting to see it taken: the context it was
+    /// typed in. A typed line stays wanted until then, and the new context it may itself have
+    /// produced does not undo it.
+    dispatched: Option<Produced>,
 }
 
-/// Who asked for a line: a plugin, or a person when `plugin` is none, and the name it gave the
-/// work, which a cancel takes back by. `submission` is the plugin's request, which its outcome is
-/// told by.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub(crate) struct Ticket {
-    pub(crate) plugin: Option<String>,
-    pub(crate) operation: Option<String>,
-    pub(crate) submission: Option<u64>,
+/// Whose request a line is. A person's or a program's replaces what is queued; a plugin's waits
+/// its turn or is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rank {
+    Plugin,
+    Person,
 }
 
-impl Ticket {
-    fn is_a_persons(&self) -> bool {
-        self.plugin.is_none()
-    }
-}
-
-/// What must still hold when a line is typed, checked again as the pane's context moves.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub(crate) struct Guards {
-    pub(crate) session: Option<ExpectSession>,
-    pub(crate) context: Option<u64>,
-    pub(crate) unless_pending: bool,
-}
-
-/// The session a pane's agent must still be in.
+/// The use of a verb a line was queued for, which its ending is told by and a cancel names.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ExpectSession {
-    NoSession,
-    Is(String),
-}
-
-impl Guards {
-    /// The guard the pane no longer meets, as `intent.done` names it.
-    pub(crate) fn broken(&self, session: Option<&str>, context: u64) -> Option<&'static str> {
-        if self.session.as_ref().is_some_and(|held| !held.holds(session)) {
-            Some("session_changed")
-        } else if self.context.is_some_and(|held| held != context) {
-            Some("context_changed")
-        } else {
-            None
-        }
-    }
-}
-
-impl ExpectSession {
-    pub(crate) fn holds(&self, session: Option<&str>) -> bool {
-        match self {
-            ExpectSession::NoSession => session.is_none(),
-            ExpectSession::Is(expected) => session == Some(expected.as_str()),
-        }
-    }
+pub(crate) struct Ticket {
+    pub(crate) use_id: UseId,
+    pub(crate) rank: Rank,
 }
 
 /// A compaction or clear somebody asked for.
@@ -121,48 +119,31 @@ pub(crate) struct Asked {
     pub(crate) line: String,
     pub(crate) then: Option<String>,
     pub(crate) clears: bool,
+    /// None for a person's request that named no operation, which nobody is told the ending of.
     pub(crate) ticket: Option<Ticket>,
-    pub(crate) guards: Guards,
+    /// What the pane must still be when the line is typed.
+    pub(crate) expect: Expect,
+    /// Refused while anything is queued, whoever asks.
+    pub(crate) unless_pending: bool,
+    /// When the line, and later its prompt, is given up if it has not been typed by then.
+    pub(crate) give_up_at: Option<Instant>,
 }
 
-/// How a request that named who asked for it ended: its line (`then` false), or the prompt it
-/// was to be followed by.
+/// What became of a request that named its use.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Ended {
-    pub(crate) ticket: Ticket,
-    pub(crate) then: bool,
-    pub(crate) outcome: Outcome,
-}
-
-/// The outcomes a plugin's `intent.done` can carry for typed work (`docs/contracts.md`, sections 4
-/// and 5.4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Outcome {
-    Done,
-    GaveUp,
-    Cancelled,
-    Superseded,
-    Refused(&'static str),
-}
-
-impl Outcome {
-    /// The outcome and the reason, as `intent.done` and the log say them.
-    pub(crate) fn said(self) -> (&'static str, Option<&'static str>) {
-        match self {
-            Outcome::Done => ("done", None),
-            Outcome::GaveUp => ("gave_up", None),
-            Outcome::Cancelled => ("cancelled", None),
-            Outcome::Superseded => ("superseded", None),
-            Outcome::Refused(reason) => ("refused", Some(reason)),
-        }
-    }
+pub(crate) enum Event {
+    /// Its line was taken and its prompt is still to be typed.
+    LineTaken(UseId),
+    Ended(UseId, Ending),
 }
 
 /// Why an ask was not queued.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NotQueued {
-    /// Something is queued already, and the ask said not to replace it, or it is a person's.
+    /// Something is queued already, and a plugin's request never replaces it.
     Pending,
+    /// Something is queued already, and the request's own `unless` said to leave it.
+    UnlessPending,
 }
 
 /// A line to type at the agent's prompt: its compaction, or the prompt owed once that has run.
@@ -181,9 +162,24 @@ pub(crate) enum Pending {
     FollowUp,
 }
 
+/// A line about to be typed, as [`Compaction::starting`] found it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Starting {
+    /// The use to record as started before the line is typed, when the request named one.
+    pub(crate) use_id: Option<UseId>,
+    /// What to check again before typing. Empty for a prompt owed, which follows its own rule.
+    pub(crate) expect: Expect,
+}
+
 /// A number no other line queued by this daemon has, the ready lines' included.
 pub(crate) fn serial() -> u64 {
     SERIALS.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The ending of a line or prompt that will not be taken: `nothing` when none of it was typed,
+/// and `unknown` once its text is in the prompt, where it may yet be taken.
+fn stopped(typed: bool, nothing: Ending) -> Ending {
+    if typed { Ending::unknown(Reason::Interrupted) } else { nothing }
 }
 
 impl Compaction {
@@ -209,25 +205,26 @@ impl Compaction {
         }
     }
 
-    /// Somebody asked for the agent to be compacted or cleared, and then to be given `then`. It
-    /// replaces a compaction not yet typed and a prompt still owed, since the later ask is the one
-    /// its asker means, unless it said not to (`unless_pending`) or what it would replace is a
-    /// person's and it is a plugin's.
+    /// Somebody asked for the agent to be compacted or cleared, and then to be given `then`. A
+    /// person's or a program's request replaces a compaction and a prompt still owed, since the
+    /// later ask is the one its asker means, unless it said not to (`unless_pending`). A
+    /// plugin's replaces nothing.
     pub(crate) fn ask(&mut self, asked: Asked) -> Result<(), NotQueued> {
-        let from_plugin = asked.ticket.as_ref().is_some_and(|ticket| !ticket.is_a_persons());
-        let a_persons_queued =
-            self.wanted.as_ref().is_some_and(|wanted| persons(wanted.ticket.as_ref()))
-                || self.follow_up.as_ref().is_some_and(|then| persons(then.ticket.as_ref()));
-        if (asked.guards.unless_pending && self.pending() != Pending::Nothing)
-            || (from_plugin && a_persons_queued)
-        {
-            return Err(NotQueued::Pending);
+        if self.pending() != Pending::Nothing {
+            if asked.unless_pending {
+                return Err(NotQueued::UnlessPending);
+            }
+            if asked.ticket.as_ref().is_some_and(|ticket| ticket.rank == Rank::Plugin) {
+                return Err(NotQueued::Pending);
+            }
         }
         if let Some(replaced) = self.wanted.take() {
-            self.end_wanted(replaced, Outcome::Superseded, Outcome::Superseded);
+            let typed = replaced.dispatched.is_some();
+            self.end(replaced.ticket, stopped(typed, Ending::superseded()));
         }
         if let Some(replaced) = self.follow_up.take() {
-            self.end(replaced.ticket, true, Outcome::Superseded);
+            let ending = stopped(replaced.dispatched, Ending::superseded());
+            self.end(replaced.ticket, ending.at(VerbStep::Then));
         }
         self.wanted = Some(Wanted {
             line: asked.line,
@@ -235,29 +232,24 @@ impl Compaction {
             then: asked.then,
             clears: asked.clears,
             ticket: asked.ticket,
-            guards: asked.guards,
-            dispatched: false,
+            expect: asked.expect,
+            give_up_at: asked.give_up_at,
+            dispatched: None,
         });
         Ok(())
     }
 
-    /// Takes back the work `plugin` queued as `operation`, none for a person's, which a plugin
-    /// cannot take back. True when there was some.
-    pub(crate) fn cancel(&mut self, plugin: Option<&str>, operation: &str) -> bool {
-        let ours = |ticket: Option<&Ticket>| {
-            ticket.is_some_and(|ticket| {
-                ticket.plugin.as_deref() == plugin && ticket.operation.as_deref() == Some(operation)
-            })
-        };
-        let mut cancelled = false;
+    /// Takes back what the use has queued and not typed. True when there was some.
+    pub(crate) fn cancel(&mut self, use_id: &UseId) -> bool {
+        let ours = |ticket: Option<&Ticket>| ticket.is_some_and(|ticket| ticket.use_id == *use_id);
         if self
             .wanted
             .as_ref()
-            .is_some_and(|wanted| ours(wanted.ticket.as_ref()) && !wanted.dispatched)
+            .is_some_and(|wanted| ours(wanted.ticket.as_ref()) && wanted.dispatched.is_none())
         {
             let wanted = self.wanted.take().expect("just matched");
-            self.end_wanted(wanted, Outcome::Cancelled, Outcome::Cancelled);
-            cancelled = true;
+            self.end(wanted.ticket, Ending::cancelled());
+            return true;
         }
         if self
             .follow_up
@@ -265,36 +257,117 @@ impl Compaction {
             .is_some_and(|then| ours(then.ticket.as_ref()) && !then.dispatched)
         {
             let then = self.follow_up.take().expect("just matched");
-            self.end(then.ticket, true, Outcome::Cancelled);
-            cancelled = true;
+            self.end(then.ticket, Ending::cancelled().at(VerbStep::Then));
+            return true;
         }
-        cancelled
+        false
     }
 
-    /// The pane's agent is in `session`, and its context is generation `context`: a line whose
-    /// guards say otherwise is not typed. A prompt owed is checked against nothing, since the
-    /// compaction or clear before it began a new context by design.
-    pub(crate) fn recheck(&mut self, session: Option<&str>, context: u64) {
-        let Some(wanted) = self.wanted.as_ref().filter(|wanted| !wanted.dispatched) else { return };
-        let Some(why) = wanted.guards.broken(session, context) else { return };
-        let wanted = self.wanted.take().expect("just matched");
-        self.end_wanted(wanted, Outcome::Refused(why), Outcome::Refused(why));
+    /// The pane is as `pane` says, in the context generation `generation`. A line not yet typed
+    /// whose `expect` says otherwise is not typed. A prompt owed is held to the context its line
+    /// produced instead, since the line changed the session and the generation by design.
+    pub(crate) fn recheck(&mut self, pane: &PaneFacts, generation: u64) {
+        let now = (generation, self.sessions_begun);
+        if let Some(wanted) = &mut self.wanted {
+            match &mut wanted.dispatched {
+                Some(produced) => produced.saw(now),
+                None => {
+                    if let Err(word) = wanted.expect.of_the_record().check(pane) {
+                        let wanted = self.wanted.take().expect("just matched");
+                        self.end(wanted.ticket, Ending::guard(word));
+                    }
+                }
+            }
+        }
+        if let Some(then) = &mut self.follow_up {
+            then.produced.saw(now);
+            if !then.produced.is(now) {
+                let then = self.follow_up.take().expect("just matched");
+                let nothing = Ending::guard(GuardWord::ContextGeneration);
+                self.end(then.ticket, stopped(then.dispatched, nothing).at(VerbStep::Then));
+            }
+        }
     }
 
-    /// Whether the line numbered `serial` is still the one wanted, and so may be typed.
-    pub(crate) fn wants(&self, serial: u64) -> bool {
-        self.wanted.as_ref().is_some_and(|wanted| wanted.serial == serial)
-            || self.follow_up.as_ref().is_some_and(|then| then.serial == serial)
+    /// The line numbered `serial`, if it is still the one wanted and in time, and so may be
+    /// typed.
+    pub(crate) fn starting(&self, serial: u64, now: Instant) -> Option<Starting> {
+        let in_time = |give_up_at: Option<Instant>| give_up_at.is_none_or(|at| now < at);
+        if let Some(wanted) = self.wanted.as_ref().filter(|wanted| wanted.serial == serial) {
+            return in_time(wanted.give_up_at).then(|| Starting {
+                use_id: wanted.ticket.as_ref().map(|ticket| ticket.use_id.clone()),
+                expect: wanted.expect.clone(),
+            });
+        }
+        let then = self.follow_up.as_ref().filter(|then| then.serial == serial)?;
+        in_time(then.give_up_at).then(|| Starting {
+            use_id: then.ticket.as_ref().map(|ticket| ticket.use_id.clone()),
+            expect: Expect::default(),
+        })
     }
 
-    /// The line numbered `serial` was typed: past taking back, it ends as the typist sees it.
-    pub(crate) fn dispatched(&mut self, serial: u64) {
+    /// What the line numbered `serial` expects of its pane, typed or not. Empty for a prompt owed.
+    pub(crate) fn expect_of(&self, serial: u64) -> Option<Expect> {
+        if let Some(wanted) = self.wanted.as_ref().filter(|wanted| wanted.serial == serial) {
+            return Some(wanted.expect.clone());
+        }
+        self.follow_up.as_ref().filter(|then| then.serial == serial).map(|_| Expect::default())
+    }
+
+    /// The pane stopped being as the line numbered `serial` expected, in a fact its record does
+    /// not hold, before the line was typed: it is not typed.
+    pub(crate) fn fail(&mut self, serial: u64, word: GuardWord) {
+        if self
+            .wanted
+            .as_ref()
+            .is_some_and(|wanted| wanted.serial == serial && wanted.dispatched.is_none())
+        {
+            let wanted = self.wanted.take().expect("just matched");
+            self.end(wanted.ticket, Ending::guard(word));
+        }
+    }
+
+    /// The line numbered `serial` was typed in the context generation `generation`: past taking
+    /// back, it ends as the typist sees it.
+    pub(crate) fn dispatched(&mut self, serial: u64, generation: u64) {
+        let now = (generation, self.sessions_begun);
         if let Some(wanted) = self.wanted.as_mut().filter(|wanted| wanted.serial == serial) {
-            wanted.dispatched = true;
+            wanted.dispatched = Some(Produced { typed_in: Some(now), own: None });
         }
         if let Some(then) = self.follow_up.as_mut().filter(|then| then.serial == serial) {
             then.dispatched = true;
         }
+    }
+
+    /// Whether Return may be pressed again for the line numbered `serial`, typed and left in the
+    /// prompt. A line whose pane has since stopped being as it expected, or a prompt whose
+    /// context moved on, is ended instead: its text is in the prompt and may yet be taken.
+    ///
+    /// `held` says whether the facts its record does not hold are still as the line expected.
+    pub(crate) fn may_press(
+        &mut self,
+        serial: u64,
+        pane: &PaneFacts,
+        generation: u64,
+        held: bool,
+    ) -> bool {
+        let now = (generation, self.sessions_begun);
+        if let Some(wanted) = self.wanted.as_ref().filter(|wanted| wanted.serial == serial) {
+            if held && wanted.expect.of_the_record().check(pane).is_ok() {
+                return true;
+            }
+            let wanted = self.wanted.take().expect("just matched");
+            self.end(wanted.ticket, Ending::unknown(Reason::Interrupted));
+            return false;
+        }
+        if let Some(then) = self.follow_up.as_ref().filter(|then| then.serial == serial) {
+            if then.produced.is(now) {
+                return true;
+            }
+            let then = self.follow_up.take().expect("just matched");
+            self.end(then.ticket, Ending::unknown(Reason::Interrupted).at(VerbStep::Then));
+        }
+        false
     }
 
     /// The line numbered `serial` was typed and the agent took it. A compaction taken leaves the
@@ -303,17 +376,26 @@ impl Compaction {
     pub(crate) fn taken(&mut self, serial: u64) {
         if self.wanted.as_ref().is_some_and(|wanted| wanted.serial == serial) {
             let wanted = self.wanted.take().expect("just matched");
-            self.end(wanted.ticket.clone(), false, Outcome::Done);
-            self.follow_up = wanted.then.map(|prompt| FollowUp {
-                prompt,
-                serial: self::serial(),
-                after_clear: wanted.clears,
-                ticket: wanted.ticket,
-                dispatched: false,
-            });
+            let produced = wanted.dispatched.unwrap_or(Produced { typed_in: None, own: None });
+            match wanted.then {
+                None => self.end(wanted.ticket, Ending::done()),
+                Some(prompt) => {
+                    if let Some(ticket) = &wanted.ticket {
+                        self.events.push(Event::LineTaken(ticket.use_id.clone()));
+                    }
+                    self.follow_up = Some(FollowUp {
+                        prompt,
+                        serial: self::serial(),
+                        ticket: wanted.ticket,
+                        produced,
+                        give_up_at: wanted.give_up_at,
+                        dispatched: false,
+                    });
+                }
+            }
         } else if self.follow_up.as_ref().is_some_and(|then| then.serial == serial) {
             let then = self.follow_up.take().expect("just matched");
-            self.end(then.ticket, true, Outcome::Done);
+            self.end(then.ticket, Ending::done().at(VerbStep::Then));
         }
     }
 
@@ -323,165 +405,102 @@ impl Compaction {
     pub(crate) fn given_up(&mut self, serial: u64) -> Option<String> {
         if self.wanted.as_ref().is_some_and(|wanted| wanted.serial == serial) {
             let wanted = self.wanted.take().expect("just matched");
-            let then = wanted.then.clone();
-            self.end_wanted(wanted, Outcome::GaveUp, Outcome::GaveUp);
-            return then;
+            let typed = wanted.dispatched.is_some();
+            self.end(wanted.ticket, stopped(typed, Ending::gave_up(Reason::NotReady)));
+            return wanted.then;
         }
         if self.follow_up.as_ref().is_some_and(|then| then.serial == serial) {
             let then = self.follow_up.take().expect("just matched");
-            self.end(then.ticket, true, Outcome::GaveUp);
+            let ending = stopped(then.dispatched, Ending::gave_up(Reason::NotReady));
+            self.end(then.ticket, ending.at(VerbStep::Then));
         }
         None
     }
 
-    /// The agent went: what was wanted of it is not the next one's.
-    pub(crate) fn agent_left(&mut self) {
-        self.drop_queued(Outcome::Refused("no_agent"));
-        let ended = std::mem::take(&mut self.ended);
-        *self = Compaction { ended, ..Compaction::default() };
+    /// Gives up a line or a prompt whose time is out, unless `typing` says the typist has it
+    /// already, and says when the one left runs out.
+    pub(crate) fn expire(&mut self, now: Instant, typing: bool) -> Option<Instant> {
+        let due = |give_up_at: Option<Instant>| give_up_at.is_some_and(|at| now >= at);
+        if !typing {
+            if self
+                .wanted
+                .as_ref()
+                .is_some_and(|wanted| wanted.dispatched.is_none() && due(wanted.give_up_at))
+            {
+                let wanted = self.wanted.take().expect("just matched");
+                self.end(wanted.ticket, Ending::gave_up(Reason::NotReady));
+            }
+            if self.follow_up.as_ref().is_some_and(|then| !then.dispatched && due(then.give_up_at))
+            {
+                let then = self.follow_up.take().expect("just matched");
+                self.end(then.ticket, Ending::gave_up(Reason::NotReady).at(VerbStep::Then));
+            }
+        }
+        match (&self.wanted, &self.follow_up) {
+            (Some(wanted), _) => wanted.give_up_at,
+            (None, Some(then)) => then.give_up_at,
+            (None, None) => None,
+        }
+        .filter(|_| !typing)
     }
 
-    /// The agent's session started afresh, as its harness reported: what was wanted of the last
-    /// one goes, except the prompt a clear was asked to be followed by, since the clear is what
-    /// began this session. Its harness can report the new session before the clear's line reads
-    /// as taken, and then the clear has run all the same.
+    /// The agent went: what was wanted of it is not the next one's.
+    pub(crate) fn agent_left(&mut self) {
+        self.drop_queued(Reason::NoAgent);
+    }
+
+    /// The agent's session started afresh, as its harness reported. A clear typed has run by
+    /// then, even where its line does not yet read as taken.
     pub(crate) fn session_began(&mut self) {
-        let owed = match (self.wanted.take(), self.follow_up.take()) {
-            // A clear typed, or a person's, which no guard holds to the session it was asked in.
-            (Some(wanted), _)
-                if wanted.clears && (wanted.dispatched || wanted.guards == Guards::default()) =>
-            {
-                self.end(wanted.ticket.clone(), false, Outcome::Done);
-                wanted.then.map(|prompt| (prompt, wanted.ticket))
-            }
-            (Some(wanted), follow_up) => {
-                self.end_wanted(
-                    wanted,
-                    Outcome::Refused("context_changed"),
-                    Outcome::Refused("context_changed"),
-                );
-                if let Some(then) = follow_up {
-                    self.end(then.ticket, true, Outcome::Refused("context_changed"));
-                }
-                None
-            }
-            (None, Some(then)) if then.after_clear => Some((then.prompt, then.ticket)),
-            (None, Some(then)) => {
-                self.end(then.ticket, true, Outcome::Refused("context_changed"));
-                None
-            }
-            (None, None) => None,
-        };
-        let ended = std::mem::take(&mut self.ended);
-        *self = Compaction { ended, ..Compaction::default() };
-        self.follow_up = owed.map(|(prompt, ticket)| FollowUp {
-            prompt,
-            serial: serial(),
-            after_clear: true,
-            ticket,
-            dispatched: false,
-        });
+        self.sessions_begun += 1;
+        if let Some(wanted) = self.wanted.as_ref().filter(|wanted| wanted.clears)
+            && wanted.dispatched.is_some()
+        {
+            self.taken(wanted.serial);
+        }
     }
 
     /// The pane closed: nothing queued for it will be typed.
     pub(crate) fn pane_closed(&mut self) {
-        self.drop_queued(Outcome::Refused("no_pane"));
+        self.drop_queued(Reason::NoPane);
     }
 
-    /// How requests that named who asked for them ended since this was last asked.
-    pub(crate) fn take_ended(&mut self) -> Vec<Ended> {
-        std::mem::take(&mut self.ended)
+    /// What became of the requests that named their use since this was last asked.
+    pub(crate) fn take_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
     }
 
-    fn drop_queued(&mut self, outcome: Outcome) {
+    fn drop_queued(&mut self, reason: Reason) {
         if let Some(wanted) = self.wanted.take() {
-            self.end_wanted(wanted, outcome, outcome);
+            let typed = wanted.dispatched.is_some();
+            self.end(wanted.ticket, stopped(typed, Ending::refused(reason)));
         }
         if let Some(then) = self.follow_up.take() {
-            self.end(then.ticket, true, outcome);
+            let ending = stopped(then.dispatched, Ending::refused(reason));
+            self.end(then.ticket, ending.at(VerbStep::Then));
         }
     }
 
-    /// Ends a line that will not be typed, and the prompt it was to be followed by.
-    fn end_wanted(&mut self, wanted: Wanted, line: Outcome, then: Outcome) {
-        self.end(wanted.ticket.clone(), false, line);
-        if wanted.then.is_some() {
-            self.end(wanted.ticket, true, then);
+    fn end(&mut self, ticket: Option<Ticket>, ending: Ending) {
+        if let Some(ticket) = ticket {
+            self.events.push(Event::Ended(ticket.use_id, ending));
         }
     }
-
-    fn end(&mut self, ticket: Option<Ticket>, then: bool, outcome: Outcome) {
-        if let Some(ticket) = ticket.filter(|ticket| ticket.submission.is_some()) {
-            self.ended.push(Ended { ticket, then, outcome });
-        }
-    }
-}
-
-fn persons(ticket: Option<&Ticket>) -> bool {
-    ticket.is_none_or(Ticket::is_a_persons)
 }
 
 #[cfg(test)]
 mod tests {
-    /// Types line `serial` as the typist does: only while it is wanted, then marked typed.
-    fn type_now(compaction: &mut Compaction, serial: u64) -> bool {
-        let wanted = compaction.wants(serial);
-        if wanted {
-            compaction.dispatched(serial);
-        }
-        wanted
-    }
+    use muster_verbs::{Outcome, Want};
 
     use super::*;
 
-    /// A clear's harness reports the new session either before or after the clear's line reads
-    /// as taken; its prompt is owed to that session either way. A compaction's is not.
-    #[test]
-    fn a_clears_prompt_survives_the_session_it_begins() {
-        let mut before = Compaction::default();
-        before.ask(clear("/clear", Some("read brief.md"))).unwrap();
-        let clearing = serial_of(&before);
-        before.session_began();
-        assert_eq!(before.pending(), Pending::FollowUp, "reported before the line read as taken");
-        before.taken(clearing);
-        assert_eq!(before.wanted().map(|step| step.line).as_deref(), Some("read brief.md"));
-
-        let mut after = Compaction::default();
-        after.ask(clear("/clear", Some("read brief.md"))).unwrap();
-        take(&mut after);
-        after.session_began();
-        assert_eq!(after.wanted().map(|step| step.line).as_deref(), Some("read brief.md"));
-        take(&mut after);
-        after.session_began();
-        assert_eq!(after.pending(), Pending::Nothing);
-
-        let mut compacted = Compaction::default();
-        compacted.ask(compact("/compact", Some("carry on"))).unwrap();
-        take(&mut compacted);
-        compacted.session_began();
-        assert_eq!(compacted.pending(), Pending::Nothing, "a compaction's prompt is not owed");
-    }
-
-    /// A person's ask waiting for its turn is never cancelled by a plugin, and replaces a plugin's
-    /// compaction not yet typed; the other line typed meanwhile is told apart from it.
-    #[test]
-    fn a_persons_ask_outranks_a_plugins_and_stays_through_its_cancel() {
-        let mut compaction = Compaction::default();
-        compaction.ask(plugins("threshold", 1, compact("/compact", None))).unwrap();
-        let thresholds = serial_of(&compaction);
-        compaction.ask(compact("/compact keep the notes", None)).unwrap();
-        assert_eq!(line(&compaction), Some("/compact keep the notes".to_string()));
-        assert!(!compaction.cancel(Some("compaction"), "threshold"));
-        assert_eq!(line(&compaction), Some("/compact keep the notes".to_string()));
-
-        compaction.taken(thresholds);
-        assert_eq!(
-            line(&compaction),
-            Some("/compact keep the notes".to_string()),
-            "another line stays"
-        );
-        take(&mut compaction);
-        assert_eq!(compaction.wanted(), None);
+    /// Types line `serial` as the typist does: only while it is wanted, then marked typed.
+    fn type_now(compaction: &mut Compaction, serial: u64, generation: u64) -> bool {
+        let wanted = compaction.starting(serial, Instant::now()).is_some();
+        if wanted {
+            compaction.dispatched(serial, generation);
+        }
+        wanted
     }
 
     fn line(compaction: &Compaction) -> Option<String> {
@@ -492,9 +511,11 @@ mod tests {
         compaction.wanted().expect("a line is wanted").serial
     }
 
-    /// The typist typed the line wanted now, and the agent took it.
+    /// The typist typed the line wanted now in generation 1, and the agent took it.
     fn take(compaction: &mut Compaction) {
-        compaction.taken(serial_of(compaction));
+        let serial = serial_of(compaction);
+        assert!(type_now(compaction, serial, 1));
+        compaction.taken(serial);
     }
 
     fn compact(line: &str, then: Option<&str>) -> Asked {
@@ -503,7 +524,9 @@ mod tests {
             then: then.map(str::to_string),
             clears: false,
             ticket: None,
-            guards: Guards::default(),
+            expect: Expect::default(),
+            unless_pending: false,
+            give_up_at: None,
         }
     }
 
@@ -511,208 +534,304 @@ mod tests {
         Asked { clears: true, ..compact(line, then) }
     }
 
-    fn plugins(operation: &str, submission: u64, asked: Asked) -> Asked {
-        let ticket = Ticket {
-            plugin: Some("compaction".to_string()),
-            operation: Some(operation.to_string()),
-            submission: Some(submission),
-        };
-        Asked { ticket: Some(ticket), ..asked }
+    fn used(use_id: &str, rank: Rank, asked: Asked) -> Asked {
+        Asked { ticket: Some(Ticket { use_id: UseId(use_id.into()), rank }), ..asked }
     }
 
-    fn outcomes(compaction: &mut Compaction) -> Vec<(u64, bool, Outcome)> {
+    fn plugins(use_id: &str, asked: Asked) -> Asked {
+        used(use_id, Rank::Plugin, asked)
+    }
+
+    fn id(use_id: &str) -> UseId {
+        UseId(use_id.into())
+    }
+
+    fn in_generation(generation: u64) -> Expect {
+        Expect { context_generation: Some(Want::Is(generation)), ..Expect::default() }
+    }
+
+    fn pane(session: &str, generation: u64) -> PaneFacts {
+        PaneFacts {
+            session: Some(session.into()),
+            context_generation: Some(generation),
+            ..PaneFacts::default()
+        }
+    }
+
+    fn ended(compaction: &mut Compaction) -> Vec<(String, Ending)> {
         compaction
-            .take_ended()
+            .take_events()
             .into_iter()
-            .map(|ended| (ended.ticket.submission.unwrap(), ended.then, ended.outcome))
+            .filter_map(|event| match event {
+                Event::Ended(use_id, ending) => Some((use_id.0, ending)),
+                Event::LineTaken(_) => None,
+            })
             .collect()
     }
 
+    fn then(ending: Ending) -> Ending {
+        ending.at(VerbStep::Then)
+    }
+
     #[test]
-    fn a_plugins_compaction_ends_once_for_its_line_and_once_for_its_prompt() {
+    fn a_compaction_with_a_prompt_ends_once_after_the_prompt() {
         let mut compaction = Compaction::default();
-        compaction.ask(plugins("threshold", 1, compact("/compact", Some("carry on")))).unwrap();
+        compaction.ask(plugins("u1", compact("/compact", Some("carry on")))).unwrap();
         take(&mut compaction);
-        assert_eq!(outcomes(&mut compaction), [(1, false, Outcome::Done)]);
+        assert_eq!(compaction.take_events(), [Event::LineTaken(id("u1"))]);
+        take(&mut compaction);
+        assert_eq!(ended(&mut compaction), [("u1".to_string(), then(Ending::done()))]);
+    }
+
+    #[test]
+    fn a_prompt_never_typed_is_given_up_at_step_then_and_one_left_in_the_prompt_is_unknown() {
+        let mut compaction = Compaction::default();
+        compaction.ask(plugins("u1", compact("/compact", Some("carry on")))).unwrap();
+        take(&mut compaction);
         let prompt = serial_of(&compaction);
         assert_eq!(compaction.given_up(prompt), None);
-        assert_eq!(outcomes(&mut compaction), [(1, true, Outcome::GaveUp)]);
+        assert_eq!(
+            ended(&mut compaction),
+            [("u1".to_string(), then(Ending::gave_up(Reason::NotReady)))]
+        );
+
+        compaction.ask(plugins("u2", compact("/compact", Some("carry on")))).unwrap();
+        take(&mut compaction);
+        let prompt = serial_of(&compaction);
+        assert!(type_now(&mut compaction, prompt, 1));
+        compaction.given_up(prompt);
+        assert_eq!(
+            ended(&mut compaction),
+            [("u2".to_string(), then(Ending::unknown(Reason::Interrupted)))]
+        );
+    }
+
+    #[test]
+    fn a_line_typed_and_given_up_is_unknown_and_takes_its_prompt_with_it() {
+        let mut compaction = Compaction::default();
+        compaction.ask(plugins("u1", compact("/compact", Some("carry on")))).unwrap();
+        let typed = serial_of(&compaction);
+        assert!(type_now(&mut compaction, typed, 1));
+        assert_eq!(compaction.given_up(typed), Some("carry on".to_string()));
+        assert_eq!(compaction.pending(), Pending::Nothing);
+        assert_eq!(
+            ended(&mut compaction),
+            [("u1".to_string(), Ending::unknown(Reason::Interrupted))]
+        );
+    }
+
+    #[test]
+    fn a_persons_request_replaces_what_is_queued_and_a_plugins_never_does() {
+        let mut compaction = Compaction::default();
+        compaction.ask(plugins("u1", compact("/compact", Some("carry on")))).unwrap();
+        let refused = compaction.ask(plugins("u2", compact("/compact", None)));
+        assert_eq!(refused, Err(NotQueued::Pending));
+
+        compaction.ask(compact("/compact keep the notes", None)).unwrap();
+        assert_eq!(ended(&mut compaction), [("u1".to_string(), Ending::superseded())]);
+        assert_eq!(line(&compaction), Some("/compact keep the notes".to_string()));
+
+        compaction.ask(used("u3", Rank::Person, clear("/clear", None))).unwrap();
+        assert_eq!(line(&compaction), Some("/clear".to_string()), "a person's own is replaced");
+        take(&mut compaction);
+        assert_eq!(ended(&mut compaction), [("u3".to_string(), Ending::done())]);
+    }
+
+    #[test]
+    fn a_prompt_still_owed_is_superseded_at_step_then() {
+        let mut compaction = Compaction::default();
+        compaction.ask(plugins("u1", compact("/compact", Some("carry on")))).unwrap();
+        take(&mut compaction);
+        compaction.take_events();
+        compaction.ask(compact("/compact again", None)).unwrap();
+        assert_eq!(ended(&mut compaction), [("u1".to_string(), then(Ending::superseded()))]);
+        take(&mut compaction);
+        assert_eq!(compaction.pending(), Pending::Nothing, "the first prompt went with its ask");
     }
 
     #[test]
     fn two_identical_lines_are_told_apart() {
         let mut compaction = Compaction::default();
-        compaction.ask(plugins("threshold", 1, compact("/compact", None))).unwrap();
+        compaction.ask(plugins("u1", compact("/compact", None))).unwrap();
         let typing = serial_of(&compaction);
-        compaction.ask(plugins("threshold", 2, compact("/compact", None))).unwrap();
+        assert!(type_now(&mut compaction, typing, 1));
+        compaction.ask(compact("/compact", None)).unwrap();
         compaction.taken(typing);
         assert_eq!(line(&compaction).as_deref(), Some("/compact"), "the later ask is not taken");
-        assert_eq!(outcomes(&mut compaction), [(1, false, Outcome::Superseded)]);
-        take(&mut compaction);
-        assert_eq!(outcomes(&mut compaction), [(2, false, Outcome::Done)]);
-    }
-
-    #[test]
-    fn a_persons_ask_outranks_a_plugins_and_cannot_be_cancelled_by_one() {
-        let mut compaction = Compaction::default();
-        compaction.ask(compact("/compact keep the notes", Some("carry on"))).unwrap();
-        let refused = compaction.ask(plugins("threshold", 1, compact("/compact", None)));
-        assert_eq!(refused, Err(NotQueued::Pending));
-        assert!(!compaction.cancel(Some("compaction"), "threshold"));
-        take(&mut compaction);
-        let refused = compaction.ask(plugins("threshold", 1, compact("/compact", None)));
-        assert_eq!(refused, Err(NotQueued::Pending), "nor its prompt still owed");
-
-        let mut plugins_first = Compaction::default();
-        plugins_first.ask(plugins("threshold", 1, compact("/compact", None))).unwrap();
-        plugins_first.ask(compact("/compact keep the notes", None)).unwrap();
-        assert_eq!(outcomes(&mut plugins_first), [(1, false, Outcome::Superseded)]);
+        assert_eq!(
+            ended(&mut compaction),
+            [("u1".to_string(), Ending::unknown(Reason::Interrupted))],
+            "replaced with its text in the prompt"
+        );
     }
 
     #[test]
     fn unless_pending_leaves_whatever_is_queued() {
         let mut compaction = Compaction::default();
         compaction.ask(compact("/compact", None)).unwrap();
-        let mut asked = plugins("threshold", 1, compact("/compact", None));
-        asked.guards.unless_pending = true;
-        assert_eq!(compaction.ask(asked.clone()), Err(NotQueued::Pending));
+        let asked = Asked { unless_pending: true, ..compact("/compact", None) };
+        assert_eq!(compaction.ask(asked.clone()), Err(NotQueued::UnlessPending));
         take(&mut compaction);
         assert_eq!(compaction.ask(asked), Ok(()));
     }
 
     #[test]
-    fn a_cancel_takes_back_only_its_own_operation() {
+    fn a_cancel_takes_back_only_its_own_use_and_only_what_is_not_typed() {
         let mut compaction = Compaction::default();
-        compaction.ask(plugins("threshold", 1, compact("/compact", Some("carry on")))).unwrap();
-        assert!(!compaction.cancel(Some("compaction"), "other"));
-        assert!(!compaction.cancel(Some("another_plugin"), "threshold"));
-        assert!(compaction.cancel(Some("compaction"), "threshold"));
+        compaction.ask(plugins("u1", compact("/compact", Some("carry on")))).unwrap();
+        assert!(!compaction.cancel(&id("other")));
+        assert!(compaction.cancel(&id("u1")));
         assert_eq!(compaction.pending(), Pending::Nothing);
-        assert_eq!(
-            outcomes(&mut compaction),
-            [(1, false, Outcome::Cancelled), (1, true, Outcome::Cancelled)]
-        );
-    }
+        assert_eq!(ended(&mut compaction), [("u1".to_string(), Ending::cancelled())]);
 
-    #[test]
-    fn a_guarded_line_typed_is_not_undone_by_the_boundary_it_caused() {
-        let mut compaction = Compaction::default();
-        let mut asked = plugins("threshold", 1, compact("/compact", Some("carry on")));
-        asked.guards.context = Some(3);
-        compaction.ask(asked).unwrap();
+        compaction.ask(plugins("u2", compact("/compact", Some("carry on")))).unwrap();
         let typed = serial_of(&compaction);
-        assert!(type_now(&mut compaction, typed));
-        compaction.recheck(None, 4);
-        assert_eq!(
-            compaction.pending(),
-            Pending::Compaction,
-            "its own compaction moved the context"
-        );
-        assert!(!compaction.cancel(Some("compaction"), "threshold"), "typed is past taking back");
+        assert!(type_now(&mut compaction, typed, 1));
+        assert!(!compaction.cancel(&id("u2")), "typed is past taking back");
         compaction.taken(typed);
-        assert_eq!(outcomes(&mut compaction), [(1, false, Outcome::Done)]);
-        assert_eq!(line(&compaction).as_deref(), Some("carry on"));
-        assert!(!type_now(&mut compaction, typed), "a line no longer wanted is not typed");
-
-        let then = serial_of(&compaction);
-        assert!(type_now(&mut compaction, then));
-        assert!(!compaction.cancel(Some("compaction"), "threshold"), "a typed prompt stays");
-        compaction.taken(then);
-        assert_eq!(outcomes(&mut compaction), [(1, true, Outcome::Done)]);
+        assert!(compaction.cancel(&id("u2")), "its prompt is not typed yet");
+        assert_eq!(ended(&mut compaction), [("u2".to_string(), then(Ending::cancelled()))]);
     }
 
     #[test]
-    fn a_guarded_clear_never_typed_does_not_carry_its_prompt_into_a_new_session() {
+    fn a_line_whose_pane_moved_is_not_typed() {
         let mut compaction = Compaction::default();
-        let mut asked = plugins("fresh", 1, clear("/clear", Some("read brief.md")));
-        asked.guards.context = Some(3);
-        compaction.ask(asked).unwrap();
-        compaction.session_began();
-        assert_eq!(compaction.pending(), Pending::Nothing);
-        assert_eq!(
-            outcomes(&mut compaction),
-            [
-                (1, false, Outcome::Refused("context_changed")),
-                (1, true, Outcome::Refused("context_changed"))
-            ]
-        );
-
-        let mut typed = Compaction::default();
-        let mut asked = plugins("fresh", 1, clear("/clear", Some("read brief.md")));
-        asked.guards.context = Some(3);
-        typed.ask(asked).unwrap();
-        let serial = serial_of(&typed);
-        assert!(type_now(&mut typed, serial));
-        typed.session_began();
-        assert_eq!(line(&typed).as_deref(), Some("read brief.md"), "the clear it typed began it");
-    }
-
-    #[test]
-    fn a_line_whose_context_moved_is_not_typed() {
-        let mut compaction = Compaction::default();
-        let mut asked = plugins("threshold", 1, compact("/compact", None));
-        asked.guards.context = Some(4);
-        asked.guards.session = Some(ExpectSession::Is("s1".to_string()));
+        let expect = Expect { session: Some(Want::Is("s1".to_string())), ..in_generation(4) };
+        let asked = Asked { expect, ..plugins("u1", compact("/compact", None)) };
         compaction.ask(asked.clone()).unwrap();
-        compaction.recheck(Some("s1"), 4);
+        compaction.recheck(&pane("s1", 4), 4);
         assert_eq!(compaction.pending(), Pending::Compaction, "nothing moved");
-        compaction.recheck(Some("s1"), 5);
-        assert_eq!(outcomes(&mut compaction), [(1, false, Outcome::Refused("context_changed"))]);
+        compaction.recheck(&pane("s1", 5), 5);
+        assert_eq!(
+            ended(&mut compaction),
+            [("u1".to_string(), Ending::guard(GuardWord::ContextGeneration))]
+        );
 
         compaction.ask(asked).unwrap();
-        compaction.recheck(Some("s2"), 4);
-        assert_eq!(outcomes(&mut compaction), [(1, false, Outcome::Refused("session_changed"))]);
+        compaction.recheck(&pane("s2", 4), 4);
+        assert_eq!(ended(&mut compaction), [("u1".to_string(), Ending::guard(GuardWord::Session))]);
     }
 
     #[test]
-    fn work_for_a_context_that_ended_is_refused_or_kept_as_it_was_for_it() {
+    fn a_guarded_line_typed_is_not_undone_by_the_context_it_produced() {
         let mut compaction = Compaction::default();
-        compaction.ask(plugins("threshold", 1, compact("/compact", Some("carry on")))).unwrap();
-        compaction.session_began();
-        assert_eq!(
-            outcomes(&mut compaction),
-            [
-                (1, false, Outcome::Refused("context_changed")),
-                (1, true, Outcome::Refused("context_changed"))
-            ]
-        );
-        compaction.ask(plugins("fresh", 2, clear("/clear", Some("read brief.md")))).unwrap();
-        compaction.session_began();
-        assert_eq!(outcomes(&mut compaction), [(2, false, Outcome::Done)], "the clear began it");
-        assert_eq!(compaction.pending(), Pending::FollowUp);
-        compaction.agent_left();
-        assert_eq!(outcomes(&mut compaction), [(2, true, Outcome::Refused("no_agent"))]);
-    }
-
-    #[test]
-    fn a_compaction_taken_leaves_its_prompt_to_type_next() {
-        let mut compaction = Compaction::default();
-        compaction.ask(compact("/compact", Some("carry on"))).unwrap();
-        assert_eq!(compaction.pending(), Pending::Compaction);
-        take(&mut compaction);
-        let step = compaction.wanted().unwrap();
-        assert_eq!((step.line.as_str(), step.follow_up), ("carry on", true));
-        assert_eq!(compaction.pending(), Pending::FollowUp);
-        take(&mut compaction);
-        assert_eq!(compaction.pending(), Pending::Nothing);
-    }
-
-    #[test]
-    fn a_compaction_given_up_takes_its_prompt_with_it() {
-        let mut compaction = Compaction::default();
-        compaction.ask(compact("/compact", Some("carry on"))).unwrap();
+        let asked = plugins("u1", compact("/compact", Some("carry on")));
+        compaction.ask(Asked { expect: in_generation(3), ..asked }).unwrap();
         let typed = serial_of(&compaction);
-        assert_eq!(compaction.given_up(typed), Some("carry on".to_string()));
-        assert_eq!(compaction.pending(), Pending::Nothing);
+        assert!(type_now(&mut compaction, typed, 3));
+        compaction.recheck(&pane("s1", 4), 4);
+        assert_eq!(compaction.pending(), Pending::Compaction, "its own compaction moved it");
+        compaction.taken(typed);
+        assert_eq!(line(&compaction).as_deref(), Some("carry on"));
+        assert!(!type_now(&mut compaction, typed, 4), "a line no longer wanted is not typed");
+
+        compaction.recheck(&pane("s1", 4), 4);
+        assert_eq!(compaction.pending(), Pending::FollowUp, "still the context it produced");
+        compaction.recheck(&pane("s1", 5), 5);
+        assert_eq!(
+            ended(&mut compaction),
+            [("u1".to_string(), then(Ending::guard(GuardWord::ContextGeneration)))],
+            "a second new context is not the line's own"
+        );
     }
 
     #[test]
-    fn a_later_ask_replaces_a_prompt_still_owed() {
+    fn a_prompt_typed_before_its_context_moved_on_is_unknown() {
         let mut compaction = Compaction::default();
-        compaction.ask(compact("/compact", Some("carry on"))).unwrap();
+        compaction.ask(plugins("u1", compact("/compact", Some("carry on")))).unwrap();
         take(&mut compaction);
-        compaction.ask(compact("/compact again", None)).unwrap();
+        compaction.recheck(&pane("s1", 2), 2);
+        let prompt = serial_of(&compaction);
+        assert!(type_now(&mut compaction, prompt, 2));
+        assert!(compaction.may_press(prompt, &pane("s1", 2), 2, true));
+        assert!(!compaction.may_press(prompt, &pane("s1", 3), 3, true));
+        assert_eq!(
+            ended(&mut compaction),
+            [("u1".to_string(), then(Ending::unknown(Reason::Interrupted)))]
+        );
+    }
+
+    #[test]
+    fn return_is_not_pressed_again_for_a_line_whose_pane_moved() {
+        let mut compaction = Compaction::default();
+        let asked = plugins("u1", compact("/compact", None));
+        let expect = Expect { session: Some(Want::Is("s1".to_string())), ..Expect::default() };
+        compaction.ask(Asked { expect, ..asked }).unwrap();
+        let typed = serial_of(&compaction);
+        assert!(type_now(&mut compaction, typed, 1));
+        assert!(compaction.may_press(typed, &pane("s1", 1), 1, true));
+        assert!(!compaction.may_press(typed, &pane("s2", 1), 1, true));
+        let ending = ended(&mut compaction).remove(0).1;
+        assert_eq!((ending.outcome, ending.reason), (Outcome::Unknown, Some(Reason::Interrupted)));
+    }
+
+    /// A clear's harness reports the new session either before or after the clear's line reads
+    /// as taken; its prompt is owed to that session either way, and to no later one.
+    #[test]
+    fn a_clears_prompt_is_for_the_session_it_begins() {
+        let mut before = Compaction::default();
+        before.ask(clear("/clear", Some("read brief.md"))).unwrap();
+        let clearing = serial_of(&before);
+        assert!(type_now(&mut before, clearing, 1));
+        before.session_began();
+        before.recheck(&pane("s2", 2), 2);
+        assert_eq!(before.pending(), Pending::FollowUp, "reported before the line read as taken");
+        before.taken(clearing);
+        assert_eq!(line(&before).as_deref(), Some("read brief.md"));
+
+        let mut after = Compaction::default();
+        after.ask(clear("/clear", Some("read brief.md"))).unwrap();
+        take(&mut after);
+        after.session_began();
+        after.recheck(&pane("s2", 2), 2);
+        assert_eq!(line(&after).as_deref(), Some("read brief.md"));
+        after.session_began();
+        after.recheck(&pane("s3", 3), 3);
+        assert_eq!(after.pending(), Pending::Nothing);
+    }
+
+    #[test]
+    fn an_unguarded_line_still_queued_stays_through_a_new_session_and_a_guarded_one_does_not() {
+        let mut compaction = Compaction::default();
+        compaction.ask(plugins("u1", compact("/compact", Some("carry on")))).unwrap();
+        compaction.session_began();
+        compaction.recheck(&pane("s2", 2), 2);
+        assert_eq!(compaction.pending(), Pending::Compaction);
+
+        let mut guarded = Compaction::default();
+        let asked = plugins("u2", clear("/clear", Some("read brief.md")));
+        guarded.ask(Asked { expect: in_generation(1), ..asked }).unwrap();
+        guarded.session_began();
+        guarded.recheck(&pane("s2", 2), 2);
+        assert_eq!(
+            ended(&mut guarded),
+            [("u2".to_string(), Ending::guard(GuardWord::ContextGeneration))]
+        );
+    }
+
+    #[test]
+    fn what_is_queued_goes_with_its_agent() {
+        let mut compaction = Compaction::default();
+        compaction.ask(plugins("u1", compact("/compact", Some("carry on")))).unwrap();
         take(&mut compaction);
-        assert_eq!(compaction.pending(), Pending::Nothing, "the first prompt went with its ask");
+        compaction.take_events();
+        compaction.agent_left();
+        assert_eq!(
+            ended(&mut compaction),
+            [("u1".to_string(), then(Ending::refused(Reason::NoAgent)))]
+        );
+    }
+
+    #[test]
+    fn a_line_past_its_time_is_given_up_unless_the_typist_has_it() {
+        let mut compaction = Compaction::default();
+        let now = Instant::now();
+        let asked = plugins("u1", compact("/compact", None));
+        compaction.ask(Asked { give_up_at: Some(now), ..asked }).unwrap();
+        assert_eq!(compaction.expire(now, true), None);
+        assert_eq!(compaction.pending(), Pending::Compaction);
+        assert!(compaction.starting(serial_of(&compaction), now).is_none(), "out of time");
+        compaction.expire(now, false);
+        assert_eq!(ended(&mut compaction), [("u1".to_string(), Ending::gave_up(Reason::NotReady))]);
     }
 }

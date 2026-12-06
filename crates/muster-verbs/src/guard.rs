@@ -157,6 +157,13 @@ impl Expect {
         fields.chain(self.episodes.keys().map(|episode| episode.word())).collect()
     }
 
+    /// Only the fields a pane's own record holds: no episode and no holding. A daemon checks
+    /// these under the lock it types with, and the rest just before it takes that lock.
+    #[must_use]
+    pub fn of_the_record(&self) -> Expect {
+        Expect { episodes: BTreeMap::new(), holding: None, ..self.clone() }
+    }
+
     /// The first field of the pane that no longer has the value the caller saw. A holding is not
     /// a field of the pane: the home of its group checks it.
     pub fn check(&self, pane: &PaneFacts) -> Result<(), GuardWord> {

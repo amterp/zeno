@@ -16,15 +16,17 @@ muster.on("pane.facts", { name = "threshold", scope = "all" }, function(ev)
   pane:decorate("context", { status = "context " .. ev.facts.context_used .. "%", tone = "warn" })
   if store:get("crossed") then return end
   store:set("crossed", true)
-  pane:compact{ op = "threshold", expect_session = ev.session, unless_pending = true }
+  -- A name for each crossing: under one name a compaction that is done stays done.
+  local crossing = (store:get("crossings") or 0) + 1
+  store:set("crossings", crossing)
+  pane:compact{
+    operation = "threshold:" .. pane.id .. ":" .. crossing,
+    expect = pane:expect("session"), unless = { "pending" },
+  }
 end)
 
-muster.on("intent.done", function(ev)
-  if ev.op ~= "threshold" then return end
-  if ev.outcome == "lost" then
-    muster.retry(ev)
-    return
-  end
+muster.on("intent.ended", function(ev)
+  if not ev.operation:find("^threshold:") then return end
   muster.store:set("last_outcome", { outcome = ev.outcome, reason = ev.reason })
 end)
 
@@ -48,8 +50,8 @@ muster.on("timer", function(ev)
   muster.tell_person{
     body = pane.callsign .. " has been blocked since " .. ev.data.since_ms,
     about = pane,
-    key = ev.key,
-    block = pane.block_since_ms,
+    operation = ev.key .. ":" .. ev.data.since_ms,
+    expect = pane:expect("block"),
   }
 end)
 
@@ -93,6 +95,13 @@ muster.command("toy", {
     fail = {
       summary = "Fail on purpose",
       run = function() error("the toy broke", 0) end,
+    },
+    last = {
+      summary = "How the last compaction ended",
+      run = function()
+        local last = muster.store:get("last_outcome") or {}
+        return (last.outcome or "none") .. " " .. (last.reason or "") .. "\n"
+      end,
     },
   },
 })

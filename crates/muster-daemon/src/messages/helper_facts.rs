@@ -218,25 +218,6 @@ impl Facts {
         self.remote_busy.get(participant).copied().unwrap_or(Busy::Unknown)
     }
 
-    pub(super) fn helper_still_matches(
-        &self,
-        pane: &str,
-        revision: u64,
-        panes: &Panes,
-        messages: &Messaging<Files>,
-    ) -> bool {
-        let Some(observed) = self.panes.get(pane).filter(|seen| seen.revision == revision) else {
-            return false;
-        };
-        let facts = &observed.pane;
-        let maker = panes.maker_of(pane);
-        let hearing = maker.filter(|maker| panes.exists(maker)).map_or(facts.can_hear, |maker| {
-            super::makers::local_hearing(messages, panes, maker, super::now_ms())
-        });
-        let live = lifecycle(panes.get(pane), messages, pane, maker.map(str::to_string), hearing);
-        &live == facts
-    }
-
     pub(super) fn orphan_name(&self, maker: &str, since_ms: u64, panes: &Panes) -> Option<String> {
         let close = self.orphans.get(maker).filter(|orphan| orphan.since_ms == since_ms)?;
         panes

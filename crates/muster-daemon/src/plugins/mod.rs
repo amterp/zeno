@@ -10,7 +10,6 @@
 pub(crate) mod actions;
 pub(crate) mod commands;
 mod host;
-mod intents;
 mod observe;
 mod pushed;
 mod settings;
@@ -30,9 +29,6 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_lua::host::{Kind, Observation, PluginId, Wanted};
 
-#[cfg(test)]
-pub(crate) use intents::StepEnded;
-pub(crate) use intents::{Intents, Origin, Progress, Step as IntentStep, Subjected, Taken};
 pub(crate) use observe::{MessageObserver, PaneObserver};
 pub(crate) use settings::{
     COMPACTION, PaneAt as PluginSettingsPane, Placed as PlacedPluginSettings,
@@ -41,7 +37,8 @@ pub(crate) use settings::{
 pub(crate) use world::{group as plugin_group, mirrored as mirrored_pane, pane as plugin_pane};
 
 use crate::session::{Reply, Shared};
-use worker::ToWorker;
+use crate::verbs::Verbs;
+pub(crate) use worker::ToWorker;
 
 /// How many observations wait for the worker before one more is dropped (section 4.4).
 const QUEUE: usize = 4096;
@@ -238,7 +235,7 @@ impl Feed {
 #[derive(Debug)]
 pub(crate) struct Plugins {
     feed: Arc<Feed>,
-    intents: Arc<Intents>,
+    verbs: Arc<Verbs>,
     /// The thread per linked machine the plugins' traffic for it runs on.
     carriers: crate::messages::Carriers,
     sender: Sender<ToWorker>,
@@ -269,7 +266,7 @@ impl Plugins {
         let (sender, receiver) = mpsc::channel();
         Plugins {
             feed: Arc::new(Feed::waking(sender.clone())),
-            intents: Arc::new(Intents::new(sender.clone())),
+            verbs: Arc::new(Verbs::new(sender.clone(), socket)),
             carriers: crate::messages::Carriers::default(),
             sender,
             receiver: Mutex::new(Some(receiver)),
@@ -295,8 +292,8 @@ impl Plugins {
         &self.carriers
     }
 
-    pub(crate) fn intents(&self) -> Arc<Intents> {
-        Arc::clone(&self.intents)
+    pub(crate) fn verbs(&self) -> Arc<Verbs> {
+        Arc::clone(&self.verbs)
     }
 
     /// Starts the worker, which writes `carried` over the store files, loads the built-in
@@ -314,10 +311,10 @@ impl Plugins {
         // Until the plugins have loaded and said what they listen for, everything is kept, so a
         // pane the restore brings back meanwhile is still told as opened.
         self.feed.set_wanted(Wanted::ALL);
-        self.intents.start(shared.clone());
+        self.verbs.start(shared.clone());
         let starting = worker::Starting {
             shared,
-            intents: Arc::clone(&self.intents),
+            verbs: Arc::clone(&self.verbs),
             feed: Arc::clone(&self.feed),
             state: self.state.clone(),
             builtin: self.builtin.clone(),
@@ -397,7 +394,7 @@ impl Plugins {
     /// out. Handlers still run and their intents wait, to be dropped if the handoff succeeds
     /// and carried out by [`Plugins::resume`] if it does not.
     pub(crate) fn freeze(&self) -> Result<(), String> {
-        if self.intents.freeze(FREEZING) {
+        if self.verbs.freeze(FREEZING) {
             return Ok(());
         }
         Err(format!(
@@ -427,14 +424,14 @@ impl Plugins {
 
     /// Runs handlers, timers and intents again after a handoff that failed.
     pub(crate) fn resume(&self) {
-        self.intents.thaw();
+        self.verbs.thaw();
         let _ = self.sender.send(ToWorker::Resume);
     }
 
     /// Ends the worker. `save` says whether it writes every store first: not when another
     /// daemon has been handed the files, and the intents still waiting are dropped for it.
     pub(crate) fn stop(&self, save: bool) {
-        self.intents.stop(if save { "stopping" } else { "handoff" });
+        self.verbs.stop();
         self.carriers.stop();
         let Some(worker) = poison::lock(&self.worker, "daemon.plugins.worker").take() else {
             return;

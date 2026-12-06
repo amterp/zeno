@@ -109,7 +109,10 @@ fn test_prints_a_line_per_case_and_exits_zero_when_all_pass() {
 fn a_failing_case_exits_one_and_says_where_it_failed() {
     let failing = Scratch::plugin(&[
         ("plugin.toml", MANIFEST),
-        ("init.lua", "muster.on('pane.opened', function(ev) muster.pane(ev.pane):compact() end)"),
+        (
+            "init.lua",
+            "muster.on('pane.opened', function(ev) muster.pane(ev.pane):compact{ operation = 'full' } end)",
+        ),
         (
             "tests/cases.lua",
             "local t = require('muster.test')\n\
@@ -124,7 +127,7 @@ fn a_failing_case_exits_one_and_says_where_it_failed() {
         "ok    tests/cases.lua: passes\n\
          FAIL  tests/cases.lua: fails\n      \
          tests/cases.lua:6: expected no intent, and the plugin asked for \
-         {\"intent\":\"compact\",\"op\":\"#1\",\"pane\":\"p1\"}\n      \
+         {\"intent\":\"compact\",\"operation\":\"full\",\"pane\":\"p1\",\"submission\":1}\n      \
          printed: about to fail\n\
          1 passed, 1 failed\n"
     );

@@ -132,22 +132,28 @@ end
 
 local function request_maker(pane, watch, kind, episode, now_ms)
   local store = pane:store()
-  local delivery_key = table.concat({ pane.id, pane.maker, kind, episode }, ":")
+  -- One operation for each need of each episode, so a repeat of one already told tells nothing.
+  local operation = table.concat({ "maker", pane.id, pane.maker, kind, episode }, ":")
   local draft = store:get("maker_draft")
-  if not draft or draft.key ~= delivery_key then
-    draft = { key = delivery_key, body = note(pane, kind, watch.since_ms, now_ms) }
+  if not draft or draft.key ~= operation then
+    draft = { key = operation, body = note(pane, kind, watch.since_ms, now_ms) }
     store:set("maker_draft", draft)
   end
-  local submission = pane:tell_maker{
-    op = "maker", body = draft.body, delivery_key = draft.key,
-    expect_lifecycle_revision = pane.facts.lifecycle_revision,
+  local telling = pane:tell_maker{
+    operation = operation, body = draft.body,
+    expect = pane:expect("maker", "state", "turn", "rest", "block", "wait", "unread_input"),
+    unless = { "out_of_reach" },
   }
-  if submission then
-    pending[submission] = { pane = pane.id, kind = kind, episode = episode }
-    watch.maker_submission = submission
-  else
+  if telling.outcome and telling.submission then
+    -- Answered from what the daemon remembers: the maker was told, or may have been.
+    remember_told(store, kind, episode)
+    store:delete("maker_draft")
+  elseif telling.outcome then
     watch.retry_at_ms = now_ms + retry_ms
     schedule(watch.retry_at_ms)
+  else
+    pending[telling.submission] = { pane = pane.id, kind = kind, episode = episode }
+    watch.maker_submission = telling.submission
   end
 end
 
@@ -163,14 +169,17 @@ local function escalate(pane, watch, episode, limit_ms, now_ms)
       .. "Only somebody at its pane can answer it now, so Muster tells you, once. "
       .. "`muster pane show --pane %s` brings it forward.",
     shown(pane), maker and shown(maker) or pane.maker, span(now_ms - pane.block_since_ms), name(pane))
-  local submission = muster.tell_person{
-    op = "escalate", about = pane.id, block = pane.block_since_ms, body = body,
+  local telling = muster.tell_person{
+    operation = "escalate:" .. pane.id .. ":" .. pane.block_since_ms,
+    about = pane.id, expect = pane:expect("block"), body = body,
   }
-  if submission then
-    pending[submission] = { pane = pane.id, kind = "person", episode = episode }
-    watch.person_submission = submission
-  else
+  if telling.outcome and telling.submission then
+    remember_told(pane:store(), "person", episode)
+  elseif telling.outcome then
     schedule(now_ms + retry_ms)
+  else
+    pending[telling.submission] = { pane = pane.id, kind = "person", episode = episode }
+    watch.person_submission = telling.submission
   end
 end
 
@@ -233,9 +242,11 @@ local function close_orphan(pane, now_ms)
     schedule(at_ms)
     return false
   end
-  local submission = pane:close_orphan{ op = "close", expect_rest_since_ms = pane.rest_since_ms }
-  if submission then
-    pending[submission] = { pane = pane.id, kind = "close" }
+  local closing = pane:close_orphan{
+    operation = "close:" .. pane.id, expect = pane:expect("orphan", "rest"),
+  }
+  if closing.submission and not closing.outcome then
+    pending[closing.submission] = { pane = pane.id, kind = "close" }
   end
   schedule(now_ms + retry_ms)
   return true
@@ -277,15 +288,19 @@ local function orphan_notice(orphan, now_ms)
     end
     muster.store:set(key, draft)
   end
-  local submission = muster.tell_person{
-    op = "orphans", about = orphan.maker, orphaned_at_ms = orphan.since_ms,
-    body = draft, delivery_key = key,
+  -- The key names the maker and when it closed, so it is the notice's operation too.
+  local telling = muster.tell_person{
+    operation = key, about = orphan.maker, body = draft,
+    expect = { orphan = { since_ms = orphan.since_ms } },
   }
-  if submission then
-    orphan.submission = submission
-    pending[submission] = { kind = "orphans", orphan = orphan, key = key }
-  else
+  if telling.outcome and telling.submission then
+    orphan.sent = true
+    muster.store:set(key, true)
+  elseif telling.outcome then
     schedule(now_ms + retry_ms)
+  else
+    orphan.submission = telling.submission
+    pending[telling.submission] = { kind = "orphans", orphan = orphan, key = key }
   end
 end
 
@@ -348,10 +363,10 @@ muster.on("daemon.started", function(ev)
   judge_all()
 end)
 
-muster.on("intent.done", function(ev)
-  local request = pending[ev.id]
+muster.on("intent.ended", function(ev)
+  local request = pending[ev.submission]
   if not request then return end
-  pending[ev.id] = nil
+  pending[ev.submission] = nil
   local done = ev.outcome == "done"
   local watch = watches[request.pane]
   if request.kind == "orphans" then
@@ -365,9 +380,9 @@ muster.on("intent.done", function(ev)
     local pane = muster.pane(request.pane)
     if request.kind == "person" then
       watch.person_submission = nil
-      if pane and (done or ev.reason == "already_told") then
+      if pane and done then
         remember_told(pane:store(), "person", request.episode)
-        if done then muster.log.info("escalated", { helper = request.pane }) end
+        if not ev.already then muster.log.info("escalated", { helper = request.pane }) end
       end
     else
       watch.maker_submission = nil
@@ -380,14 +395,14 @@ muster.on("intent.done", function(ev)
         end
         muster.log.info("told", { helper = request.pane, maker = watch.maker, need = request.kind })
       elseif not done and watch.kind == request.kind and watch.episode == request.episode then
-        if pane and (ev.reason == "maker_busy" or ev.reason == "unreachable") then
+        if pane and (ev.guard == "out_of_reach" or ev.reason == "unreachable") then
           hold_notice(pane, watch)
         end
         watch.retry_at_ms = muster.now_ms() + retry_ms
       end
     end
   end
-  if done or ev.reason == "already_told" then
+  if done then
     judge_all()
   else
     local retry_at_ms = muster.now_ms() + retry_ms
