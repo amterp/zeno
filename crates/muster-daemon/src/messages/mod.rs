@@ -81,34 +81,16 @@ pub(crate) use presence::agent_to_come;
 pub(crate) use typist::Dispatched;
 pub(crate) use waits::{Declared, Over, exists as process_exists, limit as wait_limit};
 
-pub(crate) fn plugin_busy(shared: &Shared, participant: &str) -> muster_lua::host::Busy {
-    let panes = Panes::of(shared);
-    let messages = shared.messages();
-    let service = &messages.service;
-    let pane = service.participant(participant).and_then(|member| member.pane.as_deref());
-    let local = pane
-        .filter(|pane| panes.exists(pane))
-        .or_else(|| panes.exists(participant).then_some(participant));
-    local.map_or_else(
-        || messages.helper_facts.busy_elsewhere(participant),
-        |pane| makers::local_hearing(service, &panes, pane, now_ms()),
-    )
-}
-
 pub(crate) fn plugin_holdings(shared: &Shared) -> Vec<muster_lua::host::Holding> {
-    let mut holdings = {
-        let messages = shared.messages();
-        let mut holdings = messages.plugin_holdings();
-        for held in &mut holdings {
-            held.member_callsign = messages.service.callsign_of(&held.member).map(str::to_string);
-        }
-        holdings
-    };
-    if holdings.iter().any(|held| held.pane_facts.as_ref().is_some_and(|facts| facts.epoch == 0)) {
+    let mut holdings = shared.messages().plugin_holdings();
+    if holdings
+        .iter()
+        .any(|held| held.revision.is_some_and(|revision| revision.link_generation == 0))
+    {
         let panes = Panes::of(shared);
         for held in &mut holdings {
-            if let Some(facts) = held.pane_facts.as_mut().filter(|facts| facts.epoch == 0) {
-                facts.drawn_ms_ago = held.pane.as_deref().and_then(|id| {
+            if held.revision.is_some_and(|revision| revision.link_generation == 0) {
+                held.delivery.drawn_ms_ago = held.pane.as_deref().and_then(|id| {
                     let drawn = panes.get(id)?.drawn_at()?;
                     Some(u64::try_from(drawn.elapsed().as_millis()).unwrap_or(u64::MAX))
                 });
@@ -397,36 +379,18 @@ impl Messages {
         self.holdings.entries()
     }
 
-    /// Every group this daemon keeps or copies, as a plugin reads it; `here` is this daemon's id.
-    pub(crate) fn plugin_groups(&self, here: &str) -> Vec<muster_lua::host::Group> {
-        let summaries = self.service.groups();
-        let own = self.api.source().daemon;
-        summaries
-            .iter()
-            .map(|summary| {
-                let home = summary.home.as_ref().map_or_else(
-                    || muster_lua::host::GroupHome {
-                        daemon: own.clone(),
-                        machine: here.to_string(),
-                    },
-                    |machine| muster_lua::host::GroupHome {
-                        daemon: self
-                            .api
-                            .linked
-                            .named(machine)
-                            .and_then(|link| link.machine.source)
-                            .map_or_else(String::new, |source| source.daemon),
-                        machine: machine.clone(),
-                    },
-                );
-                let mut group = crate::plugins::plugin_group(summary, home);
-                for member in &mut group.members {
-                    member.pane =
-                        self.service.participant(&member.name).and_then(|held| held.pane.clone());
+    pub(crate) fn plugin_groups(&self, world: &mut muster_lua::host::World) {
+        for summary in self.service.groups() {
+            let record = self.published.group_of(&summary, self.service.human_place(&summary.name));
+            for member in &record.members {
+                if let Some(pane) =
+                    self.service.participant(member).and_then(|held| held.pane.as_ref())
+                {
+                    world.participants.insert(member.clone(), pane.clone());
                 }
-                group
-            })
-            .collect()
+            }
+            world.groups.push(muster_lua::host::Group { record, owned: summary.home.is_none() });
+        }
     }
 
     /// What the API's subscribers have been told of the messages, brought up to date.

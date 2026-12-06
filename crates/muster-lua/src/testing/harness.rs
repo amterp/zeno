@@ -11,10 +11,10 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::host::RecordingHost;
+use super::{FixtureGroup as Group, FixturePane as Pane};
 use crate::host::{
-    Activity, Busy, Clock, Episode, FakeClock, Group, Holding, Json, JsonMap, Kind, Machine,
-    Observation, Orphan, Pane, PaneState, Person, PluginStore, Settings, StateSource, Subject,
-    Work,
+    Activity, Busy, Clock, Episode, FakeClock, Holding, Json, JsonMap, Kind, Machine, Observation,
+    Orphan, PaneState, Person, PluginStore, Settings, StateSource, Subject, Work,
 };
 use crate::loader::PluginSource;
 use crate::plugin::{Captured, Limits, Logged};
@@ -169,9 +169,10 @@ impl Harness {
         {
             let mut recorded = host.recorded();
             recorded.world.machine = Machine {
-                id: "local".to_string(),
+                daemon: "local".to_string(),
                 name: "local".to_string(),
                 home: "/home/test".to_string(),
+                version: "test".into(),
             };
             recorded.world.person = Person { in_reach: true, name: "person".to_string() };
             recorded.now_ms = clock.now_ms();
@@ -311,7 +312,7 @@ impl Harness {
     }
 
     fn about(&self, kind: Kind, pane: &Pane) -> Observation {
-        Observation::about(kind, pane, self.now_ms())
+        Observation::about(kind, &pane.project().expect("valid fixture pane"), self.now_ms())
     }
 
     pub fn pane(&mut self, given: &JsonMap) -> Result<Pane, String> {
@@ -335,7 +336,7 @@ impl Harness {
         {
             let mut recorded = self.host.recorded();
             if pane.machine.is_empty() {
-                pane.machine.clone_from(&recorded.world.machine.id);
+                pane.machine.clone_from(&recorded.world.machine.daemon);
             }
             if pane.directory.is_empty() {
                 pane.directory = format!("{}/project", recorded.world.machine.home);
@@ -348,6 +349,7 @@ impl Harness {
             if taken {
                 return Err(format!("t.pane: `{}` is already open", pane.callsign));
             }
+            pane.project().map_err(|error| format!("t.pane: {error}"))?;
             recorded.world.closed.retain(|closed| *closed != pane.id);
             recorded.world.panes.push(pane.clone());
         }
@@ -374,11 +376,12 @@ impl Harness {
             group.home.machine.clone_from(&recorded.world.machine.name);
         }
         if group.home.daemon.is_empty() && group.owned {
-            group.home.daemon.clone_from(&recorded.world.machine.id);
+            group.home.daemon.clone_from(&recorded.world.machine.daemon);
         }
         for member in &mut group.members {
             member.pane = recorded.world.pane(&member.name).map(|pane| pane.id.clone());
         }
+        group.project().map_err(|error| format!("t.group: {error}"))?;
         recorded.world.groups.retain(|earlier| earlier.group != group.group);
         recorded.world.groups.push(group.clone());
         Ok(group)
@@ -731,7 +734,12 @@ impl Harness {
     pub fn busy(&mut self, participant: &str, answer: &str) -> Result<(), String> {
         let busy = Busy::parse(answer)
             .ok_or_else(|| format!("t.busy: `{answer}` is not busy, free or unknown"))?;
-        self.host.recorded().busy.insert(participant.to_string(), busy);
+        let in_reach = match busy {
+            Busy::Busy => Some(false),
+            Busy::Free => Some(true),
+            Busy::Unknown => None,
+        };
+        self.change(participant, |pane| pane.in_reach = in_reach)?;
         let changed = Observation::new(Kind::BusyChanged, Subject::None, self.now_ms())
             .with("participant", participant)
             .with("busy", answer);

@@ -903,9 +903,12 @@ version = "0.30.0"
 dependencies = [
  "libc",
  "mlua",
+ "muster-api",
  "muster-core",
  "muster-msg",
  "muster-verbs",
+ "prost",
+ "prost-reflect",
  "serde",
  "serde_json",
  "toml",

@@ -193,7 +193,7 @@ impl Published {
         })
     }
 
-    fn group_of(&self, summary: &GroupSummary, place: Option<u64>) -> api::Group {
+    pub(crate) fn group_of(&self, summary: &GroupSummary, place: Option<u64>) -> api::Group {
         let home = match &summary.home {
             Some(machine) => api::Home { daemon: String::new(), machine: machine.clone() },
             None => self.here.clone(),

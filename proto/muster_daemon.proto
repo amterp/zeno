@@ -3981,6 +3981,7 @@ message Expect {
     uint64 epoch = 5;
     // The caller's copy was of a member whose machine could not be reached.
     bool stale = 6;
+    uint64 member_instance = 7;
   }
   Holding holding = 9;
   // The member must hold nothing unread.
@@ -4115,6 +4116,8 @@ message MemberHolding {
   // Raised each time the link comes up, from the sender's clock, so it only rises.
   uint64 epoch = 15;
   PaneFacts pane_facts = 16;
+  optional string held_kind = 17;
+  uint64 member_instance = 18;
 
   message PaneFacts {
     MsgAnswer.Activity activity = 1;
@@ -4142,6 +4145,7 @@ message MemberHolding {
 message MemberHoldingsEnd {
   uint64 epoch = 1;
   uint32 count = 2;
+  uint64 member_instance = 3;
 }
 
 // One frame of a connection of `muster_api.proto` carried over the link, so that each daemon

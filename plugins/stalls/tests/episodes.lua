@@ -3,7 +3,7 @@ local t = require("muster.test")
 local function setup(options)
   options = options or {}
   t.config{ after = "2s", worked_after = "8s", escalate_after = "8s", long_block_after = "20s" }
-  local pane = t.pane{ callsign = "otter", owned = options.remote ~= true }
+  local pane = t.pane{ callsign = "otter", harness = "claude", owned = options.remote ~= true }
   local group = t.group{
     members = { "otter", "director", "critic" },
     owned = options.replica ~= true,
@@ -14,10 +14,24 @@ end
 
 local function held(pane, group, changes, facts)
   local entry = { pane = pane, first = 4, authors = { "director" }, woken = true }
-  entry.pane_facts = { activity = "idle", revision = 1, epoch = pane.owned and 0 or 30 }
+  local state, state_since_ms, unread_input, revision = "idle", t.now_ms(), nil, 1
   for key, value in pairs(changes or {}) do entry[key] = value end
-  for key, value in pairs(facts or {}) do entry.pane_facts[key] = value end
-  if entry.pane_facts.activity == "gone" then entry.pane_facts.activity = nil end
+  for key, value in pairs(facts or {}) do
+    if key == "activity" then state = value
+    elseif key == "state_since_ms" then state_since_ms = value
+    elseif key == "unread_input" then unread_input = value
+    elseif key == "revision" then revision = value
+    else entry[key] = value end
+  end
+  if state == "gone" then state = "unknown" end
+  if unread_input then
+    unread_input.number, unread_input.since_ms, unread_input.pid = 1, state_since_ms, 0
+  end
+  t.lifecycle(pane, {
+    state = state, state_since_ms = state_since_ms, unread_input = unread_input,
+    block_since_ms = state == "blocked" and state_since_ms or nil,
+  })
+  entry.revision = string.format("1:%x:%x", pane.owned and 0 or 30, revision)
   t.holding(pane, group, entry)
 end
 
@@ -335,7 +349,7 @@ end)
 t.case("a close by one waiting poster still tells the others", function()
   local pane, group = setup()
   held(pane, group, {
-    authors = { "director", "critic" }, closed = { by = "director", at_ms = t.now_ms() },
+    authors = { "director", "critic" }, closed = { by = { "director" }, at_ms = t.now_ms() },
   }, { activity = "gone" })
   t.advance("2s")
   finish(poster(group, "critic"))
@@ -347,7 +361,7 @@ t.case("a close first seen after the retention period is not a stall", function(
   local at_ms = t.now_ms()
   t.advance("1h")
   t.advance("1s")
-  held(pane, group, { closed = { by = "@human", at_ms = at_ms } }, { activity = "gone" })
+  held(pane, group, { closed = { by = { "@human" }, at_ms = at_ms } }, { activity = "gone" })
   t.advance("30s")
   t.expect_no_intent()
 end)
@@ -357,8 +371,7 @@ t.case("only the group's home judges a linked member", function()
   held(pane, group)
   t.advance("2s")
   local said = poster(group)
-  t.eq(said.expect.holding.epoch, 30)
-  t.eq(said.expect.holding.revision, 1)
+  t.eq(said.expect.holding.revision, "1:1e:1")
 end)
 
 t.case("the home cannot judge an older member daemon's incomplete holding facts", function()

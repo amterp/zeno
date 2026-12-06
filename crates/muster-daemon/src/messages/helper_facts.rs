@@ -182,37 +182,37 @@ impl Facts {
     pub(crate) fn apply(&self, world: &mut World) {
         world.person.in_reach = self.person_in_reach;
         for pane in world.panes.iter_mut().filter(|pane| pane.owned) {
-            let Some(observed) = self.panes.get(&pane.id) else { continue };
+            let Some(observed) = self.panes.get(&pane.record.pane) else { continue };
             let facts = &observed.pane;
             let maker =
                 facts.maker.as_ref().or_else(|| facts.orphan.as_ref().map(|orphan| &orphan.maker));
-            if maker != pane.maker.as_ref() || facts.orphan.is_some() != pane.orphan.is_some() {
+            if maker != pane.record.maker.as_ref()
+                || facts.orphan.is_some() != pane.record.orphan.is_some()
+                || pane.record.orphan.as_ref().is_some_and(|orphan| orphan.kept)
+            {
                 continue;
             }
-            pane.activity = facts.activity;
-            pane.turn.serial = facts.turn.serial;
-            pane.turn.typed_by.clone_from(&facts.turn.typed_by);
-            if pane.wait.as_ref().is_none_or(|wait| wait.number.is_none()) {
-                pane.wait.clone_from(&facts.wait);
-            }
-            if let Some(orphan) = &mut pane.orphan {
-                orphan.called = facts.orphan.as_ref().and_then(|orphan| orphan.called.clone());
-            }
-            pane.maker_busy = facts.can_hear;
-            pane.work_since_ms = facts.work_since_ms;
-            pane.block_since_ms = facts.block_since_ms;
-            pane.rest_since_ms = facts.rest.map(|rest| rest.since_ms);
-            pane.last_post_ms = facts.last_post_ms;
-            pane.asked_since_post = facts.asked_since_post;
-            pane.facts.insert("lifecycle_revision".into(), Json::from(observed.revision));
-            pane.facts.insert("wait_noticed".into(), Json::from(facts.wait_noticed));
+            let legacy = &mut pane.legacy;
+            legacy.activity = facts.activity;
+            legacy.turn.serial = facts.turn.serial;
+            legacy.turn.typed_by.clone_from(&facts.turn.typed_by);
+            legacy.wait.clone_from(&facts.wait);
+            legacy.orphan_called = facts.orphan.as_ref().and_then(|orphan| orphan.called.clone());
+            legacy.maker_busy = facts.can_hear;
+            legacy.work_since_ms = facts.work_since_ms;
+            legacy.block_since_ms = facts.block_since_ms;
+            legacy.rest_since_ms = facts.rest.map(|rest| rest.since_ms);
+            legacy.last_post_ms = facts.last_post_ms;
+            legacy.asked_since_post = facts.asked_since_post;
+            legacy.facts.insert("lifecycle_revision".into(), Json::from(observed.revision));
+            legacy.facts.insert("wait_noticed".into(), Json::from(facts.wait_noticed));
             if let Some(ran_out) = &facts.wait_ran_out {
-                pane.facts.insert("wait_ran_out".into(), Json::from(ran_out.clone()));
+                legacy.facts.insert("wait_ran_out".into(), Json::from(ran_out.clone()));
                 let limit_ms = u64::try_from(super::waits::limit().as_millis()).unwrap_or(u64::MAX);
-                pane.facts.insert("wait_limit_ms".into(), Json::from(limit_ms));
+                legacy.facts.insert("wait_limit_ms".into(), Json::from(limit_ms));
             }
             if let Some(old_notice) = facts.old_notice {
-                pane.facts.insert("maker_told".into(), Json::from(old_notice.as_str()));
+                legacy.facts.insert("maker_told".into(), Json::from(old_notice.as_str()));
             }
         }
     }

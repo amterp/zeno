@@ -482,6 +482,7 @@ fn expect_out(peer: &Peer, expect: &Expect) -> proto::Expect {
                 first: holding.first,
                 revision: holding.revision,
                 epoch: holding.epoch,
+                member_instance: holding.member_instance,
                 stale: holding.stale,
             }),
             Some(Want::Absent) | None => None,
@@ -542,6 +543,7 @@ fn expect_in(said: proto::Expect) -> Option<Expect> {
                 first: holding.first,
                 revision: holding.revision,
                 epoch: holding.epoch,
+                member_instance: holding.member_instance,
                 stale: holding.stale,
             })),
             None => said.no_holding.then_some(Want::Absent),
@@ -564,6 +566,7 @@ mod tests {
             first: 4,
             revision: 5,
             epoch: 6,
+            member_instance: 7,
             stale: false,
         }
     }

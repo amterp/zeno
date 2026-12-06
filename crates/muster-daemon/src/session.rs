@@ -5135,19 +5135,17 @@ impl Session {
 
     /// Every pane this daemon runs, and every closed one it can still reopen, as a plugin reads
     /// them; `machine` is this daemon's id.
-    pub(crate) fn plugin_world(&self, machine: &str) -> muster_lua::host::World {
+    pub(crate) fn plugin_world(
+        &self,
+        source: &muster_api::Source,
+        machine: &str,
+    ) -> muster_lua::host::World {
         let now_ms = state_since::now_ms();
-        let manifests = self.detecting.manifests();
         let panes = self
             .panes
             .iter()
             .map(|pane| {
                 let record = &pane.record;
-                let compact_focus = record.harness.as_deref().is_some_and(|agent| {
-                    manifests.as_deref().is_some_and(|manifests| {
-                        manifests.compaction_takes_focus(&muster_detect::Agent::new(agent))
-                    })
-                });
                 let hidden = self.tab_of(&record.pane).is_some_and(|tab| self.tabs[tab].hidden);
                 let helpers = self
                     .panes
@@ -5162,14 +5160,12 @@ impl Session {
                     })
                     .collect();
                 let mut observed =
-                    crate::plugins::plugin_pane(record, machine, hidden, helpers, compact_focus);
-                observed.last_input_at_ms = observed
+                    crate::plugins::plugin_pane(record, source, machine, hidden, helpers);
+                observed.record.last_input_at_ms = observed
+                    .record
                     .last_input_at_ms
                     .max(pane.body.terminal().and_then(|terminal| terminal.io.last_input_at_ms()));
-                observed.block_since_ms = pane.dialog().map(|block| block.since_ms);
-                if !Self::closes_once_idle(pane) {
-                    observed.orphan = None;
-                }
+                observed.legacy.block_since_ms = pane.dialog().map(|block| block.since_ms);
                 observed
             })
             .collect();
@@ -6829,7 +6825,7 @@ impl Session {
         if (record.episodes(), record.state_since_ms) != before {
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record.clone()) }));
         }
-        let seen = crate::plugins::plugin_pane(&record, "", false, Vec::new(), false);
+        let seen = crate::plugins::plugin_pane(&record, &self.api.source(), "", false, Vec::new());
         numbered.check(&muster_lua::host::pane_facts(&seen))
     }
 
@@ -8263,7 +8259,7 @@ impl Session {
     pub(crate) fn resolve_plugin_pane(
         &self,
         name: &str,
-        linked: &[muster_lua::host::Pane],
+        linked: &[(muster_api::Pane, String)],
     ) -> Result<String, Reply> {
         use muster_core::pane_address::{self, Address, Candidate};
 
@@ -8274,11 +8270,11 @@ impl Session {
             machine: "local",
             former: &pane.record.former_names,
         });
-        let remote = linked.iter().map(|pane| Candidate {
-            pane: &pane.id,
-            name: (!pane.name.is_empty()).then_some(pane.name.as_str()),
-            callsign: (!pane.callsign.is_empty()).then_some(pane.callsign.as_str()),
-            machine: &pane.machine,
+        let remote = linked.iter().map(|(pane, machine)| Candidate {
+            pane: &pane.pane,
+            name: pane.name.as_deref(),
+            callsign: pane.callsign.as_deref(),
+            machine,
             former: &[],
         });
         let candidates: Vec<_> = local.chain(remote).collect();
@@ -8795,7 +8791,8 @@ fn expect_holds(record: &proto::Pane, expect: &Expect) -> Result<(), Refused> {
 
 /// The facts a guard compares that a pane's own record holds, named as a plugin reads them.
 fn record_facts(record: &proto::Pane) -> PaneFacts {
-    let pane = crate::plugins::plugin_pane(record, "", false, Vec::new(), false);
+    let pane =
+        crate::plugins::plugin_pane(record, &muster_api::Source::default(), "", false, Vec::new());
     PaneFacts { episodes: BTreeMap::new(), ..muster_lua::host::pane_facts(&pane) }
 }
 

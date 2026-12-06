@@ -134,8 +134,8 @@ pub(crate) fn pane_is(shared: &Shared, pane: &str, expect: &Expect) -> Result<()
         let facts = shared.lock().record_facts(pane);
         return facts.map_or(Err(first), |facts| expect.of_the_record().check(&facts));
     }
-    let mut world = shared.lock().plugin_world(HERE);
-    world.panes.retain(|seen| seen.id == pane);
+    let mut world = shared.lock().plugin_world(&shared.api.source(), HERE);
+    world.panes.retain(|seen| seen.record.pane == pane);
     shared.messages().helper_facts.apply(&mut world);
     world.panes.first().map_or(Err(first), |seen| expect.check(&host::pane_facts(seen)))
 }

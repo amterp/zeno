@@ -292,9 +292,11 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
 
 fn machine_of(shared: &Weak<Shared>) -> Machine {
     let Some(shared) = shared.upgrade() else { return Machine::default() };
+    let machine = shared.api.machine();
     Machine {
-        id: shared.api.source().daemon,
-        name: shared.api.machine().name,
+        daemon: machine.source.map_or_else(String::new, |source| source.daemon),
+        name: machine.name,
+        version: machine.version,
         home: std::env::var("HOME").unwrap_or_default(),
     }
 }
@@ -536,6 +538,9 @@ impl Worker {
                 }
             }
             self.runtime.reconcile_records();
+            // Restore can finish after the worker took its batch. Deliver the remaining openings
+            // before the first overdue timer runs.
+            self.drain();
         }
         false
     }
@@ -1028,7 +1033,7 @@ fn report(status: &PluginStatus, replaced: bool) -> proto::PluginReport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use muster_lua::host::{Busy, Called, Holding, Host, Intent, Pane, PluginStore, World};
+    use muster_lua::host::{Called, Host, Intent, LegacyPane, Pane, PluginStore, World};
     use muster_lua::store::{Stored, StoredTimer};
 
     struct RestoredHost;
@@ -1036,15 +1041,17 @@ mod tests {
     impl Host for RestoredHost {
         fn world(&self) -> World {
             World {
-                panes: vec![Pane { id: "late".to_string(), owned: true, ..Pane::default() }],
+                panes: vec![Pane {
+                    record: muster_api::Pane {
+                        pane: "late".to_string(),
+                        ..muster_api::Pane::default()
+                    },
+                    owned: true,
+                    machine: String::new(),
+                    legacy: LegacyPane::default(),
+                }],
                 ..World::default()
             }
-        }
-        fn holding(&self) -> Vec<Holding> {
-            Vec::new()
-        }
-        fn busy(&self, _: &str) -> Busy {
-            Busy::Unknown
         }
         fn call(&self, _: &PluginId, _: &str, _: Intent) -> Called {
             unreachable!("test plugin submits no intents")

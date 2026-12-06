@@ -49,7 +49,7 @@ pub(crate) struct Watch {
 fn matching(filter: &Filter, world: &World) -> BTreeSet<String> {
     let home = world.machine.home.as_str();
     let matched = world.panes.iter().filter(|pane| filter.matches(pane, home));
-    matched.map(|pane| pane.id.clone()).collect()
+    matched.map(|pane| pane.record.pane.clone()).collect()
 }
 
 impl Watch {
@@ -89,7 +89,7 @@ impl Watch {
             (Some(filter), Some(pane)) => world
                 .panes
                 .iter()
-                .any(|open| open.id == pane && filter.matches(open, &world.machine.home)),
+                .any(|open| open.record.pane == pane && filter.matches(open, &world.machine.home)),
             _ => false,
         }
     }
@@ -162,7 +162,7 @@ impl Watch {
 
         match (&self.filter, about) {
             (Some(filter), Some(pane)) => {
-                let open = world.panes.iter().find(|open| open.id == pane);
+                let open = world.panes.iter().find(|open| open.record.pane == pane);
                 let matches_now =
                     open.is_some_and(|open| filter.matches(open, &world.machine.home));
                 let was_matching = self.matching.contains(pane);
@@ -183,9 +183,11 @@ impl Watch {
                     let members = world
                         .groups
                         .iter()
-                        .filter(|kept| kept.group == *group)
-                        .flat_map(|kept| &kept.members)
-                        .filter_map(|member| member.pane.clone())
+                        .filter(|kept| kept.record.group == *group)
+                        .flat_map(|kept| &kept.record.members)
+                        .filter_map(|member| {
+                            world.pane(member).map(|pane| pane.record.pane.clone())
+                        })
                         .filter(|pane| self.matching.contains(pane));
                     let members: Vec<String> = members.collect();
                     self.marked.extend(members.into_iter().map(Some));
@@ -208,8 +210,9 @@ impl Watch {
             return;
         }
         let link_machine = observation.body.get("machine").and_then(Json::as_str);
-        let machine_of =
-            |pane: &str| world.panes.iter().find(|open| open.id == pane).map(|open| &open.machine);
+        let machine_of = |pane: &str| {
+            world.panes.iter().find(|open| open.record.pane == pane).map(|open| &open.machine)
+        };
         let mut owed = Vec::new();
         for (run, asked) in &mut self.asked {
             let mut wanted = asked.panes.iter().any(|pane| match about {

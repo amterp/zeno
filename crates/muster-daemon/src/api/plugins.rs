@@ -137,7 +137,7 @@ impl Api {
 
     pub(crate) fn reconcile_plugin_records(&self, world: &World, at_ms: u64) {
         self.update_plugin_panes(at_ms, |pane| {
-            Some(if world.panes.iter().any(|open| open.id == pane && open.owned) {
+            Some(if world.panes.iter().any(|open| open.record.pane == pane && open.owned) {
                 RecordPane::Open
             } else if world.closed.iter().any(|closed| closed == pane) {
                 RecordPane::Closed

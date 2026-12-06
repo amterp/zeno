@@ -635,14 +635,41 @@ impl Linked {
             .map(Reaching::of)
     }
 
-    /// Every pane the linked machines run, as a plugin here reads it.
-    pub(crate) fn plugin_panes(&self) -> Vec<muster_lua::host::Pane> {
+    pub(crate) fn extend_plugin_world(&self, world: &mut muster_lua::host::World) {
+        use muster_lua::host::{Group, MachineStatus};
+
         let view = self.view();
-        view.machines
+        for held in view.machines.values() {
+            world.panes.extend(
+                held.panes
+                    .values()
+                    .map(|pane| crate::plugins::mirrored_pane(pane, &held.peer.name)),
+            );
+            let daemon = held.source().daemon;
+            for group in held.groups.values() {
+                let record = followed::group(&held.peer, &daemon, group);
+                if !world.groups.iter().any(|group| group.record.group == record.group) {
+                    world.groups.push(Group { record, owned: false });
+                }
+            }
+            world.machines.push(MachineStatus {
+                daemon,
+                name: held.peer.name.clone(),
+                version: held.machine.version.clone(),
+                state: held
+                    .state
+                    .as_str_name()
+                    .trim_start_matches("SOURCE_STATE_")
+                    .to_ascii_lowercase(),
+            });
+        }
+    }
+
+    pub(crate) fn pane_records(&self) -> Vec<(api::Pane, String)> {
+        self.view()
+            .machines
             .values()
-            .flat_map(|held| {
-                held.panes.values().map(|pane| crate::plugins::mirrored_pane(pane, &held.peer.name))
-            })
+            .flat_map(|held| held.panes.values().map(|pane| (pane.clone(), held.peer.name.clone())))
             .collect()
     }
 

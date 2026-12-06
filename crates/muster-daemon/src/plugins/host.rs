@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, Weak};
 use muster_core::diagnostics::poison;
 
 use muster_lua::host::{
-    Bound, Busy, Called, Clock, Holding, Host, Intent, Machine, PluginId, Publication, RecordPane,
+    Bound, Called, Clock, Host, Intent, Machine, MachineStatus, PluginId, Publication, RecordPane,
     Refused, World,
 };
 
@@ -24,45 +24,22 @@ impl Host for DaemonHost {
     fn world(&self) -> World {
         let Some(shared) = self.shared.upgrade() else { return World::default() };
         // One lock at a time, each let go before the next is taken.
-        let mut world = shared.lock().plugin_world(&self.machine.id);
-        world.panes.extend(shared.api.linked.plugin_panes());
+        let mut world = shared.lock().plugin_world(&shared.api.source(), &self.machine.name);
         {
             let messages = shared.messages();
-            world.groups = messages.plugin_groups(&self.machine.id);
+            messages.plugin_groups(&mut world);
             messages.helper_facts.apply(&mut world);
         }
-        // A member here has its participant's pane. A member elsewhere may be named for its
-        // pane, so look for that id or callsign on the member's link.
-        for group in &mut world.groups {
-            for member in group.members.iter_mut().filter(|member| member.pane.is_none()) {
-                let qualified = muster_msg::split_machine(&member.name);
-                member.pane = world
-                    .panes
-                    .iter()
-                    .find(|pane| match qualified {
-                        Some((name, machine)) => {
-                            !pane.owned
-                                && pane.machine == machine
-                                && (pane.id == name || pane.callsign == name)
-                        }
-                        None => pane.owned && pane.callsign == member.name,
-                    })
-                    .map(|pane| pane.id.clone());
-            }
-        }
         world.machine = self.machine.clone();
+        world.machines.push(MachineStatus {
+            daemon: self.machine.daemon.clone(),
+            name: self.machine.name.clone(),
+            version: self.machine.version.clone(),
+            state: "current".into(),
+        });
+        shared.api.linked.extend_plugin_world(&mut world);
+        world.holdings = crate::messages::plugin_holdings(&shared);
         world
-    }
-
-    fn holding(&self) -> Vec<Holding> {
-        let Some(shared) = self.shared.upgrade() else { return Vec::new() };
-        crate::messages::plugin_holdings(&shared)
-    }
-
-    fn busy(&self, participant: &str) -> Busy {
-        self.shared
-            .upgrade()
-            .map_or(Busy::Unknown, |shared| crate::messages::plugin_busy(&shared, participant))
     }
 
     fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> Called {

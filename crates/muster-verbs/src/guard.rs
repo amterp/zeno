@@ -91,9 +91,47 @@ pub struct Holding {
     pub first: u64,
     pub revision: u64,
     pub epoch: u64,
+    #[serde(default)]
+    pub member_instance: u64,
     /// The copy the caller read was of a member whose machine could not be reached.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stale: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HoldingRevision {
+    pub member_instance: u64,
+    pub link_generation: u64,
+    pub change: u64,
+}
+
+impl HoldingRevision {
+    pub fn encode(self) -> String {
+        format!("{:x}:{:x}:{:x}", self.member_instance, self.link_generation, self.change)
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        let (instance, tail) = text.split_once(':')?;
+        let (generation, change) = tail.split_once(':')?;
+        Some(Self {
+            member_instance: u64::from_str_radix(instance, 16).ok()?,
+            link_generation: u64::from_str_radix(generation, 16).ok()?,
+            change: u64::from_str_radix(change, 16).ok()?,
+        })
+    }
+}
+
+impl Serialize for HoldingRevision {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.encode())
+    }
+}
+
+impl<'de> Deserialize<'de> for HoldingRevision {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        Self::parse(&value).ok_or_else(|| serde::de::Error::custom("invalid holding revision"))
+    }
 }
 
 /// The `expect` guard: fields of one pane with the values the caller saw, and a holding. A field
@@ -410,6 +448,7 @@ mod tests {
                 first: 3,
                 revision: 2,
                 epoch: 1,
+                member_instance: 7,
                 stale: false,
             })),
             ..Expect::default()

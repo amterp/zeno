@@ -34,7 +34,7 @@ pub(crate) use settings::{
     COMPACTION, PaneAt as PluginSettingsPane, Placed as PlacedPluginSettings,
     Pushed as PushedPluginSettings,
 };
-pub(crate) use world::{group as plugin_group, mirrored as mirrored_pane, pane as plugin_pane};
+pub(crate) use world::{mirrored as mirrored_pane, pane as plugin_pane};
 
 use crate::session::{Reply, Shared};
 use crate::verbs::Verbs;

@@ -4,12 +4,15 @@
 //! a fresh [`Runtime`](crate::Runtime) holding the plugin, a fake clock, a store in memory and a
 //! host that records. Nothing sleeps, and nothing reaches the network or the disk.
 
+mod fixtures;
 mod harness;
 mod host;
 mod library;
+mod project;
 
 use mlua::chunk::ChunkMode;
 
+pub use fixtures::{FixtureGroup, FixturePane, FixtureWorld, GroupHome, Member};
 pub use harness::Harness;
 pub use host::{Drawn, Record, Recorded, RecordingHost, Submission};
 

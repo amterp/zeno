@@ -460,8 +460,7 @@ fn scalar_to_json(scalar: &Scalar) -> Json {
     }
 }
 
-/// The holding a guard names, from a holding `muster.holding()` returned or a table of the six
-/// fields compared. A holding read keeps its revision and epoch among its pane's facts.
+/// Reads the identity and revision from a holding or a copy of its guard fields.
 fn holding_from(what: &str, fields: &JsonMap) -> mlua::Result<Holding> {
     let missing = |key: &str| {
         wrong(format!(
@@ -471,17 +470,19 @@ fn holding_from(what: &str, fields: &JsonMap) -> mlua::Result<Holding> {
     let text = |key: &str| {
         fields.get(key).and_then(Json::as_str).map(str::to_string).ok_or_else(|| missing(key))
     };
-    let facts = fields.get("pane_facts").and_then(Json::as_object);
-    let whole = |key: &str| {
-        let own = fields.get(key).or_else(|| facts.and_then(|facts| facts.get(key)));
-        own.and_then(Json::as_u64).ok_or_else(|| missing(key))
-    };
+    let group = text("group")?;
+    let member = text("member")?;
+    let first = fields.get("first").and_then(Json::as_u64).ok_or_else(|| missing("first"))?;
+    let revision = muster_verbs::HoldingRevision::parse(&text("revision")?).ok_or_else(|| {
+        wrong(format!("{what}: `expect.holding.revision` must come from a holding"))
+    })?;
     Ok(Holding {
-        group: text("group")?,
-        member: text("member")?,
-        first: whole("first")?,
-        revision: whole("revision")?,
-        epoch: whole("epoch")?,
+        group,
+        member,
+        first,
+        revision: revision.change,
+        member_instance: revision.member_instance,
+        epoch: revision.link_generation,
         stale: fields.get("stale").and_then(Json::as_bool).unwrap_or(false),
     })
 }
@@ -609,7 +610,15 @@ pub(crate) fn expect_to_json(expect: &Expect) -> Json {
     }
     match &expect.holding {
         Some(Want::Is(holding)) => {
-            let holding = serde_json::to_value(holding).unwrap_or(Json::Null);
+            let revision = muster_verbs::HoldingRevision {
+                member_instance: holding.member_instance,
+                link_generation: holding.epoch,
+                change: holding.revision,
+            };
+            let holding = serde_json::json!({
+                "group": holding.group, "member": holding.member, "first": holding.first,
+                "revision": revision, "stale": holding.stale,
+            });
             fields.insert("holding".to_string(), holding);
         }
         Some(Want::Absent) => {
@@ -1406,7 +1415,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let pane = match (pane, &world) {
                 (Some(pane), Some(world)) => {
                     // A pane that is gone is still heard of when it reopens.
-                    Some(world.pane(&pane).map_or(pane, |open| open.id.clone()))
+                    Some(world.pane(&pane).map_or(pane, |open| open.record.pane.clone()))
                 }
                 _ => None,
             };
@@ -1661,17 +1670,19 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "holding",
         located(lua, move |lua, ()| {
-            let holding = this.env.host().holding();
-            let holding = serde_json::to_value(&holding).map_err(mlua::Error::external)?;
+            let world = this.world();
+            let holding = serde_json::to_value(&world.holdings).map_err(mlua::Error::external)?;
             json_to_lua(lua, &holding)
         })?,
     )?;
 
     let this = Arc::clone(shared);
     raw.set(
-        "busy",
-        located(lua, move |_, participant: String| {
-            Ok(this.env.host().busy(&participant).as_str())
+        "machines",
+        located(lua, move |lua, ()| {
+            let machines =
+                serde_json::to_value(&this.world().machines).map_err(mlua::Error::external)?;
+            json_to_lua(lua, &machines)
         })?,
     )?;
 

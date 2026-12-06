@@ -1,6 +1,8 @@
 //! The pane filter `muster.panes`, `muster.watch_panes` and `muster.again` share
 //! (`docs/contracts.md`, section 5.3).
 
+use muster_api::pane::Kind;
+
 use crate::host::{Json, Pane};
 
 const FILTERS: &str = "owned, harness, state, kind, directory, maker and helper";
@@ -63,13 +65,19 @@ impl Filter {
         let is = |wanted: &Option<String>, held: Option<&str>| {
             wanted.as_deref().is_none_or(|wanted| held == Some(wanted))
         };
+        let record = &pane.record;
+        let kind = record.kind.as_ref().map(|kind| match kind {
+            Kind::Terminal(_) => "terminal",
+            Kind::Canvas(_) => "canvas",
+            Kind::Conversation(_) => "conversation",
+        });
         self.owned.is_none_or(|owned| pane.owned == owned)
-            && is(&self.harness, pane.harness.as_deref())
-            && is(&self.state, Some(pane.state.as_str()))
-            && is(&self.kind, pane.kind_fields.get("kind").and_then(Json::as_str))
-            && is(&self.maker, pane.maker.as_deref())
-            && self.helper.is_none_or(|helper| pane.maker.is_some() == helper)
-            && self.directory.as_deref().is_none_or(|wanted| under(&pane.directory, wanted, home))
+            && is(&self.harness, record.harness.as_deref())
+            && self.state.as_deref().is_none_or(|state| pane.state_word() == state)
+            && is(&self.kind, kind)
+            && is(&self.maker, record.maker.as_deref())
+            && self.helper.is_none_or(|helper| record.maker.is_some() == helper)
+            && self.directory.as_deref().is_none_or(|wanted| under(&record.directory, wanted, home))
     }
 }
 
@@ -88,16 +96,21 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::host::PaneState;
+    use crate::host::LegacyPane;
 
     fn pane() -> Pane {
         Pane {
-            id: "p1".to_string(),
-            directory: "/home/test/src/muster".to_string(),
-            harness: Some("claude".to_string()),
-            state: PaneState::Idle,
-            maker: Some("p0".to_string()),
-            ..Pane::default()
+            record: muster_api::Pane {
+                pane: "p1".to_string(),
+                directory: "/home/test/src/muster".to_string(),
+                harness: Some("claude".to_string()),
+                state: muster_api::PaneState::Idle.into(),
+                maker: Some("p0".to_string()),
+                ..muster_api::Pane::default()
+            },
+            owned: true,
+            machine: String::new(),
+            legacy: LegacyPane::default(),
         }
     }
 

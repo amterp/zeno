@@ -18,11 +18,11 @@ use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_daemon_proto::version;
 use muster_lua::host::{
-    Activity, Closed, HeldGrid, HeldInput, Holding, HoldingPane, Kind, Observation,
-    PromptDiagnosis, PromptRead, Subject, WakeState,
+    Activity, Closed, HeldGrid, Holding, HoldingDelivery, Kind, Observation, PromptDiagnosis,
+    PromptRead, Subject, WakeState,
 };
 use muster_msg::{Peer, Presence, Ringable};
-use muster_verbs::Holding as HoldingGuard;
+use muster_verbs::{Holding as HoldingGuard, HoldingRevision};
 use proto::member_holding::{
     PaneClosed, PaneFacts, PromptDiagnosis as WireDiagnosis, PromptRead as WirePrompt,
     WakeState as WireWake,
@@ -104,6 +104,7 @@ pub(super) struct Holdings {
 /// What one machine sent of its members, in this daemon's names.
 #[derive(Debug, Default)]
 struct FromMachine {
+    instance: u64,
     /// The newest completed snapshot. Deltas use its epoch until the link reconnects.
     epoch: u64,
     entries: BTreeMap<Key, Holding>,
@@ -112,6 +113,7 @@ struct FromMachine {
 
 #[derive(Debug)]
 struct Replacement {
+    instance: u64,
     epoch: u64,
     entries: BTreeMap<Key, Holding>,
 }
@@ -139,10 +141,11 @@ impl Holdings {
         };
         let from = self.from.get(machine)?;
         let entry = from.entries.get(&(guard.group.clone(), guard.member.clone()))?;
-        let pane = entry.pane_facts.as_ref()?;
+        let revision = entry.revision?;
         (guard.first == entry.first
-            && guard.revision == pane.revision
-            && guard.epoch == pane.epoch
+            && guard.revision == revision.change
+            && guard.epoch == revision.link_generation
+            && guard.member_instance == revision.member_instance
             && guard.stale == entry.stale)
             .then_some(entry)
     }
@@ -154,44 +157,41 @@ impl Holdings {
     ) -> Option<&Holding> {
         let epoch = home.map_or(Some(0), |home| self.sent_epochs.get(home).copied())?;
         let entry = self.here.get(&(guard.group.clone(), guard.member.clone()))?;
-        let pane = entry.pane_facts.as_ref()?;
+        let revision = entry.revision?;
         (!guard.stale
             && guard.epoch == epoch
             && guard.first == entry.first
-            && guard.revision == pane.revision)
+            && guard.member_instance == revision.member_instance
+            && guard.revision == revision.change)
             .then_some(entry)
     }
 
-    fn stamp(&mut self, entries: &mut [Holding]) {
+    fn stamp(&mut self, entries: &mut [Holding], instance: u64) {
         for entry in entries {
             let before = self.here.get(&key_of(entry));
-            let revision =
-                before.and_then(|held| held.pane_facts.as_ref()).map(|pane| pane.revision);
-            if let Some(pane) = &mut entry.pane_facts {
-                pane.revision = revision.unwrap_or(0);
-                if let Some(prior) = before
-                    .filter(|before| before.first == entry.first)
-                    .and_then(|before| before.pane_facts.as_ref())
-                {
-                    pane.previously_told = prior.previously_told;
-                    pane.previously_escalated = prior.previously_escalated;
-                }
-                self.carried.retain(|carried| {
-                    if carried.group != entry.group || carried.name != entry.member {
-                        return true;
-                    }
-                    if carried.first == entry.first {
-                        pane.previously_told = true;
-                        pane.previously_escalated |= carried.escalated;
-                    }
-                    false
-                });
+            let mut revision = before.and_then(|held| held.revision).unwrap_or(HoldingRevision {
+                member_instance: instance,
+                ..HoldingRevision::default()
+            });
+            entry.revision = Some(revision);
+            if let Some(prior) = before.filter(|before| before.first == entry.first) {
+                entry.delivery.previously_told = prior.delivery.previously_told;
+                entry.delivery.previously_escalated = prior.delivery.previously_escalated;
             }
-            if before != Some(entry)
-                && let Some(pane) = &mut entry.pane_facts
-            {
+            self.carried.retain(|carried| {
+                if carried.group != entry.group || carried.name != entry.member {
+                    return true;
+                }
+                if carried.first == entry.first {
+                    entry.delivery.previously_told = true;
+                    entry.delivery.previously_escalated |= carried.escalated;
+                }
+                false
+            });
+            if before != Some(entry) {
                 self.revision += 1;
-                pane.revision = self.revision;
+                revision.change = self.revision;
+                entry.revision = Some(revision);
             }
         }
     }
@@ -209,17 +209,27 @@ impl Holdings {
     fn entry(
         &mut self,
         machine: &str,
+        instance: u64,
         epoch: u64,
         key: Key,
         entry: Option<Holding>,
     ) -> Option<Change> {
         let from = self.from.entry(machine.to_string()).or_default();
-        if epoch < from.epoch || from.replacement.as_ref().is_some_and(|next| epoch < next.epoch) {
+        if (instance == from.instance && epoch < from.epoch)
+            || from
+                .replacement
+                .as_ref()
+                .is_some_and(|next| instance == next.instance && epoch < next.epoch)
+        {
             return None;
         }
-        if epoch > from.epoch {
-            if from.replacement.as_ref().is_none_or(|next| next.epoch < epoch) {
-                from.replacement = Some(Replacement { epoch, entries: BTreeMap::new() });
+        if instance != from.instance || epoch > from.epoch {
+            if from
+                .replacement
+                .as_ref()
+                .is_none_or(|next| next.instance != instance || next.epoch < epoch)
+            {
+                from.replacement = Some(Replacement { instance, epoch, entries: BTreeMap::new() });
             }
             if let (Some(next), Some(entry)) = (&mut from.replacement, entry) {
                 next.entries.insert(key, entry);
@@ -237,16 +247,20 @@ impl Holdings {
     }
 
     /// Publishes the whole replacement once the sender's end marker accounts for every entry.
-    fn ended(&mut self, machine: &str, epoch: u64, count: u32) -> Vec<Change> {
+    fn ended(&mut self, machine: &str, instance: u64, epoch: u64, count: u32) -> Vec<Change> {
         let from = self.from.entry(machine.to_string()).or_default();
-        if epoch <= from.epoch {
+        if instance == from.instance && epoch <= from.epoch {
             return Vec::new();
         }
         let entries = match &from.replacement {
-            Some(next) if next.epoch == epoch && next.entries.len() == count as usize => {
+            Some(next)
+                if next.instance == instance
+                    && next.epoch == epoch
+                    && next.entries.len() == count as usize =>
+            {
                 from.replacement.take().expect("the replacement matched").entries
             }
-            Some(next) if next.epoch >= epoch => return Vec::new(),
+            Some(next) if next.instance != instance || next.epoch >= epoch => return Vec::new(),
             _ if count == 0 => {
                 from.replacement = None;
                 BTreeMap::new()
@@ -254,6 +268,7 @@ impl Holdings {
             _ => return Vec::new(),
         };
         let changed = holding_changes(&from.entries, &entries);
+        from.instance = instance;
         from.epoch = epoch;
         from.entries = entries;
         changed
@@ -314,7 +329,10 @@ impl Telling {
                 .get(machine)
                 .filter(|told| told.link.upgrade().is_some_and(|held| Arc::ptr_eq(&held, link)));
             let (epoch, frames) = if let Some(told) = told {
-                (told.epoch, changes(&told.entries, &entries, told.epoch))
+                (
+                    told.epoch,
+                    changes(&told.entries, &entries, told.epoch, shared.api.source().instance),
+                )
             } else {
                 let last = self.epochs.get(machine).copied().unwrap_or(0);
                 let epoch = crate::state_since::now_ms().max(last + 1);
@@ -325,7 +343,11 @@ impl Telling {
                     .map(|entry| Frame::MemberHolding(wire(entry, epoch)))
                     .collect();
                 let count = u32::try_from(frames.len()).unwrap_or(u32::MAX);
-                frames.push(Frame::MemberHoldingsEnd(MemberHoldingsEnd { epoch, count }));
+                frames.push(Frame::MemberHoldingsEnd(MemberHoldingsEnd {
+                    epoch,
+                    count,
+                    member_instance: shared.api.source().instance,
+                }));
                 (epoch, frames)
             };
             self.machines
@@ -352,6 +374,7 @@ fn changes(
     before: &BTreeMap<Key, Holding>,
     after: &BTreeMap<Key, Holding>,
     epoch: u64,
+    member_instance: u64,
 ) -> Vec<Frame> {
     let mut frames = Vec::new();
     for (key, entry) in after {
@@ -365,6 +388,7 @@ fn changes(
             member: member.clone(),
             holding: false,
             epoch,
+            member_instance,
             ..MemberHolding::default()
         }));
     }
@@ -372,6 +396,7 @@ fn changes(
 }
 
 fn wire(entry: &Holding, epoch: u64) -> MemberHolding {
+    let revision = entry.revision.expect("local holdings have a revision");
     let mut frame = MemberHolding {
         group: entry.group.clone(),
         member: entry.member.clone(),
@@ -385,13 +410,15 @@ fn wire(entry: &Holding, epoch: u64) -> MemberHolding {
         held_reason: entry.held_reason.clone().unwrap_or_default(),
         can_ring: entry.can_ring,
         prompt: 0,
-        maker_will_hear: entry.maker_will_hear,
+        maker_will_hear: !entry.delivery.makers.is_empty(),
         closed: entry
             .closed
             .as_ref()
-            .map(|closed| PaneClosed { by: closed.by.clone(), at_ms: closed.at_ms }),
+            .map(|closed| PaneClosed { by: closed.by.join(", "), at_ms: closed.at_ms }),
         epoch,
-        pane_facts: entry.pane_facts.as_ref().map(wire_pane),
+        pane_facts: Some(wire_pane(&entry.delivery, revision.change)),
+        held_kind: entry.delivery.held_kind.clone(),
+        member_instance: revision.member_instance,
     };
     frame.set_wake(match entry.wake {
         WakeState::None => WireWake::None,
@@ -408,7 +435,7 @@ fn wire(entry: &Holding, epoch: u64) -> MemberHolding {
     frame
 }
 
-fn wire_pane(pane: &HoldingPane) -> PaneFacts {
+fn wire_pane(pane: &HoldingDelivery, revision: u64) -> PaneFacts {
     use proto::msg_answer::Activity as WireActivity;
     let activity = match pane.activity {
         Some(Activity::Working) => WireActivity::Working,
@@ -423,11 +450,6 @@ fn wire_pane(pane: &HoldingPane) -> PaneFacts {
         state_since_ms: pane.state_since_ms,
         agent_starting: pane.agent_starting,
         makers: pane.makers.clone(),
-        unread_input: pane.unread_input.as_ref().map(|input| proto::UnreadInput {
-            bytes: input.bytes,
-            program: input.program.clone(),
-            ..proto::UnreadInput::default()
-        }),
         grid: pane.grid.as_ref().map(|grid| proto::Grid {
             cols: grid.cols,
             rows: grid.rows,
@@ -441,11 +463,12 @@ fn wire_pane(pane: &HoldingPane) -> PaneFacts {
         }),
         previously_told: pane.previously_told,
         previously_escalated: pane.previously_escalated,
-        revision: pane.revision,
+        revision,
+        ..PaneFacts::default()
     }
 }
 
-fn read_pane(peer: &Peer, epoch: u64, pane: &PaneFacts) -> HoldingPane {
+fn read_pane(peer: &Peer, pane: &PaneFacts) -> HoldingDelivery {
     use proto::msg_answer::Activity as WireActivity;
     let activity = match pane.activity() {
         WireActivity::Unspecified => None,
@@ -455,15 +478,11 @@ fn read_pane(peer: &Peer, epoch: u64, pane: &PaneFacts) -> HoldingPane {
         WireActivity::Waiting => Some(Activity::Waiting),
         WireActivity::Stuck => Some(Activity::Stuck),
     };
-    HoldingPane {
+    HoldingDelivery {
         activity,
         state_since_ms: pane.state_since_ms,
         agent_starting: pane.agent_starting,
         makers: pane.makers.iter().map(|name| peer.inward(name)).collect(),
-        unread_input: pane
-            .unread_input
-            .as_ref()
-            .map(|input| HeldInput { program: input.program.clone(), bytes: input.bytes }),
         grid: pane.grid.as_ref().map(|grid| HeldGrid { cols: grid.cols, rows: grid.rows }),
         zoomed_on: pane.zoomed_on.clone(),
         prompt_diagnosis: pane.prompt_diagnosis.as_ref().map(|diagnosis| PromptDiagnosis {
@@ -475,8 +494,6 @@ fn read_pane(peer: &Peer, epoch: u64, pane: &PaneFacts) -> HoldingPane {
         held_kind: None,
         previously_told: pane.previously_told,
         previously_escalated: pane.previously_escalated,
-        epoch,
-        revision: pane.revision,
     }
 }
 
@@ -486,7 +503,6 @@ fn read(peer: &Peer, frame: &MemberHolding) -> Holding {
         member: peer.inward(&frame.member),
         pane: Some(frame.pane.clone()).filter(|pane| !pane.is_empty()),
         group: peer.inward(&frame.group),
-        member_callsign: None,
         first: frame.first,
         first_at_ms: frame.first_at_ms,
         authors: frame.authors.iter().map(|author| peer.inward(author)).collect(),
@@ -505,18 +521,27 @@ fn read(peer: &Peer, frame: &MemberHolding) -> Holding {
             WirePrompt::Covered => PromptRead::Covered,
             WirePrompt::Unreadable => PromptRead::Unreadable,
         },
-        maker_will_hear: frame.maker_will_hear,
         closed: frame.closed.as_ref().map(|closed| Closed {
             by: closed
                 .by
                 .split(", ")
                 .filter(|by| !by.is_empty())
                 .map(|by| peer.inward(by))
-                .collect::<Vec<_>>()
-                .join(", "),
+                .collect(),
             at_ms: closed.at_ms,
         }),
-        pane_facts: frame.pane_facts.as_ref().map(|pane| read_pane(peer, frame.epoch, pane)),
+        revision: frame.pane_facts.as_ref().map(|pane| HoldingRevision {
+            member_instance: frame.member_instance,
+            link_generation: frame.epoch,
+            change: pane.revision,
+        }),
+        delivery: HoldingDelivery {
+            held_kind: frame.held_kind.clone(),
+            ..frame
+                .pane_facts
+                .as_ref()
+                .map_or_else(HoldingDelivery::default, |pane| read_pane(peer, pane))
+        },
         stale: false,
     }
 }
@@ -583,10 +608,10 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
                 .participant(&holding.name)
                 .and_then(|participant| participant.pane_closed())
                 .filter(|_| !panes.exists(&holding.pane))
-                .map(|closed| Closed { by: closed.by.join(", "), at_ms: closed.at_ms });
+                .map(|closed| Closed { by: closed.by.clone(), at_ms: closed.at_ms });
             let makers = makers::tells(&messages.service, panes, makers, &holding.pane);
             let seen = panes.get(&holding.pane);
-            let pane_facts = HoldingPane {
+            let delivery = HoldingDelivery {
                 activity: seen.and_then(|seen| seen.activity).map(|activity| match activity {
                     muster_msg::Activity::Working => Activity::Working,
                     muster_msg::Activity::Blocked => Activity::Blocked,
@@ -596,9 +621,6 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
                 }),
                 state_since_ms: seen.and_then(|seen| seen.blocked_since_ms.or(seen.state_since_ms)),
                 agent_starting: doorbell == Ringable::AgentToCome,
-                unread_input: seen
-                    .and_then(|seen| seen.stopped.as_ref())
-                    .map(|(program, bytes)| HeldInput { program: program.clone(), bytes: *bytes }),
                 grid: seen.map(|seen| {
                     let grid = seen.io.grid();
                     HeldGrid { cols: u32::from(grid.cols), rows: u32::from(grid.rows) }
@@ -614,10 +636,9 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
                 },
                 held_kind: waking.held.as_ref().map(|held| held.word().to_string()),
                 makers,
-                ..HoldingPane::default()
+                ..HoldingDelivery::default()
             };
             Holding {
-                maker_will_hear: !pane_facts.makers.is_empty(),
                 held_reason: match (&waking.held, wake) {
                     (Some(held), WakeState::Held) => Some(held.why().into_owned()),
                     _ => None,
@@ -626,7 +647,6 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
                 member: holding.name,
                 pane: Some(holding.pane),
                 group: holding.group,
-                member_callsign: None,
                 first: holding.first,
                 first_at_ms: holding.first_at_ms,
                 authors: holding.authors,
@@ -634,7 +654,8 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
                 wake,
                 prompt,
                 closed,
-                pane_facts: Some(pane_facts),
+                delivery,
+                revision: None,
                 stale: false,
             }
         })
@@ -660,7 +681,7 @@ pub(super) fn look(shared: &Arc<Shared>, makers: &Makers, telling: &mut Telling)
         }
         messages.holdings.carried.extend(carried);
         let mut now = here(&messages, &panes, makers);
-        messages.holdings.stamp(&mut now);
+        messages.holdings.stamp(&mut now, shared.api.source().instance);
         let mut homed: HashMap<String, BTreeMap<Key, Holding>> = HashMap::new();
         for entry in &now {
             if let Some(home) = messages.service.home_of(&entry.group) {
@@ -692,9 +713,15 @@ pub(super) fn received(shared: &Shared, peer: &Peer, frame: Frame) {
             let entry = read(peer, &frame);
             let key = key_of(&entry);
             let entry = frame.holding.then_some(entry);
-            messages.holdings.entry(machine, frame.epoch, key, entry).into_iter().collect()
+            messages
+                .holdings
+                .entry(machine, frame.member_instance, frame.epoch, key, entry)
+                .into_iter()
+                .collect()
         }
-        Frame::MemberHoldingsEnd(end) => messages.holdings.ended(machine, end.epoch, end.count),
+        Frame::MemberHoldingsEnd(end) => {
+            messages.holdings.ended(machine, end.member_instance, end.epoch, end.count)
+        }
         _ => return,
     };
     tell_plugins(&messages, changed);
@@ -779,10 +806,11 @@ mod tests {
             first: 1,
             revision: 5,
             epoch: 10,
+            member_instance: 1,
             stale: false,
         };
         let entry = Holding {
-            pane_facts: Some(HoldingPane { revision: 5, ..HoldingPane::default() }),
+            revision: Some(HoldingRevision { member_instance: 1, link_generation: 0, change: 5 }),
             ..held("a", 1)
         };
         holdings.replace(vec![entry]);
@@ -796,16 +824,40 @@ mod tests {
     }
 
     #[test]
+    fn a_member_restart_invalidates_the_previous_runs_guard() {
+        let mut holdings = Holdings::default();
+        let mut guard = HoldingGuard {
+            group: "g".into(),
+            member: "a@far".into(),
+            first: 1,
+            revision: 5,
+            epoch: 10,
+            member_instance: 7,
+            stale: false,
+        };
+        let mut entry = held("a@far", 1);
+        for instance in [7, 8] {
+            entry.revision =
+                Some(HoldingRevision { member_instance: instance, link_generation: 10, change: 5 });
+            holdings.entry("far", instance, 10, key_of(&entry), Some(entry.clone()));
+            assert_eq!(holdings.ended("far", instance, 10, 1).len(), 1);
+            assert_eq!(holdings.expected(&guard).is_some(), instance == 7);
+        }
+        guard.member_instance = 8;
+        assert_eq!(holdings.expected(&guard), Some(&entry));
+    }
+
+    #[test]
     fn a_holding_revision_changes_only_with_the_facts() {
         let mut holdings = Holdings::default();
-        let mut entries = [Holding { pane_facts: Some(HoldingPane::default()), ..held("a", 1) }];
-        holdings.stamp(&mut entries);
+        let mut entries = [held("a", 1)];
+        holdings.stamp(&mut entries, 1);
         assert_eq!(holdings.replace(entries.to_vec()).len(), 1);
-        holdings.stamp(&mut entries);
+        holdings.stamp(&mut entries, 1);
         assert!(holdings.replace(entries.to_vec()).is_empty());
-        entries[0].pane_facts.as_mut().unwrap().activity = Some(Activity::Working);
-        holdings.stamp(&mut entries);
-        assert_eq!(entries[0].pane_facts.as_ref().unwrap().revision, 2);
+        entries[0].delivery.agent_starting = true;
+        holdings.stamp(&mut entries, 1);
+        assert_eq!(entries[0].revision.unwrap().change, 2);
         assert_eq!(holdings.replace(entries.to_vec()).len(), 1);
     }
 
@@ -813,24 +865,24 @@ mod tests {
     fn a_partial_reconnect_cannot_replace_a_confirmed_holding() {
         let mut holdings = Holdings::default();
         let key = || ("g".to_string(), "a".to_string());
-        holdings.entry("far", 10, key(), Some(held("a", 1)));
-        holdings.ended("far", 10, 1);
+        holdings.entry("far", 1, 10, key(), Some(held("a", 1)));
+        holdings.ended("far", 1, 10, 1);
         holdings.unlinked("far");
 
-        assert!(holdings.entry("far", 20, key(), Some(held("a", 2))).is_none());
+        assert!(holdings.entry("far", 1, 20, key(), Some(held("a", 2))).is_none());
         assert_eq!(members(&holdings), [("a".to_string(), 1, true)]);
-        assert!(holdings.ended("far", 20, 2).is_empty(), "one entry of two arrived");
+        assert!(holdings.ended("far", 1, 20, 2).is_empty(), "one entry of two arrived");
         assert_eq!(members(&holdings), [("a".to_string(), 1, true)]);
 
         holdings.unlinked("far");
-        holdings.entry("far", 30, key(), Some(held("a", 3)));
+        holdings.entry("far", 1, 30, key(), Some(held("a", 3)));
         assert_eq!(
-            holdings.ended("far", 30, 1),
+            holdings.ended("far", 1, 30, 1),
             [("g".to_string(), "a".to_string(), Some(held("a", 3)))]
         );
         assert_eq!(members(&holdings), [("a".to_string(), 3, false)]);
         assert_eq!(
-            holdings.entry("far", 30, key(), Some(held("a", 4))),
+            holdings.entry("far", 1, 30, key(), Some(held("a", 4))),
             Some(("g".to_string(), "a".to_string(), Some(held("a", 4))))
         );
     }
@@ -839,18 +891,18 @@ mod tests {
     fn a_machines_replacement_drops_what_it_no_longer_sent_once_it_ends() {
         let mut holdings = Holdings::default();
         let key = |member: &str| ("g".to_string(), member.to_string());
-        holdings.entry("far", 10, key("a"), Some(held("a", 1)));
-        holdings.entry("far", 10, key("b"), Some(held("b", 1)));
-        assert_eq!(holdings.ended("far", 10, 2).len(), 2);
+        holdings.entry("far", 1, 10, key("a"), Some(held("a", 1)));
+        holdings.entry("far", 1, 10, key("b"), Some(held("b", 1)));
+        assert_eq!(holdings.ended("far", 1, 10, 2).len(), 2);
 
         // The link came up again: only `a` still holds.
-        assert!(holdings.entry("far", 20, key("a"), Some(held("a", 1))).is_none(), "unchanged");
-        assert_eq!(holdings.ended("far", 20, 1), [("g".to_string(), "b".to_string(), None)]);
+        assert!(holdings.entry("far", 1, 20, key("a"), Some(held("a", 1))).is_none(), "unchanged");
+        assert_eq!(holdings.ended("far", 1, 20, 1), [("g".to_string(), "b".to_string(), None)]);
         assert_eq!(members(&holdings), [("a".to_string(), 1, false)]);
 
         // Left over from the replacement before.
-        assert!(holdings.entry("far", 10, key("c"), Some(held("c", 1))).is_none());
-        let removed = holdings.entry("far", 20, key("a"), None);
+        assert!(holdings.entry("far", 1, 10, key("c"), Some(held("c", 1))).is_none());
+        let removed = holdings.entry("far", 1, 20, key("a"), None);
         assert_eq!(removed, Some(("g".to_string(), "a".to_string(), None)));
         assert!(members(&holdings).is_empty());
     }
@@ -859,12 +911,12 @@ mod tests {
     fn a_replacement_cut_short_replaces_nothing_and_an_unlinked_machines_entries_go_stale() {
         let mut holdings = Holdings::default();
         let key = |member: &str| ("g".to_string(), member.to_string());
-        holdings.entry("far", 10, key("a"), Some(held("a", 1)));
-        holdings.ended("far", 10, 1);
+        holdings.entry("far", 1, 10, key("a"), Some(held("a", 1)));
+        holdings.ended("far", 1, 10, 1);
         // A replacement begun and cut short, then another begun.
-        holdings.entry("far", 20, key("b"), Some(held("b", 1)));
-        holdings.entry("far", 30, key("b"), Some(held("b", 2)));
-        assert!(holdings.ended("far", 20, 1).is_empty(), "superseded");
+        holdings.entry("far", 1, 20, key("b"), Some(held("b", 1)));
+        holdings.entry("far", 1, 30, key("b"), Some(held("b", 2)));
+        assert!(holdings.ended("far", 1, 20, 1).is_empty(), "superseded");
         assert_eq!(members(&holdings), [("a".to_string(), 1, false)]);
 
         let stale = holdings.unlinked("far");
@@ -877,13 +929,13 @@ mod tests {
     fn a_replacement_of_nothing_drops_everything_sent_before() {
         let mut holdings = Holdings::default();
         let key = |member: &str| ("g".to_string(), member.to_string());
-        holdings.entry("far", 10, key("a"), Some(held("a", 1)));
-        holdings.ended("far", 10, 1);
+        holdings.entry("far", 1, 10, key("a"), Some(held("a", 1)));
+        holdings.ended("far", 1, 10, 1);
         holdings.unlinked("far");
 
         // The member read while the link was down, so the next link sends only the end.
-        assert_eq!(holdings.ended("far", 20, 0), [("g".to_string(), "a".to_string(), None)]);
+        assert_eq!(holdings.ended("far", 1, 20, 0), [("g".to_string(), "a".to_string(), None)]);
         assert!(members(&holdings).is_empty());
-        assert!(holdings.ended("far", 15, 0).is_empty(), "older");
+        assert!(holdings.ended("far", 1, 15, 0).is_empty(), "older");
     }
 }

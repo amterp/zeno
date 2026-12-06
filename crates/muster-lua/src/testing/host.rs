@@ -1,15 +1,16 @@
 //! A `Host` that records what plugins ask for and answers as a daemon would, without one.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use muster_core::diagnostics::poison;
 use muster_verbs::asked::{self, Bindings, Caller, Change, Effect, Standing};
 use muster_verbs::{Ending, Reason, Rules, UseId};
 
+use super::FixtureWorld;
 use crate::host::{
-    Bound, Busy, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap,
-    Observation, PluginId, Publication, RecordPane, Refused, World, caps, intent_ended,
+    Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap, Observation,
+    PluginId, Publication, RecordPane, Refused, World, caps, intent_ended,
 };
 use crate::plugin::expect_to_json;
 
@@ -77,9 +78,8 @@ pub struct Drawn {
 /// Everything the host knows and has been asked.
 #[derive(Debug)]
 pub struct Recorded {
-    pub world: World,
+    pub world: FixtureWorld,
     pub holdings: Vec<Holding>,
-    pub busy: HashMap<String, Busy>,
     /// Every try a call began, in order.
     pub submissions: Vec<Submission>,
     /// How many calls reached the host, the ones it refused or answered from a binding included.
@@ -113,9 +113,8 @@ pub struct Recorded {
 impl Default for Recorded {
     fn default() -> Recorded {
         Recorded {
-            world: World::default(),
+            world: FixtureWorld::default(),
             holdings: Vec::new(),
-            busy: HashMap::new(),
             submissions: Vec::new(),
             calls: 0,
             asserted: 0,
@@ -145,7 +144,7 @@ impl Recorded {
     /// The machine whose daemon acts on an intent: its pane's, or this one.
     fn acting(&self, intent: &Intent) -> String {
         let pane = intent.pane().and_then(|pane| self.world.pane(pane));
-        pane.map_or_else(|| self.world.machine.id.clone(), |pane| pane.machine.clone())
+        pane.map_or_else(|| self.world.machine.daemon.clone(), |pane| pane.machine.clone())
     }
 
     fn reachable(&self, machine: &str) -> bool {
@@ -217,7 +216,7 @@ impl Recorded {
     /// try it was sent ends `gave_up` with `restarted`. The bindings are kept, as a daemon's
     /// are, and so is a try waiting on another machine.
     pub fn restart_acting(&mut self) {
-        let here = self.world.machine.id.clone();
+        let here = self.world.machine.daemon.clone();
         let queued: Vec<u64> = self
             .bindings
             .iter()
@@ -265,15 +264,10 @@ impl RecordingHost {
 
 impl Host for RecordingHost {
     fn world(&self) -> World {
-        self.recorded().world.clone()
-    }
-
-    fn holding(&self) -> Vec<Holding> {
-        self.recorded().holdings.clone()
-    }
-
-    fn busy(&self, participant: &str) -> Busy {
-        self.recorded().busy.get(participant).copied().unwrap_or(Busy::Unknown)
+        let recorded = self.recorded();
+        let mut world = recorded.world.project();
+        world.holdings.clone_from(&recorded.holdings);
+        world
     }
 
     fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> Called {
@@ -394,7 +388,7 @@ impl Host for RecordingHost {
     fn reconcile_records(&self, world: &World) {
         self.recorded().records.retain_mut(|record| {
             let Some(pane) = &record.pane else { return true };
-            record.visible = world.panes.iter().any(|open| open.id == *pane);
+            record.visible = world.panes.iter().any(|open| open.record.pane == *pane);
             record.visible || (record.durable && world.closed.contains(pane))
         });
     }

@@ -558,7 +558,7 @@ muster.on("msg.posted", function(ev)
     answered(op, muster.tell_person{ about = pane, expect = expect, operation = operation,
       body = "an agent is at a dialog" })
   elseif verb == "wake" then
-    local stale = { group = "g", member = "b", first = 999, revision = 0, epoch = 0 }
+    local stale = { group = "g", member = "b", first = 999, revision = "0:0:0" }
     answered(op, muster.wake_again{ member = "b", group = "g", expect = { holding = stale },
       operation = op })
   end
@@ -925,9 +925,9 @@ local function said(ended)
 end
 muster.on("msg.holding", function(ev)
   local held = ev.holding
-  if ev.member ~= "worker" or not held or not held.pane_facts or muster.store:get("guard") then return end
+  if ev.member ~= "worker" or not held or not held.revision or muster.store:get("guard") then return end
   muster.store:set("guard", { group = held.group, member = held.member, first = held.first,
-    epoch = held.pane_facts.epoch, revision = held.pane_facts.revision })
+    revision = held.revision })
 end)
 muster.on("msg.posted", function(ev)
   if ev.entry.post.body == "send the saved notice" or ev.entry.post.body == "retry with new wording" then
@@ -1002,14 +1002,14 @@ end)
 
 const HOLDINGS_MANIFEST: &str = "name = \"holdings\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
 
-/// Writes down every `msg.holding` as `member:wake`, and what `muster.holding("g")` answered then.
+/// Writes down every `msg.holding` as `member:wake`, and what `muster.holding{ group = "g" }` answered then.
 const HOLDINGS_INIT: &str = r#"
 muster.on("msg.holding", function(ev)
   local heard = muster.store:get("heard") or {}
   heard[#heard + 1] = ev.member .. ":" .. (ev.holding and ev.holding.wake or "nothing")
   muster.store:set("heard", heard)
   local now = {}
-  for _, each in ipairs(muster.holding("g")) do
+  for _, each in ipairs(muster.holding{ group = "g" }) do
     now[#now + 1] = each.member .. ":" .. each.wake .. ":" .. each.pane
   end
   muster.store:set("now", now)

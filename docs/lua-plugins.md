@@ -906,9 +906,9 @@ for each (member, group), and sends them to the group's home over the link as `M
 (section 17.1) on every change. The home's `muster.holding()` returns them beside its own
 members'.
 
-When a link comes up, the member's daemon sends a whole replacement: every entry it has, each
-marked with an `epoch` it raises per link, then `MemberHoldingsEnd` with that epoch and the count.
-The home publishes the replacement only when the end marker matches its epoch and count. The
+When a link comes up, the member's daemon sends every entry it has, followed by
+`MemberHoldingsEnd`. Each entry carries the daemon's run identity and the link's epoch. The
+home publishes the replacement when the end marker matches both and accounts for every entry. The
 member disappears from the watch if it read everything or left while the link was down. A partial
 snapshot leaves the last confirmed facts stale. Deltas within a completed epoch apply as they
 arrive.
@@ -1012,7 +1012,23 @@ Replaced by [`contracts.md`](contracts.md), sections 5.2, 5.10 and 5.11.
 
 ### 11.2 Reading
 
-Replaced by [`contracts.md`](contracts.md), section 5.3.
+The pane and group records come from the API projection. A linked pane uses the record published
+by its own daemon, including its facts, pending commands, episodes and capabilities. Agent keys
+outside the named facts live in `facts.other`. The pane adds `owned` and its methods.
+
+`muster.panes` can filter on `owned`, `harness`, `state`, `kind`, `maker`, `helper` and the
+directory prefix. `muster.pane` also takes a participant name. Every read in one handler uses the
+same snapshot, including `muster.holding{ group, member, pane }` and `muster.machines()`.
+
+The holding's delivery facts are on the holding itself. Read the member's state and unread input
+with `muster.pane(holding.pane)`. Pass the holding or its opaque `revision` to a guard with the
+group, member and first unread post it identifies. A restart of the member's daemon or a new link
+changes the revision even if the same messages are still unread.
+
+The unported built-ins still read selected older fields. Helpers uses the legacy activity,
+episode dates, notice facts and maker reachability. Helpers and wake still use `id`. Compaction
+still reads `facts.compacting`. Their port removes those fields. See [the contract](contracts.md),
+sections 3.2 through 3.5 and 5.3, for the supported names.
 
 ### 11.3 Acting
 

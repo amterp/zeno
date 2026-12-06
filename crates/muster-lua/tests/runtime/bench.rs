@@ -3,12 +3,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use muster_lua::host::{
-    Clock, FakeClock, Json, Kind, Observation, Pane, PluginId, PluginStore, Settings, Subject,
+    Clock, FakeClock, Json, Kind, Observation, PluginId, PluginStore, Settings, Subject,
 };
 use muster_lua::loader::{Layer, PluginSource};
 use muster_lua::runtime::{LoadReport, PluginStatus};
 use muster_lua::store::MemoryStore;
-use muster_lua::testing::RecordingHost;
+use muster_lua::testing::{FixturePane as Pane, RecordingHost};
 use muster_lua::{Captured, Limits, Runtime};
 
 pub(crate) struct Bench {
@@ -82,7 +82,11 @@ impl Bench {
     pub(crate) fn pane_like(&mut self, pane: Pane) -> Pane {
         let pane = Pane { id: format!("id-{}", pane.callsign), ..pane };
         self.host.recorded().world.panes.push(pane.clone());
-        self.runtime.deliver(Observation::about(Kind::PaneOpened, &pane, self.now_ms()));
+        self.runtime.deliver(Observation::about(
+            Kind::PaneOpened,
+            &pane.project().unwrap(),
+            self.now_ms(),
+        ));
         pane
     }
 
@@ -92,12 +96,16 @@ impl Bench {
             recorded.world.panes.retain(|open| open.id != pane.id);
             recorded.world.closed.push(pane.id.clone());
         }
-        self.runtime.deliver(Observation::about(Kind::PaneClosed, pane, self.now_ms()));
+        self.runtime.deliver(Observation::about(
+            Kind::PaneClosed,
+            &pane.project().unwrap(),
+            self.now_ms(),
+        ));
     }
 
     pub(crate) fn facts(&mut self, pane: &Pane, facts: Json) {
-        let reported =
-            Observation::about(Kind::PaneFacts, pane, self.now_ms()).with("facts", facts);
+        let reported = Observation::about(Kind::PaneFacts, &pane.project().unwrap(), self.now_ms())
+            .with("facts", facts);
         self.runtime.deliver(reported);
     }
 

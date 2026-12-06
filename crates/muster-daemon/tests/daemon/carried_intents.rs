@@ -20,9 +20,8 @@ const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.2\"\n
 const INIT: &str = r#"
 local labels = {}
 local function holding_guard(held, first)
-  local facts = held.pane_facts or {}
   return { group = held.group, member = held.member, first = first or held.first,
-    revision = facts.revision or 0, epoch = facts.epoch or 0, stale = held.stale }
+    revision = held.revision, stale = held.stale }
 end
 muster.on("msg.posted", function(ev)
   local words = {}
@@ -46,7 +45,15 @@ muster.on("msg.posted", function(ev)
     muster.store:set("unseen", (muster.store:get("unseen") or 0) + 1)
     return
   end
-  if verb == "compact" then
+  if verb == "describe" then
+    muster.store:set("description", {
+      pane = pane.pane, owned = pane.owned, model = pane.facts.model, cost_usd = pane.facts.cost_usd,
+      reported_model = pane.facts.other and pane.facts.other.model,
+      work_number = pane.work and pane.work.number,
+      can_compact = pane.can and pane.can.compact,
+      pending = pane.pending and #pane.pending,
+    })
+  elseif verb == "compact" then
     pane:compact{ operation = op, then_prompt = "carry on" }
   elseif verb == "plain" then
     pane:compact{ operation = op }
@@ -153,6 +160,46 @@ fn tell(control: &mut Control, body: &str) {
     let post =
         Asked::Post(msg_request::Post { body: body.to_string(), ..msg_request::Post::default() });
     expect(control, msg(&named("a"), post), proto::Outcome::Done);
+}
+
+#[test]
+fn a_plugin_reads_the_linked_daemons_pane_record() {
+    let mut linked = linked();
+    let mut reader = linked.near.api();
+    reader.subscribe(&[api::Topic::Panes]);
+    let report = proto::pane_request::Report {
+        pane: "f1".into(),
+        harness: "claude".into(),
+        model: Some("Opus".into()),
+        cost_usd: Some(1.25),
+        facts: [("model".into(), "reported key".into())].into_iter().collect(),
+        ..proto::pane_request::Report::default()
+    };
+    expect(
+        &mut linked.far.connect(),
+        pane(proto::pane_request::Request::Report(report)),
+        proto::Outcome::Done,
+    );
+    let event = reader.event_matching("the new facts on the linked pane", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneChanged(changed))
+            if changed.pane.as_ref().is_some_and(|pane| pane.pane == "f1"
+                && pane.facts.as_ref().is_some_and(|facts| facts.model == "Opus")))
+    });
+    let Some(api::event::Event::PaneChanged(changed)) = event.event else { unreachable!() };
+    let published = changed.pane.unwrap();
+
+    tell(&mut linked.near_control, "describe f1");
+    let saved = saved_when(&linked.near, "carrier", "the plugin's pane record", |saved| {
+        saved["global"]["description"].is_object()
+    });
+    assert_eq!(
+        saved["global"]["description"],
+        serde_json::json!({
+            "pane": published.pane, "owned": false, "model": "Opus", "cost_usd": 1.25,
+            "reported_model": "reported key", "work_number": published.work.unwrap().number,
+            "can_compact": published.can.unwrap().compact, "pending": published.pending.len(),
+        })
+    );
 }
 
 /// What the plugin wrote down under `key`, once `check` holds of it.

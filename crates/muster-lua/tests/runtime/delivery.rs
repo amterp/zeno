@@ -1,6 +1,7 @@
-use muster_lua::host::{Kind, Observation, Pane, PluginSettings, Settings, Subject};
+use muster_lua::host::{Kind, Observation, PluginSettings, Settings, Subject};
 use muster_lua::loader::Layer;
 use muster_lua::runtime::LoadOutcome;
+use muster_lua::testing::FixturePane as Pane;
 use serde_json::json;
 
 use crate::bench::{Bench, plugin, plugin_in};

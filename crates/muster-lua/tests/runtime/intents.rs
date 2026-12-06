@@ -1,8 +1,7 @@
+use muster_lua::testing::{FixtureGroup as Group, FixturePane as Pane, Member};
 use std::collections::BTreeMap;
 
-use muster_lua::host::{
-    Delivery, Group, Guards, Holding, HoldingPane, Intent, Kind, Member, Pane, TypedAs,
-};
+use muster_lua::host::{Delivery, Guards, Holding, Intent, Kind, TypedAs};
 use muster_lua::runtime::Health;
 use muster_lua::testing::RecordingHost;
 use muster_verbs::{Ending, Episode, EpisodeWant, Expect, GuardWord, Reason, Scalar, Unless, Want};
@@ -37,7 +36,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
            muster.tell_person{ body = 'look', about = pane, options = { 'ok' }, \
                                give_up_at_ms = muster.now_ms() + 5000 } \
            muster.wake_again{ member = 'otter', group = 'g1', expect = { holding = { \
-             group = 'g1', member = 'otter', first = 12, revision = 3, epoch = 1 } } } \
+             group = 'g1', member = 'otter', first = 12, revision = '7:1:3' } } } \
          end)",
     );
     bench.pane("otter");
@@ -137,6 +136,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                         first: 12,
                         revision: 3,
                         epoch: 1,
+                        member_instance: 7,
                         stale: false,
                     })),
                     ..Expect::default()
@@ -358,7 +358,11 @@ fn a_holding_a_plugin_read_is_a_guard_as_it_is() {
         group: "g1".into(),
         first: 12,
         stale: true,
-        pane_facts: Some(HoldingPane { revision: 3, epoch: 2, ..HoldingPane::default() }),
+        revision: Some(muster_verbs::HoldingRevision {
+            member_instance: 7,
+            link_generation: 2,
+            change: 3,
+        }),
         ..Holding::default()
     });
     bench.facts(&otter, json!({}));
@@ -373,6 +377,7 @@ fn a_holding_a_plugin_read_is_a_guard_as_it_is() {
                 first: 12,
                 revision: 3,
                 epoch: 2,
+                member_instance: 7,
                 stale: true,
             })),
             Some(Want::Absent),
@@ -477,7 +482,7 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
             "muster.wake_again: it takes no `session` guard".into(),
         ),
         (
-            "pane:compact{ expect = { holding = { group = 'g', member = 'a', first = 1, revision = 1, epoch = 1 } } }",
+            "pane:compact{ expect = { holding = { group = 'g', member = 'a', first = 1, revision = '7:1:1' } } }",
             "pane:compact: it takes no `holding` guard".into(),
         ),
         (
@@ -606,7 +611,7 @@ fn what_a_plugin_reads_in_one_handler_is_one_snapshot() {
            local names = {} \
            for _, pane in ipairs(muster.panes{ owned = true, directory = '~/work' }) do names[#names + 1] = pane.callsign end \
            print(table.concat(names, ','), #muster.panes(), muster.pane('heron').id, muster.pane('nobody'), \
-                 muster.machine.name, muster.person.in_reach, muster.busy('otter'), #muster.holding(), #muster.groups()) \
+                 muster.machine.name, muster.person.in_reach, muster.pane('otter').in_reach, #muster.holding(), #muster.groups()) \
          end)",
     );
     {
@@ -623,5 +628,51 @@ fn what_a_plugin_reads_in_one_handler_is_one_snapshot() {
     bench.pane_like(dir("heron", "/home/me/workshop"));
     bench.pane_like(dir("crane", "/home/me/work"));
     bench.facts(&otter, json!({}));
-    assert_eq!(bench.printed(), ["otter,crane\t3\tid-heron\tnil\tmini\tfalse\tunknown\t0\t0"]);
+    assert_eq!(bench.printed(), ["otter,crane\t3\tid-heron\tnil\tmini\tfalse\tnil\t0\t0"]);
+}
+
+#[test]
+fn pane_and_holding_filters_use_the_records_a_plugin_reads() {
+    let mut bench = Bench::running(
+        r"
+        muster.on('pane.facts', { scope = 'all' }, function()
+          for _, filter in ipairs{
+            { owned = false }, { harness = 'claude' }, { state = 'working' },
+            { kind = 'terminal' }, { maker = 'id-maker' }, { helper = true },
+            { directory = '/repo/work' },
+          } do
+            local panes = muster.panes(filter)
+            print(#panes, panes[1].pane)
+          end
+          for _, filter in ipairs{
+            { group = 'study' }, { member = 'child' }, { pane = 'id-child' },
+          } do
+            local holdings = muster.holding(filter)
+            print(#holdings, holdings[1].pane)
+          end
+        end)
+        ",
+    );
+    bench.pane("maker");
+    let child = bench.pane_like(Pane {
+        callsign: "child".into(),
+        directory: "/repo/work/muster".into(),
+        owned: false,
+        harness: Some("claude".into()),
+        state: muster_lua::host::PaneState::Working,
+        maker: Some("id-maker".into()),
+        kind_fields: [("terminal".into(), json!({}))].into_iter().collect(),
+        ..Pane::default()
+    });
+    bench.host.recorded().holdings.extend([
+        Holding {
+            group: "study".into(),
+            member: "child".into(),
+            pane: Some(child.id.clone()),
+            ..Holding::default()
+        },
+        Holding { group: "other".into(), member: "maker".into(), ..Holding::default() },
+    ]);
+    bench.facts(&child, json!({}));
+    assert_eq!(bench.printed(), ["1\tid-child"; 10]);
 }

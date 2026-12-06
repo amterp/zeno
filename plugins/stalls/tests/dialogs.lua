@@ -2,17 +2,19 @@ local t = require("muster.test")
 
 local function setup(options)
   t.config{ after = "2s", escalate_after = "8s", long_block_after = "20s" }
-  local pane = t.pane(options or { callsign = "otter" })
+  options = options or { callsign = "otter" }
+  options.harness = "claude"
+  local pane = t.pane(options)
   local group = t.group{ members = { pane.callsign, "director", "@human" } }
   t.state(pane, "blocked")
   return pane, group
 end
 
-local function held(pane, group, author, activity, prompt)
+local function held(pane, group, author, prompt)
   t.holding(pane, group, {
     pane = pane, first = 4, authors = { author or "director" }, woken = true,
     prompt = prompt or "empty",
-    pane_facts = { activity = activity or "blocked", state_since_ms = t.now_ms(), revision = 1 },
+    revision = "1:0:1",
   })
 end
 
@@ -43,7 +45,7 @@ end)
 t.case("a stuck program that somebody can restart is not escalated", function()
   local pane, group = setup()
   t.state(pane, "stuck")
-  held(pane, group, nil, "stuck")
+  held(pane, group)
   t.advance("2s")
   poster(group)
   t.advance("2m")
@@ -53,7 +55,7 @@ end)
 t.case("a covered prompt can escalate with a holding guard alone", function()
   local pane, group = setup()
   t.state(pane, "idle")
-  held(pane, group, nil, "idle", "covered")
+  held(pane, group, nil, "covered")
   t.advance("2s")
   poster(group)
   t.advance("6s")

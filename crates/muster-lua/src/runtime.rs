@@ -1244,10 +1244,12 @@ impl Runtime {
                         let pane = subject_pane.and_then(|pane| world.pane(pane));
                         let named = listener.pane.as_deref().is_none_or(|wanted| {
                             subject_pane == Some(wanted)
-                                || pane.is_some_and(|pane| pane.callsign == wanted)
+                                || pane.is_some_and(|pane| {
+                                    pane.record.callsign.as_deref() == Some(wanted)
+                                })
                         });
                         let harness = listener.harness.as_deref().is_none_or(|wanted| {
-                            pane.is_some_and(|pane| pane.harness.as_deref() == Some(wanted))
+                            pane.is_some_and(|pane| pane.record.harness.as_deref() == Some(wanted))
                         });
                         if !named || !harness {
                             continue;

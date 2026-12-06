@@ -84,28 +84,16 @@ end
 
 -- A pane where an id is wanted: the pane a read returned, or its id or callsign.
 local function id_of(pane)
-  if type_(pane) == "table" then return pane.id end
+  if type_(pane) == "table" then return pane.pane or pane.id end
   return pane
 end
 
--- The pane a post to one recipient is about, as a pane's own intents are: in a group, the member
--- by that name, as the daemon reads `to` there first; otherwise, or failing that, a pane by id or
--- callsign. Nil for a post to several, or to nobody in a pane.
-local function post_subject(to, group)
-  if type_(to) == "table" and #to == 1 then to = to[1] end
+-- A post to one recipient can guard that member's pane.
+local function post_subject(to)
+  if type_(to) == "table" and #to == 1 then to = id_of(to[1]) end
   if type_(to) ~= "string" then return nil end
-  if group ~= nil then
-    for _, kept in ipairs_(raw.groups()) do
-      if kept.id == group or kept.name == group then
-        for _, member in ipairs_(kept.members or {}) do
-          if member.name == to and member.pane ~= nil then return member.pane end
-        end
-      end
-    end
-  end
   local named = raw.pane(to)
-  if named ~= nil then return named.id end
-  return nil
+  return named and named.pane
 end
 
 local function store_for(pane)
@@ -134,17 +122,17 @@ local function pane_from(data)
         return following, readonly(held, "a pane")
       end
     end,
-    __tostring = function() return "pane " .. data.id end,
+    __tostring = function() return "pane " .. data.pane end,
     __metatable = false,
   })
 end
 
-function pane_methods:compact(opts) return raw.call("compact", self.id, copied(opts, "pane:compact")) end
-function pane_methods:clear(opts) return raw.call("clear", self.id, copied(opts, "pane:clear")) end
+function pane_methods:compact(opts) return raw.call("compact", self.pane, copied(opts, "pane:compact")) end
+function pane_methods:clear(opts) return raw.call("clear", self.pane, copied(opts, "pane:clear")) end
 function pane_methods:type_when_ready(text, opts)
   opts = copied(opts, "pane:type_when_ready")
   opts.text = text
-  return raw.call("type_when_ready", self.id, opts)
+  return raw.call("type_when_ready", self.pane, opts)
 end
 -- An operation's name is the plugin's and not the pane's, so this is `muster.cancel` said where
 -- the pane is at hand.
@@ -152,24 +140,24 @@ function pane_methods:cancel(operation) raw.cancel_operation("pane:cancel", oper
 function pane_methods:forget(operation) raw.forget_operation("pane:forget", operation) end
 function pane_methods:intent(operation) return raw.intent("pane:intent", operation) end
 function pane_methods:close_orphan(opts)
-  return raw.call("close_orphan", self.id, copied(opts, "pane:close_orphan"))
+  return raw.call("close_orphan", self.pane, copied(opts, "pane:close_orphan"))
 end
 function pane_methods:tell_maker(opts)
-  return raw.call("tell_maker", self.id, copied(opts, "pane:tell_maker"))
+  return raw.call("tell_maker", self.pane, copied(opts, "pane:tell_maker"))
 end
-function pane_methods:expect(...) return raw.expect(self.id, ...) end
-function pane_methods:store() return store_for(self.id) end
-function pane_methods:config() return readonly(raw.config(self.id), "a plugin's settings") end
-function pane_methods:decorate(key, spec) return raw.decorate(self.id, key, spec, false) end
-function pane_methods:undecorate(key) return raw.decorate(self.id, key, nil, true) end
+function pane_methods:expect(...) return raw.expect(self.pane, ...) end
+function pane_methods:store() return store_for(self.pane) end
+function pane_methods:config() return readonly(raw.config(self.pane), "a plugin's settings") end
+function pane_methods:decorate(key, spec) return raw.decorate(self.pane, key, spec, false) end
+function pane_methods:undecorate(key) return raw.decorate(self.pane, key, nil, true) end
 function pane_methods:set_record(namespace, key, value, opts)
-  return raw.record(namespace, key, self.id, value, opts, false)
+  return raw.record(namespace, key, self.pane, value, opts, false)
 end
 function pane_methods:delete_record(namespace, key)
-  return raw.record(namespace, key, self.id, nil, nil, true)
+  return raw.record(namespace, key, self.pane, nil, nil, true)
 end
 function pane_methods:emit(namespace, name, value)
-  return raw.emit(namespace, name, self.id, value)
+  return raw.emit(namespace, name, self.pane, value)
 end
 
 -- A filter may name a maker by the pane a read returned. Rust is given its id.
@@ -288,21 +276,35 @@ muster = setmetatable_({
     end
     return nil
   end,
-  holding = function(group)
+  holding = function(filter)
+    if filter ~= nil and type_(filter) ~= "table" then
+      error_("muster.holding: expected a table of filters", 2)
+    end
+    filter = filter or {}
+    for key in pairs_(filter) do
+      if key ~= "group" and key ~= "member" and key ~= "pane" then
+        error_("muster.holding: the filters are group, member and pane", 2)
+      end
+    end
+    local pane = id_of(filter.pane)
     local held = {}
-    for _, holding in ipairs_(raw.holding()) do
-      if group == nil or holding.group == group then held[#held + 1] = holding end
+    for _, each in ipairs_(raw.holding()) do
+      if (filter.group == nil or each.group == filter.group)
+          and (filter.member == nil or each.member == filter.member)
+          and (pane == nil or each.pane == pane) then
+        held[#held + 1] = each
+      end
     end
     return readonly(held, "a holding")
   end,
-  busy = raw.busy,
+  machines = function() return readonly(raw.machines(), "a machine") end,
   now_ms = raw.now_ms,
   duration_ms = raw.duration_ms,
 
   post = function(opts)
     opts = copied(opts, "muster.post")
-    if type_(opts.to) == "table" and opts.to.id ~= nil then opts.to = opts.to.id end
-    return raw.call("post", post_subject(opts.to, opts.group), opts)
+    if type_(opts.to) == "table" and id_of(opts.to) ~= nil then opts.to = id_of(opts.to) end
+    return raw.call("post", post_subject(opts.to), opts)
   end,
   tell_person = function(opts)
     opts = copied(opts, "muster.tell_person")

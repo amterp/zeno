@@ -49,19 +49,19 @@ end
 
 local function closed_by(held, name)
   if not held.closed then return false end
-  for actor in string.gmatch(held.closed.by, "[^,]+") do
+  for _, actor in ipairs(held.closed.by) do
     if string.match(actor, "^%s*(.-)%s*$") == name then return true end
   end
   return false
 end
 
 local function who_waits(held)
-  local facts = held.pane_facts
-  local let_maker_hear = facts.activity == "blocked" or facts.activity == "stuck" or facts.unread_input
+  local state, pane = notice.member_state(held)
+  local let_maker_hear = state == "blocked" or state == "stuck" or (pane and pane.unread_input)
   local names = {}
   for _, author in ipairs(held.authors) do
     if author ~= held.member and author ~= "@muster" and not closed_by(held, author)
-        and not (let_maker_hear and includes(facts.makers, author)) then
+        and not (let_maker_hear and includes(held.makers, author)) then
       names[#names + 1] = author
     end
   end
@@ -69,10 +69,9 @@ local function who_waits(held)
 end
 
 local function guard(held)
-  local facts = held.pane_facts
   return {
     group = held.group, member = held.member, first = held.first,
-    revision = facts.revision, epoch = facts.epoch, stale = held.stale,
+    revision = held.revision, stale = held.stale,
   }
 end
 
@@ -108,8 +107,8 @@ local function get_episode(held, key, identity, now_ms)
   if not saved or saved.first ~= held.first then
     saved = { first = held.first, sent = {}, identity = identity }
   end
-  if held.pane_facts.previously_told then saved.already_told = true end
-  if held.pane_facts.previously_escalated then saved.escalated = true end
+  if held.previously_told then saved.already_told = true end
+  if held.previously_escalated then saved.escalated = true end
   episode = {
     key = key, group = held.group, member = held.member, saved = saved,
     since_ms = math.max(held.first_at_ms, started_ms), waiting = {},
@@ -161,17 +160,16 @@ end
 
 local function escalate(held, episode, now_ms)
   if episode.saved.escalated or episode.escalating or not muster.person.in_reach then return end
-  local facts = held.pane_facts
-  if not held.pane or held.stale or (facts.activity ~= "blocked" and held.prompt ~= "covered") then return end
-  if #facts.makers > 0 then return end
+  local state, pane = notice.member_state(held)
+  if not held.pane or held.stale or (state ~= "blocked" and held.prompt ~= "covered") then return end
+  if #held.makers > 0 then return end
   for _, author in ipairs(held.authors) do
     if is_human(author) then return end
   end
   if episode.escalation_retry_ms and now_ms < episode.escalation_retry_ms then
     return schedule(episode.escalation_retry_ms)
   end
-  local pane = muster.pane(held.pane)
-  local block = facts.activity == "blocked" and pane and pane.block and pane.block.number or nil
+  local block = state == "blocked" and pane and pane.block and pane.block.number or nil
   local telling = muster.tell_person {
     retry_after = "0s",
     about = held.pane, body = notice.person(held, now_ms),
@@ -192,9 +190,9 @@ end
 
 local function judge_group(group, held, cfg, now_ms)
   local key, identity = saved_key(held)
-  local facts = held.pane_facts
+  local state, pane = notice.member_state(held)
   local episode = episodes[key]
-  if not episode and not held.stale and not facts.activity and not facts.agent_starting
+  if not episode and not held.stale and not state and not held.agent_starting
       and (not held.closed or now_ms - held.closed.at_ms > duration(cfg.closed_within)) then
     return
   end
@@ -202,17 +200,17 @@ local function judge_group(group, held, cfg, now_ms)
   if held.closed and #recipients == 0 then return end
   episode = get_episode(held, key, identity, now_ms)
 
-  local phase = held.stale and "unreachable" or facts.agent_starting and "starting"
-    or facts.activity == "working" and "working" or "rest"
+  local phase = held.stale and "unreachable" or held.agent_starting and "starting"
+    or state == "working" and "working" or "rest"
   local work_restarted = phase == "working" and episode.phase == "working"
-    and episode.work_since_ms ~= facts.state_since_ms
+    and episode.work_since_ms ~= (pane and pane.state_since_ms)
   if episode.phase ~= phase or work_restarted then
     if episode.phase then leave(episode, now_ms, phase) end
     episode.phase = phase
     if phase ~= "rest" or episode.observed then episode.since_ms = now_ms end
     episode.observed = true
   end
-  episode.work_since_ms = facts.state_since_ms
+  episode.work_since_ms = (pane and pane.state_since_ms)
   if phase == "starting" then return key end
 
   local working = phase == "working"
@@ -223,7 +221,7 @@ local function judge_group(group, held, cfg, now_ms)
     schedule(due)
     return key
   end
-  local wake_again = phase == "rest" and (facts.activity == "idle" or facts.activity == "waiting")
+  local wake_again = phase == "rest" and (state == "idle" or state == "waiting")
     and held.can_ring and held.wake == "none" and not held.woken
   local wake_at_ms = episode.saved.wake_at_ms
   if not episode.logged then
@@ -256,16 +254,15 @@ local function judge_group(group, held, cfg, now_ms)
 end
 
 local function judge_block(pane, unread, now_ms)
-  if not pane.block or not pane.block_since_ms then return end
-  if pane.maker or pane.quiet or pane.unread then return end
-  local since_ms = pane.block_since_ms
+  if not pane.block or pane.maker or pane.quiet or pane.unread_input then return end
+  local since_ms = pane.block.since_ms
   local cfg = pane:config()
   if cfg.enabled == false then return end
-  local block = blocks[pane.id]
+  local block = blocks[pane.pane]
   local number = pane.block.number
   if not block or block.number ~= number then
     block = { number = number }
-    blocks[pane.id] = block
+    blocks[pane.pane] = block
   end
   if unread or block.told or block.submission or not muster.person.in_reach then return end
   local due = math.max(since_ms + duration(cfg.long_block_after), block.retry_at_ms or 0)
@@ -277,8 +274,7 @@ local function judge_block(pane, unread, now_ms)
     kept:set("block_draft", draft)
   end
   local telling = muster.tell_person {
-    retry_after = "0s",
-    about = pane, body = draft.body, operation = dialog(pane.id, number),
+    about = pane, body = draft.body, operation = dialog(pane.pane, number),
     expect = pane:expect("block"), unless = { "holding" },
   }
   if not telling.submission then
@@ -286,7 +282,7 @@ local function judge_block(pane, unread, now_ms)
   elseif telling.outcome then
     block.told = true
   else
-    pending[telling.submission] = { kind = "block", pane = pane.id, block = block }
+    pending[telling.submission] = { kind = "block", pane = pane.pane, block = block }
     block.submission = telling.submission
   end
 end
@@ -302,7 +298,7 @@ judge_all = function()
   for _, held in ipairs(muster.holding()) do
     if held.pane then unread[held.pane] = true end
     local group = groups[held.group]
-    if group and held.pane_facts then
+    if group and held.revision then
       local key = judge_group(group, held, cfg, now_ms)
       if key then active[key] = true end
     end
@@ -316,8 +312,8 @@ judge_all = function()
   end
   local open = {}
   for _, pane in ipairs(muster.panes{ owned = true, state = "blocked" }) do
-    open[pane.id] = true
-    judge_block(pane, unread[pane.id], now_ms)
+    open[pane.pane] = true
+    judge_block(pane, unread[pane.pane], now_ms)
   end
   for pane in pairs(blocks) do
     if not open[pane] then blocks[pane] = nil end

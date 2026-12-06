@@ -24,10 +24,6 @@ pub trait Host: Send {
     /// The panes, groups and machines as they stand. Called at most once per handler, when the
     /// handler first reads.
     fn world(&self) -> World;
-    /// What each group member holds unread. Asked for only when a handler reads it.
-    fn holding(&self) -> Vec<Holding>;
-    /// Whether a participant is busy, as far as is known now.
-    fn busy(&self, participant: &str) -> Busy;
     /// Calls a verb under an operation's name, which belongs to this plugin alone, and returns
     /// at once with how the call stands (`docs/contracts.md`, sections 4.4 and 5.4). A try it
     /// begins ends once, as an `intent.ended` observation carrying its submission. A call while
@@ -173,44 +169,59 @@ pub trait PluginStore: Send {
     fn import(&self, states: Vec<(PluginId, Vec<u8>)>) -> Result<(), StoreError>;
 }
 
+pub use crate::records::{Group, LegacyPane, Pane};
+
 /// The panes, groups and machines as one handler sees them.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct World {
     pub panes: Vec<Pane>,
     /// Panes that are closed and can still be reopened, by id.
     pub closed: Vec<String>,
     pub groups: Vec<Group>,
+    pub participants: BTreeMap<String, String>,
     pub machine: Machine,
+    pub machines: Vec<MachineStatus>,
+    pub holdings: Vec<Holding>,
     pub person: Person,
 }
 
 impl World {
     /// A pane by its id, callsign or a participant name used in a group.
     pub fn pane(&self, reference: &str) -> Option<&Pane> {
-        let named =
-            |name: &str| self.panes.iter().find(|pane| pane.id == name || pane.callsign == name);
-        named(reference).or_else(|| {
-            self.groups
+        if let Some((name, machine)) = muster_msg::split_machine(reference) {
+            return self
+                .panes
                 .iter()
-                .flat_map(|group| &group.members)
-                .filter(|member| member.name == reference)
-                .find_map(|member| named(member.pane.as_deref()?))
+                .find(|pane| !pane.owned && pane.machine == machine && pane.named(name));
+        }
+        self.panes.iter().find(|pane| pane.named(reference)).or_else(|| {
+            let id = self.participants.get(reference)?;
+            self.panes.iter().find(|pane| pane.record.pane == *id)
         })
     }
 
     pub fn knows_pane(&self, id: &str) -> bool {
-        self.panes.iter().any(|pane| pane.id == id) || self.closed.iter().any(|closed| closed == id)
+        self.panes.iter().any(|pane| pane.record.pane == id)
+            || self.closed.iter().any(|closed| closed == id)
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Machine {
-    pub id: String,
+    pub daemon: String,
     pub name: String,
+    pub version: String,
     /// The home directory there, which `~/` in a directory filter stands for.
     pub home: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct MachineStatus {
+    pub daemon: String,
+    pub name: String,
+    pub version: String,
+    pub state: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -218,122 +229,6 @@ pub struct Machine {
 pub struct Person {
     pub in_reach: bool,
     pub name: String,
-}
-
-/// A pane as a plugin reads it (section 11.2). Every field is the daemon's, copied.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-// Each flag is one the daemon's own pane record holds.
-#[allow(clippy::struct_excessive_bools)]
-pub struct Pane {
-    pub id: String,
-    #[serde(with = "optional_word")]
-    pub callsign: String,
-    #[serde(with = "optional_word")]
-    pub name: String,
-    pub title: String,
-    pub directory: String,
-    pub machine: String,
-    /// False for a pane mirrored from a linked daemon.
-    pub owned: bool,
-    pub harness: Option<String>,
-    pub session: Option<String>,
-    pub state: PaneState,
-    pub state_source: StateSource,
-    #[serde(flatten)]
-    pub kind_fields: JsonMap,
-    pub state_since_ms: Option<u64>,
-    pub last_input_at_ms: Option<u64>,
-    pub activity: Activity,
-    pub last_state: Option<PaneState>,
-    pub in_reach: Option<bool>,
-    pub compacting_itself: bool,
-    pub rest: Option<Episode>,
-    pub block: Option<Episode>,
-    pub work: Option<Work>,
-    pub unread_input: Option<UnreadInput>,
-    pub work_since_ms: Option<u64>,
-    pub block_since_ms: Option<u64>,
-    pub wait: Option<Wait>,
-    pub orphan: Option<Orphan>,
-    /// The context generation: raised whenever the agent's context starts over.
-    pub context_generation: u64,
-    pub rev: u64,
-    pub rest_since_ms: Option<u64>,
-    /// What the agent has said about itself. A key is absent until the agent has said it.
-    pub facts: JsonMap,
-    pub can: Can,
-    pub pending: Vec<Pending>,
-    #[serde(with = "optional_turn")]
-    pub turn: Turn,
-    pub unread: Option<Unread>,
-    pub maker: Option<String>,
-    pub maker_busy: Busy,
-    pub helpers: Vec<String>,
-    pub quiet: bool,
-    pub hidden: bool,
-    pub last_post_ms: Option<u64>,
-    pub asked_since_post: bool,
-}
-
-mod optional_word {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub(super) fn serialize<S: Serializer>(word: &str, into: S) -> Result<S::Ok, S::Error> {
-        (!word.is_empty()).then_some(word).serialize(into)
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
-        Option::<String>::deserialize(from).map(Option::unwrap_or_default)
-    }
-}
-
-impl Default for Pane {
-    fn default() -> Pane {
-        Pane {
-            id: String::new(),
-            callsign: String::new(),
-            name: String::new(),
-            title: String::new(),
-            directory: String::new(),
-            machine: String::new(),
-            owned: true,
-            harness: None,
-            session: None,
-            state: PaneState::Unknown,
-            state_source: StateSource::Process,
-            kind_fields: JsonMap::from_iter([("kind".to_string(), Json::Null)]),
-            state_since_ms: None,
-            last_input_at_ms: None,
-            activity: Activity::Unknown,
-            last_state: None,
-            in_reach: None,
-            compacting_itself: false,
-            rest: None,
-            block: None,
-            work: None,
-            unread_input: None,
-            work_since_ms: None,
-            block_since_ms: None,
-            wait: None,
-            orphan: None,
-            context_generation: 0,
-            rev: 0,
-            rest_since_ms: None,
-            facts: JsonMap::new(),
-            can: Can::default(),
-            pending: Vec::new(),
-            turn: Turn::default(),
-            unread: None,
-            maker: None,
-            maker_busy: Busy::Unknown,
-            helpers: Vec::new(),
-            quiet: false,
-            hidden: false,
-            last_post_ms: None,
-            asked_since_post: false,
-        }
-    }
 }
 
 /// Declares an enum that crosses to Lua as a lowercase word.
@@ -455,25 +350,6 @@ pub struct Turn {
     pub typed_by: Option<String>,
 }
 
-impl Turn {
-    fn is_absent(&self) -> bool {
-        self.number.is_none() && self.serial == 0 && self.typed_by.is_none()
-    }
-}
-
-mod optional_turn {
-    use super::Turn;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub(super) fn serialize<S: Serializer>(turn: &Turn, into: S) -> Result<S::Ok, S::Error> {
-        (!turn.is_absent()).then_some(turn).serialize(into)
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Turn, D::Error> {
-        Option::<Turn>::deserialize(from).map(Option::unwrap_or_default)
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Episode {
     pub number: u64,
@@ -503,45 +379,6 @@ pub struct Unread {
     pub bytes: u64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Group {
-    pub group: String,
-    pub home: GroupHome,
-    pub owned: bool,
-    pub paused: bool,
-    pub policy: JsonMap,
-    #[serde(with = "member_names")]
-    pub members: Vec<Member>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct GroupHome {
-    pub daemon: String,
-    pub machine: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Member {
-    pub name: String,
-    pub pane: Option<String>,
-}
-
-mod member_names {
-    use super::Member;
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub(super) fn serialize<S: Serializer>(members: &[Member], into: S) -> Result<S::Ok, S::Error> {
-        into.collect_seq(members.iter().map(|member| &member.name))
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Member>, D::Error> {
-        let names = Vec::<String>::deserialize(from)?;
-        Ok(names.into_iter().map(|name| Member { name, pane: None }).collect())
-    }
-}
-
 /// What one member of one group holds unread.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -551,7 +388,6 @@ pub struct Holding {
     pub member: String,
     pub pane: Option<String>,
     pub group: String,
-    pub member_callsign: Option<String>,
     /// The sequence number of the first message it has not read.
     pub first: u64,
     pub first_at_ms: u64,
@@ -561,9 +397,10 @@ pub struct Holding {
     pub held_reason: Option<String>,
     pub can_ring: bool,
     pub prompt: PromptRead,
-    pub maker_will_hear: bool,
     pub closed: Option<Closed>,
-    pub pane_facts: Option<HoldingPane>,
+    pub revision: Option<muster_verbs::HoldingRevision>,
+    #[serde(flatten)]
+    pub delivery: HoldingDelivery,
     /// The machine that knows is not reachable, so this is the last it said.
     pub stale: bool,
 }
@@ -574,7 +411,6 @@ impl Default for Holding {
             member: String::new(),
             pane: None,
             group: String::new(),
-            member_callsign: None,
             first: 0,
             first_at_ms: 0,
             authors: Vec::new(),
@@ -583,9 +419,9 @@ impl Default for Holding {
             held_reason: None,
             can_ring: true,
             prompt: PromptRead::Empty,
-            maker_will_hear: false,
             closed: None,
-            pane_facts: None,
+            revision: None,
+            delivery: HoldingDelivery::default(),
             stale: false,
         }
     }
@@ -594,35 +430,26 @@ impl Default for Holding {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Closed {
-    pub by: String,
+    pub by: Vec<String>,
     pub at_ms: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct HoldingPane {
+pub struct HoldingDelivery {
+    #[serde(skip)]
     pub activity: Option<Activity>,
+    #[serde(skip)]
     pub state_since_ms: Option<u64>,
     pub agent_starting: bool,
     pub makers: Vec<String>,
-    pub unread_input: Option<HeldInput>,
     pub grid: Option<HeldGrid>,
     pub zoomed_on: Option<String>,
     pub prompt_diagnosis: Option<PromptDiagnosis>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub drawn_ms_ago: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub held_kind: Option<String>,
     pub previously_told: bool,
     pub previously_escalated: bool,
-    pub epoch: u64,
-    pub revision: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HeldInput {
-    pub program: String,
-    pub bytes: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -785,10 +612,10 @@ impl Observation {
     pub fn about(kind: Kind, pane: &Pane, at_ms: u64) -> Observation {
         Observation {
             owned: pane.owned,
-            session: pane.session.clone(),
-            context_generation: pane.context_generation,
-            rev: pane.rev,
-            ..Observation::new(kind, Subject::Pane(pane.id.clone()), at_ms)
+            session: pane.record.session.clone(),
+            context_generation: pane.record.context_generation,
+            rev: pane.legacy.rev,
+            ..Observation::new(kind, Subject::Pane(pane.record.pane.clone()), at_ms)
         }
     }
 
@@ -1109,70 +936,77 @@ pub fn pane_facts(pane: &Pane) -> PaneFacts {
     let whole = |value: u64| Scalar::Int(i64::try_from(value).unwrap_or(i64::MAX));
     let numbered = |number: u64| EpisodeFacts { number: Some(number), fields: BTreeMap::new() };
     let mut episodes = BTreeMap::new();
-    if let Some(work) = pane.work {
+    if let Some(work) = pane.record.work {
         let mut facts = numbered(work.number);
         facts.fields.insert("reported".to_string(), Scalar::Bool(work.reported));
         episodes.insert(muster_verbs::Episode::Work, facts);
     }
-    if let Some(rest) = pane.rest {
+    if let Some(rest) = pane.record.rest {
         episodes.insert(muster_verbs::Episode::Rest, numbered(rest.number));
     }
-    if let Some(block) = pane.block {
+    if let Some(block) = pane.record.block {
         episodes.insert(muster_verbs::Episode::Block, numbered(block.number));
     }
-    if let Some(wait) = &pane.wait {
-        let mut facts = EpisodeFacts { number: wait.number, fields: BTreeMap::new() };
+    if let Some(wait) = &pane.record.wait {
+        let mut facts = numbered(wait.number);
         facts.fields.insert("reason".to_string(), text(&wait.reason));
         facts.fields.insert("ran_out".to_string(), Scalar::Bool(wait.ran_out));
-        if let Some(source) = &wait.source {
-            facts.fields.insert("source".to_string(), text(source));
+        if wait.source() != muster_api::pane_wait::Source::Unspecified {
+            let source = wait.source().as_str_name().trim_start_matches("SOURCE_");
+            facts.fields.insert("source".to_string(), text(&source.to_ascii_lowercase()));
         }
-        if let Some(ends_on) = &wait.ends_on {
-            facts.fields.insert("ends_on".to_string(), text(ends_on));
+        if let Some(ends_on) =
+            wait.ends_on.and_then(|value| muster_api::pane_wait::EndsOn::try_from(value).ok())
+        {
+            let ends_on = ends_on.as_str_name().trim_start_matches("ENDS_ON_");
+            facts.fields.insert("ends_on".to_string(), text(&ends_on.to_ascii_lowercase()));
         }
         if let Some(limit_ms) = wait.limit_ms {
             facts.fields.insert("limit_ms".to_string(), whole(limit_ms));
         }
         episodes.insert(muster_verbs::Episode::Wait, facts);
     }
-    if let Some(orphan) = &pane.orphan {
-        let mut facts = EpisodeFacts { number: orphan.number, fields: BTreeMap::new() };
+    if let Some(orphan) = &pane.record.orphan {
+        let mut facts = numbered(orphan.number);
         facts.fields.insert("maker".to_string(), text(&orphan.maker));
         facts.fields.insert("kept".to_string(), Scalar::Bool(orphan.kept));
-        if let Some(closing) = orphan.maker_closing {
-            facts.fields.insert("maker_closing".to_string(), whole(closing));
-        }
+        facts.fields.insert("maker_closing".to_string(), whole(orphan.maker_closing));
         if let Some(label) = &orphan.maker_label {
             facts.fields.insert("maker_label".to_string(), text(label));
         }
         episodes.insert(muster_verbs::Episode::Orphan, facts);
     }
-    if !pane.turn.is_absent() {
-        let mut facts = EpisodeFacts { number: pane.turn.number, fields: BTreeMap::new() };
-        if let Some(by) = &pane.turn.by {
-            facts.fields.insert("by".to_string(), text(by));
+    let typed = &pane.legacy.turn;
+    if pane.record.turn.is_some() || typed.serial > 0 || typed.typed_by.is_some() {
+        let mut facts = EpisodeFacts {
+            number: pane.record.turn.as_ref().map(|turn| turn.number),
+            fields: BTreeMap::new(),
+        };
+        if let Some(turn) = &pane.record.turn {
+            let by = turn.by().as_str_name().trim_start_matches("BY_");
+            facts.fields.insert("by".to_string(), text(&by.to_ascii_lowercase()));
         }
-        if pane.turn.serial > 0 {
-            facts.fields.insert("serial".to_string(), whole(pane.turn.serial));
+        if typed.serial > 0 {
+            facts.fields.insert("serial".to_string(), whole(typed.serial));
         }
-        if let Some(typed_by) = &pane.turn.typed_by {
+        if let Some(typed_by) = &typed.typed_by {
             facts.fields.insert("typed_by".to_string(), text(typed_by));
         }
         episodes.insert(muster_verbs::Episode::Turn, facts);
     }
-    if let Some(unread) = &pane.unread_input {
+    if let Some(unread) = &pane.record.unread_input {
         let mut facts = numbered(unread.number);
         facts.fields.insert("program".to_string(), text(&unread.program));
         facts.fields.insert("pid".to_string(), Scalar::Int(unread.pid.into()));
         episodes.insert(muster_verbs::Episode::UnreadInput, facts);
     }
     PaneFacts {
-        session: pane.session.clone(),
-        harness: pane.harness.clone(),
-        maker: pane.maker.clone(),
-        state: Some(pane.state.as_str().to_string()),
-        compacting_itself: pane.facts.get("compacting").and_then(Json::as_bool) == Some(true),
-        context_generation: Some(pane.context_generation),
+        session: pane.record.session.clone(),
+        harness: pane.record.harness.clone(),
+        maker: pane.record.maker.clone(),
+        state: Some(pane.state_word()),
+        compacting_itself: pane.record.compacting_itself,
+        context_generation: Some(pane.record.context_generation),
         episodes,
     }
 }

@@ -299,7 +299,7 @@ impl GuardedPost {
     ) -> bool {
         if split_machine(&guard.member).is_none() {
             let Some(pane) = held.pane.as_deref() else { return false };
-            let Some(facts) = held.pane_facts.as_ref() else { return false };
+            let facts = &held.delivery;
             let seen = panes.get(pane);
             let activity = seen.and_then(|seen| seen.activity).map(super::stalls::activity_word);
             if panes.exists(pane) == held.closed.is_some()
@@ -320,7 +320,7 @@ impl GuardedPost {
             return remote.is_none();
         }
         remote.is_some_and(|member| {
-            let Some(facts) = held.pane_facts.as_ref() else { return false };
+            let facts = &held.delivery;
             member.activity.map(super::stalls::activity_word)
                 == facts.activity.map(PaneActivity::as_str)
                 && member.state_since_ms == facts.state_since_ms
@@ -674,9 +674,9 @@ fn person_holding_changed(
         held.pane.as_deref() == Some(pane)
             && (tell.block.is_some()
                 || cover.is_some_and(|seen| {
-                    held.pane_facts
+                    held.delivery
+                        .prompt_diagnosis
                         .as_ref()
-                        .and_then(|facts| facts.prompt_diagnosis.as_ref())
                         .is_some_and(|diagnosis| diagnosis.rule == seen.rule)
                 }))
     });
@@ -1032,6 +1032,7 @@ mod tests {
             first: 4,
             revision: 5,
             epoch: 6,
+            member_instance: 7,
             stale: false,
         };
         let stalled = TellPerson {

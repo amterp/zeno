@@ -12,6 +12,7 @@ pub mod loader;
 pub mod operations;
 mod pattern;
 mod plugin;
+mod records;
 pub mod runtime;
 mod sandbox;
 pub mod store;

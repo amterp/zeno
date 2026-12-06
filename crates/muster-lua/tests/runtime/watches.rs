@@ -251,7 +251,8 @@ fn what_one_change_produced_runs_each_listener_and_then_the_watch_once() {
     let otter = bench.pane("otter");
     let heard = bench.printed().len();
     let facts = |model: &str| {
-        Observation::about(Kind::PaneFacts, &otter, 0).with("facts", json!({ "model": model }))
+        Observation::about(Kind::PaneFacts, &otter.project().unwrap(), 0)
+            .with("facts", json!({ "model": model }))
     };
     bench.runtime.deliver_batch(vec![facts("a"), facts("b")]);
     assert_eq!(
@@ -268,9 +269,11 @@ fn observations_in_a_row_about_one_revision_of_a_pane_are_one_delivery() {
     let mut otter = bench.pane("otter");
     let heard = bench.printed().len();
     otter.rev = 7;
-    let at_seven = Observation::about(Kind::PaneFacts, &otter, 0).with("facts", json!({}));
+    let at_seven =
+        Observation::about(Kind::PaneFacts, &otter.project().unwrap(), 0).with("facts", json!({}));
     otter.rev = 8;
-    let at_eight = Observation::about(Kind::PaneFacts, &otter, 0).with("facts", json!({}));
+    let at_eight =
+        Observation::about(Kind::PaneFacts, &otter.project().unwrap(), 0).with("facts", json!({}));
     bench.runtime.deliver_all(vec![at_seven.clone(), at_seven, at_eight]);
     let ran = |line: &&String| line.starts_with("ran");
     assert_eq!(bench.printed()[heard..].iter().filter(ran).count(), 2);
@@ -283,7 +286,9 @@ fn two_runtimes_fed_the_same_events_make_the_same_calls_in_the_same_order() {
         for pane in panes.iter().rev() {
             bench.facts(pane, json!({}));
         }
-        let all = panes.iter().map(|pane| Observation::about(Kind::PaneFacts, pane, 0));
+        let all = panes
+            .iter()
+            .map(|pane| Observation::about(Kind::PaneFacts, &pane.project().unwrap(), 0));
         bench.runtime.deliver_batch(all.map(|facts| facts.with("facts", json!({}))).collect());
         bench.finish(2, muster_verbs::Ending::gave_up(muster_verbs::Reason::Restarted));
         bench.advance(std::time::Duration::from_secs(5));

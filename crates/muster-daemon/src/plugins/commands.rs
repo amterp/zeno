@@ -71,7 +71,7 @@ pub(crate) fn resolve(
         && let Some(target) =
             shared.plugins.command_target(&asked.argv, asked.caller_pane.as_deref())?
     {
-        let linked = shared.api.linked.plugin_panes();
+        let linked = shared.api.linked.pane_records();
         asked.target = Some(shared.lock().resolve_plugin_pane(&target, &linked)?);
     }
     Ok(())

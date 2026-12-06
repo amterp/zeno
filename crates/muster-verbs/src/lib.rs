@@ -14,7 +14,8 @@ mod rules;
 mod words;
 
 pub use guard::{
-    Episode, EpisodeFacts, EpisodeWant, Expect, Holding, PaneFacts, Scalar, Unless, Want, admits,
+    Episode, EpisodeFacts, EpisodeWant, Expect, Holding, HoldingRevision, PaneFacts, Scalar,
+    Unless, Want, admits,
 };
 pub use rules::Rules;
 pub use words::{Ending, GuardWord, Outcome, Reason, Step, UseId, Verb};
