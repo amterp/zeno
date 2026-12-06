@@ -269,7 +269,7 @@ fn a_renamed_pane_remembers_what_it_was_called() {
     let daemon = daemon();
     let mut control = daemon.connect();
     let named =
-        pane_request::Create { name: Some("kelp".to_string()), ..create("p1", in_new_tab("t1")) };
+        pane_request::Create { name: Some("ledger".to_string()), ..create("p1", in_new_tab("t1")) };
     make(&mut control, named);
     let former = |control: &mut Control| {
         let record = snapshot(control).panes.into_iter().find(|record| record.pane == "p1");
@@ -277,9 +277,9 @@ fn a_renamed_pane_remembers_what_it_was_called() {
     };
 
     assert_eq!(rename(&mut control, "p1", Some("🤖 A")).outcome(), proto::Outcome::Done);
-    assert_eq!(former(&mut control), ["kelp"]);
+    assert_eq!(former(&mut control), ["ledger"]);
     assert_eq!(rename(&mut control, "p1", None).outcome(), proto::Outcome::Done);
-    assert_eq!(former(&mut control), ["kelp", "🤖 A"], "and never its callsign");
-    assert_eq!(rename(&mut control, "p1", Some("kelp")).outcome(), proto::Outcome::Done);
+    assert_eq!(former(&mut control), ["ledger", "🤖 A"], "and never its callsign");
+    assert_eq!(rename(&mut control, "p1", Some("ledger")).outcome(), proto::Outcome::Done);
     assert_eq!(former(&mut control), ["🤖 A"], "not the name it has now");
 }

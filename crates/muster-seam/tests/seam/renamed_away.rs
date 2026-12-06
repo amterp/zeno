@@ -17,7 +17,7 @@ fn a_pane_asked_for_by_its_name_from_before_a_rename_is_answered_with_its_name_n
     let _turn = muster::testing::fresh_session();
     let daemon = Daemon::start_built();
     let named =
-        pane_request::Create { name: Some("kelp".to_string()), ..create("p1", in_new_tab("t1")) };
+        pane_request::Create { name: Some("ledger".to_string()), ..create("p1", in_new_tab("t1")) };
     make(&mut daemon.connect(), named);
 
     assert_ok(&answer(request::Payload::Startup(Startup {
@@ -27,8 +27,8 @@ fn a_pane_asked_for_by_its_name_from_before_a_rename_is_answered_with_its_name_n
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
     until(
         "the window to list the pane by the name it was made with",
-        || reads("kelp"),
-        || format!("a read of kelp answered {:?}", read("kelp").payload),
+        || reads("ledger"),
+        || format!("a read of ledger answered {:?}", read("ledger").payload),
     );
 
     assert_ok(&answer(request::Payload::RenamePane(RenamePane {
@@ -42,7 +42,7 @@ fn a_pane_asked_for_by_its_name_from_before_a_rename_is_answered_with_its_name_n
         || format!("a read of 🤖 A answered {:?}", read("🤖 A").payload),
     );
 
-    let refused = read("kelp");
+    let refused = read("ledger");
     let Some(response::Payload::Failure(failure)) = refused.payload else {
         panic!("a read by a name nothing has now was answered with {:?}", refused.payload);
     };

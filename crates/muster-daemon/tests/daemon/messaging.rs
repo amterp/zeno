@@ -790,18 +790,18 @@ fn a_pane_named_what_a_live_agent_joined_by_is_reached_by_its_callsign() {
     let daemon = daemon();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
-    let heron = Inbox::bind(&daemon, "heron");
-    join(&mut control, &heron.caller(), "heron", "g");
+    let envoy = Inbox::bind(&daemon, "envoy");
+    join(&mut control, &envoy.caller(), "envoy", "g");
     join(&mut control, &named("a"), "a", "g");
 
     let made = proto::pane_request::Create {
-        name: Some("heron".to_string()),
+        name: Some("envoy".to_string()),
         ..create("p2", beside("p1", proto::Side::Right))
     };
     expect(&mut control, pane(proto::pane_request::Request::Create(made)), proto::Outcome::Done);
 
     let refused =
-        expect(&mut control, post_to(&named("a"), "heron", "which?"), proto::Outcome::Refused);
+        expect(&mut control, post_to(&named("a"), "envoy", "which?"), proto::Outcome::Refused);
     assert_eq!(msg_answer(&refused).refusal, "shadowed", "{}", refused.answer.reason);
     assert!(refused.answer.reason.contains("p2"), "{}", refused.answer.reason);
     let callsign = snapshot(&mut control)
@@ -820,17 +820,18 @@ fn a_pane_named_what_a_live_agent_joined_by_is_reached_by_its_callsign() {
 fn a_post_to_a_name_from_before_a_rename_says_what_the_pane_is_called_now() {
     let daemon = daemon();
     let mut control = daemon.connect();
-    let kelp = proto::pane_request::Create {
-        name: Some("kelp".to_string()),
+    let ledger = proto::pane_request::Create {
+        name: Some("ledger".to_string()),
         ..create("p1", in_new_tab("t1"))
     };
-    make(&mut control, kelp);
+    make(&mut control, ledger);
     let rename =
         proto::pane_request::Rename { pane: "p1".to_string(), name: Some("🤖 A".to_string()) };
     expect(&mut control, pane(proto::pane_request::Request::Rename(rename)), proto::Outcome::Done);
     join(&mut control, &named("a"), "a", "g");
 
-    let refused = expect(&mut control, post_to(&named("a"), "kelp", "hi"), proto::Outcome::Refused);
+    let refused =
+        expect(&mut control, post_to(&named("a"), "ledger", "hi"), proto::Outcome::Refused);
     assert_eq!(msg_answer(&refused).refusal, "renamed", "{}", refused.answer.reason);
     let reason = &refused.answer.reason;
     assert!(reason.contains("🤖 A") && reason.contains("p1"), "{reason}");

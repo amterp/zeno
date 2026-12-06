@@ -1248,14 +1248,14 @@ fn a_post_to_a_linked_machines_pane_says_why_its_wake_is_held() {
 fn a_name_a_linked_machines_pane_went_by_before_a_rename_says_what_it_is_called_now() {
     let (near, far) = (daemon(), Daemon::start_detecting());
     let mut far_control = far.connect();
-    let kelp = proto::pane_request::Create {
-        name: Some("kelp".to_string()),
+    let ledger = proto::pane_request::Create {
+        name: Some("ledger".to_string()),
         ..create("p2", in_new_tab("t2"))
     };
-    make(&mut far_control, kelp);
+    make(&mut far_control, ledger);
     far.run_agent("p2");
     let rename =
-        proto::pane_request::Rename { pane: "p2".to_string(), name: Some("reef".to_string()) };
+        proto::pane_request::Rename { pane: "p2".to_string(), name: Some("draft".to_string()) };
     let rename = pane(proto::pane_request::Request::Rename(rename));
     expect(&mut far_control, rename, proto::Outcome::Done);
     let mut near_control = near.connect();
@@ -1263,10 +1263,10 @@ fn a_name_a_linked_machines_pane_went_by_before_a_rename_says_what_it_is_called_
     let _holding = link(&near, &far, &mut near_log, 1);
     join(&mut near_control, &named("builder"), "builder", "review");
 
-    let refused = near_control.ask(post(&named("builder"), None, &["kelp"], "still there?"));
+    let refused = near_control.ask(post(&named("builder"), None, &["ledger"], "still there?"));
     assert_eq!(msg_answer(&refused).refusal, "renamed", "{}", refused.answer.reason);
     let reason = &refused.answer.reason;
-    assert!(reason.contains("reef") && reason.contains("p2@far"), "{reason}");
+    assert!(reason.contains("draft") && reason.contains("p2@far"), "{reason}");
 }
 
 /// A name a pane goes by here and one goes by on the linked machine means neither, as it means
@@ -1274,25 +1274,25 @@ fn a_name_a_linked_machines_pane_went_by_before_a_rename_says_what_it_is_called_
 #[test]
 fn a_name_panes_go_by_on_both_linked_machines_is_refused_naming_each() {
     let (near, far) = (daemon(), Daemon::start_detecting());
-    let otter = |pane: &str, tab: &str| proto::pane_request::Create {
-        name: Some("otter".to_string()),
+    let clerk = |pane: &str, tab: &str| proto::pane_request::Create {
+        name: Some("clerk".to_string()),
         ..create(pane, in_new_tab(tab))
     };
     let mut far_control = far.connect();
-    make(&mut far_control, otter("p2", "t2"));
+    make(&mut far_control, clerk("p2", "t2"));
     far.run_agent("p2");
     let mut near_control = near.connect();
-    make(&mut near_control, otter("p1", "t1"));
+    make(&mut near_control, clerk("p1", "t1"));
     let mut near_log = following(&near);
     let _holding = link(&near, &far, &mut near_log, 1);
     join(&mut near_control, &named("builder"), "builder", "review");
 
-    let refused = near_control.ask(post(&named("builder"), None, &["otter"], "which?"));
+    let refused = near_control.ask(post(&named("builder"), None, &["clerk"], "which?"));
     assert_eq!(msg_answer(&refused).refusal, "which_participant", "{}", refused.answer.reason);
     assert!(refused.answer.reason.contains("p1 or p2@far"), "{}", refused.answer.reason);
     let posted = expect(
         &mut near_control,
-        post(&named("builder"), None, &["otter@far"], "carry on"),
+        post(&named("builder"), None, &["clerk@far"], "carry on"),
         proto::Outcome::Done,
     );
     assert_eq!(reached(&posted)[0].0, "p2@far");
@@ -1887,8 +1887,11 @@ fn a_pane_named_with_this_machines_name_keeps_its_posts_once_linked() {
         make(&mut far_control, labeled);
     }
     let reaches = |control: &mut Control, to: &str| {
-        let posted =
-            expect(control, post(&named("berry"), None, &[to], "the totals"), proto::Outcome::Done);
+        let posted = expect(
+            control,
+            post(&named("auditor"), None, &[to], "the totals"),
+            proto::Outcome::Done,
+        );
         let [(name, _)] = reached(&posted).try_into().unwrap_or_else(|r| panic!("{to}: {r:?}"));
         name
     };
