@@ -14,6 +14,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use muster_daemon_proto::connection::{receive, send};
 use muster_daemon_proto::peer_frame::Frame;
+use muster_daemon_proto::peer_reply::Reply;
 use muster_daemon_proto::{Hello, HelloAnswer, PeerFrame};
 
 use crate::Pump;
@@ -29,11 +30,16 @@ pub enum VerbFrame {
     Admitted,
     /// The same way as an admission.
     Ended,
+    /// The reply to the asking daemon's read of the record, the same way.
+    Record,
 }
 
 impl VerbFrame {
     fn of(frame: &PeerFrame) -> Option<VerbFrame> {
-        match frame.frame {
+        match &frame.frame {
+            Some(Frame::Reply(reply)) if matches!(reply.reply, Some(Reply::VerbRecord(_))) => {
+                Some(VerbFrame::Record)
+            }
             Some(Frame::VerbTry(_)) => Some(VerbFrame::Try),
             Some(Frame::VerbCancel(_)) => Some(VerbFrame::Cancel),
             Some(Frame::VerbAdmitted(_)) => Some(VerbFrame::Admitted),

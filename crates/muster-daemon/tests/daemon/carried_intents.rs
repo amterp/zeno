@@ -746,6 +746,46 @@ fn an_ending_lost_on_the_link_is_taken_from_the_linked_machines_record() {
     assert_eq!(compactions_typed(&far), 1);
 }
 
+/// A program's repeat waits on the far daemon's record while the try it found in flight is
+/// cancelled, and another begins under the name and is done. The repeat is answered with the later
+/// try's number and the later try's ending.
+#[test]
+fn a_repeat_that_another_try_overtakes_is_answered_with_that_try_alone() {
+    let pump = VerbPump::new();
+    let (Linked { near, far, holding: _holding, .. }, _relay) = linked_through(&pump);
+    let mut watcher = near.api();
+    watcher.subscribe(&[api::Topic::Panes]);
+    let mut ended = || {
+        let heard = watcher.event_matching("a try to end", |event| {
+            matches!(event.event, Some(api::event::Event::IntentEnded(_)))
+        });
+        let Some(api::event::Event::IntentEnded(ended)) = heard.event else { unreachable!() };
+        ended.outcome
+    };
+    let (_, first) = answered(program_compacts(&near, under("tidy")));
+    pump.hold(VerbFrame::Record);
+    let repeat = program_compacts(&near, under("tidy"));
+    until_some("the repeat to read the far record", || {
+        (pump.held(VerbFrame::Record) == 1).then_some(())
+    });
+
+    near.api().ask(cancel("tidy"));
+    assert_eq!(ended(), "cancelled");
+    far.set_agent_state("f1", proto::AgentState::Idle);
+    let (_, second) = answered(program_compacts(&near, under("tidy")));
+    assert!(second.submission > first.submission, "another try: {first:?}, {second:?}");
+    assert_eq!(ended(), "done");
+    pump.release(VerbFrame::Record);
+
+    // The daemon gives the read up after a while, so a slow run may be answered from the first.
+    let (_, standing) = answered(repeat);
+    let of = match standing.ending.as_ref().map(|ending| ending.outcome.as_str()) {
+        Some("cancelled") => first.submission,
+        _ => second.submission,
+    };
+    assert_eq!(standing.submission, of, "{standing:?}");
+}
+
 /// A record on a machine that is unlinked, or has stopped, is left out.
 #[test]
 fn a_record_on_a_linked_machine_that_cannot_be_asked_is_left_out() {

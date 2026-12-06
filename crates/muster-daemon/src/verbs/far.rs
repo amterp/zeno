@@ -806,6 +806,11 @@ fn expect_in(said: proto::Expect) -> Option<Expect> {
 
 #[cfg(test)]
 mod tests {
+    use muster_lua::host::PluginId;
+    use muster_verbs::asked;
+
+    use crate::verbs::{State, now_ms};
+
     use super::*;
 
     fn peer() -> Peer {
@@ -943,6 +948,148 @@ mod tests {
         outbox.may_have_left(&use_id, 3);
         outbox.tries.sending(&use_id, 3);
         assert!(!outbox.withdraw(&use_id, 3), "the daemon before this one may have sent it");
+    }
+
+    /// A link whose writer another thread holds until told to let go.
+    struct HeldLink {
+        link: Arc<Link>,
+        far: std::os::unix::net::UnixStream,
+        let_go: mpsc::Sender<()>,
+    }
+
+    impl HeldLink {
+        fn new() -> HeldLink {
+            let (near, far) = std::os::unix::net::UnixStream::pair().unwrap();
+            far.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            let link = Link::over(&near);
+            let ((holds, held), (let_go, told)) = (mpsc::channel(), mpsc::channel());
+            let holding = Arc::clone(&link);
+            std::thread::spawn(move || {
+                holding.send_made(|| {
+                    holds.send(()).unwrap();
+                    let _ = told.recv();
+                    None
+                })
+            });
+            held.recv().unwrap();
+            HeldLink { link, far, let_go }
+        }
+
+        /// Writes `tried` from another thread, given time to reach the writer it waits for.
+        fn writing(&self, outbox: &Outbox, tried: proto::VerbTry) -> std::thread::JoinHandle<()> {
+            let (link, in_flight) = (Arc::clone(&self.link), Arc::clone(&outbox.tries));
+            let use_id = UseId(tried.use_id.clone());
+            let outgoing = Outgoing { frame: Frame::VerbTry(tried), what: "try", use_id };
+            let writing = std::thread::spawn(move || write(&link, &in_flight, outgoing));
+            std::thread::sleep(Duration::from_millis(100));
+            writing
+        }
+
+        /// The next frame the far end reads, once `writing` is done.
+        fn read_after(mut self, writing: std::thread::JoinHandle<()>) -> Frame {
+            self.let_go.send(()).unwrap();
+            writing.join().unwrap();
+            self.link.send_frames(vec![Frame::Cancel(proto::Cancel { id: 99 })]).unwrap();
+            let read = proto::connection::receive::<proto::PeerFrame>(&mut self.far);
+            read.unwrap().and_then(|read| read.frame).expect("a frame")
+        }
+    }
+
+    #[test]
+    fn a_try_withdrawn_while_it_waits_for_the_links_writer_is_never_sent() {
+        let (held, outbox, use_id) = (HeldLink::new(), Outbox::default(), UseId("u1".into()));
+        outbox.sending(&use_id, 1);
+        let patient = now_ms() + 60_000;
+        let writing = held.writing(&outbox, proto::VerbTry { deadline_at_ms: patient, ..tried(1) });
+        assert!(outbox.withdraw(&use_id, 1), "it has not left");
+        let read = held.read_after(writing);
+        assert_eq!(read, Frame::Cancel(proto::Cancel { id: 99 }), "the frame sent after it");
+    }
+
+    #[test]
+    fn the_time_a_try_waits_for_the_links_writer_comes_off_the_time_it_has_left() {
+        let (held, outbox) = (HeldLink::new(), Outbox::default());
+        outbox.sending(&UseId("u1".into()), 1);
+        let deadline_at_ms = now_ms() + 60_000;
+        let writing = held.writing(&outbox, proto::VerbTry { deadline_at_ms, ..tried(1) });
+        let left_ms = deadline_at_ms - now_ms();
+        let Frame::VerbTry(read) = held.read_after(writing) else { panic!("the try was sent") };
+        assert!(read.left_ms <= left_ms, "{} of at most {left_ms}", read.left_ms);
+    }
+
+    /// A plugin's compaction for another machine, bound and marked sent.
+    struct Sending {
+        verbs: Verbs,
+        plugin: PluginId,
+        use_id: UseId,
+        directory: std::path::PathBuf,
+    }
+
+    impl Sending {
+        fn new(name: &str) -> Sending {
+            let directory =
+                std::env::temp_dir().join(format!("muster-verbs-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&directory);
+            std::fs::create_dir_all(&directory).unwrap();
+            let (worker, _) = mpsc::channel();
+            let verbs = Verbs::new(worker, &directory.join("daemon.sock"));
+            let (mut state, journals, _) = State::open(&verbs.directory);
+            let plugin = PluginId::new("carrier").unwrap();
+            let intent = Intent::Compact {
+                pane: "p1".into(),
+                focus: None,
+                then: None,
+                guards: Guards::default(),
+            };
+            let call = asked::Call {
+                caller: asked::Caller::Plugin { name: plugin.to_string(), source: String::new() },
+                operation: "tidy".into(),
+                work: intent.work(),
+                acting: "far".into(),
+                give_up_after_ms: 60_000,
+                fresh: UseId("u1".into()),
+            };
+            state.bindings.call(call, now_ms());
+            let use_id = UseId("u1".into());
+            state.intents.insert(use_id.clone(), intent);
+            let decided = state.bindings.send(&use_id);
+            assert!(matches!(decided.effects.as_slice(), [asked::Effect::SendTry { .. }]));
+            *verbs.state() = Some(state);
+            *verbs.journals() = Some(journals);
+            Sending { verbs, plugin, use_id, directory }
+        }
+
+        fn leaves(&self) -> bool {
+            let now_ms = now_ms();
+            let tried = proto::VerbTry { deadline_at_ms: now_ms + 60_000, ..tried(1) };
+            self.verbs.outbox.tries.leaves(&tried, now_ms)
+        }
+    }
+
+    impl Drop for Sending {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.directory);
+        }
+    }
+
+    #[test]
+    fn a_try_forgotten_once_its_send_was_decided_is_not_sent() {
+        let sending = Sending::new("forgotten");
+        sending.verbs.forget(&sending.plugin, "tidy");
+        assert!(!sending.verbs.still_sends(&sending.use_id, 1));
+        assert!(!sending.leaves());
+    }
+
+    #[test]
+    fn a_try_forgotten_once_it_is_ready_for_its_link_is_not_written() {
+        let sending = Sending::new("readied");
+        assert!(sending.verbs.still_sends(&sending.use_id, 1));
+        sending.verbs.forget(&sending.plugin, "tidy");
+        assert!(!sending.leaves());
+
+        let kept = Sending::new("kept");
+        assert!(kept.verbs.still_sends(&kept.use_id, 1));
+        assert!(kept.leaves(), "one that is not forgotten is");
     }
 
     #[test]

@@ -122,6 +122,12 @@ impl Link {
         }))
     }
 
+    #[cfg(test)]
+    pub(crate) fn over(stream: &UnixStream) -> Arc<Link> {
+        let peer = Peer { name: "far".into(), calls_us: "near".into() };
+        Link::new(peer, proto::version::PROTOCOL, stream, None).expect("a link over the stream")
+    }
+
     /// Sends a frame of an API channel.
     pub(crate) fn send_api(&self, frame: proto::ApiFrame) -> std::io::Result<()> {
         self.send(Frame::Api(frame))
