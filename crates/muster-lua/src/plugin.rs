@@ -102,6 +102,7 @@ pub struct Interrupts {
     plugins: Mutex<std::collections::HashSet<PluginId>>,
     /// Every plugin that is not built in, as `disable --all-user` turns off and a push replaces.
     not_built_in: std::sync::atomic::AtomicUsize,
+    held: std::sync::atomic::AtomicBool,
 }
 
 impl Interrupts {
@@ -128,7 +129,16 @@ impl Interrupts {
         );
     }
 
+    /// Stops nothing while `held`: what runs while plugins are being loaded or configured is the
+    /// code a push brings, not the code it stops, and a load or a handler stopped then is lost.
+    pub fn hold(&self, held: bool) {
+        self.held.store(held, std::sync::atomic::Ordering::SeqCst);
+    }
+
     pub(crate) fn stops(&self, plugin: &PluginId, layer: crate::loader::Layer) -> bool {
+        if self.held.load(std::sync::atomic::Ordering::SeqCst) {
+            return false;
+        }
         (layer != crate::loader::Layer::Builtin
             && self.not_built_in.load(std::sync::atomic::Ordering::SeqCst) > 0)
             || poison::lock(&self.plugins, "plugin.interrupts").contains(plugin)

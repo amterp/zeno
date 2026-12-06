@@ -107,7 +107,9 @@ fn one_bad_plugin_in_a_push_is_rejected_and_the_rest_runs() {
         replaces: Vec::new(),
         files: vec![file("plugin.toml", "name = \"tidy\"\napi = \"0.2\"\n"), file("init.lua", "")],
     };
-    let plugins = pushed(&mut control, vec![tampered, broken, good], &Value::Null);
+    // A key only the rejected one declares, which the built-in one would fail to load on.
+    let settings = serde_json::json!({ "plugins": { "compaction": { "mine": 1 } } });
+    let plugins = pushed(&mut control, vec![tampered, broken, good], &settings);
 
     assert_eq!(report(&plugins, "tidy").health(), proto::PluginHealth::Running, "{plugins:?}");
     let user = report(&plugins, "user");
@@ -124,6 +126,10 @@ fn one_bad_plugin_in_a_push_is_rejected_and_the_rest_runs() {
     assert_eq!(rejected.health(), proto::PluginHealth::Failed);
     assert!(rejected.problem.contains("`author`"), "{}", rejected.problem);
     assert_eq!(by_source(proto::PluginSourceKind::Builtin).health(), proto::PluginHealth::Running);
+
+    let forget = S::ForgetPlugin(proto::session_request::ForgetPlugin { name: "user".into() });
+    let refused = expect(&mut control, session(forget), proto::Outcome::Refused);
+    assert!(refused.answer.reason.contains("is installed"), "{}", refused.answer.reason);
 }
 
 /// A push that fails a check of the push as a whole is refused before anything is written, and
@@ -333,6 +339,26 @@ fn disabling_every_user_plugin_brings_back_the_built_in_compaction() {
     let running = report(&plugins, "compaction");
     assert_eq!(running.source(), proto::PluginSourceKind::Builtin, "{plugins:?}");
     assert_eq!(running.health(), proto::PluginHealth::Running, "{plugins:?}");
+
+    let enable = proto::session_request::EnablePlugin { name: "compaction".into() };
+    let answer = expect(&mut control, session(S::EnablePlugin(enable)), proto::Outcome::Done);
+    let Some(proto::answer::Detail::Plugins(plugins)) = answer.answer.detail else {
+        panic!("answered with no plugins");
+    };
+    let running = report(&plugins, "compaction");
+    assert_eq!(running.source(), proto::PluginSourceKind::Local, "{plugins:?}");
+    assert_eq!(running.health(), proto::PluginHealth::Running, "{plugins:?}");
+}
+
+/// A push stops the plugins it replaces, and not the ones it brings: this one runs long enough
+/// to reach the check that stops a plugin.
+#[test]
+fn a_push_does_not_stop_the_plugin_it_brings() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let long = "for _ = 1, 50000 do end\n";
+    let plugins = pushed(&mut control, vec![init_lua(long)], &Value::Null);
+    assert_eq!(report(&plugins, "user").health(), proto::PluginHealth::Running, "{plugins:?}");
 }
 
 /// Holds about 3 MiB for as long as it runs.

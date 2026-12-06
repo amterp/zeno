@@ -375,7 +375,9 @@ impl Worker {
         // With every plugin but the built-in ones off, a pushed one must not take a built-in one's
         // place, or neither would run.
         let (left_out, kept): (Vec<_>, Vec<_>) = pushed.into_iter().partition(|source| {
-            self.user_disabled && sources.iter().any(|builtin| builtin.id() == source.id())
+            self.user_disabled
+                && !self.runtime.keeps_on(source.id())
+                && sources.iter().any(|builtin| builtin.id() == source.id())
         });
         self.left_out = left_out.iter().map(|source| source.id().to_string()).collect();
         sources.extend(kept);
@@ -699,7 +701,11 @@ impl Worker {
         match message {
             ToWorker::Wake => {}
             ToWorker::Ask { asked, reply, interrupting } => {
+                let loads =
+                    matches!(asked, Asked::Push(_) | Asked::Enable(_) | Asked::Disable { .. });
+                self.interrupts.hold(loads);
                 let answer = self.answer(asked);
+                self.interrupts.hold(false);
                 interrupting.release(&self.interrupts);
                 self.publish();
                 let _ = reply.send(answer);
@@ -831,7 +837,9 @@ impl Worker {
                     Ok(id) => id,
                     Err(refused) => return refused,
                 };
-                if self.unreadable.iter().any(|unreadable| unreadable.is(&id)) {
+                if self.unreadable.iter().any(|unreadable| unreadable.is(&id))
+                    || self.rejected.iter().any(|rejected| rejected.name == id.as_str())
+                {
                     return Reply::refused(format!(
                         "the plugin `{id}` is installed and could not be loaded, and its state \
                          is what it will run on once it is fixed; `muster plugin status {id}` \
@@ -848,7 +856,13 @@ impl Worker {
 
     fn enable(&mut self, id: &PluginId) -> Reply {
         self.reconfigure();
-        let was_loaded = self.runtime.is_loaded(id);
+        let left_out = self.left_out.iter().any(|name| name == id.as_str());
+        if left_out {
+            // Its own copy was kept from the runtime, so that the built-in one ran in its place.
+            self.runtime.keep_on(id);
+            self.load();
+        }
+        let was_loaded = !left_out && self.runtime.is_loaded(id);
         let Some(report) = self.runtime.enable(id) else {
             return no_plugin(id.as_str());
         };

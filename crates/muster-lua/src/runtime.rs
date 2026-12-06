@@ -712,6 +712,17 @@ impl Runtime {
         self.slots.iter().any(|slot| slot.source.id() == plugin && slot.loaded.is_some())
     }
 
+    /// Whether a plugin that is not built in runs although every other one is off.
+    pub fn keeps_on(&self, plugin: &PluginId) -> bool {
+        self.user_kept_on.contains(plugin)
+    }
+
+    /// Has the next load run `plugin` from its own layer although every plugin that is not built
+    /// in is off.
+    pub fn keep_on(&mut self, plugin: &PluginId) {
+        self.user_kept_on.insert(plugin.clone());
+    }
+
     /// Turns a plugin back on and loads it. None when no plugin has the name.
     pub fn enable(&mut self, plugin: &PluginId) -> Option<LoadReport> {
         if !self.slots.iter().any(|slot| slot.source.id() == plugin) {

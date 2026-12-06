@@ -88,6 +88,18 @@ impl Pushed {
         Ok(pushed)
     }
 
+    /// Drops every setting of `plugin` but whether it is on.
+    pub(crate) fn keep_only_enabled(&mut self, plugin: &str) {
+        let everywhere = std::iter::once(&mut self.plugins)
+            .chain(self.harness.values_mut())
+            .chain(self.directory.iter_mut().map(|directory| &mut directory.plugins));
+        for tables in everywhere {
+            if let Some(table) = tables.get_mut(plugin) {
+                table.retain(|key, _| key == "enabled");
+            }
+        }
+    }
+
     /// The budgets every plugin runs under: the defaults, with what `[lua]` set in their place.
     /// Each is held to the range the config file's reader allows, since another client could
     /// send anything.

@@ -96,7 +96,7 @@ pub(crate) fn check(
             "the push is over {ALL_FILES_BYTES} bytes, which is all a daemon takes"
         ));
     }
-    let settings = PushedSettings::parse(&set.settings_json)?;
+    let mut settings = PushedSettings::parse(&set.settings_json)?;
     let mut seen = HashSet::new();
     let mut plugins = Vec::with_capacity(set.plugins.len());
     let mut rejected = Vec::new();
@@ -106,6 +106,14 @@ pub(crate) fn check(
         match check_plugin(pushed, &mut seen) {
             Ok(plugin) => plugins.push(plugin),
             Err(problem) => rejected.push(Rejected { layer: layer.ok(), name, problem }),
+        }
+    }
+    // A rejected plugin's settings are its own, and one of a lower layer that runs in its place
+    // fails to load on a key it does not declare.
+    for one in &rejected {
+        let takes_over = |taken: &Plugin| taken.name == one.name && Some(taken.layer) >= one.layer;
+        if !plugins.iter().any(takes_over) {
+            settings.keep_only_enabled(&one.name);
         }
     }
     Ok((Push { plugins, settings, pushed_by: set.pushed_by }, rejected))
@@ -559,6 +567,22 @@ mod tests {
         assert!(problems[0].0 == "tidy" && problems[0].1.contains("`author`"), "{problems:?}");
         assert!(problems[1].0 == "good" && problems[1].1.contains("twice"), "{problems:?}");
         assert!(rejected.iter().all(|one| one.layer == Some(Layer::Local)));
+    }
+
+    #[test]
+    fn a_rejected_plugins_settings_are_dropped_but_for_whether_it_is_on() {
+        let mut broken = local("tidy", RULE);
+        broken.files[0] = file("plugin.toml", "name = \"tidy\"\napi = \"0.2\"\nauthor = \"me\"\n");
+        let mut pushed = set(vec![broken, local("good", RULE)]);
+        pushed.settings_json = r#"{"plugins": {"tidy": {"enabled": true, "mine": 1},
+            "good": {"mine": 2}}, "harness": {"claude": {"tidy": {"mine": 3}}}}"#
+            .to_string();
+        let (push, _) = check(pushed).unwrap();
+        let expected = PushedSettings::parse(
+            r#"{"plugins": {"tidy": {"enabled": true}, "good": {"mine": 2}},
+                "harness": {"claude": {"tidy": {}}}}"#,
+        );
+        assert_eq!(push.settings, expected.unwrap());
     }
 
     #[test]
