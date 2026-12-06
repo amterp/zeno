@@ -60,6 +60,12 @@
       "body": "2026-12-04 late: plugins::a_restarted_daemon_tells_each_pane_it_brings_back_and_holds_their_timers_until_then failed once in a full gate (plugins.rs:478, pane 'late' not yet marked opened when the store was read: 'opened:late' absent) and passed 4 of 4 alone. The assertion reads the plugin's store without waiting for the pane's open event to be handled.",
       "author": "Alexander Terp",
       "created_at_millis": 1796436281352
+    },
+    {
+      "id": "c_3CGxo0Mw9",
+      "body": "Another instance, 2026-12-05, full gate on main at 9bf17b37e with four other cold builds running (load 48.3): foreign_master::a_master_without_the_forward_is_ended_and_replaced failed at foreign_master.rs:18, where the test's own UnixStream::connect to the local socket it had just bound and dropped returned Ok instead of ConnectionRefused. So something was listening on that path again before the test called replace_master, which reads as the supervisor having already replaced the forward. Passed alone three times in a row (about 3 s each). This is a different line from the 'ends too late' symptom in the title.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796523176724
     }
   ],
   "created_at_millis": 1796387919936,
@@ -70,7 +76,7 @@
   "provenance": "agent-approved",
   "title": "Flaky under load: api_corpus::subscribing misses a paneAppeared, fake_ssh foreign_master ends too late",
   "type": "bug",
-  "updated_at_millis": 1796436281353,
+  "updated_at_millis": 1796523176724,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796387919936}
   ]

@@ -5,21 +5,30 @@
   "area": [
     "testing"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3CHkxh3qo",
+      "body": "Landed on main as 9bf17b37e (2026-12-05). Cause: the test typed a bare 'claude' into its pane, which is the real Claude Code on a developer's Mac and nothing on a CI runner. Full gate green on main at 6d292061f. Built by a Claude worker (opus, medium).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796525066297
+    }
+  ],
   "created_at_millis": 1796490618285,
   "creator": "Alexander Terp",
   "description": "The last five completed gate runs on main fail on one test, so nothing merged since has been checked by a green gate, and the gate workflow's `linux` job, which runs after the gate, was skipped each time. The last green run on main is 3feb7fc32 (2026-12-04 15:19Z).\n\nThe test is `waiting_on_agents::pane_wait_follows_osc_7501_on_plain_panes_and_keeps_detector_state_for_agents` (`crates/muster-cli/tests/cli/waiting_on_agents.rs:455`), added by de22e99bc and ce0f3c827. It panics at `crates/muster-harness/src/until.rs:116`:\n\n    timed out after 20s waiting for agent recognized under process-only state.\n\nAfter `enable_trust_osc_7501` it waits for a pane whose label contains `claude`, whose state is `unknown` and whose `state_source` is `process`.\n\nFailing runs: 47413091284, 47433040757, 47446995215, 47465409685, 47541201207 (the last on b6e3ec0f0, 2026-12-05 16:18Z). Read them with `gh run view \u003cid\u003e --log-failed`.\n\nNot reproduced on a Mac: the review read the CI logs and the test, and ran nothing. Whether the test's expectation or the daemon's process-only detection is wrong on the runner is the first thing to find out.\n\nRun 47541201207 also failed `stream::a_burst_reaches_a_surface_that_keeps_up_whole`, which a_2snikz52q already tracks.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Verified from the CI logs.\n",
   "id": "a_3C3IoFipx",
-  "position": "Zr",
+  "position": "Zg",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "The gate has failed on main since 2026-12-04: an OSC 7501 pane wait test times out in CI",
   "type": "bug",
-  "updated_at_millis": 1796521746031,
+  "updated_at_millis": 1796525066297,
   "history": [
     {"field":"column","value":"next","at":1796490618285},
-    {"field":"column","value":"in-progress","at":1796521746031}
+    {"field":"column","value":"in-progress","at":1796521746031},
+    {"field":"column","value":"review","at":1796525064745}
   ]
 }
