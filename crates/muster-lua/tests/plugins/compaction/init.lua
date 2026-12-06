@@ -59,7 +59,7 @@ muster.watch_panes({ "pane.facts", "pane.session", "pane.harness", "pane.moved" 
       pane:cancel("nudge:" .. episode)
     else
       muster.post{
-        to = pane.id, alone = true, operation = "nudge:" .. episode,
+        to = pane.id, operation = "nudge:" .. episode,
         expect = guards, unless = { "pending" }, retry_after = "1m",
         body = nudge_body(used, nudge, at, pane.can.compact_focus),
       }

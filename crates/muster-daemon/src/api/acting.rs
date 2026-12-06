@@ -17,13 +17,10 @@ pub(super) fn send(shared: &Shared, caller: &Caller, correlation: String, asked:
 }
 
 pub(super) fn close(shared: &Shared, caller: &Caller, correlation: String, asked: &api::ClosePane) {
-    if asked.with_maker {
-        return super::intents::close_with_maker(shared, caller, correlation, asked);
-    }
-    if asked.guards.is_some() {
-        let reason = "a close takes guards only `with_maker` today: the guarded plain close comes \
-                      with the close verb. Nothing was closed";
-        return answer_after(shared, caller, refused(correlation, api::Refusal::Invalid, reason));
+    // A close with its maker, with guards or under an operation is the close verb, answered
+    // when it ends.
+    if asked.with_maker || asked.guards.is_some() {
+        return super::intents::close(shared, caller, correlation, asked);
     }
     let close = pane_request::Close { pane: asked.pane.clone(), by: String::new() };
     let answer = match handled(shared, caller, &correlation, pane_request::Request::Close(close)) {

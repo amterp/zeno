@@ -934,7 +934,7 @@ past it, and its memory of operations makes a repeated request ring once.
 
 **Long blocks.** A long block is about one pane, not a group, so that part of the `stalls` plugin
 listens on the pane's own daemon. It and a group stall's escalation both tell the person with
-`tell_person` about the pane, which is carried out on the pane's daemon, under one operation name,
+`muster.tell_person` about the pane, which is carried out on the pane's daemon, under one operation name,
 `"blocked:" .. pane.id .. ":" .. pane.block.number`, and with `expect = { block = ... }`. The
 block's `number` names one block. That daemon refuses for the `block` guard if the pane is no
 longer in that block, so a notice decided during one dialog never claims a later one. Both notices
@@ -1061,7 +1061,7 @@ primitives give it this contract, and the wake card builds to it:
 | Moment | What happens |
 |---|---|
 | The command runs | It stores a timer with a stable pane ID and sequence as its key. The command prints the ID and resolved time after saving. |
-| The timer is due | The handler saves a durable backstop and asks `pane:type_when_ready` with the timer's operation key. Readiness has a 30-minute budget once the wake has its turn. |
+| The timer is due | The handler saves a durable backstop and asks `pane:type` with the timer's operation key. Readiness has a 30-minute budget once the wake has its turn. |
 | Another line is waiting, or a restored pane has yet to report its agent | The wake retries while its readiness budget lasts. On the same pane, the earliest due wake tries first. |
 | Delivery ends | `done` and `cancelled` remove the wake. A terminal refusal or timeout also tells the person why. |
 | A delivery's outcome is not known | A try nobody answered (`no_answer`) is called again under the same operation. One cut off partway (`interrupted`) is called again under a new name, since that operation is never tried again. If the saved backstop fires after a restart, it calls the wake again. |

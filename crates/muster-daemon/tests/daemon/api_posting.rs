@@ -551,17 +551,29 @@ fn refused_with(asked: &ApiAsked, refusal: api::Refusal, says: &str) {
     assert!(asked.answer.reason.contains(says), "{:?}", asked.answer);
 }
 
-/// Refused today: posting between participants comes with the post verb.
+/// A post `between` participants goes in the conversation they share, and names no group. With
+/// a group as well it is refused, since the two name different conversations.
 #[test]
-fn a_post_between_participants_is_refused_and_posts_nothing() {
+fn a_post_between_participants_lands_in_the_conversation_they_share() {
     let daemon = daemon();
     let mut control = crew(&daemon);
+    let between = vec!["@human".to_string(), "a".to_string()];
+    let both = lookout(&daemon)
+        .ask(post(api::NewPost { between: between.clone(), ..post_as_human("both", "hello") }));
+    refused_with(&both, api::Refusal::Invalid, "two conversations");
+    assert!(messages(&mut control).is_empty());
+
     let asked = lookout(&daemon).ask(post(api::NewPost {
-        between: vec!["@human".to_string(), "a".to_string()],
+        between,
+        group: String::new(),
         ..post_as_human("between", "hello")
     }));
-    refused_with(&asked, api::Refusal::Invalid, "post verb");
-    assert!(messages(&mut control).is_empty());
+    assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
+    let Some(api::answer::Detail::Posted(posted)) = &asked.answer.detail else {
+        panic!("a post answered with {:?}", asked.answer)
+    };
+    assert_eq!(posted.group, "g", "the one group the two share");
+    assert_eq!(messages(&mut control).len(), 1);
 }
 
 /// Refused today: a recipient out of reach comes with the post verb.

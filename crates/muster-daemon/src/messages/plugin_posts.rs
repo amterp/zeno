@@ -60,9 +60,10 @@ pub(crate) struct Post<'a> {
     pub(crate) submission: u64,
     pub(crate) to: &'a [String],
     pub(crate) group: Option<&'a str>,
+    /// With no `group`: the participants whose conversation the post goes in.
+    pub(crate) between: &'a [String],
     pub(crate) body: &'a str,
     pub(crate) delivery: Option<Delivery>,
-    pub(crate) alone: bool,
     pub(crate) options: &'a [String],
     pub(crate) expect_holding: Option<&'a HoldingGuard>,
     pub(crate) delivery_key: Option<&'a str>,
@@ -99,10 +100,18 @@ pub(crate) fn post(
     if said.check().is_err() {
         return Said::Refused("invalid");
     }
-    if post.alone && post.group.is_some() {
-        return Said::Refused("invalid");
-    }
-    let Some(group) = post.group else {
+    let shared_between = match post.group {
+        None if !post.between.is_empty() => {
+            let panes = Panes::of(shared);
+            let found = shared.messages().service.conversation_shared(post.between, &panes);
+            let Some(found) = found else {
+                return post_between_strangers(shared, carriers, post, &said);
+            };
+            Some(found)
+        }
+        _ => None,
+    };
+    let Some(group) = post.group.or(shared_between.as_deref()) else {
         if post.expect_holding.is_some() || post.unless_busy {
             return Said::Refused("invalid");
         }
@@ -147,6 +156,49 @@ pub(crate) fn post(
         }),
         Err(refusal) => refused(post.plugin, &refusal),
     }
+}
+
+/// Posts where the participants named share no conversation: theirs is made with the post, once
+/// nothing the post asked for can refuse it, so that a refused post leaves no group behind.
+fn post_between_strangers(
+    shared: &Arc<Shared>,
+    carriers: &Carriers,
+    post: &Post<'_>,
+    said: &MusterPost,
+) -> Said {
+    // Nobody holds a post in a conversation that is yet to be made.
+    if post.expect_holding.is_some() {
+        return Said::Refused("holding_changed");
+    }
+    let panes = Panes::of(shared);
+    if post.unless_busy {
+        let [recipient] = post.to else { return Said::Refused("invalid") };
+        let mut messages = shared.messages();
+        let recipient = messages.service.party_named(recipient, &panes);
+        // A machine that has never heard of the conversation cannot say who is in it.
+        if split_machine(&recipient).is_some() {
+            return Said::Refused("unreachable");
+        }
+        let now_ms = super::now_ms();
+        if !recipient_can_hear(&messages.service, &panes, &recipient, None, post.delivery, now_ms) {
+            return Said::Refused("recipient_busy");
+        }
+    }
+    let addressed_within = {
+        let mut messages = shared.messages();
+        let mut party = |name: &String| messages.service.party_named(name, &panes);
+        let between: Vec<String> = post.between.iter().map(&mut party).collect();
+        post.to.iter().all(|name| between.contains(&party(name)))
+    };
+    if !addressed_within {
+        return Said::Refused("not_member");
+    }
+    posted_here(shared, carriers, post.plugin, &panes, |service, now_ms| {
+        let group = service.conversation_between(post.between, &panes, now_ms)?;
+        let to: Result<Vec<String>, Refusal> =
+            post.to.iter().map(|name| service.member_meant(&group, name)).collect();
+        service.post_as_muster(&group, to?, said, &panes, now_ms)
+    })
 }
 
 struct GuardedPost {
@@ -351,32 +403,38 @@ fn recipient_can_hear(
         || (delivery == Some(Delivery::Now) && receives_at_work)
 }
 
-pub(crate) struct TellMaker<'a> {
+/// A post to one of a pair about the other, in the conversation between the two.
+pub(crate) struct TellBetween<'a> {
     pub(crate) plugin: &'a str,
     pub(crate) submission: u64,
-    pub(crate) helper: &'a str,
+    /// The pane it is about, on this machine: a helper, when its maker is told.
+    pub(crate) about: &'a str,
+    /// Who is told: a pane here or on a linked machine, or a participant's name.
+    pub(crate) to: &'a str,
     pub(crate) body: &'a str,
-    /// What the caller expects of the helper, checked again once a maker on another machine
-    /// has been found.
+    /// What the caller expects of the pane it is about, checked again once a recipient on
+    /// another machine has been found.
     pub(crate) expect: &'a muster_verbs::Expect,
     pub(crate) unless_busy: bool,
     pub(crate) delivery_key: Option<&'a str>,
 }
 
-/// Tells a helper's maker, in the group the two share or one made for them.
-pub(crate) fn tell_maker(
+/// Tells one of a pair about the other, in the group the two share or one made for them.
+pub(crate) fn tell_between(
     shared: &Arc<Shared>,
     carriers: &Carriers,
-    tell: &TellMaker<'_>,
+    tell: &TellBetween<'_>,
     ended: Ended,
 ) -> Said {
-    let TellMaker { plugin, submission, helper, body, expect, unless_busy, delivery_key } = *tell;
+    let TellBetween { plugin, submission, about: helper, to, body, expect, unless_busy, .. } =
+        *tell;
+    let delivery_key = tell.delivery_key;
     let panes = Panes::of(shared);
-    let Some(maker) = panes.maker_of(helper).map(str::to_string) else {
-        return Said::Refused("no_pane");
-    };
+    let maker = to.to_string();
     let said = told(plugin, submission, helper, &maker, body, delivery_key);
-    if !panes.exists(&maker) {
+    let known_here =
+        panes.exists(&maker) || shared.messages().service.participant(&maker).is_some();
+    if !known_here {
         return tell_maker_elsewhere(
             shared,
             carriers,
@@ -398,7 +456,7 @@ pub(crate) fn tell_maker(
     }
 }
 
-/// [`tell_maker`] for a maker on another machine, on that machine's thread: which participant
+/// [`tell_between`] for a maker on another machine, on that machine's thread: which participant
 /// the maker is asks that machine, and the tell then goes to the group the two share, which may
 /// be kept on either.
 fn tell_maker_elsewhere(
@@ -738,6 +796,19 @@ fn person_post_here(shared: &Arc<Shared>, carriers: &Carriers, post: &PersonPost
             _ => "cannot",
         }),
     }
+}
+
+/// The group a post `between` these goes in, made when they share none.
+pub(crate) fn conversation_between(
+    shared: &Arc<Shared>,
+    between: &[String],
+) -> Result<String, &'static str> {
+    let panes = Panes::of(shared);
+    let found = shared.messages().service.conversation_between(between, &panes, super::now_ms());
+    found.map_err(|refusal| match refused("", &refusal) {
+        Said::Refused(reason) => reason,
+        Said::Done | Said::Asked { .. } => "invalid",
+    })
 }
 
 /// Wakes `member` for `group` once more, while the first message it has not read there is still

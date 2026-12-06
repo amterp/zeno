@@ -174,7 +174,7 @@ local function fire(ev)
     if not pane then return end
     local remaining_ms = data.deadline_ms - muster.now_ms()
     if remaining_ms <= 0 then return finish(timer, "the agent did not become ready") end
-    local line = pane:type_when_ready(data.prompt, {
+    local line = pane:type(data.prompt, {
       retry_after = "0s",
       operation = operation(timer), give_up_after = remaining_ms .. "ms",
       expect = data.session and { session = data.session } or nil,

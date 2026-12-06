@@ -22,7 +22,7 @@ local function work(pane, serial, typed_by)
 end
 
 local function maker_notice(pane)
-  local asked = t.expect_intent{ intent = "tell_maker", pane = pane, unless = { "out_of_reach" } }
+  local asked = t.expect_intent{ intent = "post", pane = pane, unless = { "out_of_reach" } }
   assert(asked.operation:find("maker:" .. pane.id .. ":", 1, true), asked.operation)
   t.finish(asked, "done")
 end
@@ -68,7 +68,7 @@ t.case("a remote maker is asked only when a notice is due and retried if busy", 
   t.expect_no_intent()
   block(pane)
   t.advance("10s")
-  local asked = t.expect_intent{ intent = "tell_maker", pane = pane }
+  local asked = t.expect_intent{ intent = "post", pane = pane }
   t.finish(asked, "refused", { guard = "out_of_reach" })
   t.advance("4s")
   t.expect_no_intent()
@@ -208,7 +208,7 @@ t.case("a dialog left for the person is told once even when the maker is busy", 
   t.advance("29m")
   t.expect_no_intent()
   t.advance("1m")
-  local asked = t.expect_intent{ intent = "tell_person", about = pane }
+  local asked = t.expect_intent{ intent = "post", to = { "@human" }, pane = pane }
   assert(asked.operation:find("escalate:" .. pane.id .. ":", 1, true), asked.operation)
   t.finish(asked, "done")
   t.handoff()
@@ -233,7 +233,7 @@ t.case("a blocked dialog retains its due time during a handoff", function()
   t.advance("20m")
   t.handoff()
   t.advance("10m")
-  t.expect_intent{ intent = "tell_person", about = pane }
+  t.expect_intent{ intent = "post", to = { "@human" }, pane = pane }
 end)
 
 t.case("a completed maker notice survives handoff", function()
@@ -344,7 +344,7 @@ t.case("a queued maker notice carries the episode it observed", function()
     block_since_ms = blocked_at_ms, block = { number = 5, since_ms = blocked_at_ms },
   })
   t.advance("10s")
-  local asked = t.expect_intent{ intent = "tell_maker", pane = pane }
+  local asked = t.expect_intent{ intent = "post", pane = pane }
   t.eq(asked.expect.block, { number = 5 })
   t.eq(asked.expect.wait, false)
   state(pane, "idle")
@@ -370,7 +370,7 @@ t.case("a quiet unreachable maker does not hold a person's dialog notice", funct
   t.advance("30m")
   t.expect_no_intent()
   t.reach(true)
-  t.expect_intent{ intent = "tell_person", about = pane }
+  t.expect_intent{ intent = "post", to = { "@human" }, pane = pane }
 end)
 
 t.case("a busy maker hears a long wait only while that wait still holds", function()

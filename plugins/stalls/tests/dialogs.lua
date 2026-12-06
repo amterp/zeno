@@ -24,7 +24,7 @@ local function poster(group, to)
 end
 
 local function person(pane)
-  return t.expect_intent{ intent = "tell_person", about = pane }
+  return t.expect_intent{ intent = "post", to = { "@human" }, pane = pane }
 end
 
 t.case("a message held by a dialog escalates once with the block guard", function()

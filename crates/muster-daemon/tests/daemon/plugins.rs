@@ -516,13 +516,17 @@ muster.on("msg.posted", function(ev)
   elseif verb == "cancel" then
     pane:cancel(op)
   elseif verb == "type" then
-    answered(op, pane:type_when_ready("hello there", { operation = op }))
+    answered(op, pane:type("hello there", { operation = op }))
   elseif verb == "type-unrested" then
-    answered(op, pane:type_when_ready("hello there", { operation = op, expect = { rest = false } }))
+    answered(op, pane:type("hello there", { operation = op, expect = { rest = false } }))
   elseif verb == "hurry" then
-    answered(op, pane:type_when_ready("too late", { operation = op, give_up_after = "1s" }))
+    answered(op, pane:type("too late", { operation = op, give_up_after = "1s" }))
   elseif verb == "close" then
-    answered(op, pane:close_orphan{ operation = op })
+    answered(op, pane:close{ operation = op, with_maker = true })
+  elseif verb == "close-plain" then
+    answered(op, pane:close{ operation = op, expect = pane:expect("session") })
+  elseif verb == "close-stale" then
+    answered(op, pane:close{ operation = op, expect = { session = "one it never had" } })
   elseif verb == "post" then
     answered(op, muster.post{ to = pane, operation = op, delivery = 'now',
       body = "from a plugin, to its agent" })
@@ -546,9 +550,15 @@ muster.on("msg.posted", function(ev)
     answered(op, muster.post{ group = "g", to = { "stranger" }, operation = op,
       body = "never posted" })
   elseif verb == "maker" then
-    answered(op, pane:tell_maker{ operation = op, body = "your helper needs you" })
+    local maker = pane.maker or "gone"
+    answered(op, muster.post{ to = maker, between = { pane.id, maker }, about = pane,
+      operation = op, body = "your helper needs you" })
+  elseif verb == "strangers" then
+    answered(op, muster.post{ to = words[4], between = { pane.id, words[4] }, operation = op,
+      body = "to a stranger", unless = words[5] and { words[5] } or nil })
   elseif verb == "stale-maker" then
-    answered(op, pane:tell_maker{ operation = op, body = "obsolete notice",
+    answered(op, muster.post{ to = pane.maker, between = { pane.id, pane.maker }, about = pane,
+      operation = op, body = "obsolete notice",
       expect = muster.store:get("first_expect") })
   elseif verb == "person" then
     -- Named for the dialog, so that the person is told of each dialog once.
@@ -559,7 +569,7 @@ muster.on("msg.posted", function(ev)
       body = "an agent is at a dialog" })
   elseif verb == "wake" then
     local stale = { group = "g", member = "b", first = 999, revision = "0:0:0" }
-    answered(op, muster.wake_again{ member = "b", group = "g", expect = { holding = stale },
+    answered(op, muster.ring{ member = "b", group = "g", expect = { holding = stale },
       operation = op })
   end
 end)
@@ -783,6 +793,36 @@ fn a_plugin_closes_only_a_helper_whose_maker_has_closed() {
         closed.iter().any(|closed| closed.pane == "h1" && closed.closed_with_maker),
         "{closed:?}"
     );
+
+    crate::reopen::reopened(&mut control, "p1", "t9");
+    until_some("the helper to come back with its maker", || {
+        let panes = snapshot(&mut control).panes;
+        panes.iter().any(|pane| pane.pane == "h1").then_some(())
+    });
+}
+
+/// A close `with_maker` holds off while an agent may still be starting in the orphan, whatever
+/// the call expects: the daemon checks that itself.
+#[test]
+fn a_close_with_maker_of_an_orphan_whose_agent_is_starting_is_refused_busy() {
+    let (daemon, mut control) = with_an_asker();
+    make(&mut control, helper("h1", "p1", in_new_tab("t2")));
+    expect(&mut control, close_request("p1"), proto::Outcome::Done);
+    tell_asker(&mut control, "close h1 starting");
+    assert_eq!(asker_heard(&daemon, 1), ["starting:line:refused:busy"]);
+    assert!(snapshot(&mut control).panes.iter().any(|pane| pane.pane == "h1"), "still open");
+}
+
+/// A plain close closes any pane the plugin names, while its guards hold.
+#[test]
+fn a_plugin_closes_a_pane_that_is_as_it_expects() {
+    let (daemon, mut control) = with_an_asker();
+    make(&mut control, create("p2", in_new_tab("t2")));
+    tell_asker(&mut control, "close-stale p2 stale");
+    assert_eq!(asker_heard(&daemon, 1), ["stale:line:refused:guard:session"]);
+    tell_asker(&mut control, "close-plain p2 plain");
+    assert_eq!(asker_heard(&daemon, 2)[1], "plain:line:done:");
+    assert!(!snapshot(&mut control).panes.iter().any(|pane| pane.pane == "p2"), "closed");
 }
 
 /// Every message in `group` by Muster, as `body [via plugin]`.
@@ -1065,15 +1105,58 @@ fn a_plugin_hears_what_a_member_holds_unread_until_it_reads() {
     assert!(list(&saved, "now").is_empty(), "{saved}");
 }
 
+/// The groups of exactly two members, other than the asker's own `g`.
+fn pairs(control: &mut Control) -> Vec<String> {
+    let groups = proto::msg_request::Request::Groups(proto::msg_request::Groups {});
+    let groups = expect(control, msg(&named("a"), groups), proto::Outcome::Done).answer;
+    let Some(proto::answer::Detail::Msg(proto::MsgAnswer {
+        answer: Some(proto::msg_answer::Answer::Groups(groups)),
+        ..
+    })) = groups.detail
+    else {
+        panic!("the groups answered with {:?}", groups.detail)
+    };
+    let pairs = groups.groups.into_iter().filter(|group| group.group != "g");
+    pairs.filter(|group| group.members.len() == 2).map(|group| group.group).collect()
+}
+
+/// A post `between` two who share no conversation makes theirs only when it is posted: one its
+/// guard refuses leaves no group behind.
+#[test]
+fn a_refused_post_between_strangers_makes_them_no_conversation() {
+    let (daemon, mut control) = with_an_asker();
+    make(&mut control, create("p2", in_new_tab("t2")));
+    daemon.run_agent("p2");
+    daemon.set_agent_state("p2", proto::AgentState::Working);
+    until_some("p2 to read working", || {
+        let p2 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p2")?;
+        (p2.agent_state() == proto::AgentState::Working).then_some(())
+    });
+    tell_asker(&mut control, "strangers p1 busy p2 out_of_reach");
+    assert_eq!(asker_heard(&daemon, 1), ["busy:line:refused:guard:out_of_reach"]);
+    assert_eq!(pairs(&mut control), Vec::<String>::new());
+
+    tell_asker(&mut control, "strangers p1 told p2");
+    assert_eq!(asker_heard(&daemon, 2)[1], "told:line:done:");
+    let made = pairs(&mut control);
+    let [pair] = made.as_slice() else { panic!("one group of the two: {made:?}") };
+    assert_eq!(musters_in(&mut control, pair), ["to a stranger [asker]"]);
+}
+
 #[test]
 fn a_plugin_tells_a_helpers_maker_and_the_person_once_per_dialog() {
     let (daemon, mut control) = with_an_asker();
     make(&mut control, helper("h1", "p1", in_new_tab("t2")));
     daemon.run_agent("h1");
+    // A pane with no maker: the test plugin names somebody no machine here knows.
     tell_asker(&mut control, "maker p1 no-maker");
-    assert_eq!(asker_heard(&daemon, 1), ["no-maker:line:refused:no_pane"]);
+    assert_eq!(asker_heard(&daemon, 1), ["no-maker:line:gave_up:unreachable"]);
     tell_asker(&mut control, "maker h1 told");
     assert_eq!(asker_heard(&daemon, 2)[1], "told:line:done:");
+    // The post went in the conversation between the helper and its maker.
+    let made = pairs(&mut control);
+    let [pair] = made.as_slice() else { panic!("one group of the two: {made:?}") };
+    assert_eq!(musters_in(&mut control, pair), ["your helper needs you [asker]"]);
 
     tell_asker(&mut control, "person h1 idle");
     assert_eq!(asker_heard(&daemon, 3)[2], "idle:line:refused:guard:block");

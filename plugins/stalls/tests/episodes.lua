@@ -180,7 +180,7 @@ t.case("a wake that never reached the pane is retried once before telling", func
   local pane, group = setup()
   held(pane, group, { woken = false })
   t.advance("2s")
-  local waking = t.expect_intent{ intent = "wake_again", member = "otter", group = group.group }
+  local waking = t.expect_intent{ intent = "ring", member = "otter", group = group.group }
   t.eq(waking.expect.holding.first, 4)
   finish(waking)
   t.advance("1999ms")
@@ -195,7 +195,7 @@ t.case("a re-wake in flight across a handoff is not asked for twice", function()
   local pane, group = setup()
   held(pane, group, { woken = false })
   t.advance("2s")
-  t.expect_intent{ intent = "wake_again", member = "otter" }
+  t.expect_intent{ intent = "ring", member = "otter" }
   t.handoff()
   t.advance("2s")
   finish(poster(group))

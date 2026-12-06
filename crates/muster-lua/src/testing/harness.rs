@@ -1001,9 +1001,7 @@ impl Harness {
             .recorded()
             .submissions
             .iter()
-            .filter(|submission| {
-                matches!(submission.intent.name(), "post" | "tell_maker" | "tell_person")
-            })
+            .filter(|submission| submission.intent.name() == "post")
             .map(super::host::Submission::described)
             .collect()
     }

@@ -120,7 +120,7 @@ end
 
 local function wake(held, episode, now_ms)
   if episode.saved.wake_at_ms then return end
-  local waking = muster.wake_again {
+  local waking = muster.ring {
     retry_after = "0s",
     member = held.member, group = held.group, expect = { holding = guard(held) },
     operation = episode.key .. "/" .. held.first .. "/wake",

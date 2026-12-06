@@ -104,7 +104,7 @@ local function judge(pane, used, context)
     if not s:get("nudged") and not s:get("nudging") then
       local posting = muster.post{
         retry_after = "0s",
-        to = pane.id, alone = true, operation = operation("nudge", pane, s),
+        to = pane.id, operation = operation("nudge", pane, s),
         expect = { context_generation = context }, unless = { "pending" },
         body = nudge_body(used, nudge, at, pane.can.compact_focus),
       }

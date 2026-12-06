@@ -436,25 +436,37 @@ fn close_with_maker(pane: &str, operation: &str) -> api::request::Request {
     }))
 }
 
-/// Refused today: the guarded plain close comes with the close verb.
+/// A close with guards and no `with_maker` is the close verb: a guard that fails closes
+/// nothing, and one that holds closes the pane, which a repeat under the operation answers from.
 #[test]
-fn a_plain_close_with_guards_is_refused_and_closes_nothing() {
+fn a_plain_close_with_guards_closes_the_pane_only_while_they_hold() {
     let daemon = daemon();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     let mut api = daemon.api();
-    let guarded = on_pane(Pane::Close(api::ClosePane {
-        pane: "p1".to_string(),
-        guards: Some(under("close-p1")),
-        with_maker: false,
-    }));
-    let asked = api.ask(guarded);
-    refused_as(&asked, api::Refusal::Invalid);
-    assert!(asked.answer.reason.contains("close verb"), "{:?}", asked.answer);
-    assert!(snapshot(&mut control).panes.iter().any(|pane| pane.pane == "p1"), "still open");
+    let open = |control: &mut Control| snapshot(control).panes.iter().any(|pane| pane.pane == "p1");
+    let close = |operation: &str, session: Option<&str>| {
+        let expect = api::Expect { session: session.map(str::to_string), ..api::Expect::default() };
+        on_pane(Pane::Close(api::ClosePane {
+            pane: "p1".to_string(),
+            guards: Some(api::Guards { expect: Some(expect), ..under(operation) }),
+            with_maker: false,
+        }))
+    };
+
+    let stale = api.ask(close("close-stale", Some("a session it never had")));
+    assert_eq!(stale.outcome(), api::Outcome::Refused, "{:?}", stale.answer);
+    assert!(stale.answer.reason.contains("session"), "{:?}", stale.answer);
+    assert!(open(&mut control), "still open");
+
+    let closed = api.ask(close("close-p1", None));
+    assert_eq!(closed.outcome(), api::Outcome::Done, "{:?}", closed.answer);
+    assert!(!open(&mut control), "closed");
+    let again = api.ask(close("close-p1", None));
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
 }
 
-/// A program closes a helper with its maker as a plugin's `close_orphan` does: refused `busy`
+/// A program closes a helper with its maker as a plugin's close `with_maker` does: refused `busy`
 /// while the maker runs, then closed once it has, and answered from the operation when asked
 /// again.
 #[test]

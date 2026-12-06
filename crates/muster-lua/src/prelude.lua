@@ -131,22 +131,17 @@ end
 
 function pane_methods:compact(opts) return raw.call("compact", self.pane, copied(opts, "pane:compact")) end
 function pane_methods:clear(opts) return raw.call("clear", self.pane, copied(opts, "pane:clear")) end
-function pane_methods:type_when_ready(text, opts)
-  opts = copied(opts, "pane:type_when_ready")
+function pane_methods:type(text, opts)
+  opts = copied(opts, "pane:type")
   opts.text = text
-  return raw.call("type_when_ready", self.pane, opts)
+  return raw.call("type", self.pane, opts)
 end
 -- An operation's name is the plugin's and not the pane's, so this is `muster.cancel` said where
 -- the pane is at hand.
 function pane_methods:cancel(operation) raw.cancel_operation("pane:cancel", operation) end
 function pane_methods:forget(operation) raw.forget_operation("pane:forget", operation) end
 function pane_methods:intent(operation) return raw.intent("pane:intent", operation) end
-function pane_methods:close_orphan(opts)
-  return raw.call("close_orphan", self.pane, copied(opts, "pane:close_orphan"))
-end
-function pane_methods:tell_maker(opts)
-  return raw.call("tell_maker", self.pane, copied(opts, "pane:tell_maker"))
-end
+function pane_methods:close(opts) return raw.call("close", self.pane, copied(opts, "pane:close")) end
 function pane_methods:expect(...) return raw.expect(self.pane, ...) end
 function pane_methods:store() return store_for(self.pane) end
 function pane_methods:config() return readonly(raw.config(self.pane), "a plugin's settings") end
@@ -175,6 +170,21 @@ local function panes(filter)
   local found = {}
   for _, data in ipairs_(raw.panes(filter_arg(filter))) do found[#found + 1] = pane_from(data) end
   return found
+end
+
+-- Turns the panes a post names into their ids, and returns the pane it is about: `about`, or
+-- else its one recipient's.
+local function posted_about(opts)
+  if type_(opts.to) == "table" and id_of(opts.to) ~= nil then opts.to = id_of(opts.to) end
+  if type_(opts.between) == "table" then
+    local between = {}
+    for index, each in ipairs_(opts.between) do between[index] = id_of(each) end
+    opts.between = between
+  end
+  local about = id_of(opts.about)
+  opts.about = nil
+  if about ~= nil then return about end
+  return post_subject(opts.to)
 end
 
 local function pane(reference) return pane_from(raw.pane(id_of(reference))) end
@@ -306,15 +316,15 @@ muster = setmetatable_({
 
   post = function(opts)
     opts = copied(opts, "muster.post")
-    if type_(opts.to) == "table" and id_of(opts.to) ~= nil then opts.to = id_of(opts.to) end
-    return raw.call("post", post_subject(opts.to), opts)
+    return raw.call("post", posted_about(opts), opts)
   end,
+  -- A post to the person, which `ui.banner` replaces.
   tell_person = function(opts)
     opts = copied(opts, "muster.tell_person")
-    opts.about = id_of(opts.about)
-    return raw.call("tell_person", nil, opts)
+    opts.to = raw.person_name
+    return raw.call("post", posted_about(opts), opts)
   end,
-  wake_again = function(opts) return raw.call("wake_again", nil, copied(opts, "muster.wake_again")) end,
+  ring = function(opts) return raw.call("ring", nil, copied(opts, "muster.ring")) end,
   cancel = function(operation) raw.cancel_operation("muster.cancel", operation) end,
   forget = function(operation) raw.forget_operation("muster.forget", operation) end,
   intent = function(operation) return raw.intent("muster.intent", operation) end,

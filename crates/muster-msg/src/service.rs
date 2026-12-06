@@ -1537,18 +1537,78 @@ impl<S: Store> Messaging<S> {
     /// The group `one` and `other` share that Muster tells either in about the other: the one of
     /// exactly the two, else the only one both are in, wherever it is kept.
     fn shared_by_two(&self, one: &str, other: &str) -> Option<String> {
+        self.shared_by(&[one, other])
+    }
+
+    /// The conversation among `everyone`: the group of exactly them, else the only group they
+    /// are all in, wherever it is kept.
+    fn shared_by(&self, everyone: &[&str]) -> Option<String> {
+        let (first, others) = everyone.split_first()?;
         let shared: Vec<String> = self
-            .memberships(one)
+            .memberships(first)
             .into_iter()
-            .filter(|group| self.groups[group].members.contains(other))
+            .filter(|group| others.iter().all(|other| self.groups[group].members.contains(*other)))
             .collect();
-        if let Some(pair) = shared.iter().find(|group| self.groups[*group].members.len() == 2) {
-            return Some(pair.clone());
+        let exactly =
+            shared.iter().find(|group| self.groups[*group].members.len() == everyone.len());
+        if let Some(exactly) = exactly {
+            return Some(exactly.clone());
         }
         match shared.as_slice() {
             [only] => Some(only.clone()),
             _ => None,
         }
+    }
+
+    /// The group a post `between` these participants goes in (`docs/contracts.md`, section 4.2):
+    /// the group of exactly them, else the only group they all share, wherever it is kept, and
+    /// else a new group of exactly them, kept here. Each is a participant's name or a pane, made
+    /// a participant as an addressed pane is.
+    pub fn conversation_between(
+        &mut self,
+        between: &[String],
+        presence: &dyn Presence,
+        now_ms: u64,
+    ) -> Result<String, Refusal> {
+        let parties = self.parties(between, presence);
+        let everyone: Vec<&str> = parties.iter().map(String::as_str).collect();
+        if let Some(group) = self.shared_by(&everyone) {
+            return Ok(group);
+        }
+        let group = self.pair_name(&everyone)?;
+        let initial = self.group_defaults.resolve(None);
+        self.ensure_group(&group, MUSTER, initial, now_ms)?;
+        for party in &parties {
+            self.add_member(&group, party, now_ms)?;
+        }
+        Ok(group)
+    }
+
+    /// The conversation a post `between` these goes in, when they share one already.
+    pub fn conversation_shared(
+        &mut self,
+        between: &[String],
+        presence: &dyn Presence,
+    ) -> Option<String> {
+        let parties = self.parties(between, presence);
+        let everyone: Vec<&str> = parties.iter().map(String::as_str).collect();
+        self.shared_by(&everyone)
+    }
+
+    /// The participant `name` means, as a post `between` takes it.
+    pub fn party_named(&mut self, name: &str, presence: &dyn Presence) -> String {
+        self.party(name, None, presence)
+    }
+
+    fn parties(&mut self, between: &[String], presence: &dyn Presence) -> Vec<String> {
+        let mut parties: Vec<String> = Vec::new();
+        for name in between {
+            let party = self.party(name, None, presence);
+            if !parties.contains(&party) {
+                parties.push(party);
+            }
+        }
+        parties
     }
 
     /// The group Muster tells `one` about `other` in ([`Self::tell_as_muster`]), made when

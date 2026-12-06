@@ -4020,32 +4020,42 @@ message VerbTry {
     string pane = 1;
     optional string then = 2;
   }
-  message TypeWhenReady {
+  message Type {
     string pane = 1;
     string text = 2;
-    // Typed as a chore of Muster's rather than as a ring for somebody's work.
+    // The turn the line starts is a chore of Muster's, which nobody waits on an answer to.
     bool chore = 3;
   }
-  message CloseOrphan {
+  message Close {
     string pane = 1;
-  }
-  message TellPerson {
-    string body = 1;
-    optional string about = 2;
-    repeated string options = 3;
+    // The pane closes as part of its maker's closing, so reopening the maker reopens it.
+    bool with_maker = 2;
   }
   // The names are the receiving machine's.
-  message WakeAgain {
+  message Post {
+    string body = 1;
+    // The pane the post is about, which its guards are checked against.
+    optional string about = 2;
+    repeated string options = 3;
+    repeated string to = 4;
+    optional string group = 5;
+    // The participants whose conversation it goes in, when no group is named.
+    repeated string between = 6;
+    // `now` or `when_idle`. Absent takes the group's.
+    optional string delivery = 7;
+  }
+  // The names are the receiving machine's.
+  message Ring {
     string member = 1;
     string group = 2;
   }
   oneof verb {
     Compact compact = 9;
     Clear clear = 10;
-    TypeWhenReady type_when_ready = 11;
-    CloseOrphan close_orphan = 12;
-    TellPerson tell_person = 13;
-    WakeAgain wake_again = 14;
+    Type type = 11;
+    Close close = 12;
+    Post post = 13;
+    Ring ring = 14;
   }
 }
 

@@ -137,7 +137,8 @@ local function request_maker(pane, watch, kind, episode, now_ms)
     draft = { key = operation, body = note(pane, kind, watch.since_ms, now_ms) }
     store:set("maker_draft", draft)
   end
-  local telling = pane:tell_maker{
+  local telling = muster.post{
+    to = pane.maker, between = { pane.id, pane.maker }, about = pane.id,
     retry_after = "0s",
     operation = operation, body = draft.body,
     expect = pane:expect("maker", "state", "turn", "rest", "block", "wait", "unread_input"),
@@ -244,7 +245,8 @@ local function close_orphan(pane, now_ms)
     schedule(at_ms)
     return false
   end
-  local closing = pane:close_orphan{
+  local closing = pane:close{
+    with_maker = true,
     retry_after = "0s",
     -- An orphan whose maker closed unseen has no number, and is closed once.
     operation = "close:" .. pane.id .. ":" .. (pane.orphan.number or 0),

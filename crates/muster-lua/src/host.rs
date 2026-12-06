@@ -712,67 +712,60 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
-    TypeWhenReady {
+    Type {
         pane: String,
         text: String,
-        #[serde(rename = "as")]
-        typed_as: TypedAs,
+        turn_by: TurnBy,
+        #[serde(flatten)]
+        guards: Guards,
+    },
+    Close {
+        pane: String,
+        /// The pane closes as part of its maker's closing, so reopening the maker reopens it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        with_maker: bool,
         #[serde(flatten)]
         guards: Guards,
     },
     Post {
         /// The pane the post is about, which its `expect` and `unless` are checked against.
-        pane: Option<String>,
+        #[serde(rename = "pane")]
+        about: Option<String>,
+        /// Participant names or pane ids. [`PERSON`] is the person.
         to: Vec<String>,
         group: Option<String>,
+        /// The participants whose conversation it goes in, when no group is named.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        between: Vec<String>,
         body: String,
         /// When it reaches its recipients, against the group's own delivery; none for the
         /// group's.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         delivery: Option<Delivery>,
-        alone: bool,
         options: Vec<String>,
         #[serde(flatten)]
         guards: Guards,
     },
-    TellMaker {
-        #[serde(rename = "pane")]
-        helper: String,
-        body: String,
-        #[serde(flatten)]
-        guards: Guards,
-    },
-    TellPerson {
-        body: String,
-        about: Option<String>,
-        options: Vec<String>,
-        #[serde(flatten)]
-        guards: Guards,
-    },
-    WakeAgain {
+    Ring {
         member: String,
         group: String,
         #[serde(flatten)]
         guards: Guards,
     },
-    CloseOrphan {
-        pane: String,
-        #[serde(flatten)]
-        guards: Guards,
-    },
 }
+
+/// The person, as a post's recipient.
+pub const PERSON: &str = muster_msg::HUMAN;
 
 impl Intent {
     pub fn verb(&self) -> Verb {
         match self {
             Intent::Compact { .. } => Verb::Compact,
             Intent::Clear { .. } => Verb::Clear,
-            Intent::TypeWhenReady { .. } => Verb::TypeWhenReady,
+            Intent::Type { .. } => Verb::Type,
+            Intent::Close { .. } => Verb::Close,
             Intent::Post { .. } => Verb::Post,
-            Intent::TellMaker { .. } => Verb::TellMaker,
-            Intent::TellPerson { .. } => Verb::TellPerson,
-            Intent::WakeAgain { .. } => Verb::WakeAgain,
-            Intent::CloseOrphan { .. } => Verb::CloseOrphan,
+            Intent::Ring { .. } => Verb::Ring,
         }
     }
 
@@ -785,11 +778,10 @@ impl Intent {
         match self {
             Intent::Compact { pane, .. }
             | Intent::Clear { pane, .. }
-            | Intent::TypeWhenReady { pane, .. }
-            | Intent::CloseOrphan { pane, .. }
-            | Intent::TellMaker { helper: pane, .. } => Some(pane),
-            Intent::TellPerson { about: pane, .. } | Intent::Post { pane, .. } => pane.as_deref(),
-            Intent::WakeAgain { .. } => None,
+            | Intent::Type { pane, .. }
+            | Intent::Close { pane, .. } => Some(pane),
+            Intent::Post { about, .. } => about.as_deref(),
+            Intent::Ring { .. } => None,
         }
     }
 
@@ -797,13 +789,18 @@ impl Intent {
         match self {
             Intent::Compact { guards, .. }
             | Intent::Clear { guards, .. }
-            | Intent::TypeWhenReady { guards, .. }
+            | Intent::Type { guards, .. }
+            | Intent::Close { guards, .. }
             | Intent::Post { guards, .. }
-            | Intent::TellMaker { guards, .. }
-            | Intent::TellPerson { guards, .. }
-            | Intent::WakeAgain { guards, .. }
-            | Intent::CloseOrphan { guards, .. } => guards,
+            | Intent::Ring { guards, .. } => guards,
         }
+    }
+
+    /// Whether it is a post to the person alone, which Muster keeps to one notice for a dialog
+    /// or a closing and puts in the person's conversation with the pane it is about.
+    pub fn tells_person(&self) -> bool {
+        matches!(self, Intent::Post { to, group: None, between, .. }
+            if between.is_empty() && matches!(to.as_slice(), [one] if one == PERSON))
     }
 
     /// Whether its line is followed by a prompt, which is its step `then`.
@@ -823,16 +820,21 @@ impl Intent {
         let target = match self {
             Intent::Compact { pane, .. }
             | Intent::Clear { pane, .. }
-            | Intent::TypeWhenReady { pane, .. }
-            | Intent::CloseOrphan { pane, .. }
-            | Intent::TellMaker { helper: pane, .. } => pane.clone(),
-            Intent::Post { to, group, .. } => {
-                let mut to = to.clone();
-                to.sort();
-                format!("{}\n{}", group.as_deref().unwrap_or_default(), to.join("\n"))
+            | Intent::Type { pane, .. }
+            | Intent::Close { pane, .. } => pane.clone(),
+            Intent::Post { to, group, between, .. } => {
+                let sorted = |names: &[String]| {
+                    let mut names = names.to_vec();
+                    names.sort();
+                    names.join("\n")
+                };
+                let conversation = match group {
+                    Some(group) => group.clone(),
+                    None => sorted(between),
+                };
+                format!("{conversation}\n\n{}", sorted(to))
             }
-            Intent::TellPerson { .. } => String::new(),
-            Intent::WakeAgain { member, group, .. } => format!("{group}\n{member}"),
+            Intent::Ring { member, group, .. } => format!("{group}\n{member}"),
         };
         asked::Work { verb: self.verb(), target }
     }
@@ -882,10 +884,8 @@ pub struct Bound {
 
 impl Bound {
     pub fn of(binding: &asked::Binding) -> Bound {
-        let on_a_pane = matches!(
-            binding.work.verb,
-            Verb::Compact | Verb::Clear | Verb::TypeWhenReady | Verb::CloseOrphan | Verb::TellMaker
-        );
+        let on_a_pane =
+            matches!(binding.work.verb, Verb::Compact | Verb::Clear | Verb::Type | Verb::Close);
         Bound {
             work: binding.work.clone(),
             pane: on_a_pane.then(|| binding.work.target.clone()),
@@ -1031,11 +1031,12 @@ pub fn pane_facts(pane: &Pane) -> PaneFacts {
     }
 }
 
-/// Who a typed turn is attributed to.
+/// What the turn a typed line starts is attributed to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum TypedAs {
-    Ring,
+pub enum TurnBy {
+    Message,
+    /// A line nobody waits on an answer to.
     Chore,
 }
 

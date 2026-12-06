@@ -36,7 +36,7 @@ muster.on("msg.posted", function(ev)
       local operation = verb .. ":" .. each.member
       labels[operation] = verb
       local first = verb == "wake-stale" and 999 or nil
-      muster.wake_again{ member = each.member, group = each.group, operation = operation,
+      muster.ring{ member = each.member, group = each.group, operation = operation,
         expect = { holding = holding_guard(each, first) } }
     end
     return

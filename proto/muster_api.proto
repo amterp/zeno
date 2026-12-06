@@ -683,11 +683,11 @@ message ClosePane {
   // The pane's id.
   string pane = 1;
   // Since 0.8. The operation the close is bound to and what the pane must still be, for a close
-  // `with_maker`. `unless` takes `holding`. A close without `with_maker` that names guards is
-  // refused INVALID today: the guarded plain close comes with the close verb.
+  // `with_maker`. `unless` takes `holding`. A close without `with_maker` that names guards closes
+  // the pane only while they hold, and is answered when it ends, with no ClosedPane.
   Guards guards = 41;
   // Since 0.8. Close the pane as part of its maker's closing, so that reopening the maker reopens
-  // it, as a plugin's `close_orphan` does. Refused `busy` unless the pane is an orphan nobody took
+  // it, as a plugin's `pane:close{ with_maker = true }` does. Refused `busy` unless the pane is an orphan nobody took
   // over, at rest, with no agent starting or being restarted in it. Answered when it ends, with
   // no ClosedPane: the pane comes back with its maker.
   bool with_maker = 42;
@@ -1711,8 +1711,9 @@ message NewPost {
   reserved 11;
   // Since 0.8. Unspecified uses the group's policy.
   Delivery delivery = 12;
-  // Since 0.8. Participants whose conversation to post in, when no `group` is given. Refused
-  // INVALID today: posting between participants comes with the post verb.
+  // Since 0.8. Two or more participants or panes whose conversation to post in, when no `group`
+  // is given: the group of exactly them, otherwise the only group they all share, otherwise a
+  // new group of exactly them. INVALID with a `group`, or naming one participant.
   repeated string between = 52;
   // Since 0.8. The pane `expect` and `unless` are checked against, by its id. It must run on the
   // daemon asked: a pane on a linked machine is refused INVALID today. NOT_FOUND for no such pane.

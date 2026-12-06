@@ -11,7 +11,7 @@ use muster_core::diagnostics::log;
 use muster_core::fields;
 use muster_daemon_proto::peer_frame::Frame;
 use muster_daemon_proto::{self as proto, expect, verb_try};
-use muster_lua::host::{Guards, Intent, TypedAs};
+use muster_lua::host::{Delivery, Guards, Intent, TurnBy};
 use muster_msg::Peer;
 use muster_verbs::acting::{Arrival, Told};
 use muster_verbs::{
@@ -350,6 +350,13 @@ fn ending_in(ended: &proto::VerbEnded) -> Option<Ending> {
     })
 }
 
+fn delivery_word(delivery: Delivery) -> &'static str {
+    match delivery {
+        Delivery::Now => "now",
+        Delivery::WhenIdle => "when_idle",
+    }
+}
+
 fn verb_of(peer: &Peer, intent: &Intent) -> Option<verb_try::Verb> {
     Some(match intent {
         Intent::Compact { pane, focus, then, .. } => verb_try::Verb::Compact(verb_try::Compact {
@@ -360,28 +367,31 @@ fn verb_of(peer: &Peer, intent: &Intent) -> Option<verb_try::Verb> {
         Intent::Clear { pane, then, .. } => {
             verb_try::Verb::Clear(verb_try::Clear { pane: pane.clone(), then: then.clone() })
         }
-        Intent::TypeWhenReady { pane, text, typed_as, .. } => {
-            verb_try::Verb::TypeWhenReady(verb_try::TypeWhenReady {
-                pane: pane.clone(),
-                text: text.clone(),
-                chore: *typed_as == TypedAs::Chore,
-            })
+        Intent::Type { pane, text, turn_by, .. } => verb_try::Verb::Type(verb_try::Type {
+            pane: pane.clone(),
+            text: text.clone(),
+            chore: *turn_by == TurnBy::Chore,
+        }),
+        Intent::Close { pane, with_maker, .. } => {
+            verb_try::Verb::Close(verb_try::Close { pane: pane.clone(), with_maker: *with_maker })
         }
-        Intent::CloseOrphan { pane, .. } => {
-            verb_try::Verb::CloseOrphan(verb_try::CloseOrphan { pane: pane.clone() })
-        }
-        Intent::TellPerson { body, about, options, .. } => {
-            verb_try::Verb::TellPerson(verb_try::TellPerson {
+        // Only a notice for the person is carried: any other post goes to its group's home.
+        Intent::Post { .. } if !intent.tells_person() => return None,
+        Intent::Post { body, about, options, to, group, between, delivery, .. } => {
+            verb_try::Verb::Post(verb_try::Post {
+                to: to.clone(),
+                group: group.clone(),
+                between: between.clone(),
+                delivery: delivery.map(|delivery| delivery_word(delivery).to_string()),
                 body: body.clone(),
                 about: about.clone(),
                 options: options.clone(),
             })
         }
-        Intent::WakeAgain { member, group, .. } => verb_try::Verb::WakeAgain(verb_try::WakeAgain {
+        Intent::Ring { member, group, .. } => verb_try::Verb::Ring(verb_try::Ring {
             member: peer.outward(member),
             group: peer.outward(group),
         }),
-        Intent::Post { .. } | Intent::TellMaker { .. } => return None,
     })
 }
 
@@ -399,18 +409,31 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
         verb_try::Verb::Clear(clear) => {
             Intent::Clear { pane: clear.pane, then: clear.then, guards }
         }
-        verb_try::Verb::TypeWhenReady(line) => Intent::TypeWhenReady {
+        verb_try::Verb::Type(line) => Intent::Type {
             pane: line.pane,
             text: line.text,
-            typed_as: if line.chore { TypedAs::Chore } else { TypedAs::Ring },
+            turn_by: if line.chore { TurnBy::Chore } else { TurnBy::Message },
             guards,
         },
-        verb_try::Verb::CloseOrphan(close) => Intent::CloseOrphan { pane: close.pane, guards },
-        verb_try::Verb::TellPerson(tell) => {
-            Intent::TellPerson { body: tell.body, about: tell.about, options: tell.options, guards }
+        verb_try::Verb::Close(close) => {
+            Intent::Close { pane: close.pane, with_maker: close.with_maker, guards }
         }
-        verb_try::Verb::WakeAgain(wake) => {
-            Intent::WakeAgain { member: wake.member, group: wake.group, guards }
+        verb_try::Verb::Post(post) => Intent::Post {
+            about: post.about,
+            to: post.to,
+            group: post.group,
+            between: post.between,
+            body: post.body,
+            delivery: match post.delivery.as_deref() {
+                Some("now") => Some(Delivery::Now),
+                Some("when_idle") => Some(Delivery::WhenIdle),
+                _ => None,
+            },
+            options: post.options,
+            guards,
+        },
+        verb_try::Verb::Ring(ring) => {
+            Intent::Ring { member: ring.member, group: ring.group, guards }
         }
     })
 }
@@ -621,7 +644,7 @@ mod tests {
 
     #[test]
     fn a_verb_crosses_a_link_with_its_members_renamed_and_its_panes_as_they_are() {
-        let wake = |member: &str, group: &str| Intent::WakeAgain {
+        let wake = |member: &str, group: &str| Intent::Ring {
             member: member.into(),
             group: group.into(),
             guards: Guards::default(),

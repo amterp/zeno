@@ -300,14 +300,12 @@ impl Unless {
 /// not take, which is a mistake in the call and not a guard that failed.
 pub fn admits(verb: Verb, expect: &Expect, unless: &[Unless]) -> Result<(), GuardWord> {
     let (pane, holding, words): (bool, bool, &[Unless]) = match verb {
-        Verb::Compact | Verb::Clear | Verb::TypeWhenReady => {
+        Verb::Compact | Verb::Clear | Verb::Type => {
             (true, false, &[Unless::Pending, Unless::Holding])
         }
-        Verb::CloseOrphan => (true, false, &[Unless::Holding]),
-        Verb::Post | Verb::TellMaker | Verb::TellPerson => {
-            (true, true, &[Unless::Pending, Unless::Holding, Unless::OutOfReach])
-        }
-        Verb::WakeAgain => (false, true, &[]),
+        Verb::Close => (true, false, &[Unless::Holding]),
+        Verb::Post => (true, true, &[Unless::Pending, Unless::Holding, Unless::OutOfReach]),
+        Verb::Ring => (false, true, &[]),
     };
     if let (false, Some(word)) = (pane, expect.pane_words().first()) {
         return Err(*word);
@@ -455,19 +453,17 @@ mod tests {
         };
         let all = [Unless::Pending, Unless::Holding, Unless::OutOfReach];
 
-        for verb in [Verb::Compact, Verb::Clear, Verb::TypeWhenReady] {
+        for verb in [Verb::Compact, Verb::Clear, Verb::Type] {
             assert_eq!(admits(verb, &pane, &[Unless::Pending, Unless::Holding]), Ok(()));
             assert_eq!(admits(verb, &holding, &[]), Err(GuardWord::Holding));
             assert_eq!(admits(verb, &pane, &all), Err(GuardWord::OutOfReach));
         }
-        assert_eq!(admits(Verb::CloseOrphan, &pane, &[Unless::Holding]), Ok(()));
-        assert_eq!(admits(Verb::CloseOrphan, &pane, &[Unless::Pending]), Err(GuardWord::Pending));
-        for verb in [Verb::Post, Verb::TellMaker, Verb::TellPerson] {
-            let both = Expect { holding: holding.holding.clone(), ..pane.clone() };
-            assert_eq!(admits(verb, &both, &all), Ok(()));
-        }
-        assert_eq!(admits(Verb::WakeAgain, &holding, &[]), Ok(()));
-        assert_eq!(admits(Verb::WakeAgain, &pane, &[]), Err(GuardWord::Session));
-        assert_eq!(admits(Verb::WakeAgain, &holding, &[Unless::Holding]), Err(GuardWord::Holding));
+        assert_eq!(admits(Verb::Close, &pane, &[Unless::Holding]), Ok(()));
+        assert_eq!(admits(Verb::Close, &pane, &[Unless::Pending]), Err(GuardWord::Pending));
+        let both = Expect { holding: holding.holding.clone(), ..pane.clone() };
+        assert_eq!(admits(Verb::Post, &both, &all), Ok(()));
+        assert_eq!(admits(Verb::Ring, &holding, &[]), Ok(()));
+        assert_eq!(admits(Verb::Ring, &pane, &[]), Err(GuardWord::Session));
+        assert_eq!(admits(Verb::Ring, &holding, &[Unless::Holding]), Err(GuardWord::Holding));
     }
 }

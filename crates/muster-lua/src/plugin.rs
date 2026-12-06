@@ -25,8 +25,8 @@ use crate::duration;
 use crate::filter::Filter;
 use crate::host::{
     Clock, Decoration, DecorationKind, Delivery, Guards, Host, Intent, Json, JsonMap, Kind,
-    Observation, PanePlacement, PluginId, Publication, Refused, Subject, Tone, TypedAs, World,
-    caps, pane_facts,
+    Observation, PanePlacement, PluginId, Publication, Refused, Subject, Tone, TurnBy, World, caps,
+    pane_facts,
 };
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
@@ -1033,37 +1033,28 @@ fn intent_from(
             then: opts.string("then_prompt")?,
             guards: opts.guards(now_ms)?,
         },
-        "type_when_ready" => Intent::TypeWhenReady {
+        "type" => Intent::Type {
             pane: needs_pane(pane)?,
             text: opts.required("text")?,
-            typed_as: match opts.string("as")?.as_deref() {
-                None | Some("ring") => TypedAs::Ring,
-                Some("chore") => TypedAs::Chore,
+            turn_by: match opts.string("turn_by")?.as_deref() {
+                None | Some("message") => TurnBy::Message,
+                Some("chore") => TurnBy::Chore,
                 Some(other) => {
                     return Err(wrong(format!(
-                        "{}: `as` must be \"ring\" or \"chore\", and is \"{other}\"",
+                        "{}: `turn_by` must be \"message\" or \"chore\", and is \"{other}\"",
                         opts.what
                     )));
                 }
             },
             guards: opts.guards(now_ms)?,
         },
-        "close_orphan" => {
-            Intent::CloseOrphan { pane: needs_pane(pane)?, guards: opts.guards(now_ms)? }
-        }
-        "tell_maker" => Intent::TellMaker {
-            helper: needs_pane(pane)?,
-            body: opts.required("body")?,
+        "close" => Intent::Close {
+            pane: needs_pane(pane)?,
+            with_maker: opts.flag("with_maker")?,
             guards: opts.guards(now_ms)?,
         },
         "post" => post_intent(pane, opts, now_ms)?,
-        "tell_person" => Intent::TellPerson {
-            body: opts.required("body")?,
-            about: opts.string("about")?,
-            options: opts.strings("options")?,
-            guards: opts.guards(now_ms)?,
-        },
-        "wake_again" => Intent::WakeAgain {
+        "ring" => Intent::Ring {
             member: opts.required("member")?,
             group: opts.required("group")?,
             guards: opts.guards(now_ms)?,
@@ -1079,7 +1070,7 @@ fn intent_from(
     let about_pane = !guards.expect.pane_words().is_empty()
         || guards.unless.iter().any(|unless| *unless != Unless::OutOfReach);
     if about_pane && intent.pane().is_none() {
-        let how = if name == "post" { "`to` to be one pane" } else { "`about`" };
+        let how = if name == "post" { "`about`, or `to` to be one pane" } else { "a pane" };
         return Err(wrong(format!(
             "{}: a guard on a pane needs {how}, the pane the guard is about",
             opts.what
@@ -1088,8 +1079,9 @@ fn intent_from(
     Ok(intent)
 }
 
-/// The `post` intent: `to` is one pane, a name or a list of names.
-fn post_intent(pane: Option<String>, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
+/// The `post` verb: `to` is one pane, a name or a list of names. `about` is the pane it is
+/// about, which the prelude found.
+fn post_intent(about: Option<String>, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
     let to = match opts.take("to") {
         Some(Json::String(one)) => vec![one],
         Some(many) => {
@@ -1099,13 +1091,27 @@ fn post_intent(pane: Option<String>, opts: &mut Opts, now_ms: u64) -> mlua::Resu
         None => Vec::new(),
     };
     let group = opts.string("group")?;
-    if to.is_empty() && group.is_none() {
-        return Err(wrong(format!("{}: `to` or `group` is required", opts.what)));
+    let between = opts.strings("between")?;
+    if opts.take("answering").is_some() {
+        return Err(wrong(format!(
+            "{}: a plugin's post takes no `answering`. It is posted as Muster, whom nobody asks",
+            opts.what
+        )));
+    }
+    if group.is_some() && !between.is_empty() {
+        return Err(wrong(format!("{}: `group` and `between` name two conversations", opts.what)));
+    }
+    if to.is_empty() && group.is_none() && between.is_empty() {
+        return Err(wrong(format!("{}: `to`, `group` or `between` is required", opts.what)));
+    }
+    if between.len() == 1 {
+        return Err(wrong(format!("{}: `between` names two participants or more", opts.what)));
     }
     Ok(Intent::Post {
-        pane,
+        about,
         to,
         group,
+        between,
         body: opts.required("body")?,
         delivery: match opts.string("delivery")?.as_deref() {
             None => None,
@@ -1118,7 +1124,6 @@ fn post_intent(pane: Option<String>, opts: &mut Opts, now_ms: u64) -> mlua::Resu
                 )));
             }
         },
-        alone: opts.flag("alone")?,
         options: opts.strings("options")?,
         guards: opts.guards(now_ms)?,
     })
@@ -1793,6 +1798,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     raw.set("now_ms", located(lua, move |_, ()| Ok(this.env.clock.now_ms()))?)?;
+    raw.set("person_name", crate::host::PERSON)?;
     raw.set(
         "duration_ms",
         located(lua, move |_, value: Value| {
@@ -1815,7 +1821,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "call",
         located(lua, move |lua, (name, pane, opts): (String, Option<String>, Value)| {
             let what = match name.as_str() {
-                "post" | "tell_person" | "wake_again" => format!("muster.{name}"),
+                "post" | "ring" => format!("muster.{name}"),
                 _ => format!("pane:{name}"),
             };
             let mut opts = Opts::new(&what, &opts)?;

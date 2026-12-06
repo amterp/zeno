@@ -197,7 +197,7 @@ t.case("a pane blocked for five minutes is brought to the person", function()
   t.advance("299s")
   t.expect_no_intent()
   t.advance("1s")
-  t.expect_intent{ intent = "tell_person", about = otter }
+  t.expect_intent{ intent = "post", to = { "@human" }, pane = otter }
 end)
 ```
 
@@ -206,7 +206,7 @@ case, or no case ran:
 
     ok    tests/nudge.lua: a pane blocked for five minutes is brought to the person
     FAIL  tests/nudge.lua: the wait is a setting
-          tests/nudge.lua:14: expected the intent {"intent":"tell_person"}, and the plugin asked for nothing
+          tests/nudge.lua:14: expected the intent {"intent":"post"}, and the plugin asked for nothing
     1 passed, 1 failed
 
 With `--json` it prints one document: `plugin`, `ok`, `passed`, `failed`, and `files`, each with
@@ -221,10 +221,10 @@ and what it was told cannot disagree.
 The Lua API reference below lists the fixture calls. `t.case` starts a fresh runtime for each
 case. Use `t.advance` to run timers and `t.finish` to deliver an intent outcome.
 
-An intent is matched by the fields the plugin's call was given, plus `intent`, the call's name
-(`compact`, `clear`, `type_when_ready`, `close_orphan`, `tell_maker`, `post`, `tell_person`,
-`wake_again`), `operation`, and `submission`. Where a field is a pane, pass the pane `t.pane`
-returned.
+An intent is matched by the fields the plugin's call was given, plus `intent`, the verb's name
+(`compact`, `clear`, `type`, `close`, `post`, `ring`), `operation`, and `submission`. A post's
+`about` pane is matched as `pane`, and `muster.tell_person` is a `post` whose `to` is
+`{ "@human" }`. Where a field is a pane, pass the pane `t.pane` returned.
 
 The test host keeps the rule for a repeated operation that a daemon keeps, described under "What an
 intent comes to". A cancel is recorded and ends nothing by itself in a test: to say the daemon took
@@ -248,6 +248,39 @@ These hold in a daemon as they do under both commands.
   plugin is reloaded. The plugin's other handlers carry on.
 - A plugin's store holds 256 KiB.
 
+## The verbs
+
+A plugin acts on a pane or a conversation with six verbs, which the API and the CLI share
+(`docs/contracts.md`, section 4):
+
+| Call | Does | Its own options |
+|---|---|---|
+| `pane:compact{...}` | Types the harness's compact line once the agent is ready. | `focus`, `then_prompt` |
+| `pane:clear{...}` | The same for its clear line. | `then_prompt` |
+| `pane:type(text, {...})` | Types a line at the agent's ready prompt. | `turn_by`: `"message"`, the default, or `"chore"`, a line nobody waits on an answer to |
+| `pane:close{...}` | Closes the pane. | `with_maker` |
+| `muster.post{...}` | Posts a message as `@muster`. | `to`, `group`, `between`, `about`, `body`, `delivery`, `options` |
+| `muster.ring{...}` | Repeats a member's wake for what it holds unread. | `group`, `member` |
+
+`pane:close{ with_maker = true }` closes a helper as part of its maker's closing, so reopening the
+maker reopens it. The daemon refuses it `busy` unless the pane is an orphan nobody took over, at
+rest, with no agent starting or being restarted in it, whatever `expect` says.
+
+A post's `to` is a participant's name, the id of a pane, or a list of them. It goes in `group`
+when one is named. With `between`, a list of two or more participants or panes, it goes in their
+conversation: the group of exactly them, otherwise the only group they all share, otherwise a new
+group of exactly them. With neither it names one recipient and goes to that recipient's own
+conversation with Muster. `about` is the pane `expect` and `unless` are checked against; left
+out, it is the post's one recipient when that is a pane. A helper's maker is told with
+`muster.post{ to = pane.maker, between = { pane.id, pane.maker }, about = pane, body = ... }`.
+A plugin's post takes no `answering`: it is posted as Muster, whom nobody asks.
+
+`muster.ring` ends `done` when the wake was handed to the member's doorbell, and is refused
+`woken` when the member was already rung for what it holds and `nothing_held` when it holds
+nothing.
+
+`muster.tell_person{ body, about, options }` posts to the person. `ui.banner` replaces it.
+
 ## What an intent comes to
 
 The Lua API reference lists the options shared by the verbs and those specific to each verb.
@@ -258,7 +291,7 @@ The daemon that owns the pane checks guards when it takes the try and again when
 `muster.holding()` to guard a delivery. Each verb accepts the guards it can check.
 
 An `intent.ended` outcome of `done` means the agent took the line. For a post it means the
-message was stored and rung, for `wake_again` that the wake was queued, and for `close_orphan`
+message was stored and rung, for `ring` that the wake was queued, and for `close`
 that the pane closed. A failed guard ends the try with `outcome = "refused"` and
 `reason = "guard"`. A compaction or clear with a follow-up ends at `step = "line"` before that
 follow-up or at `step = "then"` afterward.

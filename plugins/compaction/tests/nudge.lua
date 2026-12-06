@@ -31,7 +31,7 @@ t.case("nudges once per crossing", function()
   t.expect_no_intent()
   t.facts(otter, { context_used = 62 })
   local first = t.expect_intent{
-    intent = "post", pane = otter, alone = true, unless = { "pending" },
+    intent = "post", pane = otter, unless = { "pending" },
     expect = { context_generation = otter.context_generation },
   }
   t.finish(first, "done")

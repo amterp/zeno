@@ -40,11 +40,10 @@ pub(super) fn post(
         refuse(&format!("{why}; nothing was posted"))
     } else if api::Delivery::try_from(asked.delivery).is_err() {
         refuse("the post asks for an unknown delivery mode")
-    } else if !asked.between.is_empty() {
-        refuse(
-            "`between` is refused today: posting between participants comes with the post verb. \
-             Nothing was posted",
-        )
+    } else if !asked.between.is_empty() && !asked.group.is_empty() {
+        refuse("`group` and `between` name two conversations; nothing was posted")
+    } else if asked.between.len() == 1 {
+        refuse("`between` names two participants or more; nothing was posted")
     } else if let Some(answer) = guards_fail(shared, &correlation, asked, &operation) {
         answer
     } else {
@@ -59,10 +58,26 @@ pub(super) fn post(
                 return;
             }
         };
+        // The conversation between the participants named, made when they share none.
+        let group = if asked.between.is_empty() {
+            (!asked.group.is_empty()).then(|| asked.group.clone())
+        } else {
+            match messages::conversation_between(shared, &asked.between) {
+                Ok(group) => Some(group),
+                Err(reason) => {
+                    let why = format!(
+                        "no conversation between those participants could be found or made \
+                         ({reason}); nothing was posted"
+                    );
+                    shared.api.answer(caller.connection, refuse(&why));
+                    return;
+                }
+            }
+        };
         let post = proto::msg_request::Post {
             exact_group: false,
             recommended: (!asked.recommended.is_empty()).then(|| asked.recommended.clone()),
-            group: (!asked.group.is_empty()).then(|| asked.group.clone()),
+            group,
             to,
             body,
             delivery: match asked.delivery() {

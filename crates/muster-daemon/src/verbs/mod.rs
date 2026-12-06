@@ -182,7 +182,7 @@ fn queued_on(intent: &Intent) -> Option<(&str, &'static str)> {
     match intent {
         Intent::Compact { pane, .. } => Some((pane, "compact")),
         Intent::Clear { pane, .. } => Some((pane, "clear")),
-        Intent::TypeWhenReady { pane, .. } => Some((pane, "type")),
+        Intent::Type { pane, .. } => Some((pane, "type")),
         _ => None,
     }
 }
@@ -576,10 +576,8 @@ impl Verbs {
 
     /// A plugin calls a verb under an operation's name (`muster_lua::host::Host::call`).
     pub(crate) fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> host::Called {
-        let typing = matches!(
-            intent,
-            Intent::Compact { .. } | Intent::Clear { .. } | Intent::TypeWhenReady { .. }
-        );
+        let typing =
+            matches!(intent, Intent::Compact { .. } | Intent::Clear { .. } | Intent::Type { .. });
         let typing_to = intent.pane().filter(|_| typing);
         let admitted = poison::lock(&self.rates, "daemon.verbs.rates").admit(
             plugin,

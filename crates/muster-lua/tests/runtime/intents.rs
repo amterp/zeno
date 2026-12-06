@@ -1,7 +1,7 @@
 use muster_lua::testing::{FixtureGroup as Group, FixturePane as Pane, Member};
 use std::collections::BTreeMap;
 
-use muster_lua::host::{Delivery, Guards, Holding, Intent, Kind, TypedAs};
+use muster_lua::host::{Delivery, Guards, Holding, Intent, Kind, TurnBy};
 use muster_lua::runtime::Health;
 use muster_lua::testing::RecordingHost;
 use muster_verbs::{Ending, Episode, EpisodeWant, Expect, GuardWord, Reason, Scalar, Unless, Want};
@@ -26,16 +26,19 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
            pane:compact{ focus = 'the plan', then_prompt = 'carry on', \
                          expect = { session = 's1', context_generation = 4 }, unless = { 'pending' } } \
            pane:clear{ expect = { session = false } } \
-           pane:type_when_ready('wake up', { as = 'chore', give_up_after = '2m', operation = 'wake' }) \
+           pane:type('wake up', { turn_by = 'chore', give_up_after = '2m', operation = 'wake' }) \
            pane:cancel('wake') \
-           pane:close_orphan{ expect = { rest = { since_ms = 5 }, orphan = false }, unless = { 'holding' } } \
-           pane:tell_maker{ body = 'stuck', expect = { state = 'idle', turn = 3 } } \
+           pane:close{ with_maker = true, expect = { rest = { since_ms = 5 }, orphan = false }, \
+                       unless = { 'holding' } } \
+           pane:close{ expect = { session = 's1' } } \
+           muster.post{ to = 'maker', between = { pane, 'maker' }, about = pane, body = 'stuck', \
+                        expect = { state = 'idle', turn = 3 } } \
            muster.post{ to = pane, body = 'hello', delivery = 'when_idle' } \
-           muster.post{ group = 'g1', to = { 'otter', 'heron' }, body = 'all', alone = true, \
+           muster.post{ group = 'g1', to = { 'otter', 'heron' }, body = 'all', \
                         options = { 'yes', 'no' }, unless = { 'out_of_reach' } } \
            muster.tell_person{ body = 'look', about = pane, options = { 'ok' }, \
                                give_up_at_ms = muster.now_ms() + 5000 } \
-           muster.wake_again{ member = 'otter', group = 'g1', expect = { holding = { \
+           muster.ring{ member = 'otter', group = 'g1', expect = { holding = { \
              group = 'g1', member = 'otter', first = 12, revision = '7:1:3' } } } \
          end)",
     );
@@ -69,14 +72,15 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 then: None,
                 guards: expecting(Expect { session: Some(Want::Absent), ..Expect::default() }),
             },
-            Intent::TypeWhenReady {
+            Intent::Type {
                 pane: pane(),
                 text: "wake up".into(),
-                typed_as: TypedAs::Chore,
+                turn_by: TurnBy::Chore,
                 guards: Guards { give_up_after_ms: Some(120_000), ..any() },
             },
-            Intent::CloseOrphan {
+            Intent::Close {
                 pane: pane(),
+                with_maker: true,
                 guards: Guards {
                     expect: episodes(vec![
                         (
@@ -92,41 +96,58 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                     give_up_after_ms: None,
                 },
             },
-            Intent::TellMaker {
-                helper: pane(),
+            Intent::Close {
+                pane: pane(),
+                with_maker: false,
+                guards: expecting(Expect {
+                    session: Some(Want::Is("s1".into())),
+                    ..Expect::default()
+                }),
+            },
+            Intent::Post {
+                about: Some(pane()),
+                to: vec!["maker".into()],
+                group: None,
+                between: vec![pane(), "maker".into()],
                 body: "stuck".into(),
+                delivery: None,
+                options: vec![],
                 guards: expecting(Expect {
                     state: Some(Want::Is("idle".into())),
                     ..episodes(vec![(Episode::Turn, EpisodeWant::Number(3))])
                 }),
             },
             Intent::Post {
-                pane: Some(pane()),
+                about: Some(pane()),
                 to: vec![pane()],
                 group: None,
+                between: vec![],
                 body: "hello".into(),
                 delivery: Some(Delivery::WhenIdle),
-                alone: false,
                 options: vec![],
                 guards: any(),
             },
             Intent::Post {
-                pane: None,
+                about: None,
                 to: vec!["otter".into(), "heron".into()],
                 group: Some("g1".into()),
+                between: vec![],
                 body: "all".into(),
                 delivery: None,
-                alone: true,
                 options: vec!["yes".into(), "no".into()],
                 guards: Guards { unless: vec![Unless::OutOfReach], ..any() },
             },
-            Intent::TellPerson {
-                body: "look".into(),
+            Intent::Post {
                 about: Some(pane()),
+                to: vec![muster_lua::host::PERSON.into()],
+                group: None,
+                between: vec![],
+                body: "look".into(),
+                delivery: None,
                 options: vec!["ok".into()],
                 guards: Guards { give_up_after_ms: Some(5000), ..any() },
             },
-            Intent::WakeAgain {
+            Intent::Ring {
                 member: "otter".into(),
                 group: "g1".into(),
                 guards: expecting(Expect {
@@ -146,7 +167,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
         "{:?}",
         errors(&bench)
     );
-    assert_eq!(bench.logged("plugin.intent").len(), 9);
+    assert_eq!(bench.logged("plugin.intent").len(), 10);
     assert_eq!(bench.host.recorded().cancelled, ["wake"], "a cancel is no intent");
 }
 
@@ -282,7 +303,7 @@ fn pane_expect_builds_the_guard_from_the_panes_record() {
     let mut bench = Bench::running(
         "muster.on('pane.facts', function(ev) \
            local pane = muster.pane(ev.pane) \
-           pane:close_orphan{ expect = pane:expect('session', 'maker', 'state', 'context_generation', \
+           pane:close{ with_maker = true, expect = pane:expect('session', 'maker', 'state', 'context_generation', \
              'compacting_itself', 'rest', 'block', 'wait') } \
            local ok, why = pcall(pane.expect, pane, 'colour') \
            print(ok, why) \
@@ -310,8 +331,9 @@ fn pane_expect_builds_the_guard_from_the_panes_record() {
     };
     assert_eq!(
         asked(&bench),
-        [Intent::CloseOrphan {
+        [Intent::Close {
             pane: otter.id,
+            with_maker: true,
             guards: Guards {
                 expect: Expect {
                     session: Some(Want::Is("s1".into())),
@@ -349,7 +371,7 @@ fn a_holding_a_plugin_read_is_a_guard_as_it_is() {
     let mut bench = Bench::running(
         "muster.on('pane.facts', function() \
            local held = muster.holding()[1] \
-           muster.wake_again{ member = held.member, group = held.group, expect = { holding = held } } \
+           muster.ring{ member = held.member, group = held.group, expect = { holding = held } } \
            muster.tell_person{ body = 'gone', expect = { holding = false } } \
          end)",
     );
@@ -436,19 +458,19 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
             "pane:compact: `colour` is not an option it takes".into(),
         ),
         (
-            "pane:type_when_ready('x', { as = 'person' })",
-            "`as` must be \"ring\" or \"chore\"".into(),
+            "pane:type('x', { turn_by = 'person' })",
+            "`turn_by` must be \"message\" or \"chore\"".into(),
         ),
-        (
-            "pane:type_when_ready('x', { give_up_after = 30 })",
-            "a duration is a string with a unit".into(),
-        ),
+        ("pane:type('x', { give_up_after = 30 })", "a duration is a string with a unit".into()),
         (
             "pane:compact{ give_up_after = '1m', give_up_at_ms = 5 }",
             "give `give_up_after`, a duration, or `give_up_at_ms`, a time, and not both".into(),
         ),
         ("pane:compact{ operation = '' }", "`operation` is a name, and is empty".into()),
-        ("muster.post{ body = 'nobody' }", "muster.post: `to` or `group` is required".into()),
+        (
+            "muster.post{ body = 'nobody' }",
+            "muster.post: `to`, `group` or `between` is required".into(),
+        ),
         (
             "pane:compact{ expect = 'idle' }",
             "`expect` must be a table of the fields expected".into(),
@@ -474,13 +496,10 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
             "pane:compact{ unless = { 'out_of_reach' } }",
             "pane:compact: it takes no `out_of_reach` guard".into(),
         ),
+        ("pane:close{ unless = { 'pending' } }", "pane:close: it takes no `pending` guard".into()),
         (
-            "pane:close_orphan{ unless = { 'pending' } }",
-            "pane:close_orphan: it takes no `pending` guard".into(),
-        ),
-        (
-            "muster.wake_again{ member = 'a', group = 'g', expect = { session = 's' } }",
-            "muster.wake_again: it takes no `session` guard".into(),
+            "muster.ring{ member = 'a', group = 'g', expect = { session = 's' } }",
+            "muster.ring: it takes no `session` guard".into(),
         ),
         (
             "pane:compact{ expect = { holding = { group = 'g', member = 'a', first = 1, revision = '7:1:1' } } }",
@@ -491,12 +510,24 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
             "`expect.holding` has no `member`".into(),
         ),
         (
+            "muster.post{ to = pane, body = 'b', answering = { question = 4, answer = 'Yes' } }",
+            "muster.post: a plugin's post takes no `answering`".into(),
+        ),
+        (
+            "muster.post{ group = 'g', between = { pane, 'a' }, body = 'b' }",
+            "muster.post: `group` and `between` name two conversations".into(),
+        ),
+        (
+            "muster.post{ between = { pane }, body = 'b' }",
+            "muster.post: `between` names two participants or more".into(),
+        ),
+        (
             "muster.tell_person{ body = 'b', unless = { 'holding' } }",
             "a guard on a pane needs `about`".into(),
         ),
         (
             "muster.post{ to = { 'a', 'b' }, body = 'b', expect = { session = 's' } }",
-            "a guard on a pane needs `to` to be one pane".into(),
+            "a guard on a pane needs `about`, or `to` to be one pane".into(),
         ),
         ("pane:cancel(5)", "pane:cancel: expected the operation's name".into()),
         ("pane:expect()", "pane:expect: name the fields to expect".into()),
@@ -527,16 +558,14 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
         "key",
         "block",
         "orphaned_at_ms",
+        "alone",
     ];
     let calls: Vec<String> = gone
         .iter()
         .map(|option| format!("muster.tell_person{{ body = 'b', about = pane, {option} = 1 }}"))
         .collect();
     for (option, call) in gone.iter().zip(&calls) {
-        cases.push((
-            call.as_str(),
-            format!("muster.tell_person: `{option}` is not an option it takes"),
-        ));
+        cases.push((call.as_str(), format!("muster.post: `{option}` is not an option it takes")));
     }
     for (wrong, says) in cases {
         let mut bench = Bench::running(&format!(
@@ -676,4 +705,25 @@ fn pane_and_holding_filters_use_the_records_a_plugin_reads() {
     ]);
     bench.facts(&child, json!({}));
     assert_eq!(bench.printed(), ["1\tid-child"; 10]);
+}
+
+/// The six verbs replaced these four (`docs/contracts.md`, section 4.1), and no alias is kept.
+#[test]
+fn the_intents_the_six_verbs_replaced_are_named_nowhere_in_the_runtime() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = vec![source.clone()];
+    let mut read = 0;
+    while let Some(path) = files.pop() {
+        if path.is_dir() {
+            let entries = std::fs::read_dir(&path).expect("a source directory");
+            files.extend(entries.map(|entry| entry.expect("an entry").path()));
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("a source file");
+        read += 1;
+        for gone in ["type_when_ready", "close_orphan", "tell_maker", "wake_again"] {
+            assert!(!text.contains(gone), "{} still names `{gone}`", path.display());
+        }
+    }
+    assert!(read > 10, "the runtime's sources were read");
 }

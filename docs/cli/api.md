@@ -160,7 +160,11 @@ of a post that went out is answered ALREADY_SO with it, whatever its guards say 
 group kept on another machine and repeated once its guards fail is UNKNOWN and not sent again,
 since this daemon cannot tell whether that machine posted it. The guards are not part of what the
 operation names. Refused INVALID today: an `about` pane on a linked
-machine, `unless = out_of_reach`, and `between`, which come with the post verb.
+machine and `unless = out_of_reach`, which come with the post verb.
+
+`between` names two or more participants or panes whose conversation the post goes in, when it
+names no `group`: the group of exactly them, otherwise the only group they all share, otherwise a
+new group of exactly them. A post naming both `group` and `between` is refused INVALID.
 
 A client's post answer records routing. To confirm a read, observe the intended recipient's
 continuing membership and place on its daemon through `TOPIC_PLACES`, or check its explicit
@@ -213,11 +217,12 @@ latest `pane.reopen` can bring the pane back, on the daemon's clock, and leaves 
 pane is not remembered. A pane can be pushed out sooner, when 64 more close after it.
 
 Since 0.8, `with_maker` closes the pane as part of its maker's closing, so reopening the maker
-reopens it, as a plugin's `close_orphan` does. It is refused `busy` unless the pane is an orphan
-nobody took over, at rest, with no agent starting or being restarted in it. It takes `guards` with
-`expect` and `unless = holding`, is bound to an operation ("Operations on verbs"), and is answered
-when it ends, with no `closed`. A close without `with_maker` that names guards is refused INVALID
-today: the guarded plain close comes with the close verb.
+reopens it, as a plugin's `pane:close{ with_maker = true }` does. It is refused `busy` unless the
+pane is an orphan nobody took over, at rest, with no agent starting or being restarted in it. It
+takes `guards` with `expect` and `unless = holding`, is bound to an operation ("Operations on
+verbs"), and is answered when it ends, with no `closed`. A close without `with_maker` that names
+guards is the same verb: it closes the pane only while the guards hold, is bound to the guards'
+operation, and is also answered when it ends, with no `closed`.
 
 ### pane.reopen
 
@@ -300,12 +305,12 @@ compaction or a clear, `then`.
 ### pane.type
 
 Since 0.8. Types a line into a pane's agent once it is idle at an empty prompt, as a plugin's
-`type_when_ready` does, and presses Return. `typed_as` says whom the turn it starts is for: a ring,
+`pane:type` does, and presses Return. `typed_as` says whom the turn it starts is for: a ring,
 the default, or a `chore` nobody waits on. Takes `guards` as `pane.compact` does.
 
 ### msg.ring
 
-Since 0.8. Rings a member again for what it holds unread in a group, as a plugin's `wake_again`
+Since 0.8. Rings a member again for what it holds unread in a group, as a plugin's `muster.ring`
 does. It takes no guards: a program cannot read a holding. Refused `nothing_held` when the member
 holds nothing, and `woken` when it was already rung for what it holds.
 

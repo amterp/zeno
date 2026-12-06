@@ -5,12 +5,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use muster_daemon_proto::pane_request;
-use muster_lua::host::{Delivery, Intent, TypedAs};
+use muster_lua::host::{Delivery, Intent, TurnBy};
 use muster_verbs::{Ending, Episode, EpisodeWant, GuardWord, Reason, Scalar, Unless, UseId, Want};
 
 use super::{By, Job, Verbs, ending_for, pane_is};
 use crate::compaction::{Rank, Ticket};
-use crate::messages::{self, Answered, Holds, PluginPost, PostEnded, Said, TellMaker, TellPerson};
+use crate::messages::{
+    self, Answered, Holds, PluginPost, PostEnded, Said, TellBetween, TellPerson,
+};
 use crate::ready_line;
 use crate::session::{Asking, Queueing, Shared};
 
@@ -46,27 +48,33 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
     let guarded = !guards.expect.is_empty() || !guards.unless.is_empty();
     let stale = matches!(&guards.expect.holding, Some(Want::Is(holding)) if holding.stale);
     match intent {
-        Intent::TellPerson { .. } if stale => Err("a holding must be current to tell the person"),
-        Intent::WakeAgain { member, .. } => match muster_msg::split_machine(member) {
+        Intent::Post { .. } if intent.tells_person() && stale => {
+            Err("a holding must be current to tell the person")
+        }
+        Intent::Ring { member, .. } => match muster_msg::split_machine(member) {
             Some((_, machine)) => linked(machine),
             None => here(),
         },
-        Intent::TellPerson { about: None, .. } => {
+        Intent::Post { about: None, .. } if intent.tells_person() => {
             messages::human_home_elsewhere(shared).map_or_else(here, |machine| linked(&machine))
         }
-        // A post to a group kept elsewhere goes to the group's home as messages do; the home
-        // checks no guard and makes no group for one recipient on its machine.
-        Intent::Post { pane: Some(pane), group, .. } => {
-            if far(pane).is_some() && (group.is_none() || guarded) {
-                Err("a post naming no group, or guarded, to a pane elsewhere")
+        Intent::Post { .. } if intent.tells_person() => {
+            intent.pane().and_then(far).map_or_else(here, Ok)
+        }
+        // The other participant of a pair is found wherever it is; the pane a post between
+        // them is about is not.
+        Intent::Post { about: Some(about), between, .. } if !between.is_empty() => {
+            if far(about).is_some() {
+                Err("a post between participants about a pane elsewhere is posted from there")
             } else {
                 here()
             }
         }
-        // A maker elsewhere is found by `messages::tell_maker`; a helper elsewhere is not.
-        Intent::TellMaker { helper, .. } => {
-            if far(helper).is_some() {
-                Err("a helper on another machine tells its maker from there")
+        // A post to a group kept elsewhere goes to the group's home as messages do; the home
+        // checks no guard and makes no group for one recipient on its machine.
+        Intent::Post { about: Some(about), group, .. } => {
+            if far(about).is_some() && (group.is_none() || guarded) {
+                Err("a post naming no group, or guarded, to a pane elsewhere")
             } else {
                 here()
             }
@@ -88,15 +96,13 @@ pub(super) fn carry(
     if muster_verbs::admits(intent.verb(), &guards.expect, &guards.unless).is_err() {
         return Carried::Ended(Ending::refused(Reason::Invalid));
     }
-    let typed = matches!(
-        intent,
-        Intent::Compact { .. } | Intent::Clear { .. } | Intent::TypeWhenReady { .. }
-    );
+    let typed =
+        matches!(intent, Intent::Compact { .. } | Intent::Clear { .. } | Intent::Type { .. });
     let unless = |word: Unless| guards.unless.contains(&word);
     if let Some(pane) = intent.pane() {
         // A notice about a maker that closed names a pane that is no longer one. Its `orphan`
         // guard says which closing, and the post holds the notice to that.
-        let about_closed_maker = matches!(intent, Intent::TellPerson { .. })
+        let about_closed_maker = intent.tells_person()
             && maker_closing(intent).is_some()
             && shared.lock().record_facts(pane).is_none();
         if !about_closed_maker && let Err(word) = pane_is(shared, pane, &guards.expect) {
@@ -106,7 +112,7 @@ pub(super) fn carry(
         if !typed && unless(Unless::Pending) && shared.lock().has_pending(pane) {
             return Carried::Ended(Ending::guard(GuardWord::Pending));
         }
-        let told_apart = matches!(intent, Intent::TellPerson { .. });
+        let told_apart = intent.tells_person();
         if !told_apart && unless(Unless::Holding) && holds_unread(shared, pane) {
             return Carried::Ended(Ending::guard(GuardWord::Holding));
         }
@@ -143,10 +149,10 @@ pub(super) fn carry(
             let asked = shared.lock().ask_compaction(&Asking::Clear(&clear), queueing());
             queued(pane, asked)
         }
-        Intent::TypeWhenReady { pane, text, typed_as, .. } => {
+        Intent::Type { pane, text, turn_by, .. } => {
             let asked = ready_line::Asked {
                 text: text.clone(),
-                chore: *typed_as == TypedAs::Chore,
+                chore: *turn_by == TurnBy::Chore,
                 use_id: use_id.clone(),
                 expect: guards.expect.clone(),
                 give_up_at,
@@ -154,11 +160,20 @@ pub(super) fn carry(
             let asked = shared.lock().ask_ready_line(pane, asked, unless(Unless::Pending));
             queued(pane, asked)
         }
-        Intent::CloseOrphan { pane, .. } => close_orphan(verbs, shared, use_id, pane, intent),
-        Intent::Post { .. }
-        | Intent::TellMaker { .. }
-        | Intent::TellPerson { .. }
-        | Intent::WakeAgain { .. } => {
+        Intent::Close { pane, with_maker: true, .. } => {
+            close_with_maker(verbs, shared, use_id, pane, intent)
+        }
+        Intent::Close { pane, with_maker: false, .. } => {
+            if !verbs.begin(use_id) {
+                return Carried::Ended(Ending::cancelled());
+            }
+            match shared.lock().close_expecting(pane, &guards.expect) {
+                Ok(()) => Carried::Ended(Ending::done()),
+                Err(Ok(word)) => Carried::Ended(Ending::guard(word)),
+                Err(Err(reason)) => Carried::Ended(ending_for(reason, None)),
+            }
+        }
+        Intent::Post { .. } | Intent::Ring { .. } => {
             if !verbs.begin(use_id) {
                 return Carried::Ended(Ending::cancelled());
             }
@@ -217,7 +232,9 @@ fn maker_closing(intent: &Intent) -> Option<u64> {
     field(intent, Episode::Orphan, "maker_closing")
 }
 
-fn close_orphan(
+/// Closes an orphan as part of its maker's closing. The session checks under its lock that the
+/// pane is one nobody took over, at rest, with no agent starting in it, whatever the guard says.
+fn close_with_maker(
     verbs: &Arc<Verbs>,
     shared: &Arc<Shared>,
     use_id: &UseId,
@@ -284,38 +301,7 @@ fn post(
     let carriers = shared.plugins.carriers();
     let key = Some(use_id.0.as_str());
     match intent {
-        Intent::Post { to, group, body, delivery, alone, options, .. } => {
-            let post = PluginPost {
-                plugin: &by.name,
-                submission: 0,
-                to,
-                group: group.as_deref(),
-                body,
-                delivery: delivery.map(|delivery| match delivery {
-                    Delivery::Now => muster_msg::Delivery::Now,
-                    Delivery::WhenIdle => muster_msg::Delivery::WhenIdle,
-                }),
-                alone: *alone,
-                options,
-                expect_holding: holding,
-                delivery_key: key,
-                unless_busy: unless(Unless::OutOfReach),
-            };
-            messages::plugin_post(shared, carriers, &post, ended())
-        }
-        Intent::TellMaker { helper, body, .. } => {
-            let tell = TellMaker {
-                plugin: &by.name,
-                submission: 0,
-                helper,
-                body,
-                expect: &guards.expect,
-                unless_busy: unless(Unless::OutOfReach),
-                delivery_key: key,
-            };
-            messages::tell_maker(shared, carriers, &tell, ended())
-        }
-        Intent::TellPerson { body, about, options, .. } => {
+        Intent::Post { body, about, options, .. } if intent.tells_person() => {
             let tell = TellPerson {
                 plugin: &by.name,
                 submission: 0,
@@ -331,7 +317,52 @@ fn post(
             };
             messages::tell_person(shared, carriers, &tell, ended())
         }
-        Intent::WakeAgain { member, group, .. } => {
+        // One of a pair told about the other, who may be on another machine.
+        Intent::Post {
+            to,
+            between,
+            body,
+            about: Some(about),
+            group: None,
+            delivery: None,
+            options,
+            ..
+        } if options.is_empty()
+            && matches!((to.as_slice(), between.as_slice()), ([to], [one, other])
+                    if (one == about && other == to) || (other == about && one == to)) =>
+        {
+            let tell = TellBetween {
+                plugin: &by.name,
+                submission: 0,
+                about,
+                to: &to[0],
+                body,
+                expect: &guards.expect,
+                unless_busy: unless(Unless::OutOfReach),
+                delivery_key: key,
+            };
+            messages::tell_between(shared, carriers, &tell, ended())
+        }
+        Intent::Post { to, group, between, body, delivery, options, .. } => {
+            let post = PluginPost {
+                plugin: &by.name,
+                submission: 0,
+                to,
+                group: group.as_deref(),
+                between,
+                body,
+                delivery: delivery.map(|delivery| match delivery {
+                    Delivery::Now => muster_msg::Delivery::Now,
+                    Delivery::WhenIdle => muster_msg::Delivery::WhenIdle,
+                }),
+                options,
+                expect_holding: holding,
+                delivery_key: key,
+                unless_busy: unless(Unless::OutOfReach),
+            };
+            messages::plugin_post(shared, carriers, &post, ended())
+        }
+        Intent::Ring { member, group, .. } => {
             // A program's request names only the first post held; a plugin read the whole
             // holding.
             let whole = match &guards.expect.holding {
@@ -343,7 +374,7 @@ fn post(
         }
         Intent::Compact { .. }
         | Intent::Clear { .. }
-        | Intent::TypeWhenReady { .. }
-        | Intent::CloseOrphan { .. } => Said::Refused("invalid"),
+        | Intent::Type { .. }
+        | Intent::Close { .. } => Said::Refused("invalid"),
     }
 }

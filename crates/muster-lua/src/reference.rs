@@ -50,7 +50,7 @@ const FUNCTIONS: &[Item] = items![
     V01 "muster.duration_ms" "(duration)" "Parse a duration with units and return milliseconds.";
     V02 "muster.post" "(opts)" "Post a message. Returns an intent.";
     V02 "muster.tell_person" "(opts)" "Ask the person for attention. Returns an intent.";
-    V02 "muster.wake_again" "(opts)" "Ring a holding again. Returns an intent.";
+    V02 "muster.ring" "(opts)" "Ring a member again about what holds them in a group. Returns an intent.";
     V02 "muster.cancel" "(operation)" "Cancel queued work for an operation.";
     V02 "muster.forget" "(operation)" "Cancel and forget an operation so its name may be used again.";
     V02 "muster.intent" "(operation)" "Read the runtime's standing of an operation, or nil if it is unknown.";
@@ -127,12 +127,11 @@ const TEST_FUNCTIONS: &[Item] = items![
 const PANE_METHODS: &[Item] = items![
     V02 "compact" "(opts)" "Compact this pane's agent context. Returns an intent.";
     V02 "clear" "(opts)" "Clear this pane's agent context. Returns an intent.";
-    V02 "type_when_ready" "(text, opts)" "Type a line when the pane's agent is ready. Returns an intent.";
+    V02 "type" "(text, opts)" "Type a line when the pane's agent is ready. Returns an intent.";
     V02 "cancel" "(operation)" "Cancel queued work for an operation.";
     V02 "forget" "(operation)" "Cancel and forget an operation. Operation names are shared across the plugin.";
     V02 "intent" "(operation)" "Read a remembered operation by name, or nil.";
-    V02 "close_orphan" "(opts)" "Close a helper whose maker closed. Returns an intent.";
-    V02 "tell_maker" "(opts)" "Send a message to this helper's maker. Returns an intent.";
+    V02 "close" "(opts)" "Close this pane. Returns an intent.";
     V02 "expect" "(...)" "Build an intent guard from the named fields of this pane.";
     V01 "store" "()" "This plugin's durable store for the pane.";
     V01 "config" "()" "Settings resolved for this plugin and pane.";
@@ -173,17 +172,16 @@ const VERBS: &[Verb] = &[
         ],
     },
     Verb {
-        call: "pane:type_when_ready",
+        call: "pane:type",
         options: items![
             V01 "text" "string" "The line to type, as the first argument.";
-            V02 "as" "ring or chore" "How to attribute the line.";
+            V02 "turn_by" "message or chore" "What the turn this line starts is counted as.";
         ],
     },
-    Verb { call: "pane:close_orphan", options: &[] },
     Verb {
-        call: "pane:tell_maker",
+        call: "pane:close",
         options: items![
-            V01 "body" "string" "Message for the maker.";
+            V02 "with_maker" "boolean" "Close a helper whose maker closed, checking that it is at rest as it closes.";
         ],
     },
     Verb {
@@ -192,6 +190,8 @@ const VERBS: &[Verb] = &[
             V01 "body" "string" "Message text.";
             V01 "to" "pane, string or list" "Recipients.";
             V01 "group" "string" "Conversation to post in.";
+            V02 "between" "list of panes or strings" "Post in the conversation these participants share, making it if there is none.";
+            V02 "about" "pane or string" "Pane the post's guards are checked against.";
             V02 "delivery" "now or when_idle" "When to tell recipients.";
             V01 "alone" "boolean" "Only ring when no message already holds the recipient.";
             V01 "options" "list of strings" "Suggested replies.";
@@ -206,7 +206,7 @@ const VERBS: &[Verb] = &[
         ],
     },
     Verb {
-        call: "muster.wake_again",
+        call: "muster.ring",
         options: items![
             V01 "member" "string" "Member to ring.";
             V01 "group" "string" "Group whose holding to ring.";

@@ -11,7 +11,7 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 use muster_api as api;
-use muster_lua::host::{Guards, Intent, TypedAs};
+use muster_lua::host::{Guards, Intent, TurnBy};
 use muster_verbs::acting::{Record, Standing as Held};
 use muster_verbs::{
     Ending, Episode, EpisodeWant, Expect, GuardWord, Outcome, Reason, Unless, Want,
@@ -77,13 +77,13 @@ pub(super) fn type_text(
     let intent = if asked.text.is_empty() {
         Err("a line to type is needed; nothing was queued".to_string())
     } else {
-        guarded(guards).map(|guards| Intent::TypeWhenReady {
+        guarded(guards).map(|guards| Intent::Type {
             pane: asked.pane.clone(),
             text: asked.text.clone(),
-            typed_as: if asked.typed_as() == api::TypedAs::Chore {
-                TypedAs::Chore
+            turn_by: if asked.typed_as() == api::TypedAs::Chore {
+                TurnBy::Chore
             } else {
-                TypedAs::Ring
+                TurnBy::Message
             },
             guards,
         })
@@ -94,7 +94,7 @@ pub(super) fn type_text(
 /// A ring from a program takes no guard: a program cannot read a holding (`docs/contracts.md`,
 /// section 4.3).
 pub(super) fn ring(shared: &Shared, caller: &Caller, correlation: String, asked: &api::Ring) {
-    let intent = Ok(Intent::WakeAgain {
+    let intent = Ok(Intent::Ring {
         member: asked.member.clone(),
         group: asked.group.clone(),
         guards: Guards::default(),
@@ -107,16 +107,15 @@ pub(super) fn ring(shared: &Shared, caller: &Caller, correlation: String, asked:
     shared.api.answer(caller.connection, answer);
 }
 
-/// `pane.close` `with_maker`: a plugin's `close_orphan`, answered when it ends.
-pub(super) fn close_with_maker(
-    shared: &Shared,
-    caller: &Caller,
-    correlation: String,
-    asked: &api::ClosePane,
-) {
+/// `pane.close` `with_maker`, with guards or under an operation: the close verb, answered when
+/// it ends.
+pub(super) fn close(shared: &Shared, caller: &Caller, correlation: String, asked: &api::ClosePane) {
     let guards = asked.guards.as_ref();
-    let intent = guarded_or(guards, "nothing was closed")
-        .map(|guards| Intent::CloseOrphan { pane: asked.pane.clone(), guards });
+    let intent = guarded_or(guards, "nothing was closed").map(|guards| Intent::Close {
+        pane: asked.pane.clone(),
+        with_maker: asked.with_maker,
+        guards,
+    });
     let answer = match called(shared, caller, operation(guards), intent) {
         Err(answer) => answer(correlation),
         Ok(calling) => ended(correlation, &calling),

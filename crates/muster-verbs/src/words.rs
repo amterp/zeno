@@ -49,17 +49,15 @@ macro_rules! words {
 }
 
 words! {
-    /// What a caller can ask for. These are the intents a plugin has today, less `cancel`, which
-    /// is no longer one (section 4.1).
+    /// What a caller can ask for (section 4.1). `cancel` is not one: it reports nothing of its
+    /// own.
     Verb {
         Compact => "compact",
         Clear => "clear",
-        TypeWhenReady => "type_when_ready",
-        CloseOrphan => "close_orphan",
+        Type => "type",
+        Close => "close",
         Post => "post",
-        TellMaker => "tell_maker",
-        TellPerson => "tell_person",
-        WakeAgain => "wake_again",
+        Ring => "ring",
     }
 }
 

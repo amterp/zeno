@@ -5030,6 +5030,20 @@ impl Session {
         Reply::done()
     }
 
+    /// Closes `pane` as a person's close would, unless a field of its record that `expect` names
+    /// has changed: checked here, under the lock the pane closes with. The episodes a guard
+    /// names are the caller's to check first.
+    pub(crate) fn close_expecting(
+        &mut self,
+        pane: &str,
+        expect: &Expect,
+    ) -> Result<(), Result<GuardWord, &'static str>> {
+        let Some(facts) = self.record_facts(pane) else { return Err(Err("no_pane")) };
+        expect.of_the_record().check(&facts).map_err(Ok)?;
+        self.close_pane(pane, "");
+        Ok(())
+    }
+
     /// Keeps `pane`, about to close because a client asked, for a reopen to bring back
     /// ([`persist::ClosedPane`]), for as long as the setting says. Not while the daemon stops or
     /// hands over, whose panes are saved or handed over whole. `with_maker` when the daemon closes
