@@ -1990,6 +1990,7 @@ fn a_maker_closing_on_the_linked_machine_reaches_the_person_once_linked() {
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     make(&mut far_control, create("p1", in_new_tab("t1")));
     far.run_agent("p1");
+    let maker = snapshot(&mut far_control).panes[0].callsign.clone().expect("maker callsign");
     let quiet = proto::pane_request::Create {
         quiet: true,
         ..helper("p2", "p1", among_helpers("t2", "p1's helpers"))
@@ -2012,6 +2013,7 @@ fn a_maker_closing_on_the_linked_machine_reaches_the_person_once_linked() {
     let told = until_some("the near daemon to hold the notice", || {
         snapshot(&mut near_control).human.into_iter().find(|told| told.count == 1)
     });
+    assert_eq!(told.group, format!("{}@far", muster_msg::pair_group(&["@human", &maker])));
     assert!(told.said.contains(" closed; its helper "), "{told:?}");
     assert!(told.said.contains("--helpers-of p1"), "{told:?}");
 }

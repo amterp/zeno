@@ -2526,6 +2526,23 @@ fn a_helper_at_work_outlives_its_maker_until_it_is_idle() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     let mut window = agent.daemon.connect();
     expect(&mut window, attending_request(), proto::Outcome::Done);
+    let group = "maker-conversation";
+    for caller in [
+        msg_request::Caller::default(),
+        msg_request::Caller { pane: Some("p1".into()), ..Default::default() },
+    ] {
+        expect(
+            &mut agent.control,
+            Service::Msg(proto::MsgRequest {
+                caller: Some(caller),
+                request: Some(Asked::Join(msg_request::Join {
+                    name: None,
+                    group: Some(group.into()),
+                })),
+            }),
+            proto::Outcome::Done,
+        );
+    }
 
     expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
     logging.logged_until(r#""event":"plugin.helpers.orphans_told""#, Duration::from_secs(20));
@@ -2537,6 +2554,7 @@ fn a_helper_at_work_outlives_its_maker_until_it_is_idle() {
             break told;
         }
     };
+    assert_eq!(told.group, group);
     assert!(told.said.contains(" closed; its helper ") && told.said.contains("--helpers-of p1"));
     let helper = snapshot(&mut agent.control).panes.into_iter().find(|pane| pane.pane == "p2");
     assert!(helper.is_some_and(|helper| !helper.quiet && helper.maker_closed));

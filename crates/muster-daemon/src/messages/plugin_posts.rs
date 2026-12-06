@@ -28,7 +28,7 @@ use super::{Messages, peer, ring, storing, storing_checked, words};
 use muster_daemon_proto::version;
 
 use crate::session::Shared;
-use muster_verbs::Holding as HoldingGuard;
+use muster_verbs::{Episode, Holding as HoldingGuard, Scalar};
 
 /// How a plugin's message came out at once.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,6 +113,19 @@ pub(crate) fn post(
     if said.check().is_err() {
         return Said::Refused("invalid");
     }
+    if let Some(raised) = post.said.raised
+        && post.group.is_none()
+        && post.expect_holding.is_none()
+        && !post.unless_busy
+        && matches!(post.to, [to] if to == HUMAN)
+        && let [one, other] = post.between
+        && let Some(party) = match (one.as_str(), other.as_str()) {
+            (HUMAN, party) | (party, HUMAN) if party != HUMAN => Some(party),
+            _ => None,
+        }
+    {
+        return banner_between_pair(shared, carriers, post.plugin, party, raised, &said, ended);
+    }
     let shared_between = match post.group {
         None if !post.between.is_empty() => {
             let panes = Panes::of(shared);
@@ -168,6 +181,42 @@ pub(crate) fn post(
             service.post_as_muster(group, to.clone(), &said, &panes, now_ms)
         }),
         Err(refusal) => refused(post.plugin, &refusal),
+    }
+}
+
+fn banner_between_pair(
+    shared: &Arc<Shared>,
+    carriers: &Carriers,
+    plugin: &str,
+    party: &str,
+    raised: &Raised,
+    said: &MusterPost,
+    ended: Ended,
+) -> Said {
+    let called = raised.pane.as_deref().and_then(|pane| {
+        let mut facts = shared.lock().guard_facts(pane)?;
+        let mut orphan = facts.episodes.remove(&Episode::Orphan)?;
+        match (orphan.fields.remove("maker"), orphan.fields.remove("maker_label")) {
+            (Some(Scalar::Text(maker)), Some(Scalar::Text(label))) if maker == party => Some(label),
+            _ => None,
+        }
+    });
+    // The pair may already talk on the person's machine. A new pair can start here, and an
+    // orphan's record supplies the closed maker's callsign when it never took part in messages.
+    let panes = Panes::of(shared);
+    let routed = shared.messages().service.route_tell_as_muster(
+        HUMAN,
+        party,
+        called.as_deref(),
+        said,
+        &panes,
+    );
+    match routed {
+        Ok(Some(away)) => posted_at_home(shared, away, said, ended),
+        Ok(None) => posted_here(shared, carriers, plugin, &panes, |service, now_ms| {
+            service.tell_as_muster(HUMAN, party, called.as_deref(), said, &panes, now_ms)
+        }),
+        Err(refusal) => refused(plugin, &refusal),
     }
 }
 

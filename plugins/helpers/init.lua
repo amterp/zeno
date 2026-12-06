@@ -200,9 +200,9 @@ local function watch_orphan(pane, now_ms)
   local closing = orphan.maker_closing
   local episode = closing == 0 and ("0:" .. orphan.since_ms) or closing
   ui.banner{
-    about = orphan.maker,
+    between = { "@human", orphan.maker }, about = pane.pane,
     operation = "orphans:" .. orphan.maker .. ":" .. episode,
-    expect = { orphan = { maker_closing = closing } },
+    expect = pane:expect("orphan"),
     body = orphans_body(orphan, running),
     data = { log = "orphans_told", fields = { maker = orphan.maker } },
   }

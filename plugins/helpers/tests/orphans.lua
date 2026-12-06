@@ -29,16 +29,20 @@ end)
 
 t.case("the person hears once about all the maker's helpers that are still running", function()
   t.reach(true)
-  helper(false)
+  local first = helper(false)
   another_helper()
   t.advance("9s")
   t.expect_no_intent()
   t.advance("1s")
-  local intents = t.intents()
-  assert(#intents == 1 and intents[1].intent == "post")
-  assert(intents[1].body:find("2 of its helpers", 1, true))
-  assert(intents[1].body:find("beech, maple", 1, true))
-  t.finish(intents[1], "done")
+  local asked = t.expect_intent{
+    intent = "post", to = { "@human" }, between = { "@human", "p1" }, pane = first,
+  }
+  assert(asked.body:find("2 of its helpers", 1, true))
+  assert(asked.body:find("beech, maple", 1, true))
+  t.eq(asked.expect.orphan, {
+    number = 4, maker = "p1", maker_closing = 2, maker_label = "otter", kept = false,
+  })
+  t.finish(asked, "done")
   t.advance("1m")
   t.expect_no_intent()
 end)
@@ -59,11 +63,11 @@ end)
 
 t.case("an orphan notice is held while the person is out of reach", function()
   t.reach(false)
-  helper(false)
+  local pane = helper(false)
   t.advance("15s")
   t.expect_no_intent()
   t.reach(true)
-  local asked = t.expect_intent{ intent = "post", to = { "@human" }, pane = "p1" }
+  local asked = t.expect_intent{ intent = "post", to = { "@human" }, pane = pane }
   assert(asked.operation:find("orphans:p1:", 1, true), asked.operation)
 end)
 
@@ -81,7 +85,7 @@ t.case("two unnumbered closings of a maker each tell the person once", function(
     end
     t.advance("10s")
     local asked = t.expect_intent{
-      intent = "post", to = { "@human" }, pane = "p1", operation = "orphans:p1:0:" .. since_ms,
+      intent = "post", to = { "@human" }, pane = panes[1], operation = "orphans:p1:0:" .. since_ms,
     }
     assert(asked.body:find("2 of its helpers", 1, true), asked.body)
     t.finish(asked, "done")
