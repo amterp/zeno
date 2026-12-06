@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3C6FUsx4D",
@@ -19,13 +19,19 @@
       "body": "**Fourth review round, 2026-12-05.** A fresh Codex reviewer with no history read sections 2 to 7, the six unreviewed fixes of round three, and section 8 where a listing disagrees with sections 3 to 5. It returned 16 P1 findings, 15 of them in sections 2 to 7, and 4 P2. Verdict: not ready. The director's limit for this round was three P1s in sections 2 to 7, so no further round was started: the design needs the owner's attention before more review.\n\nI accepted all 20, one in part, and fixed them in the spec, the cards and Fencil. Nobody has read these fixes. Nine of the 15 are in the rules for repeating, cancelling and ending a verb across two machines (sections 4.3 to 4.6), which every round so far has also found defects in.\n\n| # | Finding | Ruling | Where |\n|---|---|---|---|\n| 1 | P1: a retry after a lost reply has no defined deadline or attempt | Fixed. A try has its own id and deadline; a repeat after `no_answer` asks how the last try stands and begins a new try only when the acting daemon never got it | 4.5, 5.4 |\n| 2 | P1: a withdrawn remote operation can still run | Fixed. Unsent work is retired at the asked daemon; a cancel for a sent try is carried until acknowledged, and a withdrawn try's late copy does nothing | 4.4 |\n| 3 | P1: a follow-up left in the prompt is both refused and unknown | Fixed. `step` names the step the outcome is about; either step ends `unknown` once its text is in the prompt | 4.3, 4.5 |\n| 4 | P1: a missed completion loses its reason | Fixed. An ending that did nothing is kept 24 hours as the last ending and does not stop a new try | 4.4 |\n| 5 | P1: an unnamed Lua post can be appended twice in one call | Fixed. The generated id is recorded like any other | 4.4 |\n| 6 | P1: a holding guard can go to a daemon without that holding | Fixed. The holding's own group's home checks, before the post is sent on when the homes differ | 4.3 |\n| 7 | P1: the banner rule can pick the wrong conversation | Fixed. Order: `group`, `between`, then the person and `about`; `between` may name a closed pane | 5.9 |\n| 8 | P1: a remote helper can close after its maker reopened | Fixed. The closing's number travels with every notice, and a daemon that learns of the reopening late reopens a helper closed `with_maker` | 3.2 |\n| 9 | P1: one unread post can start several work episodes | Fixed. A post begins at most one stretch, by group and entry number; a typed line begins one only through a post | 3.2 |\n| 10 | P1: an unfinished self-compaction suppresses compaction for good | Fixed. `compacting_itself` also clears on the harness's report and when the pane next rests in the same generation | 3.2 |\n| 11 | P1: \"reading at that moment\" is not the tree's rule | Fixed. `in_reach` follows the message service's live-hook interval, with an event when it runs out | 3.2 |\n| 12 | P1: default scope can drop a plugin's own remote completions | Fixed. `intent.ended` and `banner.answered` ignore `scope`, and are held while the plugin is off for the pane | 5.2 |\n| 13 | P1: custom event names cannot be checked at load | Fixed. Only built-in kinds are checked for existence | 5.2 |\n| 14 | P1: API actions take an operation with no replay contract | Fixed by removal. Only the six verbs take `operation` | 6.1 |\n| 15 | P1: the event envelope does not say what each line holds | Fixed. A table gives each event's key and content, as today's code prints them | 7 |\n| 16 | P1 (8.3 listing): Stop can outlive the limit it checked | In part. The listing now says the limit is compared when the answer is heard. Declined: a close that checks a setting at dispatch, and telling a restarted session with no id from the old one, since Raise only raises a figure | 8.3 |\n| 17 | P2: unread input is wider than `stuck` | Fixed. The equality holds for panes with an agent | 3.2 |\n| 18 | P2: a self-compaction start has no `pane.session` payload | Fixed. `change` is absent then, and `from` and `to` are session ids | 5.2 |\n| 19 | P2: the version rule must cover a forwarded request's contents | Fixed. Refused `peer_too_old` when any set field or enum value is newer than the peer | 4.6 |\n| 20 | P2: partial named policies | Fixed. A named rule is laid over the merged default; name order within a layer | 5.10 |\n\nAlso in this pass: the owner ruled on both open choices, so the spec and the port card now cite `plugin-ports-import-no-old-markers` and `linked-daemons-older-than-the-feed`, and items 4 and 5 of the comment above are settled. Section 2 says a minor rises once for each release and that one release ships the whole design. Section 8.2's `stuck` branch that named an operation with a date is gone.",
       "author": "Alexander Terp",
       "created_at_millis": 1796498649357
+    },
+    {
+      "id": "c_3CG54FlEW",
+      "body": "Moved to done on the owner's word, 2026-12-05: \"Sure move to done\", in answer to whether to move this card and a_3C6j7sss3 from review to done.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796521072598
     }
   ],
   "created_at_millis": 1796491544006,
   "creator": "Alexander Terp",
   "description": "Muster's contracts for other people's code were built feature by feature on 2026-12-03 and 12-04, and nobody designed them as a whole. The 2026-12-05 review found the result: a Lua API shaped by the three Rust features it was ported from, four idempotency keys, guards spelled differently per intent, a public API that carries daemon-to-daemon traffic, and one fact (a pane's state, its kind, how a post is delivered) named differently in Lua, the API, the daemon protocol and the JSON outputs. `docs/lua-plugins.md` was written before the build and no longer matches it. About 65 Fencil decisions on these formats were chosen by whichever agent was building.\n\nThe review's cards fix these one finding at a time. Built separately by different agents, they would produce a second round of the same drift, so one author settles the contract first. The owner, 2026-12-05, on \"All the stuff that really we need to get right and ideally we don't need to change long term, the public API and stuff like that\": \"do it\".\n\n**Scope**\n\n- The Lua plugin API, version 1: events, intents, guards, idempotency, timers, settings, the store, the UI slots, records and events a plugin publishes, actions and commands, and the rule for versioning it.\n- The public API (`proto/muster_api.proto`) and `muster events --json`: what a program is promised and from which version, what is daemon-to-daemon only, the pane kind, the state fields, `Features`.\n- The vocabulary those share with the daemon protocol and `muster window --json`: one name per fact.\n\nOut of scope, for a later and smaller pass: the file formats (harness directory, package manifest, `plugin.toml`) and the CLI's grammar, except where they use the shared vocabulary.\n\n**What it produces**\n\n1. A spec in `docs/` that is the contract: every function, event, intent, field and name, with what is promised and from when, and a list of what changes from what is built today.\n2. Fencil records for the choices, with the few one-way questions put to the owner through `fencil ask`. Decisions recorded at an owner level are constraints.\n3. The cards that wait on this one, rewritten so each builds a named part of the spec; new cards for what is missing; superseded cards closed with a comment.\n4. A review of the spec by an agent of the other model family before the owner reads it.\n\nNo production code changes under this card. The proof that the Lua API is right is on paper: the built-in plugins, and one plugin a third party would write, expressed in it with less hand-written bookkeeping than today.\n\nThe cards blocked by this one are released when it is done.\n",
   "id": "a_3C3gtMFax",
-  "position": "Zg",
+  "position": "Yrt",
   "provenance": "approved",
   "related": [
     "a_3C3IfIKSo",
@@ -39,10 +45,11 @@
   ],
   "title": "Design the plugin and API contract as one spec: Lua API v1, the public API's promise, events --json and the names they share",
   "type": "chore",
-  "updated_at_millis": 1796498649357,
+  "updated_at_millis": 1796521072598,
   "history": [
     {"field":"column","value":"next","at":1796491544006},
     {"field":"column","value":"in-progress","at":1796491616131},
-    {"field":"column","value":"review","at":1796497640901}
+    {"field":"column","value":"review","at":1796497640901},
+    {"field":"column","value":"done","at":1796521072290}
   ]
 }
