@@ -146,9 +146,6 @@ struct Worker {
     code: Code,
     /// What an app last pushed, which runs after the built-in plugins.
     pushed: Option<Push>,
-    /// The sources the runtime last loaded, so that a push changing none of them reconfigures
-    /// rather than reloads.
-    loaded: Vec<PluginSource>,
     /// Pushed plugins left out so that the built-in one of the same name runs, while every
     /// plugin but the built-in ones is off.
     left_out: Vec<String>,
@@ -277,7 +274,6 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         held: Vec::new(),
         code: Code::new(code),
         pushed: None,
-        loaded: Vec::new(),
         left_out: Vec::new(),
     };
     let turned_off = state.with_file_name(TURNED_OFF);
@@ -398,17 +394,8 @@ impl Worker {
         }
         let settings = self.settings();
         let limits = self.pushed.as_ref().map(|push| push.settings.limits()).unwrap_or_default();
-        if limits != self.runtime.limits() {
-            // A Lua state's memory limit is set as it is made, so every plugin loads again.
-            self.runtime.set_limits(limits);
-            self.loaded.clear();
-        }
-        if sources == self.loaded {
-            self.runtime.configure(&settings);
-        } else {
-            self.runtime.load(&sources, &settings);
-            self.loaded = sources;
-        }
+        self.runtime.set_limits(limits);
+        self.runtime.load(&sources, &settings);
         self.listened();
     }
 
@@ -874,8 +861,7 @@ impl Worker {
             if self.restoring() {
                 self.enabled_during_restore.insert(id.clone());
             } else {
-                // Loading a copy that was left out loaded every other plugin again too.
-                self.resync(0, (!left_out).then_some(id));
+                self.resync(0, Some(id));
             }
         }
         self.plugins()
@@ -1213,7 +1199,6 @@ end)
             held: Vec::new(),
             code: Code::new(code_dir),
             pushed: None,
-            loaded: Vec::new(),
             left_out: Vec::new(),
         };
         worker.load();

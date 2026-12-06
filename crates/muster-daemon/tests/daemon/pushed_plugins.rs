@@ -350,6 +350,29 @@ fn disabling_every_user_plugin_brings_back_the_built_in_compaction() {
     assert_eq!(running.health(), proto::PluginHealth::Running, "{plugins:?}");
 }
 
+/// Bringing one plugin back leaves the others running: a timer one of them set still fires.
+#[test]
+fn enabling_a_replaced_built_in_plugin_keeps_another_plugins_timer() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let waits = r#"muster.on("pane.opened", function()
+      muster.store:set("waiting", true)
+      muster.after("3s", function() muster.store:set("fired", true) end)
+    end)"#;
+    pushed(&mut control, vec![init_lua(waits), my_compaction()], &my_setting());
+    let disable = proto::session_request::DisablePlugin { name: String::new(), all_user: true };
+    expect(&mut control, session(S::DisablePlugin(disable)), proto::Outcome::Done);
+    let enable = |name: &str| {
+        session(S::EnablePlugin(proto::session_request::EnablePlugin { name: name.into() }))
+    };
+    expect(&mut control, enable("user"), proto::Outcome::Done);
+    make(&mut control, create("p1", in_new_tab("t1")));
+    saved_when(&daemon, "user", "the timer to be set", |state| state["global"]["waiting"] == true);
+
+    expect(&mut control, enable("compaction"), proto::Outcome::Done);
+    saved_when(&daemon, "user", "the timer to fire", |state| state["global"]["fired"] == true);
+}
+
 /// A push stops the plugins it replaces, and not the ones it brings: this one runs long enough
 /// to reach the check that stops a plugin.
 #[test]

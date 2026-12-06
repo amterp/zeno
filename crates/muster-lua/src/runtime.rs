@@ -390,6 +390,8 @@ pub struct Runtime {
     shadowed: Vec<LoadReport>,
     /// What [`Runtime::load`] was last given, which every choice of copies is made from.
     sources: Vec<PluginSource>,
+    /// The budgets in force at the last [`Runtime::load`].
+    loaded_under: Limits,
     settings: Settings,
     quiesced: bool,
     /// What arrived while quiesced.
@@ -482,6 +484,7 @@ impl Runtime {
         limits: Limits,
     ) -> Runtime {
         Runtime {
+            loaded_under: limits.clone(),
             env: Arc::new(Env::new(host, clock, limits)),
             store,
             slots: Vec::new(),
@@ -535,7 +538,7 @@ impl Runtime {
     }
 
     /// Replaces the budgets every plugin runs under. Instruction budgets apply from the next
-    /// handler; the memory limit only to a plugin loaded after, so a caller that changes it
+    /// handler. A Lua state's memory limit is set as it is made, so the next [`Runtime::load`]
     /// loads every plugin again.
     pub fn set_limits(&mut self, limits: Limits) {
         self.env.set_limits(limits);
@@ -555,15 +558,51 @@ impl Runtime {
         self.slots.first()?.loaded.as_ref().map(|plugin| &plugin.lua)
     }
 
-    /// Replaces the loaded set with `sources`, in layering order. Each plugin loads or is
-    /// reported; one that fails leaves the others loaded.
+    /// Replaces the loaded set with `sources`, in layering order. A plugin that runs and whose
+    /// files are the same is left running, and takes its settings as [`Runtime::configure`] gives
+    /// them. Each other plugin loads or is reported; one that fails leaves the others loaded.
     pub fn load(&mut self, sources: &[PluginSource], settings: &Settings) -> Vec<LoadReport> {
-        for index in 0..self.slots.len() {
-            self.unload(index);
+        let limits = self.env.limits();
+        let load_all = std::mem::replace(&mut self.loaded_under, limits.clone()) != limits;
+        if load_all || self.sources != sources {
+            self.place_new(sources, settings, load_all);
         }
-        self.slots.clear();
-        self.settings = settings.clone();
+        self.configure(settings);
+        self.shadowed
+            .iter()
+            .cloned()
+            .chain(self.slots.iter().map(|slot| slot.report.clone()))
+            .collect()
+    }
+
+    /// Loads what of `sources` does not run yet, or all of it, with `settings`. A plugin left
+    /// running keeps the settings it had, for [`Runtime::configure`] to compare.
+    fn place_new(&mut self, sources: &[PluginSource], settings: &Settings, load_all: bool) {
+        if load_all {
+            for index in 0..self.slots.len() {
+                self.unload(index);
+            }
+        }
+        // One that failed is tried again: what made it fail may be what changed.
+        self.slots.retain(|slot| slot.loaded.is_some());
         self.sources = sources.to_vec();
+        let (chosen, _) = self.choose();
+        for (source, _) in &chosen {
+            if !self.slots.iter().any(|slot| slot.source == *source) {
+                let name = source.id().as_str();
+                match settings.plugins.get(name) {
+                    Some(new) => self.settings.plugins.insert(name.to_string(), new.clone()),
+                    None => self.settings.plugins.remove(name),
+                };
+            }
+        }
+        self.settings.pane_placements.clone_from(&settings.pane_placements);
+        for slot in &self.slots {
+            if let Some(loaded) = &slot.loaded {
+                let mut state = loaded.shared.state();
+                state.settings.pane_placements.clone_from(&settings.pane_placements);
+            }
+        }
         self.place();
         for report in &self.shadowed {
             let (reason, check) = match report.outcome {
@@ -591,11 +630,6 @@ impl Runtime {
                 ]),
             );
         }
-        self.shadowed
-            .iter()
-            .cloned()
-            .chain(self.slots.iter().map(|slot| slot.report.clone()))
-            .collect()
     }
 
     /// Which copy of each plugin runs: the latest layer's that may replace the one before it.
@@ -637,17 +671,13 @@ impl Runtime {
         (chosen, shadowed)
     }
 
-    /// Puts the chosen copy of each plugin in its slot. A slot whose copy is still the one
-    /// chosen is kept as it runs; any other is unloaded before the copy that replaces it loads,
+    /// Puts the chosen copy of each plugin in its slot. A slot that holds the copy chosen, file
+    /// for file, is kept as it runs; any other is unloaded before the copy that replaces it loads,
     /// since the two share a store.
     fn place(&mut self) {
         let (chosen, shadowed) = self.choose();
         self.shadowed = shadowed;
-        let still = |slot: &Slot| {
-            chosen.iter().any(|(source, _)| {
-                source.id() == slot.source.id() && source.layer == slot.source.layer
-            })
-        };
+        let still = |slot: &Slot| chosen.iter().any(|(source, _)| *source == slot.source);
         for index in 0..self.slots.len() {
             if !still(&self.slots[index]) {
                 self.unload(index);
@@ -657,11 +687,13 @@ impl Runtime {
         self.env.host().set_plugin_order(&order);
         let mut before = std::mem::take(&mut self.slots);
         for (source, shadows) in chosen {
-            let kept = before.iter().position(|slot| {
-                slot.source.id() == source.id() && slot.source.layer == source.layer
-            });
+            let kept = before.iter().position(|slot| slot.source == source);
             let slot = match kept {
-                Some(at) => before.remove(at),
+                Some(at) => {
+                    let mut slot = before.remove(at);
+                    slot.report.shadows = shadows;
+                    slot
+                }
                 None => self.load_one(source, shadows),
             };
             self.slots.push(slot);

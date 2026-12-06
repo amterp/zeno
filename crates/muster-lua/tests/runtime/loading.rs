@@ -1,3 +1,6 @@
+use std::time::Duration;
+
+use muster_lua::Limits;
 use muster_lua::host::{PluginId, PluginSettings, Settings};
 use muster_lua::loader::{Layer, PluginSource};
 use muster_lua::runtime::{Call, Caller, Health, LoadOutcome, NotLoaded};
@@ -62,17 +65,16 @@ fn a_later_layers_plugin_replaces_an_earlier_one_whole() {
     );
 }
 
+/// Settings that give the plugin `subject` `root`.
+fn settings(root: serde_json::Value) -> Settings {
+    let serde_json::Value::Object(root) = root else { panic!("settings must be an object") };
+    let subject = PluginSettings { root, ..PluginSettings::default() };
+    Settings { plugins: [("subject".to_string(), subject)].into(), ..Settings::default() }
+}
+
 #[test]
 fn a_plugin_turned_off_or_given_a_wrong_setting_does_not_run() {
     let mut bench = Bench::new();
-    let settings = |root: serde_json::Value| Settings {
-        plugins: [(
-            "subject".to_string(),
-            PluginSettings { root: root.as_object().unwrap().clone(), ..PluginSettings::default() },
-        )]
-        .into(),
-        ..Settings::default()
-    };
     let source = [plugin("subject", "print('ran')")];
     let reports = bench.runtime.load(&source, &settings(json!({ "enabled": false })));
     assert_eq!(reports[0].outcome, LoadOutcome::NotLoaded(NotLoaded::Disabled));
@@ -344,12 +346,12 @@ fn disabling_every_user_plugin_leaves_built_in_ones_running_and_lets_one_back_on
     bench.load(&sources);
     bench.runtime.disable_all_user();
     bench.load(&sources);
-    assert_eq!(bench.printed(), ["shipped", "mine", "shipped"]);
+    assert_eq!(bench.printed(), ["shipped", "mine"]);
     assert_eq!(bench.status("mine").health, Health::Disabled);
 
     bench.runtime.enable(&PluginId::new("mine").unwrap());
     bench.load(&sources);
-    assert_eq!(bench.printed(), ["shipped", "mine", "shipped", "mine", "shipped", "mine"]);
+    assert_eq!(bench.printed(), ["shipped", "mine", "mine"]);
 }
 
 #[test]
@@ -488,4 +490,53 @@ fn turning_off_every_user_plugin_brings_back_a_built_in_one_it_shadowed() {
     bench.runtime.enable(&PluginId::new("compaction").unwrap());
     assert_eq!(running(&bench), [("compaction".to_string(), Layer::Local)]);
     assert_eq!(bench.printed(), ["mine", "other", "built-in", "mine"], "other stays off");
+}
+
+/// A load replaces what changed and leaves every other plugin running, timers included.
+#[test]
+fn a_load_leaves_a_plugin_whose_files_did_not_change_running() {
+    let mut bench = Bench::new();
+    let waits = plugin(
+        "waits",
+        "print('loaded') \
+         muster.on('pane.opened', function() \
+           muster.after('10s', function() print('fired') end) end)",
+    );
+    bench.load(std::slice::from_ref(&waits));
+    bench.pane("otter");
+
+    bench.load(&[waits.clone(), plugin("other", "print('first')")]);
+    bench.load(&[waits.clone(), plugin("other", "print('second')")]);
+    bench.load(std::slice::from_ref(&waits));
+    bench.advance(Duration::from_secs(10));
+    assert_eq!(bench.printed(), ["loaded", "first", "second", "fired"]);
+}
+
+/// A plugin left running through a load that changed another is still given its own settings.
+#[test]
+fn a_load_gives_a_plugin_left_running_its_new_settings() {
+    let manifest = "name = \"subject\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\
+                    [settings]\nvolume = { type = \"int\", default = 1 }\n";
+    let init = "print('loaded') \
+                muster.on('config.changed', function() print(muster.config.volume) end)";
+    let subject = PluginSource::in_memory(manifest, &[("init.lua", init)], Layer::Local).unwrap();
+    let mut bench = Bench::new();
+    bench.load(std::slice::from_ref(&subject));
+
+    let sources = [subject, plugin("other", "print('other')")];
+    bench.runtime.load(&sources, &settings(json!({ "volume": 5 })));
+    assert_eq!(bench.printed(), ["loaded", "other", "5"]);
+}
+
+#[test]
+fn new_limits_load_every_plugin_again() {
+    let mut bench = Bench::new();
+    let source = [plugin("subject", "print('loaded')")];
+    bench.load(&source);
+    let roomy =
+        Limits { memory_bytes: bench.runtime.limits().memory_bytes * 2, ..Limits::default() };
+    bench.runtime.set_limits(roomy);
+    bench.load(&source);
+    bench.load(&source);
+    assert_eq!(bench.printed(), ["loaded", "loaded"]);
 }
