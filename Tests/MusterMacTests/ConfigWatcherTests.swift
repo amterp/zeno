@@ -86,3 +86,33 @@ private func reached(_ calls: Calls, _ count: Int) async -> Bool {
   #expect(await reached(calls, 2), "a write in place after a replacing save was never noticed")
   watcher.stop()
 }
+
+@MainActor
+@Test func aThemeSavedInThemesDirectoryTriggersReload() async throws {
+  let scratch = try Scratch()
+  defer { scratch.remove() }
+  let themes = scratch.directory.appendingPathComponent("themes", isDirectory: true)
+  let theme = themes.appendingPathComponent("evening.toml")
+  let calls = Calls()
+  let watcher = ConfigWatcher(path: scratch.config.path) { calls.count += 1 }
+  #expect(watcher.start())
+
+  // Creating themes/ and adding a theme file after start() is picked up automatically.
+  try FileManager.default.createDirectory(at: themes, withIntermediateDirectories: true)
+  try Data("[colors]\nforeground = \"#111111\"\n".utf8).write(to: theme)
+  #expect(await reached(calls, 1), "creating a theme file was never noticed")
+
+  // Subsequent in-place write on the theme file triggers reload.
+  let handle = try FileHandle(forWritingTo: theme)
+  try handle.truncate(atOffset: 0)
+  try handle.write(contentsOf: Data("[colors]\nforeground = \"#222222\"\n".utf8))
+  try handle.close()
+  #expect(await reached(calls, 2), "an in-place theme save was never noticed")
+
+  // Atomic replacing save on the theme file also triggers reload.
+  let tmp = themes.appendingPathComponent(".evening.toml.tmp")
+  try Data("[colors]\nforeground = \"#333333\"\n".utf8).write(to: tmp)
+  _ = try FileManager.default.replaceItemAt(theme, withItemAt: tmp)
+  #expect(await reached(calls, 3), "a replacing theme save was never noticed")
+  watcher.stop()
+}

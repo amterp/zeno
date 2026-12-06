@@ -480,8 +480,9 @@ of the same name and yours replaces both. If two installed packages supply the s
 have none by it, choose the file explicitly. `muster theme list` names every theme, where the one
 in use comes from, and what it replaces. Paths can be absolute, start with `~/`, or be relative to
 `config.toml`. For example, `theme = "./themes/my-theme.toml"` reads the file beside your config
-under `themes/`. Save the config to apply its new theme immediately. Use **Reload Configuration**
-after editing a theme file. If a new config or theme is invalid, Muster keeps the previous settings.
+under `themes/`. Save the config or a theme file in `~/.muster/themes/` to apply changes
+immediately. Use **Reload Configuration** after editing a theme file stored elsewhere. If a new
+config or theme is invalid, Muster keeps the previous settings.
 
 Share a theme as one Muster TOML file. `[colors]` accepts the same keys and hex colors as
 `config.toml`. The optional `[meta]` table describes the theme with `name` and `author` strings

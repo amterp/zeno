@@ -1,7 +1,8 @@
 import Foundation
 
 /// Notices that the config file, the `init.lua` or another `.lua` file beside it, a plugin in the
-/// `plugins/` beside it, or an installed package changed, and asks for them to be read again.
+/// `plugins/` beside it, a theme in `themes/`, or an installed package changed, and asks for them
+/// to be read again.
 ///
 /// A trigger rather than a second path: what it does is dispatch the same `reload_config` action
 /// the menu item and a chord dispatch, so there is one place a reload happens and one place to
@@ -82,10 +83,10 @@ public final class ConfigWatcher {
   }
 
   /// Watches the files as they are now: the config file, `init.lua` and the other `.lua` files
-  /// beside it, `plugins/`, and each plugin in it - its directory, which sees an editor's save by
-  /// rename, and its `init.lua` and `plugin.toml`, written in place by others. One not there yet
-  /// is watched once its directory says it has arrived. A file deeper in a plugin, written in
-  /// place, is pushed by `muster reload`.
+  /// beside it, `plugins/` and each plugin in it, `themes/` and its `.toml` files, and `packages/`.
+  /// Each directory sees an editor's save by rename, and each file sees writes in place. A file or
+  /// directory not there yet is watched once its parent directory says it has arrived. A file
+  /// deeper in a plugin, written in place, is pushed by `muster reload`.
   private func watchFiles() {
     for source in fileSources { source.cancel() }
     let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
@@ -96,10 +97,22 @@ public final class ConfigWatcher {
       files.append(directory.appendingPathComponent(name).path)
     }
     var directories = [plugins.path]
+    var themeDirs = [directory.appendingPathComponent("themes")]
     // `muster package fetch` publishes a package by replacing its link here and leaves the config
     // file alone, so without this its plugins would wait for the next save.
-    if let packages = musterHome()?.appendingPathComponent("packages") {
-      directories.append(packages.path)
+    if let home = musterHome() {
+      directories.append(home.appendingPathComponent("packages").path)
+      let homeThemes = home.appendingPathComponent("themes")
+      if homeThemes.standardizedFileURL.path != themeDirs[0].standardizedFileURL.path {
+        themeDirs.append(homeThemes)
+      }
+    }
+    for themes in themeDirs {
+      directories.append(themes.path)
+      let themeNames = (try? FileManager.default.contentsOfDirectory(atPath: themes.path)) ?? []
+      for name in themeNames where !name.hasPrefix(".") && name.lowercased().hasSuffix(".toml") {
+        files.append(themes.appendingPathComponent(name).path)
+      }
     }
     let names = (try? FileManager.default.contentsOfDirectory(atPath: plugins.path)) ?? []
     for name in names where !name.hasPrefix(".") {
