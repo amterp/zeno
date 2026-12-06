@@ -10,6 +10,7 @@ use proto::session_request::{
 };
 use serde_json::Value;
 
+use crate::linked::{join, msg, named};
 use crate::support::*;
 
 const MANIFEST: &str = "name = \"fixture\"\nversion = \"1.2.0\"\napi = \"0.2\"\nsummary = \"Writes down what it hears.\"\n";
@@ -1406,6 +1407,59 @@ fn closing_a_pane_hides_its_durable_record_and_reopening_publishes_it() {
     };
     assert!(catalog.actions.is_empty());
     assert!(api.subscribe(&[api::Topic::Plugins]).snapshot().plugin_records.is_empty());
+}
+
+#[test]
+fn lua_resolves_a_group_member_by_its_pane_and_link() {
+    let init = r#"
+muster.command("member-pane", {
+  flags = { member = { type = "string", required = true } },
+  run = function(ctx)
+    local pane = muster.pane(ctx.flags.member)
+    return pane and pane.id or "missing"
+  end
+})
+"#;
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", init)];
+    let near =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let far = Daemon::start_detecting();
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    make(&mut far_control, create("remote", in_new_tab("t")));
+    far.run_agent("remote");
+    let callsign = snapshot(&mut far_control).panes.remove(0).callsign.unwrap();
+
+    let mut near_api = near.api();
+    near_api.subscribe(&[api::Topic::Panes]);
+    let mut log = following(&near);
+    let _link = crate::linked::link(&near, &far, &mut log, 1);
+    near_api.event_matching("remote pane to appear", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "remote"))
+    });
+    join(&mut near_control, &named("builder"), "builder", "review");
+    let member = proto::msg_request::Caller { pane: Some("remote".into()), ..Default::default() };
+    let join_review = proto::msg_request::Request::Join(proto::msg_request::Join {
+        name: None,
+        group: Some("review".into()),
+    });
+    expect(&mut far_control, msg(&member, join_review), proto::Outcome::Done);
+
+    let mut lookup = |name| {
+        let command = session(S::RunPluginCommand(proto::RunPluginCommand {
+            argv: vec!["member-pane".into(), "--member".into(), format!("{name}@far")],
+            ..Default::default()
+        }));
+        let answer = expect(&mut near_control, command, proto::Outcome::Done);
+        let Some(proto::answer::Detail::PluginCommandOutcome(outcome)) = answer.answer.detail
+        else {
+            panic!("expected a command outcome, got {:?}", answer.answer);
+        };
+        assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "remote"), "{outcome:?}");
+    };
+    lookup("remote");
+    join(&mut far_control, &member, &callsign, "review");
+    lookup(&callsign);
 }
 
 #[test]

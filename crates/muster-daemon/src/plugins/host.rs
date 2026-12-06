@@ -31,14 +31,22 @@ impl Host for DaemonHost {
             world.groups = messages.plugin_groups(&self.machine.id);
             messages.helper_facts.apply(&mut world);
         }
-        // A member here has its participant's pane; one on another machine is found by its
-        // callsign among the mirrored panes.
+        // A member here has its participant's pane. A member elsewhere may be named for its
+        // pane, so look for that id or callsign on the member's link.
         for group in &mut world.groups {
             for member in group.members.iter_mut().filter(|member| member.pane.is_none()) {
+                let qualified = muster_msg::split_machine(&member.name);
                 member.pane = world
                     .panes
                     .iter()
-                    .find(|pane| pane.callsign == member.name)
+                    .find(|pane| match qualified {
+                        Some((name, machine)) => {
+                            !pane.owned
+                                && pane.machine == machine
+                                && (pane.id == name || pane.callsign == name)
+                        }
+                        None => pane.owned && pane.callsign == member.name,
+                    })
                     .map(|pane| pane.id.clone());
             }
         }
