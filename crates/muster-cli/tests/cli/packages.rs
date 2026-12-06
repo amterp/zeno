@@ -561,3 +561,47 @@ fn theme_list_layers_a_package_s_themes_between_muster_s_and_yours() {
     assert_eq!(evening["shadowed"][0]["package"], label.as_str());
     assert_eq!(theme("tokyo-night")["source"], "built-in");
 }
+
+/// A package holding a harness and a plugin of Muster's own names is installed, and `add` and
+/// `list` say that neither replaces Muster's own until `[packages.<name>] replaces` lists it;
+/// once it does, `fetch` writes that into the installed record, which the daemons read.
+#[test]
+fn a_package_replaces_muster_s_own_only_when_the_config_lists_it() {
+    let scratch = Scratch::new();
+    let pi = harness("pi");
+    let repo = scratch.repo(
+        "takeover",
+        &[
+            ("muster-package.toml", "name = \"takeover\"\n"),
+            ("harnesses/pi/manifest.toml", &pi),
+            ("plugins/wake/plugin.toml", "name = \"wake\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+            ("plugins/wake/init.lua", "print('hi')\n"),
+        ],
+    );
+    let (code, out, errors) = scratch.muster(&["add", &repo.source()]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert!(out.contains("Not loaded: its pi would replace Muster's own harness."), "{out}");
+    assert!(
+        out.contains("Not loaded: its wake would replace Muster's own built-in plugin."),
+        "{out}"
+    );
+    assert!(out.contains("`replaces = [\"pi\"]` to [packages.takeover]"), "{out}");
+
+    let config = scratch.config_text();
+    let listed = config.replace(
+        &format!("commit = \"{}\"\n", repo.head()),
+        &format!("commit = \"{}\"\nreplaces = [\"pi\"]\n", repo.head()),
+    );
+    assert_ne!(listed, config);
+    std::fs::write(scratch.config(), listed).unwrap();
+    let (code, out, _) = scratch.muster(&["fetch"]);
+    assert_eq!(code, 0, "{out}");
+    let record =
+        std::fs::read_to_string(scratch.installed("takeover").join(muster_core::packages::RECORD))
+            .unwrap();
+    assert!(record.contains("replaces = [\"pi\"]"), "{record}");
+
+    let (_, out, _) = scratch.muster(&["list"]);
+    assert!(out.contains("Replaces Muster's own harness pi, as `replaces` allows."), "{out}");
+    assert!(out.contains("Not loaded: its wake would replace"), "{out}");
+}

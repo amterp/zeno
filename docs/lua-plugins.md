@@ -520,6 +520,12 @@ name, whole:
 3. `local`: `~/.muster/plugins/<name>/` on the machine the app runs on.
 4. `user`: `init.lua`. It cannot share a name with another plugin, so it replaces nothing.
 
+A `package` plugin replaces a `builtin` one only when the package's `replaces` in `config.toml`
+lists its name; otherwise it is not loaded, the built-in plugin runs, and `muster plugin list`
+says what to add. The same holds for a command: a package plugin's command takes a name a built-in
+plugin's command has only when `replaces` lists that name. A `local` plugin, the person's own,
+replaces either without being listed.
+
 Handlers run in this order too. `muster plugin list` says which source each plugin came from and
 which one it shadows.
 

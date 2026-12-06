@@ -75,21 +75,45 @@ pub(crate) fn loaded_with_package(
     name: &str,
     label: String,
     directory: PathBuf,
+    replaces: &[String],
 ) -> Manifests {
     let home = muster_home(environment).map(PathBuf::from);
     let synced = home.as_deref().map(muster_daemon_proto::install::synced_packages);
     let own = home.as_deref().map(muster_core::packages::root);
     let named = |label: &str| label.split_once('@').map_or(label, |(name, _)| name).to_string();
     let mut mine = muster_core::packages::harness_directories(&[own.as_deref()]);
-    mine.retain(|(found, _)| named(found) != name);
-    mine.push((label, directory));
-    mine.sort_by_key(|(found, _)| named(found));
+    mine.retain(|found| named(&found.label) != name);
+    mine.push(muster_core::packages::HarnessLayer {
+        label,
+        directory,
+        replaces: replaces.to_vec(),
+    });
+    mine.sort_by_key(|found| named(&found.label));
     let packages: Vec<_> = muster_core::packages::harness_directories(&[synced.as_deref()])
         .into_iter()
         .chain(mine)
-        .map(|(package, directory)| muster_detect::PackageHarnesses { package, directory })
+        .map(|layer| muster_detect::PackageHarnesses {
+            package: layer.label,
+            directory: layer.directory,
+            replaces: layer.replaces,
+        })
         .collect();
     loading_packages(environment, |found| *found = packages, Manifests::load)
+}
+
+/// The ids and aliases of Muster's own harnesses, built in and shipped beside this CLI: those a
+/// package replaces only where `[packages.<name>] replaces` lists them.
+pub(crate) fn own_harness_names(environment: &BTreeMap<String, String>) -> Vec<String> {
+    let shipped = extras(environment, std::env::current_exe().ok())
+        .ok()
+        .map(|extras| extras.join("harnesses"));
+    let (manifests, _) =
+        Manifests::load(&Sources { shipped: shipped.as_deref(), ..Sources::default() });
+    manifests
+        .listing()
+        .into_iter()
+        .flat_map(|listed| std::iter::once(listed.agent.id().to_string()).chain(listed.aliases))
+        .collect()
 }
 
 fn loading(
@@ -158,7 +182,11 @@ fn package_harnesses(home: Option<&Path>) -> Vec<muster_detect::PackageHarnesses
     let synced = home.map(muster_daemon_proto::install::synced_packages);
     muster_core::packages::harness_directories(&[synced.as_deref(), own.as_deref()])
         .into_iter()
-        .map(|(package, directory)| muster_detect::PackageHarnesses { package, directory })
+        .map(|layer| muster_detect::PackageHarnesses {
+            package: layer.label,
+            directory: layer.directory,
+            replaces: layer.replaces,
+        })
         .collect()
 }
 

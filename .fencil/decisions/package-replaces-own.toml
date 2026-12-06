@@ -1,0 +1,15 @@
+id = "package-replaces-own"
+question = "May an installed package replace a harness, a plugin or a plugin command that Muster itself provides?"
+tags = ["packages", "plugins", "harnesses", "security"]
+paths = ["crates/muster-detect/src/manifests.rs", "crates/muster-lua/src/runtime.rs", "crates/muster-cli/src/package.rs", "crates/muster-core/src/packages.rs"]
+
+[[revisions]]
+id = "jkxik5d9"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Only where the person says so. A package adds harnesses, plugins and plugin commands of new names freely. One whose name or alias is that of Muster's own harness (built in, or shipped as a harness directory), a built-in plugin, or a command a built-in plugin registers is not loaded unless `[packages.<name>] replaces` in config.toml lists that name (for a harness, its id, which covers its aliases too); Muster's own stays in use. The list is written into the installed package's record by `muster package add`, `update` and `fetch`, so a daemon, which never reads config.toml, reads it there, on SSH machines too. `muster package add`, `update` and `list` name each harness and plugin a package would replace and whether it is allowed; `muster harness list` shows a refused harness among the ignored ones, and `muster plugin list` a refused plugin as shadowed and a refused command among its shadowed commands, with what to add. A person's own harness directories and local plugins replace anything without being listed, and themes are left out of the rule."
+why = "A package's harness of an existing id replaces that harness's installer, helpers and the wake line its agents take as the person's next turn, and a built-in plugin decides how messages wake an agent and when its context is compacted. A person who added a package for one theme or plugin could not learn that it also changed those, and nothing said so. Refusing by default and naming the key to add keeps adding new things free while making a replacement something the person chose. One list for all three kinds keeps the key simple; the names rarely collide across kinds. Writing it into the record rather than pushing it from the app means every daemon reading a package, local or synced, reads the same answer without a new message. Themes only change colors, so they replace without asking."
+review = "The rule and its key name follow the card's direction; whether the daemon should refuse at load (as built) or the CLI at install, and whether themes belong under it, are for the owner."

@@ -112,8 +112,9 @@ impl Context<'_> {
         name: &str,
         source: &str,
         commit: &str,
+        replaces: &[String],
     ) -> Result<(Published, Manifest, Contents), String> {
-        let prepared = self.prepare(repo, name, source, commit)?;
+        let prepared = self.prepare(repo, name, source, commit, replaces)?;
         let (manifest, contents) = (prepared.manifest.clone(), prepared.contents.clone());
         let published = self.store.publish(prepared)?;
         Ok((published, manifest, contents))
@@ -127,14 +128,18 @@ impl Context<'_> {
         name: &str,
         source: &str,
         commit: &str,
+        replaces: &[String],
     ) -> Result<Prepared, String> {
-        let prepared = self.store.prepare(repo, name, source, commit)?;
+        let prepared = self.store.prepare(repo, name, source, commit, replaces)?;
         let harnesses = prepared.directory().join(packages::HARNESSES);
-        let label =
-            packages::Record { name: name.into(), source: source.into(), commit: commit.into() }
-                .label();
-        let manifests =
-            crate::harness::loaded_with_package(self.environment, name, label, harnesses.clone());
+        let label = format!("{name}@{}", short(commit));
+        let manifests = crate::harness::loaded_with_package(
+            self.environment,
+            name,
+            label,
+            harnesses.clone(),
+            replaces,
+        );
         for directory in muster_adapters::directory::directories(&harnesses).unwrap_or_default() {
             let harness = muster_detect::read_harness_directory(&directory)?;
             if harness.manifest.extends().is_some() {
@@ -181,13 +186,14 @@ impl Context<'_> {
             }
         };
         let repo = self.store.adopt(&scratch, &name, self.prompts)?;
-        let (published, manifest, contents) = self.install(&repo, &name, &source, &commit)?;
+        let (published, manifest, contents) = self.install(&repo, &name, &source, &commit, &[])?;
         let spec = PackageSpec {
             name: name.clone(),
             source: source.clone(),
             commit: commit.clone(),
             branch: branch.map(str::to_string),
             auto_update,
+            replaces: Vec::new(),
         };
         // Read again, so a save made while git fetched is kept.
         let pinned = self.open_config().and_then(|mut config| {
@@ -209,8 +215,12 @@ impl Context<'_> {
         self.store.finish(&published);
         let mut text = format!("Added {name}@{} from {source}.\n", short(&commit));
         text += &describe(&manifest, &contents);
+        let replacing = self.replacements(&contents, &spec);
+        text += &render_replacements(&replacing);
         let _ = writeln!(text, "Pinned in {}.", pinned.display());
-        let document = json!({ "added": package_json(&spec, Some(&manifest), Some(&contents)) });
+        let mut document = package_json(&spec, Some(&manifest), Some(&contents));
+        document["replacements"] = replacements_json(&replacing);
+        let document = json!({ "added": document });
         Ok(Done { text, document, refused: false })
     }
 
@@ -315,6 +325,7 @@ impl Context<'_> {
             if newest == spec.commit
                 && installed.as_ref().is_some_and(|found| found.record.commit == newest)
             {
+                self.store.record_replaces(&spec.name, &spec.replaces)?;
                 let text = format!(
                     "{}  {}, already the newest commit on {along}\n",
                     spec.name,
@@ -326,7 +337,8 @@ impl Context<'_> {
             }
             let before =
                 installed.as_ref().and_then(|found| store::validate(&found.directory).ok());
-            let prepared = self.prepare(&repo, &spec.name, &spec.source, &newest)?;
+            let prepared =
+                self.prepare(&repo, &spec.name, &spec.source, &newest, &spec.replaces)?;
             let (manifest, contents) = (&prepared.manifest, &prepared.contents);
             let (count, subjects) = repo.between(&from, &newest, SUBJECTS).unwrap_or_default();
             let changes = changes(before.as_ref().map(|(_, contents)| contents), contents);
@@ -346,7 +358,12 @@ impl Context<'_> {
             if count > subjects.len() {
                 let _ = writeln!(text, "  and {} more", count - subjects.len());
             }
+            let replacing = self.replacements(contents, spec);
+            for line in render_replacements(&replacing).lines() {
+                let _ = writeln!(text, "  {line}");
+            }
             let document = json!({
+                "replacements": replacements_json(&replacing),
                 "name": spec.name,
                 "outcome": "updated",
                 "from": from,
@@ -384,6 +401,14 @@ impl Context<'_> {
                 .installed(&spec.name)
                 .is_some_and(|found| found.record.commit == spec.commit)
             {
+                if let Err(problem) = self.store.record_replaces(&spec.name, &spec.replaces) {
+                    refused = true;
+                    let _ = writeln!(text, "{label}  installed, but {problem}");
+                    listed.push(
+                        json!({ "name": spec.name, "outcome": "refused", "problem": problem }),
+                    );
+                    continue;
+                }
                 let _ = writeln!(text, "{label}  already installed");
                 listed.push(
                     json!({ "name": spec.name, "outcome": "unchanged", "commit": spec.commit }),
@@ -393,8 +418,13 @@ impl Context<'_> {
             let fetched =
                 self.store.repo(&spec.name, self.prompts, &spec.commit).and_then(|repo| {
                     repo.ensure_commit(&self.fetchable(&spec.source), &spec.commit)?;
-                    let (published, ..) =
-                        self.install(&repo, &spec.name, &spec.source, &spec.commit)?;
+                    let (published, ..) = self.install(
+                        &repo,
+                        &spec.name,
+                        &spec.source,
+                        &spec.commit,
+                        &spec.replaces,
+                    )?;
                     self.store.finish(&published);
                     Ok(())
                 });
@@ -494,10 +524,20 @@ impl Context<'_> {
                 short(&commit),
                 if auto { "  (auto-updates)" } else { "" }
             );
+            let replaces = spec.map_or_else(
+                || found.map(|found| found.record.replaces.clone()).unwrap_or_default(),
+                |spec| spec.replaces.clone(),
+            );
+            let replacing = read
+                .as_ref()
+                .map_or_else(Vec::new, |(_, contents)| self.replacing(contents, name, &replaces));
             if let Some((manifest, contents)) = &read {
                 for line in describe(manifest, contents).lines() {
                     let _ = writeln!(text, "{:width$}  {line}", "");
                 }
+            }
+            for line in render_replacements(&replacing).lines() {
+                let _ = writeln!(text, "{:width$}  {line}", "");
             }
             if let Some(fix) = &fix {
                 let _ = writeln!(text, "{:width$}  {fix}", "");
@@ -507,6 +547,7 @@ impl Context<'_> {
                 |spec| package_json(spec, None, None),
             );
             document["state"] = json!(state);
+            document["replacements"] = replacements_json(&replacing);
             if let Some((manifest, contents)) = &read {
                 document["summary"] = json!(manifest.summary);
                 document["version"] = json!(manifest.version);
@@ -523,6 +564,38 @@ impl Context<'_> {
         }
         let refused = false;
         Ok(Done { text, document: json!({ "packages": listed }), refused })
+    }
+
+    /// What `spec`'s package, holding `contents`, takes from Muster's own harnesses and
+    /// built-in plugins.
+    fn replacements(&self, contents: &Contents, spec: &PackageSpec) -> Vec<Replacement> {
+        self.replacing(contents, &spec.name, &spec.replaces)
+    }
+
+    fn replacing(
+        &self,
+        contents: &Contents,
+        package: &str,
+        replaces: &[String],
+    ) -> Vec<Replacement> {
+        let own_harnesses = crate::harness::own_harness_names(self.environment);
+        let mut found = Vec::new();
+        for (kind, own) in [
+            (packages::HARNESSES, own_harnesses.iter().map(String::as_str).collect::<Vec<_>>()),
+            (packages::PLUGINS, muster_core::plugin_code::BUILTIN_PLUGINS.to_vec()),
+        ] {
+            for name in contents.get(kind).into_iter().flat_map(|items| items.keys()) {
+                if own.contains(&name.as_str()) {
+                    found.push(Replacement {
+                        kind,
+                        name: name.clone(),
+                        package: package.to_string(),
+                        listed: replaces.contains(name),
+                    });
+                }
+            }
+        }
+        found
     }
 
     /// The packages a command names: the one asked for, or every one `config.toml` names.
@@ -645,6 +718,40 @@ fn describe(manifest: &Manifest, contents: &Contents) -> String {
         let _ = writeln!(text, "{kind}: {}", names.join(", "));
     }
     text
+}
+
+/// A harness or plugin of Muster's own that a package holds one of the same name as.
+struct Replacement {
+    kind: &'static str,
+    name: String,
+    package: String,
+    /// Whether `[packages.<name>] replaces` lists it, without which it is not loaded.
+    listed: bool,
+}
+
+fn render_replacements(found: &[Replacement]) -> String {
+    let mut text = String::new();
+    for Replacement { kind, name, package, listed } in found {
+        let what = if *kind == packages::HARNESSES { "harness" } else { "built-in plugin" };
+        let _ = if *listed {
+            writeln!(text, "Replaces Muster's own {what} {name}, as `replaces` allows.")
+        } else {
+            writeln!(
+                text,
+                "Not loaded: its {name} would replace Muster's own {what}. To let it, add \
+                 `replaces = [\"{name}\"]` to [packages.{package}] in config.toml and run \
+                 `muster package fetch`."
+            )
+        };
+    }
+    text
+}
+
+fn replacements_json(found: &[Replacement]) -> Value {
+    found
+        .iter()
+        .map(|found| json!({ "kind": found.kind, "name": found.name, "listed": found.listed }))
+        .collect()
 }
 
 fn contents_json(contents: &Contents) -> Value {

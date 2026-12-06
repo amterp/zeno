@@ -163,6 +163,7 @@ impl Store {
         name: &str,
         source: &str,
         commit: &str,
+        replaces: &[String],
     ) -> Result<Prepared, String> {
         packages::check_name(name)?;
         let link = self.link(name);
@@ -181,7 +182,12 @@ impl Store {
             ));
         }
         let (manifest, contents) = validate(&staged.0)?;
-        let record = Record { name: name.into(), source: source.into(), commit: commit.into() };
+        let record = Record {
+            name: name.into(),
+            source: source.into(),
+            commit: commit.into(),
+            replaces: replaces.to_vec(),
+        };
         std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -189,6 +195,26 @@ impl Store {
             .and_then(|mut file| std::io::Write::write_all(&mut file, record.to_toml().as_bytes()))
             .map_err(|error| format!("could not write the package's record: {error}"))?;
         Ok(Prepared { name: name.into(), commit: commit.into(), staged, manifest, contents })
+    }
+
+    /// Writes `replaces` into the record of the package installed as `name`, when it differs:
+    /// what `[packages.<name>] replaces` lists reaches the daemons, which read the record and
+    /// not config.toml, without installing the package again. Says whether it changed.
+    pub(crate) fn record_replaces(&self, name: &str, replaces: &[String]) -> Result<bool, String> {
+        let Some(found) = self.installed(name) else { return Ok(false) };
+        if found.record.replaces == replaces {
+            return Ok(false);
+        }
+        let record = Record { replaces: replaces.to_vec(), ..found.record };
+        let path = found.directory.join(RECORD);
+        let fresh = found.directory.join(format!("{RECORD}.{}", std::process::id()));
+        std::fs::write(&fresh, record.to_toml())
+            .and_then(|()| std::fs::rename(&fresh, &path))
+            .map_err(|error| {
+                let _ = std::fs::remove_file(&fresh);
+                format!("could not write {}: {error}", path.display())
+            })?;
+        Ok(true)
     }
 
     /// Puts a prepared export in use as its package with one rename of the package's link. The

@@ -27,7 +27,7 @@ pub const PLUGINS: &str = "plugins";
 pub const THEMES: &str = "themes";
 
 /// The keys a `[packages.<name>]` block may carry.
-const SPEC_KEYS: [&str; 4] = ["source", "commit", "branch", "auto_update"];
+const SPEC_KEYS: [&str; 5] = ["source", "commit", "branch", "auto_update", "replaces"];
 
 /// One `[packages.<name>]` block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +41,10 @@ pub struct PackageSpec {
     pub branch: Option<String>,
     /// Whether the app updates the package when it launches. Off unless the block says so.
     pub auto_update: bool,
+    /// The harness ids, plugin names and plugin command names the package may take from a
+    /// lower layer: Muster's own harnesses and its built-in plugins. One it takes without being
+    /// listed here is not loaded.
+    pub replaces: Vec<String>,
 }
 
 /// Reads `[packages]` from a config file's root table: none when it is absent.
@@ -99,12 +103,28 @@ pub fn read(root: &toml::Table) -> Result<Vec<PackageSpec>, String> {
                 )));
             }
         };
+        let replaces = match block.get("replaces") {
+            None => Vec::new(),
+            Some(toml::Value::Array(items)) => items
+                .iter()
+                .map(|item| item.as_str().map(str::to_string))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| {
+                    refused(format!("{scope} lists something other than text in `replaces`."))
+                })?,
+            Some(_) => {
+                return Err(refused(format!(
+                    "{scope} sets `replaces` to something other than a list of names."
+                )));
+            }
+        };
         specs.push(PackageSpec {
             name: name.clone(),
             source,
             commit,
             branch: text("branch")?,
             auto_update,
+            replaces,
         });
     }
     Ok(specs)
@@ -155,6 +175,10 @@ pub struct Record {
     pub name: String,
     pub source: String,
     pub commit: String,
+    /// What `[packages.<name>] replaces` listed when the record was last written: kept here,
+    /// beside the files, so a daemon that never reads config.toml knows it too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replaces: Vec<String>,
 }
 
 impl Record {
@@ -166,6 +190,11 @@ impl Record {
     pub fn read(directory: &Path) -> Option<Record> {
         let text = muster_adapters::directory::read_regular(&directory.join(RECORD)).ok()?;
         toml::from_str(&text).ok()
+    }
+
+    /// Whether `[packages.<name>] replaces` lists `name`.
+    pub fn may_replace(&self, name: &str) -> bool {
+        self.replaces.iter().any(|listed| listed == name)
     }
 
     /// The commit as a person reads it: its first 12 digits.
@@ -213,14 +242,28 @@ pub fn installed(root: &Path) -> Vec<Installed> {
         .collect()
 }
 
-/// The `harnesses/` directory of every package under each of `roots`, in that order, each
-/// after its package's label: what harness detection reads as the package layer, lowest first.
-pub fn harness_directories(roots: &[Option<&Path>]) -> Vec<(String, PathBuf)> {
+/// One package's harness directories, as harness detection reads them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HarnessLayer {
+    /// `widgets@0123456789ab`.
+    pub label: String,
+    /// Its `harnesses/` directory.
+    pub directory: PathBuf,
+    pub replaces: Vec<String>,
+}
+
+/// The `harnesses/` directory of every package under each of `roots`, in that order: what
+/// harness detection reads as the package layer, lowest first.
+pub fn harness_directories(roots: &[Option<&Path>]) -> Vec<HarnessLayer> {
     roots
         .iter()
         .flatten()
         .flat_map(|root| installed(root))
-        .map(|package| (package.record.label(), package.kind(HARNESSES)))
+        .map(|package| HarnessLayer {
+            label: package.record.label(),
+            directory: package.kind(HARNESSES),
+            replaces: package.record.replaces,
+        })
         .collect()
 }
 
@@ -275,6 +318,21 @@ mod tests {
     }
 
     #[test]
+    fn a_package_block_lists_what_it_replaces() {
+        let specs = parsed(&format!(
+            "[packages.widgets]\nsource = \"x\"\ncommit = \"{SHA}\"\nreplaces = [\"claude\", \"wake\"]\n"
+        ))
+        .unwrap();
+        assert_eq!(specs[0].replaces, ["claude", "wake"]);
+        for (value, said) in [("\"claude\"", "a list of names"), ("[1]", "other than text")] {
+            let text =
+                format!("[packages.a]\nsource = \"x\"\ncommit = \"{SHA}\"\nreplaces = {value}\n");
+            let refusal = parsed(&text).unwrap_err();
+            assert!(refusal.contains(said), "{refusal}");
+        }
+    }
+
+    #[test]
     fn a_package_block_is_refused_for_what_would_be_misread() {
         for (text, said) in [
             (format!("[packages.Bad]\nsource = \"x\"\ncommit = \"{SHA}\""), "not a package name"),
@@ -311,7 +369,12 @@ mod tests {
             std::fs::create_dir_all(version.join(PLUGINS).join(plugin)).unwrap();
         }
         std::fs::create_dir_all(&version).unwrap();
-        let record = Record { name: name.into(), source: "src".into(), commit: SHA.into() };
+        let record = Record {
+            name: name.into(),
+            source: "src".into(),
+            commit: SHA.into(),
+            replaces: Vec::new(),
+        };
         std::fs::write(version.join(RECORD), record.to_toml()).unwrap();
         std::os::unix::fs::symlink(&version, root(home).join(name)).unwrap();
     }

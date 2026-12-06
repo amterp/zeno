@@ -570,7 +570,14 @@ source = "https://github.com/someone/muster-widgets"  # a git URL, or a git repo
 commit = "0123456789abcdef0123456789abcdef01234567"    # the whole commit id it is pinned to
 branch = "main"                # optional: what `update` follows; the source's default otherwise
 auto_update = true             # optional, off by default: update it each time Muster launches
+replaces = ["pi"]              # optional: Muster's own harnesses and plugins it may replace
 ```
+
+A package may add harnesses, plugins and plugin commands of new names freely. Taking the name of
+one of Muster's own harnesses, built-in plugins or a built-in plugin's commands changes how every
+agent of that harness is detected and woken, so it needs that name in `replaces`; without it, the
+package's copy is not loaded and `muster package list` says what to add. A changed `replaces`
+reaches the daemons at the next `muster package fetch`.
 
 A `config.toml` synced from another machine can name a package this one never fetched:
 `muster package list` says so, and `muster package fetch` installs it at its pin. `muster docs

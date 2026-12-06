@@ -63,6 +63,9 @@ pub enum NotLoaded {
     StoreNewer,
     /// `muster plugin disable` turned it off until the daemon restarts.
     TurnedOff,
+    /// A package plugin named like a built-in plugin, whose package's `replaces` in
+    /// config.toml does not list that name. The built-in plugin runs in its place.
+    NotReplacing,
 }
 
 impl NotLoaded {
@@ -73,6 +76,7 @@ impl NotLoaded {
             NotLoaded::Disabled => "disabled",
             NotLoaded::StoreNewer => "store_newer",
             NotLoaded::TurnedOff => "turned_off",
+            NotLoaded::NotReplacing => "not_replacing",
         }
     }
 }
@@ -409,6 +413,15 @@ impl Runtime {
         let mut chosen: Vec<(&PluginSource, Option<Layer>)> = Vec::new();
         for source in ordered {
             match chosen.iter_mut().find(|(earlier, _)| earlier.id() == source.id()) {
+                Some(kept) if !may_replace(source, kept.0) => {
+                    self.shadowed.push(LoadReport {
+                        plugin: source.id().clone(),
+                        layer: source.layer,
+                        version: source.manifest.version.clone(),
+                        outcome: LoadOutcome::NotLoaded(NotLoaded::NotReplacing),
+                        shadows: None,
+                    });
+                }
                 Some(replaced) => {
                     self.shadowed.push(LoadReport {
                         plugin: replaced.0.id().clone(),
@@ -432,19 +445,24 @@ impl Runtime {
             self.slots.push(slot);
         }
         for report in &self.shadowed {
+            let (reason, check) = match report.outcome {
+                LoadOutcome::NotLoaded(NotLoaded::NotReplacing) => {
+                    (NotLoaded::NotReplacing, not_replacing(&report.plugin))
+                }
+                _ => (
+                    NotLoaded::Shadowed,
+                    "a later layer holds a plugin of the same name, which replaced it".to_string(),
+                ),
+            };
             self.env.log(
                 LogLevel::Warn,
                 "plugin.not_loaded",
                 fields([
                     ("plugin", report.plugin.to_string()),
                     ("source", report.layer.as_str().to_string()),
-                    ("reason", NotLoaded::Shadowed.as_str().to_string()),
+                    ("reason", reason.as_str().to_string()),
                     ("impact", "this copy of the plugin does not run".to_string()),
-                    (
-                        "check",
-                        "a later layer holds a plugin of the same name, which replaced it"
-                            .to_string(),
-                    ),
+                    ("check", check),
                 ]),
             );
         }
@@ -1478,18 +1496,35 @@ impl Runtime {
 
     /// Every command a person can run. Where two plugins register one name, the later in
     /// layering order has it.
+    ///
+    /// A package plugin does not take a command name a built-in plugin registers unless its
+    /// package's `replaces` lists that name.
     pub fn commands(&self) -> Vec<CommandSpec> {
-        let mut commands: Vec<CommandSpec> = Vec::new();
-        for loaded in self.running() {
+        let mut commands: Vec<(CommandSpec, Layer)> = Vec::new();
+        for slot in &self.slots {
+            let Some(loaded) = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())
+            else {
+                continue;
+            };
             for command in &loaded.shared.state().commands {
-                if crate::command::CORE_CLI_COMMANDS.contains(&command.spec.name.as_str()) {
+                let name = command.spec.name.as_str();
+                if crate::command::CORE_CLI_COMMANDS.contains(&name) {
                     continue;
                 }
-                commands.retain(|earlier| earlier.name != command.spec.name);
-                commands.push(command.spec.clone());
+                let held_by_builtin = commands
+                    .iter()
+                    .any(|(earlier, layer)| earlier.name == name && *layer == Layer::Builtin);
+                if held_by_builtin
+                    && slot.source.layer == Layer::Package
+                    && !slot.source.replaces.iter().any(|listed| listed == name)
+                {
+                    continue;
+                }
+                commands.retain(|(earlier, _)| earlier.name != name);
+                commands.push((command.spec.clone(), slot.source.layer));
             }
         }
-        commands
+        commands.into_iter().map(|(command, _)| command).collect()
     }
 
     pub fn shadowed_commands(&self, plugin: &PluginId) -> Vec<String> {
@@ -1847,11 +1882,33 @@ fn not_loaded_because(reason: NotLoaded, source: &PluginSource) -> (&'static str
         NotLoaded::Disabled | NotLoaded::Shadowed => {
             ("the plugin does not run", "it is turned off in config.toml".to_string())
         }
+        NotLoaded::NotReplacing => {
+            ("the package's copy of the plugin does not run", not_replacing(source.id()))
+        }
         NotLoaded::TurnedOff => (
             "the plugin does not run until the daemon restarts",
             format!("`muster plugin enable {}` turns it back on", source.id()),
         ),
     }
+}
+
+/// Whether `source` may take the place of `kept`, a plugin of its name from a lower layer. A
+/// package's plugin replaces a built-in one only when the package's `replaces` lists its name,
+/// since the built-in plugins decide how messages wake an agent and when its context is
+/// compacted.
+fn may_replace(source: &PluginSource, kept: &PluginSource) -> bool {
+    !(source.layer == Layer::Package
+        && kept.layer == Layer::Builtin
+        && !source.replaces.iter().any(|listed| listed == source.id().as_str()))
+}
+
+/// What lets a package's plugin `plugin` replace the built-in plugin of its name.
+fn not_replacing(plugin: &PluginId) -> String {
+    format!(
+        "its package may replace the built-in plugin only when config.toml lists it, with \
+         `replaces = [\"{plugin}\"]` in the package's [packages.<name>], and `muster package \
+         fetch` has run since"
+    )
 }
 
 /// The status of a plugin that is not running, from why it is not.
@@ -1884,6 +1941,11 @@ fn not_running(report: &LoadReport) -> PluginStatus {
                     "It is turned off until the daemon restarts. `muster plugin enable {}` turns \
                      it back on.",
                     report.plugin
+                ),
+                NotLoaded::NotReplacing => format!(
+                    "It would replace the built-in plugin of its name, and the built-in one runs \
+                     instead: {}.",
+                    not_replacing(&report.plugin)
                 ),
             }),
             LoadOutcome::Loaded { .. } => None,

@@ -125,7 +125,11 @@ impl Directories {
         let roots = [self.synced_packages.as_deref(), self.packages.as_deref()];
         muster_core::packages::harness_directories(&roots)
             .into_iter()
-            .map(|(package, directory)| PackageHarnesses { package, directory })
+            .map(|layer| PackageHarnesses {
+                package: layer.label,
+                directory: layer.directory,
+                replaces: layer.replaces,
+            })
             .collect()
     }
 }

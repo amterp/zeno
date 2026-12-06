@@ -152,7 +152,12 @@ fn install_package(home: &Path, name: &str, plugin: &str) {
     let manifest = format!("name = \"{plugin}\"\nversion = \"2.0.0\"\napi = \"0.2\"\n");
     std::fs::write(directory.join("plugin.toml"), manifest).unwrap();
     std::fs::write(directory.join("init.lua"), "muster.store:set(\"loaded\", true)\n").unwrap();
-    let record = Record { name: name.into(), source: "src".into(), commit: COMMIT.into() };
+    let record = Record {
+        name: name.into(),
+        source: "src".into(),
+        commit: COMMIT.into(),
+        replaces: Vec::new(),
+    };
     std::fs::write(version.join(RECORD), record.to_toml()).unwrap();
     std::os::unix::fs::symlink(&version, root(home).join(name)).unwrap();
 }

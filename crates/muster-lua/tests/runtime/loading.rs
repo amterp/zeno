@@ -265,3 +265,57 @@ fn forgetting_removes_the_state_of_a_plugin_that_is_gone_and_refuses_one_that_is
     bench.runtime.forget(&id).unwrap();
     assert_eq!(bench.store.file(&id), None);
 }
+
+/// A package's plugin of a built-in plugin's name runs in its place only when the package's
+/// `replaces` lists that name; otherwise the built-in plugin runs and the package's says why.
+#[test]
+fn a_package_plugin_replaces_a_built_in_one_only_when_listed() {
+    let packaged = |replaces: &[&str]| {
+        let mut source = plugin_in(Layer::Package, "greeter", "print('package')");
+        source.replaces = replaces.iter().map(ToString::to_string).collect();
+        source
+    };
+    let builtin = || plugin_in(Layer::Builtin, "greeter", "print('builtin')");
+
+    let mut bench = Bench::new();
+    let reports = bench.load(&[builtin(), packaged(&[])]);
+    assert_eq!(bench.printed(), ["builtin"]);
+    let refused = reports.iter().find(|report| report.layer == Layer::Package).unwrap();
+    assert_eq!(refused.outcome, LoadOutcome::NotLoaded(NotLoaded::NotReplacing));
+    let status = bench.status("greeter");
+    assert_eq!(status.layer, Layer::Builtin);
+
+    let mut bench = Bench::new();
+    bench.load(&[builtin(), packaged(&["greeter"])]);
+    assert_eq!(bench.printed(), ["package"]);
+}
+
+/// A package's plugin does not take a command name a built-in plugin registers unless its
+/// package's `replaces` lists that name. A local plugin, the person's own, does.
+#[test]
+fn a_package_plugin_takes_a_built_in_command_only_when_listed() {
+    let registers = |layer: Layer, name: &str, said: &str, replaces: &[&str]| {
+        let init =
+            format!("muster.command('hello', {{ summary = '{said}', run = function() end }})");
+        let mut source = plugin_in(layer, name, &init);
+        source.replaces = replaces.iter().map(ToString::to_string).collect();
+        source
+    };
+    let owner = |sources: &[PluginSource]| {
+        let mut bench = Bench::new();
+        bench.load(sources);
+        let commands = bench.runtime.commands();
+        let [command] = commands.as_slice() else { panic!("{commands:?}") };
+        command.plugin.to_string()
+    };
+    let builtin = registers(Layer::Builtin, "greeter", "built in", &[]);
+    assert_eq!(
+        owner(&[builtin.clone(), registers(Layer::Package, "widget", "package", &[])]),
+        "greeter"
+    );
+    assert_eq!(
+        owner(&[builtin.clone(), registers(Layer::Package, "widget", "package", &["hello"])]),
+        "widget"
+    );
+    assert_eq!(owner(&[builtin, registers(Layer::Local, "mine", "local", &[])]), "mine");
+}

@@ -52,6 +52,7 @@ pub(crate) struct Plugin {
     layer: Layer,
     name: String,
     package: String,
+    replaces: Vec<String>,
     files: BTreeMap<String, Vec<u8>>,
 }
 
@@ -138,7 +139,13 @@ pub(crate) fn check(set: proto::session_request::SetPlugins) -> Result<Push, Str
             }
             files.insert(file.path, file.content);
         }
-        let plugin = Plugin { layer, name: name.to_string(), package: pushed.package, files };
+        let plugin = Plugin {
+            layer,
+            name: name.to_string(),
+            package: pushed.package,
+            replaces: pushed.replaces,
+            files,
+        };
         plugin.source()?;
         plugins.push(plugin);
     }
@@ -188,7 +195,8 @@ impl Plugin {
                 .map_err(|_| format!("the plugin `{name}`'s plugin.toml is not UTF-8"))?;
             PluginSource::in_memory(manifest, &lua, self.layer)
         };
-        let source = built.map_err(|error| format!("the plugin `{name}`: {error}"))?;
+        let mut source = built.map_err(|error| format!("the plugin `{name}`: {error}"))?;
+        source.replaces.clone_from(&self.replaces);
         if source.id().as_str() != name {
             return Err(format!(
                 "the plugin pushed as `{name}` is named `{}` in its plugin.toml",
@@ -217,6 +225,8 @@ struct ManifestPlugin {
     name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     package: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    replaces: Vec<String>,
     /// Each file's SHA-256 in hex, by path.
     files: BTreeMap<String, String>,
 }
@@ -233,6 +243,7 @@ impl Manifest {
                     source: plugin.layer.as_str().to_string(),
                     name: plugin.name.clone(),
                     package: plugin.package.clone(),
+                    replaces: plugin.replaces.clone(),
                     files: plugin
                         .files
                         .iter()
@@ -419,8 +430,13 @@ fn read_generation(path: &Path) -> Result<Push, String> {
         let layer = layer_named(&listed.source).ok_or_else(|| {
             format!("{} names the source `{}`", manifest_path.display(), listed.source)
         })?;
-        let mut plugin =
-            Plugin { layer, name: listed.name, package: listed.package, files: BTreeMap::new() };
+        let mut plugin = Plugin {
+            layer,
+            name: listed.name,
+            package: listed.package,
+            replaces: listed.replaces,
+            files: BTreeMap::new(),
+        };
         let directory = path.join(plugin.directory());
         for (file, sha256) in listed.files {
             check_path(&file)
@@ -461,6 +477,7 @@ mod tests {
             source: proto::PluginSourceKind::User.into(),
             name: "user".to_string(),
             package: String::new(),
+            replaces: Vec::new(),
             files,
         }
     }

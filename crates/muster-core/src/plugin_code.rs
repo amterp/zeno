@@ -25,9 +25,15 @@ pub struct Plugin {
     /// For a package plugin, the package and its commit as every listing names them:
     /// `widgets@0123456789ab`.
     pub package: Option<String>,
+    /// For a package plugin, what `[packages.<name>] replaces` lists: without its name there,
+    /// it does not take the place of a built-in plugin, nor its commands those of one.
+    pub replaces: Vec<String>,
     /// Each file by its path inside the plugin, with `/` between parts.
     pub files: BTreeMap<String, Vec<u8>>,
 }
+
+/// The plugins every daemon carries in its data directory, from the repository's `plugins/`.
+pub const BUILTIN_PLUGINS: [&str; 5] = ["compaction", "conversation", "helpers", "stalls", "wake"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -57,6 +63,9 @@ impl PluginCode {
                 continue;
             }
             code.read_plugin(&found.directory, Source::Package, Some(label));
+            if let Some(read) = code.plugins.last_mut().filter(|read| read.name == name) {
+                read.replaces.clone_from(&found.package.replaces);
+            }
         }
         if let Ok(entries) = std::fs::read_dir(directory.join("plugins")) {
             let mut directories: Vec<_> = entries
@@ -78,6 +87,7 @@ impl PluginCode {
                     source: Source::User,
                     name: "user".to_string(),
                     package: None,
+                    replaces: Vec::new(),
                     files,
                 });
             }
@@ -112,7 +122,9 @@ impl PluginCode {
         let name = directory.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let mut files = BTreeMap::new();
         match read_tree(directory, directory, &mut files) {
-            Ok(()) => self.plugins.push(Plugin { source, name, package, files }),
+            Ok(()) => {
+                self.plugins.push(Plugin { source, name, package, replaces: Vec::new(), files });
+            }
             Err(error) => self.unread.push(format!(
                 "the plugin in {} could not be read, so it is not pushed: {error}",
                 directory.display()
@@ -206,6 +218,20 @@ fn read_tree(
 
 #[cfg(test)]
 mod tests {
+    /// The list the CLI names replaced built-in plugins from is the repository's `plugins/`.
+    #[test]
+    fn the_built_in_plugins_are_those_the_repository_ships() {
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+        let mut found: Vec<String> = std::fs::read_dir(&shipped)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.path().join("plugin.toml").is_file())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        found.sort();
+        assert_eq!(found, BUILTIN_PLUGINS);
+    }
+
     use super::*;
 
     #[test]
@@ -257,8 +283,12 @@ mod tests {
             let plugin = version.join(PLUGINS).join("standup");
             std::fs::create_dir_all(&plugin).unwrap();
             std::fs::write(plugin.join("plugin.toml"), "name = \"standup\"\n").unwrap();
-            let record =
-                Record { name: package.into(), source: "src".into(), commit: commit.into() };
+            let record = Record {
+                name: package.into(),
+                source: "src".into(),
+                commit: commit.into(),
+                replaces: Vec::new(),
+            };
             std::fs::write(version.join(RECORD), record.to_toml()).unwrap();
             std::os::unix::fs::symlink(&version, root(&home).join(package)).unwrap();
         }

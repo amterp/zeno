@@ -550,6 +550,7 @@ fn a_package_harness_directory_is_over_muster_s_and_under_a_person_s() {
     let of = |which: &str, package: &str| PackageHarnesses {
         package: package.into(),
         directory: packages.0.join(which).join("harnesses"),
+        replaces: vec!["sprocket".into()],
     };
     let layers = [of("synced", "theirs@111111111111"), of("own", "mine@222222222222")];
     let package = |which: &str, label: &str, id: &str| Source::Package {
@@ -599,12 +600,54 @@ fn a_refused_package_directory_names_its_package() {
     let layers = [PackageHarnesses {
         package: "widgets@0123456789ab".into(),
         directory: packages.0.join("harnesses"),
+        replaces: Vec::new(),
     }];
     let (_, warnings) = Manifests::load(&Sources { packages: &layers, ..Sources::default() });
     let [warning] = warnings.as_slice() else { panic!("{warnings:?}") };
     let said = warning.to_string();
     assert!(said.contains("of the package widgets@0123456789ab"), "{said}");
     assert!(said.contains("muster package update"), "{said}");
+}
+
+/// A package's harness takes the place of one of Muster's own only when the package's
+/// `replaces` lists it: otherwise it is ignored, with a warning saying what to add, and Muster's
+/// own stays in use.
+#[test]
+fn a_package_replaces_muster_s_own_harness_only_when_it_says_so() {
+    let packages = Overrides::new(
+        "package-replaces",
+        &[
+            ("harnesses/pi/manifest.toml", &harness("pi", "1")),
+            ("harnesses/widget/manifest.toml", &harness("widget", "1")),
+        ],
+    );
+    let layer = |replaces: Vec<String>| {
+        [PackageHarnesses {
+            package: "widgets@0123456789ab".into(),
+            directory: packages.0.join("harnesses"),
+            replaces,
+        }]
+    };
+    let unlisted = layer(Vec::new());
+    let (manifests, warnings) =
+        Manifests::load(&Sources { packages: &unlisted, ..Sources::default() });
+    let [warning] = warnings.as_slice() else { panic!("{warnings:?}") };
+    assert!(!warning.loaded);
+    let said = warning.to_string();
+    assert!(said.contains("replaces = [\"pi\"]") && said.contains("[packages.widgets]"), "{said}");
+    let listing = manifests.listing();
+    let source = |id: &str| {
+        listing.iter().find(|listed| listed.agent.id() == id).map(|listed| listed.source.clone())
+    };
+    assert_eq!(source("pi"), Some(Source::BuiltIn));
+    assert!(matches!(source("widget"), Some(Source::Package { .. })));
+
+    let listed = layer(vec!["pi".into()]);
+    let (manifests, warnings) =
+        Manifests::load(&Sources { packages: &listed, ..Sources::default() });
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let pi = manifests.listing().into_iter().find(|listed| listed.agent.id() == "pi").unwrap();
+    assert!(matches!(pi.source, Source::Package { .. }), "{:?}", pi.source);
 }
 
 /// A synced directory the loader refuses is one warning naming the synced copy, and tells the
@@ -957,7 +1000,7 @@ fn a_report_under_a_base_s_name_speaks_for_its_variant_and_not_the_other_way() {
     assert!(manifests.speaks_for(&cog, "sprocket"));
     assert!(manifests.speaks_for(&cog, "sprock"), "a base's alias is its name too");
     assert!(!manifests.speaks_for(&sprocket, "cog"));
-    assert!(!manifests.speaks_for(&cog, "claude"));
+    assert!(!manifests.speaks_for(&cog, "pi"));
     assert!(manifests.speaks_for(&Agent::new("gone"), "gone"));
 }
 

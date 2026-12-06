@@ -228,6 +228,42 @@ pub struct PackageHarnesses {
     pub package: String,
     /// Its `harnesses/` directory.
     pub directory: PathBuf,
+    /// The ids `[packages.<name>] replaces` lets it take from Muster's own harnesses.
+    pub replaces: Vec<String>,
+}
+
+impl PackageHarnesses {
+    fn name(&self) -> &str {
+        self.package.split_once('@').map_or(&self.package, |(name, _)| name)
+    }
+}
+
+/// Why a package's harness may not be used, when it takes an id or alias one of Muster's own
+/// harnesses has and the package's `replaces` does not list that harness's id. A package may add harnesses
+/// freely, but replacing Muster's own changes how every agent of that harness is detected,
+/// installed and woken, so the person has to have said so.
+fn unlisted_replacement(
+    written: &Written,
+    own: &HashMap<String, String>,
+    package: &PackageHarnesses,
+) -> Option<String> {
+    let names = std::iter::once(written.id()).chain(written.aliases().iter().map(String::as_str));
+    let mut taken: Vec<&str> = names
+        .filter_map(|name| own.get(&lookup_name(name)).map(String::as_str))
+        .filter(|id| !package.replaces.iter().any(|listed| lookup_name(listed) == lookup_name(id)))
+        .collect();
+    taken.sort_unstable();
+    taken.dedup();
+    if taken.is_empty() {
+        return None;
+    }
+    let listed = taken.iter().map(|name| format!("\"{name}\"")).collect::<Vec<_>>().join(", ");
+    Some(format!(
+        "it replaces Muster's own harness {}, which a package may do only when config.toml says \
+         so: `replaces = [{listed}]` in [packages.{}], then `muster package fetch`",
+        taken.join(", "),
+        package.name()
+    ))
 }
 
 /// A harness directory as the loader reads it.
@@ -369,15 +405,26 @@ impl Manifests {
             }
         }
 
+        // Muster's own harnesses, which a package takes over only where the person said so.
+        let own: HashMap<String, String> = candidates
+            .iter()
+            .flat_map(|candidate| {
+                let id = candidate.written.id();
+                std::iter::once(id)
+                    .chain(candidate.written.aliases().iter().map(String::as_str))
+                    .map(move |name| (lookup_name(name), id.to_string()))
+            })
+            .collect();
         for package in sources.packages {
             let source = |path| Source::Package { package: package.package.clone(), path };
-            load_directories(
-                Some(&package.directory),
-                &source,
-                &mut candidates,
-                &mut warnings,
-                None,
-            );
+            let mut found = Vec::new();
+            load_directories(Some(&package.directory), &source, &mut found, &mut warnings, None);
+            for candidate in found {
+                match unlisted_replacement(&candidate.written, &own, package) {
+                    Some(problem) => warnings.push(Warning::ignored(candidate.source, problem)),
+                    None => candidates.push(candidate),
+                }
+            }
         }
 
         if let Some(root) = sources.synced {

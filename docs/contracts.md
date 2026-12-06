@@ -863,6 +863,8 @@ and replaced only when a newer app takes over its panes. So:
 A plugin is a directory with `plugin.toml` and `init.lua`, or the person's own `init.lua`, which
 is the plugin named `user`. Its layers, in the order they load and in which a later one replaces
 an earlier one of the same name, are unchanged: built-in, package, the person's `plugins/`, `user`.
+A package plugin replaces a built-in one only when `[packages.<name>] replaces` in `config.toml`
+lists its name.
 
 **A plugin is its name and where it came from**: the layer, and for a package its repository.
 That identity owns the plugin's store, its operations (4.4), the banners it raised (5.9) and the
@@ -1954,8 +1956,8 @@ For a later pass over file formats and the CLI's grammar:
 - `muster pane send` and the type verb are two CLI spellings of typing into a pane. This document
   gives the second as `muster pane send --when-ready`; a verb of its own may read better.
 - `muster msg ring` and `muster pane cancel` do not exist yet and need their grammar.
-- `plugin.toml`'s `api` changes type (section 2), and a package that replaces a built-in plugin
-  has to say so (`replaces`), which 5.1's identity rule assumes it can.
+- `plugin.toml`'s `api` changes type (section 2). A package that replaces a built-in plugin says
+  so in `[packages.<name>] replaces`, which 5.1's identity rule assumes it can.
 - `docs/lua-plugins.md` keeps its section numbers, and the sections this document replaces hold
   one line pointing here. Comments in `crates/`, `proto/muster_daemon.proto` and `AGENTS.md` that
   cite its sections 6, 11, 12, 14 or 16 for the API can cite this document instead. Its section

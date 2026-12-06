@@ -66,6 +66,9 @@ impl ConfigFile {
         if spec.auto_update {
             block["auto_update"] = value(true);
         }
+        if !spec.replaces.is_empty() {
+            block["replaces"] = value(spec.replaces.iter().collect::<toml_edit::Array>());
+        }
         packages.insert(&spec.name, Item::Table(block));
     }
 
@@ -150,6 +153,7 @@ mod tests {
             commit: SHA.into(),
             branch: None,
             auto_update: false,
+            replaces: Vec::new(),
         }
     }
 

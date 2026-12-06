@@ -26,6 +26,7 @@ fn init_lua(init: &str) -> PushedPlugin {
         source: proto::PluginSourceKind::User.into(),
         name: "user".to_string(),
         package: String::new(),
+        replaces: Vec::new(),
         files: vec![file("init.lua", init)],
     }
 }
@@ -248,6 +249,7 @@ fn my_compaction() -> PushedPlugin {
         source: proto::PluginSourceKind::Local.into(),
         name: "compaction".to_string(),
         package: String::new(),
+        replaces: Vec::new(),
         files: vec![file("plugin.toml", MY_COMPACTION), file("init.lua", COUNTING)],
     }
 }
@@ -350,4 +352,42 @@ fn a_panes_own_setting_the_replacing_plugin_does_not_declare_leaves_it_running()
     assert_eq!(running.health(), proto::PluginHealth::Running, "{plugins:?}");
     let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1").unwrap();
     assert_eq!(p1.plugin_settings["compaction"], r#"{"nudge_at":60}"#, "the record keeps it");
+}
+
+/// A package's `compaction`, which the built-in one's settings would not fit either.
+fn packaged_compaction(replaces: &[&str]) -> PushedPlugin {
+    PushedPlugin {
+        source: proto::PluginSourceKind::Package.into(),
+        name: "compaction".to_string(),
+        package: "widgets@0123456789ab".to_string(),
+        replaces: replaces.iter().map(ToString::to_string).collect(),
+        files: vec![file("plugin.toml", MY_COMPACTION), file("init.lua", COUNTING)],
+    }
+}
+
+/// A package's plugin of a built-in plugin's name is not loaded unless the package's
+/// `replaces` lists it: the built-in one keeps running, and the package's says what to add.
+#[test]
+fn a_package_plugin_replaces_a_built_in_one_only_when_its_package_lists_it() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let of = |plugins: &proto::Plugins, source: proto::PluginSourceKind| {
+        plugins
+            .plugins
+            .iter()
+            .find(|report| report.name == "compaction" && report.source() == source)
+            .cloned()
+            .unwrap_or_else(|| panic!("no {source:?} compaction in {plugins:?}"))
+    };
+    let plugins = pushed(&mut control, vec![packaged_compaction(&[])], &Value::Null);
+    let packaged = of(&plugins, proto::PluginSourceKind::Package);
+    assert_eq!(packaged.health(), proto::PluginHealth::Shadowed, "{plugins:?}");
+    assert!(packaged.problem.contains("replaces = [\"compaction\"]"), "{}", packaged.problem);
+    let builtin = of(&plugins, proto::PluginSourceKind::Builtin);
+    assert_eq!(builtin.health(), proto::PluginHealth::Running, "{plugins:?}");
+
+    let plugins = pushed(&mut control, vec![packaged_compaction(&["compaction"])], &Value::Null);
+    let running = report(&plugins, "compaction");
+    assert_eq!(running.source(), proto::PluginSourceKind::Package, "{plugins:?}");
+    assert_eq!(running.health(), proto::PluginHealth::Running, "{plugins:?}");
 }

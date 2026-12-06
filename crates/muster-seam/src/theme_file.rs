@@ -68,6 +68,7 @@ mod tests {
                 name: name.into(),
                 source: "/src".into(),
                 commit: "0123456789abcdef0123456789abcdef01234567".into(),
+                replaces: Vec::new(),
             };
             let path = muster_home.join("packages").join(name).join(muster_core::packages::RECORD);
             fs::create_dir_all(path.parent().unwrap()).unwrap();

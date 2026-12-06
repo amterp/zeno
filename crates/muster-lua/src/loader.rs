@@ -224,6 +224,9 @@ pub struct PluginSource {
     pub layer: Layer,
     /// Each `.lua` file by its path inside the plugin, with `/` between parts.
     pub files: BTreeMap<String, String>,
+    /// For a package plugin, the names `[packages.<name>] replaces` lets it take from a
+    /// built-in plugin: its own name, and the names of commands a built-in plugin registers.
+    pub replaces: Vec<String>,
 }
 
 impl PluginSource {
@@ -244,6 +247,7 @@ impl PluginSource {
                 .iter()
                 .map(|(path, text)| ((*path).to_string(), (*text).to_string()))
                 .collect(),
+            replaces: Vec::new(),
         };
         source.checked()
     }
@@ -257,6 +261,7 @@ impl PluginSource {
                 .iter()
                 .map(|(path, text)| ((*path).to_string(), (*text).to_string()))
                 .collect(),
+            replaces: Vec::new(),
         };
         source.checked()
     }
@@ -271,6 +276,7 @@ impl PluginSource {
             manifest: Manifest::parse(&manifest)?,
             layer,
             files: read_lua_files(directory)?,
+            replaces: Vec::new(),
         };
         source.checked()
     }
@@ -286,6 +292,7 @@ impl PluginSource {
                 manifest: Manifest::user(),
                 layer: Layer::User,
                 files: read_lua_files(path)?,
+                replaces: Vec::new(),
             };
             return source.checked().map_err(|error| {
                 LoadError(format!(

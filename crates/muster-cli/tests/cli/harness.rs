@@ -1537,8 +1537,8 @@ fn list_shows_a_person_s_harness_directory_shadowing_muster_s() {
 }
 
 /// `muster harness list` against a daemon whose home has a package installed holding a copy of
-/// a harness Muster ships: the package's copy is in use and names its package and commit, over
-/// the shipped one.
+/// a harness Muster ships, which its `replaces` allows: the package's copy is in use and names
+/// its package and commit, over the shipped one.
 #[test]
 fn list_shows_a_package_s_harness_directory_with_its_package() {
     let shipped = Path::new(EXTRAS).join("harnesses/opencode");
@@ -1546,7 +1546,8 @@ fn list_shows_a_package_s_harness_directory_with_its_package() {
     let (manifest, adapter, readme, plugin) =
         (read("manifest.toml"), read("adapter.toml"), read("README.md"), read("plugin/muster.js"));
     let record = "name = \"widgets\"\nsource = \"/src/widgets\"\n\
-                  commit = \"0123456789abcdef0123456789abcdef01234567\"\n";
+                  commit = \"0123456789abcdef0123456789abcdef01234567\"\n\
+                  replaces = [\"opencode\"]\n";
     let daemon = muster_harness::Daemon::start_with_files(&[
         ("packages/widgets/.muster-package", record),
         ("packages/widgets/harnesses/opencode/manifest.toml", &manifest),
