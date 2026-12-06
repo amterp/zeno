@@ -65,7 +65,9 @@ fn resume_rules(daemon: &Daemon, source: &str) {
 
 fn trusted(daemon: &Daemon, directory: &Path, command: &str) {
     let program = directory.join("resume-probe");
-    muster_harness::write_script(&program, "printf '%s\\n' \"$@\" > resumed-arguments\n");
+    // Hard-linked copy rather than a symlink: authorize canonicalizes the executable path, and a
+    // symlink to fake-agent/run-body.sh would look for .bodies/ beside fake-agent instead of here.
+    muster_harness::write_local_script(&program, "printf '%s\\n' \"$@\" > resumed-arguments\n");
     let path = program.to_str().unwrap();
     let cwd = directory.to_str().unwrap();
     resume_rules(
@@ -198,7 +200,7 @@ fn a_trusted_program_comes_back_when_its_pane_is_reopened() {
     let reporter = Reporter::start(&daemon, &mut control, "p1", "t1");
     let program = reporter.directory.join("resume-probe");
     trusted(&daemon, &reporter.directory, program.to_str().unwrap());
-    muster_harness::write_script(
+    muster_harness::write_local_script(
         &program,
         "trap 'echo interrupted > program-interrupted' INT\n\
          printf '%s\\n' \"$@\" > resumed-arguments\nprintf '%s\\n' \"$PPID\" >> resumed-parents\n\
@@ -303,7 +305,7 @@ fn malformed_resume_toml_warns_and_denies_and_config_toml_is_ignored() {
     let mut control = daemon.connect();
     let reporter = Reporter::start(&daemon, &mut control, "p1", "t1");
     let program = reporter.directory.join("resume-probe");
-    muster_harness::write_script(&program, "printf '%s\\n' \"$@\" > resumed-arguments\n");
+    muster_harness::write_local_script(&program, "printf '%s\\n' \"$@\" > resumed-arguments\n");
 
     // Malformed resume.toml warns again and denies registration.
     let warns_before = log_count(invalid_needle);
