@@ -326,6 +326,8 @@ struct Delivered {
     failed: usize,
     /// Listeners that would have run, had the plugin not been turned off for the pane.
     turned_off: bool,
+    /// A `banner.answered` listener was passed over because its breaker is open.
+    breaker_open: bool,
 }
 
 struct LinkedBatch {
@@ -899,14 +901,27 @@ impl Runtime {
             return;
         }
         let mut endings = Vec::new();
-        for loaded in self.slots.iter().filter_map(|slot| slot.loaded.as_ref()) {
-            let mut state = loaded.shared.state();
-            let state = &mut *state;
-            let on = |pane: &str| state.settings.enabled_for(Some(pane));
-            if !state.kept.operations().holds_ending_for(on) {
+        for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
+            let held = {
+                let mut state = loaded.shared.state();
+                let state = &mut *state;
+                let on = |pane: &str| state.settings.enabled_for(Some(pane));
+                if !state.kept.operations().holds_ending_for(on) {
+                    continue;
+                }
+                state.kept.operations_mut().take_held_endings(on)
+            };
+            // An ending is told at most once (`docs/contracts.md`, section 5.4), so it leaves
+            // the file before its listener runs: a daemon killed after the listener must not
+            // find it there. One that cannot be saved stays held for the next occasion.
+            if !save_now(&self.env, self.store.as_ref(), loaded) {
+                let mut state = loaded.shared.state();
+                for ending in held {
+                    state.kept.operations_mut().hold_ending(ending);
+                }
                 continue;
             }
-            for held in state.kept.operations_mut().take_held_endings(on) {
+            for held in held {
                 let mut ending =
                     Observation::new(Kind::IntentEnded, Subject::Pane(held.pane), held.at_ms)
                         .only_for(loaded.shared.id());
@@ -955,13 +970,8 @@ impl Runtime {
         if waiting.is_empty() {
             return;
         }
-        let world = Arc::clone(self.world_now());
         let now_ms = self.env.clock.now_ms();
         for (id, answer) in waiting {
-            // An answer about a pane that was forgotten since is dropped.
-            if answer.pane.as_deref().is_some_and(|pane| !world.knows_pane(pane)) {
-                continue;
-            }
             self.deliver_except(&crate::host::banner_answered(&id, &answer, now_ms), None, false);
         }
         self.settle();
@@ -1262,9 +1272,16 @@ impl Runtime {
                 self.local_fact_reports.push(Arc::clone(report));
             }
         }
+        let mut resynced = false;
         for mut observation in observations {
             self.take_in(&mut observation);
             self.deliver_now(&observation);
+            resynced |= observation.kind == Kind::Resync;
+        }
+        // What a feed dropped may have held an answer, which nothing else would tell again
+        // before the next load.
+        if resynced {
+            self.deliver_banner_answers();
         }
         self.settle();
         if self.linked_batch.take().is_some() || !self.local_fact_reports.is_empty() {
@@ -1542,6 +1559,13 @@ impl Runtime {
         {
             return Delivered::default();
         }
+        // An answer about a pane the daemon has forgotten is dropped. One about a closed pane
+        // that can still reopen is told.
+        if banner_answer.is_some()
+            && subject_pane.is_some_and(|pane| !self.world_now().knows_pane(pane))
+        {
+            return Delivered::default();
+        }
         self.before_delivering(observation.kind, subject_pane);
 
         let mut world: Option<World> = None;
@@ -1570,6 +1594,9 @@ impl Runtime {
                     && !self.enabled_for(index, subject_pane, &state.settings);
                 let mut matching = Vec::new();
                 for (at, listener) in state.listeners.iter().enumerate() {
+                    total.breaker_open |= banner_answer.is_some()
+                        && listener.breaker.is_disabled()
+                        && listener.pattern.matches(observation.kind_name());
                     if !self.listener_matches(listener, observation, subject_pane, &mut world) {
                         continue;
                     }
@@ -1614,11 +1641,27 @@ impl Runtime {
     }
 
     /// Marks an answer told once every listener has run for it and none failed; until then the
-    /// home is asked for it again.
+    /// home is asked for it again. A listener its breaker stopped has not run, and a reload
+    /// starts it again.
     fn mark_banner_answer(&self, to: &PluginId, group: &str, entry: u64, told: &Delivered) {
-        if told.ran > 0 && told.failed == 0 && !told.turned_off {
-            self.kept_of(to, |kept| kept.tell_banner_answer(group, entry));
+        if told.ran == 0 || told.failed > 0 || told.turned_off || told.breaker_open {
+            return;
         }
+        let Some(Some(dropped)) = self.kept_of(to, |kept| kept.tell_banner_answer(group, entry))
+        else {
+            return;
+        };
+        self.env.log(
+            LogLevel::Warn,
+            "plugin.banner.mark_dropped",
+            fields([
+                ("plugin", to.to_string()),
+                ("mark", dropped.to_string()),
+                ("kept", crate::store::BANNER_MARKS.to_string()),
+                ("impact", "the plugin hears that answer again the next time it is asked for, if its group still holds it".to_string()),
+                ("check", "whether the plugin raises banners in a loop, or its groups keep answered questions it no longer needs".to_string()),
+            ]),
+        );
     }
 
     fn kept_of<T>(&self, plugin: &PluginId, read: impl FnOnce(&mut Kept) -> T) -> Option<T> {

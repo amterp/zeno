@@ -380,3 +380,50 @@ fn past_2048_for_a_plugin_the_oldest_ending_goes() {
     let status = bench.status("subject");
     assert_eq!((status.operations, status.operations_forgotten), (2048, 64));
 }
+
+/// The ending leaves the store's file before its listener runs. Were it to leave only with the
+/// next save, a daemon killed in between would tell it again from the file, and an ending is
+/// told at most once (`docs/contracts.md`, section 5.4).
+#[test]
+fn a_held_ending_is_not_told_again_by_a_daemon_killed_after_its_listener_ran() {
+    const HOLDS: &str = "muster.on('pane.facts', function(ev)
+        muster.pane(ev.pane):compact{ operation = 'c' }
+      end)
+      muster.on('intent.ended', function(ev) print('ended ' .. ev.outcome) end)";
+    let mut bench = Bench::running(HOLDS);
+    let otter = bench.pane("otter");
+    bench.facts(&otter, json!({}));
+    bench.enable_for("subject", &otter, false);
+    bench.finish(1, muster_verbs::Ending::cancelled());
+    bench.runtime.flush();
+    assert!(bench.printed().is_empty(), "held while the plugin is off for the pane");
+
+    bench.enable_for("subject", &otter, true);
+    assert_eq!(bench.printed(), ["ended cancelled"]);
+
+    bench.crash();
+    bench.load(&[crate::bench::plugin("subject", HOLDS)]);
+    assert!(bench.printed().is_empty(), "told again: {:?}", bench.printed());
+}
+
+#[test]
+fn a_held_ending_whose_removal_cannot_be_saved_stays_held_until_it_can() {
+    const HOLDS: &str = "muster.on('pane.facts', function(ev)
+        muster.pane(ev.pane):compact{ operation = 'c' }
+      end)
+      muster.on('intent.ended', function(ev) print('ended ' .. ev.outcome) end)";
+    let mut bench = Bench::running(HOLDS);
+    let otter = bench.pane("otter");
+    bench.facts(&otter, json!({}));
+    bench.enable_for("subject", &otter, false);
+    bench.finish(1, muster_verbs::Ending::cancelled());
+    bench.runtime.flush();
+
+    bench.store.fail_saves(true);
+    bench.enable_for("subject", &otter, true);
+    assert!(bench.printed().is_empty(), "told with its removal unsaved: {:?}", bench.printed());
+
+    bench.store.fail_saves(false);
+    bench.enable_for("subject", &otter, true);
+    assert_eq!(bench.printed(), ["ended cancelled"]);
+}

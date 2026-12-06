@@ -134,3 +134,86 @@ fn a_banner_takes_no_recipient_and_recommends_only_what_it_offers() {
         ),
     );
 }
+
+mod delivery {
+    //! When an answer is told, marked and dropped, which the Lua test library cannot stage: a
+    //! handler stopped by its breaker, a feed that lost an answer, a plugin turned off.
+
+    use muster_lua::host::{Kind, PluginId};
+    use serde_json::json;
+
+    use crate::bench::Bench;
+
+    const HEARS: &str =
+        "muster.on('banner.answered', function(ev) print('heard ' .. ev.entry) end)";
+
+    fn heard(bench: &Bench) -> Vec<String> {
+        bench.printed().into_iter().filter(|line| line.starts_with("heard")).collect()
+    }
+
+    /// The first listener's breaker opens after five failures. An answer that comes while it is
+    /// open has not reached every listener, so it is told again once a reload closes the breaker.
+    #[test]
+    fn an_answer_a_stopped_listener_missed_is_told_again_after_a_reload() {
+        let mut bench = Bench::running(
+            "muster.on('banner.answered', function(ev)
+               if muster.pane(ev.pane).facts.model == 'fail' then error('asked to fail') end
+               print('first ' .. ev.entry)
+             end)
+             muster.on('banner.answered', function(ev) print('second ' .. ev.entry) end)",
+        );
+        let otter = bench.pane("otter");
+        bench.facts(&otter, json!({ "model": "fail" }));
+        for entry in [2, 4, 6, 8, 10] {
+            bench.answer("subject", &otter, entry);
+        }
+        bench.facts(&otter, json!({ "model": "mended" }));
+        bench.answer("subject", &otter, 12);
+        assert!(bench.printed().contains(&"second 12".to_string()));
+        assert!(!bench.printed().contains(&"first 12".to_string()), "its breaker is open");
+
+        bench.runtime.reload(&PluginId::new("subject").unwrap());
+        assert!(bench.printed().contains(&"first 12".to_string()), "{:?}", bench.printed());
+    }
+
+    #[test]
+    fn an_answer_about_a_closed_pane_is_told_and_one_about_a_forgotten_pane_is_dropped() {
+        let mut bench = Bench::running(HEARS);
+        let otter = bench.pane("otter");
+        bench.close(&otter);
+        bench.answer("subject", &otter, 2);
+        assert_eq!(heard(&bench), ["heard 2"], "a closed pane can still reopen");
+
+        bench.forget(&otter);
+        bench.answer("subject", &otter, 4);
+        assert_eq!(heard(&bench), ["heard 2"], "nothing is told about a forgotten pane");
+    }
+
+    /// A feed that overflowed drops what it held and says `resync`, so an answer may have been
+    /// among what it dropped.
+    #[test]
+    fn an_answer_the_feed_dropped_is_told_once_after_a_resync() {
+        let mut bench = Bench::running(HEARS);
+        let otter = bench.pane("otter");
+        bench.keep_answer("subject", &otter, 2);
+        assert!(heard(&bench).is_empty());
+
+        bench.tell(Kind::Resync);
+        assert_eq!(heard(&bench), ["heard 2"]);
+        bench.tell(Kind::Resync);
+        assert_eq!(heard(&bench), ["heard 2"], "told once");
+    }
+
+    #[test]
+    fn an_answer_given_while_the_plugin_was_disabled_is_told_when_it_is_enabled() {
+        let mut bench = Bench::running(HEARS);
+        let otter = bench.pane("otter");
+        let subject = PluginId::new("subject").unwrap();
+        bench.runtime.disable(&subject);
+        bench.answer("subject", &otter, 2);
+        assert!(heard(&bench).is_empty());
+
+        bench.runtime.enable(&subject);
+        assert_eq!(heard(&bench), ["heard 2"]);
+    }
+}

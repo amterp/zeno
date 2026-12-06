@@ -3,7 +3,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use muster_lua::host::{
-    Clock, FakeClock, Json, Kind, Observation, PluginId, PluginStore, Settings, Subject,
+    BannerAnswer, Clock, FakeClock, Json, Kind, Observation, PluginId, PluginStore, Settings,
+    Subject, banner_answered,
 };
 use muster_lua::loader::{Layer, PluginSource};
 use muster_lua::runtime::{LoadReport, PluginStatus};
@@ -17,6 +18,8 @@ pub(crate) struct Bench {
     pub(crate) clock: Arc<FakeClock>,
     pub(crate) store: MemoryStore,
     pub(crate) log: Captured,
+    pub(crate) settings: Settings,
+    limits: Limits,
 }
 
 pub(crate) fn plugin_in(layer: Layer, name: &str, init: &str) -> PluginSource {
@@ -47,9 +50,22 @@ impl Bench {
         let host = RecordingHost::with_clock(Arc::clone(&clock));
         let reads: Arc<dyn Clock> = clock.clone();
         let mut runtime =
-            Runtime::new(Box::new(host.clone()), reads, Box::new(store.clone()), limits);
+            Runtime::new(Box::new(host.clone()), reads, Box::new(store.clone()), limits.clone());
         let log = runtime.capture_log();
-        Bench { runtime, host, clock, store, log }
+        Bench { runtime, host, clock, store, log, settings: Settings::default(), limits }
+    }
+
+    /// Replaces the runtime with a new one over the same host and store, with nothing flushed
+    /// first: what a daemon that was killed leaves its successor. The caller loads again.
+    pub(crate) fn crash(&mut self) {
+        let reads: Arc<dyn Clock> = self.clock.clone();
+        self.runtime = Runtime::new(
+            Box::new(self.host.clone()),
+            reads,
+            Box::new(self.store.clone()),
+            self.limits.clone(),
+        );
+        self.log = self.runtime.capture_log();
     }
 
     /// A bench with one plugin loaded, which must load.
@@ -61,7 +77,55 @@ impl Bench {
     }
 
     pub(crate) fn load(&mut self, sources: &[PluginSource]) -> Vec<LoadReport> {
-        self.runtime.load(sources, &Settings::default())
+        self.runtime.load(sources, &self.settings)
+    }
+
+    /// Turns `plugin` on or off for one pane, as a scoped `enabled` setting does.
+    pub(crate) fn enable_for(&mut self, plugin: &str, pane: &Pane, enabled: bool) {
+        let differs = serde_json::json!({ "enabled": enabled });
+        let Json::Object(differs) = differs else { unreachable!() };
+        self.settings
+            .plugins
+            .entry(plugin.to_string())
+            .or_default()
+            .panes
+            .insert(pane.id.clone(), differs);
+        self.runtime.configure(&self.settings);
+    }
+
+    /// Has a group's home keep the person's answer to a banner `plugin` raised, without telling
+    /// the plugin: what a daemon whose feed dropped the answer is left with.
+    pub(crate) fn keep_answer(&mut self, plugin: &str, pane: &Pane, entry: u64) -> BannerAnswer {
+        let answer = BannerAnswer {
+            operation: format!("asked:{}", pane.id),
+            pane: Some(pane.id.clone()),
+            data: Json::Null,
+            group: "banners".to_string(),
+            question: entry - 1,
+            entry,
+            answer: Some("Yes".to_string()),
+            reply: None,
+        };
+        let plugin = PluginId::new(plugin).unwrap();
+        self.host.recorded().banner_answers.push((plugin, answer.clone()));
+        answer
+    }
+
+    /// The person answers a banner `plugin` raised about `pane`, in entry `entry` of its group.
+    pub(crate) fn answer(&mut self, plugin: &str, pane: &Pane, entry: u64) {
+        let answer = self.keep_answer(plugin, pane, entry);
+        let plugin = PluginId::new(plugin).unwrap();
+        self.runtime.deliver(banner_answered(&plugin, &answer, self.now_ms()));
+    }
+
+    /// Has the daemon forget a closed pane, as it does once the pane can no longer be reopened.
+    pub(crate) fn forget(&mut self, pane: &Pane) {
+        self.host.recorded().world.closed.retain(|closed| closed != &pane.id);
+        self.runtime.deliver(Observation::new(
+            Kind::PaneForgotten,
+            Subject::Pane(pane.id.clone()),
+            self.now_ms(),
+        ));
     }
 
     pub(crate) fn loaded(&self, plugin: &str) -> bool {

@@ -732,7 +732,7 @@ The file is `~/.muster/daemon/<install>.plugins/state/<plugin>.json`, written wi
 
 | Rule | |
 |---|---|
-| Size | 256 KiB per plugin, measured on the file as it would be written, so keys, durable timers and persisted records all count, and checked at every call that adds to it. 4 MiB for all plugins on one daemon. The call that would pass either returns `nil, "store_full"`. A key is at most 128 bytes. |
+| Size | 256 KiB per plugin, measured on the file as it would be written, so keys, durable timers and persisted records all count, and checked at every call that adds to it. 4 MiB for all plugins on one daemon. The call that would pass either returns `nil, "store_full"`. A key is at most 128 bytes. Two parts of the file do not count, because the runtime writes them and the plugin cannot delete from them: the remembered operations, and `banner_answers`, which holds at most 2048 marks. Past that the oldest mark goes, `plugin.banner.mark_dropped` is logged at warn, and the plugin may hear that answer again. |
 | A pane closes | Its entry moves from `panes` to `closed_panes`, so a pane reopened within the hour gets its state back. `pane.forgotten` deletes it. |
 | A plugin is removed | Its file stays. `muster plugin forget <name>` deletes it. A plugin that comes back finds its state. |
 | A file does not parse | It is renamed `<plugin>.json.corrupt-<seconds>`, as `persist::move_aside` does, the plugin starts empty, and `plugin.store.corrupt` is logged at warn. |

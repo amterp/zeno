@@ -19,6 +19,8 @@ pub const PLUGIN_BYTES: usize = 256 * 1024;
 pub const ALL_PLUGINS_BYTES: usize = 4 * 1024 * 1024;
 pub const KEY_BYTES: usize = 128;
 pub const DURABLE_TIMERS: usize = 1024;
+/// How many answers to its banners a plugin is remembered to have been told.
+pub const BANNER_MARKS: usize = 2048;
 
 /// One plugin's state as its file holds it.
 ///
@@ -42,7 +44,8 @@ pub struct Stored {
     #[serde(default)]
     pub banners: JsonMap,
     /// The answers to its banners the plugin's listeners have all run for, each as
-    /// `[group, entry]` (`docs/contracts.md`, section 5.9).
+    /// `[group, entry]` (`docs/contracts.md`, section 5.9). Counted apart from
+    /// [`PLUGIN_BYTES`]: at most [`BANNER_MARKS`] are kept.
     #[serde(default)]
     pub banner_answers: Vec<Json>,
     /// What the runtime remembers of the operations the plugin called verbs under. Counted
@@ -150,7 +153,7 @@ pub struct Kept {
 
 impl Kept {
     pub fn new(mut stored: Stored) -> Kept {
-        let bytes = bytes_without_operations(&mut stored);
+        let bytes = bytes_of_the_plugins_own(&mut stored);
         Kept { stored, bytes, dirty: false }
     }
 
@@ -189,24 +192,27 @@ impl Kept {
         self.stored.banner_answers.contains(&banner_mark(group, entry))
     }
 
-    pub fn tell_banner_answer(&mut self, group: &str, entry: u64) {
-        if !self.banner_answer_told(group, entry) {
-            self.stored.banner_answers.push(banner_mark(group, entry));
-            self.recount();
+    /// Marks an answer told. Past [`BANNER_MARKS`] the oldest mark goes and is returned: its
+    /// answer is told again if its group's home is asked while it still holds it.
+    pub fn tell_banner_answer(&mut self, group: &str, entry: u64) -> Option<Json> {
+        if self.banner_answer_told(group, entry) {
+            return None;
         }
+        self.stored.banner_answers.push(banner_mark(group, entry));
+        self.dirty = true;
+        (self.stored.banner_answers.len() > BANNER_MARKS)
+            .then(|| self.stored.banner_answers.remove(0))
     }
 
     /// Drops the marks of answers `still` no longer finds: their groups are gone.
     pub fn keep_banner_answers(&mut self, still: impl Fn(&Json) -> bool) {
         let before = self.stored.banner_answers.len();
         self.stored.banner_answers.retain(still);
-        if self.stored.banner_answers.len() != before {
-            self.recount();
-        }
+        self.dirty |= self.stored.banner_answers.len() != before;
     }
 
     fn recount(&mut self) {
-        self.bytes = bytes_without_operations(&mut self.stored);
+        self.bytes = bytes_of_the_plugins_own(&mut self.stored);
         self.dirty = true;
     }
 
@@ -407,15 +413,20 @@ impl Kept {
     }
 }
 
-/// The size the store's limit is checked against: the file without the remembered operations.
+/// The mark of one answer the plugin was told, as its file keeps it.
 pub fn banner_mark(group: &str, entry: u64) -> Json {
     Json::Array(vec![group.into(), entry.into()])
 }
 
-fn bytes_without_operations(stored: &mut Stored) -> usize {
+/// The size the store's limit is checked against: the file without what the runtime keeps in
+/// it for itself, the remembered operations and the marks of answered banners. The plugin can
+/// delete neither, and each has a limit of its own.
+fn bytes_of_the_plugins_own(stored: &mut Stored) -> usize {
     let operations = std::mem::take(&mut stored.operations);
+    let marks = std::mem::take(&mut stored.banner_answers);
     let bytes = stored.encode().len();
     stored.operations = operations;
+    stored.banner_answers = marks;
     bytes
 }
 
@@ -570,6 +581,31 @@ mod tests {
 
         kept.delete(None, "two");
         kept.set(None, "three", large, 0).unwrap();
+    }
+
+    /// The plugin cannot delete a mark, so marks that counted would fill a store the plugin
+    /// keeps within its limit.
+    #[test]
+    fn marks_of_answered_banners_take_no_room_from_the_plugins_own_keys() {
+        let mut kept = Kept::new(Stored::empty(&plugin()));
+        let large = json!("x".repeat(PLUGIN_BYTES - 1024));
+        kept.set(None, "one", large.clone(), 0).unwrap();
+        for entry in 0..200 {
+            assert_eq!(kept.tell_banner_answer("a-group-with-a-name", entry), None);
+        }
+        kept.set(None, "one", large, 0).unwrap();
+    }
+
+    #[test]
+    fn the_oldest_mark_goes_when_a_plugin_holds_too_many() {
+        let mut kept = Kept::new(Stored::empty(&plugin()));
+        for entry in 0..BANNER_MARKS as u64 {
+            assert_eq!(kept.tell_banner_answer("g", entry), None);
+        }
+        assert_eq!(kept.tell_banner_answer("g", 5000), Some(banner_mark("g", 0)));
+        assert!(!kept.banner_answer_told("g", 0));
+        assert!(kept.banner_answer_told("g", 1) && kept.banner_answer_told("g", 5000));
+        assert_eq!(kept.stored().banner_answers.len(), BANNER_MARKS);
     }
 
     #[test]
