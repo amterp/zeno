@@ -285,16 +285,16 @@ fn queued(
         (None, None) => {
             let read = shared.plugins.verbs().read_for_program(program, &operation);
             // The read may wait on another machine, and another try begin meanwhile.
-            if let Some(read) = &read
-                && let Some(ending) = &read.ending
-            {
-                return from_ending(correlation, &ending.clone().again(), read.submission);
+            let submission = read.as_ref().map_or(submission, |read| read.submission);
+            if let Some(ending) = read.as_ref().and_then(|read| read.ending.as_ref()) {
+                return from_ending(correlation, &ending.clone().again(), submission);
             }
             let started = read
                 .and_then(|read| read.record)
                 .is_some_and(|record| standing_of_record(&record) == api::Standing::Started);
             let now = if started { api::Standing::Started } else { api::Standing::Queued };
-            answer(correlation, api::Outcome::AlreadySo, standing(now, None))
+            let standing = api::VerbStanding { submission, ..standing(now, None) };
+            answer(correlation, api::Outcome::AlreadySo, standing)
         }
         (None, Some(ending)) => from_ending(correlation, &ending, submission),
     }

@@ -141,23 +141,19 @@ impl Outbox {
         self.tries.lock().insert(use_id.clone(), leaving);
     }
 
-    /// Stops a try from being written. False when it was, or may have been.
-    pub(super) fn withdraw(&self, use_id: &UseId, try_number: u32) -> bool {
-        let mut tries = self.tries.lock();
-        let waits = tries
-            .get(use_id)
-            .is_some_and(|leaving| leaving.try_number == try_number && !leaving.left);
-        if waits {
-            tries.remove(use_id);
-        }
-        waits
+    /// A try is to be sent. Without this it is never written.
+    pub(super) fn sending(&self, use_id: &UseId, try_number: u32) {
+        self.tries.sending(use_id, try_number);
     }
 
-    /// A try ended: a copy of it still waiting is not written.
-    pub(super) fn ended(&self, use_id: &UseId, try_number: u32) {
+    /// Stops a try from being written again. Whether no copy of it was, or may have been.
+    pub(super) fn withdraw(&self, use_id: &UseId, try_number: u32) -> bool {
         let mut tries = self.tries.lock();
-        if tries.get(use_id).is_some_and(|leaving| leaving.try_number == try_number) {
-            tries.remove(use_id);
+        match tries.get(use_id) {
+            Some(leaving) if leaving.try_number == try_number => {
+                tries.remove(use_id).is_some_and(|leaving| !leaving.left)
+            }
+            _ => false,
         }
     }
 }
@@ -320,7 +316,6 @@ pub(super) fn send_try(
     left_ms: u64,
 ) {
     let machine = &arrival.asker;
-    verbs.outbox.tries.sending(&arrival.use_id, arrival.try_number);
     let Some(link) = shared.peers.to(machine).filter(|link| !link.is_closed()) else { return };
     let ended_here = |ending| {
         verbs.queue(Job::HeardFrom {
@@ -943,6 +938,7 @@ mod tests {
         assert!(outbox.tries.leaves(&tried(2), 1000));
         outbox.tries.sending(&use_id, 2);
         assert!(!outbox.withdraw(&use_id, 2), "a copy left before this one");
+        assert!(!outbox.tries.leaves(&tried(2), 1000), "and this one does not");
 
         outbox.may_have_left(&use_id, 3);
         outbox.tries.sending(&use_id, 3);
