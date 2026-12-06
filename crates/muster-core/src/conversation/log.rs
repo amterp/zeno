@@ -20,6 +20,10 @@ pub struct Entry {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "nearly every entry of a log is a message, so boxing it would save nothing"
+)]
 pub enum What {
     Message(Message),
     Created(String),
@@ -56,6 +60,8 @@ pub struct Message {
     /// The participant whose pane, with an agent in it, posted it as the human: shown beside
     /// the author by its name, "you via otter", since the person did not write it.
     pub via_pane: Option<Box<str>>,
+    /// The pane a banner raised from this post leads to (`docs/contracts.md`, section 4).
+    pub about_pane: Option<String>,
 }
 
 impl Message {
@@ -73,6 +79,7 @@ impl Message {
             answering: None,
             via: None,
             via_pane: None,
+            about_pane: None,
         }
     }
 

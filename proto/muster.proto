@@ -3105,6 +3105,13 @@ message Banner {
   optional uint32 picked = 18;
   // Which of them its author recommends, from 0, drawn apart from the others. It picks nothing.
   optional uint32 recommended = 19;
+  // The pane this banner leads to when the window can reach it (a hidden pane included, since
+  // focusing it brings it back). Empty when the post had no about pane or the pane is closed or
+  // on a machine that is not attached.
+  string about_pane = 49;
+  // The callsign or name of about_pane as the rest of the banner names panes. Non-empty whenever
+  // about_pane is.
+  string about_pane_label = 50;
 }
 
 // Where a post the human sent stands (mip/0009-group-conversation.md, section 4).

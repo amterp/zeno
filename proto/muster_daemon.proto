@@ -1834,6 +1834,8 @@ message MsgAnswer {
     // posted it as the human: shown "@human via otter". Absent on the person's own posts, from
     // the app, a shell with no agent or a terminal outside Muster.
     optional string via_pane = 20;
+    // Since 1.20. The pane a banner raised from this post leads to (from Raised.pane).
+    optional string about_pane = 50;
   }
 
   message Members {

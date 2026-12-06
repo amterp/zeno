@@ -47,6 +47,7 @@ pub fn entry(entry: &msg_answer::Entry) -> Option<Entry> {
             recommended: message.recommended.clone(),
             via: message.via.clone(),
             via_pane: message.via_pane.as_deref().map(Into::into),
+            about_pane: message.about_pane.clone(),
             answering: message.answering.as_ref().map(|answering| Answering {
                 question: answering.question,
                 answer: answering.answer.clone(),

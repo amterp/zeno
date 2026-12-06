@@ -33,6 +33,7 @@ final class BannerRecorder {
       hold: { [self] in sent.append("hold \($0)/\($1)#\($2) \($3)") },
       pick: { [self] in sent.append("pick \($0)/\($1)#\($2) \($3.map(String.init) ?? "none")") },
       open: { [self] in sent.append("open \($0)/\($1)") },
+      focusPane: { [self] in sent.append("focus \($0)") },
       shown: { [self] in shown.append("\($0)/\($1)") })
   }
 }
@@ -317,6 +318,21 @@ struct BannerTests {
     #expect(runs.count == 3)
     #expect(runs[1].1 == URL(string: "https://example.com/mip"))
     #expect(runs[2].2 == .stronglyEmphasized)
+  }
+
+  @MainActor
+  @Test("a banner with an about pane focuses it, and one without sends nothing")
+  func bannerFocusesItsAboutPane() {
+    let (board, recorder) = recordedBoard()
+    var withAbout = aBanner("g", seq: 5)
+    withAbout.aboutPane = "p1"
+    withAbout.aboutPaneLabel = "otter"
+    let withoutAbout = aBanner("g", seq: 6)
+
+    board.focusPane(in: withAbout)
+    board.focusPane(in: withoutAbout)
+
+    #expect(recorder.sent == ["focus p1"])
   }
 }
 

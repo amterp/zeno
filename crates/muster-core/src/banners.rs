@@ -47,6 +47,8 @@ pub struct Message {
     pub via: Option<String>,
     /// The participant whose pane posted it as the human.
     pub via_pane: Option<String>,
+    /// The pane this banner leads to, when the post was raised about one.
+    pub about_pane: Option<String>,
 }
 
 impl Message {
@@ -63,6 +65,7 @@ impl Message {
             recommended: message.recommended_at(),
             via: message.via.clone(),
             via_pane: message.via_pane.as_deref().map(str::to_string),
+            about_pane: message.about_pane.clone(),
         }
     }
 }
@@ -581,5 +584,41 @@ fn banner(group: &GroupKey, standing: &Standing) -> Banner {
         waiting,
         replyable,
         called: standing.called.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn about_pane_is_kept_on_banner_message_and_named_by_callsign() {
+        let mut with_about = conversation::Message::new(
+            "@muster".to_string(),
+            vec!["@human".to_string()],
+            "Needs attention".to_string(),
+        );
+        with_about.about_pane = Some("p1".to_string());
+        let shown = Message::of(1, 1000, &with_about);
+        assert_eq!(shown.about_pane.as_deref(), Some("p1"));
+
+        let banner = Banner {
+            group: GroupKey { daemon: DaemonId::new("local"), group: "g".to_string() },
+            shown: Shown::Message(shown),
+            held: false,
+            picked: None,
+            sent: None,
+            waiting: None,
+            replyable: false,
+            called: BTreeMap::from([("p1".to_string(), "otter".to_string())]),
+        };
+        assert_eq!(banner.named("p1"), "otter");
+
+        let without_about = conversation::Message::new(
+            "@muster".to_string(),
+            vec!["@human".to_string()],
+            "Plain notice".to_string(),
+        );
+        assert_eq!(Message::of(2, 2000, &without_about).about_pane, None);
     }
 }

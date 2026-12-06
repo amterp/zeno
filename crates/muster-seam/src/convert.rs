@@ -433,16 +433,19 @@ fn axis(axis: SplitAxis) -> String {
 }
 
 /// The banners to draw, for the shell.
-pub(crate) fn banners(stack: &Stack) -> proto::BannersChanged {
+pub(crate) fn banners(
+    stack: &Stack,
+    reachable_pane: impl Fn(&str) -> Option<String>,
+) -> proto::BannersChanged {
     proto::BannersChanged {
-        shown: stack.shown.iter().map(banner).collect(),
+        shown: stack.shown.iter().map(|entry| banner(entry, &reachable_pane)).collect(),
         folded: u32::try_from(stack.folded).unwrap_or(u32::MAX),
         oldest_daemon_id: stack.oldest.as_ref().map(|g| g.daemon.to_string()).unwrap_or_default(),
         oldest_group: stack.oldest.as_ref().map(|g| g.group.clone()).unwrap_or_default(),
     }
 }
 
-fn banner(banner: &Banner) -> proto::Banner {
+fn banner(banner: &Banner, reachable_pane: &impl Fn(&str) -> Option<String>) -> proto::Banner {
     let mut drawn = proto::Banner {
         daemon_id: banner.group.daemon.to_string(),
         group: banner.group.group.clone(),
@@ -461,6 +464,12 @@ fn banner(banner: &Banner) -> proto::Banner {
             drawn.answers.clone_from(&message.answers);
             drawn.picked = banner.picked.and_then(|picked| u32::try_from(picked).ok());
             drawn.recommended = message.recommended.and_then(|at| u32::try_from(at).ok());
+            if let Some(pane) = message.about_pane.as_deref()
+                && let Some(label) = reachable_pane(pane)
+            {
+                drawn.about_pane = pane.to_string();
+                drawn.about_pane_label = if label.is_empty() { banner.named(pane) } else { label };
+            }
         }
         Shown::Unloaded { from, count, why, .. } => {
             drawn.from = from.iter().map(|name| banner.named(name)).collect();
@@ -724,5 +733,64 @@ pub(crate) fn message_box_draft(
         picked_question: draft.picked.as_ref().map_or(0, |picked| picked.question),
         picked_answer: draft.picked.as_ref().map(|p| p.answer.clone()).unwrap_or_default(),
         sendable: draft.sends(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use muster_core::attention::GroupKey;
+    use muster_core::banners::{Banner, Message as BannerMessage, Shown, Stack};
+    use muster_core::composition::DaemonId;
+    use muster_core::conversation;
+
+    use super::*;
+
+    fn banner_about(pane: Option<&str>) -> Stack {
+        let mut msg = conversation::Message::new(
+            "@muster".to_string(),
+            vec!["@human".to_string()],
+            "Check this pane".to_string(),
+        );
+        msg.about_pane = pane.map(str::to_string);
+        Stack {
+            shown: vec![Banner {
+                group: GroupKey { daemon: DaemonId::new("local"), group: "g".to_string() },
+                shown: Shown::Message(BannerMessage::of(1, 1000, &msg)),
+                held: false,
+                picked: None,
+                sent: None,
+                waiting: None,
+                replyable: false,
+                called: BTreeMap::from([("p1".to_string(), "otter".to_string())]),
+            }],
+            folded: 0,
+            oldest: None,
+        }
+    }
+
+    #[test]
+    fn banner_omits_about_pane_when_unreachable_and_names_it_when_reachable() {
+        let stack = banner_about(Some("p1"));
+        // Visible or hidden on an attached daemon: reachable with its callsign.
+        let reachable = banners(&stack, |pane| (pane == "p1").then(|| "otter".to_string()));
+        assert_eq!(reachable.shown[0].about_pane, "p1");
+        assert_eq!(reachable.shown[0].about_pane_label, "otter");
+
+        // Reachable with no mirror callsign yet: falls back to banner.named(pane).
+        let named_from_group = banners(&stack, |pane| (pane == "p1").then(String::new));
+        assert_eq!(named_from_group.shown[0].about_pane, "p1");
+        assert_eq!(named_from_group.shown[0].about_pane_label, "otter");
+
+        // Closed or on an unattached machine: seam leaves both fields empty (no dead button).
+        let unreachable = banners(&stack, |_| None);
+        assert!(unreachable.shown[0].about_pane.is_empty());
+        assert!(unreachable.shown[0].about_pane_label.is_empty());
+
+        // Banner with no about pane is unchanged.
+        let plain = banners(&banner_about(None), |_| Some("otter".to_string()));
+        assert!(plain.shown[0].about_pane.is_empty());
+        assert!(plain.shown[0].about_pane_label.is_empty());
     }
 }

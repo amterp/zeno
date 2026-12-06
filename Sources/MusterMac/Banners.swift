@@ -135,6 +135,12 @@ final class BannerBoard: ObservableObject {
     core.dismiss(banner.daemonID, banner.group, banner.seq)
   }
 
+  /// Focuses the pane this banner is about, when the core sent a reachable one.
+  func focusPane(in banner: Muster_Banner) {
+    guard !banner.aboutPane.isEmpty else { return }
+    core.focusPane(banner.aboutPane)
+  }
+
   /// Whether a reply would send anything: words that are not all blank, or an answer picked
   /// with nothing written, which is a whole reply.
   nonisolated static func canSend(text: String, picked: Bool) -> Bool {
@@ -166,6 +172,8 @@ struct BannerRequests {
   var hold: @MainActor (String, String, UInt64, Bool) -> Void
   var pick: @MainActor (String, String, UInt64, UInt32?) -> Void
   var open: @MainActor (String, String) -> Void
+  /// Focuses the pane a banner is about, on whichever attached machine holds it.
+  var focusPane: @MainActor (String) -> Void = { _ in }
   /// A banner came up on a message it was not showing.
   var shown: @MainActor (String, String) -> Void
 
@@ -175,6 +183,7 @@ struct BannerRequests {
     hold: { Core.holdBanner(daemonID: $0, group: $1, seq: $2, held: $3) },
     pick: { Core.pickBannerAnswer(daemonID: $0, group: $1, seq: $2, answer: $3) },
     open: { Core.openConversation(daemonID: $0, group: $1) },
+    focusPane: { Core.focus(daemonID: "", paneID: $0) },
     shown: { daemon, group in
       // Only drawn while a window draws banners; otherwise the system's notification says it.
       guard MessageNotification.bannerOnScreen else { return }
@@ -595,6 +604,11 @@ struct BannerCard: View {
           .lineLimit(1)
           .fixedSize()
           .help(BannerTime.exact(atMs: banner.atMs))
+      }
+      if !banner.aboutPane.isEmpty {
+        Button(banner.aboutPaneLabel) { board.focusPane(in: banner) }
+          .buttonStyle(.link)
+          .help("Focus pane")
       }
       Button("Open") { board.core.open(banner.daemonID, banner.group) }
         .buttonStyle(.link)

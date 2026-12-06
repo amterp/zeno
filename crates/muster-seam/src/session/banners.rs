@@ -19,7 +19,7 @@ use muster_core::posting::Sent;
 use muster_daemon_client::convert::messaging;
 use muster_daemon_proto::msg_request::{self, Request as Asked};
 
-use super::{SESSION, announce_asking, answer_as_human, posting};
+use super::{PaneId, SESSION, announce_asking, answer_as_human, posting};
 use crate::proto::{Event, Response, event};
 use crate::{convert, ffi};
 
@@ -243,7 +243,20 @@ pub(crate) fn announce() {
     let _telling = poison::lock(&TELLING, "banners");
     let (changed, raised) = {
         let mut session = poison::lock(&SESSION, "session");
-        let changed = convert::banners(&session.banners.stack());
+        let changed = convert::banners(&session.banners.stack(), |pane| {
+            let pane_id = PaneId::new(pane);
+            let (daemon, _) = session.locate(&pane_id)?;
+            let label = session
+                .backends
+                .get(&daemon)
+                .and_then(|backend| {
+                    poison::lock(&backend.mirror, "mirror")
+                        .pane(&pane_id)
+                        .and_then(|held| held.callsign.clone())
+                })
+                .unwrap_or_default();
+            Some(label)
+        });
         if changed == session.banners_sent {
             return;
         }
