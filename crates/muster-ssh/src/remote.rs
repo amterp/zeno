@@ -61,7 +61,7 @@ impl Remote {
     }
 
     pub fn sftp_batch(&self) -> Command {
-        let mut command = Command::new("sftp");
+        let mut command = crate::sealed_command("sftp");
         command
             .args(["-q", "-b", "-", "-F", "/dev/null"])
             .args(MASTER_ONLY)
@@ -122,7 +122,7 @@ impl Remote {
         } else {
             client_arguments(&self.host, &self.options, &self.control_path)
         };
-        let mut child = Command::new("ssh")
+        let mut child = crate::sealed_command("ssh")
             .args(arguments)
             .args(argv)
             .stdin(Stdio::piped())

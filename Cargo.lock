@@ -971,6 +971,7 @@ dependencies = [
  "conformance",
  "libc",
  "muster-core",
+ "muster-descriptors",
  "serde_json",
 ]
 

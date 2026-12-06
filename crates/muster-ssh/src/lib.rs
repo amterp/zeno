@@ -24,6 +24,15 @@
 mod remote;
 mod tunnel;
 
+/// `program`, set to keep the caller's descriptors out of it. An ssh master outlives the call
+/// that started it, so a socket the caller held at that moment would otherwise stay open inside
+/// it, and the caller's peer would never see that connection end.
+fn sealed_command(program: &str) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    muster_descriptors::seal_on_exec(&mut command);
+    command
+}
+
 pub use remote::{Platform, Remote, quoted};
 pub use tunnel::end_master_at;
 pub use tunnel::{

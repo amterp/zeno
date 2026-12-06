@@ -4,7 +4,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -745,7 +745,7 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<std::ffi::OsStr>,
 {
-    let mut asked = Command::new("ssh")
+    let mut asked = crate::sealed_command("ssh")
         .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -989,7 +989,7 @@ impl Master {
 }
 
 fn spawn(forward: &Forward) -> Result<Master, Failure> {
-    let mut process = Command::new("ssh")
+    let mut process = crate::sealed_command("ssh")
         .args(master_arguments(forward))
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
@@ -1048,7 +1048,7 @@ pub fn remote_environment_classified(
     arguments.extend(options.iter().cloned());
     arguments.extend(["-o".to_string(), "ConnectTimeout=15".to_string()]);
     arguments.extend([host.to_string(), "env".to_string()]);
-    let output = Command::new("ssh")
+    let output = crate::sealed_command("ssh")
         .args(&arguments)
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
