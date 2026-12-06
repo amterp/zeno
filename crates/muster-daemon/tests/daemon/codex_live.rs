@@ -895,16 +895,13 @@ fn a_report_through_codexs_shared_app_server_is_refused_and_the_setting_keeps_it
         let folder = std::fs::canonicalize(folder).unwrap();
         let (home, said, hook) = (&home.0, folder.join("said"), folder.join("hook.sh"));
         let said_word = quoted(&said.display().to_string());
-        std::fs::write(
+        muster_harness::write_script(
             &hook,
-            format!(
-                "#!/bin/sh\n\"$MUSTER_DAEMON\" report --waiting checking 2> {said_word}\n\
+            &format!(
+                "\"$MUSTER_DAEMON\" report --waiting checking 2> {said_word}\n\
                  echo \"exit $?\" >> {said_word}\n"
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        );
         std::fs::write(
             home.join("config.toml"),
             format!(

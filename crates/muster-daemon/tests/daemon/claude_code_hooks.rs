@@ -73,8 +73,7 @@ fn post_tool_use_hooks(dir: &Path) -> (String, String) {
 
 fn script(dir: &Path, name: &str, text: &str) -> PathBuf {
     let path = dir.join(name);
-    std::fs::write(&path, text).unwrap();
-    std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    muster_harness::write_script(&path, text.strip_prefix("#!/bin/sh\n").unwrap_or(text));
     path
 }
 

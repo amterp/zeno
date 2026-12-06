@@ -65,8 +65,7 @@ fn resume_rules(daemon: &Daemon, source: &str) {
 
 fn trusted(daemon: &Daemon, directory: &Path, command: &str) {
     let program = directory.join("resume-probe");
-    fs::write(&program, "#!/bin/sh\nprintf '%s\\n' \"$@\" > resumed-arguments\n").unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    muster_harness::write_script(&program, "printf '%s\\n' \"$@\" > resumed-arguments\n");
     let path = program.to_str().unwrap();
     let cwd = directory.to_str().unwrap();
     resume_rules(
@@ -107,6 +106,8 @@ fn signed_program_resume_restores_literal_arguments_and_drops_other_flags() {
     let reporter = Reporter::start(&daemon, &mut control, "p1", "t1");
     trusted(&daemon, &reporter.directory, "resume-probe");
     let shell = reporter.directory.join("profile-shell");
+    // Keep as a direct #!/bin/sh file: SetShell invokes it as a login shell whose argv[0] has no
+    // directory path for run-body.sh to resolve.
     fs::write(
         &shell,
         format!(
@@ -197,13 +198,12 @@ fn a_trusted_program_comes_back_when_its_pane_is_reopened() {
     let reporter = Reporter::start(&daemon, &mut control, "p1", "t1");
     let program = reporter.directory.join("resume-probe");
     trusted(&daemon, &reporter.directory, program.to_str().unwrap());
-    fs::write(
+    muster_harness::write_script(
         &program,
-        "#!/bin/sh\ntrap 'echo interrupted > program-interrupted' INT\n\
+        "trap 'echo interrupted > program-interrupted' INT\n\
          printf '%s\\n' \"$@\" > resumed-arguments\nprintf '%s\\n' \"$PPID\" >> resumed-parents\n\
          while :; do if IFS= read -r line; then printf '%s\\n' \"$line\" > program-input; fi; done\n",
-    )
-    .unwrap();
+    );
     let arguments =
         [program.to_str().unwrap(), "--session", "reopened-session", "--noise", "withheld-value"];
     let frame = reporter.frame(reporter.pid, &reporter.token, &arguments);
@@ -303,8 +303,7 @@ fn malformed_resume_toml_warns_and_denies_and_config_toml_is_ignored() {
     let mut control = daemon.connect();
     let reporter = Reporter::start(&daemon, &mut control, "p1", "t1");
     let program = reporter.directory.join("resume-probe");
-    fs::write(&program, "#!/bin/sh\nprintf '%s\\n' \"$@\" > resumed-arguments\n").unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    muster_harness::write_script(&program, "printf '%s\\n' \"$@\" > resumed-arguments\n");
 
     // Malformed resume.toml warns again and denies registration.
     let warns_before = log_count(invalid_needle);

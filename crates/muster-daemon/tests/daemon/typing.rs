@@ -670,21 +670,18 @@ fn a_sends_return_reaches_a_shells_child_in_the_kitty_keys_it_asked_for() {
 /// harness's `stty` runs again. Here the stop is forced, by an `stty` that stops itself once.
 #[test]
 fn a_program_whose_stty_is_stopped_once_still_reads_its_input() {
-    use std::os::unix::fs::PermissionsExt;
     let daemon = daemon();
     let mut control = daemon.connect();
     let bin = daemon.root().join("home/stops-once");
     std::fs::create_dir_all(&bin).unwrap();
     let stty = bin.join("stty");
-    std::fs::write(
+    muster_harness::write_script(
         &stty,
-        format!(
-            "#!/bin/sh\n[ -e '{0}' ] || {{ : > '{0}'; kill -TTOU $$; }}\nexec /bin/stty \"$@\"\n",
+        &format!(
+            "[ -e '{0}' ] || {{ : > '{0}'; kill -TTOU $$; }}\nexec /bin/stty \"$@\"\n",
             bin.join("stopped").display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&stty, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let heard = daemon.root().join("home/heard");
     let create = proto::pane_request::Create {
         command: Some(format!(

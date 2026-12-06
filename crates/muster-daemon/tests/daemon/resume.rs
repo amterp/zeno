@@ -154,19 +154,16 @@ fn an_agent_started_through_a_wrapper_comes_back_through_it() {
     make(&mut control, create("p1", in_new_tab("t1")));
     let wrapper = daemon.root().join("wrapper");
     let settings = daemon.root().join("wrapper-settings.json");
-    std::fs::write(
+    muster_harness::write_script(
         &wrapper,
-        format!(
-            "#!/bin/sh\nprintf '{{}}' > '{settings}'\nexport MUSTER_RESUME='{wrapper} --resume \
+        &format!(
+            "printf '{{}}' > '{settings}'\nexport MUSTER_RESUME='{wrapper} --resume \
              {{session}}'\nexec '{agent}' --settings '{settings}' \"$@\"\n",
             settings = settings.display(),
             wrapper = wrapper.display(),
             agent = daemon.agent_path().display(),
         ),
-    )
-    .expect("the test writes its wrapper");
-    std::fs::set_permissions(&wrapper, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-        .expect("the wrapper is executable");
+    );
     until_text(&mut control, "p1", "$");
     daemon.type_into("p1", &wrapper.display().to_string());
     until_text(&mut control, "p1", "PROBE-STATE:IDLE");

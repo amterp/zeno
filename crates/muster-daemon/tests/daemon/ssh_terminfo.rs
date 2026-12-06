@@ -3,7 +3,6 @@
 //! an `ssh` of the test's making that records what it was asked. `./dev --ssh` runs the same
 //! against a real host.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -33,9 +32,10 @@ impl Scratch {
         let dir = std::env::temp_dir().join(format!("muster-ssh-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("bin")).unwrap();
-        std::fs::write(dir.join("bin/ssh"), FAKE_SSH).unwrap();
-        std::fs::set_permissions(dir.join("bin/ssh"), std::fs::Permissions::from_mode(0o755))
-            .unwrap();
+        muster_harness::write_script(
+            &dir.join("bin/ssh"),
+            FAKE_SSH.strip_prefix("#!/bin/sh\n").unwrap_or(FAKE_SSH),
+        );
         Scratch(dir)
     }
 

@@ -2,7 +2,6 @@
 //! and every other harness's, are `harness_hooks`'.
 
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -42,9 +41,7 @@ fn a_daemon_that_never_answers_never_holds_the_statusline_up() {
     let scratch = Scratch::new("statusline");
     let reported = scratch.0.join("reported");
     let daemon = scratch.0.join("daemon");
-    std::fs::write(&daemon, format!("#!/bin/sh\ntouch '{}'\nsleep 3\n", reported.display()))
-        .unwrap();
-    std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o755)).unwrap();
+    muster_harness::write_script(&daemon, &format!("touch '{}'\nsleep 3\n", reported.display()));
 
     let started = Instant::now();
     let mut statusline = Command::new("/bin/sh")

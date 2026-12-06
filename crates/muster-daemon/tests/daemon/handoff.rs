@@ -544,9 +544,7 @@ fn a_program_that_does_not_answer_its_version_is_refused_before_anything_is_touc
     ];
     for Case { name, body, said, faults, within } in cases {
         let program = scripts.join(name);
-        std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        muster_harness::write_script(&program, &format!("{body}\n"));
         let mut daemon = daemon_with(faults);
         let (control, _input) = two_panes(&daemon);
         let asked = std::time::Instant::now();
@@ -572,14 +570,12 @@ impl HeldAtVersion {
         let program = scripts.join("muster-daemon");
         let script = format!(
             // Bounded, so a test that fails before it lets go leaves nothing running.
-            "#!/bin/sh\ntouch '{}'\nn=0\nwhile [ ! -e '{}' ] && [ $n -lt 600 ]; do\n\
+            "touch '{}'\nn=0\nwhile [ ! -e '{}' ] && [ $n -lt 600 ]; do\n\
              sleep 0.05; n=$((n + 1))\ndone\nexit {status}\n",
             scripts.join("asked").display(),
             scripts.join("go").display()
         );
-        std::fs::write(&program, script).unwrap();
-        std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        muster_harness::write_script(&program, &script);
         HeldAtVersion { scripts, program }
     }
 
@@ -684,7 +680,7 @@ fn the_program_asked_its_version_holds_none_of_the_daemons_descriptors() {
     let scripts = std::env::temp_dir().join(format!("muster-sealed-{}", std::process::id()));
     std::fs::create_dir_all(&scripts).unwrap();
     let (program, out) = (scripts.join("muster-daemon"), scripts.join("fds"));
-    // bash by name, as for a pane's own listing; 255 is where bash keeps the script it reads.
+    // Keep as a direct #!/bin/bash copy so bash's own fd 255 is checked without a /bin/sh wrapper.
     let script = format!(
         "#!/bin/bash\ni=3; while [ $i -lt 255 ]; do [ -e /dev/fd/$i ] && echo $i >> '{out}'; \
          i=$((i+1)); done; echo end >> '{out}'\nexit 1\n",

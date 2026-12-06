@@ -1,7 +1,7 @@
 use std::fs::DirBuilder;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpStream};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -30,8 +30,11 @@ impl Ssh {
     fn start_with(near_environment: &[(&str, &str)]) -> Ssh {
         let far = Daemon::start_built();
         let ssh = far.root().join("ssh");
-        std::fs::write(&ssh, include_str!("../fixtures/ssh-link")).unwrap();
-        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::symlink(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ssh-link"),
+            &ssh,
+        )
+        .unwrap();
         let path = format!("{}:/usr/bin:/bin", far.root().display());
         let log = far.root().join("ssh-calls");
         let mut environment =
@@ -465,8 +468,11 @@ fn check_linked_report(near: &Daemon, far_socket: &Path, pane_id: &str) {
 fn linked_daemons_with_plugins(plugins: &[(&str, &[(&str, &str)])]) -> (Daemon, Daemon) {
     let far = Daemon::start_detecting();
     let ssh = far.root().join("ssh");
-    std::fs::write(&ssh, include_str!("../fixtures/ssh-link")).unwrap();
-    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::os::unix::fs::symlink(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ssh-link"),
+        &ssh,
+    )
+    .unwrap();
     let path = format!("{}:/usr/bin:/bin", far.root().display());
     let log = far.root().join("ssh-calls");
     let near = Daemon::start_with_plugins_and_environment(
@@ -1044,8 +1050,11 @@ impl ManagedLink {
         std::fs::create_dir_all(far_socket.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(far.socket_path(), &far_socket).unwrap();
         let ssh = far.root().join("ssh");
-        std::fs::write(&ssh, include_str!("../fixtures/ssh-link")).unwrap();
-        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::symlink(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ssh-link"),
+            &ssh,
+        )
+        .unwrap();
         let path = format!("{}:/usr/bin:/bin", far.root().display());
         let log = far.root().join("ssh-calls");
         let near = Daemon::start_with(

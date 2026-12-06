@@ -308,7 +308,6 @@ fn with_sudo_on_sudo_carries_the_home_terminfo_that_holds_the_entry() {
 /// shell, with a `muster` in its `~/.muster/bin` that says it was reached. Nothing else on the
 /// PATH they set can answer to `muster`.
 fn home_that_resets_path(daemon: &Daemon) -> &'static str {
-    use std::os::unix::fs::PermissionsExt;
     let home = daemon.root().join("home");
     for profile in [".profile", ".zprofile"] {
         std::fs::write(home.join(profile), "PATH=/usr/bin:/bin\nexport PATH\n").unwrap();
@@ -318,9 +317,7 @@ fn home_that_resets_path(daemon: &Daemon) -> &'static str {
     std::fs::write(fish.join("config.fish"), "set -gx PATH /usr/bin /bin\n").unwrap();
     let commands = home.join(".muster/bin");
     std::fs::create_dir_all(&commands).unwrap();
-    std::fs::write(commands.join("muster"), "#!/bin/sh\necho \"muster-reached-$1\"\n").unwrap();
-    std::fs::set_permissions(commands.join("muster"), std::fs::Permissions::from_mode(0o755))
-        .unwrap();
+    muster_harness::write_script(&commands.join("muster"), "echo \"muster-reached-$1\"\n");
     "muster-reached-"
 }
 

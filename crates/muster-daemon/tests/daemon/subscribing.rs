@@ -162,6 +162,8 @@ fn a_pane_runs_the_shell_it_was_set_to_run() {
     let mut control = daemon.connect();
     let marker = daemon.root().join("which");
     let script = daemon.root().join("shell");
+    // Keep as a direct #!/bin/sh file: SetShell invokes it as a login shell whose argv[0] has no
+    // directory path for run-body.sh to resolve.
     std::fs::write(
         &script,
         format!("#!/bin/sh\necho \"$@\" > {}\nexec /bin/sh\n", marker.display()),

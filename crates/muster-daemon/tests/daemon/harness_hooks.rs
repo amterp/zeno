@@ -4,7 +4,6 @@
 //! must report idle - an agent that declared a wait is moved on only by its own idle report.
 
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -207,15 +206,10 @@ fn reported_in(shell: &str, command: &str, scratch: &Scratch) -> String {
     let daemon = scratch.0.join("daemon");
     // Written aside and moved into place: a test waits for the file to appear, and a redirect
     // makes it before printf fills it.
-    std::fs::write(
+    muster_harness::write_script(
         &daemon,
-        format!(
-            "#!/bin/sh\nprintf '[%s]' \"$@\" > '{0}.part' && mv '{0}.part' '{0}'\n",
-            arguments.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o755)).unwrap();
+        &format!("printf '[%s]' \"$@\" > '{0}.part' && mv '{0}.part' '{0}'\n", arguments.display()),
+    );
     let mut hook = Command::new(shell);
     hook.args(["-c", command])
         .env_clear()
@@ -393,15 +387,10 @@ fn codexs_hooks_report_its_context_from_its_transcripts_last_token_count() {
     let daemon = scratch.0.join("daemon");
     // Written aside and moved into place: a test waits for the file to appear, and a redirect
     // makes it before printf fills it.
-    std::fs::write(
+    muster_harness::write_script(
         &daemon,
-        format!(
-            "#!/bin/sh\nprintf '[%s]' \"$@\" > '{0}.part' && mv '{0}.part' '{0}'\n",
-            arguments.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o755)).unwrap();
+        &format!("printf '[%s]' \"$@\" > '{0}.part' && mv '{0}.part' '{0}'\n", arguments.display()),
+    );
     // A turn's context opens it, far from the transcript's tail once the turn has run tools.
     let transcript = scratch.0.join("rollout.jsonl");
     let turn = std::fs::read_to_string(TURN_CONTEXT).unwrap();
@@ -459,15 +448,10 @@ fn codexs_post_compact_hook_reports_the_context_the_compaction_left() {
     let scratch = Scratch::new("codex-compacted");
     let arguments = scratch.0.join("arguments");
     let daemon = scratch.0.join("daemon");
-    std::fs::write(
+    muster_harness::write_script(
         &daemon,
-        format!(
-            "#!/bin/sh\nprintf '[%s]' \"$@\" > '{0}.part' && mv '{0}.part' '{0}'\n",
-            arguments.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o755)).unwrap();
+        &format!("printf '[%s]' \"$@\" > '{0}.part' && mv '{0}.part' '{0}'\n", arguments.display()),
+    );
     let transcript = scratch.0.join("rollout.jsonl");
     std::fs::copy(ROLLOUT_COMPACTED, &transcript).unwrap();
     let input =
@@ -508,16 +492,14 @@ fn codexs_session_start_reports_its_session_id() {
     let arguments = scratch.0.join("arguments");
     let given = scratch.0.join("stdin");
     let daemon = scratch.0.join("daemon");
-    std::fs::write(
+    muster_harness::write_script(
         &daemon,
-        format!(
-            "#!/bin/sh\nprintf '[%s]' \"$@\" >> '{}'\ncat > '{}'\n",
+        &format!(
+            "printf '[%s]' \"$@\" >> '{}'\ncat > '{}'\n",
             arguments.display(),
             given.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let input = serde_json::json!({ "session_id": "019a-b c", "source": "startup" });
     let reporting = commands(&CODEX, "SessionStart")
         .into_iter()
@@ -689,16 +671,10 @@ fn claude_codes_session_start_reports_its_session_id() {
     let arguments = scratch.0.join("arguments");
     let read = scratch.0.join("read");
     let daemon = scratch.0.join("daemon");
-    std::fs::write(
+    muster_harness::write_script(
         &daemon,
-        format!(
-            "#!/bin/sh\nprintf '[%s]' \"$@\" >> '{}'\ncat > '{}'\n",
-            arguments.display(),
-            read.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o755)).unwrap();
+        &format!("printf '[%s]' \"$@\" >> '{}'\ncat > '{}'\n", arguments.display(), read.display()),
+    );
     let input = serde_json::json!({ "session_id": "0199-a b", "source": "resume" }).to_string();
     let hooks: serde_json::Value = serde_json::from_str(CLAUDE_CODE.hooks).unwrap();
     let group = hooks["hooks"]["SessionStart"]
@@ -773,16 +749,14 @@ fn codexs_hooks_hand_what_they_read_to_the_model_as_context() {
     let printed = scratch.0.join("printed");
     let arguments = scratch.0.join("arguments");
     let daemon = scratch.0.join("daemon");
-    std::fs::write(
+    muster_harness::write_script(
         &daemon,
-        format!(
-            "#!/bin/sh\necho \"$*\" >'{}'\ncat '{}' 2>/dev/null\n",
+        &format!(
+            "echo \"$*\" >'{}'\ncat '{}' 2>/dev/null\n",
             arguments.display(),
             printed.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let run = |command: &str| {
         let ran = Command::new("/bin/sh")
             .args(["-c", command])
