@@ -8,7 +8,7 @@
   "blocked_by": [
     "a_3C3gtMFax"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3C4XDE2jV",
@@ -21,6 +21,12 @@
       "body": "Updated after the design review of `docs/contracts.md`: the value message has an `integer` of its own, because one with only a double cannot keep the whole numbers the Lua API promises to keep; and `pane:emit` is added so an event can say which pane it is about.",
       "author": "Alexander Terp",
       "created_at_millis": 1796496187449
+    },
+    {
+      "id": "c_3CNbGTxW6",
+      "body": "Landed on main 2026-12-06 (246f6c7bd..c5ec1a782, with 8f8c6b3ce fixing three tests the full gate caught). Built by a Codex worker (gpt-6.2-sol, xhigh); reviewed by a Claude helper (opus, medium) and a Codex helper (gpt-6.2-sol, high): 2 P1 and 8 P2 found, 9 fixed, 1 raised as a_3CLXfnowI. Five of the commits were joined by hand to the verbs work that landed the same hour; the integrator's notes on that are in the verbs cards. The ninth full gate passed apart from one OpenCode hook test that passes alone 3 of 3, and the Swift suite passed by itself.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796538993215
     }
   ],
   "created_at_millis": 1796490625241,
@@ -30,16 +36,17 @@
   "labels": [
     "ai-lo"
   ],
-  "position": "Zg",
+  "position": "ZG",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "Plugin records, removals and events carry the same fields, and a value keeps its integers",
   "type": "enhancement",
-  "updated_at_millis": 1796521748531,
+  "updated_at_millis": 1796538993414,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490625241},
-    {"field":"column","value":"in-progress","at":1796521748531}
+    {"field":"column","value":"in-progress","at":1796521748531},
+    {"field":"column","value":"review","at":1796538993414}
   ]
 }

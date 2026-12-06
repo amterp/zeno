@@ -8,7 +8,7 @@
   "blocked_by": [
     "a_3C3gtMFax"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3C3TPL8Sx",
@@ -33,22 +33,29 @@
       "body": "Amended after the second design review of `docs/contracts.md`: a post kept before the change has neither `delivery` nor `override`, since no log says what the policy was then.",
       "author": "Alexander Terp",
       "created_at_millis": 1796497269063
+    },
+    {
+      "id": "c_3CNbFvS0Z",
+      "body": "Landed on main 2026-12-06 (246f6c7bd..c5ec1a782, with 8f8c6b3ce fixing three tests the full gate caught). Built by a Codex worker (gpt-6.2-sol, xhigh); reviewed by a Claude helper (opus, medium) and a Codex helper (gpt-6.2-sol, high): 2 P1 and 8 P2 found, 9 fixed, 1 raised as a_3CLXfnowI. Five of the commits were joined by hand to the verbs work that landed the same hour; the integrator's notes on that are in the verbs cards. The ninth full gate passed apart from one OpenCode hook test that passes alone 3 of 3, and the Swift suite passed by itself.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796538992879
     }
   ],
   "created_at_millis": 1796490618571,
   "creator": "Alexander Terp",
   "description": "**Builds** `docs/contracts.md`, section 3.4.\n\n- `Delivery` (`now`, `when_idle`, unspecified for the group's) on `NewPost`, `Post` and `Policy`, in the API, the daemon protocol and Lua, replacing `urgent` and the boolean `when_idle`.\n- A kept post's `delivery` is the mode its group's home gave it when it kept the post, and `override` is true when that went against the group's policy at that moment. Both are decided once, so a later change of policy relabels no old post, and a post kept before its home recorded them has neither. Neither says when a recipient got it.\n- `Policy.may_override`, optional, absent for anyone, replacing `Policy.urgent`. Only `now` in a group that delivers `when_idle` is gated by it. `ring`, `allow` and `membership` keep their names.\n- `options` replaces `answers` on a post; the one picked is `answer`.\n- `Group.name` becomes `group`; `paused` is on the group in both schemas.\n- The API's log keeps its shape: a list of `Entry`, each with `number`, `at_ms` and one of `post`, `made`, `joined`, `left` or `changed`. Lua reads that shape, so `number`, `author`, `place` and `group` replace `seq`, `from`, `through` and `id`, and a post's text is `entry.post.body`.\n- The refusal for posting against a group's delivery is `policy`.\n- The CLI keeps `--now` and `--when-idle`. The policy file's `\"when-idle\"` waits for the pass over file formats.\n\n**Done when** no schema, Lua name or JSON key says `urgent`; a test posts `now` into a `when_idle` group as a member in and out of `may_override`; a test changes a group's policy and reads an older post's `delivery` and `override` unchanged.\n\n**Order** one of the naming cards; any order among them. Fencil: `message-delivery-names`.\n\n**What the review found**\n\n`--urgent` was replaced by `--now` and `--when-idle`, but the word `urgent` stayed behind in four places with four meanings:\n\n- The policy key `urgent` lists who may post against the group's `delivery`, in either direction (`crates/muster-msg/src/policy.rs:21-24`).\n- The daemon protocol's `Post.urgent` means `--now` (`proto/muster_daemon.proto:1378`).\n- `Notice.urgent` is a count (`crates/muster-msg/src/service.rs:1803`).\n- The API's `Post.urgent` is set only in groups that deliver when idle (`proto/muster_api.proto:1600-1606`).\n\nAround it: `when_idle` is a bool on the wire where TOML and Lua say `delivery`; refusals are named `not_urgent` and `urgent_unsupported`; Lua has `msg.posted.urgent`.\n\nThe policy list also gates the polite direction. In a group that delivers now with `urgent = [\"director\"]`, a member's `--when-idle` is refused (`policy.rs:118-123`; `docs/cli/msg.md:174`), though waiting for idle interrupts nobody.\n\nRead by a reviewer.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Its direction then is replaced by the design above.\n",
   "id": "a_3C3IojIQa",
-  "position": "Zh",
+  "position": "ZH",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "Posts and groups take one set of names: delivery, may_override, options, group",
   "type": "enhancement",
-  "updated_at_millis": 1796521748271,
+  "updated_at_millis": 1796538993091,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490618571},
-    {"field":"column","value":"in-progress","at":1796521748271}
+    {"field":"column","value":"in-progress","at":1796521748271},
+    {"field":"column","value":"review","at":1796538993091}
   ]
 }

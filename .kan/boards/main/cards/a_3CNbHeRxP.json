@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "daemon-tests-run",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3CNbICY0x",
+      "body": "Promoted to agent-approved: upkeep that changes nothing a user sees; no owner decision, interface, format or dependency is touched.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796538994281
+    }
+  ],
+  "created_at_millis": 1796538994035,
+  "creator": "Alexander Terp",
+  "description": "The daemon loads its built-in plugins from its data directory, and only `./dev` copies the repo's `plugins/` there. After a change under `plugins/` or to the Lua API, `cargo test -p muster-daemon` alone runs the old copies: on 2026-12-05 that failed 22 daemon tests with \"`intent.done` is not a kind of event\", with nothing saying the plugins were stale, and cost an integration about twenty minutes.\nMake the staleness impossible or loud: the test harness stages `plugins/` (and `extras/harnesses/`) itself, or `muster-harness` compares the staged copies with the repo's and fails every daemon test at once naming `./dev -b`.\nUpkeep that changes nothing a user sees.",
+  "id": "a_3CNbHeRxP",
+  "position": "b2m",
+  "provenance": "agent-approved",
+  "title": "Daemon tests run whatever built-in plugins the last ./dev left in the data directory",
+  "type": "chore",
+  "updated_at_millis": 1796538994281,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796538994035}
+  ]
+}

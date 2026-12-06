@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "the-opencode-plugin",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3CNbHzUEh",
+      "body": "Promoted to agent-approved: a flaky test is a defect; no owner decision, interface, format or dependency is touched.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796538994159
+    }
+  ],
+  "created_at_millis": 1796538993713,
+  "creator": "Alexander Terp",
+  "description": "`harness_hooks::opencodes_plugin_retries_after_transient_mint_failure_and_stops_when_unsupported` failed once in a full gate at load 18 (`harness_hooks.rs:1162`): all three reports carried no token where the third should carry `mdt_fixture_1`. It passes alone 3 of 3. The plugin mints in the background, so on a busy machine the third report can be sent before the retried mint has answered.\nFind whether the plugin should wait for a mint in flight before it reports, or the test should wait for the mint before its third event, and fix that one. A longer wait is not a fix.\nSeen on 2026-12-06 on main at 8f8c6b3ce.",
+  "id": "a_3CNbH8fdE",
+  "position": "b2l",
+  "provenance": "agent-approved",
+  "title": "The OpenCode plugin's mint retry test reads its third report before the mint has answered",
+  "type": "bug",
+  "updated_at_millis": 1796538994159,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796538993713}
+  ]
+}
