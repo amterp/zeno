@@ -6587,8 +6587,15 @@ impl Session {
                 .map_or_else(|refused| refused.reply, |()| Reply::done());
         };
         if guarded.cancel {
-            if !self.verbs.cancel_for_person(operation) {
-                return Reply::already();
+            match self.verbs.cancel_for_person(operation) {
+                crate::verbs::PersonCancel::TakenBack => {}
+                crate::verbs::PersonCancel::NothingQueued => return Reply::already(),
+                crate::verbs::PersonCancel::AlreadyTyped => {
+                    return Reply {
+                        reason: proto::CANCEL_ALREADY_TYPED.to_string(),
+                        ..Reply::already()
+                    };
+                }
             }
             log::info(
                 "daemon.compact.cancelled",

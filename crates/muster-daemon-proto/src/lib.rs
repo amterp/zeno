@@ -30,6 +30,10 @@ pub use pane_state::PaneState;
 /// sends no event for it, so a client keeping the list keeps no more than this either.
 pub const CLOSED_PANES_KEPT: usize = 64;
 
+/// The reason of an ALREADY_SO answer to a cancel whose operation's work was typed before the
+/// cancel came, which tells it from a cancel that found nothing ever queued.
+pub const CANCEL_ALREADY_TYPED: &str = "already_typed";
+
 /// A control refusal carrying an action result that could not be learned.
 pub const PLUGIN_ACTION_UNKNOWN: &str = "plugin action outcome unknown: ";
 

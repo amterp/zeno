@@ -590,10 +590,17 @@ pub struct Outcome {
     /// The daemon found nothing to change: a cancel that found nothing queued under its
     /// operation, which the person is told ([`NOTHING_TO_CANCEL`]).
     pub unchanged: bool,
+    /// With `unchanged`: the cancel's operation had typed its work already
+    /// ([`CANCEL_TOO_LATE`]).
+    pub already_typed: bool,
 }
 
 /// What a compaction's or a clear's cancel says when nothing was queued under its operation.
 pub const NOTHING_TO_CANCEL: &str = "(nothing was queued under that operation)";
+
+/// What the cancel says when the operation's work was typed before the cancel came.
+pub const CANCEL_TOO_LATE: &str =
+    "(that operation's work was already typed, so nothing was taken back)";
 
 /// What a daemon did to reopen a pane, beyond making it.
 #[derive(Debug, Clone, PartialEq, Eq)]

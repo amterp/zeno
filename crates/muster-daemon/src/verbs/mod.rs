@@ -168,6 +168,17 @@ pub(crate) enum Heard {
     Ended(Ending),
 }
 
+/// What a person's cancel of an operation found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PersonCancel {
+    /// Work was queued under it, and is taken back.
+    TakenBack,
+    /// Its work was typed before the cancel came.
+    AlreadyTyped,
+    /// Nothing was ever queued under it, or what was ended without typing.
+    NothingQueued,
+}
+
 /// How an operation stands at the daemon that was asked (`api.operation`).
 pub(crate) struct Read {
     /// What the caller was told of the last try; none while it is in flight.
@@ -755,8 +766,15 @@ impl Verbs {
 
     /// A person takes back what an operation of theirs has queued and not typed. False when
     /// the operation has no try that could still have work queued.
-    pub(crate) fn cancel_for_person(&self, operation: &str) -> bool {
-        self.cancel_for_program(PERSON, operation)
+    pub(crate) fn cancel_for_person(&self, operation: &str) -> PersonCancel {
+        if self.cancel_for_program(PERSON, operation) {
+            return PersonCancel::TakenBack;
+        }
+        let typed = self
+            .read_for_program(PERSON, operation)
+            .and_then(|read| read.record)
+            .is_some_and(|record| record.standing.wrote_all_it_will());
+        if typed { PersonCancel::AlreadyTyped } else { PersonCancel::NothingQueued }
     }
 
     /// A program takes back what an operation of its own has queued and not typed. False when

@@ -1028,6 +1028,35 @@ fn a_guarded_clears_prompt_is_typed_after_the_context_it_began() {
     p1.until_heard_line("read brief.md");
 }
 
+/// A cancel that comes after its operation's compaction was typed says so, where one naming an
+/// operation never used says nothing was queued.
+#[test]
+fn a_cancel_after_its_compaction_was_typed_says_the_work_was_typed() {
+    let mut p1 = Pane::with_an_agent();
+    let ask = |p1: &mut Pane, operation: &str, cancel: bool| {
+        let guards = proto::pane_request::Guards {
+            operation: Some(operation.to_string()),
+            cancel,
+            ..Default::default()
+        };
+        let compact = proto::pane_request::Compact {
+            pane: "p1".to_string(),
+            guards: Some(guards),
+            ..Default::default()
+        };
+        p1.control.ask(pane(proto::pane_request::Request::Compact(compact)))
+    };
+    let never = ask(&mut p1, "never-used", true);
+    assert_eq!(never.outcome(), proto::Outcome::AlreadySo);
+    assert_eq!(never.answer.reason, "");
+    assert_eq!(ask(&mut p1, "tidy", false).outcome(), proto::Outcome::Done);
+    p1.until_heard_line("/compact");
+    let late = until_some("the late cancel to find the compaction typed", || {
+        Some(ask(&mut p1, "tidy", true)).filter(|late| late.outcome() == proto::Outcome::AlreadySo)
+    });
+    assert_eq!(late.answer.reason, proto::CANCEL_ALREADY_TYPED);
+}
+
 /// A request decided on facts a moment old says what it assumed, and the daemon refuses it when
 /// the pane has moved on, naming the guard that failed.
 #[test]

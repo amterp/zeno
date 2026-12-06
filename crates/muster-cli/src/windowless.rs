@@ -743,6 +743,9 @@ fn clear_pane(
 /// nothing was queued under the operation.
 fn cancelled(answer: daemon_proto::Answer) -> Response {
     match answer.outcome() {
+        daemon_proto::Outcome::AlreadySo if answer.reason == daemon_proto::CANCEL_ALREADY_TYPED => {
+            Response::noted(muster_core::intent::CANCEL_TOO_LATE)
+        }
         daemon_proto::Outcome::AlreadySo => Response::noted(muster_core::intent::NOTHING_TO_CANCEL),
         _ => changed(answer),
     }

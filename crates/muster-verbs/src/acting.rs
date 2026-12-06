@@ -38,6 +38,16 @@ impl Standing {
         !matches!(self, Standing::Ended(_))
     }
 
+    /// The use's first line was written, or may have been, and nothing of it waits that a
+    /// cancel could still take back. At `Then` the prompt still waits.
+    pub fn wrote_all_it_will(&self) -> bool {
+        match self {
+            Standing::Queued | Standing::Then => false,
+            Standing::Line | Standing::ThenBegun => true,
+            Standing::Ended(ending) => !ending.did_nothing(),
+        }
+    }
+
     /// Nothing was written under the use, so a higher-numbered try may be taken up.
     fn did_nothing(&self) -> bool {
         matches!(self, Standing::Ended(ending) if ending.did_nothing())
@@ -318,5 +328,27 @@ impl Records {
             asker: arrival.asker.clone(),
         };
         self.uses.insert(arrival.use_id.clone(), record);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_use_wrote_all_it_will_once_nothing_of_it_waits() {
+        let cases = [
+            (Standing::Queued, false),
+            (Standing::Line, true),
+            (Standing::Then, false),
+            (Standing::ThenBegun, true),
+            (Standing::Ended(Ending::done()), true),
+            (Standing::Ended(Ending::unknown(Reason::Interrupted)), true),
+            (Standing::Ended(Ending::cancelled()), false),
+            (Standing::Ended(Ending::refused(Reason::Busy)), false),
+        ];
+        for (standing, wrote) in cases {
+            assert_eq!(standing.wrote_all_it_will(), wrote, "{standing:?}");
+        }
     }
 }

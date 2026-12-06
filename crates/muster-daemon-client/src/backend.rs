@@ -401,7 +401,12 @@ fn in_tree(at: &InTree, floating: Option<proto::FloatingPanes>) -> placement::Wh
 }
 
 fn unchanged_if_already_so(answer: &proto::Answer) -> Outcome {
-    Outcome { unchanged: answer.outcome() == proto::Outcome::AlreadySo, ..Outcome::default() }
+    let unchanged = answer.outcome() == proto::Outcome::AlreadySo;
+    Outcome {
+        unchanged,
+        already_typed: unchanged && answer.reason == proto::CANCEL_ALREADY_TYPED,
+        ..Outcome::default()
+    }
 }
 
 fn beside(pane: &PaneId, side: Side) -> placement::Where {
