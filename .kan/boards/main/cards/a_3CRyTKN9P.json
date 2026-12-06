@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "a-restarted-daemon-s",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3CRyTjeVH",
+      "body": "Promoted to agent-approved: a flaky test is a defect; no owner decision, interface, format or dependency is touched.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796549418671
+    },
+    {
+      "id": "c_3CRyUoT32",
+      "body": "Failure text from gate-10: assertion left == right failed: late: {\"banner_answers\":[],\"banners\":{},\"closed_panes\":{\"late\":{\"kept\":true}},\"global\":{\"closed:a\":\"nobody\",\"closed:b\":\"nobody\",\"closed:c\":\"nobody\",\"closed:late\":\"nobody\",\"fired:late\":\"late\",\"opened:a\":true,\"opened:b\":true,\"opened:c\":true,\"scheduled\":true},\"panes\":{\"a\":{\"kept\":true},\"b\":{\"kept\":true},\"c\":{\"kept\":true}},...} left: Null right: true",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796549419343
+    }
+  ],
+  "created_at_millis": 1796549418524,
+  "creator": "Alexander Terp",
+  "description": "Daemon test `plugins::a_restarted_daemon_tells_each_pane_it_brings_back_and_holds_their_timers_until_then` failed once in a full gate at load 21 (`plugins.rs:475`: `fired:late` was recorded in the store dump but the asserted value read Null) and passes alone 3 of 3. The assertion reads the store before the timer's handler has written, or reads a different key than the dump shows.\nRead the failure text in the card's first comment before changing anything, and fix the cause; a longer wait is not a fix. Seen 2026-12-06 on main at b4602fa55.",
+  "id": "a_3CRyTKN9P",
+  "position": "b31",
+  "provenance": "agent-approved",
+  "title": "A restarted daemon's late pane timer test sees no timer fire",
+  "type": "bug",
+  "updated_at_millis": 1796549419343,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796549418524}
+  ]
+}

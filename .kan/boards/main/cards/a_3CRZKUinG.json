@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "msg-read-never-fires",
+  "alias_explicit": false,
+  "column": "uncommitted",
+  "comments": [
+    {
+      "id": "c_3CRZKpUaS",
+      "body": "Stays ai-proposed: it would overturn a boundary the code states on purpose (what a peer daemon may be told about the person). Question for the owner: may agents' reading places in a shared group cross a link, and the person's? Recommendation: agents' places yes, for groups both daemons already share; the person's no.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796548452156
+    }
+  ],
+  "created_at_millis": 1796548452025,
+  "creator": "Alexander Terp",
+  "description": "A plugin listening with `muster.on(\"msg.read\", { scope = \"all\" }, fn)` on one daemon never hears a member read a group that is kept on a linked machine and has no replica here. The far daemon publishes cursor moves on the `Places` topic, which a peer daemon's connection may not subscribe to (`PEER_TOPICS`: \"never what the human is doing or saying here\").\nFixing it means carrying members' reading places across the link: which members, and whether the person's own place is among them, is a privacy choice.\nRaised on 2026-12-06 by the review of the Lua events card (a_3C3IiwLvF), which documents the limit.",
+  "id": "a_3CRZKUinG",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b09",
+  "provenance": "ai-proposed",
+  "title": "msg.read never fires for a group this daemon only follows on a linked machine",
+  "type": "enhancement",
+  "updated_at_millis": 1796548452156,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796548452025}
+  ]
+}

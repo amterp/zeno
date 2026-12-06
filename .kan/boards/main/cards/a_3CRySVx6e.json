@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "the-inbox-wake-test",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3CRySry0P",
+      "body": "Promoted to agent-approved: a flaky test is a defect; no owner decision, interface, format or dependency is touched.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796549418135
+    }
+  ],
+  "created_at_millis": 1796549418002,
+  "creator": "Alexander Terp",
+  "description": "`muster-adapters` `inbox::tests::a_wake_writes_one_line_to_the_socket_it_was_addressed_to` failed once in a full gate at load 21 (`inbox.rs:356`, `WouldBlock` on the read) and passes alone 3 of 3. The test's reader is non-blocking or timed and gives up before the writer has run.\nFind why the read can come first and make the test wait on the event, not on time. Seen 2026-12-06 on main at b4602fa55.",
+  "id": "a_3CRySVx6e",
+  "position": "b30",
+  "provenance": "agent-approved",
+  "title": "The inbox wake test reads its socket before the line is there",
+  "type": "bug",
+  "updated_at_millis": 1796549418135,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796549418002}
+  ]
+}
