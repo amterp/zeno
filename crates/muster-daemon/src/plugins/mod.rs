@@ -486,7 +486,8 @@ impl Plugins {
             return Ok(());
         }
         Err(format!(
-            "a plugin's intent being carried out did not finish within {} s",
+            "a verb being carried out did not finish within {} s, or its journal could not be \
+             written (the log's verbs.store.write_failed says why)",
             FREEZING.as_secs()
         ))
     }

@@ -338,4 +338,27 @@ fn a_step_whose_record_cannot_be_written_is_not_taken() {
     daemon.api().send(line("p1", "carry on", guards("unstarted")));
     assert_eq!(ended(&daemon, "unstarted"), ending("gave_up", "cannot", "", "line"));
     assert_eq!(heard(&daemon, "carry on"), 0, "nothing was typed");
+
+    let close = on_pane(Pane::Close(api::ClosePane {
+        pane: "p1".to_string(),
+        guards: Some(guards("unclosed")),
+        ..api::ClosePane::default()
+    }));
+    let asked = daemon.api().ask(close);
+    assert_eq!(asked.answer.reason, "gave_up cannot", "{:?}", asked.answer);
+}
+
+/// The try's binding is on the disk, and neither its send nor its ending could be written. The
+/// journal is rewritten once it can be, so the next daemon does not carry out what its caller
+/// was told did nothing.
+#[test]
+fn an_ending_that_could_not_be_written_reaches_the_journal_once_it_can_be() {
+    let faults = "fail-at:sent,fail-at:ending";
+    let daemon = with_agent(&[(FAULT, faults)], proto::AgentState::Idle);
+    daemon.api().send(line("p1", "carry on", guards("unsent")));
+    until_some("the journal to say the try was given up", || {
+        let journal = daemon.socket_path().with_extension("verbs").join("asked.log");
+        std::fs::read_to_string(journal).ok().filter(|journal| journal.contains("gave_up"))
+    });
+    assert_eq!(heard(&daemon, "carry on"), 0);
 }

@@ -153,8 +153,8 @@ pub(super) fn carry(
             close_with_maker(verbs, shared, use_id, pane, intent)
         }
         Intent::Close { pane, with_maker: false, .. } => {
-            if !verbs.begin(use_id) {
-                return Carried::Ended(Ending::cancelled());
+            if let Err(ending) = verbs.begin(use_id) {
+                return Carried::Ended(ending);
             }
             match shared.lock().close_expecting(pane, &guards.expect) {
                 Ok(()) => Carried::Ended(Ending::done()),
@@ -163,8 +163,8 @@ pub(super) fn carry(
             }
         }
         Intent::Post { .. } | Intent::Ring { .. } => {
-            if !verbs.begin(use_id) {
-                return Carried::Ended(Ending::cancelled());
+            if let Err(ending) = verbs.begin(use_id) {
+                return Carried::Ended(ending);
             }
             said(&post(verbs, shared, use_id, by, intent, false))
         }
@@ -250,8 +250,8 @@ fn close_with_maker(
     } else {
         None
     };
-    if !verbs.begin(use_id) {
-        return Carried::Ended(Ending::cancelled());
+    if let Err(ending) = verbs.begin(use_id) {
+        return Carried::Ended(ending);
     }
     match shared.lock().close_with_maker(pane, expect, expected) {
         Ok(()) => Carried::Ended(Ending::done()),

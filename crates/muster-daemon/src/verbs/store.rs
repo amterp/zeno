@@ -13,6 +13,7 @@ use std::io::Write;
 use std::marker::PhantomData;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
@@ -32,6 +33,9 @@ const FAULT_EXIT: i32 = 70;
 /// A journal smaller than this is never rewritten while the daemon runs: rewriting it would cost
 /// more than reading it at the next start.
 const REWRITE_FROM_BYTES: u64 = 256 * 1024;
+
+/// How long a rewrite that failed waits before it is tried again.
+pub(crate) const RETRY_AFTER: Duration = Duration::from_mins(1);
 
 /// How many times its size after the last rewrite a journal grows before it is rewritten again,
 /// so that one keeping much is not rewritten for every few lines it gains.
@@ -71,6 +75,10 @@ pub(crate) struct Journal<T> {
     rewrite_from_bytes: u64,
     /// Lines written and not yet synced, and whether one of them made the file.
     unsynced: Option<Unsynced>,
+    /// A line could not be written, so the file says less than its owner holds.
+    behind: bool,
+    /// When a rewrite that failed is tried again.
+    retry_at: Option<Instant>,
     holds: PhantomData<T>,
 }
 
@@ -103,16 +111,25 @@ impl<T: Kept> Journal<T> {
             rewritten_bytes: 0,
             rewrite_from_bytes: REWRITE_FROM_BYTES,
             unsynced: None,
+            behind: false,
+            retry_at: None,
             holds: PhantomData,
         };
         (journal, found)
     }
 
-    /// Whether the file has grown enough since its last rewrite to be rewritten now.
+    /// Whether a line could not be written since the last rewrite. Until the file is rewritten, a
+    /// daemon that reads it may carry out a verb whose caller was told it did nothing.
+    pub(crate) fn is_behind(&self) -> bool {
+        self.behind
+    }
+
+    /// Whether to rewrite the file now: it is behind, or has grown enough since its last rewrite.
     pub(crate) fn needs_rewrite(&self) -> bool {
         let threshold =
             self.rewrite_from_bytes.max(self.rewritten_bytes.saturating_mul(REWRITE_GROWTH));
-        !self.sealed && self.bytes > threshold
+        let due = self.retry_at.is_none_or(|at| Instant::now() >= at);
+        !self.sealed && due && (self.behind || self.bytes > threshold)
     }
 
     #[cfg(test)]
@@ -206,12 +223,15 @@ impl<T: Kept> Journal<T> {
             Ok(()) => {
                 self.bytes = bytes.len() as u64;
                 self.unsynced = None;
+                self.rewritten_bytes = self.bytes;
+                self.behind = false;
+                self.retry_at = None;
             }
-            Err(error) => self.failed(&error.to_string()),
+            Err(error) => {
+                self.failed(&error.to_string());
+                self.retry_at = Some(Instant::now() + RETRY_AFTER);
+            }
         }
-        // A rewrite that failed waits for the same growth as one that succeeded before it is
-        // tried again, rather than being tried on every pass.
-        self.rewritten_bytes = self.bytes;
     }
 
     pub(crate) fn seal(&mut self) {
@@ -252,7 +272,8 @@ impl<T: Kept> Journal<T> {
         written
     }
 
-    fn failed(&self, error: &str) {
+    fn failed(&mut self, error: &str) {
+        self.behind = true;
         log::error(
             "verbs.store.write_failed",
             fields! {
@@ -261,7 +282,9 @@ impl<T: Kept> Journal<T> {
                 "impact" => "the step this line was to record is not taken: a verb that was to \
                              be sent, queued or typed ends gave_up with the reason cannot, and \
                              one whose ending could not be written is told its ending all the \
-                             same, which a restart may tell again",
+                             same. The file is rewritten as soon as that works; a daemon that \
+                             starts before then may tell an ending again, or carry out a verb \
+                             whose caller was told it did nothing",
                 "check" => "whether the disk is full, and the permissions on the file and its \
                             directory",
             },
@@ -497,7 +520,12 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         assert!(refused.is_err(), "{refused:?}");
         assert!(directory.exists());
-        assert_eq!(Journal::<Item>::open(path).1.kept, vec![item("u1", "queued")]);
+        assert_eq!(Journal::<Item>::open(path.clone()).1.kept, vec![item("u1", "queued")]);
+
+        assert!(journal.is_behind() && journal.needs_rewrite());
+        journal.rewrite([&item("u1", "ended")], 0);
+        assert!(!journal.is_behind() && !journal.needs_rewrite());
+        assert_eq!(Journal::<Item>::open(path).1.kept, vec![item("u1", "ended")]);
     }
 
     #[test]

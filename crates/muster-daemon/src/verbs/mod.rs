@@ -305,9 +305,9 @@ impl State {
     }
 
     /// Rewrites both journals with what is kept once either has grown enough, so that a daemon
-    /// that runs for weeks does not append without end. Only on this thread, which no session
-    /// lock is held on.
-    fn shrink_if_grown(&mut self) {
+    /// that runs for weeks does not append without end, or is behind what is kept because a
+    /// write failed.
+    fn rewrite_if_needed(&mut self) {
         if self.asked.needs_rewrite() || self.acting.needs_rewrite() {
             self.rewrite();
         }
@@ -381,13 +381,14 @@ impl State {
     /// so a record is never on the disk without the binding it answers.
     #[must_use]
     fn keep_record_as(&mut self, use_id: &UseId, record: &str, flush: Flush) -> bool {
-        let bound = matches!(flush, Flush::Later) || self.asked.sync_pending().is_ok();
-        let written = match (self.records.get(use_id), flush) {
+        if matches!(flush, Flush::Now) && self.asked.sync_pending().is_err() {
+            return false;
+        }
+        match (self.records.get(use_id), flush) {
             (Some(kept), Flush::Now) => self.acting.put(record, &kept.clone()).is_ok(),
             (Some(kept), Flush::Later) => self.acting.put_unsynced(record, &kept.clone()).is_ok(),
             (None, _) => self.acting.dropped(use_id).is_ok(),
-        };
-        bound && written
+        }
     }
 
     /// Ends each use in `touched` that is still in flight `gave_up` with `cannot`, because the
@@ -397,7 +398,7 @@ impl State {
         let mut effects = Vec::new();
         for use_id in touched {
             if self.bindings.get(use_id).is_some_and(Binding::in_flight) {
-                let ended = self.bindings.ended_here(use_id, unrecorded(), now_ms);
+                let ended = self.bindings.ended_unsent(use_id, unrecorded(), now_ms);
                 // Told whether or not this line is written: a caller never waits on a disk.
                 let _ = self.keep_asked(&ended, "ending");
                 effects.extend(ended.effects);
@@ -424,6 +425,8 @@ impl State {
 }
 
 enum Job {
+    /// A write to a journal failed off this thread: wakes it to rewrite the journal.
+    CatchUp,
     /// Sends what the use has in flight: its try, or its cancel.
     Send(UseId),
     /// Cancels `use_id` only if its binding is still on `try_number`.
@@ -613,7 +616,8 @@ impl Verbs {
 
     /// Stops carrying verbs out, for a handoff, and waits up to `within` for the one being
     /// carried out. The journals are written no more, since the daemon taking over reads them.
-    /// False when the one being carried out did not finish in time.
+    /// False when the one being carried out did not finish in time, or a journal could not be
+    /// brought up to date.
     pub(crate) fn freeze(&self, within: Duration) -> bool {
         self.frozen.store(true, Ordering::SeqCst);
         let deadline = Instant::now() + within;
@@ -628,6 +632,14 @@ impl Verbs {
             std::thread::sleep(Duration::from_millis(5));
         }
         if let Some(state) = self.state().as_mut() {
+            if state.asked.is_behind() || state.acting.is_behind() {
+                state.rewrite();
+            }
+            if state.asked.is_behind() || state.acting.is_behind() {
+                // The daemon taking over would carry out what a caller here was told did nothing.
+                self.frozen.store(false, Ordering::SeqCst);
+                return false;
+            }
             state.asked.seal();
             state.acting.seal();
         }
@@ -789,6 +801,7 @@ impl Verbs {
                 if !state.keep_asked(&change, "binding") {
                     let ended = state.bindings.ended_here(&use_id, unrecorded(), now_ms());
                     let _ = state.keep_asked(&ended, "ending");
+                    self.queue(Job::CatchUp);
                     return Calling {
                         called: host::Called {
                             submission: Some(submission),
@@ -965,8 +978,9 @@ impl Verbs {
             }
         }
         if !state.keep_asked_as(&touched, "binding", Flush::Later) {
-            let ended = state.bindings.ended_here(&use_id, unrecorded(), now_ms);
+            let ended = state.bindings.ended_unsent(&use_id, unrecorded(), now_ms);
             let _ = state.keep_asked(&ended, "ending");
+            self.queue(Job::CatchUp);
             return Bound::Ended(unrecorded());
         }
         let arrival =
@@ -977,6 +991,7 @@ impl Verbs {
                     let _ = state.records.ended(&use_id, unrecorded());
                     let heard = state.bindings.heard(&use_id, try_number, unrecorded(), now_ms);
                     let _ = state.keep_asked(&heard, "ending");
+                    self.queue(Job::CatchUp);
                     return Bound::Ended(unrecorded());
                 }
                 state.underway.insert(use_id.clone(), Underway::Pane(pane.to_string()));
@@ -1066,9 +1081,18 @@ impl Verbs {
     }
 
     fn until_next_deadline(&self) -> Duration {
-        let next = self.state().as_ref().and_then(|state| state.bindings.next_deadline_at_ms());
+        let state = self.state();
+        let Some(state) = state.as_ref() else { return IDLE };
         // A deadline already passed is one held for this daemon's own work to end.
-        next.map_or(IDLE, |at_ms| Duration::from_millis(at_ms.saturating_sub(now_ms()).max(20)))
+        let next = state
+            .bindings
+            .next_deadline_at_ms()
+            .map_or(IDLE, |at_ms| Duration::from_millis(at_ms.saturating_sub(now_ms()).max(20)));
+        if state.asked.is_behind() || state.acting.is_behind() {
+            next.min(store::RETRY_AFTER)
+        } else {
+            next
+        }
     }
 
     /// Ends each try whose deadline has passed, and forgets what has been kept long enough.
@@ -1089,7 +1113,7 @@ impl Verbs {
                 state.underway.remove(&use_id);
                 let _ = state.acting.dropped(&use_id);
             }
-            state.shrink_if_grown();
+            state.rewrite_if_needed();
             due.effects
         };
         self.effects(shared, effects);
@@ -1097,7 +1121,7 @@ impl Verbs {
 
     fn carry_out(self: &Arc<Self>, shared: &Arc<Shared>, job: Job) {
         match job {
-            Job::Stop => {}
+            Job::Stop | Job::CatchUp => {}
             Job::Send(use_id) => self.send(shared, &use_id),
             Job::CancelTry { use_id, try_number } => {
                 let effects = self.changed("cancel", |state| {
@@ -1392,9 +1416,15 @@ impl Verbs {
     }
 
     /// Records that a verb with no line to type is about to act, and writes it down first.
-    /// False when the use has ended meanwhile, and nothing may be done.
-    fn begin(&self, use_id: &UseId) -> bool {
-        self.started(use_id, false)
+    /// An error is how the use ends when nothing may be done: it ended meanwhile, or the start
+    /// could not be written.
+    fn begin(&self, use_id: &UseId) -> Result<(), Ending> {
+        let mut state = self.state();
+        let Some(state) = state.as_mut() else { return Err(Ending::cancelled()) };
+        if !state.records.started(use_id) {
+            return Err(Ending::cancelled());
+        }
+        if state.keep_record(use_id, "started") { Ok(()) } else { Err(unrecorded()) }
     }
 
     /// The work of a record ended: the record is written, and then whoever asked is told.
@@ -1573,7 +1603,7 @@ mod tests {
             assert!(state.keep_asked(&ended, "ending"));
             let forgotten = state.bindings.forget(&caller, &format!("op-{n}"), now_ms());
             assert!(state.keep_asked(&forgotten, "forgotten"));
-            state.shrink_if_grown();
+            state.rewrite_if_needed();
             largest = largest.max(state.asked.bytes());
         }
         assert!(largest < 2 * 4096, "the journal grew to {largest} bytes");

@@ -462,6 +462,17 @@ impl Bindings {
         change
     }
 
+    /// As [`Bindings::ended_here`], for a try [`Bindings::send`] marked sent that then was not: no
+    /// answer is owed for it. One owed for an earlier try still is.
+    pub fn ended_unsent(&mut self, use_id: &UseId, ending: Ending, now_ms: u64) -> Change {
+        if let Some(binding) = self.uses.get_mut(use_id)
+            && binding.owed_since_deadline_at_ms == Some(binding.deadline_at_ms)
+        {
+            binding.owed_since_deadline_at_ms = None;
+        }
+        self.ended_here(use_id, ending, now_ms)
+    }
+
     /// Rule 6. A try whose deadline has passed ends here: `gave_up` with `unreachable` when it
     /// was never sent and no answer is owed, and `unknown` with `no_answer` otherwise.
     pub fn deadlines(&mut self, now_ms: u64) -> Change {

@@ -487,3 +487,15 @@ fn cancel_try_ignores_a_binding_that_has_already_moved_on_to_a_later_try() {
     assert_eq!(bindings.cancel_try(&u("u1"), 1, NOW_MS + 3), Change::default());
     assert!(bindings.get(&u("u1")).unwrap().in_flight());
 }
+
+#[test]
+fn a_try_that_was_marked_sent_and_then_was_not_is_owed_no_answer() {
+    let mut bindings = sent();
+    bindings.ended_unsent(&u("u1"), Ending::gave_up(Reason::Cannot), NOW_MS + 1);
+    assert!(!bindings.get(&u("u1")).unwrap().owed());
+
+    let (mut bindings, deadline_at_ms) = owed_with_a_second_try_unsent();
+    bindings.send(&u("u1"));
+    bindings.ended_unsent(&u("u1"), Ending::gave_up(Reason::Cannot), deadline_at_ms - 1);
+    assert!(bindings.get(&u("u1")).unwrap().owed(), "the first try's answer still is");
+}
