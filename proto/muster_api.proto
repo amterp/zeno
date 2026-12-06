@@ -44,18 +44,11 @@
 // to each option that came in a later minor, so a client asks Welcome rather than finding out
 // from a refusal.
 //
-// `Features.fields` (since 0.7) names response fields and read-side capabilities added in a
-// later minor than their message or topic, when an absent or zero value would otherwise leave a
-// client unable to tell whether the daemon does not populate it or nothing has set it yet - and
-// the client would fall back, hide UI, or skip a guard on that difference. One entry names a
-// cohesive capability rather than each sibling wire field: "machines.linked" covers linked panes,
-// `Pane.last_state`, `MachineChanged` and `MachineRemoved`; "machines.ssh_links" covers
-// `Snapshot.machine_links` and `MachineLinkChanged`; "pane.program_status" covers
-// `Pane.state_source`, `Pane.display_state`, `Pane.display_state_source`,
-// `Pane.display_program_status_id` and `Pane.program_status`. Fields already implied by an entry
-// in `requests` or `topics` (such as `Pane.canvas` or `Places`), fields that are self-describing
-// when present and carry no fallback when absent (such as `Pane.conversation`), and fields that
-// shipped before 0.7 do not take an entry in `fields`.
+// Welcome lists every request and topic. A request field added in a later minor has an entry
+// in `Features.options` as `<request>.<field>`. A later answer or event field is covered by an
+// entry in `Features.fields`, which can cover several fields introduced together.
+// `muster_api.features.toml` records these entries while their minor is above the oldest minor
+// the daemon serves.
 //
 // ## Requests and answers
 //
@@ -348,8 +341,7 @@ message Features {
   repeated string requests = 1;
   // Every topic a subscription may name.
   repeated Topic topics = 2;
-  // Every option of a request that came in a later minor than the request, as
-  // "<request>.<option>".
+  // Request capabilities, including later request fields as "<request>.<field>".
   repeated string options = 3;
   // Since 0.7. Response fields and read-side capabilities this daemon populates, by feature name
   // (the header's "What a client may not know yet" states when a field earns an entry). Since 0.8,
@@ -650,8 +642,8 @@ message CompactAgent {
   string focus = 2;
   // A prompt typed once the compaction has run. Empty is none.
   string then = 3;
-  // Since 0.8, on a daemon whose features list "pane.guards": what must still hold for it to be
-  // typed, and the operation it is queued under.
+  // Since 0.8. What must still hold for it to be typed, and the operation it is queued under.
+  // Advertised as "pane.guards" in features.options.
   Guards guards = 4;
   reserved 5;
 }

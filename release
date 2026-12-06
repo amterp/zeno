@@ -39,6 +39,9 @@ SCHEMAS = [
      "corpus": "corpus/conformance/api-*.json", "shipped": "corpus/api-baseline"},
 ]
 SHIPPED = SCHEMAS.filter(fn(schema) schema["shipped"] != "")
+API_BASELINE_FILES = [
+    {"current": "proto/muster_api.features.toml", "shipped": "proto/muster_api.v0.baseline.features.toml"},
+]
 
 // The cask's line saying its checksum is still the last release's. Its presence is what
 // says a release is under way: the bump writes it, and pointing the cask at the published
@@ -356,6 +359,9 @@ if not committed:
         write_file("{shipped}/VERSION", schema_version(schema) + "\n")
         print("The {schema["name"]}'s conversations are kept as {target} ships them, in {shipped}.")
 
+    for file in API_BASELINE_FILES:
+        $`cp {file["current"]} {file["shipped"]}`
+
     message = "chore: {target}\n\nWhat somebody updating has to know is in\n{notes}, which the release\nworkflow puts above the install lines.\n"
     for schema in SCHEMAS:
         file = schema["baseline"]
@@ -370,7 +376,7 @@ if not committed:
     message += "\nThe cask names {target} and still carries {latest}'s checksum, marked\nas such, until the notarized build gives its own.\n"
     message_file = quiet $`mktemp`.stdout.trim()
     write_file(message_file, message)
-    baselines = [schema["baseline"] for schema in SCHEMAS]
+    baselines = [schema["baseline"] for schema in SCHEMAS] + [file["shipped"] for file in API_BASELINE_FILES]
     shipped = [schema["shipped"] for schema in SHIPPED]
     $`git add Cargo.toml Cargo.lock {CASK} {baselines} {shipped} {notes}`
     $`git commit -q -F {message_file} -- Cargo.toml Cargo.lock {CASK} {baselines} {shipped} {notes}`

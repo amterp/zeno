@@ -32,7 +32,6 @@
                         "pane.clear",
                         "pane.close",
                         "pane.compact",
-                        "pane.guards",
                         "pane.new",
                         "pane.new_canvas",
                         "pane.read_canvas",
@@ -45,7 +44,7 @@
                         "plugin.run_command"
                       ],
                       "topics": ["TOPIC_PANES", "TOPIC_MACHINES", "TOPIC_MESSAGES", "TOPIC_ATTENTION", "TOPIC_PLACES", "TOPIC_PLUGINS"],
-                      "options": ["msg.post.answer_in_words", "msg.post.recommended", "msg.post.no_reply", "pane.reopen.machine", "msg.post.delivery"],
+                      "options": ["msg.post.answer_in_words", "msg.post.recommended", "msg.post.no_reply", "pane.reopen.machine", "msg.post.delivery", "pane.guards"],
                       "fields": ["pane.session_transcript", "msg.post.recipient_outcomes", "machines.linked", "groups.linked", "machines.ssh_links", "pane.facts.context_tokens", "pane.rest", "pane.last_input_at_ms", "pane.context_generation", "msg.post.via_plugin", "pane.program_status"]
                     }
                   }

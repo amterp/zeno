@@ -4,6 +4,7 @@
 //! generates its own bindings from the schema.
 
 pub mod connection;
+pub mod features;
 pub mod json;
 pub mod version;
 

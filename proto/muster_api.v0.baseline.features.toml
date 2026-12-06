@@ -1,0 +1,21 @@
+# Field entries advertised by API 0.7 in v0.30.0.
+
+[[options]]
+field = "muster.api.NewPost.recommended"
+minor = 3
+entry = "msg.post.recommended"
+
+[[options]]
+field = "muster.api.NewPost.no_reply"
+minor = 5
+entry = "msg.post.no_reply"
+
+[[fields]]
+field = "muster.api.Pane.session_transcript"
+minor = 7
+entry = "pane.session_transcript"
+
+[[fields]]
+field = "muster.api.Posted.recipient_outcomes"
+minor = 7
+entry = "msg.post.recipient_outcomes"

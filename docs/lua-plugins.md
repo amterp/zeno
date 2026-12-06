@@ -1524,9 +1524,9 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    and `TypeWhenReady`, each with `operation`, `expect` and `unless`, `pane:cancel`,
    `intent.ended`, the thread that carries them, and `MemberHolding` between machines.
    **Built**, on protocol 1.20 and API 0.8, neither shipped. It differs from the sections above
-   in these ways. Welcome lists `pane.guards`, `pane.context_generation` and
-   `msg.post.via_plugin`. The daemon protocol has no `PaneRequest` arm for `TypeWhenReady` or
-   `CloseOrphan`: the `verbs` thread calls the session itself, and nothing else asks for them. A
+   in these ways. Welcome lists `pane.guards` in `features.options` and `pane.context_generation`
+   and `msg.post.via_plugin` in `features.fields`. The `verbs` thread calls the session directly
+   for `TypeWhenReady` and `CloseOrphan`, so these take no daemon protocol `PaneRequest` arm. A
    person's compaction outranks a plugin's: while any compaction, clear or follow-up is queued a
    plugin's is refused `pending`, and a person's or a program's ask replaces what is queued, which
    ends `superseded`. `Cause` names no plugin, since the API has no event field for one, so the

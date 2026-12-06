@@ -1,0 +1,4 @@
+# Each row covers a protobuf field introduced above the oldest API minor served. Put request
+# options in [[options]] and answer and event fields in [[fields]]. Each row has a fully
+# qualified field name, the minor that added it, and the entry in Welcome that covers it.
+# API 0.8 is the current floor, so there are no rows yet.

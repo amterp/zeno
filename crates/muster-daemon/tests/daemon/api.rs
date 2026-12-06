@@ -52,31 +52,7 @@ fn an_api_client_is_welcomed_by_its_own_version_whatever_the_internal_one_says()
     assert!(!machine.name.is_empty());
     assert!(!machine.version.is_empty());
     let features = machine.features.as_ref().expect("its features");
-    let requests = [
-        "api.read_pane",
-        "api.subscribe",
-        "msg.ack",
-        "msg.history",
-        "msg.post",
-        "msg.wake_again",
-        "pane.clear",
-        "pane.close",
-        "pane.compact",
-        "pane.guards",
-        "pane.new",
-        "pane.new_canvas",
-        "pane.read_canvas",
-        "pane.reopen",
-        "pane.restart",
-        "pane.send",
-        "pane.type_when_ready",
-        "pane.write_canvas",
-        "plugin.run_action",
-        "plugin.run_command",
-    ];
-    assert_eq!(features.requests, requests);
-    let topics: Vec<i32> = every_topic().iter().map(|topic| (*topic).into()).collect();
-    assert_eq!(features.topics, topics);
+    crate::api_features::verify_welcome(features);
 }
 
 /// The kind is read before either schema's other fields: an API Hello stays readable whatever

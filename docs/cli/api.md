@@ -37,11 +37,11 @@ oldest version it still serves, and a newer minor too, saying its own version in
 client then checks that it can read that daemon. A release that changes the schema raises the minor
 once. A daemon that speaks 0.8 serves clients from 0.8 onward.
 Until Muster's 1.0 the API is 0.x and a minor may break clients; the release notes say when one
-does. `Welcome.machine.features` lists the requests, topics, and request options this daemon
-serves. Since 0.7, `features.fields` lists response fields and read-side capabilities added in a
-later minor whose absence or zero value would otherwise be ambiguous between an older daemon and
-unset data (one entry per cohesive capability; fields already implied by `requests` or `topics`, or
-self-describing when present like `Pane.conversation`, do not take an entry).
+does. `Welcome.machine.features` lists every request and topic this daemon serves. A field added
+to an existing request has an entry in `features.options` as `<request>.<field>`. A field added to
+an existing answer or event is covered by an entry in `features.fields`, which can cover several
+fields introduced together. The registry in `proto/muster_api.features.toml` tracks these entries
+for additions above the oldest minor served.
 
 ## A first session
 
@@ -222,7 +222,7 @@ empty prompt, never in the middle of a turn. A pane running no agent, or one who
 cannot compact, is refused. A compaction already queued for the pane is replaced, and ends
 `superseded`.
 
-Since 0.8, `guards` (`pane.guards` in `features.requests`) say what must still hold, so a client
+Since 0.8, `guards` (`pane.guards` in `features.options`) say what must still hold, so a client
 that decided from an earlier read acts only if nothing has moved since. `expect` names fields of
 the pane with the values the client read: `session`, `harness`, `maker`, `state`,
 `compacting_itself` and `context_generation`, and `absent` lists the ones the pane must not have.

@@ -42,7 +42,7 @@ use crate::control::{Budget, Farewell, Outbox};
 use crate::session::Shared;
 
 /// Every request this daemon serves, by the name a client tests for in Welcome's features.
-const REQUESTS: [&str; 20] = [
+const REQUESTS: [&str; 19] = [
     "api.read_pane",
     "api.subscribe",
     "msg.ack",
@@ -52,7 +52,6 @@ const REQUESTS: [&str; 20] = [
     "pane.clear",
     "pane.close",
     "pane.compact",
-    "pane.guards",
     "pane.new",
     "pane.new_canvas",
     "pane.read_canvas",
@@ -81,9 +80,8 @@ const TOPICS: [api::Topic; 6] = [
 const PEER_TOPICS: [api::Topic; 3] =
     [api::Topic::Panes, api::Topic::Machines, api::Topic::Messages];
 
-/// Every option of a request that came in a later minor than the request: what a client of that
-/// minor tests for before relying on it, since a daemon before it refuses or misreads it.
-const OPTIONS: [&str; 5] = [
+/// Request capabilities already supported at the API floor.
+const BASE_OPTIONS: [&str; 6] = [
     // 0.3: `msg.post` answering a question with no answer picked, in its own words.
     "msg.post.answer_in_words",
     // 0.3: `msg.post` naming the offered answer its author recommends.
@@ -94,6 +92,23 @@ const OPTIONS: [&str; 5] = [
     "pane.reopen.machine",
     // 0.8: `msg.post` asking to reach its addressees once they are idle.
     "msg.post.delivery",
+    // 0.8: compactions, clears and queued lines can carry guards.
+    "pane.guards",
+];
+
+/// Read-side capabilities already supported at the API floor.
+const BASE_FIELDS: [&str; 11] = [
+    "pane.session_transcript",
+    "msg.post.recipient_outcomes",
+    "machines.linked",
+    "groups.linked",
+    "machines.ssh_links",
+    "pane.facts.context_tokens",
+    "pane.rest",
+    "pane.last_input_at_ms",
+    "pane.context_generation",
+    "msg.post.via_plugin",
+    "pane.program_status",
 ];
 
 /// The longest correlation id a request may carry, which the schema promises. Its answer and its
@@ -115,25 +130,23 @@ pub(crate) const BUDGET_SAID: &str = "MUSTER_DAEMON_API_BUDGET";
 
 /// What this daemon serves, as Welcome and each machine in a snapshot say it.
 pub(crate) fn features() -> api::Features {
+    let manifest = api::features::manifest();
     api::Features {
         requests: REQUESTS.iter().map(ToString::to_string).collect(),
         topics: TOPICS.iter().map(|topic| (*topic).into()).collect(),
-        options: OPTIONS.iter().map(ToString::to_string).collect(),
-        fields: vec![
-            "pane.session_transcript".into(),
-            "msg.post.recipient_outcomes".into(),
-            // 0.8: other machines' panes, and requests carried to them.
-            "machines.linked".into(),
-            "groups.linked".into(),
-            "machines.ssh_links".into(),
-            "pane.facts.context_tokens".into(),
-            "pane.rest".into(),
-            "pane.last_input_at_ms".into(),
-            "pane.context_generation".into(),
-            "msg.post.via_plugin".into(),
-            "pane.program_status".into(),
-        ],
+        options: feature_names(&BASE_OPTIONS, &manifest.options),
+        fields: feature_names(&BASE_FIELDS, &manifest.fields),
     }
+}
+
+fn feature_names(base: &[&str], added: &[api::features::Feature]) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    base.iter()
+        .copied()
+        .chain(added.iter().map(|row| row.entry.as_str()))
+        .filter(|name| seen.insert(*name))
+        .map(str::to_string)
+        .collect()
 }
 
 /// Test-only: the API version this daemon says it speaks, as `0.3`, in its Welcome and in the
