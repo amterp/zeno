@@ -149,6 +149,8 @@ end
 -- An operation's name is the plugin's and not the pane's, so this is `muster.cancel` said where
 -- the pane is at hand.
 function pane_methods:cancel(operation) raw.cancel_operation("pane:cancel", operation) end
+function pane_methods:forget(operation) raw.forget_operation("pane:forget", operation) end
+function pane_methods:intent(operation) return raw.intent("pane:intent", operation) end
 function pane_methods:close_orphan(opts)
   return raw.call("close_orphan", self.id, copied(opts, "pane:close_orphan"))
 end
@@ -170,37 +172,18 @@ function pane_methods:emit(namespace, name, value)
   return raw.emit(namespace, name, self.id, value)
 end
 
-local pane_filters = {
-  owned = function(pane, want) return pane.owned == want end,
-  harness = function(pane, want) return pane.harness == want end,
-  state = function(pane, want) return pane.state == want end,
-  maker = function(pane, want) return pane.maker == id_of(want) end,
-  helper = function(pane, want) return (pane.maker ~= nil) == want end,
-  directory = function(pane, want)
-    if want:sub(1, 2) == "~/" then want = raw.machine().home .. want:sub(2) end
-    if want:sub(-1) == "/" then want = want:sub(1, -2) end
-    return pane.directory == want or pane.directory:sub(1, #want + 1) == want .. "/"
-  end,
-}
+-- A filter may name a maker by the pane a read returned. Rust is given its id.
+local function filter_arg(filter)
+  if type_(filter) ~= "table" then return filter end
+  local copy = {}
+  for key, value in pairs_(filter) do copy[key] = value end
+  copy.maker = id_of(copy.maker)
+  return copy
+end
 
 local function panes(filter)
-  if filter ~= nil and type_(filter) ~= "table" then
-    error_("muster.panes: expected a table of filters", 2)
-  end
-  for key in pairs_(filter or {}) do
-    if not pane_filters[key] then
-      error_("muster.panes: `" .. tostring(key) .. "` is not a filter. The filters are owned, "
-        .. "harness, state, directory, maker and helper", 2)
-    end
-  end
   local found = {}
-  for _, data in ipairs_(raw.panes()) do
-    local keep = true
-    for key, want in pairs_(filter or {}) do
-      if not pane_filters[key](data, want) then keep = false end
-    end
-    if keep then found[#found + 1] = pane_from(data) end
-  end
+  for _, data in ipairs_(raw.panes(filter_arg(filter))) do found[#found + 1] = pane_from(data) end
   return found
 end
 
@@ -245,6 +228,15 @@ local function runs_of(spec, path, runs)
   return data
 end
 
+-- A timer as a plugin holds it. `timer:cancel()` and `timer.cancel()` both work.
+local function timer(id)
+  return { cancel = function() raw.cancel(id) end }
+end
+
+local function watch(index)
+  return { run = function(_, about) return raw.watch_run(index, id_of(about)) end }
+end
+
 local live = {
   person = function() return readonly(raw.person(), "muster.person") end,
   machine = function() return readonly(raw.machine(), "muster.machine") end,
@@ -256,10 +248,25 @@ muster = setmetatable_({
   plugin = readonly(raw.plugin, "muster.plugin"),
 
   on = raw.on,
-  every = raw.every,
-  after = function(duration, handler)
-    local id = raw.after(duration, handler)
-    return { cancel = function() raw.cancel(id) end }
+  every = function(duration, handler) return timer(raw.every(duration, handler)) end,
+  after = function(duration, handler) return timer(raw.after(duration, handler)) end,
+  at = function(at_ms, handler) return timer(raw.at(at_ms, handler)) end,
+  watch_panes = function(kinds, filter, handler)
+    if type_(handler) ~= "function" then
+      error_("muster.watch_panes: expected kinds, a filter and a function", 2)
+    end
+    -- A pane that closed between the change and the run has nothing to judge.
+    return watch(raw.watch(kinds, true, filter_arg(filter), function(id)
+      local about = pane_from(raw.pane(id))
+      if about ~= nil then return handler(about) end
+    end))
+  end,
+  watch = function(kinds, handler) return watch(raw.watch(kinds, false, nil, handler)) end,
+  again = function(opts)
+    opts = copied(opts, "muster.again")
+    opts.pane = id_of(opts.pane)
+    opts.panes = filter_arg(opts.panes)
+    return raw.again(opts)
   end,
   action = function(name, spec, handler)
     return raw.action(name, spec, with_pane(handler, "muster.action"))
@@ -304,6 +311,8 @@ muster = setmetatable_({
   end,
   wake_again = function(opts) return raw.call("wake_again", nil, copied(opts, "muster.wake_again")) end,
   cancel = function(operation) raw.cancel_operation("muster.cancel", operation) end,
+  forget = function(operation) raw.forget_operation("muster.forget", operation) end,
+  intent = function(operation) return raw.intent("muster.intent", operation) end,
 
   store = store_for(nil),
   schedule = function(opts)

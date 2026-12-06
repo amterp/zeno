@@ -199,3 +199,28 @@ fn a_timer_that_replaces_one_waiting_on_a_closed_pane_does_not_wait() {
     bench.advance(5 * SECOND);
     assert_eq!(bench.printed(), ["k at 20"]);
 }
+
+#[test]
+fn a_timer_set_for_a_time_runs_then_and_each_timer_can_be_cancelled() {
+    crate::harness::passes(
+        "local function say(what) return function() muster.emit('test', what, {}) end end
+         muster.at(muster.now_ms() + 30000, say('at'))
+         muster.at(muster.now_ms() - 1000, say('past'))
+         muster.at(muster.now_ms() + 10000, say('cancelled at')):cancel()
+         muster.after('10s', say('cancelled after')).cancel()
+         local every = muster.every('20s', say('every'))
+         muster.on('pane.opened', function() every:cancel() end)",
+        "t.case('timers', function()
+           local function said()
+             local names = {}
+             for _, event in ipairs(t.emitted()) do names[#names + 1] = event.name end
+             return names
+           end
+           t.advance('30s')
+           t.eq(said(), { 'past', 'every', 'at' })
+           t.pane{ callsign = 'otter' }
+           t.advance('1h')
+           t.eq(said(), { 'past', 'every', 'at' })
+         end)",
+    );
+}

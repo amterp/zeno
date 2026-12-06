@@ -82,6 +82,8 @@ local function judge(pane, used, context)
       local asked = pane:compact{
         operation = operation("threshold", pane, s),
         expect = { context_generation = context }, unless = { "pending" },
+        -- A try nobody answered is asked again as soon as its ending is heard.
+        retry_after = "0s",
       }
       if not asked.outcome then
         s:set("asking", true)
@@ -101,6 +103,7 @@ local function judge(pane, used, context)
   if due then
     if not s:get("nudged") and not s:get("nudging") then
       local posting = muster.post{
+        retry_after = "0s",
         to = pane.id, alone = true, operation = operation("nudge", pane, s),
         expect = { context_generation = context }, unless = { "pending" },
         body = nudge_body(used, nudge, at, pane.can.compact_focus),

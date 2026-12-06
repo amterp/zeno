@@ -16,7 +16,7 @@ fn run(api: &str, init: &str, cases: &str) -> testing::Report {
     testing::run(&source)
 }
 
-fn passes(init: &str, cases: &str) {
+pub(crate) fn passes(init: &str, cases: &str) {
     let report = run("0.2", init, cases);
     assert!(report.passed(), "{}", report.render());
 }
@@ -120,7 +120,7 @@ const CALLS: &str = "muster.on('pane.facts', { scope = 'all' }, function(ev)
   end)";
 
 /// What `CALLS` emitted since the test last looked, each as its name and its value.
-const SAID: &str = "local seen = 0
+pub(crate) const SAID: &str = "local seen = 0
   local function said()
     local all, new = t.emitted(), {}
     for at = seen + 1, #all do new[#new + 1] = { all[at].name, all[at].value } end
@@ -148,6 +148,10 @@ fn a_repeat_meets_the_rule_a_daemon_keeps_for_an_operation() {
            t.finish('c', 'refused', {{ guard = 'session' }})
            t.eq(said(), {{ {{ 'ended', {{ submission = 1, operation = 'c', outcome = 'refused',
              reason = 'guard', guard = 'session', step = 'line' }} }} }})
+           t.facts(otter, {{}})
+           t.expect_no_intent()
+           t.advance('5s')
+           said()
            t.facts(otter, {{}})
            local again = t.expect_intent{{ intent = 'compact', operation = 'c', submission = 2 }}
            t.finish(again, 'done')
@@ -177,6 +181,7 @@ fn a_try_nobody_answers_ends_unknown_at_its_deadline_and_a_repeat_begins_the_nex
            t.advance('1s')
            t.eq(said(), {{ {{ 'ended', {{ submission = 1, operation = 'c', outcome = 'unknown',
              reason = 'no_answer', step = 'line' }} }} }})
+           t.advance('5s')
            t.facts(otter, {{}})
            t.eq(said(), {{ {{ 'called', {{ submission = 2 }} }} }})
            t.finish('c', 'unknown', {{ reason = 'interrupted', step = 'then' }})
@@ -254,6 +259,7 @@ fn a_restart_gives_up_what_this_daemon_had_queued_and_keeps_what_was_done() {
            t.restart()
            t.eq(said(), {{ {{ 'ended', {{ submission = 2, operation = 'c', outcome = 'gave_up',
              reason = 'restarted', step = 'line' }} }} }})
+           t.advance('5s')
            t.facts(otter, {{ model = 'c' }})
            t.facts(otter, {{ model = 'kept' }})
            t.eq(said(), {{

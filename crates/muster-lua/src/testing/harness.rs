@@ -1076,6 +1076,25 @@ impl Harness {
         self.replace_runtime(store, "restored").map_err(|error| format!("t.restart: {error}"))
     }
 
+    /// Loads the plugin again in the runtime it has, as `muster plugin reload` does: its store
+    /// and what the daemon has in flight stay, and its listeners, watches and timers start over.
+    pub fn reload(&mut self) -> Result<(), String> {
+        let id = self.source.id().clone();
+        self.runtime.reload(&id).ok_or_else(|| "t.reload: the plugin is not loaded".to_string())?;
+        self.settle();
+        Ok(())
+    }
+
+    /// How many calls that act reached the daemon, whatever it answered.
+    pub fn calls(&self) -> u64 {
+        self.host.recorded().calls
+    }
+
+    /// Has the daemon refuse each call that would begin a try, for `reason`, until told none.
+    pub fn refuse(&mut self, reason: Option<Reason>) {
+        self.host.recorded().refuse_with = reason;
+    }
+
     /// Hands the plugin's state to a successor, which loads it from what was exported.
     pub fn handoff(&mut self) -> Result<(), String> {
         self.runtime.quiesce();

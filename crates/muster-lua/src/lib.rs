@@ -5,6 +5,7 @@ pub mod check;
 pub mod command;
 mod convert;
 pub mod duration;
+mod filter;
 mod group_defaults;
 pub mod host;
 pub mod loader;
@@ -15,6 +16,7 @@ pub mod runtime;
 mod sandbox;
 pub mod store;
 pub mod testing;
+mod watch;
 
 use std::fmt;
 use std::str::FromStr;

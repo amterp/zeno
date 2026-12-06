@@ -200,7 +200,8 @@ fn a_try_ends_once_and_what_a_repeat_does_follows_from_how() {
     let otter = bench.pane("otter");
     bench.facts(&otter, json!({}));
     bench.finish(1, Ending::guard(GuardWord::Pending));
-    // An ending that did nothing lets the repeat begin the next try.
+    // An ending that did nothing lets the repeat begin the next try, once its wait is over.
+    bench.advance(std::time::Duration::from_secs(5));
     bench.facts(&otter, json!({}));
     bench.finish(2, Ending::done());
     // The operation acted, so every repeat is answered from what is remembered.

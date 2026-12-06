@@ -515,6 +515,32 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
+        "calls",
+        lua.create_function(move |lua, ()| with(lua, &this, |harness| Ok(harness.calls())))?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set("reload", lua.create_function(move |lua, ()| with(lua, &this, Harness::reload))?)?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "refuse",
+        lua.create_function(move |lua, reason: Option<String>| {
+            let reason = match reason.as_deref() {
+                None => None,
+                Some(word) => Some(muster_verbs::Reason::parse(word).ok_or_else(|| {
+                    failed(lua, format!("t.refuse: `{word}` is not a reason a call is refused for"))
+                })?),
+            };
+            with(lua, &this, |harness| {
+                harness.refuse(reason);
+                Ok(())
+            })
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
         "advance",
         lua.create_function(move |lua, length: Value| {
             let length = match &length {

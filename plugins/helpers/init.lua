@@ -138,6 +138,7 @@ local function request_maker(pane, watch, kind, episode, now_ms)
     store:set("maker_draft", draft)
   end
   local telling = pane:tell_maker{
+    retry_after = "0s",
     operation = operation, body = draft.body,
     expect = pane:expect("maker", "state", "turn", "rest", "block", "wait", "unread_input"),
     unless = { "out_of_reach" },
@@ -168,6 +169,7 @@ local function escalate(pane, watch, episode, limit_ms, now_ms)
       .. "`muster pane show --pane %s` brings it forward.",
     shown(pane), maker and shown(maker) or pane.maker, span(now_ms - pane.block_since_ms), name(pane))
   local telling = muster.tell_person{
+    retry_after = "0s",
     operation = "escalate:" .. pane.id .. ":" .. pane.block.number,
     about = pane.id, expect = pane:expect("block"), body = body,
   }
@@ -243,6 +245,7 @@ local function close_orphan(pane, now_ms)
     return false
   end
   local closing = pane:close_orphan{
+    retry_after = "0s",
     -- An orphan whose maker closed unseen has no number, and is closed once.
     operation = "close:" .. pane.id .. ":" .. (pane.orphan.number or 0),
     expect = pane:expect("orphan", "rest"),
@@ -292,6 +295,7 @@ local function orphan_notice(orphan, now_ms)
   end
   -- The key names the maker and which closing of it, so it is the notice's operation too.
   local telling = muster.tell_person{
+    retry_after = "0s",
     operation = key, about = orphan.maker, body = draft,
     expect = { orphan = { maker_closing = orphan.maker_closing } },
   }

@@ -22,13 +22,16 @@ use crate::breaker::Breaker;
 use crate::command::{ActionSpec, CommandSpec};
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua, mark_array};
 use crate::duration;
+use crate::filter::Filter;
 use crate::host::{
-    Called, Clock, Decoration, DecorationKind, Delivery, Guards, Host, Intent, Json, JsonMap, Kind,
+    Clock, Decoration, DecorationKind, Delivery, Guards, Host, Intent, Json, JsonMap, Kind,
     Observation, PluginId, Publication, Refused, Subject, Tone, TypedAs, World, caps, pane_facts,
 };
 use crate::loader::PluginSource;
+use crate::operations::{self, Calling, Operation, Retry, WatchRun};
 use crate::sandbox;
 use crate::store::{Kept, StoredTimer};
+use crate::watch::Watch;
 
 /// How often the instruction hook runs.
 const HOOK_EVERY: u32 = 10_000;
@@ -41,6 +44,7 @@ pub struct Limits {
     pub init_instructions: u64,
     /// Measured, and a handler found past it is interrupted at the next hook.
     pub handler_wall: Duration,
+    /// Listeners and watches together.
     pub listeners: usize,
     pub timers: usize,
     pub actions: usize,
@@ -253,6 +257,10 @@ impl Settled {
 pub(crate) struct State {
     pub(crate) phase: Phase,
     pub(crate) listeners: Vec<Listener>,
+    pub(crate) watches: Vec<Watch>,
+    /// The run of a watch that is running now, which `muster.again` asks for and whose calls
+    /// are its own to hear the ending of.
+    pub(crate) running_watch: Option<WatchRun>,
     pub(crate) tickers: Vec<Ticker>,
     pub(crate) actions: Vec<Action>,
     pub(crate) commands: Vec<Command>,
@@ -298,6 +306,8 @@ impl Shared {
         let state = State {
             phase: Phase::Idle,
             listeners: Vec::new(),
+            watches: Vec::new(),
+            running_watch: None,
             tickers: Vec::new(),
             actions: Vec::new(),
             commands: Vec::new(),
@@ -346,7 +356,7 @@ impl Shared {
         state.budget.spent = None;
     }
 
-    fn world(&self) -> Arc<World> {
+    pub(crate) fn world(&self) -> Arc<World> {
         let mut state = self.state();
         if let Some(world) = &state.world {
             return Arc::clone(world);
@@ -376,27 +386,33 @@ fn done(value: Value) -> MultiValue {
     MultiValue::from_vec(vec![value])
 }
 
-/// The intent a call of a verb returns: how that piece of work stands as the call returns.
+/// The intent a call of a verb returns, and a read by name: how that piece of work stands
+/// (`docs/contracts.md`, section 5.4). `repeat` says nothing was submitted for it now, which is
+/// what marks a remembered `done` as `already`.
 fn intent_table(
     lua: &Lua,
     operation: &str,
-    intent: &str,
-    pane: Option<&str>,
-    called: &Called,
+    known: &Operation,
+    repeat: bool,
 ) -> mlua::Result<Table> {
     let table = lua.create_table()?;
     table.set("operation", operation)?;
-    table.set("intent", intent)?;
-    table.set("pane", pane)?;
-    table.set("submission", called.submission)?;
-    if let Some(ending) = &called.ending {
+    table.set("intent", known.work.verb.as_str())?;
+    table.set("pane", known.pane.as_deref())?;
+    table.set("submission", known.submission)?;
+    if let Some(ending) = &known.ending {
         table.set("outcome", ending.outcome.as_str())?;
         table.set("step", ending.step.as_str())?;
         table.set("reason", ending.reason.map(muster_verbs::Reason::as_str))?;
         table.set("guard", ending.guard.map(muster_verbs::GuardWord::as_str))?;
-        if ending.already {
+        if ending.already || (repeat && ending.outcome == muster_verbs::Outcome::Done) {
             table.set("already", true)?;
         }
+    }
+    table.set("attempt", known.attempt)?;
+    table.set("retry_at_ms", known.retry_at_ms)?;
+    if !known.data.is_null() {
+        table.set("data", json_to_lua(lua, &known.data)?)?;
     }
     Ok(table)
 }
@@ -405,6 +421,16 @@ fn intent_table(
 /// over at a reload and name work that is still in flight.
 fn unnamed_operation(now_ms: u64) -> String {
     format!("#{:016x}", RandomState::new().hash_one(now_ms))
+}
+
+fn operation_arg(what: &str, operation: &Value) -> mlua::Result<String> {
+    match operation {
+        Value::String(operation) => Ok(operation.to_string_lossy()),
+        other => Err(wrong(format!(
+            "{what}: expected the operation's name, and was given a {}",
+            other.type_name()
+        ))),
+    }
 }
 
 /// The fields of a pane `expect` can name, in the order a message lists them.
@@ -781,6 +807,50 @@ impl Opts {
         Ok(Guards { expect, unless, give_up_after_ms })
     }
 
+    /// When a repeat may submit the next try: `retry_after`, a duration or `false` for never, or
+    /// `retry_at_ms`, a time.
+    fn retry(&mut self) -> mlua::Result<Retry> {
+        let after = match self.take("retry_after") {
+            None => None,
+            Some(Json::Bool(false)) => Some(Retry::Never),
+            Some(Json::String(text)) => {
+                let length = duration::parse(&text)
+                    .map_err(|error| wrong(format!("{}: `retry_after`: {error}", self.what)))?;
+                Some(Retry::AfterMs(u64::try_from(length.as_millis()).unwrap_or(u64::MAX)))
+            }
+            Some(other) => {
+                return Err(wrong(format!(
+                    "{}: `retry_after` is {other}, and it is a duration such as \"1m\", or false \
+                     for never",
+                    self.what
+                )));
+            }
+        };
+        match (after, self.whole("retry_at_ms")?) {
+            (Some(_), Some(_)) => Err(wrong(format!(
+                "{}: give `retry_after`, a duration, or `retry_at_ms`, a time, and not both",
+                self.what
+            ))),
+            (Some(retry), None) => Ok(retry),
+            (None, Some(at_ms)) => Ok(Retry::AtMs(at_ms)),
+            (None, None) => Ok(Retry::Backoff),
+        }
+    }
+
+    /// What the call wants handed back with the intent, within its limit.
+    fn data(&mut self) -> mlua::Result<Json> {
+        let data = self.take("data").unwrap_or(Json::Null);
+        let size_bytes = serde_json::to_vec(&data).map_or(usize::MAX, |encoded| encoded.len());
+        if size_bytes > operations::DATA_BYTES {
+            return Err(wrong(format!(
+                "{}: `data` is {size_bytes} bytes as JSON, and an intent carries at most {}",
+                self.what,
+                operations::DATA_BYTES
+            )));
+        }
+        Ok(data)
+    }
+
     fn done(self) -> mlua::Result<()> {
         match self.fields.keys().next() {
             Some(unknown) => {
@@ -833,7 +903,7 @@ pub(crate) fn plugin_event_parts(name: &str) -> Option<[&str; 3]> {
     (parts.next().is_none() && names.into_iter().all(is_name)).then_some(names)
 }
 
-fn listener_pattern(kind: &str) -> mlua::Result<Pattern> {
+fn listener_pattern(what: &str, kind: &str) -> mlua::Result<Pattern> {
     let known = || Kind::NAMED.iter().map(|kind| kind.name()).collect::<Vec<_>>().join(", ");
     if let Some(prefix) = kind.strip_suffix('*') {
         let matches_any = prefix.ends_with('.')
@@ -843,7 +913,7 @@ fn listener_pattern(kind: &str) -> mlua::Result<Pattern> {
             Ok(Pattern::Prefix(prefix.to_string()))
         } else {
             Err(wrong(format!(
-                "muster.on: no kind of event matches `{kind}`. The kinds are {}",
+                "{what}: no kind of event matches `{kind}`. The kinds are {}",
                 known()
             )))
         };
@@ -857,7 +927,7 @@ fn listener_pattern(kind: &str) -> mlua::Result<Pattern> {
         Ok(Pattern::Exact(kind.to_string()))
     } else {
         Err(wrong(format!(
-            "muster.on: `{kind}` is not a kind of event. The kinds are {}, and \
+            "{what}: `{kind}` is not a kind of event. The kinds are {}, and \
              plugin.<id>.<namespace>.<name> for another plugin's",
             known()
         )))
@@ -1193,7 +1263,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 _ => (second, third),
             };
             let func = function_arg("muster.on", func)?;
-            let pattern = listener_pattern(&kind)?;
+            let pattern = listener_pattern("muster.on", &kind)?;
             let mut opts = Opts::new("muster.on", &opts)?;
             let scope_all = match opts.string("scope")?.as_deref() {
                 None | Some("local") => false,
@@ -1217,13 +1287,140 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             opts.done()?;
             let mut state = this.state();
-            if state.listeners.len() >= this.env.limits().listeners {
+            if state.listeners.len() + state.watches.len() >= this.env.limits().listeners {
                 return Err(wrong(format!(
-                    "muster.on: a plugin may register {} listeners",
+                    "muster.on: a plugin may register {} listeners and watches together",
                     this.env.limits().listeners
                 )));
             }
             state.listeners.push(listener);
+            Ok(())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "watch",
+        located(lua, move |lua, (kinds, with_panes, filter, func): (Value, bool, Value, Value)| {
+            let what = if with_panes { "muster.watch_panes" } else { "muster.watch" };
+            registering(&this, what)?;
+            let kinds = match json_arg(what, &kinds)? {
+                Json::String(kind) => vec![kind],
+                Json::Array(kinds) => kinds
+                    .into_iter()
+                    .map(|kind| match kind {
+                        Json::String(kind) => Ok(kind),
+                        other => Err(wrong(format!("{what}: a kind is a string, and one is {other}"))),
+                    })
+                    .collect::<mlua::Result<_>>()?,
+                Json::Object(none) if none.is_empty() => Vec::new(),
+                other => {
+                    return Err(wrong(format!(
+                        "{what}: expected a kind of event or a list of them, and was given {other}"
+                    )));
+                }
+            };
+            let patterns = kinds
+                .iter()
+                .map(|kind| listener_pattern(what, kind))
+                .collect::<mlua::Result<Vec<_>>>()?;
+            let filter = if with_panes {
+                Some(Filter::parse(what, &json_arg(what, &filter)?).map_err(wrong)?)
+            } else {
+                None
+            };
+            let func = function_arg(what, func)?;
+            let at = caller(lua);
+            let label = format!("{}({})", what.trim_start_matches("muster."), kinds.join(", "));
+            let mut state = this.state();
+            if state.listeners.len() + state.watches.len() >= this.env.limits().listeners {
+                return Err(wrong(format!(
+                    "{what}: a plugin may register {} listeners and watches together",
+                    this.env.limits().listeners
+                )));
+            }
+            state.watches.push(Watch::new(patterns, filter, label, at, func));
+            Ok(state.watches.len() - 1)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "watch_run",
+        located(lua, move |_, (index, pane): (usize, Option<String>)| {
+            let mut state = this.state();
+            let Some(watch) = state.watches.get_mut(index) else {
+                return Err(wrong("watch:run: this is not a watch"));
+            };
+            match (watch.has_panes(), &pane) {
+                (true, None) => {
+                    return Err(wrong("watch:run: name the pane to run the watch for"));
+                }
+                (false, Some(_)) => {
+                    return Err(wrong("watch:run: a `muster.watch` watch runs for no pane"));
+                }
+                _ => {}
+            }
+            watch.mark(pane);
+            Ok(())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "again",
+        located(lua, move |_, opts: Value| {
+            let what = "muster.again";
+            let Some(run) = this.state().running_watch.clone() else {
+                return Err(wrong(
+                    "muster.again is called inside a watch, and asks for one more run of it",
+                ));
+            };
+            let mut opts = Opts::new(what, &opts)?;
+            let at_ms = match (opts.duration("after")?, opts.whole("at_ms")?) {
+                (Some(_), Some(_)) => {
+                    return Err(wrong(
+                        "muster.again: give `after`, a duration, or `at_ms`, a time, and not both",
+                    ));
+                }
+                (Some(after), None) => Some(
+                    this.env
+                        .clock
+                        .now_ms()
+                        .saturating_add(u64::try_from(after.as_millis()).unwrap_or(u64::MAX)),
+                ),
+                (None, at_ms) => at_ms,
+            };
+            let pane = opts.string("pane")?;
+            let filter = match opts.take("panes") {
+                Some(filter) => Some(Filter::parse(what, &filter).map_err(wrong)?),
+                None => None,
+            };
+            opts.done()?;
+            if at_ms.is_none() && pane.is_none() && filter.is_none() {
+                return Err(wrong(
+                    "muster.again: say when: `at_ms` or `after`, `pane`, or `panes`",
+                ));
+            }
+            let world = (pane.is_some() || filter.is_some()).then(|| this.world());
+            let pane = match (pane, &world) {
+                (Some(pane), Some(world)) => {
+                    // A pane that is gone is still heard of when it reopens.
+                    Some(world.pane(&pane).map_or(pane, |open| open.id.clone()))
+                }
+                _ => None,
+            };
+            let mut state = this.state();
+            let Some(watch) = state.watches.get_mut(run.watch) else { return Ok(()) };
+            if let Some(at_ms) = at_ms {
+                watch.again_at(&run.pane, at_ms);
+            }
+            if let Some(pane) = pane {
+                watch.again_pane(&run.pane, pane).map_err(wrong)?;
+            }
+            if let (Some(filter), Some(world)) = (filter, &world) {
+                watch.again_filter(&run.pane, filter, world).map_err(wrong)?;
+            }
             Ok(())
         })?,
     )?;
@@ -1266,6 +1463,47 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             })?,
         )?;
     }
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "at",
+        located(lua, move |lua, (at_ms, func): (Value, Value)| {
+            let at_ms = match at_ms {
+                Value::Integer(at_ms) => u64::try_from(at_ms).ok(),
+                // A time worked out in Lua may be a float that holds a whole number.
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                Value::Number(at_ms) if at_ms >= 0.0 && at_ms.fract() == 0.0 => Some(at_ms as u64),
+                _ => None,
+            };
+            let Some(at_ms) = at_ms else {
+                return Err(wrong(
+                    "muster.at: expected a time in milliseconds, as `muster.now_ms()` gives",
+                ));
+            };
+            let func = function_arg("muster.at", func)?;
+            let at = caller(lua);
+            let wait = Duration::from_millis(at_ms.saturating_sub(this.env.clock.now_ms()));
+            let now = this.env.clock.monotonic();
+            let mut state = this.state();
+            if state.tickers.len() >= this.env.limits().timers {
+                return Err(wrong(format!(
+                    "muster.at: a plugin may hold {} timers at once",
+                    this.env.limits().timers
+                )));
+            }
+            state.next_ticker += 1;
+            let id = state.next_ticker;
+            state.tickers.push(Ticker {
+                id,
+                due: now + wait,
+                every: None,
+                label: format!("at({at_ms})"),
+                at,
+                func,
+            });
+            Ok(id)
+        })?,
+    )?;
 
     let this = Arc::clone(shared);
     raw.set(
@@ -1356,10 +1594,17 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "panes",
-        located(lua, move |lua, ()| {
+        located(lua, move |lua, filter: Value| {
+            let what = "muster.panes";
+            let filter = match &filter {
+                Value::Nil => Filter::default(),
+                Value::Table(_) => Filter::parse(what, &json_arg(what, &filter)?).map_err(wrong)?,
+                _ => return Err(wrong("muster.panes: expected a table of filters")),
+            };
             let world = this.world();
             let panes = lua.create_table()?;
-            for pane in &world.panes {
+            for pane in world.panes.iter().filter(|pane| filter.matches(pane, &world.machine.home))
+            {
                 let pane = serde_json::to_value(pane).map_err(mlua::Error::external)?;
                 panes.raw_push(json_to_lua(lua, &pane)?)?;
             }
@@ -1459,30 +1704,63 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             let mut opts = Opts::new(&what, &opts)?;
             let operation = opts.string("operation")?;
+            let retry = opts.retry()?;
+            let data = opts.data()?;
             let now_ms = this.env.clock.now_ms();
             let intent = intent_from(&name, pane, &mut opts, now_ms)?;
             opts.done()?;
             if operation.as_deref() == Some("") {
                 return Err(wrong(format!("{what}: `operation` is a name, and is empty")));
             }
+            let unnamed = operation.is_none();
             let operation = operation.unwrap_or_else(|| unnamed_operation(now_ms));
-            let about = intent.pane().map(str::to_string);
-            let mut fields = BTreeMap::from([
-                ("intent".to_string(), intent.name().to_string()),
-                ("operation".to_string(), operation.clone()),
-            ]);
-            if let Some(pane) = &about {
-                fields.insert("pane".to_string(), pane.clone());
-            }
-            let called = this.env.host().call(this.id(), &operation, intent);
-            if let Some(submission) = called.submission {
-                fields.insert("submission".to_string(), submission.to_string());
-            }
-            if let Some(ending) = &called.ending {
-                fields.insert("outcome".to_string(), ending.outcome.as_str().to_string());
-            }
-            this.log(LogLevel::Info, "plugin.intent", fields);
-            intent_table(lua, &operation, &name, about.as_deref(), &called)
+            let call = operations::Call {
+                work: intent.work(),
+                pane: intent.pane().map(str::to_string),
+                retry,
+                data,
+                unnamed,
+                watch: this.state().running_watch.clone(),
+            };
+            // The runtime answers a repeat itself: only a name that is new, or whose last try
+            // allows another now, reaches the daemon (section 5.4).
+            let calling = this.state().kept.operations().calling(&operation, &call.work, now_ms);
+            let (left, repeat) = match calling {
+                Calling::Reused => {
+                    let refused =
+                        crate::host::Called::refused(muster_verbs::Reason::OperationReused);
+                    let mut apart = operations::Operations::default();
+                    (apart.called(&operation, call, &refused, now_ms), false)
+                }
+                Calling::Remembered => {
+                    let mut state = this.state();
+                    state.kept.operations_mut().repeated_by(&operation, call.watch);
+                    let Some(known) = state.kept.operations().get(&operation) else {
+                        return Err(wrong(format!("{what}: the operation was forgotten mid-call")));
+                    };
+                    (known.clone(), true)
+                }
+                Calling::Submit => {
+                    let called = this.env.host().call(this.id(), &operation, intent);
+                    let mut fields = BTreeMap::from([
+                        ("intent".to_string(), name.clone()),
+                        ("operation".to_string(), operation.clone()),
+                    ]);
+                    if let Some(pane) = &call.pane {
+                        fields.insert("pane".to_string(), pane.clone());
+                    }
+                    if let Some(submission) = called.submission {
+                        fields.insert("submission".to_string(), submission.to_string());
+                    }
+                    if let Some(ending) = &called.ending {
+                        fields.insert("outcome".to_string(), ending.outcome.as_str().to_string());
+                    }
+                    this.log(LogLevel::Info, "plugin.intent", fields);
+                    let mut state = this.state();
+                    (state.kept.operations_mut().called(&operation, call, &called, now_ms), false)
+                }
+            };
+            intent_table(lua, &operation, &left, repeat)
         })?,
     )?;
 
@@ -1490,14 +1768,38 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "cancel_operation",
         located(lua, move |_, (what, operation): (String, Value)| {
-            let Value::String(operation) = operation else {
-                return Err(wrong(format!(
-                    "{what}: expected the operation's name, and was given a {}",
-                    operation.type_name()
-                )));
-            };
-            this.env.host().cancel(this.id(), &operation.to_string_lossy());
+            let operation = operation_arg(&what, &operation)?;
+            this.env.host().cancel(this.id(), &operation);
             Ok(())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "forget_operation",
+        located(lua, move |_, (what, operation): (String, Value)| {
+            let operation = operation_arg(&what, &operation)?;
+            this.env.host().forget(this.id(), &operation);
+            let mut state = this.state();
+            if state.kept.operations().get(&operation).is_some() {
+                state.kept.operations_mut().forget(&operation);
+            }
+            Ok(())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "intent",
+        located(lua, move |lua, (what, operation): (String, Value)| {
+            let operation = operation_arg(&what, &operation)?;
+            let remembered = this.state().kept.operations().get(&operation).cloned();
+            let known = remembered
+                .or_else(|| this.env.host().read(this.id(), &operation).map(Operation::from_bound));
+            match known {
+                Some(known) => Ok(Value::Table(intent_table(lua, &operation, &known, true)?)),
+                None => Ok(Value::Nil),
+            }
         })?,
     )?;
 

@@ -82,6 +82,8 @@ pub struct Recorded {
     pub busy: HashMap<String, Busy>,
     /// Every try a call began, in order.
     pub submissions: Vec<Submission>,
+    /// How many calls reached the host, the ones it refused or answered from a binding included.
+    pub calls: u64,
     /// How many submissions a test has already asserted on.
     pub asserted: usize,
     /// The operations a plugin cancelled, in order, and how many a test has looked at.
@@ -114,6 +116,7 @@ impl Default for Recorded {
             holdings: Vec::new(),
             busy: HashMap::new(),
             submissions: Vec::new(),
+            calls: 0,
             asserted: 0,
             cancelled: Vec::new(),
             cancels_seen: 0,
@@ -274,6 +277,7 @@ impl Host for RecordingHost {
 
     fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> Called {
         let mut recorded = self.recorded();
+        recorded.calls += 1;
         // No reason says a host takes nothing at all, and a full queue is the nearest: the
         // call was not taken, and nothing about the work is said.
         if recorded.refuse_all {

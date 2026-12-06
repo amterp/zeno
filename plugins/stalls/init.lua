@@ -122,6 +122,7 @@ end
 local function wake(held, episode, now_ms)
   if episode.saved.wake_at_ms then return end
   local waking = muster.wake_again {
+    retry_after = "0s",
     member = held.member, group = held.group, expect = { holding = guard(held) },
     operation = episode.key .. "/" .. held.first .. "/wake",
   }
@@ -139,6 +140,7 @@ local function tell_poster(held, episode, recipient, now_ms, work_ms)
   if now_ms < next_ms then return schedule(next_ms) end
   local key = episode.key .. "/" .. held.first .. "/" .. recipient
   local telling = muster.post {
+    retry_after = "0s",
     group = held.group, to = recipient, body = notice.poster(held, now_ms, work_ms),
     expect = { holding = guard(held) }, unless = { "out_of_reach" }, operation = key,
   }
@@ -171,6 +173,7 @@ local function escalate(held, episode, now_ms)
   local pane = muster.pane(held.pane)
   local block = facts.activity == "blocked" and pane and pane.block and pane.block.number or nil
   local telling = muster.tell_person {
+    retry_after = "0s",
     about = held.pane, body = notice.person(held, now_ms),
     expect = { holding = guard(held), block = block },
     operation = block and dialog(held.pane, block) or (episode.key .. "/" .. held.first .. "/person"),
@@ -274,6 +277,7 @@ local function judge_block(pane, unread, now_ms)
     kept:set("block_draft", draft)
   end
   local telling = muster.tell_person {
+    retry_after = "0s",
     about = pane, body = draft.body, operation = dialog(pane.id, number),
     expect = pane:expect("block"), unless = { "holding" },
   }

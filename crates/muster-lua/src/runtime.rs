@@ -15,11 +15,13 @@ use crate::command::{ActionSpec, CommandSpec, PaneUse, Parsed};
 use crate::convert::{lua_to_json, map_to_lua};
 use crate::host::{
     Clock, Host, Json, JsonMap, Kind, Observation, PluginId, PluginStore, Publication, Settings,
-    Subject, Wanted, World,
+    Subject, Wanted, World, ending_of,
 };
 use crate::loader::{Layer, PluginSource};
+use crate::operations::WatchRun;
 use crate::plugin::{self, Captured, Env, Limits, Pattern, Phase, Settled, Shared};
 use crate::store::{Kept, StoreError, Stored};
+use crate::watch::Watch;
 use crate::{ApiVersion, PLUGIN_API, PLUGIN_API_MINIMUM};
 
 /// How long a dirty store waits before it is saved, so that a handler writing many keys
@@ -32,6 +34,9 @@ const TIMER_RETRIES: [Duration; 3] =
 /// How many events plugins may emit at each other in answer to one observation. Two plugins
 /// that each answer the other's event would otherwise never stop.
 const EVENTS_PER_DELIVERY: usize = 256;
+/// How many runs of watches one delivery may lead to. A watch that asks for its own run each
+/// time it runs would otherwise never stop.
+const WATCH_RUNS_PER_DELIVERY: usize = 1024;
 
 /// What became of one plugin when the runtime was asked to load it.
 #[derive(Clone, Debug, PartialEq)]
@@ -142,6 +147,9 @@ pub struct PluginStatus {
     pub disabled: Vec<DisabledHandler>,
     pub memory_bytes: usize,
     pub store_bytes: usize,
+    /// How many operations the plugin remembers, and how many it lost to make room.
+    pub operations: usize,
+    pub operations_forgotten: u64,
     pub shadows: Option<Layer>,
 }
 
@@ -285,15 +293,28 @@ struct Slot {
 #[derive(Clone)]
 enum Handler {
     Listener(usize),
+    Watch(usize),
     Ticker { label: String, at: String },
     Action(usize),
     Command(usize),
 }
 
 enum Due {
-    Ticker { slot: usize, id: u64 },
-    Durable { slot: usize, key: String },
-    Save { slot: usize },
+    Ticker {
+        slot: usize,
+        id: u64,
+    },
+    Durable {
+        slot: usize,
+        key: String,
+    },
+    /// A run of one of the plugin's watches has come due by the clock.
+    Watches {
+        slot: usize,
+    },
+    Save {
+        slot: usize,
+    },
 }
 
 #[derive(Default)]
@@ -322,6 +343,8 @@ pub struct Runtime {
     held: VecDeque<Observation>,
     /// Events plugins emitted, waiting for the handler that is running to return.
     emitted: VecDeque<(PluginId, Observation)>,
+    /// The world as watches compare it within one delivery, read when first wanted.
+    world: Option<Arc<World>>,
     /// What a plugin held when it was unloaded and its save failed, for its next load.
     unsaved: HashMap<PluginId, Stored>,
     /// Plugins [`Runtime::disable`] turned off, which no load runs until [`Runtime::enable`].
@@ -396,6 +419,7 @@ impl Runtime {
             quiesced: false,
             held: VecDeque::new(),
             emitted: VecDeque::new(),
+            world: None,
             unsaved: HashMap::new(),
             turned_off: BTreeSet::new(),
             user_off: false,
@@ -515,6 +539,7 @@ impl Runtime {
                 ]),
             );
         }
+        self.settle();
         self.shadowed
             .iter()
             .cloned()
@@ -530,6 +555,7 @@ impl Runtime {
         let (source, shadows) =
             (self.slots[index].source.clone(), self.slots[index].report.shadows);
         self.slots[index] = self.load_one(source, shadows);
+        self.settle();
         Some(self.slots[index].report.clone())
     }
 
@@ -570,6 +596,7 @@ impl Runtime {
             let (source, shadows) =
                 (self.slots[index].source.clone(), self.slots[index].report.shadows);
             self.slots[index] = self.load_one(source, shadows);
+            self.settle();
         }
         Some(self.slots[index].report.clone())
     }
@@ -622,14 +649,14 @@ impl Runtime {
                 continue;
             }
             let settled = settle(&self.slots[index].source, settings);
+            // A watch runs again for a change of settings, so a plugin with one is told.
             let listens = self.slots[index].loaded.as_ref().is_some_and(|loaded| {
+                let state = loaded.shared.state();
+                let hears = |listener: &plugin::Listener| {
+                    listener.pattern.matches(Kind::ConfigChanged.name())
+                };
                 loaded.stopped.is_none()
-                    && loaded
-                        .shared
-                        .state()
-                        .listeners
-                        .iter()
-                        .any(|listener| listener.pattern.matches(Kind::ConfigChanged.name()))
+                    && (!state.watches.is_empty() || state.listeners.iter().any(hears))
             });
             match (settled, listens) {
                 (Ok(settled), true) if settled.enabled_for(None) => {
@@ -637,6 +664,7 @@ impl Runtime {
                         loaded.shared.state().settings = settled;
                         loaded.waiting.clear();
                     }
+                    self.cancel_for_panes_turned_off(index);
                     let now_ms = self.env.clock.now_ms();
                     self.deliver(
                         Observation::new(Kind::ConfigChanged, Subject::None, now_ms).only_for(&id),
@@ -644,8 +672,29 @@ impl Runtime {
                 }
                 _ => {
                     self.reload(&id);
+                    self.cancel_for_panes_turned_off(index);
+                    self.settle();
                 }
             }
+        }
+    }
+
+    /// After a plugin's settings changed: takes back what it has in flight for each pane it is
+    /// now turned off for.
+    fn cancel_for_panes_turned_off(&mut self, index: usize) {
+        let Some(loaded) = &self.slots[index].loaded else { return };
+        let id = loaded.shared.id().clone();
+        let cancelled: Vec<String> = {
+            let state = loaded.shared.state();
+            let off = |pane: Option<&str>| pane.is_some() && !state.settings.enabled_for(pane);
+            let in_flight =
+                state.kept.operations().iter().filter(|(_, operation)| {
+                    operation.in_flight() && off(operation.pane.as_deref())
+                });
+            in_flight.map(|(name, _)| name.to_string()).collect()
+        };
+        for operation in cancelled {
+            self.env.host().cancel(&id, &operation);
         }
     }
 
@@ -717,7 +766,7 @@ impl Runtime {
                     self.group_defaults_revision += 1;
                 }
                 let counts = LoadOutcome::Loaded {
-                    listeners: state.listeners.len(),
+                    listeners: state.listeners.len() + state.watches.len(),
                     timers: state.tickers.len(),
                     actions: state.actions.len(),
                     commands: state.commands.len(),
@@ -886,6 +935,7 @@ impl Runtime {
             waiting: HashMap::new(),
         };
         self.unsaved.remove(id);
+        self.read_back_in_flight(id, &loaded);
         if std::mem::take(&mut loaded.shared.state().save_now) {
             save_now(&self.env, self.store.as_ref(), &mut loaded);
         }
@@ -896,14 +946,185 @@ impl Runtime {
         Ok(loaded)
     }
 
-    /// Runs every listener the observation is for, in layering order then registration order.
-    pub fn deliver(&mut self, observation: Observation) {
-        if self.quiesced {
-            self.held.push_back(observation);
+    /// What a load does about the tries its plugin remembers in flight: each is read back from
+    /// the daemon, and one that ended while nothing was running is recorded with no
+    /// `intent.ended`. Then every watch is owed a run for everything it is for.
+    fn read_back_in_flight(&self, id: &PluginId, loaded: &Loaded) {
+        let in_flight = loaded.shared.state().kept.operations().in_flight();
+        let now_ms = self.env.clock.now_ms();
+        for operation in in_flight {
+            let bound = self.env.host().read(id, &operation);
+            let mut state = loaded.shared.state();
+            state.kept.operations_mut().reconcile(&operation, bound.as_ref(), now_ms);
+        }
+        if loaded.shared.state().watches.is_empty() {
             return;
         }
-        self.deliver_now(&observation);
-        self.drain_emitted();
+        let world = self.env.host().world();
+        for watch in &mut loaded.shared.state().watches {
+            watch.mark_all(&world);
+        }
+    }
+
+    /// Runs every listener the observation is for, in layering order then registration order,
+    /// and then the watches it calls for.
+    pub fn deliver(&mut self, observation: Observation) {
+        self.deliver_batch(vec![observation]);
+    }
+
+    /// Takes what one change produced as one delivery: the listeners of each observation run in
+    /// order, and then each watch runs once for each pane any of them called for.
+    pub fn deliver_batch(&mut self, observations: Vec<Observation>) {
+        if self.quiesced {
+            self.held.extend(observations);
+            return;
+        }
+        self.world = None;
+        for mut observation in observations {
+            self.take_in(&mut observation);
+            self.deliver_now(&observation);
+        }
+        self.settle();
+    }
+
+    /// Records the ending an `intent.ended` tells of in its plugin's memory, and adds to the
+    /// event what the memory holds.
+    fn take_in(&mut self, observation: &mut Observation) {
+        if observation.kind != Kind::IntentEnded {
+            return;
+        }
+        let Some(to) = &observation.to else { return };
+        let Some(slot) = self.slots.iter().find(|slot| slot.source.id() == to) else {
+            return;
+        };
+        let Some(loaded) = &slot.loaded else { return };
+        let operation = observation.body.get("operation").and_then(Json::as_str);
+        let submission = observation.body.get("submission").and_then(Json::as_u64);
+        let ending = ending_of(&observation.body);
+        let now_ms = self.env.clock.now_ms();
+        let mut state = loaded.shared.state();
+        // An ending a load already read back is told as the memory has it.
+        let read_back = |state: &plugin::State, operation: &str, submission: u64| {
+            let known = state.kept.operations().get(operation)?;
+            (known.submission == Some(submission) && !known.in_flight()).then(|| known.clone())
+        };
+        if let (Some(operation), Some(submission), Some(ending)) = (operation, submission, ending)
+            && state.kept.operations().get(operation).is_some()
+            && let Some(ended) = state
+                .kept
+                .operations_mut()
+                .ended(operation, submission, ending, now_ms)
+                .or_else(|| read_back(&state, operation, submission))
+        {
+            observation.body.insert("attempt".to_string(), ended.attempt.into());
+            if let Some(retry_at_ms) = ended.retry_at_ms {
+                observation.body.insert("retry_at_ms".to_string(), retry_at_ms.into());
+            }
+            if !ended.data.is_null() {
+                observation.body.insert("data".to_string(), ended.data.clone());
+            }
+            if let Some(run) = ended.watch
+                && let Some(watch) = state.watches.get_mut(run.watch)
+            {
+                watch.intent_ended(run.pane, ended.retry_at_ms);
+            }
+        }
+    }
+
+    /// The world as it stands in this delivery, read from the host once.
+    fn world_now(&mut self) -> Arc<World> {
+        let env = &self.env;
+        Arc::clone(self.world.get_or_insert_with(|| Arc::new(env.host().world())))
+    }
+
+    /// Delivers what plugins emitted and runs the watches that are owed a run, until neither
+    /// leaves more to do.
+    fn settle(&mut self) {
+        let mut runs = 0;
+        loop {
+            self.drain_emitted();
+            if !self.run_marked_watches(&mut runs) {
+                return;
+            }
+        }
+    }
+
+    /// Runs each watch once for each pane it is owed a run for: plugins in layering order, a
+    /// plugin's watches in the order it registered them, and a watch's panes by id. True when
+    /// any ran.
+    fn run_marked_watches(&mut self, runs: &mut usize) -> bool {
+        self.world = None;
+        let mut ran = false;
+        for index in 0..self.slots.len() {
+            let Some(loaded) = &self.slots[index].loaded else { continue };
+            if loaded.stopped.is_some() {
+                continue;
+            }
+            let owed: Vec<(usize, Option<String>)> = {
+                let mut state = loaded.shared.state();
+                let watches = state.watches.iter_mut().enumerate();
+                watches
+                    .flat_map(|(at, watch)| {
+                        watch.take_marked().into_iter().map(move |run| (at, run))
+                    })
+                    .collect()
+            };
+            if owed.is_empty() {
+                continue;
+            }
+            let world = self.world_now();
+            for (at, run) in owed {
+                let Some(loaded) = &self.slots[index].loaded else { break };
+                if loaded.stopped.is_some() {
+                    break;
+                }
+                let func = {
+                    let mut state = loaded.shared.state();
+                    let enabled = state.settings.enabled_for(run.as_deref());
+                    let Some(watch) = state.watches.get_mut(at) else { continue };
+                    if !enabled
+                        || watch.breaker.is_disabled()
+                        || !watch.runs_for(run.as_deref(), &world)
+                    {
+                        continue;
+                    }
+                    watch.begin(&run);
+                    let func = watch.func.clone();
+                    state.running_watch = Some(WatchRun { watch: at, pane: run.clone() });
+                    func
+                };
+                if *runs >= WATCH_RUNS_PER_DELIVERY {
+                    loaded.shared.state().running_watch = None;
+                    self.env.log(
+                        LogLevel::Warn,
+                        "plugin.rate_limited",
+                        fields([
+                            ("plugin", self.slots[index].source.id().to_string()),
+                            ("what", "watch runs".to_string()),
+                            ("limit", WATCH_RUNS_PER_DELIVERY.to_string()),
+                            (
+                                "impact",
+                                "the runs of watches owed past the limit were not made".to_string(),
+                            ),
+                            (
+                                "check",
+                                "a watch that calls its own `run`, or two that each run the other, \
+                                 never stops"
+                                    .to_string(),
+                            ),
+                        ]),
+                    );
+                    return false;
+                }
+                *runs += 1;
+                ran = true;
+                let _ = self.run(index, &Handler::Watch(at), &func, run);
+                if let Some(loaded) = &self.slots[index].loaded {
+                    loaded.shared.state().running_watch = None;
+                }
+            }
+        }
+        ran
     }
 
     fn drain_emitted(&mut self) {
@@ -973,6 +1194,14 @@ impl Runtime {
             if loaded.stopped.is_some() {
                 continue;
             }
+            if !loaded.shared.state().watches.is_empty() {
+                let world = self.world_now();
+                let Some(loaded) = &self.slots[index].loaded else { continue };
+                for watch in &mut loaded.shared.state().watches {
+                    watch.observe(observation, &world);
+                }
+            }
+            let Some(loaded) = &self.slots[index].loaded else { continue };
             let kind = observation.kind_name();
             let matching: Vec<(usize, Function)> = {
                 let state = loaded.shared.state();
@@ -1044,6 +1273,7 @@ impl Runtime {
     }
 
     fn finish_pane_event(&mut self, kind: Kind, pane: Option<&str>) {
+        let now_ms = self.env.clock.now_ms();
         match (kind, pane) {
             (Kind::PaneClosed, Some(pane)) => {
                 self.env.host().pane_records(pane, crate::host::RecordPane::Closed);
@@ -1054,7 +1284,11 @@ impl Runtime {
             (Kind::PaneForgotten, Some(pane)) => {
                 self.env.host().pane_records(pane, crate::host::RecordPane::Forgotten);
                 for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
-                    loaded.shared.state().kept.forget_panes(|kept| kept != pane);
+                    let mut state = loaded.shared.state();
+                    state.kept.forget_panes(|kept| kept != pane);
+                    if !state.kept.operations().is_empty() {
+                        state.kept.operations_mut().sweep(now_ms, |kept| kept != pane);
+                    }
                 }
             }
             _ => {}
@@ -1071,8 +1305,13 @@ impl Runtime {
     fn forget_unknown_panes(&mut self) {
         let world = self.env.host().world();
         self.env.host().reconcile_records(&world);
+        let now_ms = self.env.clock.now_ms();
         for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
-            loaded.shared.state().kept.forget_panes(|pane| world.knows_pane(pane));
+            let mut state = loaded.shared.state();
+            state.kept.forget_panes(|pane| world.knows_pane(pane));
+            if !state.kept.operations().is_empty() {
+                state.kept.operations_mut().sweep(now_ms, |pane| world.knows_pane(pane));
+            }
         }
     }
 
@@ -1105,6 +1344,7 @@ impl Runtime {
         {
             let mut state = loaded.shared.state();
             state.listeners.clear();
+            state.watches.clear();
             state.tickers.clear();
             if !state.actions.is_empty() {
                 self.action_revision += 1;
@@ -1228,6 +1468,10 @@ impl Runtime {
                 }
                 None => return,
             },
+            Handler::Watch(at) => match state.watches.get_mut(*at) {
+                Some(watch) => (watch.label.clone(), watch.at.clone(), &mut watch.breaker),
+                None => return,
+            },
             Handler::Action(at) => match state.actions.get_mut(*at) {
                 Some(action) => (
                     format!("action \"{}\"", action.spec.name),
@@ -1328,6 +1572,12 @@ impl Runtime {
             for ticker in &state.tickers {
                 consider(until(ticker.due), Due::Ticker { slot, id: ticker.id });
             }
+            if let Some(at_ms) = state.watches.iter().filter_map(Watch::next_due_at_ms).min() {
+                consider(
+                    (i128::from(at_ms) - i128::from(now_ms)) * 1_000_000,
+                    Due::Watches { slot },
+                );
+            }
             for timer in state.kept.timers() {
                 let generation = state.generations.get(&timer.key).copied();
                 if loaded.waiting.get(&timer.key) == Some(&generation) {
@@ -1363,13 +1613,22 @@ impl Runtime {
                     Due::Save { slot } => self.save(slot),
                     Due::Ticker { slot, id } => self.run_ticker(slot, id),
                     Due::Durable { slot, key } => self.fire_durable(slot, &key),
+                    Due::Watches { slot } => self.watches_come_due(slot),
                 },
                 Some((wait, _)) => return Some(wait),
                 None => return None,
             }
-            self.drain_emitted();
+            self.settle();
         }
         Some(Duration::ZERO)
+    }
+
+    fn watches_come_due(&mut self, index: usize) {
+        let now_ms = self.env.clock.now_ms();
+        let Some(loaded) = &self.slots[index].loaded else { return };
+        for watch in &mut loaded.shared.state().watches {
+            watch.come_due(now_ms);
+        }
     }
 
     fn run_ticker(&mut self, index: usize, id: u64) {
@@ -1659,7 +1918,18 @@ impl Runtime {
             for kind in [Kind::PaneOpened, Kind::PaneClosed, Kind::PaneForgotten, Kind::Resync] {
                 wanted.add(kind);
             }
-            for listener in &loaded.shared.state().listeners {
+            let state = loaded.shared.state();
+            for watch in &state.watches {
+                // A watch follows which panes its filter matches, and a pane's machine going.
+                wanted.add(Kind::PaneChanged);
+                wanted.add(Kind::LinkChanged);
+                for kind in Kind::NAMED {
+                    if watch.hears(kind.name()) {
+                        wanted.add(*kind);
+                    }
+                }
+            }
+            for listener in &state.listeners {
                 for kind in Kind::NAMED {
                     if listener.pattern.matches(kind.name()) {
                         wanted.add(*kind);
@@ -1742,7 +2012,7 @@ impl Runtime {
             Ok(context) => self.outcome_of(index, &Handler::Action(at), &func, context),
             Err(error) => Outcome::failed(1, error),
         };
-        self.drain_emitted();
+        self.settle();
         self.log_invocation("plugin.action", index, "action", action, call, &outcome, started);
         outcome
     }
@@ -1814,7 +2084,7 @@ impl Runtime {
                 Ok(context) => self.outcome_of(index, &Handler::Command(at), func, context),
                 Err(error) => Outcome::failed(1, error),
             };
-        self.drain_emitted();
+        self.settle();
         self.log_invocation("plugin.command", index, "command", name, call, &outcome, started);
         outcome
     }
@@ -1911,6 +2181,9 @@ impl Runtime {
             for listener in &state.listeners {
                 note(listener.label.clone(), &listener.at, &listener.breaker);
             }
+            for watch in &state.watches {
+                note(watch.label.clone(), &watch.at, &watch.breaker);
+            }
             for action in &state.actions {
                 note(format!("action \"{}\"", action.spec.name), &action.at, &action.breaker);
             }
@@ -1947,6 +2220,7 @@ impl Runtime {
                     .listeners
                     .iter()
                     .map(|l| registered(l.label.clone(), &l.at))
+                    .chain(state.watches.iter().map(|w| registered(w.label.clone(), &w.at)))
                     .collect(),
                 timers: state.tickers.iter().map(|t| registered(t.label.clone(), &t.at)).collect(),
                 actions: state
@@ -1962,6 +2236,8 @@ impl Runtime {
                 disabled,
                 memory_bytes: loaded.lua.used_memory(),
                 store_bytes: state.kept.bytes(),
+                operations: state.kept.operations().len(),
+                operations_forgotten: state.kept.operations().forgotten(),
                 shadows: slot.report.shadows,
             });
         }
@@ -2068,6 +2344,8 @@ fn not_running(report: &LoadReport) -> PluginStatus {
         disabled: Vec::new(),
         memory_bytes: 0,
         store_bytes: 0,
+        operations: 0,
+        operations_forgotten: 0,
         shadows: report.shadows,
     }
 }
