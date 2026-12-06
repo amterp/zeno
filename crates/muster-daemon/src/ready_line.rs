@@ -151,14 +151,16 @@ impl Ready {
     }
 
     /// Gives the line up once its time is out, unless `typing` says the typist has it already.
-    pub(crate) fn expire(&mut self, now: Instant, typing: bool) {
+    pub(crate) fn expire(&mut self, now: Instant, typing: bool) -> bool {
         let due = self
             .waiting
             .as_ref()
             .is_some_and(|waiting| !waiting.dispatched && now >= waiting.asked.give_up_at);
         if due && !typing {
             self.end(Ending::gave_up(Reason::NotReady));
+            return true;
         }
+        false
     }
 
     /// When the line waiting is given up if it is not typed first.

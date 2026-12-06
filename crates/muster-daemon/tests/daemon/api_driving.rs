@@ -268,14 +268,28 @@ fn a_line_typed_when_ready_is_pending_until_the_agent_takes_it_and_a_repeat_is_t
     daemon.run_agent("p1");
     daemon.set_agent_state("p1", proto::AgentState::Working);
     let mut api = daemon.api();
+    api.subscribe(&[api::Topic::Panes]);
 
     let asked = api.ask(type_when_ready("p1", "carry on with the parser", "carry-on"));
     assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
     assert!(asked.intent_outcome().pending && steps(&asked).is_empty(), "{:?}", asked.answer);
+    assert!(
+        asked.events.iter().any(|event| {
+            matches!(&event.event, Some(Event::PaneChanged(changed))
+            if changed.pane.as_ref().is_some_and(|pane| pane.pane == "p1"
+                && pane.pending == [api::PanePending::Line as i32]))
+        }),
+        "the queued line was not published before its answer: {:?}",
+        asked.events
+    );
     let again = api.ask(type_when_ready("p1", "carry on with the parser", "carry-on"));
     assert!(again.intent_outcome().pending, "{:?}", again.answer);
 
     daemon.set_agent_state("p1", proto::AgentState::Idle);
+    api.event_matching("the taken line to leave pending", |event| {
+        matches!(&event.event, Some(Event::PaneChanged(changed))
+            if changed.pane.as_ref().is_some_and(|pane| pane.pane == "p1" && pane.pending.is_empty()))
+    });
     let heard = daemon.root().join("home/fake-agent-heard");
     until_some("the agent to read its line", || {
         let heard = std::fs::read_to_string(&heard).unwrap_or_default();

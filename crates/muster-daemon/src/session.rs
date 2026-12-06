@@ -4221,7 +4221,7 @@ impl Session {
             self.context_started_over(index, measured);
         }
         self.refresh_compaction(index);
-        self.compaction_changed(index);
+        self.pending_changed(index);
         // Detection decides what the state comes to, and publishes it as any other change.
         if let Some(state) = own_state {
             self.agent_reported_state(index, agent, state);
@@ -4352,7 +4352,7 @@ impl Session {
         let record = live_record(pane);
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         // A line queued for the context that ended is not typed into the next.
-        self.compaction_changed(index);
+        self.pending_changed(index);
     }
 
     /// Keeps the session id a report says and the change it says the context went through, and
@@ -6453,7 +6453,7 @@ impl Session {
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
             self.plugins.settings_changed();
         }
-        self.compaction_changed(index);
+        self.pending_changed(index);
     }
 
     /// An empty name is none: the human is shown by the address alone.
@@ -6615,7 +6615,7 @@ impl Session {
                 "use" => named.unwrap_or_default(),
             },
         );
-        self.compaction_changed(index);
+        self.pending_changed(index);
         Ok(())
     }
 
@@ -6624,7 +6624,7 @@ impl Session {
         let Some(index) = self.pane_index(pane) else { return false };
         let Some(terminal) = self.panes[index].body.terminal_mut() else { return false };
         let cancelled = terminal.compaction.cancel(use_id) | terminal.ready.cancel(use_id);
-        self.compaction_changed(index);
+        self.pending_changed(index);
         cancelled
     }
 
@@ -6673,7 +6673,7 @@ impl Session {
 
     /// Puts what pane `index` has queued to type at its agent's prompt on its record, and tells
     /// the subscribers when that changed. What is queued is first held to the pane as it is now.
-    fn compaction_changed(&mut self, index: usize) {
+    fn pending_changed(&mut self, index: usize) {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
         if terminal.compaction.pending() != Pending::Nothing || terminal.ready.holds() {
@@ -6681,21 +6681,18 @@ impl Session {
             terminal.compaction.recheck(&facts, pane.record.context_generation);
             terminal.ready.recheck(&facts);
         }
-        let events = terminal.compaction.take_events();
-        let ready = terminal.ready.take_ended();
-        let name = pane.record.pane.clone();
-        self.verb_events(&name, events);
-        self.ready_lines_ended(&name, ready);
-        let pane = &mut self.panes[index];
-        let Some(terminal) = pane.body.terminal_mut() else { return };
         let pending = match terminal.compaction.pending() {
             Pending::Nothing => proto::PendingCompaction::None,
             Pending::Compaction => proto::PendingCompaction::Queued,
             Pending::FollowUp => proto::PendingCompaction::FollowUp,
         };
-        if replaced(&mut pane.record.pending_compaction, i32::from(pending)) {
+        let compaction_changed = replaced(&mut pane.record.pending_compaction, i32::from(pending));
+        if compaction_changed || pane.record.pending != pending_work(terminal) {
             let record = pane.record.clone();
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        } else {
+            let name = pane.record.pane.clone();
+            self.hand_on_ended(&name);
         }
     }
 
@@ -6777,7 +6774,7 @@ impl Session {
         serial: u64,
     ) -> Option<compaction::Starting> {
         let index = self.pane_index(pane)?;
-        self.compaction_changed(index);
+        self.pending_changed(index);
         let terminal = self.panes[index].body.terminal()?;
         terminal.compaction.starting(serial, std::time::Instant::now())
     }
@@ -6813,7 +6810,7 @@ impl Session {
             && let Some(terminal) = self.panes[index].body.terminal_mut()
         {
             terminal.compaction.fail(serial, word);
-            self.compaction_changed(index);
+            self.pending_changed(index);
         }
     }
 
@@ -6832,7 +6829,7 @@ impl Session {
         let generation = changed.record.context_generation;
         let Some(terminal) = changed.body.terminal_mut() else { return false };
         let may = terminal.compaction.may_press(serial, &facts, generation, held);
-        self.compaction_changed(index);
+        self.pending_changed(index);
         may
     }
 
@@ -6842,7 +6839,7 @@ impl Session {
             && let Some(terminal) = self.panes[index].body.terminal_mut()
         {
             terminal.compaction.taken(serial);
-            self.compaction_changed(index);
+            self.pending_changed(index);
         }
     }
 
@@ -6851,7 +6848,7 @@ impl Session {
     pub(crate) fn compaction_given_up(&mut self, pane: &str, serial: u64) -> Option<String> {
         let index = self.pane_index(pane)?;
         let dropped = self.panes[index].body.terminal_mut()?.compaction.given_up(serial);
-        self.compaction_changed(index);
+        self.pending_changed(index);
         dropped
     }
 
@@ -6880,7 +6877,7 @@ impl Session {
             };
         }
         for index in ended {
-            self.compaction_changed(index);
+            self.pending_changed(index);
         }
         next
     }
@@ -6956,6 +6953,7 @@ impl Session {
             ));
         }
         log::info("plugin.line.asked", fields! { "pane" => pane, "agent" => agent });
+        self.pending_changed(index);
         Ok(())
     }
 
@@ -7032,7 +7030,7 @@ impl Session {
         serial: u64,
     ) -> Option<compaction::Starting> {
         let index = self.pane_index(pane)?;
-        self.compaction_changed(index);
+        self.pending_changed(index);
         let terminal = self.panes[index].body.terminal()?;
         terminal.ready.starting(serial, std::time::Instant::now())
     }
@@ -7085,19 +7083,21 @@ impl Session {
 
     /// The ready line numbered `serial` was typed into `pane`'s agent and taken.
     pub(crate) fn ready_line_taken(&mut self, pane: &str, serial: u64) {
-        if let Some(terminal) = self.terminal_mut(pane) {
+        if let Some(index) = self.pane_index(pane)
+            && let Some(terminal) = self.panes[index].body.terminal_mut()
+        {
             terminal.ready.taken(serial);
-            let ended = terminal.ready.take_ended();
-            self.ready_lines_ended(pane, ended);
+            self.pending_changed(index);
         }
     }
 
     /// Typing the ready line numbered `serial` into `pane` was given up.
     pub(crate) fn ready_line_given_up(&mut self, pane: &str, serial: u64) {
-        if let Some(terminal) = self.terminal_mut(pane) {
+        if let Some(index) = self.pane_index(pane)
+            && let Some(terminal) = self.panes[index].body.terminal_mut()
+        {
             terminal.ready.given_up(serial);
-            let ended = terminal.ready.take_ended();
-            self.ready_lines_ended(pane, ended);
+            self.pending_changed(index);
         }
     }
 
@@ -7108,19 +7108,22 @@ impl Session {
         now: std::time::Instant,
         typing: &HashSet<String>,
     ) -> Option<std::time::Instant> {
-        let mut ended = Vec::new();
+        let mut changed = Vec::new();
         let mut next = None;
-        for pane in &mut self.panes {
+        for (index, pane) in self.panes.iter_mut().enumerate() {
             let typed = typing.contains(&pane.record.pane);
             if let Some(terminal) = pane.body.terminal_mut() {
-                terminal.ready.expire(now, typed);
-                ended.extend(terminal.ready.take_ended());
+                if terminal.ready.expire(now, typed) {
+                    changed.push(index);
+                }
                 if let Some(due) = terminal.ready.give_up_at().filter(|_| !typed) {
                     next = Some(next.map_or(due, |next: std::time::Instant| next.min(due)));
                 }
             }
         }
-        self.ready_lines_ended("", ended);
+        for index in changed {
+            self.pending_changed(index);
+        }
         next
     }
 
@@ -9162,8 +9165,6 @@ fn live_record(pane: &Pane) -> proto::Pane {
 }
 
 fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_ms: u64) {
-    use crate::compaction::Pending;
-
     let record = &mut pane.record;
     record.state_since_ms.get_or_insert(now_ms);
     if !record.maker_closed {
@@ -9222,15 +9223,20 @@ fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_ms: u64) {
         clear: record.agent_clears,
         r#type: manifests.is_some_and(|manifests| manifests.reads_prompt(agent)),
     });
-    record.pending.clear();
+    record.pending = pending_work(terminal);
+}
+
+fn pending_work(terminal: &TerminalPane) -> Vec<i32> {
+    let mut pending = Vec::new();
     match terminal.compaction.pending() {
-        Pending::Compaction => record.pending.push(proto::PanePending::Compaction.into()),
-        Pending::FollowUp => record.pending.push(proto::PanePending::FollowUp.into()),
+        Pending::Compaction => pending.push(proto::PanePending::Compaction.into()),
+        Pending::FollowUp => pending.push(proto::PanePending::FollowUp.into()),
         Pending::Nothing => {}
     }
     if terminal.ready.holds() {
-        record.pending.push(proto::PanePending::Line.into());
+        pending.push(proto::PanePending::Line.into());
     }
+    pending
 }
 
 fn sync_wait(
