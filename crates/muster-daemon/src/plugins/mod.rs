@@ -488,7 +488,7 @@ impl Plugins {
             return Err(format!("the pushed plugins could not be written: {error}"));
         }
         let push = Arc::new(push);
-        let interrupting = Interrupting::Plugins(code.run(Arc::clone(&push)));
+        let interrupting = Interrupting::Replaced(code.run(Arc::clone(&push)));
         interrupting.stop(&self.interrupts);
         let (reply, answer) = mpsc::channel();
         let load = ToWorker::Load { push, rejected, reply, interrupting: interrupting.clone() };
@@ -658,7 +658,8 @@ mod builtin_commands {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Interrupting {
     Nothing,
-    Plugins(Vec<PluginId>),
+    Plugin(PluginId),
+    Replaced(Vec<PluginId>),
     NotBuiltIn,
 }
 
@@ -666,8 +667,9 @@ impl Interrupting {
     fn of(asked: &Asked) -> Interrupting {
         match asked {
             Asked::Disable { all_user: true, .. } => Interrupting::NotBuiltIn,
-            Asked::Disable { name, all_user: false } => PluginId::new(name)
-                .map_or(Interrupting::Nothing, |plugin| Interrupting::Plugins(vec![plugin])),
+            Asked::Disable { name, all_user: false } => {
+                PluginId::new(name).map_or(Interrupting::Nothing, Interrupting::Plugin)
+            }
             _ => Interrupting::Nothing,
         }
     }
@@ -675,9 +677,10 @@ impl Interrupting {
     fn stop(&self, interrupts: &muster_lua::Interrupts) {
         match self {
             Interrupting::Nothing => {}
-            Interrupting::Plugins(plugins) => {
+            Interrupting::Plugin(plugin) => interrupts.stop(plugin),
+            Interrupting::Replaced(plugins) => {
                 for plugin in plugins {
-                    interrupts.stop(plugin);
+                    interrupts.stop_replaced(plugin);
                 }
             }
             Interrupting::NotBuiltIn => interrupts.stop_not_built_in(),
@@ -687,9 +690,10 @@ impl Interrupting {
     pub(crate) fn release(&self, interrupts: &muster_lua::Interrupts) {
         match self {
             Interrupting::Nothing => {}
-            Interrupting::Plugins(plugins) => {
+            Interrupting::Plugin(plugin) => interrupts.release(plugin),
+            Interrupting::Replaced(plugins) => {
                 for plugin in plugins {
-                    interrupts.release(plugin);
+                    interrupts.release_replaced(plugin);
                 }
             }
             Interrupting::NotBuiltIn => interrupts.release_not_built_in(),

@@ -100,7 +100,9 @@ pub(crate) struct Env {
 #[derive(Debug, Default)]
 pub struct Interrupts {
     plugins: Mutex<std::collections::HashSet<PluginId>>,
-    /// Every plugin that is not built in, as `disable --all-user` turns off and a push replaces.
+    /// How many pushes that are not yet loaded replace each plugin or take it away.
+    replaced: Mutex<HashMap<PluginId, usize>>,
+    /// Every plugin that is not built in, as `disable --all-user` turns off.
     not_built_in: std::sync::atomic::AtomicUsize,
     held: std::sync::atomic::AtomicBool,
 }
@@ -113,6 +115,22 @@ impl Interrupts {
 
     pub fn release(&self, plugin: &PluginId) {
         poison::lock(&self.plugins, "plugin.interrupts").remove(plugin);
+    }
+
+    /// Stops the handlers of `plugin` unless the copy that runs is built in, which no push
+    /// replaces, until as many [`Interrupts::release_replaced`] calls.
+    pub fn stop_replaced(&self, plugin: &PluginId) {
+        *poison::lock(&self.replaced, "plugin.interrupts").entry(plugin.clone()).or_default() += 1;
+    }
+
+    pub fn release_replaced(&self, plugin: &PluginId) {
+        let mut replaced = poison::lock(&self.replaced, "plugin.interrupts");
+        if let Some(pushes) = replaced.get_mut(plugin) {
+            *pushes -= 1;
+            if *pushes == 0 {
+                replaced.remove(plugin);
+            }
+        }
     }
 
     /// Stops the handlers of every plugin that is not built in, until as many
@@ -140,7 +158,8 @@ impl Interrupts {
             return false;
         }
         (layer != crate::loader::Layer::Builtin
-            && self.not_built_in.load(std::sync::atomic::Ordering::SeqCst) > 0)
+            && (self.not_built_in.load(std::sync::atomic::Ordering::SeqCst) > 0
+                || poison::lock(&self.replaced, "plugin.interrupts").contains_key(plugin)))
             || poison::lock(&self.plugins, "plugin.interrupts").contains(plugin)
     }
 }
@@ -2326,5 +2345,25 @@ fn humanize(length: Duration) -> String {
         ms if ms % 60_000 == 0 => format!("{}m", ms / 60_000),
         ms if ms % 1000 == 0 => format!("{}s", ms / 1000),
         ms => format!("{ms}ms"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A push stops the copies it replaces until it and every other push that does are loaded,
+    /// and never a built-in one of the same name.
+    #[test]
+    fn each_push_keeps_what_it_replaces_stopped_until_it_is_loaded() {
+        use crate::loader::Layer;
+        let (interrupts, plugin) = (Interrupts::default(), PluginId::new("subject").unwrap());
+        interrupts.stop_replaced(&plugin);
+        interrupts.stop_replaced(&plugin);
+        assert!(!interrupts.stops(&plugin, Layer::Builtin));
+        interrupts.release_replaced(&plugin);
+        assert!(interrupts.stops(&plugin, Layer::Local));
+        interrupts.release_replaced(&plugin);
+        assert!(!interrupts.stops(&plugin, Layer::Local));
     }
 }

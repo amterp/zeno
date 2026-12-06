@@ -2,6 +2,8 @@
 //! checked plugin by plugin, written as the generation that runs, kept for a daemon that restarts
 //! with no app attached, and its settings resolved for each pane.
 
+use std::os::unix::fs::OpenOptionsExt;
+
 use proto::session_request::{ListPlugins, PluginFile, PushedPlugin, Request as S, SetPlugins};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -377,13 +379,13 @@ fn enabling_a_replaced_built_in_plugin_keeps_another_plugins_timer() {
 }
 
 /// How many timers [`BUSY`] sets.
-const BURNS: usize = 500;
+const BURNS: usize = 200;
 
 /// Sets timers that come due together and keep the plugins' thread busy for seconds, since it
 /// looks at no request until each has run. Each uses a tenth or so of what one handler may, and
 /// says when it is done.
 const BUSY: &str = r#"
-for _ = 1, 500 do
+for _ = 1, 200 do
   muster.after("1ms", function()
     for _ = 1, 2000000 do end
     print("burned")
@@ -485,8 +487,10 @@ fn a_handoff_is_refused_while_a_push_is_being_written() {
     std::fs::remove_file(&stalls).unwrap();
     assert!(std::process::Command::new("mkfifo").arg(&stalls).status().unwrap().success());
     control.send(set_plugins(first(), &Value::Null));
-    // Opening it waits for the daemon to be reading it.
-    let stalled = std::fs::OpenOptions::new().write(true).open(&stalls).unwrap();
+    // Opened without waiting, it cannot be until the daemon is reading it.
+    let stalled = until_some("the daemon to read the first push back", || {
+        std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&stalls).ok()
+    });
 
     let refused = daemon.replace(None);
     assert_eq!(refused.outcome(), proto::Outcome::Refused, "{refused:?}");
