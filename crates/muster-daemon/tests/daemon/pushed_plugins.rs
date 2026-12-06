@@ -391,3 +391,46 @@ fn a_package_plugin_replaces_a_built_in_one_only_when_its_package_lists_it() {
     assert_eq!(running.source(), proto::PluginSourceKind::Package, "{plugins:?}");
     assert_eq!(running.health(), proto::PluginHealth::Running, "{plugins:?}");
 }
+
+/// A plugin the last daemon was still loading when it stopped may be what stopped it: the next
+/// daemon starts it turned off and says why, and `muster plugin enable` loads it again.
+#[test]
+fn a_plugin_the_last_daemon_was_loading_when_it_stopped_starts_turned_off() {
+    let mut daemon = daemon();
+    daemon.kill();
+    let mark = daemon.socket_path().with_extension("plugins").join("loading");
+    std::fs::create_dir_all(mark.parent().unwrap()).unwrap();
+    std::fs::write(&mark, "compaction").unwrap();
+    daemon.restart();
+    let mut control = daemon.connect();
+    let plugins = pushed(&mut control, Vec::new(), &Value::Null);
+    let compaction = report(&plugins, "compaction");
+    assert_eq!(compaction.health(), proto::PluginHealth::Disabled, "{plugins:?}");
+    assert!(compaction.problem.contains("had not finished"), "{}", compaction.problem);
+    assert!(!mark.exists(), "the mark is cleared once the loads are over");
+
+    let enable = proto::session_request::EnablePlugin { name: "compaction".to_string() };
+    let answer = expect(&mut control, session(S::EnablePlugin(enable)), proto::Outcome::Done);
+    let Some(proto::answer::Detail::Plugins(plugins)) = answer.answer.detail else {
+        panic!("answered with no plugins");
+    };
+    assert_eq!(report(&plugins, "compaction").health(), proto::PluginHealth::Running);
+}
+
+/// A disable the plugins' worker did not answer is kept on disk: the next daemon starts that
+/// plugin turned off, once, and `muster plugin enable` loads it again.
+#[test]
+fn a_disable_the_worker_did_not_answer_holds_at_the_next_start() {
+    let mut daemon = daemon();
+    daemon.kill();
+    let recorded = daemon.socket_path().with_extension("plugins").join("turned-off");
+    std::fs::create_dir_all(recorded.parent().unwrap()).unwrap();
+    std::fs::write(&recorded, "compaction\n").unwrap();
+    daemon.restart();
+    let mut control = daemon.connect();
+    let plugins = pushed(&mut control, Vec::new(), &Value::Null);
+    let compaction = report(&plugins, "compaction");
+    assert_eq!(compaction.health(), proto::PluginHealth::Disabled, "{plugins:?}");
+    assert!(!recorded.exists(), "the record is read once");
+    assert_eq!(report(&plugins, "wake").health(), proto::PluginHealth::Running);
+}

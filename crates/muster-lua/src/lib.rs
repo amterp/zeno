@@ -8,6 +8,7 @@ pub mod duration;
 mod group_defaults;
 pub mod host;
 pub mod loader;
+mod pattern;
 mod plugin;
 pub mod runtime;
 mod sandbox;

@@ -148,6 +148,20 @@ pub(crate) struct Budget {
 }
 
 impl Budget {
+    /// Counts `instructions` more, marks the budget spent once they or the wall time run past
+    /// it, and says why it is spent, if it is.
+    fn charge(&mut self, instructions: u64, now: Duration) -> Option<String> {
+        self.used += instructions;
+        if self.spent.is_none() {
+            if self.used > self.limit {
+                self.spent = Some(Spent::Instructions);
+            } else if now.saturating_sub(self.started) > self.wall {
+                self.spent = Some(Spent::Wall);
+            }
+        }
+        self.message()
+    }
+
     fn message(&self) -> Option<String> {
         Some(match self.spent? {
             Spent::Instructions => {
@@ -1026,21 +1040,19 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
     let hooked = Arc::clone(shared);
     lua.set_global_hook(HookTriggers::new().every_nth_instruction(HOOK_EVERY), move |_, _| {
         let now = hooked.env.clock.monotonic();
-        let mut state = hooked.state();
-        let budget = &mut state.budget;
-        budget.used += u64::from(HOOK_EVERY);
-        if budget.spent.is_none() {
-            if budget.used > budget.limit {
-                budget.spent = Some(Spent::Instructions);
-            } else if now.saturating_sub(budget.started) > budget.wall {
-                budget.spent = Some(Spent::Wall);
-            }
-        }
-        match budget.message() {
+        match hooked.state().budget.charge(u64::from(HOOK_EVERY), now) {
             Some(message) => Err(mlua::Error::runtime(message)),
             None => Ok(VmState::Continue),
         }
     })?;
+    // Lua's pattern matcher is C, where the hook above never fires; this one charges the same
+    // budget a step per position it tries.
+    let charged = Arc::clone(shared);
+    let charge: crate::pattern::Charge = Arc::new(move |steps| {
+        let now = charged.env.clock.monotonic();
+        charged.state().budget.charge(steps, now).map_or(Ok(()), Err)
+    });
+    crate::pattern::install(&lua, &charge)?;
 
     let raw = raw_table(&lua, shared)?;
     lua.load(include_str!("prelude.lua"))

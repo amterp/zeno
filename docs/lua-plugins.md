@@ -619,8 +619,18 @@ Lua bytecode is never loaded: `mlua` is set to accept text chunks only.
 The wall-time limit cannot be a hard deadline, because the hook runs only between Lua instructions
 and cannot interrupt native code. Every host function is non-blocking by contract: it reads the
 snapshot or pushes onto a queue, and takes no lock another thread holds for long (section 4.5).
-Native code inside Lua's standard library (such as a backtracking `string` pattern match over even
-a short string) is not interrupted by the instruction hook and is not bounded by the memory cap.
+Lua's own pattern matcher is native code the hook cannot interrupt, and a pattern that backtracks
+over a long subject would run for minutes. So `string.find`, `match`, `gmatch` and `gsub` in a
+plugin are Muster's port of Lua 5.4's matcher, which answers as Lua's does and charges each
+position it tries to the handler's instruction budget, checking the wall time as it goes. The rest
+of the standard library's native code does work in proportion to what it is given, which the
+memory cap bounds.
+
+All plugins on a daemon share one worker thread. A daemon notes on disk which plugin it is
+loading, and one that finds a plugin noted at start, because the daemon before it stopped during
+that load, starts the plugin turned off until `muster plugin enable`. A `muster plugin disable`
+the worker does not answer within 30 s is kept on disk too, and the next daemon to start starts
+that plugin turned off.
 
 The budget covers every way a handler can run code. A coroutine has its own hook in Lua, so the
 runtime wraps `coroutine.create` and `coroutine.wrap` to install the hook on each new coroutine,

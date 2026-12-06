@@ -48,6 +48,19 @@ fn an_endless_loop_is_interrupted_and_its_handler_stopped() {
     assert_stopped_for_instructions(&beside_healthy("while true do end", 7));
 }
 
+/// Lua's pattern matching is C, where the instruction hook never fires, so a match that
+/// backtracks over a long subject used to run until the daemon was killed. It is charged to the
+/// same budget now, and a `pcall` around it gains nothing.
+#[test]
+fn a_pattern_match_that_backtracks_is_stopped_by_the_budget() {
+    let slow = r#"("a"):rep(200000):find(("(.-)"):rep(8) .. "x")"#;
+    assert_stopped_for_instructions(&beside_healthy(slow, 7));
+    assert_stopped_for_instructions(&beside_healthy(
+        &format!("while true do pcall(function() return {slow} end) end"),
+        7,
+    ));
+}
+
 #[test]
 fn an_endless_loop_cannot_hide_inside_pcall() {
     assert_stopped_for_instructions(&beside_healthy(

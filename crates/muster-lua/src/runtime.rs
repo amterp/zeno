@@ -63,6 +63,9 @@ pub enum NotLoaded {
     StoreNewer,
     /// `muster plugin disable` turned it off until the daemon restarts.
     TurnedOff,
+    /// Its load had not finished when the daemon before this one stopped, which may be what
+    /// stopped it; off until `muster plugin enable`.
+    Unfinished,
     /// A package plugin named like a built-in plugin, whose package's `replaces` in
     /// config.toml does not list that name. The built-in plugin runs in its place.
     NotReplacing,
@@ -76,6 +79,7 @@ impl NotLoaded {
             NotLoaded::Disabled => "disabled",
             NotLoaded::StoreNewer => "store_newer",
             NotLoaded::TurnedOff => "turned_off",
+            NotLoaded::Unfinished => "unfinished",
             NotLoaded::NotReplacing => "not_replacing",
         }
     }
@@ -297,6 +301,9 @@ struct Delivered {
     turned_off: bool,
 }
 
+/// Told the plugin about to load, and none once its load is over.
+pub type LoadingMark = Box<dyn FnMut(Option<&PluginId>) + Send>;
+
 pub struct Runtime {
     env: Arc<Env>,
     store: Box<dyn PluginStore>,
@@ -318,6 +325,10 @@ pub struct Runtime {
     /// those [`Runtime::enable`] named since.
     user_off: bool,
     user_kept_on: BTreeSet<PluginId>,
+    /// Plugins whose load the daemon before this one never finished, off until enabled.
+    unfinished: BTreeSet<PluginId>,
+    /// Told the plugin about to load, and none once it has, so a daemon can keep that on disk.
+    loading_mark: Option<LoadingMark>,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -379,7 +390,27 @@ impl Runtime {
             turned_off: BTreeSet::new(),
             user_off: false,
             user_kept_on: BTreeSet::new(),
+            unfinished: BTreeSet::new(),
+            loading_mark: None,
         }
+    }
+
+    /// Has `mark` told the plugin about to load, and none once its load is over, so that a
+    /// plugin whose load kills the process can be named by the next one.
+    pub fn set_loading_mark(&mut self, mark: LoadingMark) {
+        self.loading_mark = Some(mark);
+    }
+
+    /// Keeps `plugin` from loading until [`Runtime::enable`], as [`Runtime::disable`] does for a
+    /// plugin this runtime has not loaded yet.
+    pub fn leave_turned_off(&mut self, plugin: PluginId) {
+        self.turned_off.insert(plugin);
+    }
+
+    /// Keeps `plugin` from loading until [`Runtime::enable`]: its load did not finish in the
+    /// process before this one.
+    pub fn leave_unfinished_off(&mut self, plugin: PluginId) {
+        self.unfinished.insert(plugin);
     }
 
     /// Replaces the budgets every plugin runs under. Instruction budgets apply from the next
@@ -513,6 +544,7 @@ impl Runtime {
     pub fn enable(&mut self, plugin: &PluginId) -> Option<LoadReport> {
         let index = self.slots.iter().position(|slot| slot.source.id() == plugin)?;
         self.turned_off.remove(plugin);
+        self.unfinished.remove(plugin);
         if self.user_off && self.slots[index].source.layer != Layer::Builtin {
             self.user_kept_on.insert(plugin.clone());
         }
@@ -646,7 +678,13 @@ impl Runtime {
         let id = source.id().clone();
         let layer = source.layer;
         let started = self.env.clock.monotonic();
+        if let Some(mark) = self.loading_mark.as_mut() {
+            mark(Some(&id));
+        }
         let outcome = self.try_load(&source);
+        if let Some(mark) = self.loading_mark.as_mut() {
+            mark(None);
+        }
         let (outcome, loaded) = match outcome {
             Ok(loaded) => {
                 let state = loaded.shared.state();
@@ -740,6 +778,9 @@ impl Runtime {
         let id = source.id();
         if self.is_turned_off(source) {
             return Err(LoadOutcome::NotLoaded(NotLoaded::TurnedOff));
+        }
+        if self.unfinished.contains(id) {
+            return Err(LoadOutcome::NotLoaded(NotLoaded::Unfinished));
         }
         let settled = settle(source, &self.settings).map_err(failed)?;
         if !settled.enabled_for(None) {
@@ -1889,6 +1930,14 @@ fn not_loaded_because(reason: NotLoaded, source: &PluginSource) -> (&'static str
             "the plugin does not run until the daemon restarts",
             format!("`muster plugin enable {}` turns it back on", source.id()),
         ),
+        NotLoaded::Unfinished => (
+            "the plugin does not run until it is turned back on",
+            format!(
+                "its load had not finished when the last daemon stopped, which may be what \
+                 stopped it; `muster plugin enable {}` loads it again",
+                source.id()
+            ),
+        ),
     }
 }
 
@@ -1919,7 +1968,9 @@ fn not_running(report: &LoadReport) -> PluginStatus {
         version: report.version.clone(),
         health: match report.outcome {
             LoadOutcome::Failed { .. } => Health::Failed,
-            LoadOutcome::NotLoaded(NotLoaded::Disabled | NotLoaded::TurnedOff) => Health::Disabled,
+            LoadOutcome::NotLoaded(
+                NotLoaded::Disabled | NotLoaded::TurnedOff | NotLoaded::Unfinished,
+            ) => Health::Disabled,
             _ => Health::NotLoaded,
         },
         problem: match &report.outcome {
@@ -1940,6 +1991,11 @@ fn not_running(report: &LoadReport) -> PluginStatus {
                 NotLoaded::TurnedOff => format!(
                     "It is turned off until the daemon restarts. `muster plugin enable {}` turns \
                      it back on.",
+                    report.plugin
+                ),
+                NotLoaded::Unfinished => format!(
+                    "Its load had not finished when the last daemon stopped, which may be what \
+                     stopped it, so it starts off. `muster plugin enable {}` loads it again.",
                     report.plugin
                 ),
                 NotLoaded::NotReplacing => format!(

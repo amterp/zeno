@@ -147,6 +147,64 @@ struct Worker {
     left_out: Vec<String>,
 }
 
+/// Beside the plugins' state: the plugins a disable the worker did not answer asked to turn off,
+/// one a line, for the next daemon to start turned off. [`ALL_USER`] stands for every plugin that
+/// is not built in.
+pub(super) const TURNED_OFF: &str = "turned-off";
+pub(super) const ALL_USER: &str = "*";
+
+/// Beside the plugins' state: the plugin a load is under way for, so that one whose load stopped
+/// the daemon is not loaded again by the next on its own.
+const LOADING: &str = "loading";
+
+/// Leaves off the plugin the last daemon was loading when it stopped, and from now on keeps the
+/// name of the plugin being loaded at `mark` for the next daemon to read.
+fn mark_loading(runtime: &mut Runtime, mark: &Path) {
+    let unfinished = std::fs::read_to_string(mark).ok();
+    if let Some(plugin) = unfinished.and_then(|name| PluginId::new(name.trim()).ok()) {
+        log::warn(
+            "plugin.load_unfinished",
+            fields! {
+                "plugin" => plugin,
+                "path" => mark.display(),
+                "impact" => "the plugin starts turned off: its load had not finished when the \
+                             last daemon stopped, which may be what stopped it",
+                "check" => format!(
+                    "whether the plugin hangs or crashes as it loads; `muster plugin enable \
+                     {plugin}` loads it again"
+                ),
+            },
+        );
+        runtime.leave_unfinished_off(plugin);
+    }
+    let mark = mark.to_path_buf();
+    runtime.set_loading_mark(Box::new(move |plugin| {
+        // Unsynced: the mark has to outlive this process, which the page cache does, not a power
+        // loss, and it is written on every load.
+        let marked = match plugin {
+            Some(plugin) => mark
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(&mark, plugin.as_str())),
+            None => std::fs::remove_file(&mark),
+        };
+        if let Err(error) = marked
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            log::warn(
+                "plugin.load_mark_failed",
+                fields! {
+                    "path" => mark.display(),
+                    "error" => error,
+                    "impact" => "if a plugin's load stops this daemon, the next one loads \
+                                 it again rather than starting it turned off",
+                    "check" => "the disk the daemon's state is on: is it full or read-only?",
+                },
+            );
+        }
+    }));
+}
+
 pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     let Starting { shared, feed, state, builtin, code, no_scripts, how, carried, verbs } = starting;
     let store = FilePluginStore::in_directory(state.clone());
@@ -176,7 +234,9 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         clock: clock.clone(),
         cause: Arc::clone(&cause),
     };
-    let runtime = Runtime::new(Box::new(host), clock, Box::new(store.clone()), Limits::default());
+    let mut runtime =
+        Runtime::new(Box::new(host), clock, Box::new(store.clone()), Limits::default());
+    mark_loading(&mut runtime, &state.with_file_name(LOADING));
     let mut worker = Worker {
         runtime,
         cause,
@@ -199,6 +259,16 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         loaded: Vec::new(),
         left_out: Vec::new(),
     };
+    let turned_off = state.with_file_name(TURNED_OFF);
+    for plugin in std::fs::read_to_string(&turned_off).unwrap_or_default().lines() {
+        if plugin == ALL_USER {
+            worker.runtime.disable_all_user();
+            worker.user_disabled = true;
+        } else if let Ok(plugin) = PluginId::new(plugin) {
+            worker.runtime.leave_turned_off(plugin);
+        }
+    }
+    let _ = std::fs::remove_file(&turned_off);
     if no_scripts {
         worker.runtime.disable_all_user();
         worker.user_disabled = true;

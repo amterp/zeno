@@ -362,11 +362,47 @@ impl Plugins {
         if !self.started() {
             return worker::not_running(&asked, &self.builtin);
         }
+        let turning_off = match &asked {
+            Asked::Disable { name, all_user } => {
+                Some(if *all_user { worker::ALL_USER.to_string() } else { name.clone() })
+            }
+            _ => None,
+        };
         let (reply, answer) = mpsc::channel();
         if self.sender.send(ToWorker::Ask { asked, reply }).is_err() {
             return Reply::refused("this daemon's plugins have stopped");
         }
-        answer.recv_timeout(ASKING).unwrap_or_else(|_| Reply::refused(ASK_TIMED_OUT))
+        answer.recv_timeout(ASKING).unwrap_or_else(|_| match turning_off {
+            Some(plugin) => self.turn_off_at_next_start(&plugin),
+            None => Reply::refused(ASK_TIMED_OUT),
+        })
+    }
+
+    /// What a disable does when the worker it waits on does not answer, perhaps because the
+    /// plugin to turn off is what holds it: the next daemon to start here starts the plugin
+    /// turned off.
+    fn turn_off_at_next_start(&self, plugin: &str) -> Reply {
+        let file = self.state.with_file_name(worker::TURNED_OFF);
+        let mut listed = std::fs::read_to_string(&file).unwrap_or_default();
+        listed.push_str(plugin);
+        listed.push('\n');
+        let written = file
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| crate::persist::write(&file, listed.as_bytes()));
+        match written {
+            Ok(()) => Reply::refused(format!(
+                "{ASK_TIMED_OUT}. The next time this daemon starts, it starts {} turned off",
+                if plugin == worker::ALL_USER {
+                    "every plugin that is not built in"
+                } else {
+                    plugin
+                }
+            )),
+            Err(error) => Reply::refused(format!(
+                "{ASK_TIMED_OUT}, and recording the plugin to start turned off failed too: {error}"
+            )),
+        }
     }
 
     pub(crate) fn command_target(
