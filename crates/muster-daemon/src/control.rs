@@ -556,6 +556,9 @@ pub(crate) fn serve(
                         Some(attribution::Sender::Server(server)) if names_a_session(&message) => {
                             messages::Handled::Reply(messages::through_server(&message, server))
                         }
+                        Some(attribution::Sender::Server(_)) if posts_as_the_person(&message) => {
+                            messages::Handled::Reply(unmarked_as_the_person())
+                        }
                         Some(attribution::Sender::Server(_)) => {
                             messages::handle(shared, message, &|| hung_up(&stream))
                         }
@@ -869,11 +872,13 @@ fn attributed(service: Option<&Service>) -> Option<attribution::Asked> {
         Service::Pane(proto::PaneRequest {
             request: Some(pane_request::Request::RevokeDelegation(revoke)),
         }) if revoke.token.is_none() => Some(attribution::Asked::Request),
+        // A request with no caller at all is walked too: leaving it out must not make a request
+        // the person's.
         Service::Msg(request) => request
             .caller
             .as_ref()
-            .filter(|caller| caller.token.is_none())
-            .map(|_| attribution::Asked::Request),
+            .is_none_or(|caller| caller.token.is_none())
+            .then_some(attribution::Asked::Request),
         _ => None,
     }
 }
@@ -899,10 +904,13 @@ fn from_agent(
     use proto::msg_request::Request;
     let mut request = request;
     let names_itself = names_a_session(&request);
-    let Some(caller) = request.caller.as_mut() else { return Ok(request) };
+    let caller = request.caller.get_or_insert_default();
     if !names_itself {
         // The sender's own pane, which its environment no longer named.
         caller.pane = shared.lock().pane_of_agent(nearest);
+        if caller.pane.is_none() && posts_as_the_person(&request) {
+            return Err(unmarked_as_the_person());
+        }
         return Ok(request);
     }
     let Some(pane) = caller.pane.clone().filter(|pane| !pane.is_empty()) else {
@@ -917,7 +925,30 @@ fn from_agent(
     if receives && caller.as_name.is_none() && !its_own {
         return Err(messages::from_nested(&pane, &own, nearest));
     }
+    // Kept with its pane, so the post is marked as made through that pane's agent.
+    if posts_as_the_person(&request) {
+        return Ok(request);
+    }
     Ok(messages::as_nested(request, its_own))
+}
+
+/// Whether `request` posts as the person.
+fn posts_as_the_person(request: &proto::MsgRequest) -> bool {
+    matches!(request.request, Some(proto::msg_request::Request::Post(_)))
+        && request.caller.as_ref().and_then(|caller| caller.as_name.as_deref())
+            == Some(muster_msg::HUMAN)
+}
+
+/// The refusal of a post as the person from under an agent in no pane this daemon has: there is
+/// no pane to mark it with, and unmarked it would read as the person's own.
+fn unmarked_as_the_person() -> Reply {
+    messages::refused_as(
+        "",
+        "not_the_human",
+        "this post as @human comes from under an agent this daemon has in no pane, so it could \
+         not be marked as that agent's and would read as the person's own. Post it from the \
+         agent's pane, or without --as @human",
+    )
 }
 
 /// Hands this daemon's panes to a replacement, with messages refusing changes until it is

@@ -57,7 +57,8 @@ with an inbox of its own.
 commands without `--as` still act as the agent. A post made this way by an agent, in its pane or
 in a session with an inbox of its own, is marked with it: `muster msg read` shows its author
 as `@human via otter`, `--json` gives the pane's participant as `via_pane`, and Muster never
-types it into another agent's prompt as the person's answer.
+types it into another agent's prompt as the person's answer. A post as `@human` from under an
+agent that is in no pane of the daemon's is refused, since there is no pane to mark it with.
 
 `--as` naming your own pane, by its callsign or its id, is you: the same participant as running
 the command without `--as`, under whatever name you joined by. It does not make a second
