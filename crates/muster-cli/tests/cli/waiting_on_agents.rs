@@ -505,8 +505,16 @@ fn pane_wait_follows_osc_7501_on_plain_panes_and_keeps_detector_state_for_agents
     // Recognized agent pane with `trust_osc_7501 = true`: OSC 7501 sets displayed state only,
     // so `pane wait` still follows detector state (`unknown`) and must not return on `done,error`.
     enable_trust_osc_7501(&open.daemon);
-    let sent = muster(&open, &["pane", "send", "--pane", &open.pane, "claude", "--enter"]);
+    // By path, as every test runs the fake agent: a bare `claude` is whatever the PATH holds,
+    // which is the real Claude Code on a developer's machine and nothing on a CI runner.
+    let agent = open.daemon.agent_path();
+    let sent = muster(
+        &open,
+        &["pane", "send", "--pane", &open.pane, &agent.display().to_string(), "--enter"],
+    );
     assert!(sent.status.success(), "{}", String::from_utf8_lossy(&sent.stderr));
+    let mut control = open.daemon.connect();
+    muster_harness::requests::until_text(&mut control, &open.pane, "PROBE-STATE:");
     until(
         "agent recognized under process-only state",
         || {
@@ -518,12 +526,13 @@ fn pane_wait_follows_osc_7501_on_plain_panes_and_keeps_detector_state_for_agents
         },
         || format!("{:?}", pane_json(&open)),
     );
-    let sent = muster(
-        &open,
-        &["pane", "send", "--pane", &open.pane, "program-status state=error", "--enter"],
-    );
-    assert!(sent.status.success(), "{}", String::from_utf8_lossy(&sent.stderr));
-    wait_display_state(&open, "error");
+    // Through `working` first, since the plain pane above left the display at `error`.
+    for state in ["working", "error"] {
+        let status = format!("program-status state={state}");
+        let sent = muster(&open, &["pane", "send", "--pane", &open.pane, &status, "--enter"]);
+        assert!(sent.status.success(), "{}", String::from_utf8_lossy(&sent.stderr));
+        wait_display_state(&open, state);
+    }
     for no_window in [false, true] {
         let ran = run_wait(&open, &["--until", "done,error", "--timeout", "1"], no_window, false);
         assert_eq!(
