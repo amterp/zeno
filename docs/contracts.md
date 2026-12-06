@@ -589,8 +589,8 @@ the plugin's store. Its rules:
 2. It refuses `operation_reused` from the binding, and sends every try and cancel of a use to the
    daemon the binding names, under the use's id.
 3. It resends an unanswered try each time a link returns, under the same number and the same
-   deadline. Once the caller has cancelled a try, it resends only the cancel, and a try it had not
-   sent by then is never sent.
+   deadline (apart from the restore shift below). Once the caller has cancelled a try, it resends
+   only the cancel, and a try it had not sent by then is never sent.
 4. It takes an ending from the daemon that acts only when the ending carries the number of the try
    it is waiting on. It tells the caller each try's ending at most once.
 5. A call while a try is in flight is answered from the binding and sends nothing. So is a call
@@ -793,10 +793,11 @@ A try that was sent to another machine and not answered also ends `unknown`.
 | `interrupted` | the daemon that acts: it restarted partway, or left the line in the prompt | is answered `unknown` from the binding, and nothing is sent. Only a new use tries again, which a plugin gets with `forget` (5.4) |
 
 `give_up_after` defaults to ten minutes for every verb, and sets a try's deadline when the try
-begins. A resend is the same try: the same number and the same deadline. A repeat by the caller
-after an ending is the next try: the next number and a new deadline. For a plugin, a repeat after
-`no_answer` is sent no sooner than `retry_at_ms`, which a `no_answer` ending carries like any
-ending that did nothing (5.4).
+begins. A resend is the same try: the same number and the same deadline (shifted only if pane
+restore held the daemon back after a restart, 4.4). A repeat by the caller after an ending is the
+next try: the next number and a new deadline. For a plugin, a repeat after `no_answer` is sent no
+sooner than `retry_at_ms`, which a `no_answer` ending carries like any ending that did nothing
+(5.4).
 
 `lost` is gone. Today it means the link to another machine dropped, and each plugin answers it
 with `muster.retry`. Now the daemon that was asked resends the try when the link returns, always

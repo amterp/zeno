@@ -369,6 +369,15 @@ impl Bindings {
         self.cancel_use(&use_id, now_ms)
     }
 
+    /// Cancels `use_id` only if its binding is still on `try_number`, so a cancel queued before a
+    /// try ended and another began cannot withdraw the later try.
+    pub fn cancel_try(&mut self, use_id: &UseId, try_number: u32, now_ms: u64) -> Change {
+        if self.uses.get(use_id).is_none_or(|binding| binding.try_number != try_number) {
+            return Change::default();
+        }
+        self.cancel_use(use_id, now_ms)
+    }
+
     fn cancel_use(&mut self, use_id: &UseId, now_ms: u64) -> Change {
         let rules = self.rules;
         let mut change = Change::default();
@@ -494,16 +503,17 @@ impl Bindings {
         in_flight.map(|binding| binding.deadline_at_ms).min()
     }
 
-    /// Shifts the deadline of each in-flight try that was not already due at `since_ms` forward
-    /// by `by_ms`, capped at `OWED_FOR_MS` past `owed_since_deadline_at_ms` when an answer is
-    /// owed. Used when pane restore finishes so restore time does not consume a try's budget
-    /// before the daemon can act.
-    pub fn shift_deadlines(&mut self, since_ms: u64, by_ms: u64) -> Change {
+    /// Shifts the deadline of each in-flight try in `uses` that was not already due at `since_ms`
+    /// forward by `by_ms`, capped at `OWED_FOR_MS` past `owed_since_deadline_at_ms` when an answer
+    /// is owed. Used when pane restore finishes so restore time does not consume a restored try's
+    /// budget before the daemon can act, without extending tries bound after restore began.
+    pub fn shift_deadlines(&mut self, uses: &[UseId], since_ms: u64, by_ms: u64) -> Change {
         let mut change = Change::default();
         if by_ms == 0 {
             return change;
         }
-        for binding in self.uses.values_mut() {
+        for use_id in uses {
+            let Some(binding) = self.uses.get_mut(use_id) else { continue };
             if !binding.in_flight() || binding.deadline_at_ms <= since_ms {
                 continue;
             }

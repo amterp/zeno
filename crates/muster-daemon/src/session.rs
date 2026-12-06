@@ -5072,8 +5072,9 @@ impl Session {
         pane: &str,
         expect: &Expect,
     ) -> Result<(), Result<GuardWord, &'static str>> {
-        let Some(facts) = self.record_facts(pane) else { return Err(Err("no_pane")) };
-        expect.of_the_record().check(&facts).map_err(Ok)?;
+        let Some(index) = self.pane_index(pane) else { return Err(Err("no_pane")) };
+        let facts = close_facts(&self.panes[index].record);
+        expect.check(&facts).map_err(Ok)?;
         self.close_pane(pane, "");
         Ok(())
     }
@@ -5746,8 +5747,8 @@ impl Session {
             return Err(Err("not_at_rest"));
         }
         let Some(index) = self.pane_index(pane) else { return Err(Err("no_pane")) };
-        let facts = record_facts(&self.panes[index].record);
-        expect.of_the_record().check(&facts).map_err(Ok)?;
+        let facts = close_facts(&self.panes[index].record);
+        expect.check(&facts).map_err(Ok)?;
         let helper = &self.panes[index];
         let Some(terminal) = helper.body.terminal() else { return Err(Err("no_pane")) };
         let record = &helper.record;
@@ -8946,6 +8947,13 @@ fn record_facts(record: &proto::Pane) -> PaneFacts {
     PaneFacts { episodes: BTreeMap::new(), ..muster_lua::host::pane_facts(&pane) }
 }
 
+/// Every fact and episode of a pane that lives on its own record, checked under the closing lock.
+fn close_facts(record: &proto::Pane) -> PaneFacts {
+    let pane =
+        crate::plugins::plugin_pane(record, &muster_api::Source::default(), "", false, Vec::new());
+    muster_lua::host::pane_facts(&pane)
+}
+
 /// A compaction's focus and the prompt to carry on with, each typed as one line, or why one
 /// cannot be.
 pub(crate) fn compact_lines(
@@ -10422,6 +10430,14 @@ mod tests {
             harness: Some("claude".into()),
             session: Some("s2".into()),
             agent_state: proto::AgentState::Idle.into(),
+            orphan: Some(proto::PaneOrphan {
+                maker: "m1".into(),
+                number: 2,
+                since_ms: 100,
+                maker_label: None,
+                maker_closing: 2,
+                kept: false,
+            }),
             ..Default::default()
         };
         let mut session = shared.lock();
@@ -10467,11 +10483,21 @@ mod tests {
         });
         let stale = Expect { session: Some(Want::Is("s1".into())), ..Expect::default() };
         assert_eq!(session.close_with_maker("h1", &stale, None), Err(Ok(GuardWord::Session)));
-        assert!(session.runs("h1"), "stale guard must leave the orphan open");
+        assert!(session.runs("h1"), "stale session guard must leave the orphan open");
 
-        let current = Expect { session: Some(Want::Is("s2".into())), ..Expect::default() };
+        let mut stale_orphan = Expect::default();
+        stale_orphan
+            .episodes
+            .insert(muster_verbs::Episode::Orphan, muster_verbs::EpisodeWant::Number(1));
+        assert_eq!(session.close_with_maker("h1", &stale_orphan, None), Err(Ok(GuardWord::Orphan)));
+        assert!(session.runs("h1"), "stale orphan episode guard must leave the orphan open");
+
+        let mut current = Expect { session: Some(Want::Is("s2".into())), ..Expect::default() };
+        current
+            .episodes
+            .insert(muster_verbs::Episode::Orphan, muster_verbs::EpisodeWant::Number(2));
         assert_eq!(session.close_with_maker("h1", &current, None), Ok(()));
-        assert!(!session.runs("h1"), "matching guard closes the orphan");
+        assert!(!session.runs("h1"), "matching guards close the orphan");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -10570,6 +10596,13 @@ mod tests {
         );
         assert!(!session.not_replaced());
         assert!(session.deferred_verb_endings.is_empty());
+        assert_eq!(
+            session.verbs.drain_ended_for_test(),
+            vec![(
+                UseId("u-handoff-1".into()),
+                muster_verbs::Ending::refused(muster_verbs::Reason::NoPane),
+            )]
+        );
 
         // A succeeded handoff discards deferred endings instead of flushing them.
         let _slave2 = adopt_test_pane(&mut session, "p2", "t2");
@@ -10586,6 +10619,7 @@ mod tests {
         assert_eq!(session.deferred_verb_endings.len(), 1);
         let _ = session.replaced(99, "0.30.0".into());
         assert!(session.deferred_verb_endings.is_empty());
+        assert!(session.verbs.drain_ended_for_test().is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -201,10 +201,9 @@ fn queued_on(intent: &Intent) -> Option<(&str, &'static str)> {
 /// How a call stands as it returns, for a caller that may wait for more.
 pub(crate) struct Calling {
     pub(crate) called: host::Called,
-    /// What becomes of the try the call began or joined. None when no try is in flight.
+    /// What becomes of the try the call began or joined. None when no try is in flight, or when
+    /// a queued verb repeats work already in flight.
     pub(crate) hearing: Option<Receiver<Heard>>,
-    /// True when this call repeated a try already in flight.
-    pub(crate) repeated: bool,
 }
 
 /// A binding as its journal keeps it: with what the try asks for, so that a try can be sent
@@ -244,7 +243,7 @@ struct State {
     /// What each binding's try asks for.
     intents: HashMap<UseId, Intent>,
     underway: HashMap<UseId, Underway>,
-    hearing: HashMap<UseId, Vec<Sender<Heard>>>,
+    hearing: HashMap<UseId, Vec<(u32, Sender<Heard>)>>,
 }
 
 impl State {
@@ -372,13 +371,19 @@ impl State {
         effects
     }
 
-    fn tell(&mut self, use_id: &UseId, heard: &Heard) {
+    fn tell(&mut self, use_id: &UseId, try_number: u32, heard: &Heard) {
         let ended = matches!(heard, Heard::Ended(_));
         if let Some(hearing) = self.hearing.get_mut(use_id) {
-            hearing.retain(|waiting| waiting.send(heard.clone()).is_ok());
-        }
-        if ended {
-            self.hearing.remove(use_id);
+            hearing.retain(|(for_try, waiting)| {
+                if *for_try != try_number {
+                    return true;
+                }
+                let ok = waiting.send(heard.clone()).is_ok();
+                ok && !ended
+            });
+            if hearing.is_empty() {
+                self.hearing.remove(use_id);
+            }
         }
     }
 }
@@ -386,6 +391,11 @@ impl State {
 enum Job {
     /// Sends what the use has in flight: its try, or its cancel.
     Send(UseId),
+    /// Cancels `use_id` only if its binding is still on `try_number`.
+    CancelTry {
+        use_id: UseId,
+        try_number: u32,
+    },
     /// The work of a record here ended.
     Ended {
         use_id: UseId,
@@ -539,8 +549,13 @@ impl Verbs {
             let restore_elapsed = now_ms().saturating_sub(restore_started);
             if restore_elapsed > 0 {
                 let _ = verbs.changed("deadline", |state| {
-                    state.bindings.shift_deadlines(restore_started, restore_elapsed)
+                    state.bindings.shift_deadlines(&in_flight, restore_started, restore_elapsed)
                 });
+            }
+            // End any restored try that was already due before restore started so it cannot be
+            // sent and acted on ahead of the first deadline sweep.
+            if let Some(shared) = shared.upgrade() {
+                verbs.pass_time(&shared);
             }
             for use_id in in_flight {
                 verbs.queue(Job::Send(use_id));
@@ -660,17 +675,13 @@ impl Verbs {
     }
 
     fn bind(&self, caller: Caller, operation: &str, intent: Intent, hear: bool) -> Calling {
-        let refused = |reason| Calling {
-            called: host::Called::refused(reason),
-            hearing: None,
-            repeated: false,
-        };
+        let refused = |reason| Calling { called: host::Called::refused(reason), hearing: None };
         let guards = intent.guards();
         if muster_verbs::admits(intent.verb(), &guards.expect, &guards.unless).is_err() {
             return refused(Reason::Invalid);
         }
         let Some(shared) = self.shared.get().and_then(Weak::upgrade) else {
-            return Calling { called: unavailable(), hearing: None, repeated: false };
+            return Calling { called: unavailable(), hearing: None };
         };
         let acting = match carry::acting_daemon(&shared, &intent) {
             Ok(acting) => acting,
@@ -683,7 +694,6 @@ impl Verbs {
                 return Calling {
                     called: host::Called { submission: None, ending },
                     hearing: None,
-                    repeated: false,
                 };
             }
         };
@@ -694,7 +704,7 @@ impl Verbs {
         }
         let mut state = self.state();
         let Some(state) = state.as_mut() else {
-            return Calling { called: unavailable(), hearing: None, repeated: false };
+            return Calling { called: unavailable(), hearing: None };
         };
         if let Caller::Plugin { name, .. } = &caller {
             let waiting = state
@@ -719,27 +729,27 @@ impl Verbs {
     }
 
     fn bind_in_state(&self, state: &mut State, call: Call, intent: Intent, hear: bool) -> Calling {
+        let waits_for_ending = queued_on(&intent).is_none();
         let (bound, change) = state.bindings.call(call, now_ms());
         match bound {
-            asked::Called::Reused => Calling {
-                called: host::Called::refused(Reason::OperationReused),
-                hearing: None,
-                repeated: false,
-            },
+            asked::Called::Reused => {
+                Calling { called: host::Called::refused(Reason::OperationReused), hearing: None }
+            }
             asked::Called::InFlight { use_id, submission } => {
-                let hearing = hear.then(|| hearing(state, &use_id));
+                let try_number =
+                    state.bindings.get(&use_id).map_or(1, |binding| binding.try_number);
+                let hearing =
+                    (hear && waits_for_ending).then(|| hearing(state, &use_id, try_number));
                 Calling {
                     called: host::Called { submission: Some(submission), ending: None },
                     hearing,
-                    repeated: true,
                 }
             }
             asked::Called::Answered { submission, ending, .. } => Calling {
                 called: host::Called { submission: Some(submission), ending: Some(ending) },
                 hearing: None,
-                repeated: false,
             },
-            asked::Called::Began { use_id, submission, .. } => {
+            asked::Called::Began { use_id, submission, try_number, .. } => {
                 state.intents.insert(use_id.clone(), intent);
                 if !state.keep_asked(&change, "binding") {
                     let ended = state.bindings.ended_here(&use_id, unrecorded(), now_ms());
@@ -752,12 +762,11 @@ impl Verbs {
                         hearing: None,
                     };
                 }
-                let hearing = hear.then(|| hearing(state, &use_id));
+                let hearing = hear.then(|| hearing(state, &use_id, try_number));
                 self.queue(Job::Send(use_id));
                 Calling {
                     called: host::Called { submission: Some(submission), ending: None },
                     hearing,
-                    repeated: false,
                 }
             }
         }
@@ -766,10 +775,13 @@ impl Verbs {
     /// A plugin takes back what an operation has queued and not typed.
     pub(crate) fn cancel(&self, plugin: &PluginId, operation: &str) {
         let caller = Caller::Plugin { name: plugin.to_string(), source: String::new() };
-        let effects =
-            self.changed("cancel", |state| state.bindings.cancel(&caller, operation, now_ms()));
-        if !effects.is_empty() {
-            self.queue(Job::Effects(effects));
+        let target = self.state().as_ref().and_then(|state| {
+            let binding = state.bindings.named(&caller, operation)?;
+            (binding.in_flight() || binding.owed())
+                .then(|| (binding.use_id.clone(), binding.try_number))
+        });
+        if let Some((use_id, try_number)) = target {
+            self.queue(Job::CancelTry { use_id, try_number });
         }
     }
 
@@ -808,26 +820,21 @@ impl Verbs {
     /// the operation has no try that could still have work queued.
     pub(crate) fn cancel_for_program(&self, program: &str, operation: &str) -> bool {
         let caller = Caller::Program { name: program.to_string() };
-        let (may_be_queued, effects) = {
-            let mut state = self.state();
-            let Some(state) = state.as_mut() else { return false };
-            // A try that ran out of time unanswered may still have its work queued: a person's
-            // compaction waits as long as the agent's turn does, and is taken back all the same.
-            let may_be_queued = state
-                .bindings
-                .named(&caller, operation)
-                .is_some_and(|binding| binding.in_flight() || binding.owed());
-            if !may_be_queued {
-                return false;
-            }
-            let change = state.bindings.cancel(&caller, operation, now_ms());
-            state.keep_asked(&change, "cancel");
-            (true, change.effects)
-        };
-        if !effects.is_empty() {
-            self.queue(Job::Effects(effects));
+        // A try that ran out of time unanswered may still have its work queued: a person's
+        // compaction waits as long as the agent's turn does, and is taken back all the same.
+        // Pin to the current `(use_id, try_number)` without doing journal I/O here, because
+        // `cancel_for_person` can be called under the session lock.
+        let target = self.state().as_ref().and_then(|state| {
+            let binding = state.bindings.named(&caller, operation)?;
+            (binding.in_flight() || binding.owed())
+                .then(|| (binding.use_id.clone(), binding.try_number))
+        });
+        if let Some((use_id, try_number)) = target {
+            self.queue(Job::CancelTry { use_id, try_number });
+            true
+        } else {
+            false
         }
-        may_be_queued
     }
 
     /// How a program's operation stands here, read without submitting anything: what its caller
@@ -1001,6 +1008,14 @@ impl Verbs {
             if let Some(job) = job {
                 self.carry_out(&shared, job);
             }
+            // Drain any jobs that arrived while frozen or waiting (such as deferred pane-exit
+            // endings from a failed handoff) before checking deadlines.
+            while let Ok(queued) = inbox.try_recv() {
+                if matches!(queued, Job::Stop) {
+                    return;
+                }
+                self.carry_out(&shared, queued);
+            }
             self.pass_time(&shared);
             drop(carrying);
         }
@@ -1039,6 +1054,12 @@ impl Verbs {
         match job {
             Job::Stop => {}
             Job::Send(use_id) => self.send(shared, &use_id),
+            Job::CancelTry { use_id, try_number } => {
+                let effects = self.changed("cancel", |state| {
+                    state.bindings.cancel_try(&use_id, try_number, now_ms())
+                });
+                self.effects(shared, effects);
+            }
             Job::Ended { use_id, ending } => self.work_ended(shared, &use_id, ending),
             Job::LineTaken(use_id) => {
                 if let Some(state) = self.state().as_mut()
@@ -1144,7 +1165,7 @@ impl Verbs {
                         // A program that waits is answered once the try has left: when the
                         // far daemon takes it up is not told, only how it ends.
                         if let Some(state) = self.state().as_mut() {
-                            state.tell(&arrival.use_id, &Heard::TakenUp);
+                            state.tell(&arrival.use_id, arrival.try_number, &Heard::TakenUp);
                         }
                     }
                 }
@@ -1159,8 +1180,8 @@ impl Verbs {
                         far::send_cancel(shared, &arrival, left_ms);
                     }
                 }
-                Effect::Tell { caller, operation, use_id, submission, ending, .. } => {
-                    self.tell_caller(&caller, &operation, &use_id, submission, &ending);
+                Effect::Tell { caller, operation, use_id, submission, try_number, ending } => {
+                    self.tell_caller(&caller, &operation, &use_id, submission, try_number, &ending);
                 }
             }
         }
@@ -1182,6 +1203,7 @@ impl Verbs {
         operation: &str,
         use_id: &UseId,
         submission: u64,
+        try_number: u32,
         ending: &Ending,
     ) {
         let mut guard = self.state();
@@ -1201,7 +1223,7 @@ impl Verbs {
                 "step" => ending.step.as_str(),
             },
         );
-        state.tell(use_id, &Heard::Ended(ending.clone()));
+        state.tell(use_id, try_number, &Heard::Ended(ending.clone()));
         let queued_on = state
             .intents
             .get(use_id)
@@ -1280,7 +1302,7 @@ impl Verbs {
         match tried {
             Tried::Underway if again => {
                 let carried = carry::post_again(self, shared, use_id, by, intent);
-                self.carried(shared, use_id, carried);
+                self.carried(shared, use_id, arrival.try_number, carried);
             }
             Tried::Nothing | Tried::Underway => {}
             Tried::Answer(ending) => {
@@ -1294,24 +1316,30 @@ impl Verbs {
             }
             Tried::TakeUp => {
                 let carried = carry::carry(self, shared, use_id, by, intent, left_ms);
-                self.carried(shared, use_id, carried);
+                self.carried(shared, use_id, arrival.try_number, carried);
             }
         }
     }
 
-    fn carried(self: &Arc<Self>, shared: &Arc<Shared>, use_id: &UseId, carried: carry::Carried) {
+    fn carried(
+        self: &Arc<Self>,
+        shared: &Arc<Shared>,
+        use_id: &UseId,
+        try_number: u32,
+        carried: carry::Carried,
+    ) {
         match carried {
             carry::Carried::Queued { pane } => {
                 if let Some(state) = self.state().as_mut() {
                     state.underway.insert(use_id.clone(), Underway::Pane(pane));
-                    state.tell(use_id, &Heard::TakenUp);
+                    state.tell(use_id, try_number, &Heard::TakenUp);
                 }
                 shared.doorbell.nudge();
             }
             carry::Carried::AtHome => {
                 if let Some(state) = self.state().as_mut() {
                     state.underway.insert(use_id.clone(), Underway::AtHome { answered: false });
-                    state.tell(use_id, &Heard::TakenUp);
+                    state.tell(use_id, try_number, &Heard::TakenUp);
                 }
             }
             carry::Carried::Ended(ending) => self.work_ended(shared, use_id, ending),
@@ -1396,6 +1424,20 @@ impl Verbs {
         };
         self.tell_asker(shared, told);
     }
+    #[cfg(test)]
+    pub(crate) fn drain_ended_for_test(&self) -> Vec<(UseId, Ending)> {
+        let Some(inbox) = poison::lock(&self.inbox, "daemon.verbs.inbox").take() else {
+            return Vec::new();
+        };
+        let mut ended = Vec::new();
+        while let Ok(job) = inbox.try_recv() {
+            if let Job::Ended { use_id, ending } = job {
+                ended.push((use_id, ending));
+            }
+        }
+        *poison::lock(&self.inbox, "daemon.verbs.inbox") = Some(inbox);
+        ended
+    }
 }
 
 /// The ending of a step whose record could not be written, which was therefore not taken.
@@ -1407,9 +1449,9 @@ fn unavailable() -> host::Called {
     host::Called { submission: None, ending: Some(Ending::gave_up(Reason::Restarted)) }
 }
 
-fn hearing(state: &mut State, use_id: &UseId) -> Receiver<Heard> {
+fn hearing(state: &mut State, use_id: &UseId, try_number: u32) -> Receiver<Heard> {
     let (heard, hearing) = mpsc::channel();
-    state.hearing.entry(use_id.clone()).or_default().push(heard);
+    state.hearing.entry(use_id.clone()).or_default().push((try_number, heard));
     hearing
 }
 
@@ -1483,12 +1525,10 @@ mod tests {
 
         let (call1, intent1) = make_call();
         let first = verbs.bind_in_state(&mut state, call1, intent1, true);
-        assert!(!first.repeated);
         let rx1 = first.hearing.expect("first call waits");
 
         let (call2, intent2) = make_call();
         let second = verbs.bind_in_state(&mut state, call2, intent2, true);
-        assert!(second.repeated);
         assert_eq!(second.called.submission, first.called.submission);
         let rx2 = second.hearing.expect("repeat while in flight also waits");
 
@@ -1498,8 +1538,84 @@ mod tests {
             .unwrap()
             .use_id
             .clone();
-        state.tell(&use_id, &Heard::Ended(Ending::done()));
+        state.tell(&use_id, 1, &Heard::Ended(Ending::done()));
         assert_eq!(rx1.try_recv(), Ok(Heard::Ended(Ending::done())));
+        assert_eq!(rx2.try_recv(), Ok(Heard::Ended(Ending::done())));
+
+        // A queued verb's repeat attaches no waiter (no dead sender retained).
+        let compact = || {
+            let intent = Intent::Compact {
+                pane: "p1".into(),
+                focus: None,
+                then: None,
+                guards: host::Guards::default(),
+            };
+            let call = Call {
+                caller: Caller::Program { name: "lookout".into() },
+                operation: "compact-1".into(),
+                work: intent.work(),
+                acting: HERE.to_string(),
+                give_up_after_ms: asked::GIVE_UP_AFTER_MS,
+                fresh: fresh_use(),
+            };
+            (call, intent)
+        };
+        let (c1, i1) = compact();
+        assert!(verbs.bind_in_state(&mut state, c1, i1, true).hearing.is_some());
+        let (c2, i2) = compact();
+        assert!(verbs.bind_in_state(&mut state, c2, i2, true).hearing.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_deferred_tell_for_try_one_does_not_answer_try_two_s_waiter() {
+        let dir =
+            std::env::temp_dir().join(format!("muster-verbs-tell-try-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (worker_tx, _worker_rx) = mpsc::channel();
+        let verbs = Verbs::new(worker_tx, &dir.join("daemon.sock"));
+        let (mut state, _) = State::open(&verbs.directory);
+
+        let make_call = || {
+            let intent = Intent::Close {
+                pane: "p1".into(),
+                with_maker: false,
+                guards: host::Guards::default(),
+            };
+            let call = Call {
+                caller: Caller::Program { name: "lookout".into() },
+                operation: "close-retry".into(),
+                work: intent.work(),
+                acting: HERE.to_string(),
+                give_up_after_ms: asked::GIVE_UP_AFTER_MS,
+                fresh: fresh_use(),
+            };
+            (call, intent)
+        };
+        let (call1, intent1) = make_call();
+        let rx1 = verbs.bind_in_state(&mut state, call1, intent1, true).hearing.unwrap();
+        let use_id = state
+            .bindings
+            .named(&Caller::Program { name: "lookout".into() }, "close-retry")
+            .unwrap()
+            .use_id
+            .clone();
+        // Cancel try 1 while unsent: binding ends `cancelled`, Tell for try 1 is deferred.
+        let cancelled = state.bindings.cancel(
+            &Caller::Program { name: "lookout".into() },
+            "close-retry",
+            now_ms(),
+        );
+        assert_eq!(cancelled.effects.len(), 1);
+        // Caller immediately starts try 2 before try 1's Tell runs.
+        let (call2, intent2) = make_call();
+        let rx2 = verbs.bind_in_state(&mut state, call2, intent2, true).hearing.unwrap();
+        // Delivering try 1's Tell answers rx1 and leaves rx2 waiting for try 2.
+        state.tell(&use_id, 1, &Heard::Ended(Ending::cancelled()));
+        assert_eq!(rx1.try_recv(), Ok(Heard::Ended(Ending::cancelled())));
+        assert!(matches!(rx2.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        state.tell(&use_id, 2, &Heard::Ended(Ending::done()));
         assert_eq!(rx2.try_recv(), Ok(Heard::Ended(Ending::done())));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1604,19 +1720,14 @@ mod tests {
         assert_eq!(state.records.on_try(&arrival1, now), Tried::TakeUp);
         *verbs.state() = Some(state);
 
-        // Cancel try 1: queued effect is pinned to try_number 1.
+        // Cancel try 1: queued job is pinned to try_number 1 without doing journal I/O here.
         assert!(verbs.cancel_for_program("lookout", "op-cancel"));
         let inbox = poison::lock(&verbs.inbox, "test").take().unwrap();
-        let Ok(Job::Effects(effects)) = inbox.try_recv() else {
-            panic!("expected queued cancel effect");
-        };
-        let [Effect::SendCancel { use_id: cancel_use, try_number: 1, deadline_at_ms: cd, .. }] =
-            effects.as_slice()
-        else {
-            panic!("expected SendCancel for try 1, got {effects:?}");
+        let Ok(Job::CancelTry { use_id: cancel_use, try_number: 1 }) = inbox.try_recv() else {
+            panic!("expected queued CancelTry for try 1");
         };
 
-        // Before that cancel runs at the acting side, try 1 ends doing nothing and try 2 begins.
+        // Before that cancel runs, try 1 ends doing nothing and try 2 begins.
         let mut guard = verbs.state();
         let state = guard.as_mut().unwrap();
         assert!(state.records.ended(&use_id, Ending::refused(Reason::Pending)).is_some());
@@ -1637,14 +1748,8 @@ mod tests {
         };
         assert_eq!(state.records.on_try(&arrival2, now + 2), Tried::TakeUp);
 
-        // Now the late cancel from try 1 arrives at the acting side: try 2 is untouched.
-        let late_cancel = Arrival {
-            use_id: cancel_use.clone(),
-            try_number: 1,
-            deadline_at_ms: *cd,
-            asker: HERE.to_string(),
-        };
-        assert_eq!(state.records.on_cancel(&late_cancel), Cancelled::Nothing);
+        // Now the late CancelTry for try 1 runs: binding ignores it and try 2 stays live.
+        assert_eq!(state.bindings.cancel_try(&cancel_use, 1, now + 3), Change::default());
         assert_eq!(
             state.records.get(&use_id).unwrap().standing,
             muster_verbs::acting::Standing::Queued

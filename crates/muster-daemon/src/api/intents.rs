@@ -116,14 +116,9 @@ pub(super) fn close(shared: &Shared, caller: &Caller, correlation: String, asked
         with_maker: asked.with_maker,
         guards,
     });
-    let wait = guards
-        .and_then(|guards| {
-            (guards.give_up_after_ms > 0).then(|| Duration::from_millis(guards.give_up_after_ms))
-        })
-        .map_or(ANSWERING, |limit| limit.min(ANSWERING));
     let answer = match called(shared, caller, operation(guards), intent) {
         Err(answer) => answer(correlation),
-        Ok(calling) => ended(correlation, &calling, wait),
+        Ok(calling) => ended(correlation, &calling, ANSWERING),
     };
     shared.api.answer(caller.connection, answer);
 }
@@ -257,16 +252,6 @@ fn queued(
         submission,
         ending: ending.map(ending_words),
     };
-    if calling.repeated && calling.called.ending.is_none() {
-        let started = shared
-            .plugins
-            .verbs()
-            .read_for_program(program, &operation)
-            .and_then(|read| read.record)
-            .is_some_and(|record| standing_of_record(&record) == api::Standing::Started);
-        let now = if started { api::Standing::Started } else { api::Standing::Queued };
-        return answer(correlation, api::Outcome::AlreadySo, standing(now, None));
-    }
     match (calling.hearing, calling.called.ending) {
         // A try began: answered once its work is queued, or it ends first.
         (Some(hearing), _) => match hearing.recv_timeout(ANSWERING) {
@@ -294,10 +279,11 @@ fn queued(
         },
         // A repeat while the work is in flight.
         (None, None) => {
-            let started = shared
-                .plugins
-                .verbs()
-                .read_for_program(program, &operation)
+            let read = shared.plugins.verbs().read_for_program(program, &operation);
+            if let Some(ending) = read.as_ref().and_then(|read| read.ending.as_ref()) {
+                return from_ending(correlation, &ending.clone().again(), submission);
+            }
+            let started = read
                 .and_then(|read| read.record)
                 .is_some_and(|record| standing_of_record(&record) == api::Standing::Started);
             let now = if started { api::Standing::Started } else { api::Standing::Queued };
@@ -648,7 +634,6 @@ mod tests {
         let calling = Calling {
             called: muster_lua::host::Called { submission: Some(1), ending: None },
             hearing: Some(rx),
-            repeated: true,
         };
         let done = ended("c1".into(), &(calling, "op".into()), Duration::from_secs(1));
         assert_eq!(done.outcome(), api::Outcome::Done);
@@ -657,7 +642,6 @@ mod tests {
         let calling = Calling {
             called: muster_lua::host::Called { submission: Some(1), ending: None },
             hearing: Some(rx),
-            repeated: true,
         };
         let timed_out = ended("c2".into(), &(calling, "op".into()), Duration::ZERO);
         assert_eq!(timed_out.outcome(), api::Outcome::Unknown);

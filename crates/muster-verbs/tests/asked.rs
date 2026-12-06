@@ -449,12 +449,19 @@ fn shifting_deadlines_for_restore_extends_live_tries_and_respects_the_owed_cap()
     bindings.call(expired, NOW_MS);
 
     // Restore starts at NOW_MS + 100 (u-past is already due; u-live has 100 ms left) and lasts
-    // 300 ms, finishing at NOW_MS + 400.
+    // 300 ms, finishing at NOW_MS + 400. A fresh try bound during restore is not in `restored`.
+    let mut fresh = a_call("u-fresh");
+    fresh.operation = "fresh".into();
+    fresh.give_up_after_ms = 200;
+    bindings.call(fresh, NOW_MS + 350);
+
     let restore_started = NOW_MS + 100;
-    let change = bindings.shift_deadlines(restore_started, 300);
+    let restored = [u("u-live"), u("u-past")];
+    let change = bindings.shift_deadlines(&restored, restore_started, 300);
     assert_eq!(change.touched, vec![u("u-live")]);
     assert_eq!(bindings.get(&u("u-live")).unwrap().deadline_at_ms, NOW_MS + 500);
     assert_eq!(bindings.get(&u("u-past")).unwrap().deadline_at_ms, NOW_MS + 50);
+    assert_eq!(bindings.get(&u("u-fresh")).unwrap().deadline_at_ms, NOW_MS + 550);
 
     // At restore end (NOW_MS + 400), u-past expires while u-live still has 100 ms to run.
     let due = bindings.deadlines(NOW_MS + 400);
@@ -466,7 +473,17 @@ fn shifting_deadlines_for_restore_extends_live_tries_and_respects_the_owed_cap()
     owed.deadlines(DEADLINE_AT_MS);
     let latest = DEADLINE_AT_MS + OWED_FOR_MS;
     owed.call(a_call("u2"), latest - 100);
-    let shifted = owed.shift_deadlines(latest - 50, 1_000);
+    let shifted = owed.shift_deadlines(&[u("u1")], latest - 50, 1_000);
     assert!(shifted.touched.is_empty());
     assert_eq!(owed.get(&u("u1")).unwrap().deadline_at_ms, latest);
+}
+
+#[test]
+fn cancel_try_ignores_a_binding_that_has_already_moved_on_to_a_later_try() {
+    let mut bindings = sent();
+    bindings.heard(&u("u1"), 1, Ending::refused(Reason::Pending), NOW_MS + 1);
+    let (called, _) = bindings.call(a_call("u2"), NOW_MS + 2);
+    assert!(matches!(called, Called::Began { try_number: 2, .. }));
+    assert_eq!(bindings.cancel_try(&u("u1"), 1, NOW_MS + 3), Change::default());
+    assert!(bindings.get(&u("u1")).unwrap().in_flight());
 }
