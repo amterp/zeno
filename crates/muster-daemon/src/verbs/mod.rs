@@ -386,10 +386,6 @@ impl State {
 enum Job {
     /// Sends what the use has in flight: its try, or its cancel.
     Send(UseId),
-    Cancel {
-        caller: Caller,
-        operation: String,
-    },
     /// The work of a record here ended.
     Ended {
         use_id: UseId,
@@ -770,7 +766,11 @@ impl Verbs {
     /// A plugin takes back what an operation has queued and not typed.
     pub(crate) fn cancel(&self, plugin: &PluginId, operation: &str) {
         let caller = Caller::Plugin { name: plugin.to_string(), source: String::new() };
-        self.queue(Job::Cancel { caller, operation: operation.to_string() });
+        let effects =
+            self.changed("cancel", |state| state.bindings.cancel(&caller, operation, now_ms()));
+        if !effects.is_empty() {
+            self.queue(Job::Effects(effects));
+        }
     }
 
     /// How a plugin's operation stands here, read without submitting anything.
@@ -808,16 +808,24 @@ impl Verbs {
     /// the operation has no try that could still have work queued.
     pub(crate) fn cancel_for_program(&self, program: &str, operation: &str) -> bool {
         let caller = Caller::Program { name: program.to_string() };
-        // A try that ran out of time unanswered may still have its work queued: a person's
-        // compaction waits as long as the agent's turn does, and is taken back all the same.
-        let may_be_queued = self.state().as_ref().is_some_and(|state| {
-            state
+        let (may_be_queued, effects) = {
+            let mut state = self.state();
+            let Some(state) = state.as_mut() else { return false };
+            // A try that ran out of time unanswered may still have its work queued: a person's
+            // compaction waits as long as the agent's turn does, and is taken back all the same.
+            let may_be_queued = state
                 .bindings
                 .named(&caller, operation)
-                .is_some_and(|binding| binding.in_flight() || binding.owed())
-        });
-        if may_be_queued {
-            self.queue(Job::Cancel { caller, operation: operation.to_string() });
+                .is_some_and(|binding| binding.in_flight() || binding.owed());
+            if !may_be_queued {
+                return false;
+            }
+            let change = state.bindings.cancel(&caller, operation, now_ms());
+            state.keep_asked(&change, "cancel");
+            (true, change.effects)
+        };
+        if !effects.is_empty() {
+            self.queue(Job::Effects(effects));
         }
         may_be_queued
     }
@@ -826,13 +834,41 @@ impl Verbs {
     /// was told of the last try, and the record of the use when this daemon is the one that acts
     /// on it. `None` when no binding has the name.
     pub(crate) fn read_for_program(&self, program: &str, operation: &str) -> Option<Read> {
-        let state = self.state();
-        let state = state.as_ref()?;
-        let caller = Caller::Program { name: program.to_string() };
-        let binding = state.bindings.named(&caller, operation)?;
-        let record =
-            (binding.acting == HERE).then(|| state.records.get(&binding.use_id).cloned()).flatten();
-        Some(Read { ending: binding.ending().cloned(), record })
+        let (read, effects) = {
+            let mut state = self.state();
+            let state = state.as_mut()?;
+            let caller = Caller::Program { name: program.to_string() };
+            let (use_id, acting_here, in_flight, try_number) = {
+                let binding = state.bindings.named(&caller, operation)?;
+                (
+                    binding.use_id.clone(),
+                    binding.acting == HERE,
+                    binding.in_flight(),
+                    binding.try_number,
+                )
+            };
+            let mut effects = Vec::new();
+            if acting_here
+                && in_flight
+                && let Some(record) = state.records.get(&use_id)
+                && record.try_number == try_number
+                && let muster_verbs::acting::Standing::Ended(ending) = &record.standing
+            {
+                let change = state.bindings.heard(&use_id, try_number, ending.clone(), now_ms());
+                let _ = state.keep_asked(&change, "ending");
+                effects = change.effects;
+            }
+            let ending = state
+                .bindings
+                .named(&caller, operation)
+                .and_then(|binding| binding.ending().cloned());
+            let record = acting_here.then(|| state.records.get(&use_id).cloned()).flatten();
+            (Read { ending, record }, effects)
+        };
+        if !effects.is_empty() {
+            self.queue(Job::Effects(effects));
+        }
+        Some(read)
     }
 
     /// Binds a person's operation to work this daemon queues itself, under the session's lock:
@@ -1003,12 +1039,6 @@ impl Verbs {
         match job {
             Job::Stop => {}
             Job::Send(use_id) => self.send(shared, &use_id),
-            Job::Cancel { caller, operation } => {
-                let effects = self.changed("cancel", |state| {
-                    state.bindings.cancel(&caller, &operation, now_ms())
-                });
-                self.effects(shared, effects);
-            }
             Job::Ended { use_id, ending } => self.work_ended(shared, &use_id, ending),
             Job::LineTaken(use_id) => {
                 if let Some(state) = self.state().as_mut()
@@ -1471,6 +1501,157 @@ mod tests {
         state.tell(&use_id, &Heard::Ended(Ending::done()));
         assert_eq!(rx1.try_recv(), Ok(Heard::Ended(Ending::done())));
         assert_eq!(rx2.try_recv(), Ok(Heard::Ended(Ending::done())));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_for_program_takes_an_in_flight_try_s_ended_record_so_binding_and_record_agree() {
+        let dir = std::env::temp_dir().join(format!("muster-verbs-read-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (worker_tx, _worker_rx) = mpsc::channel();
+        let verbs = Verbs::new(worker_tx, &dir.join("daemon.sock"));
+        let (mut state, _) = State::open(&verbs.directory);
+
+        let intent = Intent::Compact {
+            pane: "p1".into(),
+            focus: None,
+            then: None,
+            guards: host::Guards::default(),
+        };
+        let call = Call {
+            caller: Caller::Program { name: "lookout".into() },
+            operation: "op-read".into(),
+            work: intent.work(),
+            acting: HERE.to_string(),
+            give_up_after_ms: asked::GIVE_UP_AFTER_MS,
+            fresh: fresh_use(),
+        };
+        let now = now_ms();
+        let (asked::Called::Began { use_id, try_number, deadline_at_ms, .. }, _) =
+            state.bindings.call(call, now)
+        else {
+            panic!("expected Began");
+        };
+        state.intents.insert(use_id.clone(), intent);
+        state.bindings.send(&use_id);
+        let arrival =
+            Arrival { use_id: use_id.clone(), try_number, deadline_at_ms, asker: HERE.to_string() };
+        assert_eq!(state.records.on_try(&arrival, now), Tried::TakeUp);
+        // The acting record ends before the binding hears it.
+        assert!(state.records.ended(&use_id, Ending::done()).is_some());
+        assert!(state.bindings.get(&use_id).unwrap().in_flight());
+        *verbs.state() = Some(state);
+
+        let read = verbs.read_for_program("lookout", "op-read").expect("binding exists");
+        assert_eq!(read.ending, Some(Ending::done()));
+        assert_eq!(
+            read.record.as_ref().map(|record| &record.standing),
+            Some(&muster_verbs::acting::Standing::Ended(Ending::done()))
+        );
+        // The binding itself now holds the ending, so a late heard does nothing.
+        let mut guard = verbs.state();
+        let state = guard.as_mut().unwrap();
+        assert_eq!(state.bindings.get(&use_id).unwrap().ending(), Some(&Ending::done()));
+        assert!(state.bindings.heard(&use_id, try_number, Ending::done(), now).effects.is_empty());
+        drop(guard);
+        let inbox = poison::lock(&verbs.inbox, "test").take().unwrap();
+        assert!(matches!(inbox.try_recv(), Ok(Job::Effects(effects)) if effects.len() == 1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_late_cancel_pinned_to_try_one_cannot_withdraw_try_two() {
+        let dir = std::env::temp_dir().join(format!("muster-verbs-cancel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (worker_tx, _worker_rx) = mpsc::channel();
+        let verbs = Verbs::new(worker_tx, &dir.join("daemon.sock"));
+        let (mut state, _) = State::open(&verbs.directory);
+
+        let make_call = || {
+            let intent = Intent::Compact {
+                pane: "p1".into(),
+                focus: None,
+                then: None,
+                guards: host::Guards::default(),
+            };
+            let call = Call {
+                caller: Caller::Program { name: "lookout".into() },
+                operation: "op-cancel".into(),
+                work: intent.work(),
+                acting: HERE.to_string(),
+                give_up_after_ms: asked::GIVE_UP_AFTER_MS,
+                fresh: fresh_use(),
+            };
+            (call, intent)
+        };
+        let now = now_ms();
+        let (call1, intent1) = make_call();
+        let (asked::Called::Began { use_id, try_number: 1, deadline_at_ms: d1, .. }, _) =
+            state.bindings.call(call1, now)
+        else {
+            panic!("expected try 1");
+        };
+        state.intents.insert(use_id.clone(), intent1);
+        state.bindings.send(&use_id);
+        let arrival1 = Arrival {
+            use_id: use_id.clone(),
+            try_number: 1,
+            deadline_at_ms: d1,
+            asker: HERE.to_string(),
+        };
+        assert_eq!(state.records.on_try(&arrival1, now), Tried::TakeUp);
+        *verbs.state() = Some(state);
+
+        // Cancel try 1: queued effect is pinned to try_number 1.
+        assert!(verbs.cancel_for_program("lookout", "op-cancel"));
+        let inbox = poison::lock(&verbs.inbox, "test").take().unwrap();
+        let Ok(Job::Effects(effects)) = inbox.try_recv() else {
+            panic!("expected queued cancel effect");
+        };
+        let [Effect::SendCancel { use_id: cancel_use, try_number: 1, deadline_at_ms: cd, .. }] =
+            effects.as_slice()
+        else {
+            panic!("expected SendCancel for try 1, got {effects:?}");
+        };
+
+        // Before that cancel runs at the acting side, try 1 ends doing nothing and try 2 begins.
+        let mut guard = verbs.state();
+        let state = guard.as_mut().unwrap();
+        assert!(state.records.ended(&use_id, Ending::refused(Reason::Pending)).is_some());
+        state.bindings.heard(&use_id, 1, Ending::refused(Reason::Pending), now + 1);
+        let (call2, intent2) = make_call();
+        let (asked::Called::Began { try_number: 2, deadline_at_ms: d2, .. }, _) =
+            state.bindings.call(call2, now + 2)
+        else {
+            panic!("expected try 2");
+        };
+        state.intents.insert(use_id.clone(), intent2);
+        state.bindings.send(&use_id);
+        let arrival2 = Arrival {
+            use_id: use_id.clone(),
+            try_number: 2,
+            deadline_at_ms: d2,
+            asker: HERE.to_string(),
+        };
+        assert_eq!(state.records.on_try(&arrival2, now + 2), Tried::TakeUp);
+
+        // Now the late cancel from try 1 arrives at the acting side: try 2 is untouched.
+        let late_cancel = Arrival {
+            use_id: cancel_use.clone(),
+            try_number: 1,
+            deadline_at_ms: *cd,
+            asker: HERE.to_string(),
+        };
+        assert_eq!(state.records.on_cancel(&late_cancel), Cancelled::Nothing);
+        assert_eq!(
+            state.records.get(&use_id).unwrap().standing,
+            muster_verbs::acting::Standing::Queued
+        );
+        assert_eq!(state.records.get(&use_id).unwrap().try_number, 2);
+        assert_eq!(state.bindings.get(&use_id).unwrap().try_number, 2);
+        assert!(state.bindings.get(&use_id).unwrap().in_flight());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
