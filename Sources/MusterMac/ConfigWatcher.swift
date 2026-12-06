@@ -104,6 +104,9 @@ public final class ConfigWatcher {
       directories.append(home.appendingPathComponent("packages").path)
       let homeThemes = home.appendingPathComponent("themes")
       if homeThemes.standardizedFileURL.path != themeDirs[0].standardizedFileURL.path {
+        // Watch the home directory too so creating ~/.muster/themes/ after start() is noticed
+        // even when MUSTER_CONFIG points outside ~/.muster.
+        directories.append(home.path)
         themeDirs.append(homeThemes)
       }
     }

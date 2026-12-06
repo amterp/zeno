@@ -1393,8 +1393,11 @@ fn agent_notes(agent: &muster_proto::PaneStateChanged) -> Vec<String> {
     }
     let mut notes = Vec::new();
     // On a recognized agent pane with `trust_osc_7501`, OSC 7501 can override the displayed state
-    // while `pane wait --until` still follows detector state. Show both when they differ.
-    if agent.state_source() != muster_proto::PaneStateSource::Unspecified
+    // while `pane wait --until` still follows detector state. Show both when they differ. Plain
+    // panes always have detector state `"unknown"` (even with `state_source == Process` after an
+    // agent exits) and must not print a detector note.
+    if agent.state != "unknown"
+        && agent.state_source() != muster_proto::PaneStateSource::Unspecified
         && display_state(agent) != agent.state
     {
         notes.push(format!("(detector: {})", agent.state));
@@ -3542,17 +3545,19 @@ mod tests {
         assert_eq!(super::display_state(&agent), "error");
         assert!(agent_notes(&agent).contains(&"(detector: idle)".to_string()));
 
-        let plain = PaneStateChanged {
-            state: "unknown".to_string(),
-            state_source: PaneStateSource::Unspecified.into(),
-            program_status: osc_error,
-            ..PaneStateChanged::default()
-        };
-        assert_eq!(super::display_state(&plain), "error");
-        assert!(
-            !agent_notes(&plain).iter().any(|note| note.contains("detector")),
-            "plain pane should not note a detector state: {:?}",
-            agent_notes(&plain)
-        );
+        for plain_source in [PaneStateSource::Unspecified, PaneStateSource::Process] {
+            let plain = PaneStateChanged {
+                state: "unknown".to_string(),
+                state_source: plain_source.into(),
+                program_status: osc_error.clone(),
+                ..PaneStateChanged::default()
+            };
+            assert_eq!(super::display_state(&plain), "error");
+            assert!(
+                !agent_notes(&plain).iter().any(|note| note.contains("detector")),
+                "plain pane ({plain_source:?}) should not note a detector state: {:?}",
+                agent_notes(&plain)
+            );
+        }
     }
 }
